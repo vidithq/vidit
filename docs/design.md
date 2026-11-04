@@ -1310,6 +1310,7 @@ No other icon marks a removal, and [`eslint.config.mjs`](../frontend/eslint.conf
 | Action | Labels |
 |---|---|
 | `accept` | Done (filters), Close (a contour) |
+| `add` | Create organization, Create token |
 | `delete` | Revoke, Purge detected, Remove, Close this geolocation, request or detection |
 | `geolocate` | Publish, Publish geolocation |
 | `hide` | Withhold |

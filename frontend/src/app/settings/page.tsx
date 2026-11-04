@@ -7,6 +7,7 @@ import { PASSWORD_MAX_BYTES, validatePasswordChange } from "@/lib/auth";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { AccountXHandle } from "@/components/settings/AccountXHandle";
+import { ApiTokensCard } from "@/components/settings/ApiTokensCard";
 import { InviteAnalystsCard } from "@/components/settings/InviteAnalystsCard";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
@@ -219,6 +220,8 @@ export default function SettingsPage() {
         </Card>
 
         <InviteAnalystsCard />
+
+        <ApiTokensCard />
 
         <Card>
           <SettingsHeading title="Display" concept="display_settings" saved={displaySaved.on} />
