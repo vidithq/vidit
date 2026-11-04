@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 from fastapi import (
     APIRouter,
     BackgroundTasks,
+    Depends,
     HTTPException,
     Request,
     Response,
@@ -15,7 +16,7 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.dependencies import DB, CurrentUser
+from app.dependencies import DB, CurrentUser, refuse_token_management
 from app.models.audit_log import (
     ACTION_FAILED_LOGIN,
     ACTION_LOGIN,
@@ -29,7 +30,15 @@ from app.models.audit_log import (
 )
 from app.models.user import User
 from app.ratelimit import limiter
-from app.schemas.auth import LoginRequest, RegisterRequest, RegisterResponse
+from app.schemas.auth import (
+    ApiTokenCreate,
+    ApiTokenCreated,
+    ApiTokenList,
+    ApiTokenRead,
+    LoginRequest,
+    RegisterRequest,
+    RegisterResponse,
+)
 from app.schemas.recovery import (
     ChangePasswordRequest,
     ConfirmRegistrationRequest,
@@ -38,7 +47,7 @@ from app.schemas.recovery import (
     ResetPasswordRequest,
 )
 from app.schemas.user import UserRead
-from app.services import audit, email, password_reset_tokens, registration
+from app.services import api_tokens, audit, email, password_reset_tokens, registration
 from app.services.audit import rate_limit_key
 from app.services.auth import (
     DUMMY_PASSWORD_HASH,
@@ -93,8 +102,9 @@ def _sign_in(db: Session, response: Response, user: User, *, action: str) -> Use
 
 def _set_password(db: Session, user: User, password: str, *, action: str) -> None:
     user.password_hash = hash_password(password)
-    # Every JWT minted before now 401s at ``get_current_user``.
+    # Every JWT minted before now 401s at ``get_current_user``, and every API token goes too.
     bump_token_version(user)
+    api_tokens.revoke_all(db, user_id=user.id)
     audit.log_auth_event(db, action=action, user_id=user.id)
     db.commit()
 
@@ -232,6 +242,61 @@ def logout(request: Request, response: Response, db: DB) -> None:
 @router.get("/me", response_model=UserRead)
 def me(current_user: CurrentUser):
     return current_user
+
+
+# ── Personal API tokens ──────────────────────────────────────────────────
+# Managed from a session only (``refuse_token_management``), so a leaked token cannot mint
+# its own successor or revoke its owner's other tokens.
+
+
+@router.post(
+    "/tokens",
+    response_model=ApiTokenCreated,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(refuse_token_management)],
+)
+@limiter.limit("30/hour", key_func=_session_or_ip_key)
+def create_api_token(
+    request: Request,
+    body: ApiTokenCreate,
+    db: DB,
+    current_user: CurrentUser,
+) -> ApiTokenCreated:
+    """Mint a personal API token. The response is the only one that carries ``token``."""
+    row, secret = api_tokens.mint(db, user=current_user, name=body.name)
+    return ApiTokenCreated(**ApiTokenRead.model_validate(row).model_dump(), token=secret)
+
+
+@router.get("/tokens", response_model=ApiTokenList, dependencies=[Depends(refuse_token_management)])
+@limiter.limit("120/minute")
+def list_api_tokens(
+    request: Request,
+    db: DB,
+    current_user: CurrentUser,
+) -> ApiTokenList:
+    """Your API tokens, newest first, without their secrets."""
+    return ApiTokenList(
+        items=[
+            ApiTokenRead.model_validate(row)
+            for row in api_tokens.list_tokens(db, user=current_user)
+        ]
+    )
+
+
+@router.delete(
+    "/tokens/{token_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(refuse_token_management)],
+)
+@limiter.limit("60/minute")
+def revoke_api_token(
+    request: Request,
+    token_id: uuid.UUID,
+    db: DB,
+    current_user: CurrentUser,
+) -> None:
+    """Revoke one of your API tokens; the next request that sends it gets a 401."""
+    api_tokens.revoke(db, user=current_user, token_id=token_id)
 
 
 # ── Recovery: forgot password / reset password ───────────────────────────

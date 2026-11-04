@@ -1,8 +1,11 @@
+import uuid
+from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from pydantic_core import PydanticCustomError
 
+from app.models.api_token import API_TOKEN_NAME_MAX_LENGTH
 from app.schemas import NormalizedEmail, Username
 
 # Named without "password" so CodeQL py/clear-text-storage-sensitive-data skips these bounds.
@@ -51,3 +54,33 @@ class RegisterResponse(BaseModel):
 class LoginRequest(BaseModel):
     email: NormalizedEmail
     password: str
+
+
+class ApiTokenCreate(BaseModel):
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=API_TOKEN_NAME_MAX_LENGTH
+        ),
+    ]
+
+
+class ApiTokenRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    # The first characters of the secret, so the owner can tell tokens apart.
+    prefix: str
+    created_at: datetime
+    last_used_at: datetime | None
+
+    model_config = {"from_attributes": True}
+
+
+class ApiTokenCreated(ApiTokenRead):
+    """The response of ``POST /auth/tokens``: the only one that carries the secret."""
+
+    token: str
+
+
+class ApiTokenList(BaseModel):
+    items: list[ApiTokenRead]

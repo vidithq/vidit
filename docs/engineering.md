@@ -72,7 +72,7 @@ Each region of the diagram has a section below. What each piece is and why it wa
 | ORM | **SQLAlchemy** | ≥ 2.0 |
 | Geospatial extension | **GeoAlchemy2** | ≥ 0.15 |
 | Migrations | **Alembic** | ≥ 1.14 |
-| Authentication | **Cookie session + double-submit CSRF** (JWT payload via PyJWT); bcrypt for passwords | N/A |
+| Authentication | **Cookie session + double-submit CSRF** (JWT payload via PyJWT); bcrypt for passwords; personal API tokens (sha256 at rest) for API clients | N/A |
 | Validation | **Pydantic v2** | ≥ 2.0 |
 | Rate limiting | **slowapi** | ≥ 0.1.9 |
 

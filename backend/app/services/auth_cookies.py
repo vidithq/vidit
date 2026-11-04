@@ -9,7 +9,8 @@ The frontend authenticates via two cookies:
   (``credentials: include``) but can't forge the header from another origin: that is the CSRF
   guard.
 
-These cookies are the only authenticated channel; ``Authorization: Bearer`` headers are ignored.
+An API client authenticates with an ``Authorization: Bearer`` personal API token instead
+(``services/api_tokens``); a request carrying both is refused (``middleware/csrf``).
 The cookie and header names are generated into the frontend's ``lib/api-constants.ts``.
 """
 

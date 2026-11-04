@@ -1,7 +1,9 @@
 from fastapi import Request
+from fastapi.security.utils import get_authorization_scheme_param
 from slowapi import Limiter
 
 from app.config import settings
+from app.services import api_tokens
 from app.services.audit import rate_limit_key
 from app.services.auth import decode_session_token
 from app.services.auth_cookies import SESSION_COOKIE
@@ -36,17 +38,23 @@ _CACHE_ATTR = "_read_quota_user_id"
 
 
 def _session_user_id(request: Request) -> str | None:
-    """The ``User.id`` the session cookie claims, or ``None``.
+    """The ``User.id`` the session cookie or the API token claims, or ``None``.
 
-    Signature-verified (a forged ``sub`` can't mint a bucket) and answered from
-    the JWT alone (no query). Liveness is not re-checked: ``get_current_user``
-    owns that, and a bucket key only has to be stable and unforgeable. Cached on
-    ``request.state`` for the key and cost functions.
+    A cookie is signature-verified (a forged ``sub`` can't mint a bucket) and
+    answered from the JWT alone (no query); a token is looked up by digest, so
+    every token of one account shares its bucket. Liveness is not re-checked:
+    ``get_current_user`` owns that, and a bucket key only has to be stable and
+    unforgeable. Cached on ``request.state`` for the key and cost functions.
     """
     if not hasattr(request.state, _CACHE_ATTR):
         cookie = request.cookies.get(SESSION_COOKIE)
-        payload = decode_session_token(cookie) if cookie else None
-        claimed = payload.get("sub") if payload else None
+        scheme, credentials = get_authorization_scheme_param(request.headers.get("Authorization"))
+        claimed: object = None
+        if cookie:
+            payload = decode_session_token(cookie)
+            claimed = payload.get("sub") if payload else None
+        elif scheme.lower() == "bearer" and credentials:
+            claimed = api_tokens.user_id_of(credentials)
         setattr(request.state, _CACHE_ATTR, claimed if isinstance(claimed, str) else None)
     user_id: str | None = getattr(request.state, _CACHE_ATTR)
     return user_id

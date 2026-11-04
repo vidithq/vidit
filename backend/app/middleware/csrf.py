@@ -1,7 +1,11 @@
 """Double-submit-cookie CSRF protection.
 
 Only requests carrying the ``vidit_session`` cookie are checked: without it a
-request is anonymous and downstream auth 401s it on protected routes.
+request is anonymous, or authenticated by an API token a browser never attaches
+on its own, and downstream auth 401s it on protected routes. A request carrying
+both the cookie and an ``Authorization: Bearer`` header is refused with 400
+``ambiguous_auth``, so a forged cross-site request cannot ride the cookie behind a
+header.
 """
 
 from __future__ import annotations
@@ -9,6 +13,7 @@ from __future__ import annotations
 import secrets
 
 from fastapi.responses import JSONResponse
+from fastapi.security.utils import get_authorization_scheme_param
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
@@ -42,6 +47,18 @@ CSRF_EXEMPT_PATHS = frozenset(
 
 class CSRFMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        scheme, _credentials = get_authorization_scheme_param(request.headers.get("Authorization"))
+        if scheme.lower() == "bearer" and SESSION_COOKIE in request.cookies:
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "detail": {
+                        "code": "ambiguous_auth",
+                        "message": "Send the session cookie or an API token, not both.",
+                    }
+                },
+            )
+
         if request.method in SAFE_METHODS:
             return await call_next(request)
 

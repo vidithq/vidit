@@ -24,14 +24,14 @@ flowchart LR
     echoes or mints X-Request-ID`"]:::every --> hsts["`**add_hsts_header**
     Strict-Transport-Security`"]:::every --> cors["`**CORSMiddleware**
     exposes Link, Retry-After, X-Request-ID`"]:::every --> csrf["`**CSRFMiddleware**
-    X-CSRF-Token must equal vidit_csrf`"]:::every --> body["`**enforce_request_body_size**
+    X-CSRF-Token must equal vidit_csrf; never a cookie and a token at once`"]:::every --> body["`**enforce_request_body_size**
     platform body cap`"]:::every
   end
 
   subgraph guards [Route guards]
     direction LR
     auth["`**get_current_user**, **require_admin**
-    the vidit_session cookie`"]:::route --> lim["`**limiter.limit**
+    the vidit_session cookie or an API token`"]:::route --> lim["`**limiter.limit**
     per-IP table`"]:::route --> quota["`**authenticated_read_quota**
     1000 reads an hour per account`"]:::route
   end
@@ -42,7 +42,7 @@ flowchart LR
   typed["`**coded_error_handler**
   detail: code + message`"]:::exit
 
-  e403["`403 plain string`"]:::exit
+  e403["`403 plain string, 400 ambiguous_auth`"]:::exit
   e413["`413 upload_too_large`"]:::exit
   e401["`401 / 403`"]:::exit
   e429["`429 rate_limited, read_quota_exceeded`"]:::exit
@@ -61,7 +61,7 @@ flowchart LR
 
 Every request passes the middleware chain, then the guards its route declares, then the router and the service. Each rejection exits with the response shape [Errors](#errors) describes. The sections below cover the middleware and authentication first, then [rate limits](#rate-limits), then each router's endpoints.
 
-**Auth.** For endpoints marked 🔒, log in first. Send the `vidit_session` cookie (set by `POST /auth/login`, `HttpOnly; Secure; SameSite=Lax`). For state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) that carry the session cookie, also send the `X-CSRF-Token` header with the value of the JS-readable `vidit_csrf` cookie. There is no `Authorization: Bearer` flow. A 🔒 endpoint returns 401 without a session. A 🛡️ endpoint also requires `is_admin=true` on your account and returns 403 to a non-admin. The per-endpoint error tables below omit these two rows.
+**Auth.** For endpoints marked 🔒, log in first. Send the `vidit_session` cookie (set by `POST /auth/login`, `HttpOnly; Secure; SameSite=Lax`). For state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) that carry the session cookie, also send the `X-CSRF-Token` header with the value of the JS-readable `vidit_csrf` cookie. An API client sends a personal [API token](#api-tokens) as `Authorization: Bearer` instead, with no CSRF header. A 🔒 endpoint returns 401 without a session or a token. A 🛡️ endpoint also requires `is_admin=true` on your account and returns 403 to a non-admin. The per-endpoint error tables below omit these two rows.
 
 **Transport security.** Every response carries `Strict-Transport-Security: max-age=15768000`, except a 500 from an unhandled server error. The header carries no `includeSubDomains` or `preload` directives.
 
@@ -87,6 +87,9 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | POST | `/auth/forgot-password` | 🌐 | Email a single-use reset token (always 204) |
 | POST | `/auth/reset-password` | 🌐 | Consume reset token, set new password |
 | POST | `/auth/change-password` | 🔒 | Rotate your password (requires your current password) |
+| POST | `/auth/tokens` | 🔒 | Mint a personal API token (session only) |
+| GET | `/auth/tokens` | 🔒 | Your API tokens, without their secrets (session only) |
+| DELETE | `/auth/tokens/{id}` | 🔒 | Revoke one of your API tokens (session only) |
 | **Events** | | | |
 | GET | `/events` | 🌐 | List one lifecycle view, `located` (default) or `requested`, by date added or by event date |
 | GET | `/events/points` | 🌐 | Compact map-points tuples for one viewport (`bbox` required, cached) |
@@ -250,6 +253,9 @@ This table is the one statement of each limit. The endpoint sections do not repe
 | `POST /auth/forgot-password` | 5/hour |
 | `POST /auth/reset-password` | 10/hour |
 | `POST /auth/change-password` | 10/hour (keyed per session) |
+| `POST /auth/tokens` | 30/hour (keyed per session) |
+| `GET /auth/tokens` | 120/min |
+| `DELETE /auth/tokens/{id}` | 60/min |
 | **Events** | |
 | `GET /events`, `GET /events/{id}`, `GET /events/{id}/versions`, `GET /events/{id}/versions/{version_no}`, `GET /events/detections` | 120/min |
 | `GET /events/points` | 60/min |
@@ -329,7 +335,7 @@ The read-only admin probes (`GET /admin/detection-stats`, `/admin/users`, `/admi
 
 `GET /events` · `/events/{id}` · `/events/{id}/versions` · `/events/{id}/versions/{version_no}` · `/events/{id}/approvals` · `/events/{id}/site-links` · `/events/points` · `/events/detections` · `/events/possible-duplicates` · `/search` · `/search/sections` · `/search/dates` · `/search/authors` · `/tags` · `/conflicts` · `/users/{username}` · `/users/{username}/stats` · `/users/{username}/collections` · `/users/{username}/organizations` · `/users/{username}/followers` · `/users/{username}/following` · `/organizations/{slug}` · `/organizations/{slug}/members` · `/organizations/{slug}/approvals` · `/collections/{id}` · `/collections/{id}/events` · `/sites` · `/sites/suggestions` · `/sites/{id}` · `/sites/{id}/versions` · `/sites/{id}/versions/{version_no}` · `/feed` · `/feed/dates` · `POST /collections/collectable-events`
 
-- The key is `User.id`, read from the signature-verified session cookie.
+- The key is `User.id`, read from the signature-verified session cookie or from the account of the API token.
 - The backend evaluates the per-IP table limit first, so a request the table rejects costs the account nothing.
 - Anonymous callers are exempt and keep the per-IP limits alone. Twenty-nine of the 34 paths answer anonymously.
 - Every authenticated read absent from the list is exempt, including `GET /auth/me` and the read-only admin probes.
@@ -493,7 +499,7 @@ Anonymous. Consumes a reset token and sets a new password. Tokens are single-use
 }
 ```
 
-**Response 204** on success.
+**Response 204** on success. Every [API token](#api-tokens) of the account is revoked.
 
 | Status | Meaning |
 |--------|---------|
@@ -513,12 +519,80 @@ Rotates your password. Requires your current password, so a stolen cookie can't 
 }
 ```
 
-**Response 204** on success. The session cookie stays valid.
+**Response 204** on success. The session cookie stays valid. Every [API token](#api-tokens) of the account is revoked.
 
 | Status | Meaning |
 |--------|---------|
 | 400 | Current password incorrect |
 | 422 | `new_password` outside the [password rules](#password-rules) |
+
+---
+
+### API tokens
+
+An API client authenticates with a personal API token instead of the session cookie. Mint one from a signed-in session, then send it on every request as `Authorization: Bearer vdt_...`. A bearer request acts as the token's account and needs no `X-CSRF-Token` header. Use [`GET /auth/me`](#get-authme) to test a token.
+
+- Vidit stores only the sha256 of each token and a display `prefix`, so the secret appears once, in the response that mints it.
+- An account holds at most 10 tokens.
+- A revoked token fails on its next request. A password change, a password reset and the deletion of the account revoke every token of the account.
+- The [rate limits](#rate-limits) apply to a bearer request as to a session request. The read quota counts every token of an account in that account's bucket.
+
+| Status | Code | Case |
+|---|---|---|
+| 400 | `ambiguous_auth` | The request carries both the session cookie and a bearer token |
+| 401 | `invalid_token` | The token is malformed, unknown or revoked, or its account can no longer sign in. A public read answers it too, so a client with a bad token never reads as anonymous |
+| 403 | `token_cannot_manage_tokens` | A bearer request to `POST /auth/tokens`, `GET /auth/tokens` or `DELETE /auth/tokens/{id}` |
+| 403 | `token_not_allowed` | A bearer request to an `/admin` route |
+
+---
+
+### `POST /auth/tokens` 🔒
+
+Mint a personal API token. Requires a session.
+
+**Body:**
+```json
+{ "name": "Analysis workstation" }
+```
+
+`name` is 1 to 100 characters after trimming.
+
+**Response 201:** an `ApiTokenCreated`. `token` appears in this response only.
+```json
+{
+  "id": "uuid",
+  "name": "Analysis workstation",
+  "prefix": "vdt_Ab3dEf9h",
+  "created_at": "2026-11-04T09:00:00Z",
+  "last_used_at": null,
+  "token": "vdt_Ab3dEf9h..."
+}
+```
+
+| Status | Meaning |
+|--------|---------|
+| 409 | `token_limit`: the account holds 10 tokens already |
+| 422 | `name` empty or longer than 100 characters |
+
+---
+
+### `GET /auth/tokens` 🔒
+
+Your API tokens, newest first, without their secrets. Requires a session.
+
+**Response 200:** an `ApiTokenList`: `{"items": [ApiTokenRead]}`, each item the `ApiTokenCreated` shape without `token`. `last_used_at` moves at most once a minute.
+
+---
+
+### `DELETE /auth/tokens/{id}` 🔒
+
+Revoke one of your API tokens. Requires a session.
+
+**Response 204.** The next request that sends the token gets a 401.
+
+| Status | Meaning |
+|--------|---------|
+| 404 | `token_not_found`: no token with this id on your account |
 
 ---
 

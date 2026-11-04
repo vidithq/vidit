@@ -15,6 +15,8 @@ ACTION_REGISTER_CONFIRMED = "register_confirmed"
 ACTION_PASSWORD_RESET_REQUESTED = "password_reset_requested"
 ACTION_PASSWORD_RESET_COMPLETED = "password_reset_completed"
 ACTION_PASSWORD_CHANGED = "password_changed"
+ACTION_API_TOKEN_CREATED = "api_token_created"
+ACTION_API_TOKEN_REVOKED = "api_token_revoked"
 
 
 class AuditLog(Base):
