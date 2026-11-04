@@ -116,14 +116,16 @@ export function ApiTokensCard() {
       {tokens.length > 0 && (
         <ul className="space-y-2">
           {tokens.map((token) => (
-            <li key={token.id} className={`${LIST_TILE} flex flex-wrap items-center gap-2`}>
-              <span className="text-sm text-neutral-100">{token.name}</span>
-              <Pill className="font-mono">{token.prefix}</Pill>
-              <span className="flex-1 text-xs text-neutral-500">
-                Created {formatDate(token.created_at)}
-                {" · "}
-                {token.last_used_at ? `Used ${formatDate(token.last_used_at)}` : "Never used"}
-              </span>
+            <li key={token.id} className={`${LIST_TILE} flex items-center gap-2`}>
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 break-words text-sm text-neutral-100">{token.name}</span>
+                <Pill className="font-mono">{token.prefix}</Pill>
+                <span className="text-xs text-neutral-500">
+                  Created {formatDate(token.created_at)}
+                  {" · "}
+                  {token.last_used_at ? `Used ${formatDate(token.last_used_at)}` : "Never used"}
+                </span>
+              </div>
               <ConfirmButton
                 icon
                 label={`Revoke ${token.name}`}
