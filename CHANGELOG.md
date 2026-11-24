@@ -8,6 +8,10 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 - A pull request adds its changelog entry without the PR link; `scripts/changelog.py release` adds every link when a release is cut.
 
+### Fixed
+
+- The models declare every database index, so a generated migration no longer proposes dropping the search, map and partial indexes, and CI fails when the models and the migrated schema differ ([#884](https://github.com/vidithq/vidit/pull/884)).
+
 ## v0.8.3, 2026-11-24
 
 ### Added
