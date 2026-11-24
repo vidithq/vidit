@@ -892,7 +892,7 @@ flowchart LR
   save --> versions
 ```
 
-[`EventEditForm`](../frontend/src/components/geolocations/edit/EventEditForm.tsx) takes its shape from the row's status, so `/events/{id}/edit` is one address for the publish and every correction. A write posts the version the form loaded, so a row that moved meanwhile answers a conflict.
+[`EventEditForm`](../frontend/src/components/event-form/edit/EventEditForm.tsx) takes its shape from the row's status, so `/events/{id}/edit` is one address for the publish and every correction. A write posts the version the form loaded, so a row that moved meanwhile answers a conflict.
 
 - A request is anyone's to publish. A detection is its owner's.
 - **Save version N** names the version it creates, so you see what you are about to add.
