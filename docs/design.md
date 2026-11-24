@@ -1075,7 +1075,7 @@ flowchart LR
   gc["`**GET /collections/{id}**`"]:::core
   gce["`**GET /collections/{id}/events**
   walked to the end once`"]:::core
-  act["`**POST /collections/{id}/report**
+  act["`**POST /reports**
   **DELETE /collections/{id}**`"]:::core
   ge["`**GET /events/{id}/collections**`"]:::core
   pick["`**GET /events**, **GET /search**
