@@ -7,6 +7,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 ### Changed
 
 - A pull request adds its changelog entry without the PR link; `scripts/changelog.py release` adds every link when a release is cut.
+- A new API response field needs no entry in the backend dead-code allowlist: the dead-code check skips the Pydantic schemas.
 
 ### Fixed
 
