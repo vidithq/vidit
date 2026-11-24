@@ -1278,6 +1278,8 @@ A pasted link is how most readers meet the platform, so the profile, organizatio
 
 A crawler caches what it is served. A missing row gets the not-found card. A failed read (`429`, `5xx`, timeout) gets the uncached site-default card and no tags, since nothing is known about the link. Card reads are cached for 15 minutes, which is also the rate-limit headroom: every card request leaves from the deployment's shared IP against the per-IP limit on the public reads. A link wide enough to trip the limit gets the site-default card, never a broken image.
 
+Every picture a card draws is fetched server-side and inlined only from the media host (`NEXT_PUBLIC_MEDIA_HOST` over https) or the API origin, never from arbitrary remote hosts. A refused fetch or an unset `NEXT_PUBLIC_MEDIA_HOST` falls back to the handle monogram or a blank mosaic tile.
+
 ### Email
 
 Every email shares one layout, [`email_layout.py`](../backend/app/services/email_layout.py), with inline styles, since mail clients strip most CSS ([`engineering.md`](engineering.md#email)). It is light by default, so a client that ignores the dark query applies its own inversion. The word Vidit is text beside the mark, so the brand survives blocked images. The action button is a solid `orange-700` fill, the one place the accent fills a control, since mail clients cannot render the tinted recipe.
