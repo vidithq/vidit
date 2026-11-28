@@ -653,6 +653,7 @@ Columns: **create** [`POST /events`](#post-events), **requests** [`POST /events/
 | `occurred_date` | `YYYY-MM-DD`. Omitted or `null` stores NULL | opt | opt | opt | opt |
 | `occurred_time` | `HH:MM` (or `HH:MM:SS`), naive UTC with no offset. Omitted or `null` stores NULL. Independent of `occurred_date` | opt | opt | opt | opt |
 | `proof` | An HTML string, sanitized on the [rich text](#rich-text) rules. Inline images reference staged proof upload `storage_url` values from [`POST /uploads`](#post-uploads) (`purpose=proof`) or this event's already-stored images | opt | opt | opt | opt |
+| `proof_media` | Array of `{storage_url, credit, license}` attaching optional attribution (`credit`, up to 500 characters) and file licence (`license`, up to 255 characters) to proof images cited by `proof`. Omitting an existing proof image preserves its metadata | opt | opt | opt | opt |
 | `tag_ids` | Array of tag ids. Replaces the event's tag set. A source's tags travel in its `tag_ids` | opt | opt | opt | opt |
 | `conflict_ids` | Array of [conflict](#conflicts) ids. Replaces the conflict set | floor | opt | opt | floor |
 | `note` | At most 280 characters, stored on the version this edit supersedes | no | no | no | opt |
@@ -761,7 +762,9 @@ flowchart LR
   ],
   "tag_ids": ["uuid"],
   "upload_id": "uuid",
-  "media_id": null
+  "media_id": null,
+  "media_credit": null,
+  "media_license": null
 }
 ```
 
@@ -778,6 +781,8 @@ flowchart LR
 | `tag_ids` | The source's tags, from the catalogue events use. An unknown id is ignored |
 | `upload_id` | A file you staged through [`POST /uploads`](#post-uploads). The write consumes it: the staged row becomes the source's file |
 | `media_id` | A stored file of one of this event's sources. The source's own file keeps it; another source's file is copied: a new file row on the same stored object, and the source takes that source's `is_graphic`. A file of another event is `source_media_not_found` |
+| `media_credit` | Optional rights-holder attribution line on the attached file, up to 500 characters. Blank strings store `null`. Omitting it on an existing or copied file keeps the stored value |
+| `media_license` | Optional SPDX licence identifier or URL for the attached file, up to 255 characters. Blank strings store `null`. Omitting it on an existing or copied file keeps the stored value |
 
 A site source names one file, through `upload_id` or `media_id`, or none; both is a 422. Every other field outside this table is a 422 too. `/openapi.json` lists `SourceCreate` and `SourceLinkCreate` among its component schemas.
 
@@ -845,6 +850,8 @@ Stage one file before the event write that uses it: the first layer of the two-l
     "kind": "video",
     "purpose": "source",
     "sha256": "f7c3bcd13f00e8a4b2d4e9b3f1a2c5d6e7f8901234567890abcdef1234567890",
+    "original_sha256": null,
+    "mime": "video/mp4",
     "original_filename": "IMG_2034.MOV",
     "storage_url": "https://<cloudfront-domain>/uploads/….mp4",
     "expires_at": "2026-03-17T09:42:00Z"
@@ -1219,6 +1226,10 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
         "storage_url": "https://<cloudfront-domain>/uploads/….mp4",
         "kind": "video",
         "sha256": "f7c3bcd13f00e8a4b2d4e9b3f1a2c5d6e7f8901234567890abcdef1234567890",
+        "original_sha256": null,
+        "mime": "video/mp4",
+        "credit": null,
+        "license": null,
         "original_filename": "IMG_2034.MOV"
       },
       "warnings": []
@@ -1260,6 +1271,10 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
 | `tags`, `sources[].tags` | The event's tags and each source's, ordered by `name`, on every read that carries them |
 | `sources[].media` | The source's file, `null` for a source that is only URLs. A proof image lives inline in the `proof` HTML as an `img` src |
 | `sources[].media.role` | `source` for a source's file, `proof` for a proof image, derived from the row's parent. Every `MediaRead` carries it, `thumbnail` and snapshot `proof_media` included. Only a `source` image has `_hero` / `_thumb` derivatives, so read a `proof` `storage_url` as is |
+| `sources[].media.original_sha256` | Digest of the uploaded bytes before the metadata strip re-encoded them, or `null` when stored as received (videos, split GIF frames, or unchanged images) |
+| `sources[].media.mime` | Stored MIME type of the file, or `null` when unknown on legacy rows |
+| `sources[].media.credit` | Optional rights-holder credit line, or `null` |
+| `sources[].media.license` | Optional SPDX licence identifier or URL for the file itself, or `null` |
 | `sources[].kind` | `unknown` on a machine source until review |
 | `sources[].warnings` | On a `satellite` or `aircraft` source, what keeps a reader from reopening its image. See [Imagery warnings](#imagery-warnings). Every write answers them too |
 | `detected_from_url` | The post an imported row came from; `null` for a human submit. Read from the event's [`event_detections`](data-model.md#event_detections) row. Not a source |
@@ -2013,7 +2028,7 @@ The last word of `q` also matches as a prefix, so a word you are still typing fi
       "is_graphic": false,
       "owner": { "id": "uuid", "username": "osint_analyst" },
       "geolocators": [{ "id": "uuid", "username": "osint_analyst" }],
-      "media": [{ "id": "uuid", "role": "source", "storage_url": "…", "kind": "image", "sha256": "…", "original_filename": null }],
+      "media": [{ "id": "uuid", "role": "source", "storage_url": "…", "kind": "image", "sha256": "…", "original_sha256": null, "mime": "image/jpeg", "credit": null, "license": null, "original_filename": null }],
       "tags": [{ "id": "uuid", "name": "airstrike" }]
     },
     {
@@ -2522,6 +2537,8 @@ A site is a named area of interest that analysts monitor through dated satellite
   ],
   "upload_id": null,
   "media_id": null,
+  "media_credit": null,
+  "media_license": null,
   "note": "Revetments along the north apron."
 }
 ```
@@ -2533,6 +2550,8 @@ A site is a named area of interest that analysts monitor through dated satellite
 | `links` | 1 to 10 links, each `{url, posted_at, snapshot_url}`, on the rules of a source's [`links`](#sources) |
 | `upload_id` | A file you staged through [`POST /uploads`](#post-uploads), consumed by the write |
 | `media_id` | The file of a `satellite` source of a published, visible event, not flagged graphic. The source takes a new file row on the same stored object. Any other id is `source_media_not_found` |
+| `media_credit` | Optional rights-holder attribution line on the attached file, up to 500 characters |
+| `media_license` | Optional SPDX licence identifier or URL for the attached file, up to 255 characters |
 | `note` | Optional plain text of up to 500 characters on what the source shows. A blank string reads as absent |
 
 A site source names one file, through `upload_id` or `media_id`, or none; both is a 422, and so is any other field. The source must let a reader reopen it at its date: at least one link on a reopenable [imagery provider](imagery.md), or on an unlisted host with an archived copy. Otherwise the write is refused with `imagery_not_reopenable`. A filed source carries the [imagery warnings](#imagery-warnings) of an event's satellite source.

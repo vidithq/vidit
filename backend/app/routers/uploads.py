@@ -26,6 +26,8 @@ def _upload_read(row: Upload) -> UploadRead:
         kind=row.kind,
         purpose=row.purpose,
         sha256=row.sha256,
+        original_sha256=row.original_sha256,
+        mime=row.mime,
         original_filename=row.original_filename,
         storage_url=uploads_service.storage_url_of(row),
         expires_at=row.expires_at,

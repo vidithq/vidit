@@ -306,7 +306,10 @@ erDiagram
         UUID uploader_id FK
         TEXT storage_key
         VARCHAR kind "image | video"
+        VARCHAR purpose "source | proof"
         VARCHAR sha256
+        VARCHAR original_sha256 "nullable, digest before re-encode"
+        VARCHAR mime "nullable, stored MIME type"
         TEXT original_filename "nullable"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ expires_at "24 hours after created_at"
@@ -319,6 +322,10 @@ erDiagram
         TEXT storage_url
         VARCHAR kind
         VARCHAR sha256 "hex-encoded SHA-256 of uploaded bytes"
+        VARCHAR original_sha256 "nullable, digest before re-encode"
+        VARCHAR mime "nullable, stored MIME type"
+        TEXT credit "nullable, rights holder attribution"
+        VARCHAR license "nullable, SPDX identifier or URL"
         TEXT original_filename "nullable, client-supplied filename"
         TIMESTAMPTZ created_at
     }
@@ -929,7 +936,7 @@ Redaction is that one write, and it is still not a delete: an admin blanks `snap
 | `version_no` | `INTEGER` | NOT NULL. The version this row **holds**, not the one that replaced it. |
 | `edited_by_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. The analyst whose edit superseded this version; on version 0, the analyst who published it. NULL once that account is erased: an event legitimately outlives an editor who is not its owner. |
 | `note` | `TEXT` | nullable. The editor's own words about the edit. Bounded to 280 characters by the schema, not the column, which stays unbounded `TEXT`. |
-| `snapshot` | `JSONB` | NOT NULL. The editable fields as they stood (`services/versions.build_snapshot`): `title`, `coords`, `occurred_date`, `occurred_time`, `sources`, `tags`, `conflicts`, `proof` (the HTML string, as `events.proof` stores it), and `proof_media`. `sources` lists each [source](#sources) in the event's source order (`services/versions.source_entry`): `title`, `level`, `kind`, `captured_at`, `capture_position`, `is_graphic`, `links` (each `url`, `posted_at`, `snapshot_url`, `archived_at`), `tags`, and `media`, its file or `null`. A source entry carries no id: a source is filed by its content, not its row. `media` and each `proof_media` entry carry the [media](#media) row whole (`id`, `storage_url`, `kind`, `sha256`, `original_filename`); `proof_media` holds the images this version's own proof body referenced, not every proof image the event holds. Tags and conflicts carry their names alongside their ids, so a version stays readable after a referential row is renamed. `{}` on a redacted version. |
+| `snapshot` | `JSONB` | NOT NULL. The editable fields as they stood (`services/versions.build_snapshot`): `title`, `coords`, `occurred_date`, `occurred_time`, `sources`, `tags`, `conflicts`, `proof` (the HTML string, as `events.proof` stores it), and `proof_media`. `sources` lists each [source](#sources) in the event's source order (`services/versions.source_entry`): `title`, `level`, `kind`, `captured_at`, `capture_position`, `is_graphic`, `links` (each `url`, `posted_at`, `snapshot_url`, `archived_at`), `tags`, and `media`, its file or `null`. A source entry carries no id: a source is filed by its content, not its row. `media` and each `proof_media` entry carry the [media](#media) row whole (`id`, `role`, `storage_url`, `kind`, `sha256`, `original_sha256`, `mime`, `credit`, `license`, `original_filename`); `proof_media` holds the images this version's own proof body referenced, not every proof image the event holds. Tags and conflicts carry their names alongside their ids, so a version stays readable after a referential row is renamed. `{}` on a redacted version. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL. When the edit that superseded this version happened. |
 | `redacted_at` | `TIMESTAMPTZ` | nullable. When an admin blanked this version's content. NULL on every ordinary row. |
 | `redacted_by_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. Which admin redacted it. NULL once that account is erased; the readable trail is the `audit_log` row the same write files. |
@@ -1492,8 +1499,12 @@ flowchart LR
 | `source_id` | `UUID` | FK → `sources.id` ON DELETE CASCADE, nullable. The source this file belongs to. UNIQUE (`uq_media_source_id`): one file per source. |
 | `event_id` | `UUID` | FK → `events.id` ON DELETE CASCADE, nullable, indexed. The event whose proof body displays this image. |
 | `storage_url` | `TEXT` | NOT NULL. An S3 or CloudFront URL. Several rows may hold the same value: see Reference counting below. |
-| `kind` | `VARCHAR(10)` | NOT NULL, CHECK in `('image', 'video')` (constraint `ck_media_kind_valid`). The stored MIME type is not a column: an analyst's upload keeps the accepted type it arrived as, and a machine-imported photo is re-encoded to one format at ingest whichever entry read the post; see [`ingestion.md`](ingestion.md#the-contract). |
+| `kind` | `VARCHAR(10)` | NOT NULL, CHECK in `('image', 'video')` (constraint `ck_media_kind_valid`). |
 | `sha256` | `VARCHAR(64)` | NOT NULL. Hex-encoded SHA-256 of the uploaded bytes, captured at upload time. A stable content fingerprint that survives storage-class changes and copies, unlike the S3 ETag, which is an MD5 for non-multipart uploads and is not stable across copies. **The hash is computed on the bytes that land on S3, for images after the EXIF strip, so an auditor downloading the public URL can independently verify it.** |
+| `original_sha256` | `VARCHAR(64)` | nullable, indexed. Hex-encoded SHA-256 of the file as received, before the metadata strip re-encoded it. Set only when the strip changed the bytes, so a video, a split GIF frame, or a file stored as sent holds `NULL`. |
+| `mime` | `VARCHAR(100)` | nullable. Stored MIME type of the object, such as `image/jpeg`, `image/png`, or `video/mp4`. Split GIF frames record `image/png`. |
+| `credit` | `TEXT` | nullable. Attribution line requested by the rights holder, such as `© Orbital Imagery`. |
+| `license` | `VARCHAR(255)` | nullable. SPDX licence identifier or URL of the licence or rights statement for the file itself. |
 | `original_filename` | `TEXT` | nullable. The client-supplied filename, for example `IMG_1234.jpg`. Surfaced on the public read API so investigators can trace evidence back to a source post by filename. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` |
 
@@ -1504,6 +1515,7 @@ flowchart LR
 
 **Indexes:**
 - `ix_media_sha256` on `(sha256)`: backs "find every row with this content hash" audit and dedup queries.
+- `ix_media_original_sha256` on `(original_sha256)`: backs lookups by the pre-strip digest of an uploaded file.
 - `ix_media_storage_url` on `(storage_url)`: backs the reference count below, "every row naming this object".
 - `uq_media_source_id` on `(source_id)`, and the index on `(event_id)`: serve each parent's read and its cascade.
 
@@ -1527,6 +1539,8 @@ A source file or proof image stored ahead of the event write that references it:
 | `kind` | `VARCHAR(10)` | NOT NULL, CHECK in `('image', 'video')` (constraint `ck_uploads_kind_valid`). |
 | `purpose` | `VARCHAR(10)` | NOT NULL, default `'source'`, CHECK in `('source', 'proof')` (constraint `ck_uploads_purpose_valid`). Separates source uploads from proof image uploads so neither can be promoted into the other slot. |
 | `sha256` | `VARCHAR(64)` | NOT NULL. As on [`media`](#media), carried onto the `media` row. |
+| `original_sha256` | `VARCHAR(64)` | nullable. As on [`media`](#media), carried onto the `media` row. |
+| `mime` | `VARCHAR(100)` | nullable. Stored MIME type, carried onto the `media` row. |
 | `original_filename` | `TEXT` | nullable. The sanitized client filename, carried onto the `media` row. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` |
 | `expires_at` | `TIMESTAMPTZ` | NOT NULL. 24 hours after `created_at` (`UPLOAD_TTL` in [`models/upload.py`](../backend/app/models/upload.py)). A write naming the row after this instant is refused with `upload_expired`. |

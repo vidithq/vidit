@@ -280,28 +280,59 @@ def apply_sources(db: Session, geo: Event, planned: list[PlannedSource]) -> list
             source.is_graphic = p.is_graphic
             source.links = links_by_source[index]
             source.tags = p.tags
-            _attach_file(db, source, upload=p.upload, copy_of=p.copy_of)
+            if p.keeps_media and source.media is not None:
+                if "media_credit" in p.spec.model_fields_set:
+                    source.media.credit = p.spec.media_credit
+                if "media_license" in p.spec.model_fields_set:
+                    source.media.license = p.spec.media_license
+            else:
+                _attach_file(
+                    db,
+                    source,
+                    upload=p.upload,
+                    copy_of=p.copy_of,
+                    credit=p.spec.media_credit,
+                    license=p.spec.media_license,
+                    credit_set="media_credit" in p.spec.model_fields_set,
+                    license_set="media_license" in p.spec.model_fields_set,
+                )
     db.flush()
     db.expire(geo, ["sources"])
     return removed
 
 
 def _attach_file(
-    db: Session, source: Source, *, upload: Upload | None, copy_of: Media | None
+    db: Session,
+    source: Source,
+    *,
+    upload: Upload | None,
+    copy_of: Media | None,
+    credit: str | None = None,
+    license: str | None = None,
+    credit_set: bool = False,
+    license_set: bool = False,
 ) -> None:
     """Give ``source`` its file: a taken upload, whose staged row goes, or a new row on the
     stored object of ``copy_of``."""
     origin: Upload | Media
     if upload is not None:
         origin, storage_url = upload, uploads.storage_url_of(upload)
+        credit_value = credit if credit_set else None
+        license_value = license if license_set else None
     elif copy_of is not None:
         origin, storage_url = copy_of, copy_of.storage_url
+        credit_value = credit if credit_set else copy_of.credit
+        license_value = license if license_set else copy_of.license
     else:
         return
     source.media = Media(
         storage_url=storage_url,
         kind=origin.kind,
         sha256=origin.sha256,
+        original_sha256=origin.original_sha256,
+        mime=origin.mime,
+        credit=credit_value,
+        license=license_value,
         original_filename=origin.original_filename,
     )
     if upload is not None:
@@ -316,6 +347,10 @@ def file_source(
     uploader: User,
     upload_id: uuid.UUID | None,
     copy_of: Media | None,
+    credit: str | None = None,
+    license: str | None = None,
+    credit_set: bool = False,
+    license_set: bool = False,
 ) -> Source:
     """Stage a new source outside an event write, such as a site source: its links and its file.
     Not committed."""
@@ -324,7 +359,16 @@ def file_source(
         db, uploader=uploader, upload_ids=[upload_id] if upload_id else []
     )
     source.links = _link_rows(source, cleaned)
-    _attach_file(db, source, upload=staged.get(upload_id) if upload_id else None, copy_of=copy_of)
+    _attach_file(
+        db,
+        source,
+        upload=staged.get(upload_id) if upload_id else None,
+        copy_of=copy_of,
+        credit=credit,
+        license=license,
+        credit_set=credit_set,
+        license_set=license_set,
+    )
     db.add(source)
     return source
 
@@ -358,17 +402,43 @@ def comparable(sources: Iterable[Source] | Iterable[PlannedSource], *, archives:
             point = [position.lat, position.lng] if position else None
             if item.keeps_media and item.stored is not None and item.stored.media is not None:
                 file: str | None = item.stored.media.storage_url
+                media_credit = (
+                    item.spec.media_credit
+                    if "media_credit" in item.spec.model_fields_set
+                    else item.stored.media.credit
+                )
+                media_license = (
+                    item.spec.media_license
+                    if "media_license" in item.spec.model_fields_set
+                    else item.stored.media.license
+                )
             elif item.copy_of is not None:
                 file = item.copy_of.storage_url
+                media_credit = (
+                    item.spec.media_credit
+                    if "media_credit" in item.spec.model_fields_set
+                    else item.copy_of.credit
+                )
+                media_license = (
+                    item.spec.media_license
+                    if "media_license" in item.spec.model_fields_set
+                    else item.copy_of.license
+                )
             elif item.upload is not None:
                 file = f"upload:{item.upload.id}"
+                media_credit = item.spec.media_credit
+                media_license = item.spec.media_license
             else:
                 file = None
+                media_credit = None
+                media_license = None
         else:
             fields = item
             shape = versions.point_shape(item.capture_position)
             point = [shape["lat"], shape["lng"]] if shape else None
             file = item.media.storage_url if item.media is not None else None
+            media_credit = item.media.credit if item.media is not None else None
+            media_license = item.media.license if item.media is not None else None
         value = {
             "title": fields.title,
             "level": fields.level,
@@ -382,6 +452,8 @@ def comparable(sources: Iterable[Source] | Iterable[PlannedSource], *, archives:
             ),
             "tags": sorted(str(tag.id) for tag in item.tags),
             "file": file,
+            "media_credit": media_credit,
+            "media_license": media_license,
         }
         entries.append(json.dumps(value, sort_keys=True, default=str))
     return entries

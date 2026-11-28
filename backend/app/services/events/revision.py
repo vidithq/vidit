@@ -13,9 +13,11 @@ from sqlalchemy.orm import Session
 from app.cache import points_cache
 from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, STATUS_REQUESTED, Event
 from app.models.user import User
+from app.schemas.media import ProofMediaCreate
 from app.services import geolocator_credit, notifications, versions
 from app.services.event_filters import lock_event
 from app.services.permissions import ensure_owner
+from app.services.sanitize import extract_image_srcs
 
 from .coordinates import validate_coordinates
 from .errors import EventStateError, NothingChangedError, VersionMismatchError
@@ -26,6 +28,23 @@ from .sources import comparable
 # The states this write accepts. The first two are version 0 and leave it published.
 _UNPUBLISHED = (STATUS_REQUESTED, STATUS_DETECTED)
 _WRITABLE = (*_UNPUBLISHED, STATUS_GEOLOCATED)
+
+
+def _proof_media_moves(geo: Event, proof_html: str, entries: list[ProofMediaCreate]) -> bool:
+    """True when ``entries`` changes ``credit`` or ``license`` on a kept proof image."""
+    if not entries:
+        return False
+    displayed = set(extract_image_srcs(proof_html))
+    by_url = {m.storage_url: m for m in geo.media if m.storage_url in displayed}
+    for entry in entries:
+        row = by_url.get(entry.storage_url)
+        if row is None:
+            continue
+        if "credit" in entry.model_fields_set and row.credit != entry.credit:
+            return True
+        if "license" in entry.model_fields_set and row.license != entry.license:
+            return True
+    return False
 
 
 def save_version(
@@ -90,6 +109,7 @@ def save_version(
         publishing
         or not versions.matches_current(current_snapshot, proposed)
         or comparable(geo.sources, archives=False) != comparable(planned, archives=False)
+        or _proof_media_moves(geo, proof, prepared.proof_media)
     )
     # Archived copies are their own leg: only a pasted copy moves.
     copies_move = comparable(geo.sources, archives=True) != comparable(planned, archives=True)

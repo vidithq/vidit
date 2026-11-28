@@ -6,6 +6,8 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ### Added
 
+- `POST /uploads` and every media read carry `original_sha256` (the pre-strip digest when intake re-encoded the file) and `mime`; media reads also carry optional `credit` and `license`, writable on source and proof media.
+
 - `GET /users/{username}/followers` and `GET /users/{username}/following` return cursor-paged lists of live accounts, and clicking the follower or following counts on a profile opens a dialog with both lists.
 - Settings mints personal API tokens, each shown once, and lists and revokes them; an API client sends one as `Authorization: Bearer` to act as your account without a browser session, everywhere but token management and the admin routes.
 - The admin console runs the maintenance jobs (reap reset tokens, reap pending registrations, send completion digests) and lists their counts, redacts one filed version of an event, and hides or restores a collection by ID or link.

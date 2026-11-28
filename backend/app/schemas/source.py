@@ -20,7 +20,7 @@ from app.models.source import (
     SourceKind,
     SourceLevel,
 )
-from app.schemas.media import MediaRead
+from app.schemas.media import MediaCredit, MediaLicense, MediaRead
 from app.schemas.tag import TagRead
 from app.services.imagery import ImageryKind, ProviderGroup, SourceWarningCode
 
@@ -95,6 +95,8 @@ class SourceCreate(BaseModel):
     tag_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     upload_id: uuid.UUID | None = None
     media_id: uuid.UUID | None = None
+    media_credit: MediaCredit | None = None
+    media_license: MediaLicense | None = None
 
     @model_validator(mode="after")
     def _one_file(self) -> "SourceCreate":
@@ -164,6 +166,8 @@ class UploadRead(BaseModel):
     kind: MediaKind
     purpose: MediaRole
     sha256: str
+    original_sha256: str | None = None
+    mime: str | None = None
     original_filename: str | None
     # Where the stored file renders, so the form can preview it.
     storage_url: str

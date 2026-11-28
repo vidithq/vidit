@@ -56,6 +56,7 @@ def event_form_from(body: EventWriteBase) -> EventForm:
         occurred_date=body.occurred_date,
         occurred_time=body.occurred_time,
         sources=body.sources,
+        proof_media=body.proof_media,
     )
 
 

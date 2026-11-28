@@ -347,6 +347,8 @@ async def _store_media(
             storage_url=result.url,
             kind=_media_type(item.prepared.content_type),
             sha256=result.sha256,
+            original_sha256=result.original_sha256,
+            mime=result.mime,
         )
         if item.role == "source":
             source_media = media
@@ -576,6 +578,10 @@ async def _upsert_one(
                         storage_url=footage.storage_url,
                         kind=footage.kind,
                         sha256=footage.sha256,
+                        original_sha256=footage.original_sha256,
+                        mime=footage.mime,
+                        credit=footage.credit,
+                        license=footage.license,
                         original_filename=footage.original_filename,
                     )
                     if footage is not None

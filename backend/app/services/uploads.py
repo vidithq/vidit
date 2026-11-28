@@ -147,6 +147,8 @@ async def _record(
                 kind=kind,
                 purpose=purpose,
                 sha256=result.sha256,
+                original_sha256=result.original_sha256,
+                mime=result.mime,
                 original_filename=original_filename,
                 expires_at=now + UPLOAD_TTL,
             )
@@ -282,7 +284,9 @@ async def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, 
         .first()
     )
     key = get_storage().key_from_url(url) if proof is not None else None
-    content_type = content_type_of_key(key) if key is not None else None
+    content_type = (
+        (proof.mime or content_type_of_key(key)) if proof is not None and key is not None else None
+    )
     if proof is None or key is None or content_type is None:
         raise ProofImageNotFoundError(
             "This image is not a stored proof image of an event you edit."
@@ -294,7 +298,7 @@ async def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, 
         data=data,
         content_type=content_type,
         now=now,
-        store=upload_source_copy,
+        store=lambda payload, ct: upload_source_copy(payload, ct, proof.original_sha256),
         name=proof.original_filename,
     )
 

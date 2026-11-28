@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, time
 
 from geoalchemy2.elements import WKBElement
@@ -13,6 +13,7 @@ from app.models.conflict import Conflict
 from app.models.event import Event
 from app.models.tag import Tag
 from app.models.user import User
+from app.schemas.media import ProofMediaCreate
 from app.schemas.source import SourceCreate
 from app.services import uploads
 from app.services.evidence_intake import attach_evidence_and_commit
@@ -38,6 +39,7 @@ class EventForm:
     tag_ids: list[uuid.UUID]
     conflict_ids: list[uuid.UUID]
     sources: list[SourceCreate]
+    proof_media: list[ProofMediaCreate] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,7 @@ class PreparedForm:
     tags: list[Tag]
     conflicts: list[Conflict]
     sources: list[PlannedSource]
+    proof_media: list[ProofMediaCreate] = field(default_factory=list)
 
 
 def prepare_form(
@@ -66,7 +69,13 @@ def prepare_form(
         _require_conflict(conflicts)
     planned = plan_sources(db, geo=geo, specs=form.sources, uploader=uploader)
     check_publish_floor(planned_floor(planned))
-    return PreparedForm(proof=proof, tags=tags, conflicts=conflicts, sources=planned)
+    return PreparedForm(
+        proof=proof,
+        tags=tags,
+        conflicts=conflicts,
+        sources=planned,
+        proof_media=list(form.proof_media),
+    )
 
 
 def write_form(
@@ -105,6 +114,7 @@ def commit_form(
         ),
         sweep_context=sweep_context,
         removed=removed,
+        proof_media=prepared.proof_media,
     )
     db.refresh(geo)
     return geo
