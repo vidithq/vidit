@@ -719,3 +719,109 @@ def test_profile_includes_follow_counters_and_is_following(db, make_user):
     assert authed["followers_count"] == 2
     assert authed["following_count"] == 1
     assert authed["is_following"] is True
+
+
+# GET /users/{username}/followers and /following
+
+
+@pytest.mark.parametrize("kind", ["followers", "following"])
+def test_follow_list_empty_and_anonymous(db, make_user, kind):
+    target = make_user("target")
+    resp = client.get(f"/api/v1/users/{target.username}/{kind}")
+    assert resp.status_code == 200
+    assert resp.json() == []
+    assert "Link" not in resp.headers
+
+
+@pytest.mark.parametrize("kind", ["followers", "following"])
+def test_follow_list_404_for_unknown_or_soft_deleted_user(db, make_user, kind):
+    assert client.get(f"/api/v1/users/ghost-{uuid.uuid4().hex}/{kind}").status_code == 404
+
+    gone = make_user("gone")
+    gone.deleted_at = datetime.now(UTC)
+    db.commit()
+    assert client.get(f"/api/v1/users/{gone.username}/{kind}").status_code == 404
+
+
+def test_follow_lists_return_ordered_live_users_with_author_ref_fields(db, make_user):
+    target = make_user("target")
+    older = make_user("older")
+    newer = make_user("newer")
+    newer.avatar_url = "https://cdn.example/newer.jpg"
+    deleted = make_user("deleted")
+    deleted.deleted_at = datetime.now(UTC)
+    followed_older = make_user("folold")
+    followed_newer = make_user("folnew")
+
+    t1 = datetime(2026, 5, 1, 10, 0, tzinfo=UTC)
+    t2 = datetime(2026, 5, 2, 10, 0, tzinfo=UTC)
+    db.add_all(
+        [
+            Follow(follower_id=older.id, followed_id=target.id, created_at=t1),
+            Follow(follower_id=newer.id, followed_id=target.id, created_at=t2),
+            Follow(follower_id=deleted.id, followed_id=target.id, created_at=t2),
+            Follow(follower_id=target.id, followed_id=followed_older.id, created_at=t1),
+            Follow(follower_id=target.id, followed_id=followed_newer.id, created_at=t2),
+            Follow(follower_id=target.id, followed_id=deleted.id, created_at=t2),
+        ]
+    )
+    db.commit()
+
+    followers = client.get(f"/api/v1/users/{target.username}/followers")
+    assert followers.status_code == 200
+    assert followers.json() == [
+        {"id": str(newer.id), "username": newer.username, "avatar_url": newer.avatar_url},
+        {"id": str(older.id), "username": older.username, "avatar_url": None},
+    ]
+
+    following = client.get(f"/api/v1/users/{target.username}/following")
+    assert following.status_code == 200
+    assert following.json() == [
+        {"id": str(followed_newer.id), "username": followed_newer.username, "avatar_url": None},
+        {"id": str(followed_older.id), "username": followed_older.username, "avatar_url": None},
+    ]
+
+    profile = client.get(f"/api/v1/users/{target.username}").json()
+    assert profile["followers_count"] == 2
+    assert profile["following_count"] == 2
+
+
+@pytest.mark.parametrize("kind", ["followers", "following"])
+def test_follow_list_cursor_pagination_and_validation(db, make_user, kind):
+    target = make_user("target")
+    peers = [make_user(f"peer{i}") for i in range(5)]
+    tie = datetime(2026, 5, 10, 12, 0, tzinfo=UTC)
+    for i, peer in enumerate(peers):
+        # First two share a timestamp to exercise the user-id tiebreaker.
+        at = tie if i < 2 else datetime(2026, 5, 10, 12, i, tzinfo=UTC)
+        edge = (
+            Follow(follower_id=peer.id, followed_id=target.id, created_at=at)
+            if kind == "followers"
+            else Follow(follower_id=target.id, followed_id=peer.id, created_at=at)
+        )
+        db.add(edge)
+    db.commit()
+
+    walked = _walk({}, f"/api/v1/users/{target.username}/{kind}?limit=2")
+    assert len(walked) == 5
+    assert [row["id"] for row in walked] == [
+        str(p.id)
+        for p in sorted(
+            peers,
+            key=lambda p: (
+                tie
+                if peers.index(p) < 2
+                else datetime(2026, 5, 10, 12, peers.index(p), tzinfo=UTC),
+                p.id,
+            ),
+            reverse=True,
+        )
+    ]
+
+    capped = client.get(f"/api/v1/users/{target.username}/{kind}?limit={MAX_PAGE_SIZE + 50}")
+    assert capped.status_code == 200
+    assert len(capped.json()) == 5
+    assert "Link" not in capped.headers
+
+    for bad in ("limit=0", "limit=abc", "cursor=garbage"):
+        assert client.get(f"/api/v1/users/{target.username}/{kind}?{bad}").status_code == 422

@@ -16,7 +16,7 @@ from app.schemas.invite_code import (
 from app.schemas.organization import OrganizationMembershipRead
 from app.schemas.preferences import UserPreferencesRead, UserPreferencesUpdate
 from app.schemas.profile import UserProfile
-from app.schemas.user import UserRead, UserStatsRead, UserUpdate
+from app.schemas.user import AuthorRef, UserRead, UserStatsRead, UserUpdate
 from app.services import collections as collections_service
 from app.services import organizations as organizations_service
 from app.services import preferences as preferences_service
@@ -180,6 +180,63 @@ def get_user_organizations(
     """The organizations an analyst belongs to, by name, with their role in each."""
     user = _get_live_user_or_404(db, username)
     return organizations_service.list_memberships(db, user)
+
+
+def _follow_list(
+    request: Request,
+    response: Response,
+    db: Session,
+    *,
+    username: str,
+    direction: social.FollowDirection,
+    limit: int,
+    cursor: str | None,
+) -> list[AuthorRef]:
+    user = _get_live_user_or_404(db, username)
+    size = page_size(limit)
+    window = social.list_follows(
+        db,
+        user_id=user.id,
+        direction=direction,
+        limit=size,
+        cursor=decode_cursor(cursor),
+    )
+    rows = paged(request, response, window, size, lambda row: encode_cursor(row[1], row[0].id))
+    return [AuthorRef.model_validate(row[0]) for row in rows]
+
+
+@router.get("/{username}/followers", response_model=list[AuthorRef])
+@authenticated_read_quota
+@limiter.limit("120/minute")
+def get_user_followers(
+    request: Request,
+    response: Response,
+    username: str,
+    db: DB,
+    limit: int = Query(MAX_PAGE_SIZE, ge=1),
+    cursor: Cursor = None,
+) -> list[AuthorRef]:
+    """Analysts following an analyst, newest first (``Link: rel="next"`` cursor)."""
+    return _follow_list(
+        request, response, db, username=username, direction="followers", limit=limit, cursor=cursor
+    )
+
+
+@router.get("/{username}/following", response_model=list[AuthorRef])
+@authenticated_read_quota
+@limiter.limit("120/minute")
+def get_user_following(
+    request: Request,
+    response: Response,
+    username: str,
+    db: DB,
+    limit: int = Query(MAX_PAGE_SIZE, ge=1),
+    cursor: Cursor = None,
+) -> list[AuthorRef]:
+    """Analysts an analyst follows, newest first (``Link: rel="next"`` cursor)."""
+    return _follow_list(
+        request, response, db, username=username, direction="following", limit=limit, cursor=cursor
+    )
 
 
 @router.post("/{username}/follow", status_code=status.HTTP_204_NO_CONTENT)
