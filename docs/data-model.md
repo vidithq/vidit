@@ -186,9 +186,20 @@ erDiagram
         UUID requested_by_id FK "nullable, who opened the request"
         VARCHAR title
         GEOMETRY coords "nullable, the subject; required at geolocated"
+        VARCHAR location_confidence "nullable, certain | probable | possible | refuted"
+        FLOAT location_radius_m "nullable, positive radius in metres"
+        GEOMETRY location_footprint "nullable, Polygon or MultiPolygon"
         TEXT proof "sanitized HTML"
         DATE occurred_date "nullable"
         TIME occurred_time "nullable, optional UTC hour"
+        VARCHAR_ARRAY topics "Wikidata QIDs"
+        VARCHAR license "nullable, SPDX identifier or URL"
+        VARCHAR origin_tool "nullable, originating OSA tool"
+        TEXT origin_url "nullable, originating record URL"
+        TIMESTAMPTZ withdrawn_at "nullable, OSA withdrawal timestamp"
+        TEXT withdrawn_reason "nullable, OSA withdrawal reason"
+        UUID osa_id "nullable, external OSA UUID"
+        JSONB osa_extensions "default {}, preserved OSA extensions"
         TIMESTAMPTZ requested_at "nullable, entered requested"
         TIMESTAMPTZ detected_at "nullable, entered detected"
         TIMESTAMPTZ geolocated_at "nullable, entered geolocated"
@@ -201,6 +212,29 @@ erDiagram
         INTEGER version_no "which version the live row is: 0 until published"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
+    }
+
+    event_times {
+        UUID id PK
+        UUID event_id FK
+        TEXT value "OSA date, instant with offset, or interval"
+        VARCHAR role "occurred | observed | valid"
+        UUID source_id FK "nullable, required when role is observed"
+        VARCHAR confidence "nullable, certain | probable | possible | refuted"
+        INTEGER position "statement order"
+        JSONB osa_extensions "default {}, preserved OSA extensions"
+    }
+
+    event_proof_points {
+        UUID id PK
+        UUID event_id FK
+        GEOMETRY coords "POINT in WGS84"
+        VARCHAR role "landmark | candidate | camera"
+        TEXT label "nullable, short point label"
+        UUID source_id FK "nullable, required when role is camera"
+        VARCHAR confidence "nullable, certain | probable | possible | refuted"
+        INTEGER position "point order"
+        JSONB osa_extensions "default {}, preserved OSA extensions"
     }
 
     event_versions {
@@ -586,6 +620,10 @@ erDiagram
     users ||--o{ approval_requests : "requester_id"
     users |o--o{ approval_requests : "target_user_id"
     events ||--o{ event_versions : "event_id"
+    events ||--o{ event_times : "event_id"
+    sources |o--o{ event_times : "source_id"
+    events ||--o{ event_proof_points : "event_id"
+    sources |o--o{ event_proof_points : "source_id"
     users |o--o{ event_versions : "edited_by_id"
     users |o--o{ event_versions : "redacted_by_id"
     events |o--o{ content_reports : "event_id"
@@ -791,9 +829,20 @@ One row represents one event across its whole lifecycle. `status` tracks the lif
 | `requested_by_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. Records who opened the request. This is preserved across fulfilment so the identity of the requester is not erased. NULL for a directly submitted geolocation. |
 | `title` | `VARCHAR(255)` | NOT NULL |
 | `coords` | `GEOMETRY(Point, 4326)` | nullable. The subject: what the footage shows. Tied to `status` by `ck_events_coords_status`: required for `geolocated`, optional otherwise. A `requested` request may carry an approximate guess. Each event has one subject point. |
+| `location_confidence` | `VARCHAR(16)` | nullable. OSA location confidence: `certain`, `probable`, `possible` or `refuted`. |
+| `location_radius_m` | `DOUBLE PRECISION` | nullable. Radius in metres of the smallest circle around `coords` that contains the place; strictly positive when set. |
+| `location_footprint` | `GEOMETRY(Geometry, 4326)` | nullable. Outline of a place as a GeoJSON `Polygon` or `MultiPolygon` in WGS84. |
 | `proof` | `TEXT` | NOT NULL. Sanitized HTML, on the [rich text](api.md#rich-text) rules. A human submit carries the analyst's write-up, and a machine detection carries the tweet or thread text, one `p` per line, followed by its proof images as `img`. A submission with no proof body, or a body with no text and no image, stores `''`, not NULL. |
-| `occurred_date` | `DATE` | nullable in every status. When the depicted event happened. NULL when unknown: the footage doesn't always establish the date, and it renders as *Unknown*. For a machine detection, this is provisionally the originating post's date; the owner corrects it at submit. |
-| `occurred_time` | `TIME` | nullable. An optional time of day for `occurred_date`, in UTC. NULL when the hour is unknown. |
+| `occurred_date` | `DATE` | nullable in every status. Fast projection of the primary `occurred` entry in [`event_times`](#event_times). NULL when unknown or when only a year or month is known. For a machine detection, this is provisionally the originating post's date; the owner corrects it at submit. |
+| `occurred_time` | `TIME` | nullable. Optional UTC time of day projected from the primary `occurred` entry in [`event_times`](#event_times). NULL when the hour is unknown. |
+| `topics` | `VARCHAR(32)[]` | NOT NULL, `server_default '{}'`. Unique Wikidata item identifiers matching `^Q[1-9][0-9]*$`. |
+| `license` | `VARCHAR(512)` | nullable. SPDX licence identifier or `http(s)` URL for the event data. |
+| `origin_tool` | `VARCHAR(64)` | nullable. Lowercase OSA tool identifier matching `^[a-z][a-z0-9_]{0,63}$`. |
+| `origin_url` | `TEXT` | nullable. Event URL in the originating OSA tool. Requires `origin_tool`. |
+| `withdrawn_at` | `TIMESTAMPTZ` | nullable. Timestamp when the authors withdrew the event in OSA. Paired with `withdrawn_reason`. |
+| `withdrawn_reason` | `TEXT` | nullable. Non-blank explanation for an OSA withdrawal. Paired with `withdrawn_at`. |
+| `osa_id` | `UUID` | nullable. External OSA 0.3.0 UUID for exchange round-trips; unique per `owner_id` when set. |
+| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Namespaced OSA extension fields preserved across round-trips. |
 | `requested_at` | `TIMESTAMPTZ` | nullable. Stamped when the event entered `requested`. |
 | `detected_at` | `TIMESTAMPTZ` | nullable. Stamped when a machine produced it, entering `detected`. The provenance of an imported row is its [`event_detections`](#event_detections) row. |
 | `geolocated_at` | `TIMESTAMPTZ` | nullable. Stamped when a person vouched for it and published it, entering `geolocated`. |
@@ -815,6 +864,11 @@ The evidence is not on this row. An event's footage, its URLs and the capture po
 - `ck_events_closed_stamp` (`status <> 'closed' OR closed_at IS NOT NULL`) and `ck_events_geolocated_stamp` (`status <> 'geolocated' OR geolocated_at IS NOT NULL`). These tie the terminal stamps to status. An app path that forgets to stamp is rejected at write time, not stored as silent bad data.
 - `ck_events_version_published`: `(version_no = 0) = (COALESCE(before_closed_status, status) IN ('requested', 'detected'))`. A row that was never published is version 0, and a published row, retracted or not, is version 1 or more.
 - `ck_events_before_closed_status`: `(status = 'closed' AND before_closed_status IS NOT NULL AND before_closed_status IN ('requested', 'detected', 'geolocated')) OR (status <> 'closed' AND before_closed_status IS NULL)`. The field is non-NULL and in-domain exactly when `closed`, and NULL otherwise. The explicit `IS NOT NULL` clause is required: `NULL IN (...)` evaluates to unknown, not false, so without it a `closed` row could keep a NULL discriminator and slip through.
+- `ck_events_location_confidence_valid`: `location_confidence IS NULL OR location_confidence IN ('certain', 'probable', 'possible', 'refuted')`.
+- `ck_events_location_radius_positive`: `location_radius_m IS NULL OR location_radius_m > 0`.
+- `ck_events_location_footprint_type`: `location_footprint IS NULL OR GeometryType(location_footprint) IN ('POLYGON', 'MULTIPOLYGON')`.
+- `ck_events_origin_tool`: `origin_url IS NULL OR origin_tool IS NOT NULL`.
+- `ck_events_withdrawn_pair`: `(withdrawn_at IS NULL) = (withdrawn_reason IS NULL) AND (withdrawn_reason IS NULL OR btrim(withdrawn_reason) <> '')`.
 
 **Temporal fields: five kinds of time.** A geolocation carries several timestamps. Each marks a different point on the path from an event to a Vidit row. They are distinct by design:
 
@@ -842,8 +896,54 @@ event happens ──▶ media captured ──▶ media posted at a URL ──▶
 - `ix_events_status_created_at` on `(status, created_at)`. The requested view, the map, and the detections queue all filter on `status`, newest first.
 - `ix_events_created_at_id` on `(created_at, id)`. Backs the keyset that the capped list endpoints page on. `GET /events` and `GET /events/detections` order by `created_at DESC, id DESC` and cut each page with a row comparison over that pair; see [`api.md`](api.md#pagination).
 - `ix_events_timeline_at_id` on `(feed_at, id)`, where `feed_at` is `coalesce(CASE WHEN status = 'requested' THEN requested_at WHEN status = 'detected' THEN detected_at ELSE geolocated_at END, created_at)`. Partial: visible (`deleted_at` and `hidden_at` NULL) `geolocated`, `requested` and `detected` rows. Backs the keyset of [`GET /feed`](api.md#get-feed), which orders by `feed_at DESC, id DESC`, so a page reads the index in order instead of sorting. The expression matches `models/event.feed_at` exactly; the planner ignores the index on any difference.
+- `ix_events_location_footprint`: GIST index on `(location_footprint)`. Supports spatial queries on event footprints.
+- `uq_events_owner_osa_id`: unique partial index on `(owner_id, osa_id) WHERE osa_id IS NOT NULL`. Keeps each OSA event identifier unique per owner.
+- `ix_events_osa_id`: B-tree index on `(osa_id)`. Supports lookups by OSA event identifier.
 
-> `coords` and `sources.capture_position` are PostGIS points in WGS84 (SRID 4326, standard GPS coordinates). GeoAlchemy2 exposes them as `.lat` and `.lng` through `WKBElement`, or as `ST_X` and `ST_Y` in raw SQL.
+> `coords`, `location_footprint`, `event_proof_points.coords`, and `sources.capture_position` are PostGIS geometries in WGS84 (SRID 4326, standard GPS coordinates). GeoAlchemy2 exposes points as `.lat` and `.lng` through `WKBElement`, or as `ST_X` and `ST_Y` in raw SQL.
+
+---
+
+### `event_times`
+
+Dated OSA 0.3.0 time statements attached to an event. `events.occurred_date` and `events.occurred_time` project the first `occurred` row for fast filtering and sorting.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `id` | `UUID` | PK, default `uuid4()` |
+| `event_id` | `UUID` | FK → `events.id` ON DELETE CASCADE, NOT NULL |
+| `value` | `TEXT` | NOT NULL. OSA date (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`, optional `~`/`?`/`%`), RFC 3339 instant with offset, or interval of two dates or two instants (`..` for an open bound). |
+| `role` | `VARCHAR(16)` | NOT NULL, `server_default 'occurred'`, `ck_event_times_role_valid`: `'occurred'`, `'observed'` or `'valid'`. |
+| `source_id` | `UUID` | FK → `sources.id` ON DELETE CASCADE, nullable. Required when `role = 'observed'` (`ck_event_times_observed_source`). |
+| `confidence` | `VARCHAR(16)` | nullable, `ck_event_times_confidence_valid`: `'certain'`, `'probable'`, `'possible'` or `'refuted'`. |
+| `position` | `INTEGER` | NOT NULL, `server_default 0`. Statement order on the event. |
+| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Preserved OSA extension fields. |
+
+**Indexes:**
+- `ix_event_times_event_id` on `(event_id)`.
+- `ix_event_times_source_id` on `(source_id)`.
+
+---
+
+### `event_proof_points`
+
+Places shown in an event's proof besides the concluded `events.coords`. Rows with `role = 'camera'` stay synced with `sources.capture_position` on event writes.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `id` | `UUID` | PK, default `uuid4()` |
+| `event_id` | `UUID` | FK → `events.id` ON DELETE CASCADE, NOT NULL |
+| `coords` | `GEOMETRY(Point, 4326)` | NOT NULL. WGS84 point. |
+| `role` | `VARCHAR(16)` | NOT NULL, `ck_event_proof_points_role_valid`: `'landmark'`, `'candidate'` or `'camera'`. |
+| `label` | `TEXT` | nullable. Short name for the point. |
+| `source_id` | `UUID` | FK → `sources.id` ON DELETE CASCADE, nullable. Required when `role = 'camera'` (`ck_event_proof_points_camera_source`). |
+| `confidence` | `VARCHAR(16)` | nullable, `ck_event_proof_points_confidence_valid`: `'certain'`, `'probable'`, `'possible'` or `'refuted'`. |
+| `position` | `INTEGER` | NOT NULL, `server_default 0`. Point order on the event. |
+| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Preserved OSA extension fields. |
+
+**Indexes:**
+- `ix_event_proof_points_event_id` on `(event_id)`.
+- `ix_event_proof_points_source_id` on `(source_id)`.
 
 ---
 

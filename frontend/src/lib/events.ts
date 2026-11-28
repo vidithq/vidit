@@ -409,8 +409,18 @@ export function snapshotToEventView(
       null,
     title: asString(snapshot.title, current.title),
     coords: asCoords(snapshot.coords),
+    location_confidence: (snapshot.location_confidence as EventDetail["location_confidence"]) ?? null,
+    location_radius_m: typeof snapshot.location_radius_m === "number" ? snapshot.location_radius_m : null,
+    location_footprint: (snapshot.location_footprint as EventDetail["location_footprint"]) ?? null,
     occurred_date: asNullableString(snapshot.occurred_date),
     occurred_time: asNullableString(snapshot.occurred_time),
+    times: asList<NonNullable<EventDetail["times"]>[number]>(snapshot.times),
+    proof_points: asList<NonNullable<EventDetail["proof_points"]>[number]>(snapshot.proof_points),
+    topics: asList<string>(snapshot.topics),
+    license: asNullableString(snapshot.license),
+    origin: (snapshot.origin as EventDetail["origin"]) ?? null,
+    withdrawn: (snapshot.withdrawn as EventDetail["withdrawn"]) ?? null,
+    osa_id: asNullableString(snapshot.osa_id),
     tags: byName(asList<EventDetail["tags"][number]>(snapshot.tags)),
     conflicts: asList<{ id: string; name: string }>(snapshot.conflicts).map(
       (stored) =>

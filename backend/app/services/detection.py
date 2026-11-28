@@ -50,6 +50,7 @@ from app.services import uploads
 from app.services.event_filters import lock_event
 from app.services.events import ImportProvenance, stamp_provenance, submit_request
 from app.services.events.form import EventForm
+from app.services.events.osa import sync_primary_occurred_time
 from app.services.events.sources import delete_orphan_sources
 from app.services.evidence_intake import (
     EvidenceIntakeError,
@@ -464,6 +465,7 @@ async def _persist_one(
         )
         # Written once (see :func:`_apply_import_fields`).
         stamp_provenance(geo, _provenance(detection, via))
+        sync_primary_occurred_time(geo)
         db.add(geo)
         db.flush()  # populate geo.id for media keys + the Media FK
 
@@ -517,6 +519,8 @@ def _apply_import_fields(row: Event, detection: Detection) -> bool:
         if getattr(row, name) != value:
             setattr(row, name, value)
             changed = True
+            if name == "occurred_date":
+                sync_primary_occurred_time(row)
     if row.detection is not None and row.detection.post_at != detection.detected_post_at:
         row.detection.post_at = detection.detected_post_at
         changed = True

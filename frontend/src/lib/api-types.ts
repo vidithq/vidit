@@ -3720,7 +3720,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_required" | "daily_cap_reached" | "duplicate_case_osa_id" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_invite" | "invalid_or_expired_token" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_required" | "daily_cap_reached" | "duplicate_case_osa_id" | "duplicate_osa_id" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_footprint" | "invalid_invite" | "invalid_or_expired_token" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseRequest
          * @description Body for ``POST /events/{id}/close``. The reason is required because a
@@ -3744,22 +3744,40 @@ export interface components {
             geolocator_invites?: components["schemas"]["GeolocatorInviteCreate"][];
             /** Lat */
             lat: number;
+            /** License */
+            license?: string | null;
             /** Lng */
             lng: number;
+            /** Location Confidence */
+            location_confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
+            /** Location Footprint */
+            location_footprint?: (components["schemas"]["FootprintPolygon"] | components["schemas"]["FootprintMultiPolygon"]) | null;
+            /** Location Radius M */
+            location_radius_m?: number | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
             occurred_time?: string | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
             /** Proof */
             proof?: string | null;
             /** Proof Media */
             proof_media?: components["schemas"]["ProofMediaCreate"][];
+            /** Proof Points */
+            proof_points?: components["schemas"]["EventProofPointCreate"][] | null;
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
             /** Tag Ids */
             tag_ids?: string[];
+            /** Times */
+            times?: components["schemas"]["EventTimeCreate"][] | null;
             /** Title */
             title: string;
+            /** Topics */
+            topics?: string[];
+            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * EventFilters
@@ -3835,6 +3853,55 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * EventProofPointCreate
+         * @description One place shown in an event's proof besides the concluded location (OSA proof.points).
+         */
+        EventProofPointCreate: {
+            /** Confidence */
+            confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
+            /** Label */
+            label?: string | null;
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "landmark" | "candidate" | "camera";
+            /** Source Id */
+            source_id?: string | null;
+            /** Source Index */
+            source_index?: number | null;
+        };
+        /**
+         * EventProofPointRead
+         * @description One proof point stored on an event.
+         */
+        EventProofPointRead: {
+            /** Confidence */
+            confidence: ("certain" | "probable" | "possible" | "refuted") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string | null;
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "landmark" | "candidate" | "camera";
+            /** Source Id */
+            source_id: string | null;
+        };
         /** EventRead */
         EventRead: {
             /** Before Closed Status */
@@ -3868,13 +3935,26 @@ export interface components {
             id: string;
             /** Is Graphic */
             is_graphic: boolean;
+            /** License */
+            license?: string | null;
+            /** Location Confidence */
+            location_confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
+            /** Location Footprint */
+            location_footprint?: (components["schemas"]["FootprintPolygon"] | components["schemas"]["FootprintMultiPolygon"]) | null;
+            /** Location Radius M */
+            location_radius_m?: number | null;
             /** Occurred Date */
             occurred_date: string | null;
             /** Occurred Time */
             occurred_time: string | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
             owner: components["schemas"]["AuthorRef"];
             /** Proof */
             proof: string | null;
+            /** Proof Points */
+            proof_points?: components["schemas"]["EventProofPointRead"][];
             requested_by: components["schemas"]["AuthorRef"] | null;
             /** Sources */
             sources: components["schemas"]["SourceRead"][];
@@ -3886,8 +3966,12 @@ export interface components {
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             thumbnail: components["schemas"]["MediaRead"] | null;
+            /** Times */
+            times?: components["schemas"]["EventTimeRead"][];
             /** Title */
             title: string;
+            /** Topics */
+            topics?: string[];
             /** Version No */
             version_no: number;
             /** Version Zero */
@@ -3897,6 +3981,7 @@ export interface components {
              * @default false
              */
             viewer_invite_pending: boolean;
+            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * EventRequestWrite
@@ -3907,22 +3992,40 @@ export interface components {
             conflict_ids?: string[];
             /** Lat */
             lat?: number | null;
+            /** License */
+            license?: string | null;
             /** Lng */
             lng?: number | null;
+            /** Location Confidence */
+            location_confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
+            /** Location Footprint */
+            location_footprint?: (components["schemas"]["FootprintPolygon"] | components["schemas"]["FootprintMultiPolygon"]) | null;
+            /** Location Radius M */
+            location_radius_m?: number | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
             occurred_time?: string | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
             /** Proof */
             proof?: string | null;
             /** Proof Media */
             proof_media?: components["schemas"]["ProofMediaCreate"][];
+            /** Proof Points */
+            proof_points?: components["schemas"]["EventProofPointCreate"][] | null;
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
             /** Tag Ids */
             tag_ids?: string[];
+            /** Times */
+            times?: components["schemas"]["EventTimeCreate"][] | null;
             /** Title */
             title: string;
+            /** Topics */
+            topics?: string[];
+            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /** EventSiteLinkCreate */
         EventSiteLinkCreate: {
@@ -3955,6 +4058,48 @@ export interface components {
             site: components["schemas"]["SiteItem"];
         };
         /**
+         * EventTimeCreate
+         * @description One dated statement about an event (OSA time).
+         */
+        EventTimeCreate: {
+            /** Confidence */
+            confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
+            /**
+             * Role
+             * @default occurred
+             * @enum {string}
+             */
+            role: "occurred" | "observed" | "valid";
+            /** Source Id */
+            source_id?: string | null;
+            /** Source Index */
+            source_index?: number | null;
+            /** Value */
+            value: string;
+        };
+        /**
+         * EventTimeRead
+         * @description One dated statement stored on an event.
+         */
+        EventTimeRead: {
+            /** Confidence */
+            confidence: ("certain" | "probable" | "possible" | "refuted") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "occurred" | "observed" | "valid";
+            /** Source Id */
+            source_id: string | null;
+            /** Value */
+            value: string;
+        };
+        /**
          * EventVersionCreate
          * @description Body of ``POST /events/{id}/versions``: publish a request or a detection, or edit a
          *     published event.
@@ -3969,29 +4114,47 @@ export interface components {
             geolocator_invites?: components["schemas"]["GeolocatorInviteCreate"][];
             /** Lat */
             lat: number;
+            /** License */
+            license?: string | null;
             /** Lng */
             lng: number;
+            /** Location Confidence */
+            location_confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
+            /** Location Footprint */
+            location_footprint?: (components["schemas"]["FootprintPolygon"] | components["schemas"]["FootprintMultiPolygon"]) | null;
+            /** Location Radius M */
+            location_radius_m?: number | null;
             /** Note */
             note?: string | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
             occurred_time?: string | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
             /** Proof */
             proof?: string | null;
             /** Proof Media */
             proof_media?: components["schemas"]["ProofMediaCreate"][];
+            /** Proof Points */
+            proof_points?: components["schemas"]["EventProofPointCreate"][] | null;
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
             /** Tag Ids */
             tag_ids?: string[];
+            /** Times */
+            times?: components["schemas"]["EventTimeCreate"][] | null;
             /** Title */
             title: string;
+            /** Topics */
+            topics?: string[];
             /**
              * Version No
              * @description The version the form was loaded at; a row that moved past it answers 409.
              */
             version_no?: number | null;
+            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * EventVersionList
@@ -4100,6 +4263,38 @@ export interface components {
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
+        };
+        /**
+         * FootprintMultiPolygon
+         * @description A GeoJSON MultiPolygon (RFC 7946) in WGS84 ``[lng, lat]`` positions.
+         */
+        FootprintMultiPolygon: {
+            /** Coordinates */
+            coordinates: [
+                number,
+                number
+            ][][][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "MultiPolygon";
+        };
+        /**
+         * FootprintPolygon
+         * @description A GeoJSON Polygon (RFC 7946) in WGS84 ``[lng, lat]`` positions.
+         */
+        FootprintPolygon: {
+            /** Coordinates */
+            coordinates: [
+                number,
+                number
+            ][][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "Polygon";
         };
         /** ForgotPasswordRequest */
         ForgotPasswordRequest: {

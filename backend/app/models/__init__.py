@@ -11,6 +11,8 @@ from app.models.event import (
     Event,
     EventDetection,
     EventGeolocator,
+    EventProofPoint,
+    EventTime,
     EventVersion,
 )
 from app.models.follow import Follow
