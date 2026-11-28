@@ -35,7 +35,7 @@ export function eventLocation(geo: EventDetail): EventSlot | null {
 /**
  * The Location module: a map with its coordinates row fused to its foot. The event page passes
  * its single pin; the site page passes its zone map, more `rows` under the coordinates and its
- * map legend as `footer` lines. A collection passes its coverage map, with the coordinates of the
+ * map legend as `footer` lines. A case passes its coverage map, with the coordinates of the
  * event it stands on, if any, and no foot at all on its forms. A `field` sits first under the
  * map, in the same place on every form: the event forms' coordinate inputs, the go-to-coordinates
  * field of a site form.

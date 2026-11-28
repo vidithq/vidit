@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { Building2, Users, type LucideIcon } from "lucide-react";
 
-import type { CollectionCoverTile } from "@/lib/collections";
+import type { CaseCoverTile } from "@/lib/cases";
 import { cn } from "@/lib/cn";
 import { displayUrlsFor, posterFrameUrl, type DisplayMedia } from "@/lib/mediaUrls";
 import { splitHighlights } from "@/lib/search";
@@ -12,7 +12,7 @@ import { ACTION_ICONS } from "./Button";
 import { GraphicContentGate } from "./GraphicContentGate";
 import { META_LINE, TAPPABLE_HOVER } from "./styles";
 
-export type ItemKind = "event" | "request" | "site" | "collection" | "analyst" | "organization";
+export type ItemKind = "event" | "request" | "site" | "case" | "analyst" | "organization";
 
 export type ItemVariant = "compact" | "list" | "card";
 
@@ -22,15 +22,15 @@ export const ITEM_KINDS: Record<ItemKind, { label: string; plural: string; icon:
   event: { label: "Event", plural: "Events", icon: ACTION_ICONS.geolocate },
   request: { label: "Request", plural: "Requests", icon: ACTION_ICONS.request },
   site: { label: "Site", plural: "Sites", icon: ACTION_ICONS.site },
-  collection: { label: "Collection", plural: "Collections", icon: ACTION_ICONS.collect },
+  case: { label: "Case", plural: "Cases", icon: ACTION_ICONS.collect },
   analyst: { label: "Analyst", plural: "Analysts", icon: Users },
   organization: { label: "Organization", plural: "Organizations", icon: Building2 },
 };
 
-/** What fills the media slot: a file, a collection's mosaic, or a profile picture. */
+/** What fills the media slot: a file, a case's mosaic, or a profile picture. */
 export type ItemMediaSource =
   | { file: DisplayMedia | null | undefined; isGraphic?: boolean }
-  | { cover: CollectionCoverTile[] }
+  | { cover: CaseCoverTile[] }
   | { avatar: { src: string | null | undefined; name: string; square?: boolean } };
 
 type Author = { username: string; avatar_url?: string | null };
@@ -47,7 +47,7 @@ export interface ItemData {
   place?: string | null;
   /** Segments after the place, such as how long a request has been open. */
   extra?: ReactNode[];
-  /** The state: Detected, Geolocated, Requested, a site's kind, a collection's size. */
+  /** The state: Detected, Geolocated, Requested, a site's kind, a case's size. */
   badge?: ReactNode;
   href?: string;
 }
@@ -95,9 +95,9 @@ function Picture({ media, size }: { media: DisplayMedia; size: "thumbnail" | "he
   );
 }
 
-/** A collection's mosaic: one tile fills the slot, two split it, three put the earliest tall on
+/** A case's mosaic: one tile fills the slot, two split it, three put the earliest tall on
  *  the left, four fill a 2x2. */
-function Mosaic({ cover }: { cover: CollectionCoverTile[] }) {
+function Mosaic({ cover }: { cover: CaseCoverTile[] }) {
   return (
     <div
       className={cn(
@@ -257,7 +257,7 @@ function DetailLine({
 const SHELL = "relative flex gap-3 rounded-md border border-neutral-800 bg-neutral-900 p-3";
 
 /**
- * One event, request, site or collection (or, on the search page, an analyst or an
+ * One event, request, site or case (or, on the search page, an analyst or an
  * organization), in one of three variants that share one anatomy: the media slot, the title,
  * the detail line (the kind, then the date, the analyst and the place), and the state badge.
  *

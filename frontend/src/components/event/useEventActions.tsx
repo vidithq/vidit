@@ -8,11 +8,11 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { allApprovalsPath, type ApprovalList } from "@/lib/approvals";
-import { COLLECTABLE_STATUSES, CollectionIcon } from "@/lib/collections";
+import { COLLECTABLE_STATUSES, CaseIcon } from "@/lib/cases";
 import { eventVersioned, hasPublishedRecord } from "@/lib/events";
 import { answerGeolocatorInvite, creditedAuthors, removeGeolocator } from "@/lib/geolocatorCredit";
 import { eventEditHref, eventHref } from "@/lib/routes";
-import { AddToCollectionPanel } from "@/components/collections/AddToCollectionPanel";
+import { AddToCasePanel } from "@/components/cases/AddToCasePanel";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { IconLink } from "@/components/ui/IconLink";
@@ -68,7 +68,7 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
   const report = useReportContent("event", event?.id ?? "");
 
   // The event page serves the published record: the version selector, credit, approvals, sites
-  // and Add to collection belong to it. The request page carries Geolocate instead.
+  // and Add to case belong to it. The request page carries Geolocate instead.
   const onEventPage = surface === "event";
   const isAuthor = !!event && user?.id === event.owner.id;
   const isGeolocator = !!event && event.geolocators.some((g) => g.id === user?.id);
@@ -92,7 +92,7 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
   // The owner edits an open request (overwriting it), a detection, or a published geolocation
   // (adding a version). A closed row has no owner edit.
   const canEdit = isAuthor && event.status !== "closed";
-  // The two worked statuses only, the set a collection may hold
+  // The two worked statuses only, the set a case may hold
   // (`services/event_filters.collectable_events`).
   const canCollect =
     (isAuthor || isGeolocator) && onEventPage && COLLECTABLE_STATUSES.includes(event.status);
@@ -133,13 +133,13 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
     canCollect && (
       <Popover
         key={`collect-${event.id}`}
-        label="Add to collection"
-        icon={<CollectionIcon size={14} />}
+        label="Add to case"
+        icon={<CaseIcon size={14} />}
       >
         {() => (
           <>
-            <SectionEyebrow title="Add to collection" margin="none" />
-            <AddToCollectionPanel eventId={event.id} />
+            <SectionEyebrow title="Add to case" margin="none" />
+            <AddToCasePanel eventId={event.id} />
           </>
         )}
       </Popover>

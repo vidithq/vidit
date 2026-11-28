@@ -193,7 +193,7 @@ flowchart BT
   end
 ```
 
-Every map on the site is the same [`<Map>`](../frontend/src/components/map/Map.tsx): the full-screen canvas, the pin of an event page and of a form's Location block, a profile's coverage map and a collection's coverage map. A set with no mappable point renders no map card, since an empty world map says less than no map and both surfaces carry a list.
+Every map on the site is the same [`<Map>`](../frontend/src/components/map/Map.tsx): the full-screen canvas, the pin of an event page and of a form's Location block, a profile's coverage map and a case's coverage map. A set with no mappable point renders no map card, since an empty world map says less than no map and both surfaces carry a list.
 
 **Basemap.** The Vidit dark and light styles in [`components/map/styles/`](../frontend/src/components/map/styles) are forks of the OpenFreeMap styles; the folder's `LICENSE` carries the upstream licence. The **Auto** preset follows the theme. The basemap control also offers Dark, Light, Streets, Terrain and Satellite; the Satellite preset names its year, so a reader does not take it for current imagery. Each preset declares its brightness, and the selected-point halo follows that brightness, not the theme.
 
@@ -331,15 +331,15 @@ flowchart LR
   end
 
   payloads["`**the list payloads**
-  events, feed rows, search hits, sites, site links, collections, detections`"]:::spec
+  events, feed rows, search hits, sites, site links, cases, detections`"]:::spec
   adapters["`**lib/items.tsx**
-  eventItem, siteItem, collectionItem, searchHitItem; detectionItem`"]:::shared
+  eventItem, siteItem, caseItem, searchHitItem; detectionItem`"]:::shared
   item["`**Item**
   ItemMedia, title, detail line, state badge`"]:::core
   compact["`**compact**
   pickers, link dialogs, map previews, dense lists`"]:::spec
   list["`**list**
-  search, requests, profiles, a collection, a site, the detections queue`"]:::spec
+  search, requests, profiles, a case, a site, the detections queue`"]:::spec
   card["`**card**
   the feed`"]:::spec
 
@@ -349,7 +349,7 @@ flowchart LR
   item --> card
 ```
 
-[`<Item>`](../frontend/src/components/ui/Item.tsx) is the one presentation of an event, a request, a site, a collection, an analyst and an organization in a list: the media slot (the kind's icon when there is no picture, never an empty box), the title, the detail line and the state badge.
+[`<Item>`](../frontend/src/components/ui/Item.tsx) is the one presentation of an event, a request, a site, a case, an analyst and an organization in a list: the media slot (the kind's icon when there is no picture, never an empty box), the title, the detail line and the state badge.
 
 It has three shapes: `compact`, a bare dense row for pickers, dialogs, form fields and map previews; `list`, a bordered row for a page's list; `card`, media on top, for the feed.
 
@@ -791,7 +791,7 @@ flowchart TB
     the owner`"]:::spec
     share["`**Share**
     every reader`"]:::spec
-    collect["`**Add to collection**
+    collect["`**Add to case**
     the owner and co-geolocators`"]:::spec
     linksite["`**Link to a site**
     the owner of a published row`"]:::spec
@@ -960,7 +960,7 @@ flowchart TB
 
 ### Public profile
 
-[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) is the analyst's portfolio, the link they pin, so it reads as evidence rather than as an account: identity in the header, then the work, widest reading first (coverage, insights, collections, recent submissions). It mounts no [right rail](#right-rail), and edit mode keeps the column, so the header does not move.
+[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) is the analyst's portfolio, the link they pin, so it reads as evidence rather than as an account: identity in the header, then the work, widest reading first (coverage, insights, cases, recent submissions). It mounts no [right rail](#right-rail), and edit mode keeps the column, so the header does not move.
 
 #### Identity
 
@@ -1019,9 +1019,9 @@ flowchart TB
 
 [`/organizations/{slug}`](../frontend/src/app/organizations/[slug]/page.tsx) reuses the [public profile](#public-profile)'s primitives. Each viewer sees the controls their membership grants; a site admin who is not a member reads it as a visitor and deletes organizations from the admin panel.
 
-### Collections
+### Cases
 
-A collection is one analyst's named set of their own `geolocated` and `detected` events. Items order by event date, so there is no manual order.
+A case is one analyst's named set of their own `geolocated` and `detected` events. Items order by event date, so there is no manual order.
 
 ```mermaid
 flowchart LR
@@ -1039,53 +1039,53 @@ flowchart LR
 
   subgraph read [Reading surfaces]
     direction TB
-    profile["`**CollectionsSection**
+    profile["`**CasesSection**
     on /profile/{username}`"]:::spec
     search["`**/search**
-    the Collections rows`"]:::spec
-    page["`**/collections/{id}**
+    the Cases rows`"]:::spec
+    page["`**/cases/{id}**
     Description, Events, Coverage, Details`"]:::spec
   end
 
   subgraph write [Writing surfaces]
     direction TB
-    panel["`**AddToCollectionPanel**
+    panel["`**AddToCasePanel**
     a Popover on /events/{id}, owner and co-geolocators`"]:::spec
     bulk["`**/search** event selection
-    **SelectAllRow**, **SearchSelectionActions**, **BulkAddToCollectionPanel**`"]:::spec
-    newp["`**/collections/new**
+    **SelectAllRow**, **SearchSelectionActions**, **BulkAddToCasePanel**`"]:::spec
+    newp["`**/cases/new**
     optional ?event={id} or ?selection={token}`"]:::spec
-    edit["`**/collections/{id}/edit**
+    edit["`**/cases/{id}/edit**
     owner only`"]:::spec
   end
 
   card["`**Item**
   mosaic, title, span, owner, size`"]:::shared
-  shell["`**CollectionShell**
+  shell["`**CaseShell**
   header, pinned actions, 65:35 columns, Details`"]:::shared
-  reader["`**CollectionCoverage**, **CollectionItems**
+  reader["`**CaseCoverage**, **CaseItems**
   stepped map, paged step list`"]:::shared
-  form["`**CollectionDetailsForm**, **EventPicker**
-  Description, Add events, Events in this collection`"]:::shared
-  picker["`**CollectionPicker**
-  find field, cover rows, New collection`"]:::shared
+  form["`**CaseDetailsForm**, **EventPicker**
+  Description, Add events, Events in this case`"]:::shared
+  picker["`**CasePicker**
+  find field, cover rows, New case`"]:::shared
 
-  gu["`**GET /users/{username}/collections**`"]:::core
-  gs["`**GET /search** type=collection`"]:::core
-  gc["`**GET /collections/{id}**`"]:::core
-  gce["`**GET /collections/{id}/events**
+  gu["`**GET /users/{username}/cases**`"]:::core
+  gs["`**GET /search** type=case`"]:::core
+  gc["`**GET /cases/{id}**`"]:::core
+  gce["`**GET /cases/{id}/events**
   walked to the end once`"]:::core
   act["`**POST /reports**
-  **DELETE /collections/{id}**`"]:::core
-  ge["`**GET /events/{id}/collections**`"]:::core
+  **DELETE /cases/{id}**`"]:::core
+  ge["`**GET /events/{id}/cases**`"]:::core
   pick["`**GET /events**, **GET /search**
   the picker's two sources`"]:::core
-  post["`**POST /collections**`"]:::core
-  patch["`**PATCH /collections/{id}**`"]:::core
-  member["`**PUT** / **DELETE /collections/{id}/events/{event_id}**`"]:::core
-  bulkpost["`**POST /collections/{id}/events**
+  post["`**POST /cases**`"]:::core
+  patch["`**PATCH /cases/{id}**`"]:::core
+  member["`**PUT** / **DELETE /cases/{id}/events/{event_id}**`"]:::core
+  bulkpost["`**POST /cases/{id}/events**
   by ids or by search`"]:::core
-  count["`**POST /collections/collectable-count**`"]:::core
+  count["`**POST /cases/collectable-count**`"]:::core
 
   profile --> card
   search --> card
@@ -1099,11 +1099,11 @@ flowchart LR
   bulk --> picker
   panel --> ge
   panel -->|"toggle"| member
-  panel -->|"New collection"| newp
+  panel -->|"New case"| newp
   bulk -->|"Select all"| count
-  bulk -->|"pick a collection"| bulkpost
+  bulk -->|"pick a case"| bulkpost
   bulk --> gu
-  bulk -->|"New collection"| newp
+  bulk -->|"New case"| newp
   newp -->|"a search match, once created"| bulkpost
   newp --> form
   edit --> form
@@ -1114,13 +1114,13 @@ flowchart LR
   form -->|"save, per row"| member
 ```
 
-#### The collection page
+#### The case page
 
-[`<CollectionShell>`](../frontend/src/components/collections/CollectionShell.tsx) lays out the page and both forms, as [`EventShell`](#event-layout) does for an event:
+[`<CaseShell>`](../frontend/src/components/cases/CaseShell.tsx) lays out the page and both forms, as [`EventShell`](#event-layout) does for an event:
 
 | Zone | Page | Forms |
 |---|---|---|
-| Title | Collection title | **Title** field |
+| Title | Case title | **Title** field |
 | Actions | Share, Report, owner's Edit and Drop | **Cancel**, submit |
 | Main | Description, Events | Description, picker |
 | Side | Coverage, Details | Same, for the save |
@@ -1131,13 +1131,13 @@ Coverage steps through items; no line joins the pins, since the events share no 
 
 A list row shows the mosaic, title, date span, owner and count. The mosaic comes from the items; nothing is uploaded.
 
-#### Writing a collection
+#### Writing a case
 
 Create and edit are pages, so a reload keeps the write. The submit is never disabled; a click on an incomplete form outlines what is missing.
 
 #### Search, shelving, and moderation
 
-Both **Add to collection** popovers share `CollectionPicker`; each supplies the row action, since one event toggles and a selection only adds.
+Both **Add to case** popovers share `CasePicker`; each supplies the row action, since one event toggles and a selection only adds.
 
 ### Sites
 
@@ -1245,7 +1245,7 @@ flowchart LR
   url["`**the URL**
   q, type, status, filters`"]:::spec
   show["`**Show** line
-  the statuses, then Sites, Collections, Analysts, Organizations`"]:::spec
+  the statuses, then Sites, Cases, Analysts, Organizations`"]:::spec
   panel["`**FilterPanel**
   the dimensions the pick offers`"]:::shared
   datesApi["`**GET /search/dates**
@@ -1270,11 +1270,11 @@ flowchart LR
   datesApi -->|"timelines"| panel
 ```
 
-The URL holds the view, so a shared link opens the same view. A pick with no kind, or several, lists one section per kind with a hit, in a fixed order: Events, Sites, Collections, Analysts, Organizations. No section prints a count. A pick that drops the events also drops the filters it no longer offers, so no hidden filter narrows the list. An analyst or organization the query names exactly shows first.
+The URL holds the view, so a shared link opens the same view. A pick with no kind, or several, lists one section per kind with a hit, in a fixed order: Events, Sites, Cases, Analysts, Organizations. No section prints a count. A pick that drops the events also drops the filters it no longer offers, so no hidden filter narrows the list. An analyst or organization the query names exactly shows first.
 
 ### Share cards
 
-A pasted link is how most readers meet the platform, so the profile, organization, event and collection pages generate their own preview image. Every card composes one frame (see [Sanctioned one-offs](#sanctioned-one-offs)). The event card's locator makes no map request: at card size a reader uses only the region.
+A pasted link is how most readers meet the platform, so the profile, organization, event and case pages generate their own preview image. Every card composes one frame (see [Sanctioned one-offs](#sanctioned-one-offs)). The event card's locator makes no map request: at card size a reader uses only the region.
 
 A crawler caches what it is served. A missing row gets the not-found card. A failed read (`429`, `5xx`, timeout) gets the uncached site-default card and no tags, since nothing is known about the link. Card reads are cached for 15 minutes, which is also the rate-limit headroom: every card request leaves from the deployment's shared IP against the per-IP limit on the public reads. A link wide enough to trip the limit gets the site-default card, never a broken image.
 
@@ -1376,7 +1376,7 @@ The detections queue filters on the server, since a filter over the rows on scre
 
 ### Rich text
 
-An event's proof and a collection's description are one format: sanitized HTML, enforced only by the server.
+An event's proof and a case's description are one format: sanitized HTML, enforced only by the server.
 
 ```mermaid
 flowchart LR

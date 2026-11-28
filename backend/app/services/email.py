@@ -290,7 +290,7 @@ def content_report_email(
     reporter: str,
     created_at: datetime,
 ) -> Email:
-    """``target`` is ``event``, ``collection`` or ``site`` and names every line that describes
+    """``target`` is ``event``, ``case`` or ``site`` and names every line that describes
     the thing."""
     label = target.capitalize()
     blocks: list[Block] = [

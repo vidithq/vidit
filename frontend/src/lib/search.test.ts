@@ -164,7 +164,7 @@ describe("the Show pick", () => {
     expect(searchTypes([])).toEqual([]);
     expect(searchTypes(["geolocated"])).toEqual(["event"]);
     expect(searchTypes(["site"])).toEqual(["site"]);
-    expect(searchTypes(["detected", "site", "collection"])).toEqual(["event", "site", "collection"]);
+    expect(searchTypes(["detected", "site", "case"])).toEqual(["event", "site", "case"]);
   });
 
   it("writes the pick in the GET /search vocabulary and reads it back", () => {
@@ -180,8 +180,8 @@ describe("the Show pick", () => {
       "geolocated",
     ]);
     expect(
-      readShowPick(new URLSearchParams("type=geolocation&type=collection&status=closed")),
-    ).toEqual(["collection"]);
+      readShowPick(new URLSearchParams("type=geolocation&type=case&status=closed")),
+    ).toEqual(["case"]);
   });
 
   it("writes a pick of every status as type=event alone", () => {
@@ -191,7 +191,7 @@ describe("the Show pick", () => {
 });
 
 describe("profileSearchHref", () => {
-  it("links an analyst's events, of one status or of every status, and their collections", () => {
+  it("links an analyst's events, of one status or of every status, and their cases", () => {
     expect(profileSearchHref("ana")).toBe("/search?type=event&author=ana");
     expect(profileSearchHref("ana", { show: ["detected"] })).toBe(
       "/search?type=event&status=detected&author=ana",
@@ -199,6 +199,6 @@ describe("profileSearchHref", () => {
     expect(profileSearchHref("ana", { conflicts: ["Yemen"] })).toBe(
       "/search?type=event&conflict=Yemen&author=ana",
     );
-    expect(profileSearchHref("ana", {}, "collection")).toBe("/search?type=collection&author=ana");
+    expect(profileSearchHref("ana", {}, "case")).toBe("/search?type=case&author=ana");
   });
 });

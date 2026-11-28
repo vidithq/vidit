@@ -1,4 +1,4 @@
-"""Full-text search: one ranked list of events, sites, collections, analysts and organizations,
+"""Full-text search: one ranked list of events, sites, cases, analysts and organizations,
 or the top of that list for each type.
 
 Postgres FTS: ``websearch_to_tsquery`` parses user input (quoted phrases, ``OR``
@@ -12,9 +12,9 @@ type (:func:`search_sections`), and only the served rows are read in full (:func
 event filters (``services/event_filters``). An event's document is its title and its
 sources' titles together, so ``-word`` excludes an event whichever of them holds the
 word. A site's document is its name and its live sources' titles and notes, the same way
-(:func:`_site_document`). The collections, users and organizations TSVECTOR expressions
+(:func:`_site_document`). The cases, users and organizations TSVECTOR expressions
 must stay expression-tree-equal to their GIN indexes (config name as a SQL literal, never
-a bound parameter) or Postgres falls back to a sequential scan: ``_collection_tsvector``
+a bound parameter) or Postgres falls back to a sequential scan: ``_case_tsvector``
 and the ``_USER_TSVECTOR`` and ``_ORGANIZATION_TSVECTOR`` constants.
 """
 
@@ -51,7 +51,7 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.sql.elements import ColumnClause
 from sqlalchemy.sql.selectable import Subquery
 
-from app.models.collection import Collection
+from app.models.case import Case
 from app.models.event import (
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
@@ -64,10 +64,10 @@ from app.models.source import Source, SourceLink
 from app.models.user import User
 from app.schemas.search import SearchResponse, SearchSection, SearchType
 from app.services import organizations
-from app.services.collections import (
-    build_collection_reads,
+from app.services.cases import (
+    build_case_reads,
     has_showable_item,
-    visible_collections,
+    visible_cases,
 )
 from app.services.event_filters import (
     EventFilters,
@@ -100,7 +100,7 @@ _HEADLINE_OPTS_FRAGMENT = (
 # ``simple`` with accents folded (migration ``a8d4f2c6e1b3``): ``cafe`` finds ``café``.
 # The config name stays a SQL literal, never a bound parameter: a
 # ``$1::regconfig`` would not match the index expression tree. The events and
-# collections vectors use ORM ``func`` calls to compose with the shared
+# cases vectors use ORM ``func`` calls to compose with the shared
 # filters; the users and organizations ones are raw SQL (no event filters).
 _TS_CONFIG_NAME = "'simple_unaccent'"
 _TS_CONFIG: ColumnClause[str] = literal_column(_TS_CONFIG_NAME)
@@ -295,17 +295,17 @@ def _located_hits() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
     return Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)), Event.coords.isnot(None)
 
 
-def _collection_tsvector():
+def _case_tsvector():
     """The ``tsvector`` of ``coalesce(title, '') || ' ' || coalesce(description_text, '')``.
 
     Uses the plain-text projection, not the HTML, which would index
-    tag names. Expression-tree-equal to ``ix_collections_search_fts`` in
-    migration ``a8d4f2c6e1b3`` (the parenthesising is the parsing).
+    tag names. Expression-tree-equal to ``ix_cases_search_fts`` in
+    migration ``a1c3e5f7b9d1`` (the parenthesising is the parsing).
     """
     document = (
-        func.coalesce(Collection.title, literal_column("''"))
+        func.coalesce(Case.title, literal_column("''"))
         .op("||")(literal_column("' '"))
-        .op("||")(func.coalesce(Collection.description_text, literal_column("''")))
+        .op("||")(func.coalesce(Case.description_text, literal_column("''")))
     )
     return func.to_tsvector(_TS_CONFIG, document)
 
@@ -322,7 +322,7 @@ SEARCH_TYPES: tuple[str, ...] = get_args(SearchType)
 # ``frontend/src/components/filters/model.ts::KIND_DIMENSIONS``; change both.
 _TYPE_FILTERS: dict[str, tuple[str, ...]] = {
     "site": ("status", "author"),
-    "collection": ("status", "author", "tag"),
+    "case": ("status", "author", "tag"),
     "user": ("status",),
     "organization": ("status",),
 }
@@ -412,23 +412,21 @@ def _site_candidates(parsed: _Query | None, filters: EventFilters) -> Select[Any
     return select(*_candidate("site", Site.id, rank, Site.created_at)).where(*criteria)
 
 
-def _collection_candidates(parsed: _Query | None, filters: EventFilters) -> Select[Any]:
-    """Readable collections holding a showable event (``services/collections``), so a hit never
+def _case_candidates(parsed: _Query | None, filters: EventFilters) -> Select[Any]:
+    """Readable cases holding a showable event (``services/cases``), so a hit never
     opens on an empty shelf. ``author`` keeps one owner's; ``tag`` keeps those holding a showable
-    event tagged with one of the values, on the event or a source: the tags the collection
-    prints (``services/collections.tags_for``)."""
-    criteria: list[ColumnElement[bool]] = [*visible_collections(), has_showable_item()]
+    event tagged with one of the values, on the event or a source: the tags the case
+    prints (``services/cases.tags_for``)."""
+    criteria: list[ColumnElement[bool]] = [*visible_cases(), has_showable_item()]
     if filters.tag:
         criteria.append(has_showable_item(*taxonomy_predicates(tag=filters.tag)))
     if filters.author:
-        criteria.append(Collection.owner.has(owner_username_matches(filters.author)))
+        criteria.append(Case.owner.has(owner_username_matches(filters.author)))
     rank: ColumnElement[Any] = _NO_RANK
     if parsed is not None:
-        criteria.append(_collection_tsvector().op("@@")(_tsquery(parsed.typed)))
-        rank = _rank(_collection_tsvector(), parsed)
-    return select(*_candidate("collection", Collection.id, rank, Collection.created_at)).where(
-        *criteria
-    )
+        criteria.append(_case_tsvector().op("@@")(_tsquery(parsed.typed)))
+        rank = _rank(_case_tsvector(), parsed)
+    return select(*_candidate("case", Case.id, rank, Case.created_at)).where(*criteria)
 
 
 def _user_candidates(parsed: _Query, query: str) -> Select[Any]:
@@ -470,8 +468,8 @@ def _candidates(
 
     if offered("site"):
         selects.append(_site_candidates(parsed, filters))
-    if offered("collection"):
-        selects.append(_collection_candidates(parsed, filters))
+    if offered("case"):
+        selects.append(_case_candidates(parsed, filters))
     if parsed is not None and offered("user"):
         selects.append(_user_candidates(parsed, query))
     if parsed is not None and offered("organization"):
@@ -614,7 +612,7 @@ def _hydrate(db: Session, page: list[tuple[str, uuid.UUID]], *, query: str) -> l
     readers = {
         "event": _event_hits,
         "site": _site_hits,
-        "collection": _collection_hits,
+        "case": _case_hits,
         "user": _user_hits,
         "organization": _organization_hits,
     }
@@ -685,14 +683,9 @@ def _site_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list
     ]
 
 
-def _collection_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list[dict]:
-    collections = (
-        db.query(Collection).options(joinedload(Collection.owner)).filter(Collection.id.in_(ids))
-    )
-    return [
-        {"type": "collection", **read.model_dump()}
-        for read in build_collection_reads(db, list(collections))
-    ]
+def _case_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list[dict]:
+    cases = db.query(Case).options(joinedload(Case.owner)).filter(Case.id.in_(ids))
+    return [{"type": "case", **read.model_dump()} for read in build_case_reads(db, list(cases))]
 
 
 def _user_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list[dict]:
@@ -752,7 +745,7 @@ def collectable_matches(
     db: Session, *columns: Any, query: str, filters: EventFilters, user: User
 ) -> SAQuery:
     """``columns`` (``Event.id`` when none) of each of ``user``'s located events search lists
-    for ``query`` and ``filters`` that a collection can hold. Unordered and unlimited, so the
+    for ``query`` and ``filters`` that a case can hold. Unordered and unlimited, so the
     set does not depend on how many hits a page has loaded."""
     q = query.strip()
     stmt = _matching(

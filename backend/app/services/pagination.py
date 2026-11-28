@@ -106,7 +106,7 @@ def encode_chronological_cursor(
     occurred_date: date, occurred_time: time, created_at: datetime, row_id: uuid.UUID
 ) -> str:
     """The caller passes the exact sort values, the stand-ins for a missing date or hour included
-    (``services/collections.chronological_key``), so the next page compares the values that cut
+    (``services/cases.chronological_key``), so the next page compares the values that cut
     this one."""
     return _encode(
         [occurred_date.isoformat(), occurred_time.isoformat(), created_at.isoformat(), str(row_id)]
@@ -147,7 +147,7 @@ def keyset_after(
     """The rows after ``cursor`` under an ascending ORDER BY on ``columns``.
 
     Every column must be non-NULL, since a row comparison against NULL is unknown: a nullable
-    sort column arrives wrapped in its stand-in (``services/collections.chronological_key``).
+    sort column arrives wrapped in its stand-in (``services/cases.chronological_key``).
     """
     return tuple_(*columns) > cursor
 

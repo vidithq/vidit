@@ -25,7 +25,7 @@ describe("apiFetch and a rejected session", () => {
 
   it("reports a 401 on a write and on a path with a query", async () => {
     answer(401);
-    await expect(apiFetch("/collections/c1/events", { method: "POST" })).rejects.toBeInstanceOf(
+    await expect(apiFetch("/cases/c1/events", { method: "POST" })).rejects.toBeInstanceOf(
       ApiError,
     );
     await expect(apiFetch("/events/e1/approvals?all_versions=true")).rejects.toBeInstanceOf(
@@ -46,7 +46,7 @@ describe("apiFetch and a rejected session", () => {
 
   it("does not report a 403, which refuses a live session", async () => {
     answer(403);
-    await expect(apiFetch("/events/e1/collections")).rejects.toMatchObject({ status: 403 });
+    await expect(apiFetch("/events/e1/cases")).rejects.toMatchObject({ status: 403 });
     expect(session.reportSessionRejected).not.toHaveBeenCalled();
   });
 

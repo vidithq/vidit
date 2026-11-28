@@ -66,10 +66,10 @@ flowchart LR
   orgs[("`**organizations**
   an approval, or a request for one, may be placed in its name`")]:::store
   reports[("`**content_reports**
-  any viewer, signed in or not; a row names an event, a collection or a site`")]:::store
-  shelve["`**PUT /collections/{id}/events/{event_id}**
+  any viewer, signed in or not; a row names an event, a case or a site`")]:::store
+  shelve["`**PUT /cases/{id}/events/{event_id}**
   a credited analyst puts the row on one of their named shelves`"]:::spec
-  shelves[("`**collections** + **collection_events**
+  shelves[("`**cases** + **case_events**
   which curated sets the row is on`")]:::store
 
   ask --> requested
@@ -106,7 +106,7 @@ flowchart LR
   shelve --> shelves
 ```
 
-The three entries on the left are the three ways a row is born: a request and a direct submit come from [`POST /events/requests` and `POST /events`](api.md#post-events), and a machine detection comes from the [ingest engine](ingestion.md). The four statuses and the constraints that pin them are [`events`](#events). The three writes are `update_request`, `save_version` and `close`, all in [`api.md`](api.md), plus the batch form of the publish. A request or a detection is version 0. `update_request` lets the requester overwrite an open question in place, at version 0. `save_version` publishes a request or a detection, filing it as version 0, and corrects a published row, filing what each correction supersedes, because a published row is a vouched claim. [`sources`](#sources), with their [`source_links`](#source_links) and files in [`media`](#media), hold the evidence the row rests on: every write but `close` posts the whole list, and the floor a status demands is in [`api.md`](api.md#evidence-floor). The tables on the right exist because a write happened: [`event_geolocators`](#event_geolocators) records who vouched (the owner and every analyst who accepted an invitation), who is invited and who lost the credit, [`event_detections`](#event_detections) records where an imported row came from, [`event_versions`](#event_versions) holds what a correction superseded, [`event_approvals`](#event_approvals) holds who attested which version, [`approval_requests`](#approval_requests) holds who was asked to (a departure withdraws the open requests its analyst sent), an [organization](#organizations) can stand behind an approval or a request in place of one analyst, [`content_reports`](#content_reports) holds what a viewer flagged, and [`collections`](#collections) with [`collection_events`](#collection_events) holds the curated sets a credited analyst puts the row on.
+The three entries on the left are the three ways a row is born: a request and a direct submit come from [`POST /events/requests` and `POST /events`](api.md#post-events), and a machine detection comes from the [ingest engine](ingestion.md). The four statuses and the constraints that pin them are [`events`](#events). The three writes are `update_request`, `save_version` and `close`, all in [`api.md`](api.md), plus the batch form of the publish. A request or a detection is version 0. `update_request` lets the requester overwrite an open question in place, at version 0. `save_version` publishes a request or a detection, filing it as version 0, and corrects a published row, filing what each correction supersedes, because a published row is a vouched claim. [`sources`](#sources), with their [`source_links`](#source_links) and files in [`media`](#media), hold the evidence the row rests on: every write but `close` posts the whole list, and the floor a status demands is in [`api.md`](api.md#evidence-floor). The tables on the right exist because a write happened: [`event_geolocators`](#event_geolocators) records who vouched (the owner and every analyst who accepted an invitation), who is invited and who lost the credit, [`event_detections`](#event_detections) records where an imported row came from, [`event_versions`](#event_versions) holds what a correction superseded, [`event_approvals`](#event_approvals) holds who attested which version, [`approval_requests`](#approval_requests) holds who was asked to (a departure withdraws the open requests its analyst sent), an [organization](#organizations) can stand behind an approval or a request in place of one analyst, [`content_reports`](#content_reports) holds what a viewer flagged, and [`cases`](#cases) with [`case_events`](#case_events) holds the curated sets a credited analyst puts the row on.
 
 ## Schema overview
 
@@ -218,7 +218,7 @@ erDiagram
     content_reports {
         UUID id PK
         UUID event_id FK "nullable, NULL once the event is hard-deleted"
-        UUID collection_id FK "nullable, a second target"
+        UUID case_id FK "nullable, a second target"
         UUID site_id FK "nullable, a third target; one target per row"
         VARCHAR reason "illegal_content | graphic_not_flagged | copyright | privacy | other"
         TEXT details "nullable, capped at 2000 chars by the schema"
@@ -359,19 +359,19 @@ erDiagram
         UUID conflict_id FK
     }
 
-    collections {
+    cases {
         UUID id PK
         UUID owner_id FK "the one owner"
         VARCHAR title
-        TEXT description "what the collection holds, sanitized HTML"
+        TEXT description "what the case holds, sanitized HTML"
         TEXT description_text "its plain-text projection"
         TIMESTAMPTZ hidden_at "nullable, admin takedown"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
 
-    collection_events {
-        UUID collection_id FK
+    case_events {
+        UUID case_id FK
         UUID event_id FK
         TIMESTAMPTZ added_at
     }
@@ -547,13 +547,13 @@ erDiagram
     users |o--o{ event_versions : "edited_by_id"
     users |o--o{ event_versions : "redacted_by_id"
     events |o--o{ content_reports : "event_id"
-    collections |o--o{ content_reports : "collection_id"
+    cases |o--o{ content_reports : "case_id"
     sites |o--o{ content_reports : "site_id"
     users |o--o{ content_reports : "reporter_id"
     users |o--o{ content_reports : "resolved_by_id"
-    users ||--o{ collections : "owner_id"
-    collections ||--o{ collection_events : "collection_id"
-    events ||--o{ collection_events : "event_id"
+    users ||--o{ cases : "owner_id"
+    cases ||--o{ case_events : "case_id"
+    events ||--o{ case_events : "event_id"
     users ||--o{ sites : "owner_id"
     sites ||--o{ site_versions : "site_id"
     users |o--o{ site_versions : "edited_by_id"
@@ -1042,33 +1042,33 @@ Composite PK: `(source_id, tag_id)`. `ix_source_tags_tag_id` on `(tag_id)` backs
 
 ### `content_reports`
 
-One viewer's report against one event, one collection or one site. Open to anonymous viewers: a takedown request must not require an account, since the people a piece of footage harms are rarely the people who hold one. Rows accumulate rather than dedupe: several viewers may report the same target, and each report is resolved on its own. A report is never deleted, only resolved, so the table is an audit trail of what was reported and what was decided.
+One viewer's report against one event, one case or one site. Open to anonymous viewers: a takedown request must not require an account, since the people a piece of footage harms are rarely the people who hold one. Rows accumulate rather than dedupe: several viewers may report the same target, and each report is resolved on its own. A report is never deleted, only resolved, so the table is an audit trail of what was reported and what was decided.
 
-One row names one target, through `event_id`, `collection_id` or `site_id`. Real foreign keys rather than a `(target_type, target_id)` pair, so the database is what keeps a report pointing at a row that exists and what empties the pointer when that row is destroyed.
+One row names one target, through `event_id`, `case_id` or `site_id`. Real foreign keys rather than a `(target_type, target_id)` pair, so the database is what keeps a report pointing at a row that exists and what empties the pointer when that row is destroyed.
 
 | Column | Type | Constraints |
 |--------|------|-------------|
 | `id` | `UUID` | PK, default `uuid4()` |
-| `event_id` | `UUID` | FK → `events.id` ON DELETE SET NULL, nullable. NULL once the reported event is hard-deleted: the report is the record that a complaint was filed and how it was answered, so it outlives the event. NULL too on a report filed against a collection or a site. An orphaned report accepts only the `dismissed` verdict; every other verdict mutates a row that is gone, and answers 409 `report_target_gone`. |
-| `collection_id` | `UUID` | FK → `collections.id` ON DELETE SET NULL, nullable. A second target, on the same terms as `event_id` above and NULL for a report filed against anything else. It empties when the collection is erased, and the report survives that erasure the way it survives an event's. An open report holds back the owner's delete: the collection is only marked [`collections.deleted_at`](#collections) until its last open report is resolved. An account erasure (`collections.owner_id` cascades) does not wait. |
+| `event_id` | `UUID` | FK → `events.id` ON DELETE SET NULL, nullable. NULL once the reported event is hard-deleted: the report is the record that a complaint was filed and how it was answered, so it outlives the event. NULL too on a report filed against a case or a site. An orphaned report accepts only the `dismissed` verdict; every other verdict mutates a row that is gone, and answers 409 `report_target_gone`. |
+| `case_id` | `UUID` | FK → `cases.id` ON DELETE SET NULL, nullable. A second target, on the same terms as `event_id` above and NULL for a report filed against anything else. It empties when the case is erased, and the report survives that erasure the way it survives an event's. An open report holds back the owner's delete: the case is only marked [`cases.deleted_at`](#cases) until its last open report is resolved. An account erasure (`cases.owner_id` cascades) does not wait. |
 | `site_id` | `UUID` | FK → `sites.id` ON DELETE SET NULL, nullable. A third target, on the same terms as `event_id` above and NULL for a report filed against anything else. It empties when the site goes with its owner's account. |
 | `reason` | `VARCHAR(30)` | NOT NULL, CHECK in `('illegal_content', 'graphic_not_flagged', 'copyright', 'privacy', 'other')`. `illegal_content` is the legal escalation (material whose hosting is itself unlawful); `graphic_not_flagged` says the footage shows death, injury or human remains without its source's `is_graphic` flag; `copyright` and `privacy` are third-party rights claims; `other` keeps the form answerable when none of the four fits, with `details` carrying the story. |
 | `details` | `TEXT` | nullable. The reporter's own words. Bounded to 2000 characters by the schema, not the column, which stays unbounded `TEXT`. |
 | `reporter_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. NULL for an anonymous report, and again once the reporter's account is erased (the report outlives the account, including a GDPR erasure). |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL. The application stamps it on insert; the column carries no server default, so a raw `INSERT` must supply it. |
 | `resolved_at` | `TIMESTAMPTZ` | nullable. Non-NULL exactly when `resolution` is (`ck_content_reports_resolution_stamp`), so `resolved_at IS NULL` is the single-column test for an open report. |
-| `resolution` | `VARCHAR(30)` | nullable, CHECK in `('marked_graphic', 'hidden', 'dismissed')` when set. `marked_graphic` sets `is_graphic` on every source of the event, `hidden` withholds the target from every public read via `events.hidden_at`, `collections.hidden_at` or `sites.hidden_at`, `dismissed` closes the report and leaves the target untouched. Any verdict on the last open report of a collection its owner deleted then erases that collection. `marked_graphic` is an event verdict only: the flag lives on an event's sources, so a collection or site report answering it is a 409 `report_verdict_not_applicable` rather than a verdict that changed nothing. There is no re-resolve: a report already carrying a verdict answers a second resolve attempt with 409. |
+| `resolution` | `VARCHAR(30)` | nullable, CHECK in `('marked_graphic', 'hidden', 'dismissed')` when set. `marked_graphic` sets `is_graphic` on every source of the event, `hidden` withholds the target from every public read via `events.hidden_at`, `cases.hidden_at` or `sites.hidden_at`, `dismissed` closes the report and leaves the target untouched. Any verdict on the last open report of a case its owner deleted then erases that case. `marked_graphic` is an event verdict only: the flag lives on an event's sources, so a case or site report answering it is a 409 `report_verdict_not_applicable` rather than a verdict that changed nothing. There is no re-resolve: a report already carrying a verdict answers a second resolve attempt with 409. |
 | `resolved_by_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. The admin who resolved it, NULL until then and again after a GDPR erasure of that admin's account. |
 
 **Check constraints:**
 - `ck_content_reports_reason_valid`: pins the `reason` domain at the database, mirroring the `ContentReportReason` alias so a bad write is rejected by Postgres, not only by the app-layer `Literal`.
 - `ck_content_reports_resolution_valid`: pins the `resolution` domain the same way, mirroring `ContentReportResolution`.
 - `ck_content_reports_resolution_stamp`: `(resolution IS NULL AND resolved_at IS NULL) OR (resolution IS NOT NULL AND resolved_at IS NOT NULL)`. The verdict and its timestamp travel together in both directions: a resolved row can't forget what was decided, and an open row can't carry a stale verdict.
-- `ck_content_reports_one_target`: `num_nonnulls(event_id, collection_id, site_id) <= 1`. One report names one thing, so no queue row can describe two at once. The test is "at most one" rather than "exactly one" because every target column is `SET NULL`: a report whose target is destroyed ends up naming none, and that orphan row has to stay legal. Exactly one is set at insert, which the three report routes hold by each naming one target.
+- `ck_content_reports_one_target`: `num_nonnulls(event_id, case_id, site_id) <= 1`. One report names one thing, so no queue row can describe two at once. The test is "at most one" rather than "exactly one" because every target column is `SET NULL`: a report whose target is destroyed ends up naming none, and that orphan row has to stay legal. Exactly one is set at insert, which the three report routes hold by each naming one target.
 
 **Indexes:**
 - `ix_content_reports_event_id` on `(event_id)`. Backs the FK's ON DELETE SET NULL sweep and a per-event report lookup.
-- `ix_content_reports_collection_id` on `(collection_id)` and `ix_content_reports_site_id` on `(site_id)`. The same pair of reads for the other targets.
+- `ix_content_reports_case_id` on `(case_id)` and `ix_content_reports_site_id` on `(site_id)`. The same pair of reads for the other targets.
 - `ix_content_reports_queue`: expression index on `((resolved_at IS NOT NULL), created_at DESC, id DESC)`. Backs the admin queue's read, open reports first then newest first, with the id breaking ties so the offset walk is total. The index repeats the query's `ORDER BY` expression for expression, so Postgres walks it instead of sorting the table. Change the sort and you change this index.
 
 ---
@@ -1210,56 +1210,56 @@ A stored value the API no longer accepts, such as a retired kind or palette, rea
 
 ---
 
-### `collections`
+### `cases`
 
 A named, curated set of events one analyst is credited on, as owner or as a co-geolocator, shown on the owner's public profile: a spatial dossier or an operation reconstruction. Personal, with exactly one owner and no collaborators. Two written fields say what it is, the title and a required description, and the items order themselves by when their events happened, so the table carries no manual position, no denormalized count and no version history.
 
 | Column | Type | Constraints |
 |--------|------|-------------|
 | `id` | `UUID` | PK, default `uuid4()` |
-| `owner_id` | `UUID` | FK → `users.id` ON DELETE CASCADE, NOT NULL. The one owner. Cascades, unlike `events.owner_id`: a collection is one analyst's own shelf and nothing on it outlives their account, so a GDPR hard delete passes straight through and leaves no stored object behind, a collection holding no file of its own. |
-| `title` | `VARCHAR(255)` | NOT NULL. The same width as `events.title`, from the shared `TITLE_MAX_LENGTH` in [`models/event.py`](../backend/app/models/event.py), so one cap governs an event title and a collection title alike. The API floor is 1 character. |
-| `description` | `TEXT` | NOT NULL. What the collection holds, written by the owner on the create and on every edit as sanitized HTML, the same sanitizer [`events.proof`](#events) takes, minus images. |
-| `description_text` | `TEXT` | NOT NULL. The plain-text projection of `description`, written beside it on every write from `services/sanitize.html_text`. Stored rather than derived per read because the collections search index is a GIN over it: a `to_tsvector` over the HTML would index tag names and entities instead of the words the owner wrote. It is also what a surface with no room for rich text prints, and what the API caps at 500 characters, the figure [`users.bio`](#users) takes for the same class of body; there is no database constraint, so changing the cap does not require a migration. The API floor is 1 character after whitespace is stripped. |
-| `hidden_at` | `TIMESTAMPTZ` | nullable. Takedown: NULL = visible, timestamp = withheld from every read but an admin's, the owner's included. The same reversible axis [`events.hidden_at`](#events) carries. Set by `PATCH /admin/collections/{id}/moderation` with `hidden: true`, or by resolving a [content report](#content_reports) filed against the collection as `hidden`. Cleared only by `PATCH /admin/collections/{id}/moderation` with `hidden: false`. |
-| `deleted_at` | `TIMESTAMPTZ` | nullable. Pending erasure: the owner deleted the collection while an open [content report](#content_reports) named it. Withheld from every read but an admin's, the owner's included, and never cleared. Resolving the last open report erases the row. |
+| `owner_id` | `UUID` | FK → `users.id` ON DELETE CASCADE, NOT NULL. The one owner. Cascades, unlike `events.owner_id`: a case is one analyst's own shelf and nothing on it outlives their account, so a GDPR hard delete passes straight through and leaves no stored object behind, a case holding no file of its own. |
+| `title` | `VARCHAR(255)` | NOT NULL. The same width as `events.title`, from the shared `TITLE_MAX_LENGTH` in [`models/event.py`](../backend/app/models/event.py), so one cap governs an event title and a case title alike. The API floor is 1 character. |
+| `description` | `TEXT` | NOT NULL. What the case holds, written by the owner on the create and on every edit as sanitized HTML, the same sanitizer [`events.proof`](#events) takes, minus images. |
+| `description_text` | `TEXT` | NOT NULL. The plain-text projection of `description`, written beside it on every write from `services/sanitize.html_text`. Stored rather than derived per read because the cases search index is a GIN over it: a `to_tsvector` over the HTML would index tag names and entities instead of the words the owner wrote. It is also what a surface with no room for rich text prints, and what the API caps at 500 characters, the figure [`users.bio`](#users) takes for the same class of body; there is no database constraint, so changing the cap does not require a migration. The API floor is 1 character after whitespace is stripped. |
+| `hidden_at` | `TIMESTAMPTZ` | nullable. Takedown: NULL = visible, timestamp = withheld from every read but an admin's, the owner's included. The same reversible axis [`events.hidden_at`](#events) carries. Set by `PATCH /admin/cases/{id}/moderation` with `hidden: true`, or by resolving a [content report](#content_reports) filed against the case as `hidden`. Cleared only by `PATCH /admin/cases/{id}/moderation` with `hidden: false`. |
+| `deleted_at` | `TIMESTAMPTZ` | nullable. Pending erasure: the owner deleted the case while an open [content report](#content_reports) named it. Withheld from every read but an admin's, the owner's included, and never cleared. Resolving the last open report erases the row. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, SQLAlchemy `onupdate` stamp |
 
 **Indexes:**
-- `ix_collections_owner_created_at` on `(owner_id, created_at)`. Backs the profile section's only read, this analyst's collections newest first.
-- `ix_collections_search_fts`, a GIN over `to_tsvector('simple_unaccent', coalesce(title, '') || ' ' || coalesce(description_text, ''))`. Backs the collection hits of [`GET /search`](api.md#get-search). The expression has to stay identical to the one `services/search._collection_tsvector` builds, config name included, or the planner drops the index and scans the table.
+- `ix_cases_owner_created_at` on `(owner_id, created_at)`. Backs the profile section's only read, this analyst's cases newest first.
+- `ix_cases_search_fts`, a GIN over `to_tsvector('simple_unaccent', coalesce(title, '') || ' ' || coalesce(description_text, ''))`. Backs the case hits of [`GET /search`](api.md#get-search). The expression has to stay identical to the one `services/search._case_tsvector` builds, config name included, or the planner drops the index and scans the table.
 
-**The description is HTML, and its projection is a column.** The pair is written together in `services/collections`, on the create and on every edit, which is also where the HTML is sanitized and judged, so nothing can store a description whose stored projection describes different words. See [`api.md`](api.md#rich-text) for the tag and attribute allowlist, and [`api.md`](api.md#collections) for what a refused description answers.
+**The description is HTML, and its projection is a column.** The pair is written together in `services/cases`, on the create and on every edit, which is also where the HTML is sanitized and judged, so nothing can store a description whose stored projection describes different words. See [`api.md`](api.md#rich-text) for the tag and attribute allowlist, and [`api.md`](api.md#cases) for what a refused description answers.
 
-**What a collection shows is one predicate, not a column.** `services/event_filters.collectable_events` is a visible event (`deleted_at IS NULL AND hidden_at IS NULL`) in one of the two worked statuses, `geolocated` or `detected`. The item list, the item count, the date range, the card mosaic and the eligibility check the add verb runs all read it, so an event that later closes or is taken down leaves all five at once with no write to `collection_events`. A `requested` row is an ask rather than an answer; a `closed` row is one the owner rejected or retracted, and a curated shelf must not go on presenting it as work that stands.
+**What a case shows is one predicate, not a column.** `services/event_filters.collectable_events` is a visible event (`deleted_at IS NULL AND hidden_at IS NULL`) in one of the two worked statuses, `geolocated` or `detected`. The item list, the item count, the date range, the card mosaic and the eligibility check the add verb runs all read it, so an event that later closes or is taken down leaves all five at once with no write to `case_events`. A `requested` row is an ask rather than an answer; a `closed` row is one the owner rejected or retracted, and a curated shelf must not go on presenting it as work that stands.
 
 **Counts and the date range are computed per read.** `event_count` is the number of showable items, `first_date` and `last_date` the smallest and largest `occurred_date` among them. Nothing is stored, so no write path can leave a stale figure behind.
 
-**The card mosaic is computed, not stored.** A collection carries no cover column and no cover object. The `cover` field of the read is up to four tiles taken off the items themselves: walk the showable items in chronological order, skip one flagged `is_graphic`, take each remaining item's card media (`services/thumbnails.pick_thumbnail`, preferring an image over a clip on an item carrying both), and stop at four. A graphic item is skipped rather than ending the walk, so a card never shows death or injury to a reader who did not open the item. The list is empty when no item qualifies. See [`api.md`](api.md#get-collectionsid).
+**The card mosaic is computed, not stored.** A case carries no cover column and no cover object. The `cover` field of the read is up to four tiles taken off the items themselves: walk the showable items in chronological order, skip one flagged `is_graphic`, take each remaining item's card media (`services/thumbnails.pick_thumbnail`, preferring an image over a clip on an item carrying both), and stop at four. A graphic item is skipped rather than ending the walk, so a card never shows death or injury to a reader who did not open the item. The list is empty when no item qualifies. See [`api.md`](api.md#get-casesid).
 
-**An open report holds back the owner's delete.** `services/collections.delete_collection` erases the row, its memberships with it, unless an open [content report](#content_reports) names the collection. Then it only stamps `deleted_at`, so the moderators keep the evidence and the owner cannot erase reported content to repeat it. `services/reports.resolve_report` erases the row once the last open report on it is resolved, whatever the verdict. Both lock the collection row before they count the open reports, so a delete and a verdict that race never leave a deleted collection with no open report. The owner's write verbs answer 404 on a collection pending erasure, an admin's included.
+**An open report holds back the owner's delete.** `services/cases.delete_case` erases the row, its memberships with it, unless an open [content report](#content_reports) names the case. Then it only stamps `deleted_at`, so the moderators keep the evidence and the owner cannot erase reported content to repeat it. `services/reports.resolve_report` erases the row once the last open report on it is resolved, whatever the verdict. Both lock the case row before they count the open reports, so a delete and a verdict that race never leave a deleted case with no open report. The owner's write verbs answer 404 on a case pending erasure, an admin's included.
 
-**The credit invariant lives in the service.** An event joins only the collections of an analyst it credits (`services/event_filters.credited_to`), which spans three tables and so is no CHECK: `services/collections.ensure_collectable` enforces it, and an attempt to shelve an event that does not credit you is a 403. Removing a co-geolocator deletes that analyst's memberships of the event in the same transaction. See [`api.md`](api.md#collections).
+**The credit invariant lives in the service.** An event joins only the cases of an analyst it credits (`services/event_filters.credited_to`), which spans three tables and so is no CHECK: `services/cases.ensure_collectable` enforces it, and an attempt to shelve an event that does not credit you is a 403. Removing a co-geolocator deletes that analyst's memberships of the event in the same transaction. See [`api.md`](api.md#cases).
 
 ---
 
-### `collection_events`
+### `case_events`
 
-One membership: this event is on this collection.
+One membership: this event is on this case.
 
 | Column | Type | Constraints |
 |--------|------|-------------|
-| `collection_id` | `UUID` | FK → `collections.id` ON DELETE CASCADE |
+| `case_id` | `UUID` | FK → `cases.id` ON DELETE CASCADE |
 | `event_id` | `UUID` | FK → `events.id` ON DELETE CASCADE |
-| `added_at` | `TIMESTAMPTZ` | NOT NULL. When the owner put the event on the collection. Not a read key: the list orders by when the events happened, not by when they were shelved. |
+| `added_at` | `TIMESTAMPTZ` | NOT NULL. When the owner put the event on the case. Not a read key: the list orders by when the events happened, not by when they were shelved. |
 
-Composite PK: `(collection_id, event_id)`. The pair is the identity, so adding an event twice is the same row. Both add verbs write through `services/collections.insert_memberships`, an `INSERT ... ON CONFLICT DO NOTHING` on the pair, so they are idempotent without a read-then-write.
+Composite PK: `(case_id, event_id)`. The pair is the identity, so adding an event twice is the same row. Both add verbs write through `services/cases.insert_memberships`, an `INSERT ... ON CONFLICT DO NOTHING` on the pair, so they are idempotent without a read-then-write.
 
 **Indexes:**
-- `ix_collection_events_event_id` on `(event_id)`. The PK's leading `collection_id` serves the forward read, what is on this collection; this covers the reverse, which of my collections hold this event, behind `GET /events/{id}/collections`.
+- `ix_case_events_event_id` on `(event_id)`. The PK's leading `case_id` serves the forward read, what is on this case; this covers the reverse, which of my cases hold this event, behind `GET /events/{id}/cases`.
 
-Both foreign keys cascade, so neither a hard-deleted event nor a hard-deleted collection leaves a membership pointing at nothing. Dropping a collection removes its memberships and touches no event: a collection is a view over the analyst's published record, so removing the view is not a judgement on any geolocation.
+Both foreign keys cascade, so neither a hard-deleted event nor a hard-deleted case leaves a membership pointing at nothing. Dropping a case removes its memberships and touches no event: a case is a view over the analyst's published record, so removing the view is not a judgement on any geolocation.
 
 ---
 
@@ -1364,15 +1364,15 @@ flowchart LR
 | Column | Type | Constraints |
 |--------|------|-------------|
 | `id` | `UUID` | PK, default `uuid4()` |
-| `owner_id` | `UUID` | FK → `users.id` ON DELETE CASCADE, NOT NULL. The analyst who created the site, the one who edits it. Cascades like `collections.owner_id`, so an erasure takes the site, its sources, contours, versions and links with it; the erasure sweeps the source files first. |
+| `owner_id` | `UUID` | FK → `users.id` ON DELETE CASCADE, NOT NULL. The analyst who created the site, the one who edits it. Cascades like `cases.owner_id`, so an erasure takes the site, its sources, contours, versions and links with it; the erasure sweeps the source files first. |
 | `name` | `VARCHAR(255)` | NOT NULL. The width of `events.title`, from the shared `TITLE_MAX_LENGTH`. Versioned. |
 | `kind` | `VARCHAR(30)` | NOT NULL, CHECK `ck_sites_kind_valid` in `('airbase', 'military_base', 'depot', 'port', 'air_defence_position', 'artillery_position', 'radar', 'fortification', 'unknown', 'other')`, mirroring the `SiteKind` alias in [`models/site.py`](../backend/app/models/site.py). Versioned. |
 | `version_no` | `INTEGER` | NOT NULL, default 1. The version the live state is. Each write that changes the state files the state it supersedes in `site_versions` and moves it on. |
-| `hidden_at` | `TIMESTAMPTZ` | nullable. Takedown: NULL = visible, timestamp = withheld from every read but an admin's. The same reversible axis [`collections.hidden_at`](#collections) carries. Set by `PATCH /admin/sites/{id}/moderation` with `hidden: true` or by resolving a site report as `hidden`, cleared by the same PATCH with `hidden: false`. |
+| `hidden_at` | `TIMESTAMPTZ` | nullable. Takedown: NULL = visible, timestamp = withheld from every read but an admin's. The same reversible axis [`cases.hidden_at`](#cases) carries. Set by `PATCH /admin/sites/{id}/moderation` with `hidden: true` or by resolving a site report as `hidden`, cleared by the same PATCH with `hidden: false`. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, SQLAlchemy `onupdate` stamp |
 
-A site whose owner is soft-deleted reads as not found, like a collection.
+A site whose owner is soft-deleted reads as not found, like a case.
 
 **Indexes:**
 - `ix_sites_owner_id` on `(owner_id)`. Backs the owner cascade.

@@ -19,7 +19,7 @@
 # or app read.
 resolved_by_id  # app/models/content_report.py, stamped by services/reports.resolve_report
 finished_at  # app/models/archive_import_job.py, stamped by services/archive_jobs
-added_at  # app/models/collection.py CollectionEvent, stamped when an event joins
+added_at  # app/models/case.py CaseEvent, stamped when an event joins
 redacted_by_id  # app/models/event.py EventVersion, stamped by services/versions.redact_version
 
 # ── ASGI middleware override ──────────────────────────────────────────────────

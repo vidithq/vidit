@@ -100,9 +100,9 @@ describe("OutboundLink", () => {
   });
 
   it("routes a link to Vidit inside the app", () => {
-    render(<OutboundLink href="https://vidit.app/collections/3?step=2">collection</OutboundLink>);
-    const a = screen.getByRole("link", { name: "collection" });
-    expect(a).toHaveAttribute("href", "/collections/3?step=2");
+    render(<OutboundLink href="https://vidit.app/cases/3?step=2">case</OutboundLink>);
+    const a = screen.getByRole("link", { name: "case" });
+    expect(a).toHaveAttribute("href", "/cases/3?step=2");
     expect(a).not.toHaveAttribute("target");
   });
 

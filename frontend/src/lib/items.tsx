@@ -4,11 +4,11 @@ import { Highlighted, ITEM_KINDS, type ItemData, type ItemKind } from "@/compone
 import { Pill } from "@/components/ui/Pill";
 import { accountName, type Account } from "@/lib/accounts";
 import {
-  collectionHref,
-  collectionSpanLabel,
+  caseHref,
+  caseSpanLabel,
   eventCountLabel,
-  type CollectionCoverTile,
-} from "@/lib/collections";
+  type CaseCoverTile,
+} from "@/lib/cases";
 import { formatDate } from "@/lib/format";
 import { creditProps } from "@/lib/geolocatorCredit";
 import type { DisplayMedia } from "@/lib/mediaUrls";
@@ -72,26 +72,26 @@ export function siteItem(site: ItemSite): ItemData {
   };
 }
 
-export interface ItemCollection {
+export interface ItemCase {
   id: string;
   title: string;
-  cover: CollectionCoverTile[];
+  cover: CaseCoverTile[];
   event_count: number;
   first_date?: string | null;
   last_date?: string | null;
   owner?: AuthorRef;
 }
 
-/** A collection: its mosaic, the span its events cover, its owner, and its size as the badge. */
-export function collectionItem(collection: ItemCollection): ItemData {
+/** A case: its mosaic, the span its events cover, its owner, and its size as the badge. */
+export function caseItem(caseRecord: ItemCase): ItemData {
   return {
-    kind: "collection",
-    title: collection.title,
-    media: { cover: collection.cover },
-    date: collectionSpanLabel(collection.first_date ?? null, collection.last_date ?? null),
-    analyst: collection.owner ? { author: collection.owner } : null,
-    badge: <Pill tone="neutral">{eventCountLabel(collection.event_count)}</Pill>,
-    href: collectionHref(collection.id),
+    kind: "case",
+    title: caseRecord.title,
+    media: { cover: caseRecord.cover },
+    date: caseSpanLabel(caseRecord.first_date ?? null, caseRecord.last_date ?? null),
+    analyst: caseRecord.owner ? { author: caseRecord.owner } : null,
+    badge: <Pill tone="neutral">{eventCountLabel(caseRecord.event_count)}</Pill>,
+    href: caseHref(caseRecord.id),
   };
 }
 
@@ -99,7 +99,7 @@ export function collectionItem(collection: ItemCollection): ItemData {
 const SEARCH_TYPE_KINDS: Record<SearchHitType, ItemKind> = {
   event: "event",
   site: "site",
-  collection: "collection",
+  case: "case",
   user: "analyst",
   organization: "organization",
 };
@@ -119,8 +119,8 @@ export function searchHitItem(hit: SearchHit): ItemData {
       };
     case "site":
       return { ...siteItem({ ...hit, media: hit.media[0] }), highlight: hit.name_highlight };
-    case "collection":
-      return collectionItem(hit);
+    case "case":
+      return caseItem(hit);
     case "user":
       return {
         kind: "analyst",

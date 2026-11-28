@@ -1,0 +1,180 @@
+import {
+  caseMetaSegments,
+  type Case,
+  type CaseCoverTile,
+} from "@/lib/cases";
+import { displayUrlsFor } from "@/lib/mediaUrls";
+import { ogMosaicBoxes, ogTruncate, type OgMosaicBox } from "@/lib/og";
+
+import {
+  OG_COLOR,
+  OG_CONTENT_TYPE,
+  OG_SIZE,
+  OgBadge,
+  OgCard,
+  OgNotFoundCard,
+  ogFailedReadResponse,
+  ogImageResponse,
+} from "../../_og/card";
+import { NOT_FOUND_LINE } from "../../_og/metadata";
+import { ogFetch, ogImageDataUri } from "../../_og/data";
+
+// `og:image` for `/cases/{id}`: the case's mosaic as a share card.
+// One read of `GET /cases/{id}`, the same anonymous payload the page
+// renders from, so the card can only ever show what a signed-out visitor
+// already sees; the tiles come off that payload's `cover`, which the server
+// already computed over the events the case may show and with graphic
+// items skipped, so no filtering happens here.
+
+export const runtime = "nodejs";
+export const size = OG_SIZE;
+export const contentType = OG_CONTENT_TYPE;
+export const alt = "A case on Vidit: title, what it holds, and the mosaic of its items.";
+
+const TITLE_MAX = 64;
+
+const HANDLE_MAX = 24;
+
+/** Mosaic panel: 16:9; `gap` matches the mosaic of `<ItemMedia>`. */
+const PANEL = { width: 480, height: 270, gap: 2 };
+
+/** One mosaic tile. A clip, or a picture whose fetch was refused, falls back to the panel colour. */
+type MosaicTile =
+  | { kind: "image"; src: string }
+  | { kind: "video" }
+  | { kind: "blank" };
+
+/**
+ * Reads one cover tile for the card: pictures are inlined through the guarded
+ * fetch at the `_hero` or `_thumb` derivative `<ItemMedia>` picks (a proof
+ * tile uses its original, by `role`); a clip fetches nothing.
+ */
+async function readTile(tile: CaseCoverTile, lone: boolean): Promise<MosaicTile> {
+  if (tile.kind !== "image") return { kind: "video" };
+  const urls = displayUrlsFor({
+    storage_url: tile.url,
+    kind: tile.kind,
+    role: tile.role,
+  });
+  const src = await ogImageDataUri(lone ? urls.hero : urls.thumbnail);
+  return src ? { kind: "image", src } : { kind: "blank" };
+}
+
+/** Play triangle as a path; Satori cannot render the app's icon set. */
+function PlayGlyph({ size: glyph }: { size: number }) {
+  return (
+    <svg width={glyph} height={glyph} viewBox="0 0 24 24">
+      <path d="M9 7.5 L18 12 L9 16.5 Z" fill={OG_COLOR.muted} />
+    </svg>
+  );
+}
+
+function MosaicTileBox({ tile, box }: { tile: MosaicTile; box: OgMosaicBox }) {
+  const frame = {
+    position: "absolute" as const,
+    display: "flex" as const,
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+  };
+  if (tile.kind === "image") {
+    // Satori draws `<img>`, not `next/image`: this tree is rasterised on the server.
+    return (
+      <img
+        src={tile.src}
+        alt=""
+        width={box.width}
+        height={box.height}
+        style={{ ...frame, objectFit: "cover" }}
+      />
+    );
+  }
+  return (
+    <div style={{ ...frame, alignItems: "center", justifyContent: "center", background: OG_COLOR.panel }}>
+      {tile.kind === "video" ? <PlayGlyph size={Math.min(box.width, box.height) / 3} /> : null}
+    </div>
+  );
+}
+
+/** The mosaic in `<ItemMedia>`'s arrangement (`ogMosaicBoxes`); empty cases draw the placeholder wording. */
+function MosaicPanel({ tiles }: { tiles: MosaicTile[] }) {
+  const boxes = ogMosaicBoxes(tiles.length, PANEL);
+  return (
+    <div
+      style={{
+        position: "relative",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        width: `${PANEL.width}px`,
+        height: `${PANEL.height}px`,
+        borderRadius: "16px",
+        border: `2px solid ${OG_COLOR.border}`,
+        background: OG_COLOR.panel,
+        overflow: "hidden",
+      }}
+    >
+      {boxes.length === 0 ? (
+        <div style={{ display: "flex", fontSize: "28px", color: OG_COLOR.faint }}>no media</div>
+      ) : null}
+      {boxes.map((box, index) => (
+        <MosaicTileBox key={`${box.left}-${box.top}`} tile={tiles[index]} box={box} />
+      ))}
+    </div>
+  );
+}
+
+export default async function CaseOpenGraphImage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const read = await ogFetch<Case>(`/cases/${encodeURIComponent(id)}`);
+
+  if (read.status === "missing") {
+    return ogImageResponse(
+      <OgNotFoundCard title="No case here" line={NOT_FOUND_LINE} />,
+    );
+  }
+  // A failed read says nothing about the link, so neither does the card.
+  if (read.status === "failed") {
+    return ogFailedReadResponse();
+  }
+
+  const caseRecord = read.data;
+  // As many tiles as the arrangement has boxes, so a wider cover cannot spill out.
+  const cover = caseRecord.cover.slice(0, ogMosaicBoxes(caseRecord.cover.length, PANEL).length);
+  // Fetch all tiles at once, each under its own budget.
+  const tiles = await Promise.all(cover.map((tile) => readTile(tile, cover.length === 1)));
+
+  return ogImageResponse(
+    <OgCard badge={<OgBadge label="Case" tone="accent" />}>
+      <div style={{ display: "flex", width: "100%", alignItems: "center" }}>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            flex: 1,
+            minWidth: 0,
+            paddingRight: "48px",
+          }}
+        >
+          <div style={{ display: "flex", fontSize: "44px", lineHeight: 1.15, color: OG_COLOR.text }}>
+            {ogTruncate(caseRecord.title, TITLE_MAX)}
+          </div>
+          <div style={{ display: "flex", marginTop: "24px", fontSize: "26px", color: OG_COLOR.accent }}>
+            {caseMetaSegments(caseRecord).join("  ·  ")}
+          </div>
+          <div style={{ display: "flex", marginTop: "14px", fontSize: "24px", color: OG_COLOR.muted }}>
+            {ogTruncate(caseRecord.owner.username, HANDLE_MAX)}
+          </div>
+        </div>
+
+        <MosaicPanel tiles={tiles} />
+      </div>
+    </OgCard>,
+  );
+}

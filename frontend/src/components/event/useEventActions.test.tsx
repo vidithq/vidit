@@ -114,13 +114,13 @@ const rowControls = () =>
   );
 
 describe("the event actions per reader", () => {
-  it("gives the owner the version, Edit, Share, Add to collection, Link to a site and Request approval, and no report", async () => {
+  it("gives the owner the version, Edit, Share, Add to case, Link to a site and Request approval, and no report", async () => {
     renderAs(ANA, { status: "geolocated", surface: "event" });
     expect(rowControls()).toEqual([
       "v1: choose a version",
       "Edit",
       "Share",
-      "Add to collection",
+      "Add to case",
       "Link to a site",
       "Request approval",
     ]);
@@ -148,13 +148,13 @@ describe("the event actions per reader", () => {
 
   // Credit only: a co-geolocator shelves the row and reads its geolocators (where they leave),
   // and never edits, closes or approves it.
-  it("gives a co-geolocator Add to collection, Geolocators and Request approval beside Share and Report", async () => {
+  it("gives a co-geolocator Add to case, Geolocators and Request approval beside Share and Report", async () => {
     renderAs(CO_GEOLOCATOR, { status: "geolocated", surface: "event" });
     await approvalsRead();
     expect(rowControls()).toEqual([
       "v1: choose a version",
       "Share",
-      "Add to collection",
+      "Add to case",
       "Geolocators",
       "Request approval",
       "Report",
@@ -243,27 +243,27 @@ describe("the owner's edit", () => {
 });
 
 describe("panels the row opens", () => {
-  it("opens the collection picker over the page and closes it on Escape", async () => {
+  it("opens the case picker over the page and closes it on Escape", async () => {
     renderAs(ANA, { status: "geolocated", surface: "event" });
-    const toggle = within(row()).getByRole("button", { name: "Add to collection" });
+    const toggle = within(row()).getByRole("button", { name: "Add to case" });
     fireEvent.click(toggle);
-    const picker = screen.getByRole("dialog", { name: "Add to collection" });
-    expect(within(picker).getByRole("heading", { name: "Add to collection" })).toBeInTheDocument();
+    const picker = screen.getByRole("dialog", { name: "Add to case" });
+    expect(within(picker).getByRole("heading", { name: "Add to case" })).toBeInTheDocument();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(picker).toHaveFocus();
     // Portaled out of the page flow, so opening it moves nothing.
     expect(row().contains(picker)).toBe(false);
 
     fireEvent.keyDown(picker, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "Add to collection" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Add to case" })).toBeNull();
     expect(toggle).toHaveFocus();
   });
 
-  it("closes the collection picker on an outside click", () => {
+  it("closes the case picker on an outside click", () => {
     renderAs(ANA, { status: "geolocated", surface: "event" });
-    fireEvent.click(within(row()).getByRole("button", { name: "Add to collection" }));
+    fireEvent.click(within(row()).getByRole("button", { name: "Add to case" }));
     fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole("dialog", { name: "Add to collection" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Add to case" })).toBeNull();
   });
 
   it("opens the geolocators panel for a co-geolocator, where they leave and nothing more", async () => {

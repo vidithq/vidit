@@ -58,7 +58,7 @@ vi.mock("@/lib/drafts", () => ({
 
 import { clearDraft, readDraft, writeDraft } from "@/lib/drafts";
 import { newSourceDraft } from "@/lib/sources";
-import { newCollectionHref } from "@/lib/collections";
+import { newCaseHref } from "@/lib/cases";
 import { createEvent, createEventRequest } from "@/lib/events";
 import { submitHref } from "@/lib/routes";
 import { NEW_SITE_HREF } from "@/lib/sites";
@@ -215,7 +215,7 @@ describe("the submit chooser", () => {
       ["From an X post", submitHref("xpost")],
       ["Bulk import", submitHref("bulk")],
       ["Site", NEW_SITE_HREF],
-      ["Collection", newCollectionHref()],
+      ["Case", newCaseHref()],
     ]);
   });
 

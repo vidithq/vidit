@@ -23,7 +23,7 @@ from app.ratelimit import AUTHENTICATED_READ_SCOPE, limiter
 from app.routers import (
     admin,
     auth,
-    collections,
+    cases,
     conflicts,
     events,
     notifications,
@@ -278,7 +278,7 @@ app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
 # Order is load-bearing: see ``routers/events/__init__.py``.
 for _event_router in events.routers:
     app.include_router(_event_router, prefix="/api/v1/events", tags=["events"])
-app.include_router(collections.router, prefix="/api/v1/collections", tags=["collections"])
+app.include_router(cases.router, prefix="/api/v1/cases", tags=["cases"])
 app.include_router(conflicts.router, prefix="/api/v1/conflicts", tags=["conflicts"])
 app.include_router(notifications.router, prefix="/api/v1/notifications", tags=["notifications"])
 app.include_router(organizations.router, prefix="/api/v1/organizations", tags=["organizations"])

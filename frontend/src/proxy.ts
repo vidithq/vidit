@@ -32,7 +32,10 @@ const PUBLIC_PREFIXES = [
   // too, and behind the wall their reports redirected to /login and died 405.
   "/monitoring",
   "/map",
-  // A collection reads anonymously on its owner's public profile, like the events it holds.
+  // A case reads anonymously on its owner's public profile, like the events it holds.
+  "/cases",
+  // Legacy /collections redirect (next.config.mjs): public so signed-out visitors get the 301
+  // instead of a login bounce.
   "/collections",
   "/events",
   // A site reads anonymously, like the events linked to it; `/sites/new` asks for a session itself.

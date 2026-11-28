@@ -8,7 +8,7 @@ import {
   SelectAllRow,
   SelectableHit,
   useSearchSelection,
-} from "@/components/collections/SearchSelection";
+} from "@/components/cases/SearchSelection";
 import {
   exactProfile,
   hitsOf,

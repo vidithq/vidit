@@ -5,7 +5,7 @@ import { FolderPlus, LogOut, SquarePen } from "lucide-react";
 
 import { useAuth } from "@/contexts/AuthContext";
 import { ARM_MS, useConfirmAction } from "@/hooks/useConfirmAction";
-import { newCollectionHref } from "@/lib/collections";
+import { newCaseHref } from "@/lib/cases";
 import { countLabel, formatDate } from "@/lib/format";
 import { splitLinks } from "@/lib/outbound";
 import type { OrganizationMembership } from "@/lib/organizations";
@@ -204,7 +204,7 @@ export function ProfileActions({
   );
 }
 
-/** The own profile's controls after Edit profile: **New collection**, then **Sign out**, which
+/** The own profile's controls after Edit profile: **New case**, then **Sign out**, which
  * arms on a first click and signs out on the second. Signing out re-renders the anonymous
  * profile, with no redirect. */
 export function OwnProfileActions() {
@@ -215,7 +215,7 @@ export function OwnProfileActions() {
   });
   return (
     <>
-      <IconLink href={newCollectionHref()} label="New collection" icon={<FolderPlus size={14} />} />
+      <IconLink href={newCaseHref()} label="New case" icon={<FolderPlus size={14} />} />
       <Button
         ref={controlRef}
         icon

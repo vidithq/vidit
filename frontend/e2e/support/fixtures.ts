@@ -9,7 +9,7 @@
  */
 import type { components } from "@/lib/api-types";
 import type { Approval, OrganizationApproval } from "@/lib/approvals";
-import type { Collection } from "@/lib/collections";
+import type { Case } from "@/lib/cases";
 import type { Site, SiteContour, SiteSource } from "@/lib/sites";
 import type { Notification, UnreadCount } from "@/lib/notifications";
 import type {
@@ -232,37 +232,37 @@ export const FEED_ITEMS: components["schemas"]["FeedItemRead"][] = [
 /** A search that matched nothing, what the filtered search page reads. */
 export const EMPTY_SEARCH: SearchResponse = { hits: [], total: 0, cursor: null, query: "" };
 
-/** Id of the collection the collection-page spec opens. */
-export const COLLECTION_ID = "77777777-7777-4777-8777-777777777771";
+/** Id of the case the case-page spec opens. */
+export const CASE_ID = "77777777-7777-4777-8777-777777777771";
 
-/** What that collection says it holds. Long enough to run past one line at
+/** What that case says it holds. Long enough to run past one line at
  *  both phone widths, which is what the narrow-column checks measure. The
  *  fixture carries it as the document the owner wrote and as the plain-text
  *  projection the card clamps, the pair every read serves. */
-const COLLECTION_DESCRIPTION =
+const CASE_DESCRIPTION =
   "Every strike on the rail corridor between 3 and 5 January 2025, with the damage each one left on the line.";
 
 /**
- * The collection that spec reads, owned by the signed-in user so the owner's
+ * The case that spec reads, owned by the signed-in user so the owner's
  * controls render and get measured: the header's Edit and Drop controls, the
  * link to the owner's own catalogue, and the edit page behind the first of
  * them, where the item picker lives.
  *
  * It carries a one-tile mosaic, which the profile card wears and the
- * collection's own page does not. The title is long enough to take the whole
+ * case's own page does not. The title is long enough to take the whole
  * heading row at 320px, which is what pushes the action cluster onto its own
  * line, and the description runs past one line at both phone widths.
  */
-export const COLLECTION: Collection = {
-  id: COLLECTION_ID,
+export const CASE: Case = {
+  id: CASE_ID,
   owner: {
     id: SIGNED_IN_USER.id,
     username: SIGNED_IN_USER.username,
     avatar_url: null,
   },
   title: "Kupiansk rail corridor: three days of strikes on the eastern approach",
-  description: `<p>${COLLECTION_DESCRIPTION}</p>`,
-  description_text: COLLECTION_DESCRIPTION,
+  description: `<p>${CASE_DESCRIPTION}</p>`,
+  description_text: CASE_DESCRIPTION,
   cover: [{ url: MEDIA_URL, kind: "image", role: "source" }],
   tags: [],
   event_count: 2,
@@ -273,8 +273,8 @@ export const COLLECTION: Collection = {
 };
 
 /**
- * The collection's first item: a published geolocation, the only kind a
- * collection shows. It carries the long tag and the coordinates line, so the
+ * The case's first item: a published geolocation, the only kind a
+ * case shows. It carries the long tag and the coordinates line, so the
  * row is measured with everything a card can hold plus the owner's remove
  * control in the badge column.
  */
@@ -298,11 +298,11 @@ export const COLLECTED_EVENT: EventListItem = {
   conflicts: CONFLICTS,
 };
 
-/** Id of the collection's second item. */
+/** Id of the case's second item. */
 const SECOND_COLLECTED_EVENT_ID = "11111111-1111-4111-8111-111111111112";
 
 /**
- * The collection's second item.
+ * The case's second item.
  *
  * Two items and not one, because the Coverage section's two moves are what the spec
  * measures: with a single item both step controls are disabled and the run

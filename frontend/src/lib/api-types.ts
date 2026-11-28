@@ -24,7 +24,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/collections/{collection_id}/moderation": {
+    "/api/v1/admin/cases/{case_id}/moderation": {
         parameters: {
             query?: never;
             header?: never;
@@ -38,10 +38,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Set Collection Moderation
-         * @description Set a collection's moderation state: withhold it, or restore it.
+         * Set Case Moderation
+         * @description Set a case's moderation state: withhold it, or restore it.
          */
-        patch: operations["set_collection_moderation_api_v1_admin_collections__collection_id__moderation_patch"];
+        patch: operations["set_case_moderation_api_v1_admin_cases__case_id__moderation_patch"];
         trace?: never;
     };
     "/api/v1/admin/detection-stats": {
@@ -674,7 +674,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/collections": {
+    "/api/v1/cases": {
         parameters: {
             query?: never;
             header?: never;
@@ -684,17 +684,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Create Collection
-         * @description Open a collection under a title and description, holding ``event_ids``.
+         * Create Case
+         * @description Open a case under a title and description, holding ``event_ids``.
          */
-        post: operations["create_collection_api_v1_collections_post"];
+        post: operations["create_case_api_v1_cases_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/collections/collectable-count": {
+    "/api/v1/cases/collectable-count": {
         parameters: {
             query?: never;
             header?: never;
@@ -705,16 +705,16 @@ export interface paths {
         put?: never;
         /**
          * Count Collectable Matches
-         * @description Count your events a search lists in its Geolocations group that a collection can hold.
+         * @description Count your events a search lists in its Geolocations group that a case can hold.
          */
-        post: operations["count_collectable_matches_api_v1_collections_collectable_count_post"];
+        post: operations["count_collectable_matches_api_v1_cases_collectable_count_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/collections/collectable-events": {
+    "/api/v1/cases/collectable-events": {
         parameters: {
             query?: never;
             header?: never;
@@ -725,16 +725,16 @@ export interface paths {
         put?: never;
         /**
          * List Collectable Matches
-         * @description Page through the events ``POST /collections/collectable-count`` counts, newest first.
+         * @description Page through the events ``POST /cases/collectable-count`` counts, newest first.
          */
-        post: operations["list_collectable_matches_api_v1_collections_collectable_events_post"];
+        post: operations["list_collectable_matches_api_v1_cases_collectable_events_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/collections/{collection_id}": {
+    "/api/v1/cases/{case_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -742,27 +742,27 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Collection
-         * @description One collection's header: owner, title, item count and date range.
+         * Get Case
+         * @description One case's header: owner, title, item count and date range.
          */
-        get: operations["get_collection_api_v1_collections__collection_id__get"];
+        get: operations["get_case_api_v1_cases__case_id__get"];
         put?: never;
         post?: never;
         /**
-         * Delete Collection
-         * @description Drop your collection (owner only).
+         * Delete Case
+         * @description Drop your case (owner only).
          */
-        delete: operations["delete_collection_api_v1_collections__collection_id__delete"];
+        delete: operations["delete_case_api_v1_cases__case_id__delete"];
         options?: never;
         head?: never;
         /**
-         * Update Collection
-         * @description Write your collection's title and description (owner only, else 403).
+         * Update Case
+         * @description Write your case's title and description (owner only, else 403).
          */
-        patch: operations["update_collection_api_v1_collections__collection_id__patch"];
+        patch: operations["update_case_api_v1_cases__case_id__patch"];
         trace?: never;
     };
-    "/api/v1/collections/{collection_id}/events": {
+    "/api/v1/cases/{case_id}/events": {
         parameters: {
             query?: never;
             header?: never;
@@ -770,23 +770,23 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Collection Events
-         * @description The collection's items in the order the events happened.
+         * List Case Events
+         * @description The case's items in the order the events happened.
          */
-        get: operations["list_collection_events_api_v1_collections__collection_id__events_get"];
+        get: operations["list_case_events_api_v1_cases__case_id__events_get"];
         put?: never;
         /**
-         * Add Events To Collection
-         * @description Put many of your events on one of your collections, by id or by search, in one write.
+         * Add Events To Case
+         * @description Put many of your events on one of your cases, by id or by search, in one write.
          */
-        post: operations["add_events_to_collection_api_v1_collections__collection_id__events_post"];
+        post: operations["add_events_to_case_api_v1_cases__case_id__events_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/collections/{collection_id}/events/{event_id}": {
+    "/api/v1/cases/{case_id}/events/{event_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -795,16 +795,16 @@ export interface paths {
         };
         get?: never;
         /**
-         * Add Event To Collection
-         * @description Put one of your events on one of your collections.
+         * Add Event To Case
+         * @description Put one of your events on one of your cases.
          */
-        put: operations["add_event_to_collection_api_v1_collections__collection_id__events__event_id__put"];
+        put: operations["add_event_to_case_api_v1_cases__case_id__events__event_id__put"];
         post?: never;
         /**
-         * Remove Event From Collection
-         * @description Take one event off your collection (owner only).
+         * Remove Event From Case
+         * @description Take one event off your case (owner only).
          */
-        delete: operations["remove_event_from_collection_api_v1_collections__collection_id__events__event_id__delete"];
+        delete: operations["remove_event_from_case_api_v1_cases__case_id__events__event_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1164,6 +1164,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Event Cases
+         * @description Your cases, each saying whether this event is already on it.
+         */
+        get: operations["list_event_cases_api_v1_events__event_id__cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/close": {
         parameters: {
             query?: never;
@@ -1178,26 +1198,6 @@ export interface paths {
          * @description Close an event: withdraw, reject or retract it (owner-only).
          */
         post: operations["close_event_api_v1_events__event_id__close_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/collections": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Event Collections
-         * @description Your collections, each saying whether this event is already on it.
-         */
-        get: operations["list_event_collections_api_v1_events__event_id__collections_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1816,7 +1816,7 @@ export interface paths {
         put?: never;
         /**
          * Report Content
-         * @description Report an event, a collection or a site for moderation.
+         * @description Report an event, a case or a site for moderation.
          */
         post: operations["report_content_api_v1_reports_post"];
         delete?: never;
@@ -1834,7 +1834,7 @@ export interface paths {
         };
         /**
          * Search
-         * @description One ranked list of events, sites, collections, analysts and organizations.
+         * @description One ranked list of events, sites, cases, analysts and organizations.
          */
         get: operations["search_api_v1_search_get"];
         put?: never;
@@ -2336,7 +2336,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/{username}/collections": {
+    "/api/v1/users/{username}/cases": {
         parameters: {
             query?: never;
             header?: never;
@@ -2344,10 +2344,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get User Collections
-         * @description One analyst's collections, newest first (``Link: rel="next"`` cursor).
+         * Get User Cases
+         * @description One analyst's cases, newest first (``Link: rel="next"`` cursor).
          */
-        get: operations["get_user_collections_api_v1_users__username__collections_get"];
+        get: operations["get_user_cases_api_v1_users__username__cases_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2519,32 +2519,31 @@ export interface components {
             period: string;
         };
         /**
-         * AdminCollectionHideResponse
-         * @description Response for ``PATCH /admin/collections/{id}/moderation`` and its
-         *     takedown alias ``DELETE /admin/collections/{id}``.
+         * AdminCaseHideResponse
+         * @description Response for ``PATCH /admin/cases/{id}/moderation``.
          *
          *     ``hidden_at`` is the stamp now carried (the original on an already
-         *     withheld collection, ``None`` once restored). Both verbs are idempotent.
+         *     withheld case, ``None`` once restored). Idempotent.
          */
-        AdminCollectionHideResponse: {
+        AdminCaseHideResponse: {
             /**
-             * Collection Id
+             * Case Id
              * Format: uuid
              */
-            collection_id: string;
+            case_id: string;
             /** Hidden At */
             hidden_at: string | null;
             /** Title */
             title: string;
         };
         /**
-         * AdminCollectionModerationUpdate
-         * @description Body for ``PATCH /admin/collections/{id}/moderation``.
+         * AdminCaseModerationUpdate
+         * @description Body for ``PATCH /admin/cases/{id}/moderation``.
          *
-         *     One axis, ``hidden``: a collection holds no footage, so it has no
+         *     One axis, ``hidden``: a case holds no footage, so it has no
          *     ``is_graphic`` like :class:`AdminEventModerationUpdate`.
          */
-        AdminCollectionModerationUpdate: {
+        AdminCaseModerationUpdate: {
             /** Hidden */
             hidden: boolean;
         };
@@ -3203,43 +3202,13 @@ export interface components {
             file: string;
         };
         /**
-         * ChangePasswordRequest
-         * @description Body for ``POST /auth/change-password``. ``current_password`` proves the
-         *     caller holds the credential, so a stolen cookie can't lock the owner out.
-         */
-        ChangePasswordRequest: {
-            /** Current Password */
-            current_password: string;
-            /** New Password */
-            new_password: string;
-        };
-        /** CodedErrorDetail */
-        CodedErrorDetail: {
-            code: components["schemas"]["ErrorCode"];
-            /** Message */
-            message: string;
-        };
-        /** CodedErrorResponse */
-        CodedErrorResponse: {
-            detail: components["schemas"]["CodedErrorDetail"];
-        };
-        /**
-         * CollectableCount
-         * @description How many of the caller's events a :class:`SearchMatch` lists in the search
-         *     Geolocations group that a collection can hold.
-         */
-        CollectableCount: {
-            /** Total */
-            total: number;
-        };
-        /**
-         * CollectionBulkAdd
-         * @description Body of ``POST /collections/{id}/events``: exactly one of ``event_ids`` or ``match``.
+         * CaseBulkAdd
+         * @description Body of ``POST /cases/{id}/events``: exactly one of ``event_ids`` or ``match``.
          *
          *     The service, not the schema, caps the events and the exclusions, so every mode answers
          *     with the same ``too_many_events`` code.
          */
-        CollectionBulkAdd: {
+        CaseBulkAdd: {
             /** Event Ids */
             event_ids?: string[] | null;
             /** Exclude Event Ids */
@@ -3247,30 +3216,30 @@ export interface components {
             match?: components["schemas"]["SearchMatch"] | null;
         };
         /**
-         * CollectionBulkAddResult
+         * CaseBulkAddResult
          * @description What one bulk add wrote: ``added`` new memberships and the events it skipped.
          */
-        CollectionBulkAddResult: {
+        CaseBulkAddResult: {
             /** Added */
             added: number;
-            skipped: components["schemas"]["CollectionBulkAddSkipped"];
+            skipped: components["schemas"]["CaseBulkAddSkipped"];
         };
         /**
-         * CollectionBulkAddSkipped
+         * CaseBulkAddSkipped
          * @description Events a bulk add left out, by reason. Neither is an error.
          */
-        CollectionBulkAddSkipped: {
-            /** Already In Collection */
-            already_in_collection: number;
+        CaseBulkAddSkipped: {
+            /** Already In Case */
+            already_in_case: number;
             /** Not Collectable */
             not_collectable: number;
         };
         /**
-         * CollectionCoverTile
-         * @description One tile of a collection's mosaic. ``role`` says whether the picture has display
+         * CaseCoverTile
+         * @description One tile of a case's mosaic. ``role`` says whether the picture has display
          *     derivatives: a ``proof`` image has no ``_hero`` or ``_thumb`` sibling.
          */
-        CollectionCoverTile: {
+        CaseCoverTile: {
             /**
              * Kind
              * @enum {string}
@@ -3285,10 +3254,10 @@ export interface components {
             url: string;
         };
         /**
-         * CollectionCreate
-         * @description Body of ``POST /collections``: title, description and the opening events.
+         * CaseCreate
+         * @description Body of ``POST /cases``: title, description and the opening events.
          */
-        CollectionCreate: {
+        CaseCreate: {
             /** Description */
             description: string;
             /** Event Ids */
@@ -3297,12 +3266,12 @@ export interface components {
             title: string;
         };
         /**
-         * CollectionMembershipRead
-         * @description One of the caller's collections, and whether one event is already in it.
+         * CaseMembershipRead
+         * @description One of the caller's cases, and whether one event is already in it.
          */
-        CollectionMembershipRead: {
+        CaseMembershipRead: {
             /** Cover */
-            cover: components["schemas"]["CollectionCoverTile"][];
+            cover: components["schemas"]["CaseCoverTile"][];
             /** Event Count */
             event_count: number;
             /**
@@ -3310,19 +3279,19 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** In Collection */
-            in_collection: boolean;
+            /** In Case */
+            in_case: boolean;
             /** Title */
             title: string;
         };
         /**
-         * CollectionRead
-         * @description One collection as every read surface renders it. The counts, dates, cover and tags are
-         *     computed at read time over the events the collection may show.
+         * CaseRead
+         * @description One case as every read surface renders it. The counts, dates, cover and tags are
+         *     computed at read time over the events the case may show.
          */
-        CollectionRead: {
+        CaseRead: {
             /** Cover */
-            cover: components["schemas"]["CollectionCoverTile"][];
+            cover: components["schemas"]["CaseCoverTile"][];
             /**
              * Created At
              * Format: date-time
@@ -3352,15 +3321,45 @@ export interface components {
             title: string;
         };
         /**
-         * CollectionUpdate
-         * @description Body of ``PATCH /collections/{id}``: title and description together,
-         *     under the create's caps, so one request states what the collection is.
+         * CaseUpdate
+         * @description Body of ``PATCH /cases/{id}``: title and description together,
+         *     under the create's caps, so one request states what the case is.
          */
-        CollectionUpdate: {
+        CaseUpdate: {
             /** Description */
             description: string;
             /** Title */
             title: string;
+        };
+        /**
+         * ChangePasswordRequest
+         * @description Body for ``POST /auth/change-password``. ``current_password`` proves the
+         *     caller holds the credential, so a stolen cookie can't lock the owner out.
+         */
+        ChangePasswordRequest: {
+            /** Current Password */
+            current_password: string;
+            /** New Password */
+            new_password: string;
+        };
+        /** CodedErrorDetail */
+        CodedErrorDetail: {
+            code: components["schemas"]["ErrorCode"];
+            /** Message */
+            message: string;
+        };
+        /** CodedErrorResponse */
+        CodedErrorResponse: {
+            detail: components["schemas"]["CodedErrorDetail"];
+        };
+        /**
+         * CollectableCount
+         * @description How many of the caller's events a :class:`SearchMatch` lists in the search
+         *     Geolocations group that a case can hold.
+         */
+        CollectableCount: {
+            /** Total */
+            total: number;
         };
         /**
          * ConfirmRegistrationRequest
@@ -3406,7 +3405,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "event" | "collection" | "site";
+            kind: "event" | "case" | "site";
             /**
              * Reason
              * @enum {string}
@@ -3436,10 +3435,10 @@ export interface components {
         /**
          * ContentReportRead
          * @description One report as the admin queue reads it. A row names one target: ``event`` (with its
-         *     ``event_id``), ``collection`` or ``site``, all NULL once the target is destroyed.
+         *     ``event_id``), ``case`` or ``site``, all NULL once the target is destroyed.
          */
         ContentReportRead: {
-            collection?: components["schemas"]["ReportedCollection"] | null;
+            case?: components["schemas"]["ReportedCase"] | null;
             /**
              * Created At
              * Format: date-time
@@ -3553,7 +3552,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "collection_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_invite" | "invalid_or_expired_token" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_invite" | "invalid_or_expired_token" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseRequest
          * @description Body for ``POST /events/{id}/close``. The reason is required because a
@@ -4478,11 +4477,11 @@ export interface components {
             status: "pending_confirmation";
         };
         /**
-         * ReportedCollection
-         * @description The reported collection as the admin queue names it, read live so a
-         *     renamed collection shows its current name.
+         * ReportedCase
+         * @description The reported case as the admin queue names it, read live so a
+         *     renamed case shows its current name.
          */
-        ReportedCollection: {
+        ReportedCase: {
             /** Deleted At */
             deleted_at: string | null;
             /**
@@ -4543,12 +4542,12 @@ export interface components {
             token: string;
         };
         /**
-         * SearchCollectionHit
-         * @description The ``CollectionRead`` every surface renders. No ``*_highlight``.
+         * SearchCaseHit
+         * @description The ``CaseRead`` every surface renders. No ``*_highlight``.
          */
-        SearchCollectionHit: {
+        SearchCaseHit: {
             /** Cover */
-            cover: components["schemas"]["CollectionCoverTile"][];
+            cover: components["schemas"]["CaseCoverTile"][];
             /**
              * Created At
              * Format: date-time
@@ -4580,7 +4579,7 @@ export interface components {
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            type: "collection";
+            type: "case";
         };
         /**
          * SearchEventHit
@@ -4679,7 +4678,7 @@ export interface components {
             /** Cursor */
             cursor: string | null;
             /** Hits */
-            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCollectionHit"] | components["schemas"]["SearchUserHit"] | components["schemas"]["SearchOrganizationHit"])[];
+            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchUserHit"] | components["schemas"]["SearchOrganizationHit"])[];
             /** Query */
             query: string;
             /** Suggestion */
@@ -4696,14 +4695,14 @@ export interface components {
             /** Cursor */
             cursor: string | null;
             /** Hits */
-            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCollectionHit"] | components["schemas"]["SearchUserHit"] | components["schemas"]["SearchOrganizationHit"])[];
+            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchUserHit"] | components["schemas"]["SearchOrganizationHit"])[];
             /** Total */
             total: number;
             /**
              * Type
              * @enum {string}
              */
-            type: "event" | "site" | "collection" | "user" | "organization";
+            type: "event" | "site" | "case" | "user" | "organization";
         };
         /**
          * SearchSections
@@ -5890,12 +5889,12 @@ export interface operations {
             };
         };
     };
-    set_collection_moderation_api_v1_admin_collections__collection_id__moderation_patch: {
+    set_case_moderation_api_v1_admin_cases__case_id__moderation_patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                collection_id: string;
+                case_id: string;
             };
             cookie?: {
                 vidit_session?: string | null;
@@ -5903,7 +5902,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminCollectionModerationUpdate"];
+                "application/json": components["schemas"]["AdminCaseModerationUpdate"];
             };
         };
         responses: {
@@ -5913,7 +5912,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminCollectionHideResponse"];
+                    "application/json": components["schemas"]["AdminCaseHideResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7075,7 +7074,7 @@ export interface operations {
             };
         };
     };
-    create_collection_api_v1_collections_post: {
+    create_case_api_v1_cases_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -7086,7 +7085,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CollectionCreate"];
+                "application/json": components["schemas"]["CaseCreate"];
             };
         };
         responses: {
@@ -7096,7 +7095,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CollectionRead"];
+                    "application/json": components["schemas"]["CaseRead"];
                 };
             };
             /** @description Validation Error */
@@ -7110,7 +7109,7 @@ export interface operations {
             };
         };
     };
-    count_collectable_matches_api_v1_collections_collectable_count_post: {
+    count_collectable_matches_api_v1_cases_collectable_count_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -7145,7 +7144,7 @@ export interface operations {
             };
         };
     };
-    list_collectable_matches_api_v1_collections_collectable_events_post: {
+    list_collectable_matches_api_v1_cases_collectable_events_post: {
         parameters: {
             query?: {
                 limit?: number;
@@ -7184,12 +7183,12 @@ export interface operations {
             };
         };
     };
-    get_collection_api_v1_collections__collection_id__get: {
+    get_case_api_v1_cases__case_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                collection_id: string;
+                case_id: string;
             };
             cookie?: {
                 vidit_session?: string | null;
@@ -7203,7 +7202,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CollectionRead"];
+                    "application/json": components["schemas"]["CaseRead"];
                 };
             };
             /** @description Validation Error */
@@ -7217,12 +7216,12 @@ export interface operations {
             };
         };
     };
-    delete_collection_api_v1_collections__collection_id__delete: {
+    delete_case_api_v1_cases__case_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                collection_id: string;
+                case_id: string;
             };
             cookie?: {
                 vidit_session?: string | null;
@@ -7248,12 +7247,12 @@ export interface operations {
             };
         };
     };
-    update_collection_api_v1_collections__collection_id__patch: {
+    update_case_api_v1_cases__case_id__patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                collection_id: string;
+                case_id: string;
             };
             cookie?: {
                 vidit_session?: string | null;
@@ -7261,7 +7260,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CollectionUpdate"];
+                "application/json": components["schemas"]["CaseUpdate"];
             };
         };
         responses: {
@@ -7271,7 +7270,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CollectionRead"];
+                    "application/json": components["schemas"]["CaseRead"];
                 };
             };
             /** @description Validation Error */
@@ -7285,7 +7284,7 @@ export interface operations {
             };
         };
     };
-    list_collection_events_api_v1_collections__collection_id__events_get: {
+    list_case_events_api_v1_cases__case_id__events_get: {
         parameters: {
             query?: {
                 limit?: number;
@@ -7294,7 +7293,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                collection_id: string;
+                case_id: string;
             };
             cookie?: {
                 vidit_session?: string | null;
@@ -7322,12 +7321,12 @@ export interface operations {
             };
         };
     };
-    add_events_to_collection_api_v1_collections__collection_id__events_post: {
+    add_events_to_case_api_v1_cases__case_id__events_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                collection_id: string;
+                case_id: string;
             };
             cookie?: {
                 vidit_session?: string | null;
@@ -7335,7 +7334,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CollectionBulkAdd"];
+                "application/json": components["schemas"]["CaseBulkAdd"];
             };
         };
         responses: {
@@ -7345,7 +7344,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CollectionBulkAddResult"];
+                    "application/json": components["schemas"]["CaseBulkAddResult"];
                 };
             };
             /** @description Validation Error */
@@ -7359,12 +7358,12 @@ export interface operations {
             };
         };
     };
-    add_event_to_collection_api_v1_collections__collection_id__events__event_id__put: {
+    add_event_to_case_api_v1_cases__case_id__events__event_id__put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                collection_id: string;
+                case_id: string;
                 event_id: string;
             };
             cookie?: {
@@ -7391,12 +7390,12 @@ export interface operations {
             };
         };
     };
-    remove_event_from_collection_api_v1_collections__collection_id__events__event_id__delete: {
+    remove_event_from_case_api_v1_cases__case_id__events__event_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                collection_id: string;
+                case_id: string;
                 event_id: string;
             };
             cookie?: {
@@ -7472,7 +7471,7 @@ export interface operations {
                 occurred_date_to?: string | null;
                 submitted_from?: string | null;
                 submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and collections it owns */
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
                 author?: string | null;
                 media?: string[] | null;
                 /** @description Keep events approved on their live version */
@@ -7727,7 +7726,7 @@ export interface operations {
                 occurred_date_to?: string | null;
                 submitted_from?: string | null;
                 submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and collections it owns */
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
                 author?: string | null;
                 media?: string[] | null;
                 /** @description Keep events approved on their live version */
@@ -8085,6 +8084,39 @@ export interface operations {
             };
         };
     };
+    list_event_cases_api_v1_events__event_id__cases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseMembershipRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     close_event_api_v1_events__event_id__close_post: {
         parameters: {
             query?: never;
@@ -8109,39 +8141,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_event_collections_api_v1_events__event_id__collections_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CollectionMembershipRead"][];
                 };
             };
             /** @description Validation Error */
@@ -8614,7 +8613,7 @@ export interface operations {
                 occurred_date_to?: string | null;
                 submitted_from?: string | null;
                 submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and collections it owns */
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
                 author?: string | null;
                 media?: string[] | null;
                 /** @description Keep events approved on their live version */
@@ -8667,7 +8666,7 @@ export interface operations {
                 occurred_date_to?: string | null;
                 submitted_from?: string | null;
                 submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and collections it owns */
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
                 author?: string | null;
                 media?: string[] | null;
                 /** @description Keep events approved on their live version */
@@ -9447,7 +9446,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'collection', 'user', 'organization'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'user', 'organization'. Omitted, every type */
                 type?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
@@ -9458,7 +9457,7 @@ export interface operations {
                 occurred_date_to?: string | null;
                 submitted_from?: string | null;
                 submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and collections it owns */
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
                 author?: string | null;
                 media?: string[] | null;
                 /** @description Keep events approved on their live version */
@@ -9533,7 +9532,7 @@ export interface operations {
             query?: {
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'collection', 'user', 'organization'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'user', 'organization'. Omitted, every type */
                 type?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
@@ -9544,7 +9543,7 @@ export interface operations {
                 occurred_date_to?: string | null;
                 submitted_from?: string | null;
                 submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and collections it owns */
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
                 author?: string | null;
                 media?: string[] | null;
                 /** @description Keep events approved on their live version */
@@ -9589,7 +9588,7 @@ export interface operations {
                 limit?: number;
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'collection', 'user', 'organization'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'user', 'organization'. Omitted, every type */
                 type?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
@@ -9600,7 +9599,7 @@ export interface operations {
                 occurred_date_to?: string | null;
                 submitted_from?: string | null;
                 submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and collections it owns */
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
                 author?: string | null;
                 media?: string[] | null;
                 /** @description Keep events approved on their live version */
@@ -10513,7 +10512,7 @@ export interface operations {
             };
         };
     };
-    get_user_collections_api_v1_users__username__collections_get: {
+    get_user_cases_api_v1_users__username__cases_get: {
         parameters: {
             query?: {
                 limit?: number;
@@ -10536,7 +10535,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CollectionRead"][];
+                    "application/json": components["schemas"]["CaseRead"][];
                 };
             };
             /** @description Validation Error */

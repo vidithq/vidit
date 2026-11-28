@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { collectionItem, eventItem, searchHitItem, siteItem } from "@/lib/items";
+import { caseItem, eventItem, searchHitItem, siteItem } from "@/lib/items";
 import type { Media, SearchUserHit } from "@/types";
 import { Item, type ItemData, type ItemVariant } from "./Item";
 
@@ -31,7 +31,7 @@ const SITE = {
   last_source: { captured_at: "2026-06-08T10:00:00Z" },
   owner: ANA,
 };
-const COLLECTION = {
+const CASE = {
   id: "c1",
   title: "Kupiansk rail corridor",
   event_count: 5,
@@ -75,11 +75,11 @@ const KINDS: { name: string; bare: ItemData; pictured: ItemData; href: string; d
     badge: "Airbase",
   },
   {
-    name: "collection",
-    bare: collectionItem({ ...COLLECTION, cover: [] }),
-    pictured: collectionItem({ ...COLLECTION, cover: [TILE, TILE, TILE] }),
-    href: "/collections/c1",
-    detail: /Collection ?· ?14 Mar 2026 to 16 Mar 2026 ?· ?A?ana/,
+    name: "case",
+    bare: caseItem({ ...CASE, cover: [] }),
+    pictured: caseItem({ ...CASE, cover: [TILE, TILE, TILE] }),
+    href: "/cases/c1",
+    detail: /Case ?· ?14 Mar 2026 to 16 Mar 2026 ?· ?A?ana/,
     badge: "5 events",
   },
 ];
@@ -105,8 +105,8 @@ describe("Item", () => {
     });
   });
 
-  it("lays a collection's mosaic out in as many tiles as its cover holds, one in compact", () => {
-    const pictured = collectionItem({ ...COLLECTION, cover: [TILE, TILE, TILE] });
+  it("lays a case's mosaic out in as many tiles as its cover holds, one in compact", () => {
+    const pictured = caseItem({ ...CASE, cover: [TILE, TILE, TILE] });
     const { container, rerender } = render(<Item variant="list" {...pictured} />);
     expect(container.querySelectorAll("img")).toHaveLength(3);
     rerender(<Item variant="compact" {...pictured} />);

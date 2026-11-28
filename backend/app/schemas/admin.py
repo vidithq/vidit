@@ -143,23 +143,22 @@ class AdminEventDeleteResponse(BaseModel):
     media_count: int = 0
 
 
-class AdminCollectionHideResponse(BaseModel):
-    """Response for ``PATCH /admin/collections/{id}/moderation`` and its
-    takedown alias ``DELETE /admin/collections/{id}``.
+class AdminCaseHideResponse(BaseModel):
+    """Response for ``PATCH /admin/cases/{id}/moderation``.
 
     ``hidden_at`` is the stamp now carried (the original on an already
-    withheld collection, ``None`` once restored). Both verbs are idempotent.
+    withheld case, ``None`` once restored). Idempotent.
     """
 
-    collection_id: uuid.UUID
+    case_id: uuid.UUID
     title: str
     hidden_at: datetime | None
 
 
-class AdminCollectionModerationUpdate(BaseModel):
-    """Body for ``PATCH /admin/collections/{id}/moderation``.
+class AdminCaseModerationUpdate(BaseModel):
+    """Body for ``PATCH /admin/cases/{id}/moderation``.
 
-    One axis, ``hidden``: a collection holds no footage, so it has no
+    One axis, ``hidden``: a case holds no footage, so it has no
     ``is_graphic`` like :class:`AdminEventModerationUpdate`.
     """
 

@@ -14,7 +14,7 @@ const report = (id: string) => ({
     title: `Strike ${id}`,
     owner: { id: "u2", username: "reported_author", avatar_url: null },
   },
-  collection: null,
+  case: null,
   reason: "other",
   details: `Report ${id}`,
   reporter_id: null,
@@ -77,12 +77,12 @@ describe("<ReportsPanel>", () => {
     );
   });
 
-  it("keeps a collection its owner deleted judgeable", async () => {
+  it("keeps a case its owner deleted judgeable", async () => {
     const deleted = {
       ...report("r1"),
       event_id: null,
       event: null,
-      collection: {
+      case: {
         id: "c1",
         title: "Deleted shelf",
         owner: { id: "u1", username: "owner", avatar_url: null },
@@ -98,7 +98,7 @@ describe("<ReportsPanel>", () => {
     expect(await screen.findByText("Deleted by its owner")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Deleted shelf" })).toBeInTheDocument();
     expect(screen.queryByText("Reported item deleted")).toBeNull();
-    expect(screen.getByRole("button", { name: "Hide the collection" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hide the case" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
   });
 

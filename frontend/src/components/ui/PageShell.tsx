@@ -60,7 +60,7 @@ export function PageShell({
   stickyActions?: ReactNode;
   /** Keeps the room of `stickyActions` but hides them: invisible, inert, and with no surface once
    *  the page scrolls. For actions that come and go with a page state (the search page's Add to
-   *  collection, while nothing is selected), so the header does not move when they return. */
+   *  case, while nothing is selected), so the header does not move when they return. */
   stickyActionsIdle?: boolean;
   /** The view controls under the title, left-aligned (a scope or sort `SegmentedControl`, a
    *  mode picker), with any companion control pushed to the row's right end. */

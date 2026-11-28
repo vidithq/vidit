@@ -39,7 +39,7 @@ const ACTION_LABELS: Record<ButtonAction, string> = {
   archive: "Wayback Machine",
   askApproval: "Ask for approval",
   cancel: "Cancel",
-  collect: "Add to collection",
+  collect: "Add to case",
   continue: "Continue",
   copy: "Copy",
   delete: "Delete",
@@ -62,7 +62,7 @@ const ACTION_LABELS: Record<ButtonAction, string> = {
   map: "Explore the map",
   mint: "Mint code",
   more: "Show more",
-  newCollection: "New collection",
+  newCase: "New case",
   newSite: "Create the site",
   next: "Next",
   password: "Update password",
@@ -192,7 +192,7 @@ export const ACTIONS: PaletteCategory = {
       entry: "IconLink", tier: "high",
       demo: (
         <>
-          <IconLink href="/palette" label="New collection" icon={<FolderPlus size={14} />} />
+          <IconLink href="/palette" label="New case" icon={<FolderPlus size={14} />} />
           <Variant label="title">
             <IconLink
               href="/palette"
