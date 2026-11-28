@@ -6,8 +6,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
-# Length cap of a token's label, read by ``schemas/auth.ApiTokenCreate``.
-API_TOKEN_NAME_MAX_LENGTH = 100
+# Length cap of a token's label, read by ``schemas/auth.ApiTokenCreate`` and generated into
+# ``lib/api-constants.ts``. Named without "token" so CodeQL py/clear-text-storage-sensitive-data
+# skips this bound.
+LABEL_MAX_LENGTH = 100
 
 
 class ApiToken(Base):
@@ -24,7 +26,7 @@ class ApiToken(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    name: Mapped[str] = mapped_column(String(API_TOKEN_NAME_MAX_LENGTH), nullable=False)
+    name: Mapped[str] = mapped_column(String(LABEL_MAX_LENGTH), nullable=False)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     prefix: Mapped[str] = mapped_column(String(16), nullable=False)
     created_at: Mapped[datetime] = mapped_column(

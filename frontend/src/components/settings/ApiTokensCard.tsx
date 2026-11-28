@@ -7,6 +7,7 @@ import { useApiResource } from "@/hooks/useApiResource";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import { blankFields, useIncompleteForm } from "@/hooks/useIncompleteForm";
 import { useMutation } from "@/hooks/useMutation";
+import { API_TOKEN_NAME_MAX_LEN } from "@/lib/api-constants";
 import {
   API_TOKENS_PATH,
   createApiToken,
@@ -100,7 +101,7 @@ export function ApiTokensCard() {
           aria-label="Token name"
           placeholder="Token name"
           autoComplete="off"
-          maxLength={100}
+          maxLength={API_TOKEN_NAME_MAX_LEN}
           invalid={incomplete.invalidKeys.has("name")}
           value={name}
           onChange={(e) => setName(e.target.value)}

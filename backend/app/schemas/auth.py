@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from pydantic_core import PydanticCustomError
 
-from app.models.api_token import API_TOKEN_NAME_MAX_LENGTH
+from app.models.api_token import LABEL_MAX_LENGTH
 from app.schemas import NormalizedEmail, Username
 
 # Named without "password" so CodeQL py/clear-text-storage-sensitive-data skips these bounds.
@@ -60,7 +60,7 @@ class ApiTokenCreate(BaseModel):
     name: Annotated[
         str,
         StringConstraints(
-            strip_whitespace=True, min_length=1, max_length=API_TOKEN_NAME_MAX_LENGTH
+            strip_whitespace=True, min_length=1, max_length=LABEL_MAX_LENGTH
         ),
     ]
 
