@@ -32,7 +32,12 @@ from app.models.event import (
     ProofPointRole,
     TimeRole,
 )
-from app.models.source import SOURCE_URL_MAX_LENGTH
+from app.models.source import (
+    CAPTURE_DEVICES,
+    SOURCE_URL_MAX_LENGTH,
+    ArchiveProvider,
+    SourceRole,
+)
 from app.services.sanitize import safe_link_href
 
 OSA_TOOL_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
@@ -41,8 +46,12 @@ OSA_LICENSE_PATTERN = re.compile(r"^([A-Za-z0-9.+-]+|https?://[^\s/?#]+[^\s]*)$"
 OSA_WITHDRAWN_REASON_MAX_LENGTH = 2000
 
 OSA_CONFIDENCES: tuple[OsaConfidence, ...] = get_args(OsaConfidence)
+LOCATION_CONFIDENCES: tuple[OsaConfidence, ...] = OSA_CONFIDENCES
 TIME_ROLES: tuple[TimeRole, ...] = get_args(TimeRole)
 PROOF_POINT_ROLES: tuple[ProofPointRole, ...] = get_args(ProofPointRole)
+SOURCE_ROLES: tuple[SourceRole, ...] = get_args(SourceRole)
+ARCHIVE_PROVIDERS: tuple[ArchiveProvider, ...] = get_args(ArchiveProvider)
+OSA_CAPTURE_DEVICES = CAPTURE_DEVICES
 EVENT_TIME_VALUE_MAX_LENGTH = 128
 PROOF_POINT_LABEL_MAX_LENGTH = 500
 MAX_FOOTPRINT_VERTICES = 10_000
@@ -342,3 +351,27 @@ def coords_as_lists(obj: Any) -> Any:
     if isinstance(obj, list):
         return [coords_as_lists(item) for item in obj]
     return obj
+
+
+class OsaImportCounts(BaseModel):
+    """Per-entity counters returned by ``POST /osa/import``."""
+
+    created: int = 0
+    updated: int = 0
+    skipped: int = 0
+
+
+class OsaSourceImportCounts(BaseModel):
+    """Source counters returned by ``POST /osa/import``."""
+
+    created: int = 0
+    reused: int = 0
+
+
+class OsaImportResult(BaseModel):
+    """Summary of one ``POST /osa/import`` run."""
+
+    events: OsaImportCounts = Field(default_factory=OsaImportCounts)
+    cases: OsaImportCounts = Field(default_factory=OsaImportCounts)
+    sources: OsaSourceImportCounts = Field(default_factory=OsaSourceImportCounts)
+    warnings: list[str] = Field(default_factory=list)

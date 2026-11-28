@@ -29,7 +29,13 @@ dependencies = [
     "beautifulsoup4>=4.15.0",
     "nh3>=0.3.7",
     "pmtiles>=3.8.1",
+    "open-geolocation-osa",
+    "markdown-it-py>=3.0.0",
+    "markdownify>=1.1.0",
 ]
+
+[tool.uv.sources]
+open-geolocation-osa = { git = "https://github.com/open-geolocation/osa.git", subdirectory = "python", tag = "v0.3.0" }
 
 [project.optional-dependencies]
 dev = [
