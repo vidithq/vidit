@@ -28,6 +28,7 @@ from app.routers import (
     events,
     notifications,
     organizations,
+    osa,
     reports,
     search,
     sites,
@@ -150,10 +151,11 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
 
 
 def _coded_response(exc: CodedError) -> JSONResponse:
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"detail": {"code": exc.code, "message": str(exc)}},
-    )
+    detail: dict[str, Any] = {"code": exc.code, "message": str(exc)}
+    errors = getattr(exc, "errors", None)
+    if errors:
+        detail["errors"] = errors
+    return JSONResponse(status_code=exc.status_code, content={"detail": detail})
 
 
 @app.exception_handler(CodedError)
@@ -275,6 +277,8 @@ async def add_hsts_header(request: Request, call_next):
 
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
+# Mounted ahead of ``events`` so ``GET /events/osa`` beats ``GET /events/{event_id}``.
+app.include_router(osa.router, prefix="/api/v1", tags=["osa"])
 # Order is load-bearing: see ``routers/events/__init__.py``.
 for _event_router in events.routers:
     app.include_router(_event_router, prefix="/api/v1/events", tags=["events"])

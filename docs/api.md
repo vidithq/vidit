@@ -126,6 +126,7 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | **Cases** | | | |
 | POST | `/cases` | 🔒 | Open a case with title, description, optional OSA metadata, opening events, and collected sources |
 | GET | `/cases/{id}` | 🌐 | One case with OSA metadata, counts, date range, and collected sources |
+| GET | `/cases/{id}/osa` | 🌐 | Export one case, its events, and its collected sources as OSA 0.3.0 JSON or ZIP |
 | PATCH | `/cases/{id}` | 🔒 | Update your case's title, description, and optional OSA metadata |
 | DELETE | `/cases/{id}` | 🔒 | Drop your case and clean up orphaned collected sources; events stay |
 | POST | `/cases/{id}/sources` | 🔒 | Attach an existing source or create a collected source on your case |
@@ -136,6 +137,10 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | POST | `/cases/collectable-events` | 🔒 | Page through those events, newest first (cursor-paged) |
 | PUT | `/cases/{id}/events/{event_id}` | 🔒 | Put one of your events on it (idempotent) |
 | DELETE | `/cases/{id}/events/{event_id}` | 🔒 | Take one event off it (idempotent) |
+| **OSA exchange** | | | |
+| GET | `/events/osa` | 🌐 | Export filtered or selected events as OSA 0.3.0 JSON or ZIP |
+| GET | `/events/{id}/osa` | 🌐 | Export one event as OSA 0.3.0 JSON or ZIP |
+| POST | `/osa/import` | 🔒 | Import an OSA 0.3.0 JSON document or `.osa.zip` package into your account |
 | **Sites** | | | |
 | GET | `/sites` | 🌐 | The sites whose zone valid on a date meets a bounding box |
 | POST | `/sites` | 🔒 | Create a site with its first source, its contour and your linked events; answers with the sites its zone overlaps |
@@ -289,6 +294,10 @@ This table is the one statement of each limit. The endpoint sections do not repe
 | `PUT`/`DELETE /cases/{id}/events/{event_id}`, `DELETE /cases/{id}/sources/{source_id}` | 60/min |
 | `POST /cases/{id}/events` | 10/min |
 | `POST /cases/collectable-count`, `POST /cases/collectable-events` | 60/min |
+| **OSA exchange** | |
+| `GET /events/{id}/osa` | 60/min |
+| `GET /events/osa`, `GET /cases/{id}/osa` | 30/min |
+| `POST /osa/import` | 10/min |
 | **Sites** | |
 | `GET /sites`, `POST /sites/overlaps` | 60/min |
 | `GET /sites/{id}`, `GET /sites/{id}/versions`, `GET /sites/{id}/versions/{version_no}` | 120/min |
@@ -334,13 +343,13 @@ The read-only admin probes (`GET /admin/detection-stats`, `/admin/users`, `/admi
 
 ### Per-user read quota
 
-**1000/hour per account.** One bucket is shared across these 34 read paths, not one bucket per endpoint:
+**1000/hour per account.** One bucket is shared across these 37 read paths, not one bucket per endpoint:
 
-`GET /events` · `/events/{id}` · `/events/{id}/versions` · `/events/{id}/versions/{version_no}` · `/events/{id}/approvals` · `/events/{id}/site-links` · `/events/points` · `/events/detections` · `/events/possible-duplicates` · `/search` · `/search/sections` · `/search/dates` · `/search/authors` · `/tags` · `/conflicts` · `/users/{username}` · `/users/{username}/stats` · `/users/{username}/cases` · `/users/{username}/organizations` · `/users/{username}/followers` · `/users/{username}/following` · `/organizations/{slug}` · `/organizations/{slug}/members` · `/organizations/{slug}/approvals` · `/cases/{id}` · `/cases/{id}/events` · `/sites` · `/sites/suggestions` · `/sites/{id}` · `/sites/{id}/versions` · `/sites/{id}/versions/{version_no}` · `/feed` · `/feed/dates` · `POST /cases/collectable-events`
+`GET /events` · `/events/osa` · `/events/{id}` · `/events/{id}/osa` · `/events/{id}/versions` · `/events/{id}/versions/{version_no}` · `/events/{id}/approvals` · `/events/{id}/site-links` · `/events/points` · `/events/detections` · `/events/possible-duplicates` · `/search` · `/search/sections` · `/search/dates` · `/search/authors` · `/tags` · `/conflicts` · `/users/{username}` · `/users/{username}/stats` · `/users/{username}/cases` · `/users/{username}/organizations` · `/users/{username}/followers` · `/users/{username}/following` · `/organizations/{slug}` · `/organizations/{slug}/members` · `/organizations/{slug}/approvals` · `/cases/{id}` · `/cases/{id}/osa` · `/cases/{id}/events` · `/sites` · `/sites/suggestions` · `/sites/{id}` · `/sites/{id}/versions` · `/sites/{id}/versions/{version_no}` · `/feed` · `/feed/dates` · `POST /cases/collectable-events`
 
 - The key is `User.id`, read from the signature-verified session cookie or from the account of the API token.
 - The backend evaluates the per-IP table limit first, so a request the table rejects costs the account nothing.
-- Anonymous callers are exempt and keep the per-IP limits alone. Twenty-nine of the 34 paths answer anonymously.
+- Anonymous callers are exempt and keep the per-IP limits alone. Thirty-two of the 37 paths answer anonymously.
 - Every authenticated read absent from the list is exempt, including `GET /auth/me` and the read-only admin probes.
 - `GET /events/import-archive/{job_id}` is exempt because an import polls it. It returns one job's progress counters and no catalog rows.
 
@@ -4572,6 +4581,85 @@ One Account Activity delivery.
 `queued` counts the mentions newly inserted by this delivery.
 
 **Response 503:** the consumer secret or the bot user id is not configured.
+
+---
+
+## OSA exchange
+
+Export events and cases as OSA 0.3.0 documents (`.osa.json`) or self-contained packages (`.osa.zip`), and import OSA 0.3.0 documents or packages into your account. Every exported document passes the OSA 0.3.0 schema and cross-reference validator before the API sends it. Every `.osa.zip` package contains `document.osa.json` and each stored source or proof file under `files/<sha256><ext>` whose digest matches the document.
+
+### `GET /events/{id}/osa`
+
+Export one event as an OSA 0.3.0 document or package. Public for published visible events; private, unpublished, or withdrawn events require the owner, a credited geolocator, or an admin.
+
+**Query:** `format` (`json`, default, or `zip`).
+
+**Response 200:** `application/json` (`event-{id}.osa.json`) or `application/zip` (`event-{id}.osa.zip`).
+
+| Status | Code | Case |
+|---|---|---|
+| 404 | | Event does not exist or is not visible to the caller |
+| 422 | `event_not_exportable` | Event lacks coordinates or an exportable source |
+
+### `GET /events/osa`
+
+Export matching events as an OSA 0.3.0 document or package. Accepts the standard event filters (`conflict`, `capture_device`, `role`, `tag`, `occurred_date_from`, `occurred_date_to`, `submitted_from`, `submitted_to`, `author`, `media`, `approved`, `approved_by`, `approved_by_org`, `has_coords`), plus `status`, `bbox`, `q`, `conflict_id`, `ids` (repeated UUIDs), and `format` (`json` or `zip`). Caps output at 500 events for JSON and 100 events for ZIP, skipping non-exportable rows.
+
+**Response 200:** `application/json` (`vidit-events.osa.json`) or `application/zip` (`vidit-events.osa.zip`).
+
+| Status | Code | Case |
+|---|---|---|
+| 422 | `no_exportable_events` | No exportable events match the requested filters |
+
+### `GET /cases/{id}/osa`
+
+Export one case, its exportable events, and its collected sources as an OSA 0.3.0 document or package. Public for visible cases; withdrawn cases require the owner or an admin. Empty cases and cases with uncited collected sources export as valid OSA 0.3.0 documents.
+
+**Query:** `format` (`json`, default, or `zip`).
+
+**Response 200:** `application/json` (`case-{id}.osa.json`) or `application/zip` (`case-{id}.osa.zip`).
+
+| Status | Code | Case |
+|---|---|---|
+| 404 | `case_not_found` | Case does not exist or is not visible to the caller |
+
+### `POST /osa/import` 🔒
+
+Import an OSA 0.3.0 document or `.osa.zip` package into your account. Authenticate with a session cookie plus `X-CSRF-Token`, or with `Authorization: Bearer vdt_...` (no CSRF header required).
+
+**Accepted content types:**
+
+- `application/json`: raw OSA 0.3.0 JSON body (up to 10 MiB).
+- `application/zip`: raw `.osa.zip` archive body (up to 100 MiB).
+- `multipart/form-data`: a `file` upload containing `.osa.json` or `.osa.zip`, plus an optional `conflict_id` form field.
+
+**Query:** `conflict_id` (optional UUID) to attach a conflict to imported events in addition to any Wikidata `topics` matches.
+
+**Upsert and status rules:**
+
+- Existing events and cases of your account match by `osa_id` (or record `id`). An incoming `updated_at` newer than the stored timestamp updates the record (filing a new version snapshot on published events); an equal or older timestamp skips it.
+- Bundled image files under `files/` have metadata stripped on storage and record `original_sha256` when re-encoded.
+- New events that meet the publish floor (coordinates, a matched conflict, a direct or indirect source file, and a proof image) land as `geolocated`. All other new events land as `detected` with a warning describing what is missing.
+- Unknown `prefix:key` OSA extension fields persist on events, sources, times, proof points, cases, and case source references for round-trip export.
+
+**Response 200:**
+
+```json
+{
+  "events": { "created": 1, "updated": 0, "skipped": 0 },
+  "cases": { "created": 1, "updated": 0, "skipped": 0 },
+  "sources": { "created": 2, "reused": 0 },
+  "warnings": []
+}
+```
+
+| Status | Code | Case |
+|---|---|---|
+| 404 | `conflict_not_found` | `conflict_id` names no conflict |
+| 413 | `osa_archive_too_large` | JSON body, ZIP archive, or uncompressed contents exceed the size limit |
+| 415 | `unsupported_osa_media_type` | Unsupported `Content-Type` header |
+| 422 | `invalid_osa_archive` | Corrupt ZIP, path traversal, symbolic link, or compression ratio guard triggered |
+| 422 | `invalid_osa_document` | Invalid JSON or OSA 0.3.0 schema/rule failure (`detail.errors` lists each `code`, `path`, and `message`) |
 
 ---
 

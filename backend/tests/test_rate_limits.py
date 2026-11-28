@@ -119,7 +119,9 @@ def test_shared_limiter_fires_on_a_second_router(live_limiter, regular_user, db)
 
 _READ_LIMITS = [
     ("/api/v1/events", 120),
+    ("/api/v1/events/osa", 30),
     (f"/api/v1/events/{uuid.UUID(int=0)}", 120),
+    (f"/api/v1/events/{uuid.UUID(int=0)}/osa", 60),
     # ``bbox`` is required: validation runs before the limiter, so a bare call
     # would 422 without touching the bucket.
     (f"/api/v1/events/points?bbox={WORLD_BBOX}", 60),
@@ -135,6 +137,7 @@ _READ_LIMITS = [
     ("/api/v1/users/no-such-user/followers", 120),
     ("/api/v1/users/no-such-user/following", 120),
     (f"/api/v1/cases/{uuid.UUID(int=0)}", 120),
+    (f"/api/v1/cases/{uuid.UUID(int=0)}/osa", 30),
     (f"/api/v1/cases/{uuid.UUID(int=0)}/events", 120),
     ("/api/v1/users/no-such-user/organizations", 120),
     (f"/api/v1/sites?bbox={WORLD_BBOX}", 60),
@@ -755,6 +758,7 @@ _DOCUMENTED_LIMITS = [
     _Case("post", "/api/v1/admin/maintenance/reap-pending-registrations", 30, "admin"),
     _Case("post", "/api/v1/notifications/unsubscribe?token=not-a-token", 30, "anon"),
     _Case("get", "/api/v1/notifications/unsubscribe?token=not-a-token", 30, "anon"),
+    _Case("post", "/api/v1/osa/import", 10, "user", {"json": {}}),
 ]
 
 

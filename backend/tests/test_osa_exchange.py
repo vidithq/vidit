@@ -1,0 +1,491 @@
+"""Integration tests for OSA 0.3.0 export/import endpoints and Bearer token exchange."""
+
+from __future__ import annotations
+
+import io
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import osa
+
+from app.models.case import Case, CaseEvent, CaseSource
+from app.models.conflict import Conflict
+from app.models.event import (
+    STATUS_DETECTED,
+    STATUS_GEOLOCATED,
+    STATUS_REQUESTED,
+    Event,
+    EventVersion,
+)
+from app.models.source import Source, SourceLink
+from app.models.user import User
+from tests._fixtures import case_description, client
+from tests.conftest import login_as
+from tests.events._helpers import filed_source, published_geo, staged_proof
+
+
+def _mint_bearer(user: User, name: str = "osa-client") -> dict[str, str]:
+    resp = client.post(
+        "/api/v1/auth/tokens",
+        json={"name": name},
+        headers=login_as(client, user),
+    )
+    assert resp.status_code == 201, resp.text
+    client.cookies.clear()
+    return {"Authorization": f"Bearer {resp.json()['token']}"}
+
+
+def _create_full_published_event(
+    db,
+    user: User,
+    conflict: Conflict,
+    *,
+    title: str = "Bridge strike",
+    osa_id: uuid.UUID | None = None,
+    topics: list[str] | None = None,
+) -> dict:
+    sources = filed_source(user, "https://example.com/footage/1")
+    sources[0]["title"] = "Dashcam footage"
+    sources[0]["capture_device"] = "dashcam"
+    sources[0]["publisher"] = {
+        "name": "Local Reporter",
+        "platform": "telegram",
+        "url": "https://t.me/localreporter",
+    }
+    sources[0]["license"] = "CC-BY-4.0"
+    sources[0]["origin"] = {"tool": "azimut", "url": "https://azimut.example/src/1"}
+    sources[0]["media_credit"] = "Reporter"
+    sources[0]["media_license"] = "CC-BY-4.0"
+
+    proof = staged_proof(user)
+    payload = {
+        "title": title,
+        "lat": 48.4647,
+        "lng": 35.0462,
+        "location_confidence": "certain",
+        "location_radius_m": 30.0,
+        "location_footprint": {
+            "type": "Polygon",
+            "coordinates": [
+                [[35.04, 48.46], [35.05, 48.46], [35.05, 48.47], [35.04, 48.47], [35.04, 48.46]]
+            ],
+        },
+        "sources": sources,
+        "times": [
+            {"value": "2026-05-01T10:00:00Z", "role": "occurred", "confidence": "probable"},
+            {"value": "2026-05-01", "role": "observed", "source_index": 0},
+        ],
+        "proof": proof,
+        "proof_points": [
+            {
+                "lat": 48.465,
+                "lng": 35.047,
+                "role": "camera",
+                "label": "Bridge approach",
+                "source_index": 0,
+                "confidence": "certain",
+            },
+            {
+                "lat": 48.466,
+                "lng": 35.048,
+                "role": "landmark",
+                "label": "Water tower",
+            },
+        ],
+        "topics": topics if topics is not None else ["Q110999040"],
+        "license": "CC-BY-4.0",
+        "origin": {"tool": "azimut", "url": "https://azimut.example/events/1"},
+        "conflict_ids": [str(conflict.id)],
+    }
+    if osa_id is not None:
+        payload["osa_id"] = str(osa_id)
+    resp = client.post("/api/v1/events", json=payload, headers=login_as(client, user))
+    assert resp.status_code == 201, resp.text
+    client.cookies.clear()
+    return resp.json()
+
+
+# ── Single-event export ──────────────────────────────────────────────────────
+
+
+def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, conflict):
+    created = _create_full_published_event(db, regular_user, conflict)
+    event_id = uuid.UUID(created["id"])
+
+    # Attach OSA extensions directly to verify round-trip preservation.
+    event = db.get(Event, event_id)
+    assert event is not None
+    event.osa_extensions = {"azimut:case_ref": "alpha"}
+    event.event_sources[0].source.osa_extensions = {"azimut:verified": True}
+    event.times[0].osa_extensions = {"azimut:sun": "low"}
+    event.proof_points[0].osa_extensions = {"azimut:fov": 65}
+    db.commit()
+
+    # Public anonymous JSON export.
+    json_resp = client.get(f"/api/v1/events/{event_id}/osa")
+    assert json_resp.status_code == 200, json_resp.text
+    assert json_resp.headers["content-type"].startswith("application/json")
+    assert f"event-{event_id}.osa.json" in json_resp.headers["content-disposition"]
+    doc = json_resp.json()
+    osa.validate(doc)
+
+    ev = doc["events"][0]
+    assert ev["title"] == "Bridge strike"
+    assert ev["azimut:case_ref"] == "alpha"
+    assert ev["location"]["confidence"] == "certain"
+    assert ev["location"]["radius_m"] == 30.0
+    assert ev["location"]["footprint"]["type"] == "Polygon"
+    assert len(ev["time"]) == 2
+    assert ev["time"][0]["azimut:sun"] == "low"
+    assert ev["proof"]["points"][0]["azimut:fov"] == 65
+    assert doc["sources"][0]["azimut:verified"] is True
+
+    # ZIP export validates with osa.read_package and bundles both source & proof images.
+    zip_resp = client.get(f"/api/v1/events/{event_id}/osa?format=zip")
+    assert zip_resp.status_code == 200, zip_resp.text
+    assert zip_resp.headers["content-type"].startswith("application/zip")
+    assert f"event-{event_id}.osa.zip" in zip_resp.headers["content-disposition"]
+    pkg_doc = osa.read_package(io.BytesIO(zip_resp.content))
+    assert pkg_doc["events"][0]["id"] == ev["id"]
+
+
+def test_export_single_event_visibility_and_exportability(
+    db, regular_user, second_user, admin_user
+):
+    # Detected event: hidden from anonymous and strangers, accessible to owner (including via Bearer) and admin.
+    detected = published_geo(db, regular_user, status=STATUS_DETECTED)
+    detected.version_no = 0
+    detected.geolocated_at = None
+    detected.detected_at = datetime.now(UTC)
+    db.commit()
+
+    assert client.get(f"/api/v1/events/{detected.id}/osa").status_code == 404
+    assert (
+        client.get(
+            f"/api/v1/events/{detected.id}/osa", headers=login_as(client, second_user)
+        ).status_code
+        == 404
+    )
+    client.cookies.clear()
+
+    bearer = _mint_bearer(regular_user)
+    owner_resp = client.get(f"/api/v1/events/{detected.id}/osa", headers=bearer)
+    assert owner_resp.status_code == 200, owner_resp.text
+    osa.validate(owner_resp.json())
+
+    admin_resp = client.get(
+        f"/api/v1/events/{detected.id}/osa", headers=login_as(client, admin_user)
+    )
+    assert admin_resp.status_code == 200
+    client.cookies.clear()
+
+    # Coordinate-less request returns 422 event_not_exportable to its owner.
+    req = Event(
+        owner_id=regular_user.id,
+        title="Needs geolocation",
+        coords=None,
+        status=STATUS_REQUESTED,
+        version_no=0,
+        requested_at=datetime.now(UTC),
+    )
+    db.add(req)
+    db.commit()
+    unexportable = client.get(f"/api/v1/events/{req.id}/osa", headers=bearer)
+    assert unexportable.status_code == 422
+    assert unexportable.json()["detail"]["code"] == "event_not_exportable"
+
+
+# ── Case export ──────────────────────────────────────────────────────────────
+
+
+def test_export_case_with_events_and_uncited_sources_and_empty_case(db, regular_user, conflict):
+    created = _create_full_published_event(db, regular_user, conflict)
+    event_id = uuid.UUID(created["id"])
+
+    uncited_src = Source(
+        title="Satellite lead",
+        capture_device="satellite",
+        osa_extensions={"azimut:lead": True},
+    )
+    uncited_src.links = [SourceLink(url="https://example.com/sat-lead")]
+    db.add(uncited_src)
+    db.flush()
+
+    case = Case(
+        owner_id=regular_user.id,
+        title="Northern sector",
+        **case_description("Scope of the northern sector."),
+        topics=["Q110999040"],
+        license="CC-BY-4.0",
+        osa_extensions={"azimut:folder": "north"},
+    )
+    db.add(case)
+    db.flush()
+    db.add(CaseEvent(case_id=case.id, event_id=event_id))
+    db.add(
+        CaseSource(
+            case_id=case.id,
+            source_id=uncited_src.id,
+            position=0,
+            osa_extensions={"azimut:role": "background"},
+        )
+    )
+    db.commit()
+
+    resp = client.get(f"/api/v1/cases/{case.id}/osa")
+    assert resp.status_code == 200, resp.text
+    doc = resp.json()
+    osa.validate(doc)
+    assert len(doc["cases"]) == 1
+    assert len(doc["events"]) == 1
+    assert len(doc["sources"]) == 2
+    assert doc["cases"][0]["azimut:folder"] == "north"
+    assert doc["cases"][0]["sources"] == [{"id": str(uncited_src.id), "azimut:role": "background"}]
+
+    zip_resp = client.get(f"/api/v1/cases/{case.id}/osa?format=zip")
+    assert zip_resp.status_code == 200
+    osa.read_package(io.BytesIO(zip_resp.content))
+
+    # Empty case exports cleanly under OSA 0.3.0.
+    empty_case = Case(
+        owner_id=regular_user.id,
+        title="Empty dossier",
+        **case_description("No items yet."),
+    )
+    db.add(empty_case)
+    db.commit()
+    empty_resp = client.get(f"/api/v1/cases/{empty_case.id}/osa")
+    assert empty_resp.status_code == 200, empty_resp.text
+    empty_doc = empty_resp.json()
+    osa.validate(empty_doc)
+    assert empty_doc["events"] == []
+    assert empty_doc["sources"] == []
+    assert len(empty_doc["cases"]) == 1
+
+
+# ── Bulk filtered export ─────────────────────────────────────────────────────
+
+
+def test_export_filtered_events_and_ids(db, regular_user, conflict):
+    ev1 = _create_full_published_event(db, regular_user, conflict, title="River crossing alpha")
+    ev2 = _create_full_published_event(db, regular_user, conflict, title="Depot strike beta")
+
+    by_ids = client.get(f"/api/v1/events/osa?ids={ev1['id']}&ids={ev2['id']}")
+    assert by_ids.status_code == 200, by_ids.text
+    doc = by_ids.json()
+    osa.validate(doc)
+    assert len(doc["events"]) == 2
+
+    by_query = client.get(f"/api/v1/events/osa?q=River&author={regular_user.username}")
+    assert by_query.status_code == 200, by_query.text
+    q_doc = by_query.json()
+    osa.validate(q_doc)
+    assert [e["title"] for e in q_doc["events"]] == ["River crossing alpha"]
+
+    none_match = client.get("/api/v1/events/osa?q=nonexistenttermxyz")
+    assert none_match.status_code == 422
+    assert none_match.json()["detail"]["code"] == "no_exportable_events"
+
+
+# ── Import, Round-trip, Conflict Resolution & Bearer Auth ────────────────────
+
+
+def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(db, regular_user, second_user):
+    # Ensure a conflict with matching Wikidata QID exists so imported event publishes cleanly.
+    conflict = Conflict(
+        name=f"conflict-osa-{uuid.uuid4().hex[:8]}",
+        wikidata_id=f"Q{uuid.uuid4().int % 9000000 + 1000000}",
+        is_ongoing=True,
+        origin="manual",
+    )
+    db.add(conflict)
+    db.commit()
+    try:
+        created = _create_full_published_event(
+            db, regular_user, conflict, topics=[conflict.wikidata_id]
+        )
+        event_id = uuid.UUID(created["id"])
+        ev_row = db.get(Event, event_id)
+        assert ev_row is not None
+        ev_row.osa_extensions = {"azimut:tag": "v1"}
+        ev_row.event_sources[0].source.osa_extensions = {"azimut:src": "orig"}
+
+        uncited = Source(title="Extra lead", osa_extensions={"azimut:extra": 1})
+        uncited.links = [SourceLink(url="https://example.com/extra-lead")]
+        db.add(uncited)
+        db.flush()
+
+        case = Case(
+            owner_id=regular_user.id,
+            title="Round-trip dossier",
+            **case_description("Case notes for exchange."),
+            topics=[conflict.wikidata_id],
+            osa_extensions={"azimut:case_meta": "keep"},
+        )
+        db.add(case)
+        db.flush()
+        db.add(CaseEvent(case_id=case.id, event_id=event_id))
+        db.add(
+            CaseSource(
+                case_id=case.id,
+                source_id=uncited.id,
+                position=0,
+                osa_extensions={"azimut:ref": "pinned"},
+            )
+        )
+        db.commit()
+
+        # Export case as .osa.zip.
+        zip_resp = client.get(f"/api/v1/cases/{case.id}/osa?format=zip")
+        assert zip_resp.status_code == 200, zip_resp.text
+        bundle_bytes = zip_resp.content
+        exported_doc = osa.read_package(io.BytesIO(bundle_bytes))
+
+        # Unauthenticated import is rejected.
+        assert (
+            client.post(
+                "/api/v1/osa/import",
+                content=bundle_bytes,
+                headers={"Content-Type": "application/zip"},
+            ).status_code
+            == 401
+        )
+
+        # Import into second_user using a Bearer personal API token (no cookie / no CSRF).
+        bearer = _mint_bearer(second_user)
+        imp = client.post(
+            "/api/v1/osa/import",
+            files={"file": ("bundle.osa.zip", bundle_bytes, "application/zip")},
+            headers=bearer,
+        )
+        assert imp.status_code == 200, imp.text
+        result = imp.json()
+        assert result["events"] == {"created": 1, "updated": 0, "skipped": 0}
+        assert result["cases"] == {"created": 1, "updated": 0, "skipped": 0}
+        assert result["sources"] == {"created": 2, "reused": 0}
+
+        # Verify imported event is published (geolocated), carries extensions, media, times, proof_points.
+        imported_event = (
+            db.query(Event).filter(Event.owner_id == second_user.id, Event.osa_id == event_id).one()
+        )
+        assert imported_event.status == STATUS_GEOLOCATED
+        assert imported_event.version_no == 1
+        assert imported_event.osa_extensions == {"azimut:tag": "v1"}
+        assert len(imported_event.times) == 2
+        assert len(imported_event.proof_points) == 2
+        assert len(imported_event.media) == 1
+        assert imported_event.event_sources[0].source.media is not None
+
+        imported_case = (
+            db.query(Case).filter(Case.owner_id == second_user.id, Case.osa_id == case.id).one()
+        )
+        assert imported_case.osa_extensions == {"azimut:case_meta": "keep"}
+        assert len(imported_case.case_sources) == 1
+        assert imported_case.case_sources[0].osa_extensions == {"azimut:ref": "pinned"}
+
+        # Re-export the imported case and confirm OSA IDs and extensions round-trip cleanly.
+        re_export = client.get(f"/api/v1/cases/{imported_case.id}/osa", headers=bearer)
+        assert re_export.status_code == 200, re_export.text
+        re_doc = re_export.json()
+        osa.validate(re_doc)
+        assert re_doc["cases"][0]["id"] == exported_doc["cases"][0]["id"]
+        assert re_doc["events"][0]["id"] == exported_doc["events"][0]["id"]
+        assert re_doc["events"][0]["azimut:tag"] == "v1"
+        assert re_doc["cases"][0]["sources"][0]["azimut:ref"] == "pinned"
+
+        # Re-importing the exact same document (tie on updated_at) skips both event and case.
+        tie = client.post("/api/v1/osa/import", json=exported_doc, headers=bearer)
+        assert tie.status_code == 200, tie.text
+        assert tie.json()["events"] == {"created": 0, "updated": 0, "skipped": 1}
+        assert tie.json()["cases"] == {"created": 0, "updated": 0, "skipped": 1}
+
+        # Importing a newer updated_at updates both and files a new EventVersion snapshot.
+        newer_doc = json.loads(json.dumps(exported_doc))
+        newer_ts = (datetime.now(UTC) + timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+        newer_doc["events"][0]["updated_at"] = newer_ts
+        newer_doc["events"][0]["title"] = "Updated bridge strike"
+        newer_doc["cases"][0]["updated_at"] = newer_ts
+        newer_doc["cases"][0]["title"] = "Updated dossier"
+
+        updated = client.post("/api/v1/osa/import", json=newer_doc, headers=bearer)
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["events"] == {"created": 0, "updated": 1, "skipped": 0}
+        assert updated.json()["cases"] == {"created": 0, "updated": 1, "skipped": 0}
+
+        db.expire_all()
+        reloaded = db.get(Event, imported_event.id)
+        assert reloaded is not None
+        assert reloaded.title == "Updated bridge strike"
+        assert reloaded.version_no == 2
+        versions_count = (
+            db.query(EventVersion).filter(EventVersion.event_id == imported_event.id).count()
+        )
+        assert versions_count == 1
+    finally:
+        db.rollback()
+        db.query(Conflict).filter(Conflict.id == conflict.id).delete(synchronize_session=False)
+        db.commit()
+
+
+def test_import_json_without_media_lands_as_detected_and_invalid_returns_422(db, regular_user):
+    src_id = str(uuid.uuid4())
+    ev_id = str(uuid.uuid4())
+    doc = {
+        "$schema": "https://open-geolocation.org/osa/schemas/0.3.0/document.schema.json",
+        "producer": {"tool": "azimut", "version": "1.0.0"},
+        "created_at": "2026-05-01T12:00:00Z",
+        "events": [
+            {
+                "id": ev_id,
+                "title": "Link-only OSA event",
+                "location": {"lat": 48.5, "lng": 35.1},
+                "sources": [{"id": src_id, "role": "direct"}],
+                "authors": [{"name": "external_analyst"}],
+                "updated_at": "2026-05-01T12:00:00Z",
+                "proof": {"text": "Observed **landmark** from link."},
+            }
+        ],
+        "sources": [
+            {
+                "id": src_id,
+                "links": [{"url": "https://example.com/post/42", "posted_at": "2026-05-01"}],
+                "graphic": False,
+            }
+        ],
+    }
+
+    # Authenticated via session cookie + CSRF.
+    resp = client.post("/api/v1/osa/import", json=doc, headers=login_as(client, regular_user))
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["events"] == {"created": 1, "updated": 0, "skipped": 0}
+    assert body["warnings"]
+
+    row = (
+        db.query(Event)
+        .filter(Event.owner_id == regular_user.id, Event.osa_id == uuid.UUID(ev_id))
+        .one()
+    )
+    assert row.status == STATUS_DETECTED
+    assert row.version_no == 0
+
+    # Invalid OSA document returns 422 with structured OSA errors.
+    bad = client.post(
+        "/api/v1/osa/import",
+        json={"events": [], "sources": []},
+        headers=login_as(client, regular_user),
+    )
+    assert bad.status_code == 422
+    detail = bad.json()["detail"]
+    assert detail["code"] == "invalid_osa_document"
+    assert detail["errors"]
+
+    # Unsupported content type returns 415.
+    wrong_ct = client.post(
+        "/api/v1/osa/import",
+        content=b"plain text",
+        headers={**login_as(client, regular_user), "Content-Type": "text/plain"},
+    )
+    assert wrong_ct.status_code == 415
+    assert wrong_ct.json()["detail"]["code"] == "unsupported_osa_media_type"
