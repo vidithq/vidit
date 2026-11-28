@@ -28,7 +28,7 @@ def check_source(request: Request, body: SourceCheck, current_user: CurrentUser)
             for link, provider in zip(body.links, providers, strict=True)
         ],
         warnings=warning_reads(
-            body.kind,
+            body.capture_device,
             body.captured_at,
             [LinkCheck(link.url, archived=bool(link.snapshot_url)) for link in body.links],
         ),

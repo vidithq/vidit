@@ -8,7 +8,7 @@ from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.event import Event, EventVersion
-from app.models.source import Source
+from app.models.source import EventSource, Source
 from app.models.user import User
 from app.schemas.event import (
     EventList,
@@ -27,8 +27,10 @@ from app.services.thumbnails import thumbnail_loads, thumbnail_media
 from app.services.versions import point_shape
 
 # Every relationship ``build_source_read`` reads, for a query that serves sources.
-SOURCE_LOAD = selectinload(Event.sources).options(
-    selectinload(Source.links), selectinload(Source.tags), selectinload(Source.media)
+SOURCE_LOAD = (
+    selectinload(Event.event_sources)
+    .joinedload(EventSource.source)
+    .options(selectinload(Source.links), selectinload(Source.tags), selectinload(Source.media))
 )
 
 # Every relationship ``build_event_read`` reads: the event page and the detection queue. A
@@ -136,7 +138,7 @@ def build_event_read(geo: Event) -> EventRead:
     """
     return EventRead(
         **_card_fields(geo),
-        sources=[build_source_read(source) for source in geo.sources],
+        sources=[build_source_read(es.source, role=es.role) for es in geo.event_sources],
         proof=geo.proof,
         occurred_time=geo.occurred_time,
         created_at=geo.created_at,

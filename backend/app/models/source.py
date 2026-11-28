@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from geoalchemy2 import Geometry
 from sqlalchemy import (
@@ -16,16 +16,17 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, CreatedAt, UpdatedAt, literal_check
 
-SourceLevel = Literal["direct", "indirect", "context"]
-# The levels that support a publication (``services/events/sources.check_publish_floor``).
+SourceRole = Literal["direct", "indirect", "context"]
+# The roles that support a publication (``services/events/sources.check_publish_floor``).
 # Generated into the frontend's ``lib/api-constants.ts``.
-EVIDENCE_LEVELS: tuple[SourceLevel, ...] = ("direct", "indirect")
+EVIDENCE_ROLES: tuple[SourceRole, ...] = ("direct", "indirect")
 
-SourceKind = Literal[
+CaptureDevice = Literal[
     "smartphone",
     "camera",
     "static_camera",
@@ -34,17 +35,11 @@ SourceKind = Literal[
     "satellite",
     "dashcam",
     "body_cam",
-    "article",
-    "official_statement",
-    "other",
-    "unknown",
 ]
-SOURCE_KINDS: tuple[SourceKind, ...] = get_args(SourceKind)
-# The kinds that are documents, not captures: a document carries no capture position, and a
-# write drops one it posts (``schemas/source.SourceCreate``). Generated into the frontend's ``lib/api-constants.ts``.
-DOCUMENT_SOURCE_KINDS: frozenset[SourceKind] = frozenset({"article", "official_statement", "other"})
+CAPTURE_DEVICES: tuple[CaptureDevice, ...] = get_args(CaptureDevice)
 
-ArchiveProvider = Literal["wayback", "archive_today", "ghostarchive"]
+PostedAtPrecision = Literal["instant", "day"]
+ArchiveProvider = Literal["wayback", "archive_today", "ghostarchive", "other"]
 
 # Ceilings per event and per source. A write past either is rejected, not truncated; an
 # import truncates instead (no one to report to). These and the two input caps below are
@@ -54,6 +49,10 @@ MAX_LINKS_PER_SOURCE = 10
 # Input caps: the columns are unbounded ``Text``.
 SOURCE_URL_MAX_LENGTH = 2000
 SOURCE_TITLE_MAX_LENGTH = 255
+SOURCE_PUBLISHER_NAME_MAX_LENGTH = 255
+SOURCE_PUBLISHER_PLATFORM_MAX_LENGTH = 64
+SOURCE_LICENSE_MAX_LENGTH = 255
+SOURCE_ORIGIN_TOOL_MAX_LENGTH = 64
 
 source_tags = Table(
     "source_tags",
@@ -64,13 +63,32 @@ source_tags = Table(
 )
 
 
+class EventSource(Base):
+    __tablename__ = "event_sources"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[SourceRole | None] = mapped_column(String(10))
+    position: Mapped[int] = mapped_column(SmallInteger, default=0, server_default=text("0"))
+
+    event = relationship("Event", back_populates="event_sources")
+    source = relationship("Source", back_populates="event_sources")
+
+    __table_args__ = (
+        literal_check("role", SourceRole, "ck_event_sources_role_valid", nullable=True),
+        Index("ix_event_sources_source_id", "source_id"),
+    )
+
+
 class Source(Base):
     __tablename__ = "sources"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    event_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("events.id", ondelete="CASCADE"), index=True
-    )
+    osa_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     site_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sites.id", ondelete="CASCADE"), index=True
     )
@@ -80,18 +98,30 @@ class Source(Base):
     title: Mapped[str] = mapped_column(
         String(SOURCE_TITLE_MAX_LENGTH), default="", server_default=text("''")
     )
-    level: Mapped[SourceLevel] = mapped_column(String(10))
-    position: Mapped[int] = mapped_column(SmallInteger, default=0, server_default=text("0"))
-    kind: Mapped[SourceKind] = mapped_column(String(20))
+    capture_device: Mapped[CaptureDevice | None] = mapped_column(String(20))
     captured_at: Mapped[datetime | None]
     capture_position = mapped_column(
         Geometry("POINT", srid=4326, spatial_index=False), nullable=True
     )
     is_graphic: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    publisher_name: Mapped[str | None] = mapped_column(String(SOURCE_PUBLISHER_NAME_MAX_LENGTH))
+    publisher_platform: Mapped[str | None] = mapped_column(
+        String(SOURCE_PUBLISHER_PLATFORM_MAX_LENGTH)
+    )
+    publisher_url: Mapped[str | None] = mapped_column(Text)
+    license: Mapped[str | None] = mapped_column(String(SOURCE_LICENSE_MAX_LENGTH))
+    origin_tool: Mapped[str | None] = mapped_column(String(SOURCE_ORIGIN_TOOL_MAX_LENGTH))
+    origin_url: Mapped[str | None] = mapped_column(Text)
+    osa_extensions: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 
-    event = relationship("Event", back_populates="sources")
+    event_sources = relationship(
+        "EventSource", back_populates="source", cascade="all, delete-orphan"
+    )
+    events = relationship(
+        "Event", secondary="event_sources", back_populates="sources", viewonly=True
+    )
     author = relationship("User")
     links = relationship(
         "SourceLink",
@@ -109,17 +139,24 @@ class Source(Base):
     )
 
     __table_args__ = (
-        literal_check("level", SourceLevel, "ck_sources_level_valid"),
-        literal_check("kind", SourceKind, "ck_sources_kind_valid"),
-        CheckConstraint("num_nonnulls(event_id, site_id) = 1", name="ck_sources_one_owner"),
+        literal_check(
+            "capture_device", CaptureDevice, "ck_sources_capture_device_valid", nullable=True
+        ),
         CheckConstraint(
-            "site_id IS NULL OR (kind = 'satellite' AND level = 'context' "
-            "AND captured_at IS NOT NULL)",
+            "site_id IS NULL OR (capture_device = 'satellite' AND captured_at IS NOT NULL)",
             name="ck_sources_site_capture",
         ),
         CheckConstraint(
             "site_id IS NOT NULL OR (author_id IS NULL AND note IS NULL AND removed_at IS NULL)",
             name="ck_sources_site_fields",
+        ),
+        CheckConstraint(
+            "(publisher_platform IS NULL AND publisher_url IS NULL) OR publisher_name IS NOT NULL",
+            name="ck_sources_publisher_name",
+        ),
+        CheckConstraint(
+            "origin_url IS NULL OR origin_tool IS NOT NULL",
+            name="ck_sources_origin_tool",
         ),
         Index("ix_sources_author_id", "author_id", postgresql_where=text("author_id IS NOT NULL")),
     )
@@ -132,7 +169,11 @@ class SourceLink(Base):
     source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
     url: Mapped[str] = mapped_column(Text)
     posted_at: Mapped[datetime | None]
+    posted_at_precision: Mapped[PostedAtPrecision] = mapped_column(
+        String(10), default="instant", server_default=text("'instant'")
+    )
     snapshot_url: Mapped[str | None] = mapped_column(Text)
+    archive_provider: Mapped[ArchiveProvider | None] = mapped_column(String(20))
     archived_at: Mapped[datetime | None]
     created_at: Mapped[CreatedAt]
 
@@ -140,12 +181,24 @@ class SourceLink(Base):
 
     __table_args__ = (
         UniqueConstraint("source_id", "url", name="uq_source_links_source_url"),
+        literal_check(
+            "posted_at_precision",
+            PostedAtPrecision,
+            "ck_source_links_posted_at_precision_valid",
+        ),
+        literal_check(
+            "archive_provider",
+            ArchiveProvider,
+            "ck_source_links_archive_provider_valid",
+            nullable=True,
+        ),
         CheckConstraint(
-            "(snapshot_url IS NULL) = (archived_at IS NULL)",
+            "(snapshot_url IS NULL) = (archive_provider IS NULL)"
+            " AND (archived_at IS NULL OR snapshot_url IS NOT NULL)",
             name="ck_source_links_archive_stamp",
         ),
     )
 
 
-def source_order():
-    return (Source.position, Source.created_at, Source.id)
+def event_source_order():
+    return (EventSource.position, EventSource.source_id)

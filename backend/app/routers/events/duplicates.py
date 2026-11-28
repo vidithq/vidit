@@ -24,7 +24,7 @@ from app.models.event import (
     STATUS_GEOLOCATED,
     Event,
 )
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.ratelimit import authenticated_read_quota, limiter
 from app.schemas.event import PossibleDuplicateRead
 from app.schemas.source import CoordsRead
@@ -144,7 +144,12 @@ def list_possible_duplicates(
             ST_X(Event.coords).label("lng"),
             distance_m,
         )
-        .options(joinedload(Event.owner), selectinload(Event.sources).selectinload(Source.links))
+        .options(
+            joinedload(Event.owner),
+            selectinload(Event.event_sources)
+            .joinedload(EventSource.source)
+            .selectinload(Source.links),
+        )
         .filter(*visible_events())
         # Located rows only: a request may carry an approximate guess, so
         # proximity alone would surface it; filter on status like
@@ -163,7 +168,7 @@ def list_possible_duplicates(
             title=geo.title,
             coords=CoordsRead(lat=row_lat, lng=row_lng),
             occurred_date=geo.occurred_date,
-            source_urls=[link.url for source in geo.sources for link in source.links],
+            source_urls=[link.url for es in geo.event_sources for link in es.source.links],
             distance_m=float(dist),
             owner=geo.owner,
         )

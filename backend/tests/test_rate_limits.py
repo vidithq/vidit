@@ -571,7 +571,7 @@ _DOCUMENTED_LIMITS = [
         "user",
         {"json": {"event_id": str(_MISSING_ID), "url": "https://example.com/probe.jpg"}},
     ),
-    _Case("post", "/api/v1/sources/check", 120, "user", {"json": {"kind": "satellite"}}),
+    _Case("post", "/api/v1/sources/check", 120, "user", {"json": {"capture_device": "satellite"}}),
     _Case("patch", ME, 30, "user", {"json": {"bio": "probe"}}),
     # The PUT probe is `text/plain`: rejected before any storage write.
     _Case(

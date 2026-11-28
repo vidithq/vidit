@@ -20,8 +20,7 @@ from app.main import app
 from app.models.api_token import LABEL_MAX_LENGTH
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGTH, EventStatus
 from app.models.source import (
-    DOCUMENT_SOURCE_KINDS,
-    EVIDENCE_LEVELS,
+    EVIDENCE_ROLES,
     MAX_LINKS_PER_SOURCE,
     MAX_SOURCES_PER_EVENT,
     SOURCE_TITLE_MAX_LENGTH,
@@ -74,10 +73,9 @@ def frontend_constants() -> dict[str, object]:
         "CSRF_COOKIE": CSRF_COOKIE,
         "CSRF_HEADER": CSRF_HEADER,
         "DISPLAY_DEFAULTS": DISPLAY_DEFAULTS.model_dump(),
-        "DOCUMENT_SOURCE_KINDS": sorted(DOCUMENT_SOURCE_KINDS),
         "EVENT_STATUSES": list(get_args(EventStatus)),
         "EVENT_TITLE_MAX_LEN": TITLE_MAX_LENGTH,
-        "EVIDENCE_LEVELS": list(EVIDENCE_LEVELS),
+        "EVIDENCE_ROLES": list(EVIDENCE_ROLES),
         "GIF_CONTENT_TYPE": GIF_CONTENT_TYPE,
         "LAT_MAX": LAT_MAX,
         "LAT_MIN": LAT_MIN,

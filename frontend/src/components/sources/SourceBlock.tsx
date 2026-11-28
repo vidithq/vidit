@@ -12,10 +12,10 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { formatInstant, formatInstantOrDate, safeHostname } from "@/lib/format";
 import {
-  isEvidenceLevel,
-  LEVEL_LABELS,
+  captureDeviceLabel,
+  isEvidenceRole,
+  ROLE_LABELS,
   SOURCE_FIELDS,
-  sourceKindLabel,
   sourceName,
   type Source,
 } from "@/lib/sources";
@@ -60,7 +60,7 @@ export function SourceBlock({
   /** More rows, after the source's own. */
   children?: ReactNode;
 }) {
-  const file = source.media === null && !isEvidenceLevel(source.level) ? null : (
+  const file = source.media === null && !isEvidenceRole(source.role) ? null : (
     <MediaGallery
       media={source.media}
       alt={alt}
@@ -116,15 +116,19 @@ function SourceRows({
   name: string;
   compact: boolean;
 }) {
-  const kind = sourceKindLabel(source);
+  const captureDevice = captureDeviceLabel(source);
   const position = source.capture_position;
   return (
     <>
       {source.title && <DetailRow {...SOURCE_FIELDS.title} value={source.title} compact={compact} />}
-      <DetailRow {...SOURCE_FIELDS.level} compact={compact} align="center">
-        <Pill tone="neutral">{LEVEL_LABELS[source.level]}</Pill>
-      </DetailRow>
-      {kind && <DetailRow {...SOURCE_FIELDS.kind} compact={compact} value={kind} />}
+      {source.role && (
+        <DetailRow {...SOURCE_FIELDS.role} compact={compact} align="center">
+          <Pill tone="neutral">{ROLE_LABELS[source.role]}</Pill>
+        </DetailRow>
+      )}
+      {captureDevice && (
+        <DetailRow {...SOURCE_FIELDS.capture_device} compact={compact} value={captureDevice} />
+      )}
       <LinksRow source={source} name={name.charAt(0).toLowerCase() + name.slice(1)} compact={compact} />
       <PostedRow source={source} compact={compact} />
       <CapturedRow source={source} compact={compact} />

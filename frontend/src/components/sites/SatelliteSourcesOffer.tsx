@@ -12,7 +12,7 @@ import { sourceName, type Source } from "@/lib/sources";
 function satelliteSources(sources: Source[]) {
   return sources
     .map((source, index) => ({ source, index }))
-    .filter(({ source }) => source.kind === "satellite");
+    .filter(({ source }) => source.capture_device === "satellite");
 }
 
 /**

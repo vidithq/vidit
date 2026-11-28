@@ -19,8 +19,8 @@ from app.services.event_filters import (
 def event_filters(
     # List params take multiple values (?tag=a&tag=b), any-match within a list.
     conflict: list[str] | None = Query(None),
-    source_kind: list[str] | None = Query(None),
-    level: list[str] | None = Query(None),
+    capture_device: list[str] | None = Query(None),
+    role: list[str] | None = Query(None),
     tag: list[str] | None = Query(None),
     occurred_date_from: str | None = None,
     occurred_date_to: str | None = None,
@@ -49,11 +49,11 @@ def event_filters(
     """The filter set, ``status`` left unset; 422 on a value outside its domain. Dates are
     parsed when the filters apply (``EventFilters.apply``)."""
     validate_media_types(media)
-    validate_source_filters(source_kind, level)
+    validate_source_filters(capture_device, role)
     return EventFilters(
         conflict=conflict,
-        source_kind=source_kind,
-        level=level,
+        capture_device=capture_device,
+        role=role,
         tag=tag,
         occurred_date_from=occurred_date_from,
         occurred_date_to=occurred_date_to,

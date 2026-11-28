@@ -80,13 +80,13 @@ describe("RequestsPage", () => {
     expect(await screen.findByText(REQUEST.title)).toBeInTheDocument();
     expect(line("Show")).not.toBeInTheDocument();
     expect(within(rail()).queryByRole("switch", { name: "Approved only" })).not.toBeInTheDocument();
-    for (const name of ["Conflict", "Tags", "Source kind", "Level", "Media", "Location guess", "Author"]) {
+    for (const name of ["Conflict", "Tags", "Capture device", "Role", "Media", "Location guess", "Author"]) {
       expect(line(name)).toBeInTheDocument();
     }
 
-    pickOption(line("Source kind")!, "Drone");
+    pickOption(line("Capture device")!, "Drone");
 
-    await waitFor(() => expect(lastQuery().getAll("source_kind")).toEqual(["drone"]));
+    await waitFor(() => expect(lastQuery().getAll("capture_device")).toEqual(["drone"]));
     expect(lastQuery().get("view")).toBe("requested");
     expect(lastQuery().getAll("status")).toEqual(["requested"]);
   });

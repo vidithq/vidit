@@ -4,7 +4,7 @@ from sqlalchemy import Subquery, func, select, union_all
 from sqlalchemy.orm import Session
 
 from app.models.event import Event
-from app.models.source import Source, source_tags
+from app.models.source import EventSource, source_tags
 from app.models.tag import Tag, event_tags
 from app.services.event_filters import visible_events
 from app.services.pagination import REFERENTIAL_MAX_ROWS
@@ -21,8 +21,8 @@ def _live_uses() -> Subquery:
     )
     on_source = (
         select(source_tags.c.tag_id, Event.owner_id)
-        .join(Source, Source.id == source_tags.c.source_id)
-        .join(Event, Event.id == Source.event_id)
+        .join(EventSource, EventSource.source_id == source_tags.c.source_id)
+        .join(Event, Event.id == EventSource.event_id)
         .where(*visible_events())
     )
     return union_all(on_event, on_source).subquery()

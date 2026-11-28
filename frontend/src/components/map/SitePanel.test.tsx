@@ -21,8 +21,8 @@ function source(id: string, title: string, capturedAt: string): SiteSource {
   return {
     id,
     title,
-    level: "context",
-    kind: "satellite",
+    role: "context",
+    capture_device: "satellite",
     captured_at: capturedAt,
     capture_position: null,
     is_graphic: false,

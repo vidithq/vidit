@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.models.source import Source
+
 PROOF_WITH_IMAGE = '<p>Cross-referenced.</p><img src="https://cdn.example.com/proof.jpg">'
 
 # Nested one list level down: the Python floor and the SQL pattern must both find it.
@@ -21,7 +23,7 @@ PROOF_IMAGE_WITHOUT_SRC = '<img alt="src=&quot;x&quot;"><p>&lt;img src="y"&gt;</
 # `` src="`` spelled inside another attribute's value.
 PROOF_IMAGE_WITH_SRC_IN_A_VALUE = '<img alt="x src=">'
 
-# name -> (``make_detection`` overrides, ready?). ``level`` sets every source's level; the
+# name -> (``make_detection`` overrides, ready?). ``role`` sets every source's role; the
 # other keys are ``make_event`` overrides.
 READINESS_CASES: dict[str, tuple[dict[str, Any], bool]] = {
     "ready": ({"with_media": True, "proof": PROOF_WITH_IMAGE}, True),
@@ -30,7 +32,7 @@ READINESS_CASES: dict[str, tuple[dict[str, Any], bool]] = {
         True,
     ),
     "ready_on_an_indirect_source": (
-        {"with_media": True, "proof": PROOF_WITH_IMAGE, "level": "indirect"},
+        {"with_media": True, "proof": PROOF_WITH_IMAGE, "role": "indirect"},
         True,
     ),
     "ready_beside_a_source_without_a_file": (
@@ -41,8 +43,15 @@ READINESS_CASES: dict[str, tuple[dict[str, Any], bool]] = {
         },
         True,
     ),
-    "a_source_without_a_url": (
+    "ready_with_a_media_only_source": (
         {"with_media": True, "proof": PROOF_WITH_IMAGE, "source_url": None},
+        True,
+    ),
+    "a_source_with_neither_url_nor_file": (
+        {
+            "proof": PROOF_WITH_IMAGE,
+            "sources": lambda: [Source(capture_device=None, links=[])],
+        },
         False,
     ),
     "no_source": (
@@ -51,7 +60,7 @@ READINESS_CASES: dict[str, tuple[dict[str, Any], bool]] = {
     ),
     "no_source_file": ({"with_media": False, "proof": PROOF_WITH_IMAGE}, False),
     "only_a_context_source_has_the_file": (
-        {"with_media": True, "proof": PROOF_WITH_IMAGE, "level": "context"},
+        {"with_media": True, "proof": PROOF_WITH_IMAGE, "role": "context"},
         False,
     ),
     "no_coordinates": (

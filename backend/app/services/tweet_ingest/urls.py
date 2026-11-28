@@ -5,10 +5,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
 from urllib.parse import urlparse
 
-from app.services.imagery import PROVIDERS
+from app.services.imagery import PROVIDERS, ImageryKind
 
 from .errors import InvalidTweetUrl
 
@@ -82,14 +81,12 @@ def x_status_posted_at(url: str, *, now: datetime | None = None) -> datetime | N
     return posted_at
 
 
-ContextKind = Literal["satellite", "aircraft", "article", "other"]
-
-
 @dataclass(frozen=True)
 class ContextHost:
-    """What a link on a context host becomes: a ``context`` source of this kind and title."""
+    """What a link on a context host becomes: a ``context`` source with this capture device and
+    title."""
 
-    kind: ContextKind
+    capture_device: ImageryKind | None = None
     # The provider's name for an imagery tool, ``""`` otherwise.
     title: str = ""
 
@@ -97,20 +94,20 @@ class ContextHost:
 # Hosts that never carry the filmed act, each with the path prefix it covers (``""`` for the
 # whole host). A host matches itself and its subdomains (:func:`_host_matches_base`). Closed on
 # purpose: a news site can host the only copy of the footage, so no open-ended rule demotes a
-# link to context. Every imagery provider (``services/imagery.PROVIDERS``) comes first, of its
-# first kind and titled with its name; ``docs/ingestion.md`` lists the rest.
+# link to context. Every imagery provider (``services/imagery.PROVIDERS``) comes first, with its
+# first capture device and titled with its name; ``docs/ingestion.md`` lists the rest.
 CONTEXT_HOSTS: tuple[tuple[str, str, ContextHost], ...] = (
     *(
         (base, prefix, ContextHost(provider.kinds[0], provider.name))
         for provider in PROVIDERS
         for base, prefix in provider.hosts
     ),
-    ("mapcarta.com", "", ContextHost("other")),
-    ("geoview.info", "", ContextHost("other")),
-    ("oct7map.com", "", ContextHost("other")),
-    ("3rbmap.com", "", ContextHost("other")),
-    ("wikipedia.org", "", ContextHost("article")),
-    ("gofundme.com", "", ContextHost("other")),
+    ("mapcarta.com", "", ContextHost()),
+    ("geoview.info", "", ContextHost()),
+    ("oct7map.com", "", ContextHost()),
+    ("3rbmap.com", "", ContextHost()),
+    ("wikipedia.org", "", ContextHost()),
+    ("gofundme.com", "", ContextHost()),
 )
 
 

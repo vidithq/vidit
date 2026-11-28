@@ -25,11 +25,6 @@ export const DISPLAY_DEFAULTS = {
   "theme": "dark",
   "help_tooltips": true
 } as const;
-export const DOCUMENT_SOURCE_KINDS = [
-  "article",
-  "official_statement",
-  "other"
-] as const;
 export const EVENT_STATUSES = [
   "requested",
   "detected",
@@ -37,7 +32,7 @@ export const EVENT_STATUSES = [
   "closed"
 ] as const;
 export const EVENT_TITLE_MAX_LEN = 255;
-export const EVIDENCE_LEVELS = [
+export const EVIDENCE_ROLES = [
   "direct",
   "indirect"
 ] as const;

@@ -46,7 +46,7 @@ from app.models.media import Media
 from app.models.notification import NotificationDelivery
 from app.models.organization import Organization
 from app.models.pending_registration import PendingRegistration
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.user import User
 from app.services.sanitize import html_from_text, html_text
@@ -76,6 +76,9 @@ def reap_users(db, user_ids: Iterable[uuid.UUID]) -> None:
         )
         db.query(Event).filter(Event.owner_id.in_(ids)).delete(synchronize_session=False)
         db.query(Event).filter(Event.requested_by_id.in_(ids)).delete(synchronize_session=False)
+        db.query(Source).filter(Source.site_id.is_(None), ~Source.event_sources.any()).delete(
+            synchronize_session=False
+        )
         db.query(EventApproval).filter(
             EventApproval.reviewer_id.in_(ids), EventApproval.organization_id.is_(None)
         ).delete(synchronize_session=False)
@@ -128,107 +131,137 @@ def make_event(
     source_url: str | None = "https://example.com/source",
     # Each its own ``direct`` source, as the migration and the imports write them.
     secondary_source_urls: list[str] | None = None,
-    # Replaces the sources the URL arguments build.
-    sources: list[Source] | None = None,
-    # Sets every source's level.
-    level: str = "direct",
+    # Replaces the sources the URL arguments build (or a factory returning fresh instances).
+    sources: list[EventSource | Source] | Callable[[], list[EventSource | Source]] | None = None,
+    # Sets every source's role.
+    role: str | None = "direct",
     with_media: bool = False,
     proof_images: int = 0,
     is_graphic: bool = False,
     hidden: bool = False,
-    kind: str = "smartphone",
+    capture_device: str | None = "smartphone",
 ) -> Event:
     """One event row owned by ``author``, a published geolocation by default, stamped as the
     lifecycle CHECKs require."""
     now = datetime.now(UTC)
-    geo = Event(
-        owner_id=author.id,
-        title=title or f"Geo {uuid.uuid4().hex[:8]}",
-        coords=(
-            from_shape(Point(lng, lat), srid=4326) if lat is not None and lng is not None else None
-        ),
-        occurred_date=occurred_date,
-        occurred_time=occurred_time,
-        status=status,
-    )
-    if sources is None:
-        sources = []
-        if source_url is not None or with_media:
-            sources.append(
-                Source(
-                    level=level,
-                    kind=kind,
-                    is_graphic=is_graphic,
-                    created_at=now,
-                    links=(
-                        [
-                            SourceLink(
-                                url=source_url,
-                                posted_at=source_posted_at
-                                or datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
-                            )
-                        ]
-                        if source_url is not None
-                        else []
-                    ),
-                    media=_media() if with_media else None,
+    if callable(sources):
+        sources = sources()
+    with db.no_autoflush:
+        geo = Event(
+            owner_id=author.id,
+            title=title or f"Geo {uuid.uuid4().hex[:8]}",
+            coords=(
+                from_shape(Point(lng, lat), srid=4326)
+                if lat is not None and lng is not None
+                else None
+            ),
+            occurred_date=occurred_date,
+            occurred_time=occurred_time,
+            status=status,
+        )
+        if sources is None:
+            event_sources: list[EventSource] = []
+            if source_url is not None or with_media:
+                event_sources.append(
+                    EventSource(
+                        role=role,
+                        position=0,
+                        source=Source(
+                            capture_device=capture_device,
+                            is_graphic=is_graphic,
+                            created_at=now,
+                            links=(
+                                [
+                                    SourceLink(
+                                        url=source_url,
+                                        posted_at=source_posted_at
+                                        or datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
+                                    )
+                                ]
+                                if source_url is not None
+                                else []
+                            ),
+                            media=_media() if with_media else None,
+                        ),
+                    )
                 )
-            )
-        for offset, url in enumerate(secondary_source_urls or [], start=1):
-            sources.append(
-                Source(
-                    level=level,
-                    kind="unknown",
-                    created_at=now + timedelta(microseconds=offset),
-                    links=[SourceLink(url=url)],
+            for offset, url in enumerate(secondary_source_urls or [], start=1):
+                event_sources.append(
+                    EventSource(
+                        role=role,
+                        position=len(event_sources),
+                        source=Source(
+                            capture_device=None,
+                            created_at=now + timedelta(microseconds=offset),
+                            links=[SourceLink(url=url)],
+                        ),
+                    )
                 )
-            )
-    geo.sources = sources
-    if proof is not None:
-        geo.proof = proof
-    stamp = at or now
-    if status == STATUS_GEOLOCATED:
-        geo.geolocated_at = stamp
-    elif status == STATUS_DETECTED:
-        geo.detected_at = stamp
-    elif status == STATUS_REQUESTED:
-        geo.requested_at = stamp
-    elif status == STATUS_CLOSED:
-        geo.closed_at = stamp
-        geo.before_closed_status = before_closed_status
-    if detected_from_url is not None:
-        geo.detection = EventDetection(from_url=detected_from_url)
-    if deleted:
-        geo.deleted_at = now
-    if hidden:
-        geo.hidden_at = now
-    if tags:
-        geo.tags = tags
-    if conflicts:
-        geo.conflicts = conflicts
-    if proof_images:
-        geo.media = [_media() for _ in range(proof_images)]
-    db.add(geo)
+        else:
+            event_sources = []
+            for position, item in enumerate(sources):
+                if isinstance(item, EventSource):
+                    if item.position is None:
+                        item.position = position
+                    event_sources.append(item)
+                else:
+                    event_sources.append(EventSource(role=role, position=position, source=item))
+        geo.event_sources = event_sources
+        if proof is not None:
+            geo.proof = proof
+        stamp = at or now
+        if status == STATUS_GEOLOCATED:
+            geo.geolocated_at = stamp
+        elif status == STATUS_DETECTED:
+            geo.detected_at = stamp
+        elif status == STATUS_REQUESTED:
+            geo.requested_at = stamp
+        elif status == STATUS_CLOSED:
+            geo.closed_at = stamp
+            geo.before_closed_status = before_closed_status
+        if detected_from_url is not None:
+            geo.detection = EventDetection(from_url=detected_from_url)
+        if deleted:
+            geo.deleted_at = now
+        if hidden:
+            geo.hidden_at = now
+        if tags:
+            geo.tags = tags
+        if conflicts:
+            geo.conflicts = conflicts
+        if proof_images:
+            geo.media = [_media() for _ in range(proof_images)]
+        db.add(geo)
     db.commit()
     db.refresh(geo)
     return geo
 
 
 def make_detection(db, author: User, **kw: Any) -> Event:
-    """A machine detection as the import leaves it: one ``unknown`` source on the post it came
-    from, no conflict. ``kw`` are :func:`make_event` overrides."""
+    """A machine detection as the import leaves it: one source on the post it came
+    from with no capture device, no conflict. ``kw`` are :func:`make_event` overrides."""
     kw.setdefault("source_url", DETECTION_URL)
-    kw.setdefault("kind", "unknown")
+    kw.setdefault("capture_device", None)
     kw.setdefault("detected_from_url", DETECTION_URL)
     return make_event(db, author=author, status=STATUS_DETECTED, **kw)
 
 
 def source(
-    url: str | None = None, *, level: str = "direct", kind: str = "unknown", **kw: Any
-) -> Source:
-    """One source with ``url`` as its only link (none when ``None``); ``kw`` are columns."""
-    return Source(
-        level=level, kind=kind, links=[SourceLink(url=url)] if url is not None else [], **kw
+    url: str | None = None,
+    *,
+    role: str | None = "direct",
+    capture_device: str | None = None,
+    **kw: Any,
+) -> EventSource:
+    """One event source link with ``url`` as its only link (none when ``None``); ``kw`` are
+    ``Source`` columns."""
+    return EventSource(
+        role=role,
+        source=Source(
+            capture_device=capture_device,
+            links=[SourceLink(url=url)] if url is not None else [],
+            **kw,
+        ),
     )
 
 

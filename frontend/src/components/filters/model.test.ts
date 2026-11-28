@@ -24,8 +24,8 @@ describe("the filter model", () => {
       "show",
       "conflict",
       "tags",
-      "sourceKind",
-      "level",
+      "captureDevice",
+      "role",
       "media",
       "author",
       "approved",
@@ -35,8 +35,8 @@ describe("the filter model", () => {
       "show",
       "conflict",
       "tags",
-      "sourceKind",
-      "level",
+      "captureDevice",
+      "role",
       "media",
       "locationGuess",
       "following",
@@ -47,8 +47,8 @@ describe("the filter model", () => {
     expect(offeredDimensions("requests", [])).toEqual([
       "conflict",
       "tags",
-      "sourceKind",
-      "level",
+      "captureDevice",
+      "role",
       "media",
       "locationGuess",
       "author",
@@ -60,7 +60,7 @@ describe("the filter model", () => {
     expect(offeredDimensions("search", ["case"])).toEqual(["show", "tags", "author"]);
     expect(offeredDimensions("search", ["site"])).toEqual(["show", "author"]);
     expect(offeredDimensions("search", ["user"])).toEqual(["show"]);
-    expect(offeredDimensions("search", ["geolocated", "user"])).toContain("level");
+    expect(offeredDimensions("search", ["geolocated", "user"])).toContain("role");
     expect(datesOffered("search", ["case"])).toBe(false);
     expect(datesOffered("search", ["requested"])).toBe(true);
     expect(datesOffered("map", ["site"])).toBe(true);
@@ -69,7 +69,7 @@ describe("the filter model", () => {
   it("drops the values a pick no longer offers", () => {
     const scoped = scopeState(
       "search",
-      state({ show: ["case"], tags: ["drone"], levels: ["direct"], eventFrom: "2024-01-01" }),
+      state({ show: ["case"], tags: ["drone"], roles: ["direct"], eventFrom: "2024-01-01" }),
     );
     expect(scoped).toEqual(state({ show: ["case"], tags: ["drone"] }));
   });

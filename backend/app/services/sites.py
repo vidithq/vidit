@@ -49,7 +49,7 @@ from app.errors import CodedError
 from app.models.event import Event
 from app.models.media import Media
 from app.models.site import EventSiteLink, LinkEffect, Site, SiteContour, SiteVersion
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.models.user import User
 from app.schemas.event import CoordsRead
 from app.schemas.media import MediaRead
@@ -642,10 +642,11 @@ def _event_file(db: Session, media_id: uuid.UUID) -> Media:
     media = (
         db.query(Media)
         .join(Source, Source.id == Media.source_id)
-        .join(Event, Event.id == Source.event_id)
+        .join(EventSource, EventSource.source_id == Source.id)
+        .join(Event, Event.id == EventSource.event_id)
         .filter(
             Media.id == media_id,
-            Source.kind == "satellite",
+            Source.capture_device == "satellite",
             Source.is_graphic.is_(False),
             site_linkable_events(),
         )
@@ -666,8 +667,7 @@ def _stage_site_source(
             site_id=site_id,
             author_id=author.id,
             title=body.title,
-            level="context",
-            kind="satellite",
+            capture_device="satellite",
             captured_at=body.captured_at,
             note=body.note,
         ),

@@ -29,12 +29,19 @@ const lastBody = () => lastCall()[2];
 const SOURCE: SourceCreate = {
   id: null,
   title: "",
-  level: "direct",
-  kind: "drone",
+  role: "direct",
+  capture_device: "drone",
   captured_at: null,
   capture_position: { lat: 50.1, lng: 30.2 },
   is_graphic: false,
-  links: [{ url: "https://t.me/c/1", posted_at: "2026-01-02T10:00", snapshot_url: null }],
+  links: [
+    {
+      url: "https://t.me/c/1",
+      posted_at: "2026-01-02T10:00",
+      posted_at_precision: "instant",
+      snapshot_url: null,
+    },
+  ],
   tag_ids: [],
   upload_id: "u1",
   media_id: null,

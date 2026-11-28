@@ -17,6 +17,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ### Changed
 
+- Breaking: sources link to events via `event_sources` with `role` and nullable OSA `capture_device` (replacing `level` and `kind`), accept media-only evidence and OSA metadata, store `posted_at_precision` and `archive_provider` on links, and rename filters and stats.
 - External link icons on analyst profiles and organization pages sit in a row under the identity metadata line instead of the top-right header action bar.
 - Breaking: collections are renamed to cases across the API, schemas, database and web app (`/cases`, `/events/{id}/cases`, `/users/{username}/cases`, `/admin/cases/{id}/moderation`, `type=case`, `kind=case`); `/collections` web URLs redirect permanently (301) to `/cases`.
 - Breaking: `POST /events`, `POST /events/requests`, `PUT /events/{event_id}/request` and `POST /events/{event_id}/versions` take `application/json` bodies instead of multipart forms, and proof images stage through `POST /uploads` with `purpose=proof` and are cited by `storage_url` in `proof`.

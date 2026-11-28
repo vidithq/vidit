@@ -27,7 +27,7 @@ from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, CreatedAt, UpdatedAt, literal_check, literal_in
-from app.models.source import Source, source_order
+from app.models.source import EventSource, Source, event_source_order
 
 EventStatus = Literal["requested", "detected", "geolocated", "closed"]
 STATUS_REQUESTED: EventStatus = "requested"
@@ -195,21 +195,32 @@ class Event(Base):
 
     @hybrid_property
     def is_graphic(self) -> bool:
-        return any(source.is_graphic for source in self.sources)
+        return any(link.source.is_graphic for link in self.event_sources)
 
     @is_graphic.inplace.expression
     @classmethod
     def _is_graphic_expression(cls) -> ColumnElement[bool]:
-        return exists().where(Source.event_id == cls.id, Source.is_graphic.is_(True))
+        return exists().where(
+            EventSource.event_id == cls.id,
+            EventSource.source_id == Source.id,
+            Source.is_graphic.is_(True),
+        )
 
     owner = relationship("User", foreign_keys=[owner_id], back_populates="events")
     requested_by = relationship("User", foreign_keys=[requested_by_id])
     media = relationship("Media", back_populates="event", cascade="all, delete-orphan")
-    sources = relationship(
-        "Source",
+    event_sources = relationship(
+        "EventSource",
         back_populates="event",
         cascade="all, delete-orphan",
-        order_by=lambda: source_order(),
+        order_by=lambda: event_source_order(),
+    )
+    sources = relationship(
+        "Source",
+        secondary="event_sources",
+        back_populates="events",
+        viewonly=True,
+        order_by=lambda: (EventSource.position, Source.created_at, Source.id),
     )
     tags = relationship("Tag", secondary="event_tags", back_populates="events", order_by="Tag.name")
     conflicts = relationship("Conflict", secondary="event_conflicts", back_populates="events")

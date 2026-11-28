@@ -122,11 +122,11 @@ def test_the_ratchet_holds_per_source(db, author, conflict):
     geo = _graphic_detection(db, author)
     sources = sources_field(
         _kept(geo.sources[0]),
-        source_spec("https://ctx.example/report", level="context", kind="article"),
+        source_spec("https://ctx.example/report", role="context", capture_device=None),
     )
     response = _geolocate(geo, author, conflict, sources)
     assert response.status_code == 200, response.text
-    assert [(s["level"], s["is_graphic"]) for s in response.json()["sources"]] == [
+    assert [(s["role"], s["is_graphic"]) for s in response.json()["sources"]] == [
         ("direct", True),
         ("context", False),
     ]

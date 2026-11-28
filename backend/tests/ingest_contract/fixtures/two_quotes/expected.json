@@ -11,15 +11,15 @@
   "secondary_sources": [
     {
       "url": "https://x.com/ministry_wire/status/9600000000000000011",
-      "level": "direct",
-      "kind": "unknown",
+      "role": "direct",
+      "capture_device": null,
       "title": "",
       "posted_at": null
     },
     {
       "url": "https://x.com/night_lens/status/9600000000000000012",
-      "level": "direct",
-      "kind": "unknown",
+      "role": "direct",
+      "capture_device": null,
       "title": "",
       "posted_at": null
     }

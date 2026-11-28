@@ -23,7 +23,7 @@ from app.models.event import (
     EventVersion,
 )
 from app.models.media import Media
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.models.user import User
 from app.services import admin, versions
 from app.services.detection import (
@@ -111,16 +111,18 @@ def _row(db, event_id) -> Event:
     return db.query(Event).filter(Event.id == event_id).one()
 
 
-def _sources(row: Event) -> list[tuple[str, str, list[tuple[str, datetime | None]], bool]]:
-    """Each source as ``(level, kind, [(url, posted_at)], has_file)``, in the derived order."""
+def _sources(
+    row: Event,
+) -> list[tuple[str | None, str | None, list[tuple[str, datetime | None]], bool]]:
+    """Each source as ``(role, capture_device, [(url, posted_at)], has_file)``, in the derived order."""
     return [
         (
-            source.level,
-            source.kind,
-            [(link.url, link.posted_at) for link in source.links],
-            source.media is not None,
+            link.role,
+            link.source.capture_device,
+            [(sl.url, sl.posted_at) for sl in link.source.links],
+            link.source.media is not None,
         )
-        for source in row.sources
+        for link in row.event_sources
     ]
 
 
@@ -129,7 +131,8 @@ def _source_media(db, event_id: uuid.UUID) -> list[Media]:
     return (
         db.query(Media)
         .join(Source, Media.source_id == Source.id)
-        .filter(Source.event_id == event_id)
+        .join(EventSource, EventSource.source_id == Source.id)
+        .filter(EventSource.event_id == event_id)
         .all()
     )
 
@@ -194,16 +197,19 @@ def _publish_the_default_pair(db, owner: User) -> None:
             owner_id=owner.id,
             title="Human submit",
             coords=from_shape(Point(34.5, 48.5), srid=4326),
-            sources=[
-                Source(
-                    level="direct",
-                    kind="smartphone",
-                    links=[
-                        SourceLink(
-                            url="https://example.com/footage",
-                            posted_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
-                        )
-                    ],
+            event_sources=[
+                EventSource(
+                    role="direct",
+                    position=0,
+                    source=Source(
+                        capture_device="smartphone",
+                        links=[
+                            SourceLink(
+                                url="https://example.com/footage",
+                                posted_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
+                            )
+                        ],
+                    ),
                 )
             ],
             occurred_date=date(2025, 11, 12),
@@ -267,12 +273,11 @@ async def test_assemble_persists_detected_row(db, owner):
     assert geo.detection.from_url == "https://x.com/own/status/1"
     assert geo.occurred_date == date(2025, 11, 12)
     assert geo.proof.startswith("<p>")
-    # One direct source: the declared URL with its post time, and the footage. The review
-    # names the kind.
+    # One direct source: the declared URL with its post time, and the footage.
     assert _sources(geo) == [
         (
             "direct",
-            "unknown",
+            None,
             [("https://x.com/src/status/9", datetime(2025, 11, 11, 9, 0, tzinfo=UTC))],
             True,
         )
@@ -286,7 +291,7 @@ async def test_assemble_persists_detected_row(db, owner):
 
 
 async def test_each_mirror_lands_as_its_own_direct_source_after_the_declared_one(db, owner):
-    """A mirror carries its URL only: no file, no post time, kind ``unknown``."""
+    """A mirror carries its URL only: no file, no post time, capture_device None."""
     sourced = _detection(
         source_url="https://x.com/src/status/9",
         secondary_source_urls=["https://t.me/channel/11", "https://www.youtube.com/watch?v=M1"],
@@ -294,38 +299,38 @@ async def test_each_mirror_lands_as_its_own_direct_source_after_the_declared_one
     outcome = await _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
     geo = _row(db, outcome.created[0])
     assert _sources(geo) == [
-        ("direct", "unknown", [("https://x.com/src/status/9", None)], False),
-        ("direct", "unknown", [("https://t.me/channel/11", None)], False),
-        ("direct", "unknown", [("https://www.youtube.com/watch?v=M1", None)], False),
+        ("direct", None, [("https://x.com/src/status/9", None)], False),
+        ("direct", None, [("https://t.me/channel/11", None)], False),
+        ("direct", None, [("https://www.youtube.com/watch?v=M1", None)], False),
     ]
 
 
 _EARTH = LinkSource(
     url="https://earth.google.com/web/@48.5,34.5,50a",
-    level="context",
-    kind="satellite",
+    role="context",
+    capture_device="satellite",
     title="Google Earth",
 )
 
 
-async def test_a_context_link_lands_as_a_context_source_with_its_kind_and_title(db, owner):
-    """A dated mirror keeps its post time; a context link keeps its level, kind and title."""
+async def test_a_context_link_lands_as_a_context_source_with_its_device_and_title(db, owner):
+    """A dated mirror keeps its post time; a context link keeps its role, capture device and title."""
     mirror = LinkSource(url="https://x.com/m/status/9", posted_at=datetime(2024, 5, 1, tzinfo=UTC))
     sourced = _detection(
         source_url="https://x.com/src/status/9", secondary_sources=[mirror, _EARTH]
     )
     outcome = await _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
     geo = _row(db, outcome.created[0])
-    assert [(s.level, s.kind, s.title) for s in geo.sources] == [
-        ("direct", "unknown", ""),
-        ("direct", "unknown", ""),
+    assert [(es.role, es.source.capture_device, es.source.title) for es in geo.event_sources] == [
+        ("direct", None, ""),
+        ("direct", None, ""),
         ("context", "satellite", "Google Earth"),
     ]
     assert [link.posted_at for link in geo.sources[1].links] == [mirror.posted_at]
 
 
 async def test_a_re_import_rebuilds_a_mirror_the_resolution_now_reads_as_context(db, owner):
-    """The re-import shape reads level, kind and title, not only the links."""
+    """The re-import shape reads role, capture device and title, not only the links."""
     before = _detection(source_url="https://x.com/src/status/9", secondary_source_urls=[_EARTH.url])
     await _persist(db, owner=owner, detections=[before], fetch_media=_image_fetcher)
 
@@ -334,8 +339,8 @@ async def test_a_re_import_rebuilds_a_mirror_the_resolution_now_reads_as_context
 
     assert len(outcome.updated) == 1
     geo = _row(db, outcome.updated[0])
-    assert [(s.level, s.kind) for s in geo.sources] == [
-        ("direct", "unknown"),
+    assert [(es.role, es.source.capture_device) for es in geo.event_sources] == [
+        ("direct", None),
         ("context", "satellite"),
     ]
 
@@ -346,7 +351,7 @@ async def test_a_file_on_a_context_source_is_no_footage(db, owner):
     outcome = await _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
     assert SOURCE_FOOTAGE_MISSING not in outcome.warnings
     geo = _row(db, outcome.created[0])
-    geo.sources[0].level = "context"
+    geo.event_sources[0].role = "context"
     db.commit()
 
     assert _write_warnings(db, [(geo.id, sourced)]) == {
@@ -533,11 +538,14 @@ async def test_a_corrected_source_url_still_matches_its_own_re_import(db, owner)
         owner_id=owner.id,
         title="Human submit",
         coords=from_shape(Point(34.5, 48.5), srid=4326),
-        sources=[
-            Source(
-                level="direct",
-                kind="smartphone",
-                links=[SourceLink(url="https://t.me/chan/corrected")],
+        event_sources=[
+            EventSource(
+                role="direct",
+                position=0,
+                source=Source(
+                    capture_device="smartphone",
+                    links=[SourceLink(url="https://t.me/chan/corrected")],
+                ),
             )
         ],
         occurred_date=date(2025, 11, 12),
@@ -554,8 +562,8 @@ async def test_a_corrected_source_url_still_matches_its_own_re_import(db, owner)
             snapshot={
                 "sources": [
                     {
-                        "level": "direct",
-                        "kind": "smartphone",
+                        "role": "direct",
+                        "capture_device": "smartphone",
                         "links": [
                             {
                                 "url": original,
@@ -743,11 +751,11 @@ async def test_detected_detection_is_upserted_in_place(db, owner):
     assert _sources(row) == [
         (
             "direct",
-            "unknown",
+            None,
             [("https://t.me/channel/42", datetime(2025, 11, 11, 9, 0, tzinfo=UTC))],
             True,
         ),
-        ("direct", "unknown", [("https://www.youtube.com/watch?v=M1", None)], False),
+        ("direct", None, [("https://www.youtube.com/watch?v=M1", None)], False),
     ]
     assert html_text(row.proof).split("\n")[0] == "Depot hit, Shebekino"
     assert db.query(Media).filter(Media.event_id == row.id).count() == 0
@@ -841,6 +849,7 @@ async def test_upsert_replaces_source_media_and_sweeps_the_old_objects(db, owner
     )
     stored = db.query(Event).filter(Event.owner_id == owner.id).one()
     [old] = _source_media(db, stored.id)
+    old_sha256 = old.sha256
     old_key = get_storage().key_from_url(old.storage_url)
     assert old_key is not None and stored_bytes(old_key)
 
@@ -854,7 +863,7 @@ async def test_upsert_replaces_source_media_and_sweeps_the_old_objects(db, owner
 
     db.expire_all()
     [fresh] = _source_media(db, stored.id)
-    assert fresh.sha256 != old.sha256
+    assert fresh.sha256 != old_sha256
     with pytest.raises(FileNotFoundError):
         stored_bytes(old_key)
 
@@ -989,6 +998,7 @@ async def test_upsert_drops_a_snapshot_of_a_source_url_the_row_no_longer_declare
     row = db.query(Event).filter(Event.owner_id == owner.id).one()
     [link] = row.sources[0].links
     link.snapshot_url = "https://web.archive.org/web/20260101120000/https://t.me/chan/1"
+    link.archive_provider = "wayback"
     link.archived_at = datetime.now(UTC)
     db.commit()
 
@@ -998,7 +1008,7 @@ async def test_upsert_drops_a_snapshot_of_a_source_url_the_row_no_longer_declare
 
     db.expire_all()
     fresh = db.query(Event).filter(Event.owner_id == owner.id).one()
-    assert _sources(fresh) == [("direct", "unknown", [("https://t.me/chan/2", None)], False)]
+    assert _sources(fresh) == [("direct", None, [("https://t.me/chan/2", None)], False)]
     assert fresh.sources[0].links[0].snapshot_url is None
     assert db.query(SourceLink).filter(SourceLink.url == "https://t.me/chan/1").count() == 0
 
@@ -1027,8 +1037,8 @@ async def test_upsert_whose_source_links_moved_keeps_the_unchanged_file(db, owne
     db.expire_all()
     row = db.query(Event).filter(Event.owner_id == owner.id).one()
     assert _sources(row) == [
-        ("direct", "unknown", [("https://t.me/chan/2", None)], True),
-        ("direct", "unknown", [("https://www.youtube.com/watch?v=M1", None)], False),
+        ("direct", None, [("https://t.me/chan/2", None)], True),
+        ("direct", None, [("https://www.youtube.com/watch?v=M1", None)], False),
     ]
     assert [(m.storage_url, m.sha256) for m in _source_media(db, row.id)] == [(old_url, old_sha)]
     assert _stored_objects(row.id) == before_objects
@@ -1132,7 +1142,7 @@ async def test_over_cap_media_is_skipped_and_detection_still_persists(db, owner,
     assert _sources(row) == [
         (
             "direct",
-            "unknown",
+            None,
             [("https://t.me/chan/42", datetime(2025, 11, 11, 8, 0, tzinfo=UTC))],
             False,
         )

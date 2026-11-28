@@ -24,7 +24,7 @@ from app.models.conflict import Conflict
 from app.models.event import Event, EventVersion, VersionZero
 from app.models.media import Media
 from app.models.site import SiteVersion
-from app.models.source import Source
+from app.models.source import EventSource
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.media import MediaRead
@@ -89,24 +89,47 @@ def media_entry(media: Media) -> dict[str, Any]:
     return MediaRead.model_validate(media).model_dump(mode="json")
 
 
-def source_entry(source: Source) -> dict[str, Any]:
+def source_entry(link: EventSource) -> dict[str, Any]:
     """One source as a snapshot stores it: the shape ``schemas/source.SourceRead`` serves,
     minus the id (a source is re-filed by its content, not its row)."""
+    source = link.source
+    publisher = (
+        {
+            "name": source.publisher_name,
+            "platform": source.publisher_platform,
+            "url": source.publisher_url,
+        }
+        if source.publisher_name is not None
+        else None
+    )
+    origin = (
+        {"tool": source.origin_tool, "url": source.origin_url}
+        if source.origin_tool is not None
+        else None
+    )
     return {
+        "osa_id": str(source.osa_id) if source.osa_id is not None else None,
         "title": source.title,
-        "level": source.level,
-        "kind": source.kind,
+        "role": link.role,
+        "capture_device": source.capture_device,
         "captured_at": source.captured_at.isoformat() if source.captured_at else None,
         "capture_position": point_shape(source.capture_position),
         "is_graphic": source.is_graphic,
+        "publisher": publisher,
+        "license": source.license,
+        "origin": origin,
         "links": [
             {
-                "url": link.url,
-                "posted_at": link.posted_at.isoformat() if link.posted_at else None,
-                "snapshot_url": link.snapshot_url,
-                "archived_at": link.archived_at.isoformat() if link.archived_at else None,
+                "url": source_link.url,
+                "posted_at": source_link.posted_at.isoformat() if source_link.posted_at else None,
+                "posted_at_precision": source_link.posted_at_precision,
+                "snapshot_url": source_link.snapshot_url,
+                "archive_provider": source_link.archive_provider,
+                "archived_at": (
+                    source_link.archived_at.isoformat() if source_link.archived_at else None
+                ),
             }
-            for link in source.links
+            for source_link in source.links
         ],
         "tags": tag_entries(source.tags),
         "media": media_entry(source.media) if source.media is not None else None,
@@ -126,7 +149,7 @@ def build_snapshot(geo: Event) -> dict[str, Any]:
         "coords": point_shape(geo.coords),
         "occurred_date": geo.occurred_date.isoformat() if geo.occurred_date is not None else None,
         "occurred_time": geo.occurred_time.isoformat() if geo.occurred_time is not None else None,
-        "sources": [source_entry(source) for source in geo.sources],
+        "sources": [source_entry(link) for link in geo.event_sources],
         "tags": tag_entries(geo.tags),
         "conflicts": conflict_entries(geo.conflicts),
         "proof": geo.proof,

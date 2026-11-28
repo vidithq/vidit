@@ -59,8 +59,8 @@ function source(id: string, capturedAt: string, createdAt: string): SiteSource {
   return {
     id,
     title: "",
-    level: "context",
-    kind: "satellite",
+    role: "context",
+    capture_device: "satellite",
     captured_at: capturedAt,
     capture_position: null,
     is_graphic: false,
@@ -192,8 +192,8 @@ describe("labels", () => {
 describe("site source drafts", () => {
   it("starts as a satellite context source", () => {
     const draft = newSiteSourceDraft();
-    expect(draft.kind).toBe("satellite");
-    expect(draft.level).toBe("context");
+    expect(draft.captureDevice).toBe("satellite");
+    expect(draft.role).toBe("context");
   });
 
   it("lists the capture date and a link as missing, then a date in the future", () => {
@@ -220,17 +220,24 @@ describe("site source drafts", () => {
     expect(siteSourcePayload(draft, "  ")).toEqual({
       title: "Sentinel-2",
       captured_at: "2026-06-01T09:30",
-      links: [{ url: "https://example.org/a", posted_at: null, snapshot_url: null }],
+      links: [
+        {
+          url: "https://example.org/a",
+          posted_at: null,
+          posted_at_precision: "instant",
+          snapshot_url: null,
+        },
+      ],
       upload_id: null,
       media_id: null,
       note: null,
     });
   });
 
-  it("files an event's satellite source with its file, never another kind, an undated or a graphic one", () => {
+  it("files an event's satellite source with its file, never another capture device, an undated or a graphic one", () => {
     const source = {
       title: "Pass",
-      kind: "satellite",
+      capture_device: "satellite",
       captured_at: "2026-07-04T10:20:00Z",
       is_graphic: false,
       media: { id: "m1" },
@@ -239,11 +246,17 @@ describe("site source drafts", () => {
     expect(siteSourceFromEventSource(source)).toEqual({
       title: "Pass",
       captured_at: "2026-07-04T10:20:00Z",
-      links: [{ url: "https://example.org/a", snapshot_url: "https://web.archive.org/x" }],
+      links: [
+        {
+          url: "https://example.org/a",
+          posted_at_precision: "instant",
+          snapshot_url: "https://web.archive.org/x",
+        },
+      ],
       media_id: "m1",
       note: null,
     });
-    expect(siteSourceFromEventSource({ ...source, kind: "drone" })).toBeNull();
+    expect(siteSourceFromEventSource({ ...source, capture_device: "drone" })).toBeNull();
     expect(siteSourceFromEventSource({ ...source, captured_at: null })).toBeNull();
     expect(siteSourceFromEventSource({ ...source, media: null })).toBeNull();
     expect(siteSourceFromEventSource({ ...source, is_graphic: true })).toBeNull();

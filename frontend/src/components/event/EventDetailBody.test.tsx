@@ -30,20 +30,21 @@ const IMAGE = {
 const FOOTAGE: Source = source({
   id: "s1",
   title: "Drone footage of the strike",
-  kind: "drone",
+  capture_device: "drone",
   captured_at: "2026-06-01T09:30:00Z",
   capture_position: { lat: 48.02, lng: 37.79 },
   links: [
     {
       url: "https://t.me/channel/12345",
       posted_at: "2026-06-01T10:05:00Z",
+      posted_at_precision: "instant",
       archived: {
         url: "https://web.archive.org/web/2026/https://t.me/channel/12345",
         provider: "wayback",
         archived_at: "2026-06-02T00:00:00Z",
       },
     },
-    { url: "https://www.youtube.com/watch?v=x", posted_at: null, archived: null },
+    { url: "https://www.youtube.com/watch?v=x", posted_at: null, posted_at_precision: "instant", archived: null },
   ],
   tags: [{ id: "t9", name: "armor" }],
   media: IMAGE,
@@ -52,9 +53,9 @@ const FOOTAGE: Source = source({
 // An article: context, a URL only.
 const ARTICLE: Source = source({
   id: "s2",
-  level: "context",
-  kind: "article",
-  links: [{ url: "https://news.example/a", posted_at: null, archived: null }],
+  role: "context",
+  capture_device: null,
+  links: [{ url: "https://news.example/a", posted_at: null, posted_at_precision: "instant", archived: null }],
 });
 
 function geoFixture(overrides: Partial<EventDetail> = {}): EventDetail {
@@ -165,14 +166,19 @@ describe("eventPanelContent", () => {
     expect(within(second).queryByText("No file")).toBeNull();
   });
 
-  it("reads each source's kind, with its file's kind when it has one", () => {
+  it("reads each source's capture device, with its file's kind when it has one", () => {
     render(
       <PageBody
-        geo={geoFixture({ sources: [{ ...FOOTAGE, kind: "unknown" }, ARTICLE] })}
+        geo={geoFixture({
+          sources: [
+            { ...FOOTAGE, capture_device: null },
+            { ...ARTICLE, capture_device: "satellite" },
+          ],
+        })}
       />
     );
     expect(within(block(1)).getByText("Photo")).toBeInTheDocument();
-    expect(within(block(2)).getByText("Article")).toBeInTheDocument();
+    expect(within(block(2)).getByText("Satellite")).toBeInTheDocument();
   });
 
   it("lists each link with its post date and its archived copy, named by source and link", () => {

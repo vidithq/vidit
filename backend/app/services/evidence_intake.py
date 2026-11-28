@@ -89,7 +89,7 @@ def event_objects(db: Session, event: Event) -> list[StoredObject]:
     """Every stored file the event names: its proof images, its sources' files, and the source
     files its readable history renders. Deduplicated by URL."""
     objects = media_objects(event.media)
-    objects += media_objects(source.media for source in event.sources if source.media)
+    objects += media_objects(es.source.media for es in event.event_sources if es.source.media)
     objects += snapshot_objects(versions.referenced_source_media(db, event.id))
     return list({obj.storage_url: obj for obj in objects}.values())
 
@@ -246,7 +246,9 @@ def attach_evidence_and_commit(
 
     storage = get_storage()
     own = {m.storage_url for m in event.media}
-    own |= {source.media.storage_url for source in event.sources if source.media is not None}
+    own |= {
+        es.source.media.storage_url for es in event.event_sources if es.source.media is not None
+    }
     own |= _history_pinned_source_srcs(db, event)
 
     # Storage keys displayed by the body that are not already owned by this event.

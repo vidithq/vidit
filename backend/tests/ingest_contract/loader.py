@@ -88,8 +88,8 @@ def secondary_sources_of(detection: Detection) -> list[dict[str, Any]]:
     return [
         {
             "url": extra.url,
-            "level": extra.level,
-            "kind": extra.kind,
+            "role": extra.role,
+            "capture_device": extra.capture_device,
             "title": extra.title,
             "posted_at": extra.posted_at.isoformat() if extra.posted_at else None,
         }

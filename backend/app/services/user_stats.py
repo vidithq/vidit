@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.models.conflict import Conflict, event_conflicts
 from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, Event
 from app.models.media import Media
-from app.models.source import Source, SourceLink, source_order
+from app.models.source import EventSource, Source, SourceLink
 from app.schemas.user import ActivityBucket, TagCount, UserStatsRead
 from app.services.event_filters import credited_to, visible_events
 from app.services.sanitize import platform_host
@@ -67,9 +67,9 @@ def get_user_stats(db: Session, *, user_id: uuid.UUID) -> UserStatsRead:
 
     # Proof images and sources' files alike.
     media_count = (
-        db.query(func.count(Media.id))
-        .outerjoin(Source, Source.id == Media.source_id)
-        .join(Event, Event.id == func.coalesce(Media.event_id, Source.event_id))
+        db.query(func.count(func.distinct(Media.id)))
+        .outerjoin(EventSource, EventSource.source_id == Media.source_id)
+        .join(Event, Event.id == func.coalesce(Media.event_id, EventSource.event_id))
         .filter(*live)
         .scalar()
         or 0
@@ -86,13 +86,14 @@ def get_user_stats(db: Session, *, user_id: uuid.UUID) -> UserStatsRead:
         .all()
     )
 
-    # An event counts once per kind its sources name; ``unknown`` tells the reader nothing.
-    kind_rows = (
-        db.query(Source.kind, func.count(func.distinct(Event.id)).label("cnt"))
-        .join(Event, Event.id == Source.event_id)
-        .filter(*live, Source.kind != "unknown")
-        .group_by(Source.kind)
-        .order_by(func.count(func.distinct(Event.id)).desc(), Source.kind)
+    # An event counts once per capture device its sources name; NULL tells the reader nothing.
+    device_rows = (
+        db.query(Source.capture_device, func.count(func.distinct(Event.id)).label("cnt"))
+        .join(EventSource, EventSource.source_id == Source.id)
+        .join(Event, Event.id == EventSource.event_id)
+        .filter(*live, Source.capture_device.is_not(None))
+        .group_by(Source.capture_device)
+        .order_by(func.count(func.distinct(Event.id)).desc(), Source.capture_device)
         .limit(TOP_N)
         .all()
     )
@@ -103,12 +104,15 @@ def get_user_stats(db: Session, *, user_id: uuid.UUID) -> UserStatsRead:
     # Grouping on the URL in SQL bounds this loop by distinct links, not event count, on a
     # public endpoint.
     first_link = (
-        select(Source.event_id.label("event_id"), SourceLink.url.label("url"))
+        select(EventSource.event_id.label("event_id"), SourceLink.url.label("url"))
+        .join(Source, Source.id == EventSource.source_id)
         .join(SourceLink, SourceLink.source_id == Source.id)
-        .distinct(Source.event_id)
+        .distinct(EventSource.event_id)
         .order_by(
-            Source.event_id,
-            *source_order(),
+            EventSource.event_id,
+            EventSource.position,
+            Source.created_at,
+            Source.id,
             SourceLink.posted_at.asc().nulls_last(),
             SourceLink.created_at,
             SourceLink.id,
@@ -158,7 +162,7 @@ def get_user_stats(db: Session, *, user_id: uuid.UUID) -> UserStatsRead:
         total_events=geolocated + detected,
         media_count=media_count,
         top_conflicts=[TagCount(name=name, count=count) for name, count in conflict_rows],
-        source_kinds=[TagCount(name=kind, count=count) for kind, count in kind_rows],
+        capture_devices=[TagCount(name=device, count=count) for device, count in device_rows],
         source_hosts=[TagCount(name=host, count=count) for host, count in source_hosts],
         other_hosts_count=other_hosts_count,
         no_source_count=no_source_count,

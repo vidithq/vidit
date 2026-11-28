@@ -1,6 +1,6 @@
-"""Event sources: several per event with levels and kinds, the publish floor, the caps,
-the two-layer upload, a file named by id, archived links, the derived graphic flag,
-the source filters and search."""
+"""Event sources: several per event with roles and capture devices, shared sources, the publish
+floor, the caps, the two-layer upload, a file named by id, archived links, the derived graphic
+flag, the source filters and search."""
 
 from __future__ import annotations
 
@@ -8,12 +8,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 
+import pytest
 from PIL import Image
 
 from app.config import settings
 from app.models.event import Event
 from app.models.media import Media
-from app.models.source import Source
+from app.models.source import EventSource, Source, SourceLink
 from app.models.upload import Upload
 from app.schemas.media import MediaRead
 from app.services import uploads as uploads_service
@@ -61,7 +62,7 @@ def test_an_event_holds_several_sources_in_the_posted_order(author, conflict):
     earlier = stage_file(author)
     indirect = stage_file(author)
     sources = sources_field(
-        source_spec("https://ctx.example/article", level="context", kind="article"),
+        source_spec("https://ctx.example/article", role="context", capture_device=None),
         source_spec(
             "https://x.com/a/status/2",
             upload_id=later,
@@ -69,12 +70,15 @@ def test_an_event_holds_several_sources_in_the_posted_order(author, conflict):
             title="Second angle",
         ),
         source_spec(
-            "https://sat.example/after", level="indirect", kind="satellite", upload_id=indirect
+            "https://sat.example/after",
+            role="indirect",
+            capture_device="satellite",
+            upload_id=indirect,
         ),
         source_spec(
             "https://t.me/c/1",
             upload_id=earlier,
-            kind="drone",
+            capture_device="drone",
             captured_at="2026-05-01T09:00",
             capture_position={"lat": 48.4, "lng": 34.4},
         ),
@@ -82,16 +86,16 @@ def test_an_event_holds_several_sources_in_the_posted_order(author, conflict):
     response = _create(author, conflict, sources)
     assert response.status_code == 201, response.text
     read = response.json()["sources"]
-    assert [(s["level"], s["links"][0]["url"]) for s in read] == [
+    assert [(s["role"], s["links"][0]["url"]) for s in read] == [
         ("context", "https://ctx.example/article"),
         ("direct", "https://x.com/a/status/2"),
         ("indirect", "https://sat.example/after"),
         ("direct", "https://t.me/c/1"),
     ]
-    assert read[3]["kind"] == "drone"
+    assert read[3]["capture_device"] == "drone"
     assert read[3]["capture_position"] == {"lat": 48.4, "lng": 34.4}
     assert read[1]["title"] == "Second angle"
-    assert read[0]["media"] is None and read[0]["kind"] == "article"
+    assert read[0]["media"] is None and read[0]["capture_device"] is None
     assert all(s["media"] is not None for s in read[1:])
     # The first source with a file gives the card thumbnail.
     assert response.json()["thumbnail"]["id"] == read[1]["media"]["id"]
@@ -105,8 +109,8 @@ def test_an_edit_that_moves_the_sources_saves_their_new_order(author):
             "title": "Where?",
             "sources": sources_field(
                 source_spec("https://a.example", upload_id=stage_file(author)),
-                source_spec("https://b.example", level="context"),
-                source_spec("https://c.example", level="context"),
+                source_spec("https://b.example", role="context"),
+                source_spec("https://c.example", role="context"),
             ),
         },
     )
@@ -115,7 +119,7 @@ def test_an_edit_that_moves_the_sources_saves_their_new_order(author):
     def kept(source: dict) -> dict:
         media = source["media"]["id"] if source["media"] else None
         return source_spec(
-            source["links"][0]["url"], id=source["id"], level=source["level"], media_id=media
+            source["links"][0]["url"], id=source["id"], role=source["role"], media_id=media
         )
 
     edited = client.put(
@@ -129,20 +133,10 @@ def test_an_edit_that_moves_the_sources_saves_their_new_order(author):
     assert [s["id"] for s in read.json()["sources"]] == [c["id"], a["id"], b["id"]]
 
 
-def test_a_document_source_drops_its_capture_position(author, conflict):
-    sources = sources_field(
-        source_spec(upload_id=stage_file(author)),
-        source_spec(
-            "https://news.example/report",
-            level="context",
-            kind="article",
-            capture_position={"lat": 48.4, "lng": 34.4},
-        ),
-    )
-    response = _create(author, conflict, sources)
-    assert response.status_code == 201, response.text
-    article = next(s for s in response.json()["sources"] if s["kind"] == "article")
-    assert article["capture_position"] is None
+@pytest.mark.parametrize("legacy", ["article", "official_statement", "other", "unknown"])
+def test_legacy_non_capture_devices_are_rejected(author, conflict, legacy):
+    sources = sources_field(source_spec(upload_id=stage_file(author), capture_device=legacy))
+    assert _create(author, conflict, sources).status_code == 422
 
 
 def test_one_url_list_holds_the_same_media_posted_in_several_places(author, conflict):
@@ -169,7 +163,7 @@ def test_one_url_list_holds_the_same_media_posted_in_several_places(author, conf
 
 
 def test_context_sources_alone_do_not_publish(author, conflict):
-    sources = sources_field(source_spec("https://ctx.example", level="context", kind="article"))
+    sources = sources_field(source_spec("https://ctx.example", role="context", capture_device=None))
     response = _create(author, conflict, sources)
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "source_required"
@@ -184,22 +178,16 @@ def test_a_direct_source_without_its_file_does_not_publish(author, conflict):
 def test_a_context_source_may_be_a_url_only(author, conflict):
     sources = sources_field(
         source_spec(upload_id=stage_file(author)),
-        source_spec("https://news.example/report", level="context", kind="article"),
+        source_spec("https://news.example/report", role="context", capture_device=None),
     )
     assert _create(author, conflict, sources).status_code == 201
 
 
-def test_every_source_names_its_kind(author, conflict):
-    """The kind is required on every source, with or without a file; ``unknown`` counts."""
-    for spec in (
-        source_spec(upload_id=stage_file(author), kind=None),
-        source_spec("https://news.example/report", level="context", kind=None),
-    ):
-        sources = sources_field(source_spec(upload_id=stage_file(author)), spec)
-        assert _create(author, conflict, sources).status_code == 422
-    response = _create(author, conflict, filed_source(author, kind="unknown"))
+def test_capture_device_is_optional_and_accepts_osa_values(author, conflict):
+    """``capture_device`` may be omitted or null for non-capture or unknown devices."""
+    response = _create(author, conflict, filed_source(author, capture_device=None))
     assert response.status_code == 201, response.text
-    assert response.json()["sources"][0]["kind"] == "unknown"
+    assert response.json()["sources"][0]["capture_device"] is None
 
 
 def test_a_request_needs_its_footage(author):
@@ -207,42 +195,56 @@ def test_a_request_needs_its_footage(author):
     without_file = client.post(
         "/api/v1/events/requests",
         headers=headers,
-        json={"title": "Where?", "sources": sources_field(source_spec(kind="unknown"))},
+        json={"title": "Where?", "sources": sources_field(source_spec(capture_device=None))},
     )
     assert without_file.status_code == 400
     assert without_file.json()["detail"]["code"] == "source_file_required"
     with_file = client.post(
         "/api/v1/events/requests",
         headers=login_as(client, author),
-        json={"title": "Where?", "sources": filed_source(author, kind="unknown")},
+        json={"title": "Where?", "sources": filed_source(author, capture_device=None)},
     )
     assert with_file.status_code == 201, with_file.text
-    assert with_file.json()["sources"][0]["kind"] == "unknown"
+    assert with_file.json()["sources"][0]["capture_device"] is None
 
 
-def test_a_source_needs_a_url(author, conflict):
-    response = _create(
+def test_a_media_only_source_publishes_and_an_empty_source_is_refused(author, conflict):
+    media_only = _create(
         author, conflict, sources_field(source_spec(None, upload_id=stage_file(author)))
     )
-    assert response.status_code == 400
-    assert response.json()["detail"]["code"] == "source_link_required"
+    assert media_only.status_code == 201, media_only.text
+    assert media_only.json()["sources"][0]["links"] == []
+    assert media_only.json()["sources"][0]["media"] is not None
+
+    empty = _create(
+        author,
+        conflict,
+        sources_field(
+            source_spec(upload_id=stage_file(author)),
+            source_spec(None, role="context", capture_device=None),
+        ),
+    )
+    assert empty.status_code == 400
+    assert empty.json()["detail"]["code"] == "source_link_required"
 
 
 def test_a_machine_detection_is_exempt_until_published(db, author):
     """A detection may hold a file-less source (or none); its sources are ``direct``."""
-    row = make_event(db, author=author, status="detected", kind="unknown")
-    assert [(s.level, s.kind, s.media) for s in row.sources] == [("direct", "unknown", None)]
+    row = make_event(db, author=author, status="detected", capture_device=None)
+    assert [
+        (link.role, link.source.capture_device, link.source.media) for link in row.event_sources
+    ] == [("direct", None, None)]
     bare = make_event(db, author=author, status="detected", source_url=None)
     assert bare.sources == []
 
 
-# ── Caps ─────────────────────────────────────────────────────────────────────
+# Caps
 
 
 def test_more_than_ten_sources_is_refused(author, conflict):
     sources = sources_field(
         source_spec(upload_id=stage_file(author)),
-        *(source_spec(f"https://ctx.example/{i}", level="context") for i in range(10)),
+        *(source_spec(f"https://ctx.example/{i}", role="context") for i in range(10)),
     )
     response = _create(author, conflict, sources)
     assert response.status_code == 400
@@ -264,7 +266,7 @@ def test_a_source_url_must_be_a_web_link(author, conflict):
 
 
 def test_a_malformed_sources_field_is_a_422(author, conflict):
-    response = _create(author, conflict, [{"level": "primary"}])
+    response = _create(author, conflict, [{"role": "primary"}])
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"][:3] == ["body", "sources", 0]
 
@@ -464,7 +466,7 @@ def test_a_source_may_take_a_sibling_sources_file(author, conflict):
         conflict,
         sources_field(
             source_spec("https://example.com/a", upload_id=stage_file(author), is_graphic=True),
-            source_spec("https://example.com/b", level="context"),
+            source_spec("https://example.com/b", role="context"),
         ),
     )
     assert created.status_code == 201, created.text
@@ -529,7 +531,7 @@ def test_a_source_kept_by_id_keeps_its_file_and_a_dropped_one_goes(db, author):
             "title": "Where?",
             "sources": sources_field(
                 source_spec(upload_id=stage_file(author)),
-                source_spec("https://ctx.example", level="context"),
+                source_spec("https://ctx.example", role="context"),
             ),
         },
     )
@@ -615,20 +617,119 @@ def test_an_event_is_graphic_when_one_source_is(db, author, conflict):
 # ── Filters and search ───────────────────────────────────────────────────────
 
 
-def test_the_source_kind_and_level_filters_narrow_the_lists_and_the_map(db, author):
-    drone = make_event(db, author=author, kind="drone")
-    phone = make_event(db, author=author, kind="smartphone")
+def test_the_capture_device_and_role_filters_narrow_the_lists_and_the_map(db, author):
+    drone = make_event(db, author=author, capture_device="drone")
+    phone = make_event(db, author=author, capture_device="smartphone")
     for path, extra in (("/api/v1/events", {}), ("/api/v1/events/points", {"bbox": WORLD_BBOX})):
-        by_kind = client.get(
-            path, params={"source_kind": "drone", "author": author.username, **extra}
+        by_device = client.get(
+            path, params={"capture_device": "drone", "author": author.username, **extra}
         )
-        assert by_kind.status_code == 200, by_kind.text
-        ids = {row["id"] if isinstance(row, dict) else row[0] for row in by_kind.json()}
+        assert by_device.status_code == 200, by_device.text
+        ids = {row["id"] if isinstance(row, dict) else row[0] for row in by_device.json()}
         assert str(drone.id) in ids and str(phone.id) not in ids
-    by_level = client.get("/api/v1/events", params={"level": "indirect", "author": author.username})
-    assert by_level.json() == []
-    assert client.get("/api/v1/events", params={"source_kind": "periscope"}).status_code == 422
-    assert client.get("/api/v1/events", params={"level": "primary"}).status_code == 422
+    by_role = client.get("/api/v1/events", params={"role": "indirect", "author": author.username})
+    assert by_role.json() == []
+    assert client.get("/api/v1/events", params={"capture_device": "periscope"}).status_code == 422
+    assert client.get("/api/v1/events", params={"role": "primary"}).status_code == 422
+
+
+def test_a_shared_source_carries_independent_roles_across_two_events(db, author, conflict):
+    shared = Source(
+        capture_device="drone",
+        is_graphic=True,
+        links=[SourceLink(url="https://t.me/shared/1")],
+    )
+    direct_event = make_event(
+        db,
+        author=author,
+        sources=[EventSource(source=shared, role="direct", position=0)],
+    )
+    context_event = make_event(
+        db,
+        author=author,
+        sources=[EventSource(source=shared, role="context", position=0)],
+    )
+
+    direct_read = client.get(f"/api/v1/events/{direct_event.id}").json()
+    context_read = client.get(f"/api/v1/events/{context_event.id}").json()
+    assert direct_read["sources"][0]["id"] == context_read["sources"][0]["id"] == str(shared.id)
+    assert direct_read["sources"][0]["role"] == "direct"
+    assert context_read["sources"][0]["role"] == "context"
+    assert direct_read["is_graphic"] is True and context_read["is_graphic"] is True
+
+    direct_ids = {
+        row["id"]
+        for row in client.get(
+            "/api/v1/events", params={"role": "direct", "author": author.username}
+        ).json()
+    }
+    context_ids = {
+        row["id"]
+        for row in client.get(
+            "/api/v1/events", params={"role": "context", "author": author.username}
+        ).json()
+    }
+    assert direct_ids == {str(direct_event.id)}
+    assert context_ids == {str(context_event.id)}
+
+    # Replacing sources on one event detaches the join row but leaves the shared source intact for the other.
+    edited = client.post(
+        f"/api/v1/events/{context_event.id}/versions",
+        headers=login_as(client, author),
+        json={
+            "title": "Detached",
+            "lat": 48.5,
+            "lng": 34.5,
+            "occurred_date": "2026-05-01",
+            "proof": staged_proof(author),
+            "conflict_ids": [str(conflict.id)],
+            "sources": filed_source(author, url="https://example.com/replacement"),
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    db.expire_all()
+    assert db.get(Source, shared.id) is not None
+    still_direct = client.get(f"/api/v1/events/{direct_event.id}").json()
+    assert still_direct["sources"][0]["id"] == str(shared.id)
+
+
+def test_osa_source_metadata_and_link_precision_round_trip(author, conflict):
+    osa_id = str(uuid.uuid4())
+    spec = source_spec(
+        None,
+        capture_device="body_cam",
+        upload_id=stage_file(author),
+        osa_id=osa_id,
+        publisher={
+            "name": "Local Witness",
+            "platform": "telegram",
+            "url": "https://t.me/localwitness",
+        },
+        license="CC-BY-4.0",
+        origin={"tool": "azimut", "url": "https://example.org/case/1"},
+        links=[
+            {
+                "url": "https://t.me/localwitness/42",
+                "posted_at": "2026-05-01T00:00:00Z",
+                "posted_at_precision": "day",
+                "snapshot_url": SNAPSHOT,
+            }
+        ],
+    )
+    created = _create(author, conflict, sources_field(spec))
+    assert created.status_code == 201, created.text
+    [src] = created.json()["sources"]
+    assert src["osa_id"] == osa_id
+    assert src["publisher"] == {
+        "name": "Local Witness",
+        "platform": "telegram",
+        "url": "https://t.me/localwitness",
+    }
+    assert src["license"] == "CC-BY-4.0"
+    assert src["origin"] == {"tool": "azimut", "url": "https://example.org/case/1"}
+    [link] = src["links"]
+    assert link["posted_at_precision"] == "day"
+    assert link["archived"]["provider"] == "wayback"
 
 
 def test_search_matches_source_titles_and_urls(db, author):
@@ -665,8 +766,8 @@ MAPS_LINK = "https://www.google.com/maps/@47.09,37.54,500m/data=!3m1!1e3"
 def test_an_imagery_source_carries_warnings_and_still_publishes(author, conflict):
     sources = sources_field(
         source_spec(upload_id=stage_file(author)),
-        source_spec(MAPS_LINK, level="context", kind="satellite"),
-        source_spec("https://aerial.example/frame/1", level="context", kind="aircraft"),
+        source_spec(MAPS_LINK, role="context", capture_device="satellite"),
+        source_spec("https://aerial.example/frame/1", role="context", capture_device="aircraft"),
     )
     response = _create(author, conflict, sources)
     assert response.status_code == 201, response.text
@@ -676,7 +777,7 @@ def test_an_imagery_source_carries_warnings_and_still_publishes(author, conflict
         ("provider_not_reopenable", MAPS_LINK),
         ("capture_date_missing", None),
     ]
-    assert aircraft["kind"] == "aircraft"
+    assert aircraft["capture_device"] == "aircraft"
     assert [w["code"] for w in aircraft["warnings"]] == ["provider_unknown", "capture_date_missing"]
     read = client.get(f"/api/v1/events/{response.json()['id']}").json()
     assert read["sources"][1]["warnings"] == satellite["warnings"]
@@ -688,7 +789,7 @@ def test_the_check_names_each_links_provider_and_the_warnings(author):
         "/api/v1/sources/check",
         headers=login_as(client, author),
         json={
-            "kind": "satellite",
+            "capture_device": "satellite",
             "captured_at": "2024-07-12T10:00",
             "links": [{"url": earth}, {"url": "https://news.example/a", "snapshot_url": None}],
         },
@@ -702,9 +803,14 @@ def test_the_check_names_each_links_provider_and_the_warnings(author):
     assert [(w["code"], w["url"]) for w in body["warnings"]] == [("permalink_shape", earth)]
 
 
-def test_the_check_needs_an_account_and_an_imagery_kind(author):
-    assert client.post("/api/v1/sources/check", json={"kind": "satellite"}).status_code == 401
+def test_the_check_needs_an_account_and_an_imagery_device(author):
+    assert (
+        client.post("/api/v1/sources/check", json={"capture_device": "satellite"}).status_code
+        == 401
+    )
     response = client.post(
-        "/api/v1/sources/check", headers=login_as(client, author), json={"kind": "drone"}
+        "/api/v1/sources/check",
+        headers=login_as(client, author),
+        json={"capture_device": "drone"},
     )
     assert response.status_code == 422

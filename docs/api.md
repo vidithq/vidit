@@ -737,8 +737,8 @@ flowchart LR
   JSON: sources, proof HTML citing staged proof URLs`"]:::spec
   plan["`**plan_sources**, **check_publish_floor**
   caps, ids, files, links and snapshots, then the floor of this write`"]:::core
-  rows[("`**sources**, **source_links**, **media**
-  the stored list follows the posted one: missing sources are deleted`")]:::store
+  rows[("`**event_sources**, **sources**, **source_links**, **media**
+  the stored list follows the posted one: detached orphan sources are deleted`")]:::store
 
   upload --> spec_new --> write
   spec_copy --> write
@@ -752,13 +752,17 @@ flowchart LR
 {
   "id": null,
   "title": "Drone footage of the strike",
-  "level": "direct",
-  "kind": "drone",
+  "role": "direct",
+  "capture_device": "drone",
   "captured_at": "2026-03-15T14:20",
   "capture_position": { "lat": 48.12, "lng": 37.45 },
   "is_graphic": false,
+  "osa_id": null,
+  "publisher": { "name": "Frontline Channel", "platform": "telegram", "url": "https://t.me/channel" },
+  "license": null,
+  "origin": null,
   "links": [
-    { "url": "https://t.me/channel/12345", "posted_at": "2026-03-15T18:05", "snapshot_url": null },
+    { "url": "https://t.me/channel/12345", "posted_at": "2026-03-15T18:05", "posted_at_precision": "instant", "snapshot_url": null },
     { "url": "https://x.com/mirror_handle/status/1234567890" }
   ],
   "tag_ids": ["uuid"],
@@ -773,27 +777,31 @@ flowchart LR
 |---|---|
 | `id` | A stored source of this event, to update in place. Omit it, or send `null`, to create a source. An id that is not one of the event's sources, or that repeats, is `source_not_found` |
 | `title` | Optional, at most 255 characters, stripped. `""` is no title |
-| `level` | Required. `direct` (the act while it happens), `indirect` (its direct consequences, after the fact) or `context` (anything else). See [`data-model.md`](data-model.md#sources) |
-| `kind` | Required. Where the source comes from: `smartphone`, `camera` (a handheld or press camera), `static_camera` (CCTV or a webcam), `drone`, `aircraft` (a plane or a helicopter, historical aerial photos included), `satellite`, `dashcam`, `body_cam`, `article`, `official_statement`, `other` or `unknown`. Whether its file is a photo or a video is the file's own `kind` (`media.kind`). Use `unknown` when the provenance is uncertain |
+| `role` | Per-event evidence role: `direct` (the act while it happens), `indirect` (its direct consequences, after the fact), `context` (anything else), or `null` (not assessed). Defaults to `direct`. See [`data-model.md`](data-model.md#event_sources) |
+| `capture_device` | Optional capture device from OSA 0.3.0: `smartphone`, `camera` (a handheld or press camera), `static_camera` (CCTV or a webcam), `drone`, `aircraft` (a plane or a helicopter, historical aerial photos included), `satellite`, `dashcam`, `body_cam`, or `null` when unknown or not a capture (such as an article or official statement). Whether its file is a photo or a video is the file's own `kind` (`media.kind`) |
 | `captured_at` | `YYYY-MM-DDTHH:MM`, read as UTC: when the media was captured. Optional |
-| `capture_position` | `{lat, lng}`: where a capture was shot from. Optional; a value out of range is `invalid_coordinates`. A document kind (`article`, `official_statement`, `other`) carries none: the write drops a posted one |
+| `capture_position` | `{lat, lng}`: where a capture was shot from. Optional; a value out of range is `invalid_coordinates` |
 | `is_graphic` | `true` when the media shows death, injury or human remains. Defaults to `false`. On a stored source it only rises: `false` keeps a set flag, and only [`PATCH /admin/events/{id}/moderation`](#patch-admineventsidmoderation) clears it |
-| `links` | 1 to 10 URLs, each `{url, posted_at, snapshot_url}`. `url` is at most 2000 characters; `posted_at` (`YYYY-MM-DDTHH:MM`, UTC) is when the media was posted there; `snapshot_url` is the link's [archived copy](#archived-copies). Each URL is stripped, and blanks and repeats are dropped before the count |
+| `osa_id` | Optional external OSA source UUID. Omitting it on an existing source preserves the stored value |
+| `publisher` | Optional `{name, platform?, url?}` object identifying the source publisher (`name` required, non-blank, up to 255 chars; `platform` up to 64 chars; `url` http or https). Omitting it on an existing source preserves the stored value |
+| `license` | Optional SPDX licence identifier or URL for the source, up to 255 characters. Omitting it on an existing source preserves the stored value |
+| `origin` | Optional `{tool, url?}` object identifying the originating OSA tool (`tool` matches `^[a-z0-9][a-z0-9._-]{0,63}$`; `url` http or https). Omitting it on an existing source preserves the stored value |
+| `links` | 0 to 10 URLs, each `{url, posted_at, posted_at_precision, snapshot_url}`. `url` is at most 2000 characters; `posted_at` (`YYYY-MM-DDTHH:MM` or full ISO instant, UTC) is when the media was posted there; `posted_at_precision` is `instant` (default) or `day`; `snapshot_url` is the link's [archived copy](#archived-copies). Each URL is stripped, and blanks and repeats are dropped before the count |
 | `tag_ids` | The source's tags, from the catalogue events use. An unknown id is ignored |
 | `upload_id` | A file you staged through [`POST /uploads`](#post-uploads). The write consumes it: the staged row becomes the source's file |
 | `media_id` | A stored file of one of this event's sources. The source's own file keeps it; another source's file is copied: a new file row on the same stored object, and the source takes that source's `is_graphic`. A file of another event is `source_media_not_found` |
 | `media_credit` | Optional rights-holder attribution line on the attached file, up to 500 characters. Blank strings store `null`. Omitting it on an existing or copied file keeps the stored value |
 | `media_license` | Optional SPDX licence identifier or URL for the attached file, up to 255 characters. Blank strings store `null`. Omitting it on an existing or copied file keeps the stored value |
 
-A site source names one file, through `upload_id` or `media_id`, or none; both is a 422. Every other field outside this table is a 422 too. `/openapi.json` lists `SourceCreate` and `SourceLinkCreate` among its component schemas.
+A source names one file, through `upload_id` or `media_id`, or none; both is a 422. Every other field outside this table is a 422 too. `/openapi.json` lists `SourceCreate` and `SourceLinkCreate` among its component schemas.
 
-**The posted list replaces the stored one.** An entry with `id` updates that source in place, an entry without one creates a source, and a stored source the list leaves out is deleted with its links, tags and file row. Its stored object stays while another file row or a readable version names it ([`data-model.md`](data-model.md#media)). A source's links are replaced whole too, so post back each link's `snapshot_url` to keep its copy. The posted order is stored, and every read serves the sources in it. A write that only moves a source is a change: on a `geolocated` event it files a version.
+**The posted list replaces the stored one.** An entry with `id` updates that source in place, an entry without one creates a source, and a stored `event_sources` link the list leaves out is detached; if no other event or site references that source, the `sources` row is deleted with its links, tags and file row. Its stored object stays while another file row or a readable version names it ([`data-model.md`](data-model.md#media)). A source's links are replaced whole too, so post back each link's `snapshot_url` to keep its copy. The posted order is stored on `event_sources.position`, and every read serves the sources in it. A write that only moves a source is a change: on a `geolocated` event it files a version.
 
-**Every source a person writes needs a URL.** A source posted with no link left after the blanks and repeats are dropped is `source_link_required`. Machine sources may lack one until they are published.
+**Every source needs at least one URL or an attached file.** A source posted with neither a link (after blanks and repeats are dropped) nor a file (`upload_id` or `media_id`) is `source_link_required`. Media-only sources are accepted when a file is attached.
 
 ### Imagery warnings
 
-A source of kind `satellite` or `aircraft` carries `warnings`: what keeps a reader from reopening its image at its date, checked against the [imagery providers](imagery.md). Each warning is `{code, message, url}`; `url` names the link it is about, `null` the whole source, and `message` is one sentence for the analyst. The Vidit frontend shows none of them. A warning never blocks a write or a publication of an event. A site's source is refused instead when no link reopens it ([`POST /sites/{id}/sources`](#post-sitesidsources)). Every other kind carries `[]`.
+A source with `capture_device` set to `satellite` or `aircraft` carries `warnings`: what keeps a reader from reopening its image at its date, checked against the [imagery providers](imagery.md). Each warning is `{code, message, url}`; `url` names the link it is about, `null` the whole source, and `message` is one sentence for the analyst. The Vidit frontend shows none of them. A warning never blocks a write or a publication of an event. A site's source is refused instead when no link reopens it ([`POST /sites/{id}/sources`](#post-sitesidsources)). Every other capture device or `null` carries `[]`.
 
 | Code | Case |
 |---|---|
@@ -817,7 +825,7 @@ The error table every event form endpoint shares. Each endpoint section names wh
 | 400 | `conflict_required` | No conflict |
 | 400 | `source_required` | No `direct` or `indirect` source |
 | 400 | `source_file_required` | No `direct` or `indirect` source carries a file |
-| 400 | `source_link_required` | A source with no URL left after blanks and repeats are dropped |
+| 400 | `source_link_required` | A source with neither a URL (after blanks and repeats are dropped) nor a file (or a site source with no URL) |
 | 400 | `invalid_source_url` | A source URL that is not an `http` or `https` link with a host |
 | 400 | `too_many_sources` | More than 10 sources |
 | 400 | `too_many_source_links` | More than 10 URLs on one source, after blanks and repeats are dropped |
@@ -833,7 +841,7 @@ The error table every event form endpoint shares. Each endpoint section names wh
 | 409 | `version_mismatch` | `POST /events/{id}/versions` only: the posted `version_no` is not the live version. Reload the event |
 | 413 | `upload_too_large` | The body exceeds the platform cap (`max_video_size + 10 MB`). The middleware checks it before the body is read, and the 413 carries CORS headers |
 | 422 | `too_many_files` | Over the [proof-image ceiling](#proof-image-ceiling) |
-| 422 | | A missing required field, an unknown field, a blank or over-255-character `title`, a malformed `occurred_date` or `occurred_time` (including an offset on `occurred_time`), or a `sources` entry that fails its schema: an unknown field, a missing `kind`, a value outside `level` or `kind`, a URL over 2000 characters, a malformed instant, or both `upload_id` and `media_id` |
+| 422 | | A missing required field, an unknown field, a blank or over-255-character `title`, a malformed `occurred_date` or `occurred_time` (including an offset on `occurred_time`), or a `sources` entry that fails its schema: an unknown field, a value outside `role`, `capture_device` or `posted_at_precision`, an invalid `publisher` or `origin`, a URL over 2000 characters, a malformed instant, or both `upload_id` and `media_id` |
 
 ### `POST /uploads` 🔒
 
@@ -906,7 +914,7 @@ The imagery provider check of a source as the form holds it: the provider each l
 **Request body (JSON):**
 ```json
 {
-  "kind": "satellite",
+  "capture_device": "satellite",
   "captured_at": "2024-07-12T10:00",
   "links": [
     { "url": "https://earth.google.com/web/@47.0951,37.5413,50a,2000d,35y,0h,0t,0r", "snapshot_url": null }
@@ -914,7 +922,7 @@ The imagery provider check of a source as the form holds it: the provider each l
 }
 ```
 
-`kind` is `satellite` or `aircraft`. `captured_at` and each link's `snapshot_url` are optional and read as in [`SourceCreate`](#sources); a `snapshot_url` is not validated here, only its presence counts.
+`capture_device` is `satellite` or `aircraft`. `captured_at` and each link's `snapshot_url` are optional and read as in [`SourceCreate`](#sources); a `snapshot_url` is not validated here, only its presence counts.
 
 **Response 200:** a `SourceCheckRead`.
 ```json
@@ -946,7 +954,7 @@ The imagery provider check of a source as the form holds it: the provider each l
 **Errors:**
 | Code | Case |
 |------|------|
-| 422 | A `kind` other than `satellite` or `aircraft`, more than 100 links, a URL over 2000 characters, or an unknown field |
+| 422 | A `capture_device` other than `satellite` or `aircraft`, more than 100 links, a URL over 2000 characters, or an unknown field |
 
 ### `GET /events`
 
@@ -958,8 +966,8 @@ List one lifecycle view, newest or oldest added first, or newest event date firs
 | `view` | string | `located` (default, the catalog: `geolocated` + `detected` rows, plus a `closed` row whose `before_closed_status` was `detected`) or `requested` (the open-call queue: `requested` rows, plus a `closed` row whose `before_closed_status` was `requested`). A retraction (`closed` off `geolocated`) is in neither and is reachable by its own URL. Anything else → 422. |
 | `status` | string (repeatable) | Narrows within the view, for example `?view=requested&status=closed`. Repeat to OR within the bucket. Values outside `requested` / `detected` / `geolocated` / `closed` return 422; a value the view can't contain returns an empty list. |
 | `conflict` | string (repeatable) | Filter by [conflict](#conflicts) name (`conflicts.name`). OR within the bucket, AND across buckets. |
-| `source_kind` | string (repeatable) | Keeps an event with a source of this [kind](#sources): `smartphone`, `camera`, `static_camera`, `drone`, `aircraft`, `satellite`, `dashcam`, `body_cam`, `article`, `official_statement`, `other` or `unknown`. Same OR / AND semantics. Any other value returns 422. |
-| `level` | string (repeatable) | Keeps an event with a source of this evidence level: `direct`, `indirect` or `context`. Same OR / AND semantics. Any other value returns 422. |
+| `capture_device` | string (repeatable) | Keeps an event with a source carrying this [capture device](#sources): `smartphone`, `camera`, `static_camera`, `drone`, `aircraft`, `satellite`, `dashcam` or `body_cam`. Same OR / AND semantics. Any other value returns 422. |
+| `role` | string (repeatable) | Keeps an event with a source carrying this per-event evidence role: `direct`, `indirect` or `context`. Same OR / AND semantics. Any other value returns 422. |
 | `tag` | string (repeatable) | Filter by tag name, on the event or on one of its sources. Same OR / AND semantics. |
 | `media` | string (repeatable) | `?media=image&media=video` keeps an event carrying a source file or a proof image of a listed type. Values outside `image` / `video` return 422. |
 | `bbox` | string | `south,west,north,east` (four comma-separated floats). 422 on malformed input; latitudes in [-90, 90], longitudes in [-180, 180], south ≤ north, west ≤ east. |
@@ -1024,12 +1032,12 @@ Compact `[id, lat, lng, occurred_date, added_date, detected]` tuples for client-
 |-------|------|-------------|
 | `bbox` | string, **required** | Same shape and validation as on `GET /events`. Missing, empty, or malformed → 422. A box crossing the antimeridian is not modeled; widen it to the full longitude range. |
 | `media` | string (repeatable) | `?media=image&media=video` matches an event carrying a source file or a proof image of a listed type. Values outside `image` / `video` → 422. |
-| `conflict`, `source_kind`, `level`, `tag`, `occurred_date_from`, `occurred_date_to`, `submitted_from`, `submitted_to`, `author`, `approved`, `approved_by`, `approved_by_org`, `has_coords` | | Same semantics as on [`GET /events`](#get-events). Every point carries a location, so `has_coords=false` returns an empty list. |
+| `conflict`, `capture_device`, `role`, `tag`, `occurred_date_from`, `occurred_date_to`, `submitted_from`, `submitted_to`, `author`, `approved`, `approved_by`, `approved_by_org`, `has_coords` | | Same semantics as on [`GET /events`](#get-events). Every point carries a location, so `has_coords=false` returns an empty list. |
 
 | Status | Meaning |
 |--------|---------|
 | 200 | Points inside `bbox` |
-| 422 | `bbox` missing or malformed, a malformed date filter, or a `media`, `source_kind`, `level`, `author`, `approved_by` or `approved_by_org` value outside its domain |
+| 422 | `bbox` missing or malformed, a malformed date filter, or a `media`, `capture_device`, `role`, `author`, `approved_by` or `approved_by_org` value outside its domain |
 
 **Response 200:**
 ```json
@@ -1199,15 +1207,20 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
     {
       "id": "uuid",
       "title": "",
-      "level": "direct",
-      "kind": "drone",
+      "role": "direct",
+      "capture_device": "drone",
       "captured_at": null,
       "capture_position": null,
       "is_graphic": false,
+      "osa_id": null,
+      "publisher": null,
+      "license": null,
+      "origin": null,
       "links": [
         {
           "url": "https://t.me/channel/12345",
           "posted_at": "2026-03-14T18:05:00Z",
+          "posted_at_precision": "instant",
           "archived": {
             "url": "https://web.archive.org/web/20260316094500/https://t.me/channel/12345",
             "provider": "wayback",
@@ -1217,6 +1230,7 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
         {
           "url": "https://x.com/mirror_handle/status/1234567890",
           "posted_at": null,
+          "posted_at_precision": "instant",
           "archived": null
         }
       ],
@@ -1268,7 +1282,7 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
 |---|---|
 | `coords` | The subject point. `null` on a coordinate-less `requested` event; every `geolocated` row carries it |
 | `sources` | Every source, as `SourceRead`, in the order the last write posted. Empty on a detection that declared none. A published row always carries a `direct` or `indirect` source with a file |
-| `sources[].links` | The source's URLs, ordered by `posted_at` with unknown last. `archived` is the link's archived copy: `url` is the snapshot, `provider` is `wayback`, `archive_today` or `ghostarchive`, read off the snapshot's host, and `archived_at` is when it was recorded. `null` until an analyst records one (see [`archival.md`](archival.md)) |
+| `sources[].links` | The source's URLs, ordered by `posted_at` with unknown last. Each link carries `posted_at_precision` (`instant` or `day`) and `archived`: `url` is the snapshot, `provider` is `wayback`, `archive_today`, `ghostarchive` or `other`, and `archived_at` is when it was recorded (nullable). `null` until an analyst records one (see [`archival.md`](archival.md)) |
 | `tags`, `sources[].tags` | The event's tags and each source's, ordered by `name`, on every read that carries them |
 | `sources[].media` | The source's file, `null` for a source that is only URLs. A proof image lives inline in the `proof` HTML as an `img` src |
 | `sources[].media.role` | `source` for a source's file, `proof` for a proof image, derived from the row's parent. Every `MediaRead` carries it, `thumbnail` and snapshot `proof_media` included. Only a `source` image has `_hero` / `_thumb` derivatives, so read a `proof` `storage_url` as is |
@@ -1276,7 +1290,9 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
 | `sources[].media.mime` | Stored MIME type of the file, or `null` when unknown on legacy rows |
 | `sources[].media.credit` | Optional rights-holder credit line, or `null` |
 | `sources[].media.license` | Optional SPDX licence identifier or URL for the file itself, or `null` |
-| `sources[].kind` | `unknown` on a machine source until review |
+| `sources[].role` | Per-event evidence role (`direct`, `indirect`, `context` or `null`) |
+| `sources[].capture_device` | One of the 8 OSA capture devices, or `null` when unknown or not a capture |
+| `sources[].osa_id`, `publisher`, `license`, `origin` | Optional OSA 0.3.0 provenance metadata on the source, each `null` when unset |
 | `sources[].warnings` | On a `satellite` or `aircraft` source, what keeps a reader from reopening its image. See [Imagery warnings](#imagery-warnings). Every write answers them too |
 | `detected_from_url` | The post an imported row came from; `null` for a human submit. Read from the event's [`event_detections`](data-model.md#event_detections) row. Not a source |
 | `detected_via` | The ingest entry that produced a machine detection: `bot`, `paste` or `archive`. Stamped once at creation; `null` for a human submit and for a machine row that names no entry. Read from the `event_detections` row |
@@ -1970,7 +1986,7 @@ Full-text discovery across five hit types: `event` (`geolocated` and `detected` 
 | `type` | enum, repeatable | `event`, `site`, `case`, `user` or `organization`. Omitted, every type. Anything else → 422. |
 | `limit` | int | Hits per page. 1 ≤ `limit` ≤ 50, default 20. |
 | `cursor` | string | The `cursor` of a previous response. Returns the next page; send the same `q`, `type` and filters as the request that returned it. |
-| *filter set* | | The event filters of [`GET /events`](#get-events): `status`, `conflict`, `source_kind`, `level`, `tag`, `media` (repeatable), `occurred_date_from` / `occurred_date_to`, `submitted_from` / `submitted_to`, `author`, `approved`, `approved_by`, `approved_by_org`, `has_coords`. See *Filters* below. |
+| *filter set* | | The event filters of [`GET /events`](#get-events): `status`, `conflict`, `capture_device`, `role`, `tag`, `media` (repeatable), `occurred_date_from` / `occurred_date_to`, `submitted_from` / `submitted_to`, `author`, `approved`, `approved_by`, `approved_by_org`, `has_coords`. See *Filters* below. |
 
 **Query syntax.** `q` reads like a web search engine query (Postgres `websearch_to_tsquery`). Text that is not valid syntax is read as words and never returns an error.
 
@@ -2083,7 +2099,7 @@ The last word of `q` also matches as a prefix, so a word you are still typing fi
 **Errors:**
 | Code | Case |
 |------|------|
-| 422 | A `type` outside the allowed set, `limit` outside [1, 50], a `source_kind` or `level` value outside its domain, or a malformed `cursor` |
+| 422 | A `type` outside the allowed set, `limit` outside [1, 50], a `capture_device` or `role` value outside its domain, or a malformed `cursor` |
 
 ---
 
@@ -2129,7 +2145,7 @@ A type that matches nothing has no section. A filter that a type does not answer
 **Errors:**
 | Code | Case |
 |------|------|
-| 422 | A `type` outside the allowed set, `limit` outside [1, 10], or a `source_kind` or `level` value outside its domain |
+| 422 | A `type` outside the allowed set, `limit` outside [1, 10], or a `capture_device` or `role` value outside its domain |
 
 ---
 
@@ -2165,7 +2181,7 @@ The events [`GET /search`](#get-search) lists for a request, counted per day on 
 **Errors:**
 | Code | Case |
 |------|------|
-| 422 | A `type` or `status` outside the allowed set, a malformed date filter, or a `media`, `source_kind`, `level`, `author`, `approved_by` or `approved_by_org` value outside its domain |
+| 422 | A `type` or `status` outside the allowed set, a malformed date filter, or a `media`, `capture_device`, `role`, `author`, `approved_by` or `approved_by_org` value outside its domain |
 
 ---
 
@@ -3096,7 +3112,7 @@ Aggregated shape of an analyst's work, computed over existing columns.
   "total_events": 3,
   "media_count": 2,
   "top_conflicts": [{ "name": "Russo-Ukrainian War", "count": 2 }],
-  "source_kinds": [{ "name": "dashcam", "count": 1 }],
+  "capture_devices": [{ "name": "dashcam", "count": 1 }],
   "source_hosts": [{ "name": "x.com", "count": 1 }, { "name": "t.me", "count": 1 }],
   "other_hosts_count": 0,
   "no_source_count": 1,
@@ -3107,7 +3123,7 @@ Aggregated shape of an analyst's work, computed over existing columns.
 Every field describes one population: the visible events (`deleted_at IS NULL`, `hidden_at IS NULL`) in `geolocated` or `detected` that credit the analyst, as owner or as a [co-geolocator](#shared-credit). That set is `total_events`. `requested` and `closed` rows take part in no aggregate.
 
 - `media_count` counts the files of the set: source files and proof images.
-- `top_conflicts` and `source_kinds` hold at most 5 entries, ordered by count descending, then name. `source_kinds` counts events per kind their sources name, so an event with sources of two kinds counts under both; `name` is the kind value. `unknown` is left out.
+- `top_conflicts` and `capture_devices` hold at most 5 entries, ordered by count descending, then name. `capture_devices` counts events per capture device their sources name, so an event with sources of two devices counts under both; `name` is the `capture_device` value. Sources with `capture_device` unset (`null`) are left out.
 - `source_hosts` groups the set by the host of each event's first source URL (the first link of its first source, in source order), lowercased, with a leading `www.` removed. The aliases of one platform count as its canonical host: `twitter.com` and `mobile.twitter.com` count as `x.com`, `m.youtube.com` and `youtu.be` as `youtube.com`, `telegram.me` as `t.me`, and the `m.`, `vm.` and `vt.` hosts of TikTok as `tiktok.com`. The merge runs before the ranking. At most 5 entries, ordered by count descending, then host. `other_hosts_count` counts events on any further host. `no_source_count` counts events with no source URL, or one with no readable host. The five counts plus those two add up to `total_events`.
 - `activity` buckets `occurred_date` by calendar month, from the analyst's earliest dated event to the latest, oldest first, zero-filled. `period` is `YYYY-MM`. An event with no `occurred_date` takes no bucket. The span covers at most the 10 most recent calendar years and then starts at January of the oldest year shown; events outside it still count in every other aggregate.
 
@@ -3857,7 +3873,7 @@ A retraction, a withdrawn request and a rejected detection are in no kind. A sof
 |-------|------|-------------|
 | `scope` | string | `following` (default) keeps the geolocations crediting an analyst you follow and the requests and detections one of them owns, and is empty when you follow nobody. `all` keeps every row. Anything else returns 422. |
 | `status` | string (repeatable) | Same values as on [`GET /events`](#get-events) and [`GET /search`](#get-search): `geolocated`, `requested` or `detected` keeps that kind of row. Omitted, it keeps all three. `closed` returns an empty list, and a value outside the four returns 422. |
-| `conflict`, `source_kind`, `level`, `tag`, `media` | string (repeatable) | Same semantics as on [`GET /events`](#get-events). |
+| `conflict`, `capture_device`, `role`, `tag`, `media` | string (repeatable) | Same semantics as on [`GET /events`](#get-events). |
 | `occurred_date_from`, `occurred_date_to`, `submitted_from`, `submitted_to`, `author`, `approved`, `approved_by`, `approved_by_org`, `has_coords` | | Same semantics as on [`GET /events`](#get-events). `author` keeps a row that credits the analyst as owner or geolocator, and `has_coords=false` keeps the requests without a location guess. |
 | `limit` | int | Rows per page, default 10. See [Pagination](#pagination). |
 | `cursor` | string | Opaque cursor from the previous page's `Link: rel="next"` header. See [Pagination](#pagination). |

@@ -10,15 +10,15 @@
   "secondary_sources": [
     {
       "url": "https://earth.google.com/web/@50.4123,30.5124,150a,800d,35y,0h,0t,0r",
-      "level": "context",
-      "kind": "satellite",
+      "role": "context",
+      "capture_device": "satellite",
       "title": "Google Earth web",
       "posted_at": null
     },
     {
       "url": "https://en.wikipedia.org/wiki/Example_warehouse",
-      "level": "context",
-      "kind": "article",
+      "role": "context",
+      "capture_device": null,
       "title": "",
       "posted_at": null
     }

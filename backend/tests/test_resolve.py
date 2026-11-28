@@ -247,7 +247,7 @@ def test_an_x_status_link_is_dated_off_its_id(url, expected):
 
 
 @pytest.mark.parametrize(
-    ("url", "kind", "title"),
+    ("url", "capture_device", "title"),
     [
         ("https://earth.google.com/web/@48.1,37.8,50a", "satellite", "Google Earth web"),
         ("https://www.google.com/earth/about/versions/", "satellite", "Google Earth web"),
@@ -265,14 +265,14 @@ def test_an_x_status_link_is_dated_off_its_id(url, expected):
             "satellite",
             "USGS EarthExplorer",
         ),
-        ("https://ps.geoview.info/bakery,1n", "other", ""),
-        ("https://mapcarta.com/W1", "other", ""),
-        ("https://en.wikipedia.org/wiki/Example", "article", ""),
-        ("https://www.gofundme.com/f/example", "other", ""),
+        ("https://ps.geoview.info/bakery,1n", None, ""),
+        ("https://mapcarta.com/W1", None, ""),
+        ("https://en.wikipedia.org/wiki/Example", None, ""),
+        ("https://www.gofundme.com/f/example", None, ""),
     ],
 )
-def test_a_context_host_names_its_kind(url, kind, title):
-    assert context_host(url) == ContextHost(kind, title)
+def test_a_context_host_names_its_capture_device(url, capture_device, title):
+    assert context_host(url) == ContextHost(capture_device, title)
 
 
 @pytest.mark.parametrize(
@@ -303,7 +303,7 @@ def test_a_context_link_settles_no_source_and_lands_as_context():
     assert detection.source_posted_at == _SNOWFLAKE_AT
     assert detection.warnings == []
     assert detection.secondary_sources == [
-        LinkSource(url=earth, level="context", kind="satellite", title="Google Earth web")
+        LinkSource(url=earth, role="context", capture_device="satellite", title="Google Earth web")
     ]
 
 
@@ -318,7 +318,7 @@ def test_a_thread_with_only_context_links_misses_its_source():
     )
     assert detection.source_url is None
     assert detection.warnings == [SOURCE_MISSING]
-    assert [(s.level, s.kind) for s in detection.secondary_sources] == [("context", "article")]
+    assert [(s.role, s.capture_device) for s in detection.secondary_sources] == [("context", None)]
 
 
 def test_mirrors_are_dated_off_their_status_id_and_come_before_context_links():
@@ -336,7 +336,7 @@ def test_mirrors_are_dated_off_their_status_id_and_come_before_context_links():
         ]
     )
     assert detection.warnings == [SOURCE_AMBIGUOUS]
-    assert [(s.url, s.level, s.posted_at) for s in detection.secondary_sources] == [
+    assert [(s.url, s.role, s.posted_at) for s in detection.secondary_sources] == [
         ("https://t.me/chan/1", "direct", None),
         (_SNOWFLAKE_URL, "direct", _SNOWFLAKE_AT),
         ("https://www.gofundme.com/f/example", "context", None),
@@ -349,4 +349,4 @@ def test_the_source_list_is_cut_to_the_cap_footage_first():
     detection = single_detection(
         [_rec(text="Geolocated 48.012345, 37.802411", external_sources=contexts + mirrors)]
     )
-    assert [s.level for s in detection.secondary_sources] == ["direct"] * 8 + ["context"]
+    assert [s.role for s in detection.secondary_sources] == ["direct"] * 8 + ["context"]

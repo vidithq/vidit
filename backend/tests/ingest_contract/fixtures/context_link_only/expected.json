@@ -10,8 +10,8 @@
   "secondary_sources": [
     {
       "url": "https://browser.dataspace.copernicus.eu/?zoom=14&lat=47.1012&lng=37.5401&datasetId=S2_L2A_CDAS",
-      "level": "context",
-      "kind": "satellite",
+      "role": "context",
+      "capture_device": "satellite",
       "title": "Copernicus Browser",
       "posted_at": null
     }

@@ -65,14 +65,14 @@ def test_detections_includes_sources_tags_and_conflicts(db, author, conflict, fr
     """The queue needs the sources and their files (to judge), the tags and conflicts
     inline, plus the provenance link the card points back to."""
     make_detection(
-        db, author, tags=[free_tag], conflicts=[conflict], with_media=True, kind="unknown"
+        db, author, tags=[free_tag], conflicts=[conflict], with_media=True, capture_device=None
     )
 
     response = client.get(_URL, headers=login_as(client, author))
     item = response.json()["items"][0]
     [source] = item["sources"]
     assert source["media"]["kind"] == "image"
-    assert source["kind"] == "unknown"
+    assert source["capture_device"] is None
     assert [t["name"] for t in item["tags"]] == [free_tag.name]
     assert [c["name"] for c in item["conflicts"]] == [conflict.name]
     assert item["detected_from_url"] == "https://x.com/a/status/1"

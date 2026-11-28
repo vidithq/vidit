@@ -6,7 +6,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
 
 from app.models.event import Event
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.user import User
 from tests._fixtures import client, make_event
@@ -116,11 +116,14 @@ def test_list_tags_shows_the_tags_of_live_events(free_tag, make_user, db, carrie
         deleted=deleted,
         tags=[free_tag] if carrier == "event" else None,
         sources=[
-            Source(
-                level="direct",
-                kind="unknown",
-                links=[SourceLink(url="https://example.com")],
-                tags=[free_tag] if carrier == "source" else [],
+            EventSource(
+                role="direct",
+                position=0,
+                source=Source(
+                    capture_device=None,
+                    links=[SourceLink(url="https://example.com")],
+                    tags=[free_tag] if carrier == "source" else [],
+                ),
             )
         ],
     )
@@ -140,12 +143,15 @@ def _live_event(owner: User, tags: list[Tag], source_tags: list[Tag] = (), **fie
         **fields,
     )
     if source_tags:
-        geo.sources = [
-            Source(
-                level="direct",
-                kind="unknown",
-                links=[SourceLink(url="https://example.com")],
-                tags=list(source_tags),
+        geo.event_sources = [
+            EventSource(
+                role="direct",
+                position=0,
+                source=Source(
+                    capture_device=None,
+                    links=[SourceLink(url="https://example.com")],
+                    tags=list(source_tags),
+                ),
             )
         ]
     return geo

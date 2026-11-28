@@ -21,7 +21,7 @@ from app.models.audit_log import AuditLog
 from app.models.case import Case
 from app.models.content_report import ContentReport
 from app.models.event import Event
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from tests._fixtures import audit_row, case_description, client
 from tests.conftest import login_as
 
@@ -32,14 +32,22 @@ def event(db, regular_user):
         owner_id=regular_user.id,
         title=f"Moderated {uuid.uuid4().hex[:8]}",
         coords=from_shape(Point(34.5, 48.5), srid=4326),
-        sources=[
-            Source(
-                level="direct", kind="unknown", links=[SourceLink(url="https://example.com/source")]
+        event_sources=[
+            EventSource(
+                role="direct",
+                position=0,
+                source=Source(
+                    capture_device=None,
+                    links=[SourceLink(url="https://example.com/source")],
+                ),
             ),
-            Source(
-                level="context",
-                kind="unknown",
-                links=[SourceLink(url="https://example.com/context")],
+            EventSource(
+                role="context",
+                position=1,
+                source=Source(
+                    capture_device=None,
+                    links=[SourceLink(url="https://example.com/context")],
+                ),
             ),
         ],
         geolocated_at=datetime.now(UTC),
@@ -330,7 +338,12 @@ def test_admin_reads_when_a_withheld_case_was_withheld(db, admin_user, case):
 
 def _source_flags(db, event) -> list[bool]:
     db.expire_all()
-    return [row.is_graphic for row in db.query(Source).filter(Source.event_id == event.id)]
+    return [
+        row.is_graphic
+        for row in db.query(Source)
+        .join(EventSource, EventSource.source_id == Source.id)
+        .filter(EventSource.event_id == event.id)
+    ]
 
 
 def test_moderation_overrides_the_graphic_flag_both_ways(db, admin_user, event):

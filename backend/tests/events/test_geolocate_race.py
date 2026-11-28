@@ -32,7 +32,7 @@ from app.models.event import (
     EventGeolocator,
 )
 from app.models.media import Media
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.models.user import User
 from app.services.auth import create_access_token, hash_password
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
@@ -90,17 +90,22 @@ def _make_requested_with_media(db, *, author):
         status=STATUS_REQUESTED,
         requested_at=now,
     )
-    request.sources = [
-        Source(
-            level="direct",
-            kind="unknown",
-            links=[SourceLink(url=_POST_URL, posted_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC))],
-            media=Media(
-                sha256=fake_sha256(),
-                storage_url=(
-                    f"http://localhost:8000/local-storage/request_uploads/{uuid.uuid4()}/x.jpg"
+    request.event_sources = [
+        EventSource(
+            role="direct",
+            position=0,
+            source=Source(
+                capture_device=None,
+                links=[
+                    SourceLink(url=_POST_URL, posted_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC))
+                ],
+                media=Media(
+                    sha256=fake_sha256(),
+                    storage_url=(
+                        f"http://localhost:8000/local-storage/request_uploads/{uuid.uuid4()}/x.jpg"
+                    ),
+                    kind="image",
                 ),
-                kind="image",
             ),
         )
     ]

@@ -84,16 +84,17 @@ def test_list_conflict_filter_does_not_match_free_tag_of_same_name(db, author):
         db.commit()
 
 
-def test_source_kind_filter_matches_any_source_and_ors_within_the_list(db, author):
-    """``?source_kind=`` keeps an event when any of its sources has a listed kind."""
+def test_capture_device_filter_matches_any_source_and_ors_within_the_list(db, author):
+    """``?capture_device=`` keeps an event when any of its sources has a listed device."""
     mixed = make_event(
-        db, author=author, kind="smartphone", secondary_source_urls=["https://t.me/c/2"]
+        db, author=author, capture_device="smartphone", secondary_source_urls=["https://t.me/c/2"]
     )
-    drone = make_event(db, author=author, kind="drone")
-    satellite = make_event(db, author=author, kind="satellite")
+    drone = make_event(db, author=author, capture_device="drone")
+    satellite = make_event(db, author=author, capture_device="satellite")
 
     response = client.get(
-        "/api/v1/events", params={"source_kind": ["unknown", "drone"], "author": author.username}
+        "/api/v1/events",
+        params={"capture_device": ["smartphone", "drone"], "author": author.username},
     )
     assert response.status_code == 200
     ids = {row["id"] for row in response.json()}
@@ -101,16 +102,16 @@ def test_source_kind_filter_matches_any_source_and_ors_within_the_list(db, autho
     assert str(satellite.id) not in ids
 
 
-def test_level_filter_keeps_events_with_a_source_of_that_level(db, author):
+def test_role_filter_keeps_events_with_a_source_of_that_role(db, author):
     indirect = make_event(db, author=author)
-    indirect.sources[0].level = "indirect"
+    indirect.event_sources[0].role = "indirect"
     db.commit()
     direct = make_event(db, author=author)
 
-    def ids(levels: list[str]) -> set[str]:
+    def ids(roles: list[str]) -> set[str]:
         response = client.get(
             "/api/v1/events/points",
-            params={"bbox": WORLD_BBOX, "level": levels, "author": author.username},
+            params={"bbox": WORLD_BBOX, "role": roles, "author": author.username},
         )
         assert response.status_code == 200
         return {row[0] for row in response.json()}
@@ -288,7 +289,7 @@ def test_detail_returns_full_shape(db, author, free_tag):
     assert body["coords"]["lat"] == pytest.approx(48.7)
     assert body["coords"]["lng"] == pytest.approx(34.7)
     [source] = body["sources"]
-    assert (source["level"], source["kind"]) == ("direct", "smartphone")
+    assert (source["role"], source["capture_device"]) == ("direct", "smartphone")
     assert [link["url"] for link in source["links"]] == ["https://example.com/source"]
     assert body["owner"]["username"] == author.username
     # `AuthorRef` field-set guard: the byline renders these fields off this block.
@@ -533,8 +534,8 @@ def _points_key(**filters) -> str:
     "filters",
     [
         {"conflict": ["x"]},
-        {"source_kind": ["x"]},
-        {"level": ["x"]},
+        {"capture_device": ["x"]},
+        {"role": ["x"]},
         {"tag": ["x"]},
         {"occurred_date_from": "2024-01-01"},
         {"occurred_date_to": "2024-01-01"},
@@ -561,7 +562,7 @@ def test_points_cache_key_keeps_values_in_their_bucket():
     assert _points_key(conflict=["a"], tag=["b"]) != _points_key(conflict=["a", "b"])
 
 
-@pytest.mark.parametrize("bucket", ["conflict", "source_kind", "level", "tag"])
+@pytest.mark.parametrize("bucket", ["conflict", "capture_device", "role", "tag"])
 def test_points_cache_key_is_list_order_insensitive(bucket):
     """``?bucket=a&bucket=b`` and ``?bucket=b&bucket=a`` hit the same cache entry."""
     assert _points_key(**{bucket: ["alpha", "beta"]}) == _points_key(**{bucket: ["beta", "alpha"]})

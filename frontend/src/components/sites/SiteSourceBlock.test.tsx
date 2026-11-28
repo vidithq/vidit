@@ -9,8 +9,8 @@ function source(id: string, capturedAt: string, author: string): SiteSource {
   return {
     id,
     title: "",
-    level: "context",
-    kind: "satellite",
+    role: "context",
+    capture_device: "satellite",
     captured_at: capturedAt,
     capture_position: null,
     is_graphic: false,
@@ -44,7 +44,7 @@ describe("siteSourceExtras", () => {
     expect(screen.getByText("Sources (2)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next source" })).toBeInTheDocument();
     const block = screen.getByRole("region", { name: "Source of 7 Sept 2026" });
-    for (const label of ["Level", "Kind", "Captured", "Provider", "Filed"]) {
+    for (const label of ["Role", "Capture device", "Captured", "Provider", "Filed"]) {
       expect(within(block).getByText(label)).toBeInTheDocument();
     }
   });

@@ -14,7 +14,7 @@ function statsFixture(overrides: Partial<UserStats> = {}): UserStats {
     total_events: 15,
     media_count: 20,
     top_conflicts: [{ name: "Russo-Ukrainian War", count: 9 }],
-    source_kinds: [{ name: "drone", count: 5 }],
+    capture_devices: [{ name: "drone", count: 5 }],
     source_hosts: [{ name: "t.me", count: 10 }],
     other_hosts_count: 0,
     no_source_count: 5,
@@ -49,8 +49,8 @@ describe("ProfileInsights", () => {
       "/search?type=event&conflict=Russo-Ukrainian+War&author=ana"
     );
     expect(
-      screen.getByRole("link", { name: /Top source kind/ })
-    ).toHaveAttribute("href", "/search?type=event&source_kind=drone&author=ana");
+      screen.getByRole("link", { name: /Top capture device/ })
+    ).toHaveAttribute("href", "/search?type=event&capture_device=drone&author=ana");
   });
 
   it("names the leader of each ranked list once", async () => {
@@ -63,14 +63,14 @@ describe("ProfileInsights", () => {
   });
 
   it("leaves a leaderless tile inert rather than linking nowhere", async () => {
-    await renderCard(statsFixture({ top_conflicts: [], source_kinds: [] }));
+    await renderCard(statsFixture({ top_conflicts: [], capture_devices: [] }));
 
     expect(screen.getAllByText("None")).toHaveLength(2);
     expect(
       screen.queryByRole("link", { name: /Top conflict/ })
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: /Top source kind/ })
+      screen.queryByRole("link", { name: /Top capture device/ })
     ).not.toBeInTheDocument();
     // The counted tiles still link: an empty ranked list says nothing about whether the analyst has events.
     expect(screen.getByRole("link", { name: /Geolocated/ })).toBeInTheDocument();
@@ -83,7 +83,7 @@ describe("ProfileInsights", () => {
         geolocated_count: 0,
         detected_count: 0,
         top_conflicts: [],
-        source_kinds: [],
+        capture_devices: [],
       })
     );
     const { container } = render(<ProfileInsights username="ana" />);

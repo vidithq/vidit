@@ -217,7 +217,7 @@ def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_cod
         assert body["version_no"] == 1
         assert [g["username"] for g in body["geolocators"]] == [handle]
         [source] = body["sources"]
-        assert source["kind"] == "smartphone" and source["media"]["kind"] == "image"
+        assert source["capture_device"] == "smartphone" and source["media"]["kind"] == "image"
 
         # Frozen: a second publish from the version 0 form 409s.
         frozen = client.post(

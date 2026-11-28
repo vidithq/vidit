@@ -293,7 +293,7 @@ export function zoneEmphasis(
 
 /** A source editor as the site forms start it: a satellite source, one blank link. */
 export function newSiteSourceDraft(): SourceDraft {
-  return { ...newSourceDraft(), level: "context", kind: "satellite" };
+  return { ...newSourceDraft(), role: "context", captureDevice: "satellite" };
 }
 
 /** The labels of what the source still lacks before the API takes it, in the editor's order.
@@ -325,19 +325,28 @@ export function siteSourcePayload(draft: SourceDraft, note: string): SiteSourceC
  *  graphic). Mirrors backend `services/sites._event_file`; change both. */
 export function siteSourceFromEventSource(source: {
   title: string;
-  kind: string;
+  capture_device: string | null;
   captured_at: string | null;
   is_graphic: boolean;
   media: { id: string } | null;
   links: { url: string; archived: { url: string } | null }[];
 }): SiteSourceCreate | null {
-  if (source.kind !== "satellite" || source.is_graphic || !source.media || !source.captured_at) {
+  if (
+    source.capture_device !== "satellite" ||
+    source.is_graphic ||
+    !source.media ||
+    !source.captured_at
+  ) {
     return null;
   }
   return {
     title: source.title,
     captured_at: source.captured_at,
-    links: source.links.map((link) => ({ url: link.url, snapshot_url: link.archived?.url ?? null })),
+    links: source.links.map((link) => ({
+      url: link.url,
+      posted_at_precision: "instant" as const,
+      snapshot_url: link.archived?.url ?? null,
+    })),
     media_id: source.media.id,
     note: null,
   };

@@ -108,11 +108,11 @@ def save_version(
     fields_move = (
         publishing
         or not versions.matches_current(current_snapshot, proposed)
-        or comparable(geo.sources, archives=False) != comparable(planned, archives=False)
+        or comparable(geo.event_sources, archives=False) != comparable(planned, archives=False)
         or _proof_media_moves(geo, proof, prepared.proof_media)
     )
     # Archived copies are their own leg: only a pasted copy moves.
-    copies_move = comparable(geo.sources, archives=True) != comparable(planned, archives=True)
+    copies_move = comparable(geo.event_sources, archives=True) != comparable(planned, archives=True)
     if not fields_move and not copies_move:
         raise NothingChangedError(f"Nothing changed since version {geo.version_no}.")
 

@@ -6,29 +6,36 @@ import type { ErrorCode } from "./errors";
 import { safeHostname, toDatetimeLocalUTC } from "./format";
 import type { FieldName } from "./fieldHelp";
 import type { ArchivedLink, Media } from "@/types";
-import { DOCUMENT_SOURCE_KINDS, EVIDENCE_LEVELS, MAX_LINKS_PER_SOURCE, MAX_SOURCES_PER_EVENT, SOURCE_TITLE_MAX_LEN, SOURCE_URL_MAX_LEN } from "./api-constants";
+import {
+  EVIDENCE_ROLES,
+  MAX_LINKS_PER_SOURCE,
+  MAX_SOURCES_PER_EVENT,
+  SOURCE_TITLE_MAX_LEN,
+  SOURCE_URL_MAX_LEN,
+} from "./api-constants";
 
 /** One source of an event, in the event's source order. */
 export type Source = components["schemas"]["SourceRead"];
 type SourceLink = components["schemas"]["SourceLinkRead"];
+type PostedAtPrecision = SourceLink["posted_at_precision"];
 /** A staged file (`POST /uploads`), referenced by a source's `upload_id` or a proof body's
  *  `storage_url`. */
 export type Upload = components["schemas"]["UploadRead"];
 type LinkUpload = components["schemas"]["LinkUploadRead"];
-export type SourceLevel = Source["level"];
-export type SourceKind = Source["kind"];
+export type SourceRole = NonNullable<Source["role"]>;
+export type CaptureDevice = NonNullable<Source["capture_device"]>;
 /** `POST /sources/check`: the provider each link opens. */
 export type SourceCheck = components["schemas"]["SourceCheckRead"];
 export type ImageryProvider = components["schemas"]["ImageryProviderRead"];
-type ImageryKind = components["schemas"]["SourceCheck"]["kind"];
+type ImageryDevice = components["schemas"]["SourceCheck"]["capture_device"];
 
 /** Each source field's name and `?`, for the source block's rows and the editor's labels. The
  *  key order is the order both read in; the block has no file row and no graphic row. */
 export const SOURCE_FIELDS = {
   file: { label: "File", concept: "source_file" },
   title: { label: "Title" },
-  level: { label: "Level", concept: "source_level" },
-  kind: { label: "Kind", concept: "source_kind" },
+  role: { label: "Role", concept: "source_role" },
+  capture_device: { label: "Capture device", concept: "capture_device" },
   links: { label: "Links", concept: "source_links" },
   posted: { label: "Posted" },
   captured_at: { label: "Captured", concept: "captured_at" },
@@ -40,24 +47,24 @@ export const SOURCE_FIELDS = {
 /** A source's name by its position in the event ("Source 2"). */
 export const sourceName = (index: number): string => `Source ${index + 1}`;
 
-/** Keyed by the generated union, so a level the backend adds fails the type-check. */
-export const LEVEL_LABELS: Record<SourceLevel, string> = {
+/** Keyed by the generated union, so a role the backend adds fails the type-check. */
+export const ROLE_LABELS: Record<SourceRole, string> = {
   direct: "Direct",
   indirect: "Indirect",
   context: "Context",
 };
 
 /** In the order the API serves sources. */
-export const SOURCE_LEVELS = Object.keys(LEVEL_LABELS) as SourceLevel[];
+export const SOURCE_ROLES = Object.keys(ROLE_LABELS) as SourceRole[];
 
-/** Whether a source of this level supports a publication: the evidence floor counts it. */
-export const isEvidenceLevel = (level: SourceLevel): boolean =>
-  (EVIDENCE_LEVELS as readonly string[]).includes(level);
+/** Whether a source of this role supports a publication: the evidence floor counts it. */
+export const isEvidenceRole = (role: SourceRole | null): boolean =>
+  role !== null && (EVIDENCE_ROLES as readonly string[]).includes(role);
 
 export { MAX_LINKS_PER_SOURCE, MAX_SOURCES_PER_EVENT, SOURCE_TITLE_MAX_LEN, SOURCE_URL_MAX_LEN };
 
-/** Keyed by the generated union, so a kind the backend adds fails the type-check. */
-export const SOURCE_KIND_LABELS: Record<SourceKind, string> = {
+/** Keyed by the generated union, so a capture device the backend adds fails the type-check. */
+export const CAPTURE_DEVICE_LABELS: Record<CaptureDevice, string> = {
   smartphone: "Smartphone",
   camera: "Camera",
   static_camera: "Static camera",
@@ -66,26 +73,16 @@ export const SOURCE_KIND_LABELS: Record<SourceKind, string> = {
   satellite: "Satellite",
   dashcam: "Dashcam",
   body_cam: "Body / helmet cam",
-  article: "Article",
-  official_statement: "Official statement",
-  other: "Other",
-  unknown: "Unknown",
 };
 
-export const SOURCE_KINDS = Object.keys(SOURCE_KIND_LABELS) as SourceKind[];
+export const CAPTURE_DEVICES = Object.keys(CAPTURE_DEVICE_LABELS) as CaptureDevice[];
 
-/** The kinds that are documents, not captures: they carry no capture position. */
-const DOCUMENT_KINDS: ReadonlySet<SourceKind | ""> = new Set<SourceKind>(DOCUMENT_SOURCE_KINDS);
+/** Keyed by the generated union of the capture devices the provider check covers. */
+const IMAGERY_DEVICES: Record<ImageryDevice, true> = { satellite: true, aircraft: true };
 
-/** Keyed by the generated union of the kinds the provider check covers. */
-const IMAGERY_KINDS: Record<ImageryKind, true> = { satellite: true, aircraft: true };
-
-/** Whether the imagery provider check covers a source of this kind. */
-export const isImageryKind = (kind: SourceKind | ""): kind is ImageryKind => kind in IMAGERY_KINDS;
-
-/** Whether a source of this kind can carry a capture position. */
-export const hasCapturePosition = (kind: SourceKind | ""): boolean =>
-  !DOCUMENT_KINDS.has(kind);
+/** Whether the imagery provider check covers a source with this capture device. */
+export const isImageryDevice = (device: CaptureDevice | null): device is ImageryDevice =>
+  device !== null && device in IMAGERY_DEVICES;
 
 /** The first URL of an event's sources, for the one-host labels of a row or card. */
 export function firstSourceUrl(event: { sources: Pick<Source, "links">[] }): string | null {
@@ -94,20 +91,23 @@ export function firstSourceUrl(event: { sources: Pick<Source, "links">[] }): str
 
 const FILE_KIND_LABELS: Record<Media["kind"], string> = { image: "photo", video: "video" };
 
-/** A source's kind as a reading surface prints it, with its file's kind when it has a file:
- *  `Drone · video`, `Article`. `unknown` tells the reader nothing, so it is dropped: the file's
- *  kind alone, or null without a file. */
-export function sourceKindLabel(source: Pick<Source, "kind" | "media">): string | null {
+/** A source's capture device as a reading surface prints it, with its file's kind when it has a
+ *  file: `Drone · video`. When no capture device is set, prints the file's kind alone, or null
+ *  without a file. */
+export function captureDeviceLabel(source: Pick<Source, "capture_device" | "media">): string | null {
   const file = source.media ? FILE_KIND_LABELS[source.media.kind] : null;
-  if (source.kind === "unknown") return file ? file[0].toUpperCase() + file.slice(1) : null;
-  const kind = SOURCE_KIND_LABELS[source.kind];
-  return file ? `${kind} · ${file}` : kind;
+  if (source.capture_device === null) return file ? file[0].toUpperCase() + file.slice(1) : null;
+  const device = CAPTURE_DEVICE_LABELS[source.capture_device];
+  return file ? `${device} · ${file}` : device;
 }
 
 /** One entry of an event write's `sources` JSON field, every form-owned field posted (omits
- *  optional `media_credit` / `media_license` so edits preserve server-stored attribution). */
+ *  optional attribution and OSA metadata fields so edits preserve server-stored values). */
 export type SourceCreate = Required<
-  Omit<components["schemas"]["SourceCreate"], "media_credit" | "media_license">
+  Omit<
+    components["schemas"]["SourceCreate"],
+    "media_credit" | "media_license" | "osa_id" | "publisher" | "license" | "origin"
+  >
 >;
 
 /** `kinds` stays empty until the post answers. */
@@ -147,7 +147,12 @@ export interface LinkDraft {
   /** The archived copy posted back as `snapshot_url`: the stored one until replaced. */
   snapshotUrl: string;
   /** What the link held when the form loaded, or null for a new row. */
-  stored: { url: string; postedAt: string | null; archived: ArchivedLink | null } | null;
+  stored: {
+    url: string;
+    postedAt: string | null;
+    postedAtPrecision: PostedAtPrecision;
+    archived: ArchivedLink | null;
+  } | null;
 }
 
 /** One source editor's state. */
@@ -157,9 +162,9 @@ export interface SourceDraft {
   /** A stored source of this event, updated in place; null creates one. */
   id: string | null;
   title: string;
-  level: SourceLevel;
-  /** `""` until the analyst picks one: the write needs a kind. */
-  kind: SourceKind | "";
+  role: SourceRole | null;
+  /** Null when not a capture or unknown. */
+  captureDevice: CaptureDevice | null;
   /** `datetime-local` value, UTC. */
   capturedAt: string;
   /** The stored instant, posted back when the input still holds its seed. */
@@ -185,8 +190,8 @@ export function newSourceDraft(): SourceDraft {
     key: nextKey(),
     id: null,
     title: "",
-    level: "direct",
-    kind: "",
+    role: "direct",
+    captureDevice: null,
     capturedAt: "",
     storedCapturedAt: null,
     captureLat: "",
@@ -229,15 +234,20 @@ function linkDraftsOf(links: SourceLink[]): LinkDraft[] {
     url: link.url,
     postedAt: toDatetimeLocalUTC(link.posted_at),
     snapshotUrl: link.archived?.url ?? "",
-    stored: { url: link.url, postedAt: link.posted_at, archived: link.archived },
+    stored: {
+      url: link.url,
+      postedAt: link.posted_at,
+      postedAtPrecision: link.posted_at_precision,
+      archived: link.archived,
+    },
   }));
 }
 
 function draftFields(source: Source) {
   return {
     title: source.title,
-    level: source.level,
-    kind: source.kind,
+    role: source.role,
+    captureDevice: source.capture_device,
     capturedAt: toDatetimeLocalUTC(source.captured_at),
     storedCapturedAt: source.captured_at,
     captureLat: source.capture_position ? String(source.capture_position.lat) : "",
@@ -270,15 +280,14 @@ function fileReference(file: SourceFile | null): Pick<SourceCreate, "upload_id" 
 
 /** A file that is, or is becoming, the source's: a running upload counts, so the publish counts do
  *  not flicker while it runs. `uploadsRunning` holds the write until it lands. */
-const holdsFile = (draft: SourceDraft): boolean =>
+export const holdsFile = (draft: SourceDraft): boolean =>
   draft.file !== null && draft.file.state !== "failed";
 
 /** The editors against the evidence floor (`missingEventFields`). */
 export function sourceFloor(drafts: SourceDraft[]): SourceFloorState {
   return {
-    hasEvidenceFile: drafts.some((d) => isEvidenceLevel(d.level) && holdsFile(d)),
-    missingLink: drafts.some((d) => draftUrls(d).length === 0),
-    missingKind: drafts.some((d) => d.kind === ""),
+    hasEvidenceFile: drafts.some((d) => isEvidenceRole(d.role) && holdsFile(d)),
+    missingLink: drafts.some((d) => draftUrls(d).length === 0 && !holdsFile(d)),
   };
 }
 
@@ -304,16 +313,13 @@ export function draftUrls(draft: SourceDraft): string[] {
 /** Whether the editor holds a capture position that is not a valid pair: half-typed,
  *  malformed or out of bounds. The write drops it, so the editor flags it. */
 export function capturePositionInvalid(draft: SourceDraft): boolean {
-  if (!hasCapturePosition(draft.kind)) return false;
   if (draft.captureLat.trim() === "" && draft.captureLng.trim() === "") return false;
   return coordinatePair(draft.captureLat, draft.captureLng) === null;
 }
 
-/** One editor as the write posts it. A draft with no kind yet posts `unknown`; the form's
- *  floor check holds the write until one is picked. */
+/** One editor as the write posts it. */
 export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
   const file = fileReference(draft.file);
-  const kind = draft.kind || "unknown";
   const seen = new Set<string>();
   const links: SourceCreate["links"] = [];
   for (const link of draft.links) {
@@ -321,23 +327,24 @@ export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
     if (!url || seen.has(url)) continue;
     seen.add(url);
     const sameLink = link.stored?.url === url;
+    const postedAt = instant(link.postedAt, sameLink ? (link.stored?.postedAt ?? null) : null);
+    const keptStoredDate = sameLink && postedAt === link.stored?.postedAt;
     links.push({
       url,
-      posted_at: instant(link.postedAt, sameLink ? (link.stored?.postedAt ?? null) : null),
+      posted_at: postedAt,
+      posted_at_precision: keptStoredDate ? (link.stored?.postedAtPrecision ?? "instant") : "instant",
       snapshot_url: link.snapshotUrl.trim() || null,
     });
   }
   return {
     id: draft.id,
     title: draft.title.trim(),
-    level: draft.level,
-    kind,
+    role: draft.role,
+    capture_device: draft.captureDevice,
     captured_at: instant(draft.capturedAt, draft.storedCapturedAt),
     // A half-typed, malformed or out-of-bounds pair is dropped rather than refused, and the
-    // editor flags it (`capturePositionInvalid`). A document kind posts none.
-    capture_position: hasCapturePosition(kind)
-      ? coordinatePair(draft.captureLat, draft.captureLng)
-      : null,
+    // editor flags it (`capturePositionInvalid`).
+    capture_position: coordinatePair(draft.captureLat, draft.captureLng),
     is_graphic: draft.isGraphic,
     links,
     tag_ids: draft.tagIds,
@@ -362,14 +369,16 @@ export function sourcesChanged(stored: Source[], drafts: SourceDraft[]): boolean
         ? posted.capture_position === null
         : posted.capture_position?.lat === position.lat &&
           posted.capture_position?.lng === position.lng;
-    const storedLinks = source.links.map((l) => `${l.url} ${l.posted_at} ${l.archived?.url ?? ""}`);
+    const storedLinks = source.links.map(
+      (l) => `${l.url} ${l.posted_at} ${l.posted_at_precision} ${l.archived?.url ?? ""}`
+    );
     const postedLinks = posted.links.map(
-      (l) => `${l.url} ${l.posted_at} ${l.snapshot_url ?? ""}`,
+      (l) => `${l.url} ${l.posted_at} ${l.posted_at_precision ?? "instant"} ${l.snapshot_url ?? ""}`
     );
     return (
       posted.title !== source.title ||
-      posted.level !== source.level ||
-      posted.kind !== source.kind ||
+      posted.role !== source.role ||
+      posted.capture_device !== source.capture_device ||
       posted.captured_at !== source.captured_at ||
       !samePosition ||
       // The flag only rises on a stored source.
@@ -452,7 +461,7 @@ export function proofImagesFor(
 ): string[] {
   if (!proofImages) return [];
   const copied = draft.file?.state === "copying" || (draft.file?.state === "staged" && !!draft.file.proof);
-  const gap = isEvidenceLevel(draft.level) && !sourceFloor(drafts).hasEvidenceFile;
+  const gap = isEvidenceRole(draft.role) && !sourceFloor(drafts).hasEvidenceFile;
   return copied || gap ? proofImages.urls : [];
 }
 
@@ -464,14 +473,16 @@ export function stageProofImage(eventId: string, url: string): Promise<Upload> {
   });
 }
 
-/** `POST /sources/check` for an editor of an imagery kind: what the source would read once
- *  saved, from the fields the check reads. */
-export function checkSource(draft: SourceDraft & { kind: ImageryKind }): Promise<SourceCheck> {
+/** `POST /sources/check` for an editor of an imagery capture device: what the source would read
+ *  once saved, from the fields the check reads. */
+export function checkSource(
+  draft: SourceDraft & { captureDevice: ImageryDevice }
+): Promise<SourceCheck> {
   const { captured_at, links } = sourceCreatePayload(draft);
   return apiFetch<SourceCheck>("/sources/check", {
     method: "POST",
     body: JSON.stringify({
-      kind: draft.kind,
+      capture_device: draft.captureDevice,
       captured_at,
       links: links.map(({ url, snapshot_url }) => ({ url, snapshot_url })),
     }),
@@ -482,7 +493,7 @@ export function checkSource(draft: SourceDraft & { kind: ImageryKind }): Promise
 const SOURCE_ERROR_MESSAGES = {
   source_required: "Add a direct or indirect source.",
   source_file_required: "Add a file to a direct or indirect source.",
-  source_link_required: "Every source needs at least one URL.",
+  source_link_required: "Every source needs a URL or a file.",
   invalid_source_url: "A source URL is not a valid http or https link.",
   too_many_sources: `An event holds at most ${MAX_SOURCES_PER_EVENT} sources.`,
   too_many_source_links: `A source holds at most ${MAX_LINKS_PER_SOURCE} URLs.`,

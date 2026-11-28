@@ -47,7 +47,7 @@ from app.models.event import (
 )
 from app.models.media import Media
 from app.models.organization import Organization
-from app.models.source import SOURCE_KINDS, Source, SourceLevel
+from app.models.source import CAPTURE_DEVICES, EventSource, Source, SourceRole
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas import USERNAME_PATTERN
@@ -189,10 +189,10 @@ def parse_optional_iso_date(raw: str | None, *, field: str) -> date | None:
 # Accepted ``media`` filter values (the ``Media.kind`` domain); a typo returns 422.
 MEDIA_TYPES = frozenset({"image", "video"})
 
-# Accepted ``source_kind`` and ``level`` filter values (the ``Source.kind`` and
-# ``Source.level`` domains); a typo returns 422.
-SOURCE_KIND_VALUES = frozenset(SOURCE_KINDS)
-LEVEL_VALUES = frozenset(get_args(SourceLevel))
+# Accepted ``capture_device`` and ``role`` filter values (the ``Source.capture_device`` and
+# ``EventSource.role`` domains); a typo returns 422.
+CAPTURE_DEVICE_VALUES = frozenset(CAPTURE_DEVICES)
+ROLE_VALUES = frozenset(get_args(SourceRole))
 
 # Accepted ``status`` filter values (the ``Event.status`` domain); a typo returns 422. The
 # predicate only narrows within the caller's view, so a value the view can't contain returns
@@ -254,9 +254,9 @@ def validate_media_types(media: list[str] | None) -> None:
     _check_domain("media", media, MEDIA_TYPES)
 
 
-def validate_source_filters(source_kind: list[str] | None, level: list[str] | None) -> None:
-    _check_domain("source_kind", source_kind, SOURCE_KIND_VALUES)
-    _check_domain("level", level, LEVEL_VALUES)
+def validate_source_filters(capture_device: list[str] | None, role: list[str] | None) -> None:
+    _check_domain("capture_device", capture_device, CAPTURE_DEVICE_VALUES)
+    _check_domain("role", role, ROLE_VALUES)
 
 
 def validate_status_filter(status: list[str] | None) -> None:
@@ -334,27 +334,27 @@ def bbox_predicate(bounds: tuple[float, float, float, float]):
 def taxonomy_predicates(
     *,
     conflict: list[str] | None = None,
-    source_kind: list[str] | None = None,
-    level: list[str] | None = None,
+    capture_device: list[str] | None = None,
+    role: list[str] | None = None,
     tag: list[str] | None = None,
 ) -> list[ColumnElement[bool]]:
-    """The ``conflict``, ``source_kind``, ``level`` and ``tag`` predicates, one per non-empty list.
+    """The ``conflict``, ``capture_device``, ``role`` and ``tag`` predicates, one per non-empty list.
 
     Any-match (OR) within a list, all-match (AND) across lists. ``conflict`` matches the
     ``conflicts`` referential (its own join, so a same-named free tag can't poison it);
-    ``source_kind`` and ``level`` keep an event with a source of that kind or level; ``tag``
-    matches a tag on the event or on one of its sources. :meth:`EventFilters.apply` reads them, and
-    search reads ``tag`` for the cases. Callers gate ``source_kind`` and ``level`` through
-    :func:`validate_source_filters`.
+    ``capture_device`` and ``role`` keep an event with a source of that capture device or role;
+    ``tag`` matches a tag on the event or on one of its sources. :meth:`EventFilters.apply` reads
+    them, and search reads ``tag`` for the cases. Callers gate ``capture_device`` and ``role``
+    through :func:`validate_source_filters`.
     """
     # ``.any(...)`` lowers to EXISTS, so it doesn't row-multiply like a JOIN.
     predicates: list[ColumnElement[bool]] = []
     if conflict:
         predicates.append(Event.conflicts.any(Conflict.name.in_(conflict)))
-    if source_kind:
-        predicates.append(Event.sources.any(Source.kind.in_(source_kind)))
-    if level:
-        predicates.append(Event.sources.any(Source.level.in_(level)))
+    if capture_device:
+        predicates.append(Event.sources.any(Source.capture_device.in_(capture_device)))
+    if role:
+        predicates.append(Event.event_sources.any(EventSource.role.in_(role)))
     if tag:
         predicates.append(
             or_(
@@ -429,8 +429,8 @@ class EventFilters:
 
     status: list[str] | None = None
     conflict: list[str] | None = None
-    source_kind: list[str] | None = None
-    level: list[str] | None = None
+    capture_device: list[str] | None = None
+    role: list[str] | None = None
     tag: list[str] | None = None
     occurred_date_from: str | None = None
     occurred_date_to: str | None = None
@@ -456,7 +456,10 @@ class EventFilters:
             query = query.filter(Event.status.in_(self.status))
         query = query.filter(
             *taxonomy_predicates(
-                conflict=self.conflict, source_kind=self.source_kind, level=self.level, tag=self.tag
+                conflict=self.conflict,
+                capture_device=self.capture_device,
+                role=self.role,
+                tag=self.tag,
             )
         )
 
@@ -520,7 +523,7 @@ class EventFilters:
         """
         validate_media_types(self.media)
         validate_status_filter(self.status)
-        validate_source_filters(self.source_kind, self.level)
+        validate_source_filters(self.capture_device, self.role)
         for field in ("author", "approved_by", "approved_by_org"):
             value = getattr(self, field)
             if value is not None and not re.fullmatch(USERNAME_PATTERN, value):
