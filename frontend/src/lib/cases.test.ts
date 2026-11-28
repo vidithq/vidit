@@ -4,6 +4,7 @@ import { caseRow, eventRow } from "@/test/case";
 import { textHtml } from "@/test/richTextEditorStub";
 
 import {
+  addCaseSource,
   addEventToCase,
   addEventsToCase,
   collectableEventsBody,
@@ -24,6 +25,7 @@ import {
   READER_MAX_ITEMS,
   readerStep,
   readSelectionHandoff,
+  removeCaseSource,
   removeEventFromCase,
   pickableFromDetail,
   searchPickableEvents,
@@ -128,6 +130,44 @@ describe("case writes", () => {
       "/cases/c1/events/e1",
       { method: "DELETE" },
     ]);
+  });
+
+  it("writes optional OSA metadata on create/update and adds/removes collected sources", async () => {
+    await createCase("March strikes", textHtml("Summary."), ["e1"], {
+      tagIds: ["t1"],
+      conflictIds: ["cf1"],
+      topics: ["Q110999040"],
+      license: "CC-BY-4.0",
+    });
+    expect(JSON.parse(lastCall()[1].body as string)).toEqual({
+      title: "March strikes",
+      description: textHtml("Summary."),
+      event_ids: ["e1"],
+      tag_ids: ["t1"],
+      conflict_ids: ["cf1"],
+      topics: ["Q110999040"],
+      license: "CC-BY-4.0",
+    });
+
+    await updateCase("c1", "March strikes", textHtml("Summary."), {
+      topics: [],
+      license: null,
+    });
+    expect(JSON.parse(lastCall()[1].body as string)).toEqual({
+      title: "March strikes",
+      description: textHtml("Summary."),
+      topics: [],
+      license: null,
+    });
+
+    await addCaseSource("c1", { source_id: "s1" });
+    expect(lastCall()).toEqual([
+      "/cases/c1/sources",
+      { method: "POST", body: JSON.stringify({ source_id: "s1" }) },
+    ]);
+
+    await removeCaseSource("c1", "s1");
+    expect(lastCall()).toEqual(["/cases/c1/sources/s1", { method: "DELETE" }]);
   });
 });
 

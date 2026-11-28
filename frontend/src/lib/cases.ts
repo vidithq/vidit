@@ -5,6 +5,7 @@ import type { components } from "./api-types";
 import { EVENT_TITLE_MAX_LEN, eventListPath } from "./events";
 import { countLabel, formatDate } from "./format";
 import { eventFilterFields, hitsOf, search, type EventFilterParams } from "./search";
+import type { Source } from "./sources";
 import type {
   EventDetail,
   EventListItem,
@@ -28,6 +29,15 @@ export const CASE_TITLE_MAX_LEN = EVENT_TITLE_MAX_LEN;
 export { BULK_ADD_MAX_EVENTS, CASE_DESCRIPTION_MAX_LEN };
 
 export type Case = components["schemas"]["CaseRead"];
+export type CaseDetail = components["schemas"]["CaseDetail"];
+
+/** Optional OSA 0.3.0 classification and metadata fields written on case create or update. */
+export interface CaseWriteMeta {
+  tagIds?: string[];
+  conflictIds?: string[];
+  topics?: string[];
+  license?: string | null;
+}
 
 /** Sanitized HTML like an event's proof body, minus images. A read carries it beside
  *  `description_text`, its plain-text projection. */
@@ -204,16 +214,27 @@ export async function searchPickableEvents(
   };
 }
 
+function caseMetaBody(meta?: CaseWriteMeta) {
+  if (!meta) return {};
+  return {
+    ...(meta.tagIds !== undefined && { tag_ids: meta.tagIds }),
+    ...(meta.conflictIds !== undefined && { conflict_ids: meta.conflictIds }),
+    ...(meta.topics !== undefined && { topics: meta.topics }),
+    ...(meta.license !== undefined && { license: meta.license }),
+  };
+}
+
 /** Open a case with a required title and description. `eventIds` rides the create so
  *  one refusal rolls back the whole transaction, never a partly filled case. */
 export function createCase(
   title: string,
   description: CaseDescription,
   eventIds: string[] = [],
+  meta?: CaseWriteMeta,
 ): Promise<Case> {
   return apiFetch<Case>("/cases", {
     method: "POST",
-    body: JSON.stringify({ title, description, event_ids: eventIds }),
+    body: JSON.stringify({ title, description, event_ids: eventIds, ...caseMetaBody(meta) }),
   });
 }
 
@@ -222,11 +243,31 @@ export function updateCase(
   id: string,
   title: string,
   description: CaseDescription,
+  meta?: CaseWriteMeta,
 ): Promise<Case> {
   return apiFetch<Case>(`/cases/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: JSON.stringify({ title, description }),
+    body: JSON.stringify({ title, description, ...caseMetaBody(meta) }),
   });
+}
+
+/** Attach an existing source or create a new collected source on a case (`POST /cases/{id}/sources`). */
+export function addCaseSource(
+  caseId: string,
+  body: components["schemas"]["CaseSourceAdd"],
+): Promise<Source> {
+  return apiFetch<Source>(`/cases/${encodeURIComponent(caseId)}/sources`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/** Detach a collected source from a case (`DELETE /cases/{id}/sources/{source_id}`). */
+export function removeCaseSource(caseId: string, sourceId: string): Promise<void> {
+  return apiFetch<void>(
+    `/cases/${encodeURIComponent(caseId)}/sources/${encodeURIComponent(sourceId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export function deleteCase(id: string): Promise<void> {

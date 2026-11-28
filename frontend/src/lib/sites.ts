@@ -215,10 +215,7 @@ export function utcDay(iso: string): string {
 }
 
 /** "640 m" under a kilometre, "2.4 km" from there. */
-export function formatDistance(metres: number): string {
-  if (metres < 1000) return `${Math.round(metres)} m`;
-  return `${(metres / 1000).toFixed(1)} km`;
-}
+export { formatDistance } from "./format";
 
 /** Whether a site may link the event: a published one only.
  *  Mirrors backend `event_filters.site_linkable_events`; change both. */

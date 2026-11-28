@@ -19,6 +19,13 @@ let onPin = false;
 const fakeMap = {
   getCanvas: () => canvas,
   getLayer: () => ({}),
+  getMap: () => ({
+    getLayer: () => null,
+    getLayersOrder: () => [],
+    moveLayer: () => {},
+    on: () => {},
+    off: () => {},
+  }),
   queryRenderedFeatures: () => (onPin ? [{}] : []),
   on: (type: string, a: unknown, b?: Listener) =>
     listeners.push(b ? { type, layers: a, fn: b } : { type, layers: null, fn: a as Listener }),
@@ -27,7 +34,13 @@ const fakeMap = {
     listeners = listeners.filter((l) => !(l.type === type && l.fn === fn));
   },
 };
-vi.mock("react-map-gl/maplibre", () => ({ useMap: () => ({ current: fakeMap }) }));
+vi.mock("react-map-gl/maplibre", () => ({
+  useMap: () => ({ current: fakeMap }),
+  Source: ({ id, children }: { id: string; children?: ReactNode }) => (
+    <div data-testid={`source-${id}`}>{children}</div>
+  ),
+  Layer: ({ id }: { id: string }) => <div data-testid={`layer-${id}`} />,
+}));
 
 import PointMap from "./PointMap";
 
@@ -96,5 +109,33 @@ describe("<PointMap>", () => {
     fire("touchmove", { lat: 48.53, lng: 37.83 });
     fire("touchend");
     expect(onPick).toHaveBeenCalledWith({ lat: 48.53, lng: 37.83 });
+  });
+
+  it("renders footprint and proof point overlays and fits bounds around them", () => {
+    const { getByTestId } = render(
+      <PointMap
+        point={{ lat: 48.0, lng: 37.0 }}
+        footprint={{
+          type: "Polygon",
+          coordinates: [[[37.0, 48.0], [37.2, 48.0], [37.2, 48.2], [37.0, 48.0]]],
+        }}
+        proofPoints={[
+          {
+            id: "pp1",
+            role: "landmark",
+            label: "Tower",
+            lat: 48.3,
+            lng: 37.3,
+            confidence: null,
+            source_id: null,
+          },
+        ]}
+      />,
+    );
+    expect(getByTestId("source-event-footprint")).toBeInTheDocument();
+    expect(getByTestId("source-event-proof-points")).toBeInTheDocument();
+    expect(mapProps.mock.lastCall![0]).toMatchObject({
+      fitBounds: { south: 48.0, north: 48.3, west: 37.0, east: 37.3 },
+    });
   });
 });

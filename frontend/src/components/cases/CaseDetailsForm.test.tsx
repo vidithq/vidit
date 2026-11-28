@@ -222,4 +222,34 @@ describe("CaseDetailsForm", () => {
     expect(await screen.findByTestId("map")).toHaveAttribute("data-points", "1");
     expect(screen.getByText("14 Mar 2026 to 16 Mar 2026")).toBeInTheDocument();
   });
+
+  it("folds Metadata by default and passes edited Wikidata topics and license on submit", async () => {
+    await renderForm();
+    const toggle = screen.getByRole("button", { name: "Metadata" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    fill("March strikes", "Strikes on the corridor through March.");
+    fireEvent.change(screen.getByLabelText("Wikidata topics"), {
+      target: { value: "Q110999040" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.change(screen.getByLabelText("License"), {
+      target: { value: "CC-BY-4.0" },
+    });
+    fireEvent.click(submit());
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      "March strikes",
+      textHtml("Strikes on the corridor through March."),
+      [],
+      {
+        tagIds: [],
+        conflictIds: [],
+        topics: ["Q110999040"],
+        license: "CC-BY-4.0",
+      },
+    );
+  });
 });

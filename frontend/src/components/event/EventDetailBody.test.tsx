@@ -414,4 +414,71 @@ describe("eventPanelContent", () => {
     expect(screen.queryByText("Detected from")).not.toBeInTheDocument();
   });
 
+  it("omits optional OSA rows when absent and displays them when populated", () => {
+    const { rerender } = render(<PageBody geo={geoFixture()} />);
+    expect(screen.queryByText("Times")).toBeNull();
+    expect(screen.queryByText("Proof points")).toBeNull();
+    expect(screen.queryByText("Topics")).toBeNull();
+    expect(screen.queryByText("License")).toBeNull();
+    expect(screen.queryByText("Origin")).toBeNull();
+
+    rerender(
+      <PageBody
+        geo={geoFixture({
+          times: [
+            { id: "t1", role: "occurred", value: "2026-06-01", confidence: null, source_id: null },
+            { id: "t2", role: "observed", value: "2026-06-01T11:30:00Z", confidence: "probable", source_id: "s1" },
+          ],
+          proof_points: [
+            {
+              id: "pp1",
+              role: "landmark",
+              label: "Water tower",
+              lat: 48.017,
+              lng: 37.805,
+              confidence: "certain",
+              source_id: null,
+            },
+          ],
+          topics: ["Q110999040"],
+          license: "CC-BY-4.0",
+          origin: { tool: "azimut", url: "https://example.org/case/1" },
+        })}
+      />,
+    );
+    expect(screen.getByText("Times")).toBeInTheDocument();
+    expect(screen.getByText("2026-06-01T11:30:00Z")).toBeInTheDocument();
+    expect(screen.getByText("Probable")).toBeInTheDocument();
+    expect(screen.getByText("Proof points")).toBeInTheDocument();
+    expect(screen.getByText("Landmark")).toBeInTheDocument();
+    expect(screen.getByText("Water tower")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Q110999040" })).toHaveAttribute(
+      "href",
+      "https://www.wikidata.org/wiki/Q110999040",
+    );
+    expect(screen.getByText("CC-BY-4.0")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "azimut" })).toHaveAttribute(
+      "href",
+      "https://example.org/case/1",
+    );
+  });
+
+  it("shows location confidence, radius, and withdrawn notice in the map panel", () => {
+    render(
+      <PanelBody
+        geo={geoFixture({
+          location_confidence: "refuted",
+          location_radius_m: 1200,
+          withdrawn: { at: "2026-06-10T00:00:00Z", reason: "Superseded by newer imagery." },
+        })}
+      />,
+    );
+    expect(screen.getByText("Confidence")).toBeInTheDocument();
+    expect(screen.getByText("Refuted")).toBeInTheDocument();
+    expect(screen.getByText("±1.2 km")).toBeInTheDocument();
+    expect(
+      screen.getByText("Withdrawn on 10 Jun 2026: Superseded by newer imagery."),
+    ).toBeInTheDocument();
+  });
+
 });

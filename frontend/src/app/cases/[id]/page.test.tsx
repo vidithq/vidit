@@ -42,6 +42,8 @@ vi.mock("@/lib/cases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/cases")>()),
   fetchCaseSequence: vi.fn(),
   deleteCase: vi.fn(),
+  addCaseSource: vi.fn(),
+  removeCaseSource: vi.fn(),
 }));
 vi.mock("@/lib/reports", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/reports")>()),
@@ -52,13 +54,20 @@ vi.mock("@/lib/osa", async (importOriginal) => ({
   downloadCaseOsa: vi.fn(),
 }));
 
-import { deleteCase, fetchCaseSequence, type Case } from "@/lib/cases";
+import {
+  addCaseSource,
+  deleteCase,
+  fetchCaseSequence,
+  removeCaseSource,
+  type CaseDetail,
+} from "@/lib/cases";
 import { downloadCaseOsa } from "@/lib/osa";
 import { reportContent } from "@/lib/reports";
 
 import CasePage from "./page";
 import { signedInAs, signedOut } from "@/test/auth";
 import { caseRow, eventRow } from "@/test/case";
+import { source } from "@/test/eventDetail";
 import { pickOption } from "@/test/options";
 
 const ITEMS = [
@@ -71,7 +80,7 @@ const ITEMS = [
 ];
 
 /** The one path the page reads: the case. */
-function mockReads(data: Case) {
+function mockReads(data: CaseDetail) {
   useApiResource.mockImplementation(() => ({ data, error: null, loading: false, refetch: vi.fn() }));
 }
 
@@ -433,5 +442,110 @@ describe("CasePage", () => {
         screen.getByRole("button", { name: "Read this case from Strike 23" }),
       ).toHaveAttribute("aria-current", "true");
     });
+  });
+
+  it("displays OSA metadata, withdrawn notice, and collected sources when populated", async () => {
+    mockReads({
+      ...caseRow({
+        conflicts: [
+          {
+            id: "cf1",
+            name: "Russian invasion of Ukraine",
+            wikidata_id: "Q110999040",
+            start_year: 2022,
+            end_year: null,
+            is_ongoing: true,
+            tier: "major",
+          },
+        ],
+        topics: ["Q110999040"],
+        license: "CC-BY-4.0",
+        origin: { tool: "azimut", url: "https://example.org/case/1" },
+        withdrawn: { at: "2026-04-01T00:00:00Z", reason: "Merged into another dossier." },
+      }),
+      sources: [
+        source({
+          id: "cs1",
+          title: "Railway depot clip",
+          role: null,
+          capture_device: "smartphone",
+          links: [
+            {
+              url: "https://t.me/channel/99",
+              posted_at: null,
+              posted_at_precision: "instant",
+              archived: null,
+            },
+          ],
+        }),
+      ],
+    });
+    await renderPage();
+
+    expect(screen.getByText("Russian invasion of Ukraine (2022-present)")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Q110999040" })).toHaveAttribute(
+      "href",
+      "https://www.wikidata.org/wiki/Q110999040",
+    );
+    expect(screen.getByText("CC-BY-4.0")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "azimut" })).toHaveAttribute(
+      "href",
+      "https://example.org/case/1",
+    );
+    expect(
+      screen.getByText("Withdrawn on 1 Apr 2026: Merged into another dossier."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Sources (1)")).toBeInTheDocument();
+    expect(screen.getByText("Railway depot clip")).toBeInTheDocument();
+  });
+
+  it("lets the owner add and remove a collected source", async () => {
+    useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
+    const refetch = vi.fn();
+    useApiResource.mockImplementation(() => ({
+      data: {
+        ...caseRow(),
+        sources: [source({ id: "cs1", title: "Depot photo", role: null })],
+      },
+      error: null,
+      loading: false,
+      refetch,
+    }));
+    vi.mocked(addCaseSource).mockResolvedValue(source({ id: "cs2", title: "New clip", role: null }));
+    vi.mocked(removeCaseSource).mockResolvedValue(undefined);
+
+    await renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+    fireEvent.change(screen.getByLabelText("Source URL"), {
+      target: { value: "https://t.me/channel/555" },
+    });
+    fireEvent.change(screen.getByLabelText("Source title"), {
+      target: { value: "New clip" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+
+    await waitFor(() =>
+      expect(addCaseSource).toHaveBeenCalledWith("c1", {
+        source: {
+          title: "New clip",
+          capture_device: null,
+          is_graphic: false,
+          links: [
+            {
+              url: "https://t.me/channel/555",
+              posted_at: null,
+              posted_at_precision: "instant",
+              snapshot_url: null,
+            },
+          ],
+          tag_ids: [],
+        },
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Depot photo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm remove Depot photo" }));
+    await waitFor(() => expect(removeCaseSource).toHaveBeenCalledWith("c1", "cs1"));
   });
 });

@@ -410,7 +410,7 @@ flowchart LR
 
 An event's evidence is its list of [sources](data-model.md#sources). A reading surface renders one [`<SourceBlock>`](../frontend/src/components/sources/SourceBlock.tsx) per source, and a form renders one [`<SourceEditor>`](../frontend/src/components/sources/SourceEditor.tsx) per source. Every reading surface, a [site page](#sites) included, uses that block.
 
-- A block's rows follow the order of the editor's fields. A row with no value drops out.
+- A block's rows follow the order of the editor's fields. A row with no value drops out, including optional OSA attribution (publisher, source license, media credit and media license), which the editor folds under **More source details** until populated.
 - The event page and every form lay the sources out in one [`<SourcesRow>`](../frontend/src/components/sources/SourcesRow.tsx) (see [Event layout](#event-layout)).
 - A publish attempt checks the source floor (`sourceFloor` in [`lib/sources.ts`](../frontend/src/lib/sources.ts)) and shows the first editor with a gap.
 
@@ -1124,10 +1124,10 @@ flowchart LR
 |---|---|---|
 | Title | Case title | **Title** field |
 | Actions | Share, Export, Report, owner's Edit and Drop | **Cancel**, submit |
-| Main | Description, Events | Description, picker |
+| Main | Description, Events, collected Sources | Description, Metadata disclosure, picker |
 | Side | Coverage, Details | Same, for the save |
 
-Coverage steps through items; no line joins the pins, since the events share no route. The step lives in the URL, so a shared link opens where the sender stood.
+Coverage steps through items; no line joins the pins, since the events share no route. The step lives in the URL, so a shared link opens where the sender stood. Event and case pages hide unset optional OSA metadata (confidence, radius, footprint, additional dates, proof points, Wikidata topics, license, origin and withdrawal banners) and fold secondary edit fields behind a `<SectionEyebrow toggle>` disclosure when empty.
 
 #### The item and the meta line
 

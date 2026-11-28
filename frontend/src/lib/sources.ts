@@ -41,6 +41,10 @@ export const SOURCE_FIELDS = {
   captured_at: { label: "Captured", concept: "captured_at" },
   capture_position: { label: "Capture position", concept: "capture_position" },
   tags: { label: "Tags" },
+  publisher: { label: "Publisher" },
+  license: { label: "License" },
+  media_credit: { label: "Media credit" },
+  media_license: { label: "Media license" },
   is_graphic: { label: "Graphic content", concept: "graphic_content" },
 } as const satisfies Record<string, FieldName>;
 
@@ -101,14 +105,18 @@ export function captureDeviceLabel(source: Pick<Source, "capture_device" | "medi
   return file ? `${device} · ${file}` : device;
 }
 
-/** One entry of an event write's `sources` JSON field, every form-owned field posted (omits
- *  optional attribution and OSA metadata fields so edits preserve server-stored values). */
+/** One entry of an event write's `sources` JSON field. Optional OSA attribution fields are included
+ *  when set or cleared from a stored value, so untouched edits preserve server-stored values. */
 export type SourceCreate = Required<
   Omit<
     components["schemas"]["SourceCreate"],
     "media_credit" | "media_license" | "osa_id" | "publisher" | "license" | "origin"
   >
->;
+> &
+  Pick<
+    components["schemas"]["SourceCreate"],
+    "publisher" | "license" | "media_credit" | "media_license"
+  >;
 
 /** `kinds` stays empty until the post answers. */
 export interface LinkPost {
@@ -177,6 +185,20 @@ export interface SourceDraft {
   links: LinkDraft[];
   tagIds: string[];
   file: SourceFile | null;
+  /** Optional OSA source publisher and license fields. */
+  publisherName?: string;
+  publisherPlatform?: string;
+  publisherUrl?: string;
+  license?: string;
+  mediaCredit?: string;
+  mediaLicense?: string;
+  /** Which OSA attribution fields were present on the stored source so clearing sends null. */
+  storedOsa?: {
+    publisher: boolean;
+    license: boolean;
+    mediaCredit: boolean;
+    mediaLicense: boolean;
+  };
 }
 
 let keyCounter = 0;
@@ -201,6 +223,12 @@ export function newSourceDraft(): SourceDraft {
     links: [blankLink()],
     tagIds: [],
     file: null,
+    publisherName: "",
+    publisherPlatform: "",
+    publisherUrl: "",
+    license: "",
+    mediaCredit: "",
+    mediaLicense: "",
   };
 }
 
@@ -226,7 +254,17 @@ export function restoredSourceDraft(draft: SourceDraft, now: number): SourceDraf
   } else if (file?.state === "staged") {
     restored = { ...file, split: undefined };
   }
-  return { ...draft, key: nextKey(), file: restored };
+  return {
+    ...draft,
+    key: nextKey(),
+    file: restored,
+    publisherName: draft.publisherName ?? "",
+    publisherPlatform: draft.publisherPlatform ?? "",
+    publisherUrl: draft.publisherUrl ?? "",
+    license: draft.license ?? "",
+    mediaCredit: draft.mediaCredit ?? "",
+    mediaLicense: draft.mediaLicense ?? "",
+  };
 }
 
 function linkDraftsOf(links: SourceLink[]): LinkDraft[] {
@@ -253,6 +291,18 @@ function draftFields(source: Source) {
     captureLat: source.capture_position ? String(source.capture_position.lat) : "",
     captureLng: source.capture_position ? String(source.capture_position.lng) : "",
     tagIds: source.tags.map((t) => t.id),
+    publisherName: source.publisher?.name ?? "",
+    publisherPlatform: source.publisher?.platform ?? "",
+    publisherUrl: source.publisher?.url ?? "",
+    license: source.license ?? "",
+    mediaCredit: source.media?.credit ?? "",
+    mediaLicense: source.media?.license ?? "",
+    storedOsa: {
+      publisher: !!source.publisher,
+      license: !!source.license,
+      mediaCredit: !!source.media?.credit,
+      mediaLicense: !!source.media?.license,
+    },
   };
 }
 
@@ -336,6 +386,15 @@ export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
       snapshot_url: link.snapshotUrl.trim() || null,
     });
   }
+  const pubName = (draft.publisherName ?? "").trim();
+  const pubPlatform = (draft.publisherPlatform ?? "").trim() || null;
+  const pubUrl = (draft.publisherUrl ?? "").trim() || null;
+  const publisher = pubName ? { name: pubName, platform: pubPlatform, url: pubUrl } : null;
+  const license = (draft.license ?? "").trim() || null;
+  const mediaCredit = (draft.mediaCredit ?? "").trim() || null;
+  const mediaLicense = (draft.mediaLicense ?? "").trim() || null;
+  const stored = draft.storedOsa;
+
   return {
     id: draft.id,
     title: draft.title.trim(),
@@ -349,7 +408,25 @@ export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
     links,
     tag_ids: draft.tagIds,
     ...file,
+    ...((publisher !== null || stored?.publisher) && { publisher }),
+    ...((license !== null || stored?.license) && { license }),
+    ...((mediaCredit !== null || stored?.mediaCredit) && { media_credit: mediaCredit }),
+    ...((mediaLicense !== null || stored?.mediaLicense) && { media_license: mediaLicense }),
   };
+}
+
+function samePublisher(
+  a: Source["publisher"] | undefined,
+  b: SourceCreate["publisher"] | undefined,
+): boolean {
+  const left = a ?? null;
+  const right = b ?? null;
+  if (left === null || right === null) return left === right;
+  return (
+    left.name === right.name &&
+    (left.platform ?? null) === (right.platform ?? null) &&
+    (left.url ?? null) === (right.url ?? null)
+  );
 }
 
 /** The editors whose post would differ from the stored list. A copied or uploaded file, a new,
@@ -375,6 +452,11 @@ export function sourcesChanged(stored: Source[], drafts: SourceDraft[]): boolean
     const postedLinks = posted.links.map(
       (l) => `${l.url} ${l.posted_at} ${l.posted_at_precision ?? "instant"} ${l.snapshot_url ?? ""}`
     );
+    const postedLicense = posted.license !== undefined ? posted.license : (source.license ?? null);
+    const postedMediaCredit =
+      posted.media_credit !== undefined ? posted.media_credit : (source.media?.credit ?? null);
+    const postedMediaLicense =
+      posted.media_license !== undefined ? posted.media_license : (source.media?.license ?? null);
     return (
       posted.title !== source.title ||
       posted.role !== source.role ||
@@ -383,6 +465,10 @@ export function sourcesChanged(stored: Source[], drafts: SourceDraft[]): boolean
       !samePosition ||
       // The flag only rises on a stored source.
       (posted.is_graphic && !source.is_graphic) ||
+      !samePublisher(source.publisher, posted.publisher !== undefined ? posted.publisher : source.publisher) ||
+      postedLicense !== (source.license ?? null) ||
+      postedMediaCredit !== (source.media?.credit ?? null) ||
+      postedMediaLicense !== (source.media?.license ?? null) ||
       [...storedLinks].sort().join("\n") !== [...postedLinks].sort().join("\n") ||
       [...source.tags.map((t) => t.id)].sort().join() !== [...posted.tag_ids].sort().join()
     );

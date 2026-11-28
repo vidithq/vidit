@@ -7,7 +7,9 @@ import { SquarePen } from "lucide-react";
 import { CaseCoverage } from "@/components/cases/CaseCoverage";
 import { CaseItems } from "@/components/cases/CaseItems";
 import { CaseDetails, CaseShell } from "@/components/cases/CaseShell";
+import { CaseSources } from "@/components/cases/CaseSources";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
+import { OsaWithdrawnBanner } from "@/components/osa/OsaMetadata";
 import { useReportContent } from "@/components/report/useReportContent";
 import ShareOnX from "@/components/share/ShareOnX";
 import { WithheldBanner } from "@/components/ui/WithheldBanner";
@@ -27,7 +29,7 @@ import {
   caseStepHref,
   deleteCase,
   readerStep,
-  type Case,
+  type CaseDetail,
 } from "@/lib/cases";
 import { downloadCaseOsa } from "@/lib/osa";
 import { renderProof } from "@/lib/proof";
@@ -66,7 +68,7 @@ function CasePageBody() {
   const { user } = useAuth();
   const id = typeof params.id === "string" ? params.id : "";
 
-  const { data: caseRecord, error, refetch } = useApiResource<Case>(
+  const { data: caseRecord, error, refetch } = useApiResource<CaseDetail>(
     id ? `/cases/${id}` : null,
   );
 
@@ -145,6 +147,7 @@ function CasePageBody() {
       panels={
         <>
           {caseRecord.hidden_at && <WithheldBanner since={caseRecord.hidden_at} noun="case" />}
+          {caseRecord.withdrawn && <OsaWithdrawnBanner withdrawn={caseRecord.withdrawn} />}
           {/* Under the header, where the trigger is. */}
           {!isOwner && report.panel}
           {drop.error && (
@@ -170,6 +173,13 @@ function CasePageBody() {
             step={step}
             onStep={goToStep}
           />
+          <CaseSources
+            caseId={caseRecord.id}
+            caseTitle={caseRecord.title}
+            sources={caseRecord.sources ?? []}
+            isOwner={isOwner}
+            onChanged={refetch}
+          />
         </>
       }
       side={
@@ -179,7 +189,11 @@ function CasePageBody() {
             count={caseRecord.event_count}
             first={caseRecord.first_date}
             last={caseRecord.last_date}
+            conflicts={caseRecord.conflicts}
             tags={caseRecord.tags}
+            topics={caseRecord.topics}
+            license={caseRecord.license}
+            origin={caseRecord.origin}
             created={caseRecord.created_at}
           />
         </>

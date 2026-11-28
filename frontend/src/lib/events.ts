@@ -16,6 +16,18 @@ import {
   type SourceCreate,
   type SourceRole,
 } from "./sources";
+import {
+  buildEventTimesPayload,
+  buildProofPointsPayload,
+  parsePositiveRadius,
+  secondaryEventTimes,
+  type EventProofPointCreate,
+  type EventTimeCreate,
+  type EventTimeDraft,
+  type LocationFootprint,
+  type OsaConfidence,
+  type ProofPointDraft,
+} from "./osaFields";
 import type {
   ArchiveImportJob,
   ArchiveImportPresign,
@@ -164,15 +176,27 @@ export interface EventWriteInput {
   /** The subject point; both halves or neither. Required on a geolocation write. */
   lat?: number;
   lng?: number;
+  /** Optional OSA 0.3.0 location metadata. */
+  location_confidence?: OsaConfidence | null;
+  location_radius_m?: number | null;
+  location_footprint?: LocationFootprint | null;
   /** The whole source list, which replaces the stored one. */
   sources: SourceCreate[];
   /** ISO `YYYY-MM-DD`; omitted when unknown. */
   occurred_date?: string;
   /** Optional ISO `HH:MM`, UTC; omitted clears it. */
   occurred_time?: string;
+  /** Optional OSA 0.3.0 dated statements; omitted preserves synced occurred statement. */
+  times?: EventTimeCreate[];
   /** Proof HTML; inline images reference staged (`POST /uploads` with `purpose=proof`) or stored
    *  storage URLs. */
   proof?: string | null;
+  /** Optional OSA 0.3.0 proof points; omitted preserves stored non-camera points. */
+  proof_points?: EventProofPointCreate[];
+  /** Optional Wikidata QIDs. */
+  topics?: string[];
+  /** Optional SPDX license identifier or http(s) URL. */
+  license?: string | null;
   /** Replaces the tag set wholesale. */
   tag_ids: string[];
   /** Replaces the conflict set wholesale. */
@@ -186,10 +210,23 @@ function eventWriteBody(input: EventWriteInput) {
   return {
     title: input.title,
     ...(hasCoords && { lat: input.lat, lng: input.lng }),
+    ...(input.location_confidence !== undefined && {
+      location_confidence: input.location_confidence,
+    }),
+    ...(input.location_radius_m !== undefined && {
+      location_radius_m: input.location_radius_m,
+    }),
+    ...(input.location_footprint !== undefined && {
+      location_footprint: input.location_footprint,
+    }),
     sources: input.sources,
     ...(input.occurred_date && { occurred_date: input.occurred_date }),
     ...(input.occurred_time && { occurred_time: input.occurred_time }),
+    ...(input.times !== undefined && { times: input.times }),
     ...(input.proof !== undefined && input.proof !== null && { proof: input.proof }),
+    ...(input.proof_points !== undefined && { proof_points: input.proof_points }),
+    ...(input.topics !== undefined && { topics: input.topics }),
+    ...(input.license !== undefined && { license: input.license }),
     tag_ids: input.tag_ids,
     conflict_ids: input.conflict_ids,
   };
@@ -287,12 +324,19 @@ const VERSION_FIELD_LABELS = {
   title: EVENT_FIELDS.title.label,
   sources: "Sources",
   coords: EVENT_FIELDS.coordinates.label,
+  location_confidence: "Confidence",
+  location_radius_m: "Radius",
+  location_footprint: "Footprint",
   occurred_date: EVENT_FIELDS.occurred_date.label,
   occurred_time: EVENT_FIELDS.occurred_time.label,
+  times: "Times",
   conflicts: EVENT_FIELDS.conflicts.label,
   tags: EVENT_FIELDS.tags.label,
+  topics: "Topics",
+  license: "License",
   archives: "Archived copies",
   proof: "Proof",
+  proof_points: "Proof points",
 } as const;
 
 const asString = (value: unknown, fallback: string): string =>
@@ -474,9 +518,13 @@ const sourceKeys = (view: EventDetail): string[] =>
       instantKey(s.captured_at),
       s.capture_position ? [s.capture_position.lat, s.capture_position.lng] : null,
       s.is_graphic,
+      s.publisher ? [s.publisher.name, s.publisher.platform ?? null, s.publisher.url ?? null] : null,
+      s.license ?? null,
       s.links.map((l) => `${l.url} ${instantKey(l.posted_at)} ${l.posted_at_precision}`).sort(),
       s.tags.map((t) => t.id).sort(),
       s.media?.storage_url ?? null,
+      s.media?.credit ?? null,
+      s.media?.license ?? null,
     ])
   );
 
@@ -485,6 +533,16 @@ const sourceKeys = (view: EventDetail): string[] =>
 const archivedPairs = (view: EventDetail): string[] =>
   view.sources.flatMap((s) =>
     s.links.flatMap((l) => (l.archived ? [`${l.url} ${l.archived.url}`] : []))
+  );
+
+const timeKeys = (view: EventDetail): string[] =>
+  (view.times ?? []).map((t) =>
+    JSON.stringify([t.role, t.value, t.confidence ?? null, t.source_id ?? null]),
+  );
+
+const proofPointKeys = (view: EventDetail): string[] =>
+  (view.proof_points ?? []).map((p) =>
+    JSON.stringify([p.role, p.lat, p.lng, p.label ?? null, p.confidence ?? null, p.source_id ?? null]),
   );
 
 /** Labels of the versioned fields that differ between a version and the one before it,
@@ -500,16 +558,35 @@ export function changedFields(version: EventDetail, previous: EventDetail): stri
   flag(VERSION_FIELD_LABELS.title, version.title !== previous.title);
   flag(VERSION_FIELD_LABELS.sources, !sameSet(sourceKeys(version), sourceKeys(previous)));
   flag(VERSION_FIELD_LABELS.coords, !sameCoords(version.coords, previous.coords));
+  flag(
+    VERSION_FIELD_LABELS.location_confidence,
+    (version.location_confidence ?? null) !== (previous.location_confidence ?? null),
+  );
+  flag(
+    VERSION_FIELD_LABELS.location_radius_m,
+    (version.location_radius_m ?? null) !== (previous.location_radius_m ?? null),
+  );
+  flag(
+    VERSION_FIELD_LABELS.location_footprint,
+    JSON.stringify(version.location_footprint ?? null) !==
+      JSON.stringify(previous.location_footprint ?? null),
+  );
   flag(VERSION_FIELD_LABELS.occurred_date, version.occurred_date !== previous.occurred_date);
   flag(
     VERSION_FIELD_LABELS.occurred_time,
     !sameTime(version.occurred_time, previous.occurred_time)
   );
+  flag(VERSION_FIELD_LABELS.times, !sameSet(timeKeys(version), timeKeys(previous)));
   flag(
     VERSION_FIELD_LABELS.conflicts,
     !sameSet(ids(version.conflicts), ids(previous.conflicts))
   );
   flag(VERSION_FIELD_LABELS.tags, !sameSet(ids(version.tags), ids(previous.tags)));
+  flag(
+    VERSION_FIELD_LABELS.topics,
+    !sameSet(version.topics ?? [], previous.topics ?? []),
+  );
+  flag(VERSION_FIELD_LABELS.license, (version.license ?? null) !== (previous.license ?? null));
   flag(
     VERSION_FIELD_LABELS.archives,
     !sameSet(archivedPairs(version), archivedPairs(previous))
@@ -517,6 +594,10 @@ export function changedFields(version: EventDetail, previous: EventDetail): stri
   flag(
     VERSION_FIELD_LABELS.proof,
     (version.proof ?? null) !== (previous.proof ?? null)
+  );
+  flag(
+    VERSION_FIELD_LABELS.proof_points,
+    !sameSet(proofPointKeys(version), proofPointKeys(previous)),
   );
   return changed;
 }
@@ -528,11 +609,19 @@ export interface EventVersionFormState {
   sourcesMoved: boolean;
   lat: string;
   lng: string;
+  locationConfidence?: OsaConfidence | null;
+  locationRadiusM?: string;
+  locationFootprint?: LocationFootprint | null;
   eventDate: string;
   eventTime: string;
+  extraTimes?: EventTimeDraft[];
   proof: string | null;
+  proofPoints?: ProofPointDraft[];
+  topics?: string[];
+  license?: string;
   tagIds: string[];
   conflictIds: string[];
+  sourceCount?: number;
 }
 
 /** Whether saving would file a version that differs from the one on screen. The server
@@ -544,12 +633,60 @@ export function hasVersionChanges(
   state: EventVersionFormState
 ): boolean {
   if (state.sourcesMoved) return true;
+  const sourceCount = state.sourceCount ?? geo.sources.length;
+  const sourceIdAt = (idx: number | null | undefined) =>
+    idx !== null && idx !== undefined ? (geo.sources[idx]?.id ?? null) : null;
+  const hasExtraTimes =
+    state.extraTimes !== undefined &&
+    (state.extraTimes.some((t) => t.value.trim().length > 0) ||
+      secondaryEventTimes(geo).length > 0);
+  const candidateTimes = hasExtraTimes
+    ? buildEventTimesPayload(state.eventDate, state.eventTime, state.extraTimes!, sourceCount).map(
+        (t, i) => ({
+          id: `cand-t-${i}`,
+          role: t.role,
+          value: t.value,
+          confidence: t.confidence ?? null,
+          source_id: t.source_id ?? sourceIdAt(t.source_index),
+        }),
+      )
+    : geo.times;
+  const hasProofPointEdits =
+    state.proofPoints !== undefined &&
+    (state.proofPoints.length > 0 || (geo.proof_points?.length ?? 0) > 0);
+  const candidateProofPoints = hasProofPointEdits
+    ? buildProofPointsPayload(state.proofPoints!, sourceCount).map((p, i) => ({
+        id: `cand-pp-${i}`,
+        role: p.role,
+        lat: p.lat,
+        lng: p.lng,
+        label: p.label ?? null,
+        confidence: p.confidence ?? null,
+        source_id: p.source_id ?? sourceIdAt(p.source_index),
+      }))
+    : geo.proof_points;
   const candidate: EventDetail = {
     ...geo,
     title: state.title.trim(),
     coords: parsePair(state.lat, state.lng),
+    location_confidence:
+      state.locationConfidence !== undefined
+        ? state.locationConfidence
+        : (geo.location_confidence ?? null),
+    location_radius_m:
+      state.locationRadiusM !== undefined
+        ? parsePositiveRadius(state.locationRadiusM)
+        : (geo.location_radius_m ?? null),
+    location_footprint:
+      state.locationFootprint !== undefined
+        ? state.locationFootprint
+        : (geo.location_footprint ?? null),
     occurred_date: state.eventDate || null,
     occurred_time: state.eventTime || null,
+    times: candidateTimes,
+    proof_points: candidateProofPoints,
+    topics: state.topics !== undefined ? state.topics : (geo.topics ?? []),
+    license: state.license !== undefined ? state.license.trim() || null : (geo.license ?? null),
     // Only the ids are compared, so the rest of each row is the loaded one.
     tags: state.tagIds.map((id) => ({ id })) as EventDetail["tags"],
     conflicts: state.conflictIds.map((id) => ({ id })) as EventDetail["conflicts"],

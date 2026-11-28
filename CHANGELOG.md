@@ -7,6 +7,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 ### Added
 
 - OSA 0.3.0 export menus (`.osa.json` and `.osa.zip`) appear on event pages, case pages, search selections, the map, and the feed, and `/import` uploads `.osa.json` and `.osa.zip` files with optional conflict tagging, import summaries, and validation errors.
+- Event, source, and case pages display populated OSA 0.3.0 fields (confidence, radius, footprint and proof-point map overlays, additional dates, topics, licenses, origin, publisher, withdrawal notices, and collected case sources) and edit them behind optional disclosures.
 - OSA 0.3.0 exchange endpoints export single events (`GET /events/{id}/osa`), filtered event sets (`GET /events/osa`), and cases (`GET /cases/{id}/osa`) as `.osa.json` or `.osa.zip`, and import OSA 0.3.0 JSON or ZIP payloads via `POST /osa/import` using a session cookie or a Bearer API token.
 - Cases carry OSA 0.3.0 metadata (`topics`, `license`, `origin`, `withdrawn`, `osa_id`), direct `case_tags` and `case_conflicts` links, and ordered collected sources via `POST /cases/{id}/sources` and `DELETE /cases/{id}/sources/{source_id}` with orphan-source cleanup.
 - Events store OSA 0.3.0 location metadata (`location_confidence`, `location_radius_m`, `location_footprint`), `times` synced with `occurred_date`/`occurred_time`, `proof_points` synced with `capture_position`, `topics`, `license`, `origin`, `withdrawn`, and `osa_id`.

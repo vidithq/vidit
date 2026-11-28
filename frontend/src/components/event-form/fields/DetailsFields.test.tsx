@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { EventTimeDraft, ProofPointDraft } from "@/lib/osaFields";
 import { DetailsFields } from "./DetailsFields";
 
 const baseProps = {
@@ -69,5 +71,53 @@ describe("DetailsFields", () => {
   it("renders no provenance field when there is no provenance URL", () => {
     render(<DetailsFields {...baseProps} />);
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("collapses OSA metadata when empty and edits topics, license, dates, and proof points", () => {
+    function Host() {
+      const [extraTimes, setExtraTimes] = useState<EventTimeDraft[]>([]);
+      const [proofPoints, setProofPoints] = useState<ProofPointDraft[]>([]);
+      const [topics, setTopics] = useState<string[]>([]);
+      const [license, setLicense] = useState("");
+      return (
+        <DetailsFields
+          {...baseProps}
+          extraTimes={extraTimes}
+          setExtraTimes={setExtraTimes}
+          proofPoints={proofPoints}
+          setProofPoints={setProofPoints}
+          topics={topics}
+          setTopics={setTopics}
+          license={license}
+          setLicense={setLicense}
+          sourceCount={1}
+        />
+      );
+    }
+
+    render(<Host />);
+    const toggle = screen.getByRole("button", { name: "OSA metadata" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    // Invalid QID shows an error; valid QID adds a removable pill.
+    const topicInput = screen.getByLabelText("Wikidata topics");
+    fireEvent.change(topicInput, { target: { value: "not-a-qid" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Q110999040");
+
+    fireEvent.change(topicInput, { target: { value: "q42" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByText("Q42")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("License"), { target: { value: "CC-BY-4.0" } });
+    expect(screen.getByLabelText("License")).toHaveValue("CC-BY-4.0");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add date" }));
+    expect(screen.getByLabelText("Additional date 1 value")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add proof point" }));
+    expect(screen.getByLabelText("Proof point 1 latitude")).toBeInTheDocument();
   });
 });
