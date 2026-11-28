@@ -1,12 +1,17 @@
 import logging
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 
-from app.dependencies import DB
+from app.dependencies import DB, CurrentUser
 from app.models.conflict import Conflict, event_conflicts
 from app.models.event import Event
 from app.ratelimit import authenticated_read_quota, limiter
 from app.schemas.conflict import ConflictRead
+from app.services.conflicts import (
+    SUGGESTED_CONFLICTS_DEFAULT_LIMIT,
+    SUGGESTED_CONFLICTS_MAX_LIMIT,
+    suggested_conflicts,
+)
 from app.services.event_filters import visible_events
 from app.services.pagination import REFERENTIAL_MAX_ROWS
 
@@ -43,3 +48,15 @@ def list_conflicts(request: Request, db: DB, used: bool = False):
             REFERENTIAL_MAX_ROWS,
         )
     return rows
+
+
+@router.get("/suggested", response_model=list[ConflictRead])
+@limiter.limit("60/minute")
+def list_suggested_conflicts(
+    request: Request,
+    current_user: CurrentUser,
+    db: DB,
+    limit: int = Query(SUGGESTED_CONFLICTS_DEFAULT_LIMIT, ge=1, le=SUGGESTED_CONFLICTS_MAX_LIMIT),
+):
+    """Return the conflicts a form offers in one click: your most used, then the platform's."""
+    return suggested_conflicts(db, current_user.id, limit=limit)

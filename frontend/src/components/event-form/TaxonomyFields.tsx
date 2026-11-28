@@ -17,6 +17,8 @@ import type { ReadableError } from "@/lib/errors";
 export interface TaxonomyState {
   /** Fetched whole once (~800 rows), filtered client-side. */
   conflicts: Conflict[];
+  /** `GET /conflicts/suggested`, empty until loaded or when the load fails. */
+  suggestedConflicts: Conflict[];
   /** Null once the conflicts are loaded; otherwise the message to surface. A pending or failed
    *  load is recoverable, not a missing field: judging the floor against an empty list would
    *  report the conflict missing. */
@@ -30,26 +32,34 @@ export interface TaxonomyState {
   conflictsError: ReadableError | null;
 }
 
-export function useTaxonomy(): TaxonomyState {
+export function useTaxonomy(enabled = true): TaxonomyState {
   // useState, not useApiResource: the pickers append created tags via setTags.
   const [tags, setTags] = useState<Tag[]>([]);
   const {
     data: conflictsData,
     error: conflictsError,
     refetch: reloadConflicts,
-  } = useApiResource<Conflict[]>("/conflicts");
+  } = useApiResource<Conflict[]>(enabled ? "/conflicts" : null);
 
-  const { data: suggestedData } = useApiResource<Tag[]>("/tags/suggested");
+  const { data: suggestedConflictsData } = useApiResource<Conflict[]>(
+    enabled ? "/conflicts/suggested" : null,
+  );
+  const { data: suggestedData } = useApiResource<Tag[]>(enabled ? "/tags/suggested" : null);
 
   // Stable references: `?? []` would mint a new array each render.
   const conflicts = useMemo(() => conflictsData ?? [], [conflictsData]);
+  const suggestedConflicts = useMemo(
+    () => suggestedConflictsData ?? [],
+    [suggestedConflictsData],
+  );
   const suggestedTags = useMemo(() => suggestedData ?? [], [suggestedData]);
 
   useEffect(() => {
+    if (!enabled) return;
     apiFetch<Tag[]>("/tags")
       .then(setTags)
       .catch(() => {});
-  }, []);
+  }, [enabled]);
 
   const blockedMessage =
     conflicts.length > 0
@@ -60,6 +70,7 @@ export function useTaxonomy(): TaxonomyState {
 
   return {
     conflicts,
+    suggestedConflicts,
     blockedMessage,
     tags,
     setTags,

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 import { ApiError } from "@/lib/api";
 
 import { EventFormShell, useEventForm } from "@/components/event-form/EventFormFields";
+import type { TaxonomyState } from "@/components/event-form/TaxonomyFields";
 import {
   PUBLISH_CONFIRM,
   PublishActions,
@@ -72,7 +73,13 @@ export function EventEditForm({
   redirectTo,
   isOwner,
   queue,
+  taxonomy,
+  onDone,
   onCreditChanged,
+  panels,
+  rail,
+  railLabel,
+  narrowRail,
 }: {
   geo: EventDetail;
   /** Where a save or a close lands, and the back fallback. A published request opens its event. */
@@ -80,6 +87,11 @@ export function EventEditForm({
   /** Whether the reader owns the row: the close, a request's in-place save and the geolocators
    *  are the owner's. */
   isOwner: boolean;
+  /** Shared taxonomy owned by a multi-row host (the review workspace), so switching detections
+   *  skips refetching conflicts and tags. */
+  taxonomy?: TaxonomyState;
+  /** Runs after a publish, version save, or close when the host owns navigation. */
+  onDone?: () => void;
   /** Runs after the owner changes the geolocators, so the page rereads the row. */
   onCreditChanged?: () => void;
   /** Set when this detection is one step of a review pass over the queue. */
@@ -89,21 +101,26 @@ export function EventEditForm({
     /** Runs on Skip, and after a publish or a rejection. */
     onAdvance: () => void;
   };
+  panels?: ReactNode;
+  rail?: ReactNode;
+  railLabel?: string;
+  narrowRail?: ComponentProps<typeof EventFormShell>["narrowRail"];
 }) {
   const router = useRouter();
   const { refresh: refreshDetectionCount } = useDetectionsCount();
   // Read off the row so the page and the form cannot disagree about the mode.
   const editingPublished = geo.status === "geolocated";
   const isRequest = geo.status === "requested";
-  const finish = queue?.onAdvance ?? (() => router.push(redirectTo));
+  const finish = onDone ?? queue?.onAdvance ?? (() => router.push(redirectTo));
 
-  const form = useEventForm(geo);
+  const form = useEventForm(geo, taxonomy);
   // The publish posts the picks; Save request posts none.
-  const draftCredit = useDraftGeolocatorsByline();
+  const draftCredit = useDraftGeolocatorsByline(geo.id);
 
   // Edit only: a publish files version 0, which keeps no note of its own.
   const [editNote, setEditNote] = useState("");
   const [closing, setClosing] = useState(false);
+  const [lastGeoId, setLastGeoId] = useState(geo.id);
 
   const versionState = (): EventVersionFormState => ({
     ...form.fields,
@@ -174,6 +191,13 @@ export function EventEditForm({
     resetAll: () => writes.reset(),
   });
   const writes = writeGroup(submit, saveRequest);
+
+  if (geo.id !== lastGeoId) {
+    setLastGeoId(geo.id);
+    setEditNote("");
+    setClosing(false);
+    writes.reset();
+  }
 
   const title = editingPublished
     ? "Edit geolocation"
@@ -278,6 +302,10 @@ export function EventEditForm({
       }
       backFallback={redirectTo}
       actions={actions}
+      panels={panels}
+      rail={rail}
+      railLabel={railLabel}
+      narrowRail={narrowRail}
       formId={EDIT_FORM_ID}
       onSubmit={submit.action.attempt}
       fields={{ row: geo, siteLinks: !isRequest }}

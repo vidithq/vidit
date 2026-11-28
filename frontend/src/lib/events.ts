@@ -114,8 +114,8 @@ export function detectionsPath(
   return `/events/detections?page=${page}&per_page=${perPage}&readiness=${readiness}`;
 }
 
-export function detectionsReviewPath(): string {
-  return detectionsPath(1, DETECTIONS_REVIEW_QUEUE);
+export function detectionsReviewPath(readiness: DetectionReadiness = "all"): string {
+  return detectionsPath(1, DETECTIONS_REVIEW_QUEUE, readiness);
 }
 
 type EventView = NonNullable<

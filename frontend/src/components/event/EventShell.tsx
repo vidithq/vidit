@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { PageShell } from "@/components/ui/PageShell";
 import { EventLayout, type EventLayoutSlots } from "@/components/event/EventLayout";
@@ -29,6 +29,9 @@ export function EventShell({
   actions,
   panels,
   body,
+  rail,
+  railLabel,
+  narrowRail,
 }: {
   /** The event title, or a form's page name, which `titleField` hides. */
   title: ReactNode;
@@ -44,6 +47,10 @@ export function EventShell({
   /** The panels the actions open, a version's banner. */
   panels?: ReactNode;
   body?: EventLayoutSlots;
+  /** Optional sticky right rail beside the body (the detections review queue). */
+  rail?: ReactNode;
+  railLabel?: string;
+  narrowRail?: ComponentProps<typeof PageShell>["narrowRail"];
 }) {
   return (
     <>
@@ -59,6 +66,9 @@ export function EventShell({
         subtitle={byline}
         stickyActions={actions?.pinned}
         headerSide={actions?.below ?? null}
+        rail={rail}
+        railLabel={railLabel}
+        narrowRail={narrowRail}
       >
         {panels}
         {body && <EventLayout {...body} />}

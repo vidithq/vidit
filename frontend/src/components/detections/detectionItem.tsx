@@ -1,17 +1,31 @@
 import type { ItemData } from "@/components/ui/Item";
 import { Pill } from "@/components/ui/Pill";
 import { SourceLabel } from "@/components/ui/SourceLabel";
-import { batchCompletionBlockers } from "@/lib/events";
+import { batchCompletionBlockers, type DetectionReadiness } from "@/lib/events";
 import { formatDate } from "@/lib/format";
 import { eventItem } from "@/lib/items";
-import { eventEditHref } from "@/lib/routes";
+import { detectionsQueueHref } from "@/lib/routes";
 import { firstSourceUrl } from "@/lib/sources";
 import type { DetectedVia, EventDetail } from "@/types";
+
+/** The queue's one filter, answered by the server over the whole queue. */
+export const DETECTION_FILTERS: { value: DetectionReadiness; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "ready", label: "Ready" },
+  { value: "incomplete", label: "Incomplete" },
+];
+
+/** The empty line per filter, naming the set that came back empty. */
+export const DETECTION_EMPTY: Record<DetectionReadiness, string> = {
+  all: "Nothing left to review.",
+  ready: "No ready detections.",
+  incomplete: "No incomplete detections.",
+};
 
 /** The badge text for an incomplete detection, in the queue filter's word. One missing piece is
  * named (the common case, and it tells the analyst whether it is worth opening); several collapse
  * to a count, since joined names outgrew the row and the edit form names them in place. */
-function incompleteLabel(blockers: string[]): string {
+export function incompleteLabel(blockers: string[]): string {
   return blockers.length === 1
     ? `Incomplete: ${blockers[0]}`
     : `Incomplete: ${blockers.length} pieces`;
@@ -52,6 +66,6 @@ export function detectionItem(detection: EventDetail): ItemData {
         {ready ? "Ready to review" : incompleteLabel(blockers)}
       </Pill>
     ),
-    href: eventEditHref(detection.id, true),
+    href: detectionsQueueHref(detection.owner.username, detection.id),
   };
 }

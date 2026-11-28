@@ -223,7 +223,7 @@ export function GeolocatorsByline({
  * they pick, faded until the publish invites them. Nothing is sent from the byline: `invitees`
  * are the picked usernames, which only the publish posts.
  */
-export function useDraftGeolocatorsByline(): {
+export function useDraftGeolocatorsByline(resetKey?: string): {
   byline: ReactNode;
   invitees: string[];
   /** The accounts picked so far, which the submit form's stored draft keeps. */
@@ -233,6 +233,12 @@ export function useDraftGeolocatorsByline(): {
   const { user } = useAuth();
   const [picked, setPicked] = useState<Account[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [lastKey, setLastKey] = useState(resetKey);
+  if (resetKey !== lastKey) {
+    setLastKey(resetKey);
+    setPicked([]);
+    setError(null);
+  }
   const add = (account: Account) => {
     const name = accountName(account);
     // The reader owns the event once it is published, so they hold the first credit.

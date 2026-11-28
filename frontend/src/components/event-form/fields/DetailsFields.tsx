@@ -99,6 +99,7 @@ export function DetailsFields({
         selectedTagIds={selectedTagIds}
         setSelectedTagIds={setSelectedTagIds}
         conflicts={taxonomy.conflicts}
+        suggestedConflicts={taxonomy.suggestedConflicts}
         selectedConflictIds={selectedConflictIds}
         setSelectedConflictIds={setSelectedConflictIds}
         conflictInvalid={conflictInvalid}

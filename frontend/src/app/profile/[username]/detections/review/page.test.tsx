@@ -2,69 +2,45 @@ import { render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const replace = vi.fn();
+let queryId: string | null = null;
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace, back: vi.fn() }),
   useParams: () => ({ username: "ana" }),
+  useSearchParams: () => new URLSearchParams(queryId ? `id=${queryId}` : ""),
 }));
 
-vi.mock("@/hooks/useRequireAuth", () => import("@/test/requireAuthStub"));
-
-import { useApiResource } from "@/test/apiResourceStub";
-vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
-
 import { recordNavigation } from "@/lib/navigation";
-import type { EventDetail } from "@/types";
 
-import DetectionReviewPage from "./page";
-
-function detectionFixture(id: string): EventDetail {
-  return { id, title: `Detection ${id}` } as EventDetail;
-}
-
-function queue(items: EventDetail[]) {
-  useApiResource.mockReturnValue({
-    data: { items, total: items.length, page: 1, per_page: 100 },
-    error: null,
-  });
-}
+import DetectionReviewRedirectPage from "./page";
 
 beforeEach(() => {
+  replace.mockClear();
+  queryId = null;
   window.sessionStorage.clear();
 });
 
-describe("the review entry", () => {
-  it("opens the first detection of the queue on its own URL", async () => {
-    queue([detectionFixture("d7"), detectionFixture("d8")]);
-    render(<DetectionReviewPage />);
-    // The pass lives on the edit route; this page is replaced in history so Back lands on the queue.
-    await waitFor(() =>
-      expect(replace).toHaveBeenCalledWith("/events/d7/edit?queue=1")
-    );
+describe("the legacy review route", () => {
+  it("redirects straight to the unified detections workspace", async () => {
+    render(<DetectionReviewRedirectPage />);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/profile/ana/detections"));
   });
 
-  it("falls back to the queue list when there is nothing to review", async () => {
-    queue([]);
-    render(<DetectionReviewPage />);
-    await waitFor(() =>
-      expect(replace).toHaveBeenCalledWith("/profile/ana/detections")
-    );
+  it("preserves ?id= when redirecting", async () => {
+    queryId = "d7";
+    render(<DetectionReviewRedirectPage />);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d7"));
   });
-});
 
-describe("the review entry's trace", () => {
-  it("keeps itself out of the back-stack before handing over", async () => {
-    queue([detectionFixture("d7")]);
-    render(<DetectionReviewPage />);
+  it("keeps itself out of the back-stack before redirecting", async () => {
+    render(<DetectionReviewRedirectPage />);
     await waitFor(() => expect(replace).toHaveBeenCalled());
 
-    // This page's redirect must record nothing in the back-stack, or Back would redirect again.
     recordNavigation("/profile/ana/detections/review");
     expect(window.sessionStorage.getItem("vidit:nav-stack")).toBeNull();
 
-    // One-shot: the hop after it records as usual.
-    recordNavigation("/events/d7/edit");
-    expect(
-      JSON.parse(window.sessionStorage.getItem("vidit:nav-stack") ?? "[]")
-    ).toEqual(["/events/d7/edit"]);
+    recordNavigation("/profile/ana/detections");
+    expect(JSON.parse(window.sessionStorage.getItem("vidit:nav-stack") ?? "[]")).toEqual([
+      "/profile/ana/detections",
+    ]);
   });
 });
