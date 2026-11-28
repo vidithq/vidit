@@ -968,7 +968,7 @@ The handle is the H1 beside the avatar, the event page's grammar. The metadata l
 
 #### Linked accounts
 
-Each platform shows its brand mark alone, so the weight stays on the handle that titles the page. A value that does not parse as an account renders nothing.
+Linked accounts sit in a left-aligned row under the metadata line in `IdentityLines`, keeping the top-right action cluster for page actions alone. Each platform shows its brand mark alone, so the weight stays on the handle that titles the page. A value that does not parse as an account renders nothing, and an empty set renders no row.
 
 #### Work blocks
 
