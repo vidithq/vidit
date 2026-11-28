@@ -19,6 +19,9 @@ export const WRITE_FALLBACK = {
 export const REQUEST_SITE_LINKS =
   "A request links to no site. Remove the linked sites, or publish a geolocation.";
 
+/** Why a write holds while a proof image is staging through `POST /uploads`. */
+export const PROOF_UPLOADS_RUNNING_MESSAGE = "Wait for the proof images to finish uploading.";
+
 /** One write of an event form, as `PublishActions` and `writeGroup` read it. */
 interface EventWrite {
   action: PublishAction;
@@ -38,8 +41,9 @@ interface EventWrite {
  *    be told from one still loading, so the banner says which.
  * 3. The floor: every missing field turns red at once.
  * 4. A request write with Linked sites: only a published event links to a site.
- * 5. The sources' hold (`sourcesBlockWrite`): a running upload, or a pasted snapshot that cannot
- *    be one. An upload usually clears itself, so it never hides a field the reader has to fill.
+ * 5. The uploads' hold (`sourcesBlockWrite` and `form.proofUploading`): a running source or proof
+ *    upload, or a pasted snapshot that cannot be one. An upload usually clears itself, so it never
+ *    hides a field the reader has to fill.
  * 6. `extraCheck`, the surface's own refusal.
  *
  * A refusal at 2, 4, 5 or 6 prints in the banner.
@@ -101,7 +105,11 @@ export function useEventWrite<R>(
       if (floor === "request" && form.siteLinks.links.length > 0) {
         return hold(REQUEST_SITE_LINKS);
       }
-      const blocked = sourcesBlockWrite(form.fields.sources) ?? extraCheck?.() ?? null;
+      const blocked =
+        sourcesBlockWrite(form.fields.sources) ??
+        (form.proofUploading ? PROOF_UPLOADS_RUNNING_MESSAGE : null) ??
+        extraCheck?.() ??
+        null;
       return blocked === null || hold(blocked);
     },
     write: () => void mutation.run(),

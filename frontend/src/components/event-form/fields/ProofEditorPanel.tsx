@@ -14,9 +14,8 @@ const RichTextEditor = dynamic(
 interface ProofEditorPanelProps {
   proof: string | null;
   onChange: (proof: string) => void;
-  /** Local inline images, uploaded as `proof_files[]` at publish. */
-  proofFiles?: readonly File[];
-  onProofFilesChange?: (files: File[]) => void;
+  /** Fires while a proof image is staging through `POST /uploads`. */
+  onUploadingChange?: (uploading: boolean) => void;
   invalid?: boolean;
 }
 
@@ -28,13 +27,12 @@ export const PROOF_GUIDE_LINK = (
 );
 
 /** The form's proof card: the event page's `ProofSection` holding the dynamically loaded proof
- *  editor. The editor reads both seeds once: on a remount, the current `proof` and its staged
- *  files restore the draft, inline images included. */
+ *  editor. The editor reads `proof` once: on a remount, the current `proof` restores the draft,
+ *  staged proof images included. */
 export function ProofEditorPanel({
   proof,
   onChange,
-  proofFiles,
-  onProofFilesChange,
+  onUploadingChange,
   invalid = false,
 }: ProofEditorPanelProps) {
   return (
@@ -42,9 +40,8 @@ export function ProofEditorPanel({
       <RichTextEditor
         bare
         initialContent={proof}
-        initialProofFiles={proofFiles}
         onChange={onChange}
-        onProofFilesChange={onProofFilesChange}
+        onUploadingChange={onUploadingChange}
       />
     </ProofSection>
   );

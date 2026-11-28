@@ -186,6 +186,7 @@ describe("SourcesField", () => {
   const stagedFile = (id: string) => ({
     id,
     kind: "image",
+    purpose: "source",
     sha256: "0",
     original_filename: `${id}.png`,
     storage_url: `https://cdn/uploads/${id}.png`,
@@ -284,6 +285,7 @@ describe("SourcesField", () => {
     const staged = (id: string) => ({
       id,
       kind: "image",
+      purpose: "source",
       sha256: "0",
       original_filename: null,
       storage_url: `https://cdn/uploads/${id}`,
@@ -325,6 +327,7 @@ describe("SourcesField", () => {
     const staged = (id: string) => ({
       id,
       kind: "image",
+      purpose: "source",
       sha256: "0",
       original_filename: "footage.jpg",
       storage_url: `https://cdn/uploads/${id}.jpg`,

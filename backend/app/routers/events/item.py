@@ -1,12 +1,9 @@
 """Single-event routes by id."""
 
-import asyncio
 import uuid
 
 from fastapi import (
     APIRouter,
-    Depends,
-    Form,
     HTTPException,
     Query,
     Request,
@@ -15,24 +12,23 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
-from app.models.event import TITLE_MAX_LENGTH, Event, EventVersion
+from app.models.event import Event, EventVersion
 from app.ratelimit import authenticated_read_quota, limiter
 from app.routers.events._common import (
     DETAIL_LOADS,
-    GEOLOCATOR_INVITES_FIELD_DESCRIPTION,
-    EventFormFields,
     build_event_read,
     build_version_read,
-    parse_geolocator_invites,
+    event_form_from,
     readable_events,
     resolve_live_event,
     resolve_readable_event,
 )
 from app.schemas.collection import CollectionMembershipRead
 from app.schemas.event import (
-    VERSION_NOTE_MAX_LENGTH,
     EventCloseRequest,
     EventRead,
+    EventRequestWrite,
+    EventVersionCreate,
     EventVersionList,
     EventVersionRead,
 )
@@ -81,32 +77,25 @@ def get_event(request: Request, event_id: uuid.UUID, db: DB, current_user: Optio
     return read
 
 
-# The two multipart writes are plain ``def`` driving their async service
-# through ``asyncio.run``, so their queries and the row lock held across the
-# upload stay off the event loop (``engineering.md``, Request concurrency).
-
-
 @router.put("/{event_id}/request", response_model=EventRead)
 @limiter.limit("30/minute")
 def update_event_request(
     request: Request,
     event_id: uuid.UUID,
+    body: EventRequestWrite,
     current_user: CurrentUser,
     db: DB,
-    title: str = Form(..., min_length=1, max_length=TITLE_MAX_LENGTH),
-    # The approximate guess a request may carry: both halves or neither.
-    lat: float | None = Form(None),
-    lng: float | None = Form(None),
-    fields: EventFormFields = Depends(),
 ):
     """Correct an open request, overwriting it in place (owner-only)."""
-    form = fields.parse(title, reject_blank_title=True)
     # The service re-checks ownership and status under the row lock (race-free).
     geo = resolve_live_event(db, event_id)
-    edited = asyncio.run(
-        events_service.update_request(
-            db, geo=geo, current_user=current_user, form=form, lat=lat, lng=lng
-        )
+    edited = events_service.update_request(
+        db,
+        geo=geo,
+        current_user=current_user,
+        form=event_form_from(body),
+        lat=body.lat,
+        lng=body.lng,
     )
     return _serialize_event(db, edited)
 
@@ -116,38 +105,23 @@ def update_event_request(
 def save_event_version(
     request: Request,
     event_id: uuid.UUID,
+    body: EventVersionCreate,
     current_user: CurrentUser,
     db: DB,
-    title: str = Form(..., min_length=1, max_length=TITLE_MAX_LENGTH),
-    lat: float = Form(...),
-    lng: float = Form(...),
-    # The editor's note, stored on the version this edit supersedes.
-    note: str | None = Form(None, max_length=VERSION_NOTE_MAX_LENGTH),
-    version_no: int | None = Form(
-        None,
-        ge=0,
-        description="The version the form was loaded at; a row that moved past it answers 409.",
-    ),
-    geolocator_invites: str | None = Form(None, description=GEOLOCATOR_INVITES_FIELD_DESCRIPTION),
-    fields: EventFormFields = Depends(),
 ):
     """Publish a request or a detection, or correct a published event, filing a version."""
-    form = fields.parse(title)
-    invites = parse_geolocator_invites(geolocator_invites)
     # The service re-checks ownership and status under the row lock (race-free).
     geo = resolve_live_event(db, event_id)
-    edited = asyncio.run(
-        events_service.save_version(
-            db,
-            geo=geo,
-            current_user=current_user,
-            form=form,
-            lat=lat,
-            lng=lng,
-            note=note,
-            expected_version=version_no,
-            geolocator_invites=invites,
-        )
+    edited = events_service.save_version(
+        db,
+        geo=geo,
+        current_user=current_user,
+        form=event_form_from(body),
+        lat=body.lat,
+        lng=body.lng,
+        note=body.note,
+        expected_version=body.version_no,
+        geolocator_invites=[invite.username for invite in body.geolocator_invites],
     )
     return _serialize_event(db, edited)
 

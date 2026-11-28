@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.models.media import MediaKind
+from app.models.media import MediaKind, MediaRole
 from app.models.source import (
     DOCUMENT_SOURCE_KINDS,
     SOURCE_TITLE_MAX_LENGTH,
@@ -157,10 +157,12 @@ class SourceRead(BaseModel):
 
 
 class UploadRead(BaseModel):
-    """A staged source file, referenced by a source's ``upload_id`` until ``expires_at``."""
+    """A staged file, referenced by a source's ``upload_id`` or an event's proof body until
+    ``expires_at``."""
 
     id: uuid.UUID
     kind: MediaKind
+    purpose: MediaRole
     sha256: str
     original_filename: str | None
     # Where the stored file renders, so the form can preview it.

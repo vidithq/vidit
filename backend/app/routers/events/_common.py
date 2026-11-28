@@ -1,35 +1,26 @@
 """Helpers the events sub-routers share, kept here so none imports another."""
 
 import uuid
-from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import File, Form, HTTPException, UploadFile
-from pydantic import Field, TypeAdapter, ValidationError
+from fastapi import HTTPException
 from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.event import Event, EventVersion
 from app.models.source import Source
 from app.models.user import User
-from app.routers._forms import (
-    parse_json_id_list,
-    parse_optional_iso_date,
-    parse_optional_iso_time,
-)
 from app.schemas.event import (
     EventList,
     EventRead,
     EventVersionRead,
-    GeolocatorInviteCreate,
+    EventWriteBase,
 )
-from app.schemas.source import SourceCreate
 from app.services.event_filters import visible_events
 from app.services.events.form import EventForm
 from app.services.events.sources import build_source_read
 from app.services.geolocator_credit import (
     CREDIT_LOAD,
-    MAX_EVENT_GEOLOCATORS,
     live_geolocators,
 )
 from app.services.thumbnails import thumbnail_loads, thumbnail_media
@@ -54,86 +45,18 @@ DETAIL_LOADS = (
     selectinload(Event.detection),
 )
 
-_SOURCES_ADAPTER = TypeAdapter(list[SourceCreate])
 
-# Past the cap every list fails ``too_many_geolocators``; the bound keeps the parse small.
-_INVITES_ADAPTER: TypeAdapter[list[GeolocatorInviteCreate]] = TypeAdapter(
-    Annotated[list[GeolocatorInviteCreate], Field(max_length=MAX_EVENT_GEOLOCATORS)]
-)
-
-GEOLOCATOR_INVITES_FIELD_DESCRIPTION = (
-    "JSON array of GeolocatorInviteCreate: the analysts invited to share the credit once the "
-    "event is published, in the same transaction."
-)
-
-SOURCES_FIELD_DESCRIPTION = (
-    "JSON array of SourceCreate: the event's whole source list, which replaces the stored one."
-)
-
-
-def _parse_json_field[T](adapter: TypeAdapter[list[T]], raw: str | None, *, field: str) -> list[T]:
-    """A JSON-array form field; absent is an empty list. A 422 names the failing entry, as a
-    JSON body would."""
-    if raw is None or not raw.strip():
-        return []
-    try:
-        return adapter.validate_json(raw)
-    except ValidationError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=[
-                {**error, "loc": ["body", field, *error["loc"]]}
-                for error in exc.errors(include_url=False, include_context=False)
-            ],
-        ) from exc
-
-
-def parse_sources(raw: str | None) -> list[SourceCreate]:
-    return _parse_json_field(_SOURCES_ADAPTER, raw, field="sources")
-
-
-def parse_geolocator_invites(raw: str | None) -> list[str]:
-    """The ``geolocator_invites`` form field: the usernames of a JSON array of
-    ``GeolocatorInviteCreate``."""
-    invites = _parse_json_field(_INVITES_ADAPTER, raw, field="geolocator_invites")
-    return [invite.username for invite in invites]
-
-
-@dataclass(frozen=True)
-class EventFormFields:
-    """The multipart fields every event write posts but the title, as sent; a dependency of the
-    four writes.
-
-    Each write declares its own ``title`` field and its own title rule. Parsed in the handler
-    (:meth:`parse`), not here, so the rate limit counts a malformed form.
-    """
-
-    # No ``max_length``: ``date.fromisoformat`` is the source of truth (a cap of 10 would
-    # reject ``2026-05-01T00:00:00`` with a generic 422).
-    occurred_date: str | None = Form(None)
-    occurred_time: str | None = Form(None)
-    proof: str | None = Form(None)
-    tag_ids: str | None = Form(None)
-    conflict_ids: str | None = Form(None)
-    sources: str = Form(..., description=SOURCES_FIELD_DESCRIPTION)
-    # Matched to the proof's ``placeholder://`` srcs.
-    proof_files: list[UploadFile] | None = File(None)
-
-    def parse(self, title: str, *, reject_blank_title: bool = False) -> EventForm:
-        parsed_sources = parse_sources(self.sources)
-        if reject_blank_title and not title.strip():
-            raise HTTPException(status_code=400, detail="title is required")
-        return EventForm(
-            title=title,
-            proof_data=self.proof or None,
-            tag_ids=parse_json_id_list(self.tag_ids, field="tag_ids"),
-            conflict_ids=parse_json_id_list(self.conflict_ids, field="conflict_ids"),
-            # Form(str) does not validate the shape; a raw value would 500 at flush.
-            occurred_date=parse_optional_iso_date(self.occurred_date, field="occurred_date"),
-            occurred_time=parse_optional_iso_time(self.occurred_time, field="occurred_time"),
-            sources=parsed_sources,
-            proof_files=self.proof_files or [],
-        )
+def event_form_from(body: EventWriteBase) -> EventForm:
+    """Convert a validated JSON write body into the service layer's :class:`EventForm`."""
+    return EventForm(
+        title=body.title,
+        proof_data=body.proof,
+        tag_ids=body.tag_ids,
+        conflict_ids=body.conflict_ids,
+        occurred_date=body.occurred_date,
+        occurred_time=body.occurred_time,
+        sources=body.sources,
+    )
 
 
 def _or_404(geo: Event | None) -> Event:

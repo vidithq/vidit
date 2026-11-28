@@ -9,7 +9,6 @@ path.
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import UTC, datetime
 
@@ -44,11 +43,10 @@ from tests.conftest import login_as
 from tests.events._helpers import (
     client,
     filed_source,
-    proof_file_part,
-    proof_form_field,
     source_spec,
     sources_field,
     stage_file,
+    staged_proof,
 )
 
 _LIST = "/api/v1/events?view=requested"
@@ -107,8 +105,8 @@ def _make_request(
     return request
 
 
-def _kept(event: Event, *, kind: str | None = "smartphone", **kw) -> str:
-    """The ``sources`` field re-posting every stored source of ``event`` by ``id`` with its
+def _kept(event: Event, *, kind: str | None = "smartphone", **kw) -> list[dict]:
+    """The ``sources`` list re-posting every stored source of ``event`` by ``id`` with its
     own file."""
     return sources_field(
         *(
@@ -124,14 +122,12 @@ def _kept(event: Event, *, kind: str | None = "smartphone", **kw) -> str:
     )
 
 
-def _create_request(user: User, *, files=None, **data):
+def _create_request(user: User, **data):
     """``POST /events/requests`` as ``user``, with one filed direct source unless ``sources``
     is given."""
     if "sources" not in data:
         data["sources"] = filed_source(user, url="https://example.com/post/1", kind="unknown")
-    return client.post(
-        "/api/v1/events/requests", headers=login_as(client, user), data=data, files=files
-    )
+    return client.post("/api/v1/events/requests", headers=login_as(client, user), json=data)
 
 
 def test_list_filters_by_status(db, author):
@@ -202,15 +198,15 @@ def test_create_requires_authentication():
 
 def test_create_requires_the_sources_field(author):
     response = client.post(
-        "/api/v1/events/requests", headers=login_as(client, author), data={"title": "x"}
+        "/api/v1/events/requests", headers=login_as(client, author), json={"title": "x"}
     )
     assert response.status_code == 422
 
 
 def test_create_rejects_blank_title(author):
     response = _create_request(author, title="   ")
-    assert response.status_code == 400
-    assert "title" in response.json()["detail"].lower()
+    assert response.status_code == 422
+    assert any(err["loc"] == ["body", "title"] for err in response.json()["detail"])
 
 
 def test_create_rejects_blank_source_url(author):
@@ -240,13 +236,13 @@ def test_create_rejects_unsanitisable_proof(author):
 
 
 def test_create_rejects_half_typed_coordinate_guess(author):
-    response = _create_request(author, title="ok", lat="48.5")
+    response = _create_request(author, title="ok", lat=48.5)
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "invalid_coordinates"
 
 
 def test_create_happy_path(db, author, free_tag):
-    response = _create_request(author, title="Footage from a strike", tag_ids=f'["{free_tag.id}"]')
+    response = _create_request(author, title="Footage from a strike", tag_ids=[str(free_tag.id)])
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["status"] == STATUS_REQUESTED
@@ -267,7 +263,7 @@ def test_create_happy_path(db, author, free_tag):
 
 def test_create_accepts_coordinate_guess(author):
     """The guess round-trips without promoting the row out of ``requested``."""
-    response = _create_request(author, title="Roughly here", lat="48.5", lng="34.5")
+    response = _create_request(author, title="Roughly here", lat=48.5, lng=34.5)
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["status"] == STATUS_REQUESTED
@@ -295,16 +291,14 @@ def test_create_request_keeps_proof_image(db, author):
     response = _create_request(
         author,
         title="Request with a proof image",
-        proof=proof_form_field(),
-        files=[proof_file_part()],
+        proof=staged_proof(author),
     )
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["status"] == "requested"
     srcs = extract_image_srcs(body["proof"])
     assert len(srcs) == 1
-    assert srcs[0].startswith("http")  # placeholder rewritten to the landed URL
-    assert "placeholder://" not in body["proof"]
+    assert srcs[0].startswith("http")
 
     proof_rows = db.query(Media).filter(Media.event_id == uuid.UUID(body["id"])).all()
     assert [m.storage_url for m in proof_rows] == srcs
@@ -341,7 +335,7 @@ def test_create_request_drops_unsafe_proof_image_src(author):
 def test_create_rejects_invalid_occurred_date(author):
     response = _create_request(author, title="x", occurred_date="not-a-date")
     assert response.status_code == 422
-    assert "occurred_date" in response.json()["detail"].lower()
+    assert any(err["loc"] == ["body", "occurred_date"] for err in response.json()["detail"])
 
 
 def test_create_populates_sha256_on_media(db, author):
@@ -404,24 +398,22 @@ def test_close_rejected_on_terminal_state(db, author):
     assert response.json()["detail"]["code"] == "invalid_state"
 
 
-def _geolocate_fulfilment(request_id, fulfiller, conflict, sources: str, **overrides):
-    """POST the geolocate form that fulfils a requested event; only the proof image is
-    new."""
-    data = {
+def _geolocate_fulfilment(request_id, fulfiller, conflict, sources, **overrides):
+    """POST the JSON payload that fulfils a requested event; only the proof image is new."""
+    payload = {
         "title": "Fulfilled from a request",
-        "lat": "48.5",
-        "lng": "34.5",
+        "lat": 48.5,
+        "lng": 34.5,
         "occurred_date": "2026-05-01",
-        "conflict_ids": json.dumps([str(conflict.id)]),
-        "proof": proof_form_field(),
+        "conflict_ids": [str(conflict.id)],
+        "proof": staged_proof(fulfiller),
         "sources": sources,
     }
-    data.update(overrides)
+    payload.update(overrides)
     return client.post(
         f"/api/v1/events/{request_id}/versions",
         headers=login_as(client, fulfiller),
-        data=data,
-        files=[proof_file_part()],
+        json=payload,
     )
 
 
@@ -519,7 +511,7 @@ def test_geolocate_fulfilment_honors_analyst_title_and_tags(
         conflict,
         _kept(request),
         title="Refined title with place name",
-        tag_ids=json.dumps([str(free_tag.id)]),
+        tag_ids=[str(free_tag.id)],
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -532,7 +524,7 @@ def test_geolocate_fulfilment_blocked_without_a_conflict(db, author, second_user
     """The floor applies to fulfilment although the request itself may name no conflict."""
     request = _make_request(db, author=author)
     response = _geolocate_fulfilment(
-        request.id, second_user, conflict, _kept(request), conflict_ids=json.dumps([])
+        request.id, second_user, conflict, _kept(request), conflict_ids=[]
     )
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "conflict_required"
@@ -554,16 +546,16 @@ def test_geolocate_fulfilment_404_for_unknown(author, conflict):
 def _edit_request(request: Event, editor: User, **overrides):
     """Defaults move every field the create form writes and keep the stored sources; override
     one per test."""
-    data = {
+    payload = {
         "title": "Edited title",
         "occurred_date": "2026-05-02",
         "sources": _kept(request, kind="unknown"),
     }
-    data.update(overrides)
+    payload.update(overrides)
     return client.put(
         f"/api/v1/events/{request.id}/request",
         headers=login_as(client, editor),
-        data=data,
+        json=payload,
     )
 
 
@@ -583,7 +575,7 @@ def test_edit_request_overwrites_in_place_without_a_version(db, author, free_tag
         sources=sources_field(
             source_spec(None, id=str(stored.id), media_id=str(stored.media.id), links=links)
         ),
-        tag_ids=json.dumps([str(free_tag.id)]),
+        tag_ids=[str(free_tag.id)],
         proof="<p></p>",
     )
     assert response.status_code == 200, response.text
@@ -620,7 +612,7 @@ def test_edit_request_moves_the_coordinate_guess(db, author):
     request = _make_request(db, author=author)
     request_id = request.id
 
-    placed = _edit_request(request, author, lat="48.5", lng="34.5")
+    placed = _edit_request(request, author, lat=48.5, lng=34.5)
     assert placed.status_code == 200, placed.text
     assert placed.json()["coords"] == {"lat": 48.5, "lng": 34.5}
 
@@ -659,7 +651,7 @@ def test_edit_request_clears_the_occurred_date(db, author):
     assert dated.status_code == 200, dated.text
     assert dated.json()["occurred_date"] == "2026-05-02"
 
-    cleared = _edit_request(request, author, occurred_date="")
+    cleared = _edit_request(request, author, occurred_date=None)
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["occurred_date"] is None
 
@@ -700,7 +692,7 @@ def test_edit_request_keeps_the_requested_at_stamp(db, author):
     assert edited.title == "Edited title"
 
 
-async def test_edit_request_loses_the_race_to_a_fulfilment(db, author):
+def test_edit_request_loses_the_race_to_a_fulfilment(db, author):
     """A publish committing between the router's row resolution and the service's
     locked re-read makes the edit refuse (409) on the post-lock status. Service-level:
     the stale row goes straight to ``update_request`` while a second session holds the
@@ -723,7 +715,7 @@ async def test_edit_request_loses_the_race_to_a_fulfilment(db, author):
         winner.close()
 
     with pytest.raises(EventStateError):
-        await update_request(
+        update_request(
             db,
             geo=request,
             current_user=author,
@@ -739,7 +731,6 @@ async def test_edit_request_loses_the_race_to_a_fulfilment(db, author):
                         source_spec("https://example.com/raced", kind="unknown")
                     )
                 ],
-                proof_files=[],
             ),
         )
 
@@ -777,7 +768,7 @@ def test_edit_request_requires_authentication(db, author):
     request = _make_request(db, author=author)
     response = client.put(
         f"/api/v1/events/{request.id}/request",
-        data={"title": "Edited title", "sources": _kept(request, kind="unknown")},
+        json={"title": "Edited title", "sources": _kept(request, kind="unknown")},
     )
     assert response.status_code == 401
 
@@ -795,7 +786,7 @@ def test_edit_request_404_for_unknown(author):
     response = client.put(
         f"/api/v1/events/{uuid.uuid4()}/request",
         headers=login_as(client, author),
-        data={"title": "Edited title", "sources": sources_field(source_spec())},
+        json={"title": "Edited title", "sources": sources_field(source_spec())},
     )
     assert response.status_code == 404
 
@@ -803,8 +794,8 @@ def test_edit_request_404_for_unknown(author):
 def test_edit_request_rejects_blank_title(db, author):
     request = _make_request(db, author=author)
     response = _edit_request(request, author, title="   ")
-    assert response.status_code == 400
-    assert response.json()["detail"] == "title is required"
+    assert response.status_code == 422
+    assert any(err["loc"] == ["body", "title"] for err in response.json()["detail"])
 
 
 def test_edit_request_keeps_the_provenance_of_a_bot_opened_row(db, author):

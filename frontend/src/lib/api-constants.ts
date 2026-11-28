@@ -55,10 +55,8 @@ export const MAX_PAGE_SIZE = 100;
 export const MAX_SOURCES_PER_EVENT = 10;
 export const MAX_ZONE_AREA_KM2 = 1000;
 export const MOSAIC_MAX_TILES = 4;
-export const ORIGINAL_FILENAME_MAX_LEN = 255;
 export const PASSWORD_MAX_BYTES = 72;
 export const PASSWORD_MIN_LENGTH = 8;
-export const PROOF_PLACEHOLDER_PREFIX = "placeholder://";
 export const PROOF_TEXT_TAGS = [
   "a",
   "blockquote",

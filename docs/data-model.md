@@ -1455,11 +1455,11 @@ flowchart LR
   end
 
   stage["`**POST /uploads**
-  one source file per request; expires after 24 hours`"]:::spec
+  one source file or proof image per request; expires after 24 hours`"]:::spec
   upload["`**uploads** row
-  a file no event holds yet`"]:::shared
+  a file no event holds yet (purpose: source or proof)`"]:::shared
   write["`**an event write**
-  a source names upload_id or media_id`"]:::spec
+  JSON: sources name upload_id or media_id; proof cites staged URLs`"]:::spec
   source_row["`**media** row, source_id set
   one per source`"]:::shared
   copy_row["`**media** row on another source of the event
@@ -1477,6 +1477,7 @@ flowchart LR
 
   stage --> upload --> write --> source_row
   write --> copy_row
+  write --> proof_row
   source_row --> object
   copy_row --> object
   proof_row --> object
@@ -1508,7 +1509,7 @@ flowchart LR
 
 The model reads a row's role off the foreign key that is set (`Media.role`: `source` or `proof`). Only a source image has `_hero` and `_thumb` derivatives, so the API serves the role on every `MediaRead` and cover tile for clients to pick a derivative.
 
-**Two upload paths.** A source file uploads on its own request before the event write, through [`POST /uploads`](api.md#post-uploads), which stores the object and records an [`uploads`](#uploads) row; the event write names that row in a source's `upload_id` and turns it into the source's `media` row. Keeping every request to one file keeps a video within the request size limit. Proof images still travel inside the event write, as `proof_files` matched to the proof body's `placeholder://` srcs, and become rows with `event_id` set in the same transaction.
+**Two-layer upload.** Every source file and proof image uploads on its own request before the event write, through [`POST /uploads`](api.md#post-uploads), which stores the object and records an [`uploads`](#uploads) row (`purpose='source'` or `purpose='proof'`). The JSON event write references staged source files by `upload_id` and staged proof images by `storage_url` in the proof HTML, promoting each into a `media` row and deleting the `uploads` row in the same transaction. Keeping every upload request to one file keeps a video within the request size limit and keeps event writes free of storage I/O.
 
 **Reference counting.** Two sources of one event may share a stored object through two `media` rows, and a readable [version snapshot](#event_versions) may name an object no row holds any more. A write therefore never deletes an object outright: after the commit, `services/evidence_intake.sweep_unreferenced` deletes the objects that no `media` row and no readable version snapshot names. The event and user hard deletes, the detection purge, a redaction, the detection re-import and the upload reaper all go through the same check. A sweep deletes an image's `_hero` and `_thumb` keys with it whatever its role, so an erasure leaves no derivative behind.
 
@@ -1516,14 +1517,15 @@ The model reads a row's role off the foreign key that is set (`Media.role`: `sou
 
 ### `uploads`
 
-A source file stored ahead of the event write that references it: the first layer of the two-layer upload. A row is a file no event holds yet. The event write that takes it creates the source's `media` row and deletes the `uploads` row ([`services/uploads.py`](../backend/app/services/uploads.py)).
+A source file or proof image stored ahead of the event write that references it: the first layer of the two-layer upload. A row is a file no event holds yet. The event write that takes it creates the `media` row (with `source_id` or `event_id` set) and deletes the `uploads` row ([`services/uploads.py`](../backend/app/services/uploads.py)).
 
 | Column | Type | Constraints |
 |--------|------|-------------|
 | `id` | `UUID` | PK, default `uuid4()`. What a source names as `upload_id`. |
 | `uploader_id` | `UUID` | FK → `users.id` ON DELETE CASCADE, NOT NULL, indexed. Only the uploader may reference the row. |
-| `storage_key` | `TEXT` | NOT NULL. The object's key, under `uploads/`. |
+| `storage_key` | `TEXT` | NOT NULL. The object's key, under `uploads/` for `purpose='source'` or `proof/` for `purpose='proof'`. |
 | `kind` | `VARCHAR(10)` | NOT NULL, CHECK in `('image', 'video')` (constraint `ck_uploads_kind_valid`). |
+| `purpose` | `VARCHAR(10)` | NOT NULL, default `'source'`, CHECK in `('source', 'proof')` (constraint `ck_uploads_purpose_valid`). Separates source uploads from proof image uploads so neither can be promoted into the other slot. |
 | `sha256` | `VARCHAR(64)` | NOT NULL. As on [`media`](#media), carried onto the `media` row. |
 | `original_filename` | `TEXT` | nullable. The sanitized client filename, carried onto the `media` row. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` |
@@ -1533,7 +1535,7 @@ A source file stored ahead of the event write that references it: the first laye
 - `ix_uploads_uploader_id` on `(uploader_id)`. Serves the per-account count and the erasure.
 - `ix_uploads_expires_at` on `(expires_at)`. Backs the reaper.
 
-An account holds at most 20 unexpired rows (`MAX_PENDING_UPLOADS_PER_USER`); the 21st upload is refused with `too_many_uploads`. The import worker runs `reap_expired_uploads` once when it starts and then every hour, whether or not the bot is configured: it deletes the expired rows, then sweeps their objects through the reference count. The hard delete of a user sweeps the account's staged objects, and the foreign key cascade drops the rows.
+An account holds at most 40 unexpired rows (`MAX_PENDING_UPLOADS_PER_USER`, covering both `source` and `proof` uploads); the 41st upload is refused with `too_many_uploads`. The import worker runs `reap_expired_uploads` once when it starts and then every hour, whether or not the bot is configured: it deletes the expired rows, then sweeps their objects through the reference count. The hard delete of a user sweeps the account's staged objects, and the foreign key cascade drops the rows.
 
 ---
 

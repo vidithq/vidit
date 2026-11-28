@@ -19,7 +19,7 @@ from .form import EventForm, commit_form, prepare_form, write_form
 from .rules import _credit_geolocator
 
 
-async def create_with_evidence(
+def create_with_evidence(
     db: Session,
     *,
     current_user: User,
@@ -29,8 +29,7 @@ async def create_with_evidence(
     geolocator_invites: Sequence[str] = (),
 ) -> Event:
     """Create a ``geolocated`` event with its evidence (a direct geolocate) under the full
-    floor. Every check runs before the first upload; a later failure rolls back and sweeps what
-    landed."""
+    floor."""
     validate_coordinates(lat, lng)
     prepared = prepare_form(db, form, geo=None, uploader=current_user, publication=True)
 
@@ -41,6 +40,6 @@ async def create_with_evidence(
     db.flush()
     _credit_geolocator(db, geo, current_user)
     geolocator_credit.invite_on_publish(db, geo=geo, usernames=geolocator_invites)
-    await commit_form(db, geo, form, prepared, sweep_context="event create rollback")
+    commit_form(db, geo, prepared, uploader=current_user, sweep_context="event create rollback")
     points_cache.invalidate()
     return geo

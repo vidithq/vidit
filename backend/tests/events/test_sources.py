@@ -31,30 +31,28 @@ from tests.events._helpers import (
     WORLD_BBOX,
     client,
     filed_source,
-    proof_file_part,
-    proof_form_field,
     source_spec,
     sources_field,
     stage_file,
+    staged_proof,
 )
 
 
-def _create(user, conflict, sources: str, **overrides):
-    form = {
+def _create(user, conflict, sources, **overrides):
+    payload = {
         "title": "Strike",
-        "lat": "48.5",
-        "lng": "34.5",
+        "lat": 48.5,
+        "lng": 34.5,
         "occurred_date": "2026-05-01",
-        "proof": proof_form_field(),
-        "conflict_ids": f'["{conflict.id}"]',
+        "proof": staged_proof(user),
+        "conflict_ids": [str(conflict.id)],
         "sources": sources,
         **overrides,
     }
     return client.post(
         "/api/v1/events",
         headers=login_as(client, user),
-        data=form,
-        files=[proof_file_part()],
+        json=payload,
     )
 
 
@@ -103,7 +101,7 @@ def test_an_edit_that_moves_the_sources_saves_their_new_order(author):
     created = client.post(
         "/api/v1/events/requests",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "Where?",
             "sources": sources_field(
                 source_spec("https://a.example", upload_id=stage_file(author)),
@@ -123,7 +121,7 @@ def test_an_edit_that_moves_the_sources_saves_their_new_order(author):
     edited = client.put(
         f"/api/v1/events/{created.json()['id']}/request",
         headers=login_as(client, author),
-        data={"title": "Where?", "sources": sources_field(kept(c), kept(a), kept(b))},
+        json={"title": "Where?", "sources": sources_field(kept(c), kept(a), kept(b))},
     )
     assert edited.status_code == 200, edited.text
     assert [s["id"] for s in edited.json()["sources"]] == [c["id"], a["id"], b["id"]]
@@ -209,14 +207,14 @@ def test_a_request_needs_its_footage(author):
     without_file = client.post(
         "/api/v1/events/requests",
         headers=headers,
-        data={"title": "Where?", "sources": sources_field(source_spec(kind="unknown"))},
+        json={"title": "Where?", "sources": sources_field(source_spec(kind="unknown"))},
     )
     assert without_file.status_code == 400
     assert without_file.json()["detail"]["code"] == "source_file_required"
     with_file = client.post(
         "/api/v1/events/requests",
         headers=login_as(client, author),
-        data={"title": "Where?", "sources": filed_source(author, kind="unknown")},
+        json={"title": "Where?", "sources": filed_source(author, kind="unknown")},
     )
     assert with_file.status_code == 201, with_file.text
     assert with_file.json()["sources"][0]["kind"] == "unknown"
@@ -266,7 +264,7 @@ def test_a_source_url_must_be_a_web_link(author, conflict):
 
 
 def test_a_malformed_sources_field_is_a_422(author, conflict):
-    response = _create(author, conflict, '[{"level": "primary"}]')
+    response = _create(author, conflict, [{"level": "primary"}])
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"][:3] == ["body", "sources", 0]
 
@@ -288,7 +286,8 @@ def test_an_upload_is_staged_then_taken_by_the_write(db, author, conflict):
     )
     assert staged.status_code == 201, staged.text
     [body] = staged.json()
-    assert body["kind"] == "image" and body["original_filename"] == "strike.jpg"
+    assert body["kind"] == "image" and body["purpose"] == "source"
+    assert body["original_filename"] == "strike.jpg"
     assert datetime.fromisoformat(body["expires_at"]) > datetime.now(UTC) + timedelta(hours=23)
     assert stored_path(storage_key(body["storage_url"])).exists()
 
@@ -315,6 +314,19 @@ def test_an_upload_is_its_uploaders_alone(author, second_user, conflict):
 
 def test_an_unknown_upload_is_refused(author, conflict):
     response = _create(author, conflict, sources_field(source_spec(upload_id=str(uuid.uuid4()))))
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "upload_not_found"
+
+
+def test_a_proof_upload_cannot_be_named_as_a_source_file(author, conflict):
+    staged = client.post(
+        "/api/v1/uploads",
+        headers=login_as(client, author),
+        data={"purpose": "proof"},
+        files={"file": ("proof.jpg", TINY_JPEG, "image/jpeg")},
+    ).json()[0]
+    assert staged["purpose"] == "proof"
+    response = _create(author, conflict, sources_field(source_spec(upload_id=staged["id"])))
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "upload_not_found"
 
@@ -462,13 +474,13 @@ def test_a_source_may_take_a_sibling_sources_file(author, conflict):
     response = client.post(
         f"/api/v1/events/{body['id']}/versions",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "Strike",
-            "lat": "48.5",
-            "lng": "34.5",
+            "lat": 48.5,
+            "lng": 34.5,
             "occurred_date": "2026-05-01",
             "proof": body["proof"],
-            "conflict_ids": f'["{conflict.id}"]',
+            "conflict_ids": [str(conflict.id)],
             "sources": sources_field(
                 source_spec(
                     links=[{"url": "https://example.com/a"}, {"url": "https://example.com/b"}],
@@ -490,7 +502,7 @@ def test_a_request_edit_sweeps_the_file_nothing_names_any_more(db, author):
     created = client.post(
         "/api/v1/events/requests",
         headers=login_as(client, author),
-        data={"title": "Where?", "sources": filed_source(author)},
+        json={"title": "Where?", "sources": filed_source(author)},
     )
     assert created.status_code == 201, created.text
     source = created.json()["sources"][0]
@@ -499,7 +511,7 @@ def test_a_request_edit_sweeps_the_file_nothing_names_any_more(db, author):
     edited = client.put(
         f"/api/v1/events/{created.json()['id']}/request",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "Where?",
             "sources": sources_field(source_spec(id=source["id"], upload_id=replacement)),
         },
@@ -513,7 +525,7 @@ def test_a_source_kept_by_id_keeps_its_file_and_a_dropped_one_goes(db, author):
     created = client.post(
         "/api/v1/events/requests",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "Where?",
             "sources": sources_field(
                 source_spec(upload_id=stage_file(author)),
@@ -525,7 +537,7 @@ def test_a_source_kept_by_id_keeps_its_file_and_a_dropped_one_goes(db, author):
     edited = client.put(
         f"/api/v1/events/{created.json()['id']}/request",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "Where?",
             "sources": sources_field(
                 source_spec(id=kept["id"], media_id=kept["media"]["id"], title="Renamed")
@@ -547,7 +559,7 @@ def test_a_foreign_source_id_is_refused(db, author):
     response = client.post(
         "/api/v1/events/requests",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "Where?",
             "sources": sources_field(
                 source_spec(id=str(other.sources[0].id), upload_id=stage_file(author))

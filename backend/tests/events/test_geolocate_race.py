@@ -14,8 +14,6 @@ test pins ``database.LOCK_TIMEOUT_MS`` and the 409 that answers it.
 
 from __future__ import annotations
 
-import asyncio
-import json
 import threading
 import time
 import uuid
@@ -36,17 +34,16 @@ from app.models.event import (
 from app.models.media import Media
 from app.models.source import Source, SourceLink
 from app.models.user import User
-from app.services import evidence_intake
 from app.services.auth import create_access_token, hash_password
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
+from app.services.events import form as events_form
 from tests._fixtures import fake_sha256
 from tests.conftest import TEST_CSRF_TOKEN, login_as
 from tests.events._helpers import (
     client,
-    proof_file_part,
-    proof_form_field,
     source_spec,
     sources_field,
+    staged_proof,
 )
 
 # Every wait in the shared-loop test is bounded, so a regression fails instead of
@@ -113,17 +110,17 @@ def _make_requested_with_media(db, *, author):
     return request
 
 
-def _fulfilment_form(conflict, request: Event, *, title: str) -> dict[str, str]:
-    """The fulfilment form, keeping the requester's source by ``id`` with its file."""
+def _fulfilment_body(conflict, request: Event, fulfiller: User, *, title: str) -> dict[str, object]:
+    """The fulfilment JSON body, keeping the requester's source by ``id`` with its file."""
     [source] = request.sources
     return {
         "title": title,
-        "lat": "48.5",
-        "lng": "34.5",
+        "lat": 48.5,
+        "lng": 34.5,
         "occurred_date": "2026-05-01",
-        "version_no": "0",
-        "conflict_ids": json.dumps([str(conflict.id)]),
-        "proof": proof_form_field(),
+        "version_no": 0,
+        "conflict_ids": [str(conflict.id)],
+        "proof": staged_proof(fulfiller),
         "sources": sources_field(
             source_spec(_POST_URL, id=str(source.id), media_id=str(source.media.id))
         ),
@@ -135,28 +132,27 @@ def test_concurrent_geolocate_exactly_one_wins(db, author, second_user, third_us
     ``409 version_mismatch``, never a 500 or two winners."""
     request = _make_requested_with_media(db, author=author)
     request_id = request.id
-    form = _fulfilment_form(conflict, request, title="Fulfilled")
+    body_second = _fulfilment_body(conflict, request, second_user, title="Fulfilled by second_user")
+    body_third = _fulfilment_body(conflict, request, third_user, title="Fulfilled by third_user")
 
     statuses: list[int] = []
     bodies: list[dict] = []
     barrier = threading.Barrier(2)
 
-    def worker(fulfiller, title: str) -> None:
+    def worker(fulfiller, payload: dict[str, object]) -> None:
         c = TestClient(app)
         headers = login_as(c, fulfiller)
-        data = {**form, "title": title}
         barrier.wait(timeout=2)
         response = c.post(
             f"/api/v1/events/{request_id}/versions",
             headers=headers,
-            data=data,
-            files=[proof_file_part()],
+            json=payload,
         )
         statuses.append(response.status_code)
         bodies.append(response.json())
 
-    t1 = threading.Thread(target=worker, args=(second_user, "Fulfilled by second_user"))
-    t2 = threading.Thread(target=worker, args=(third_user, "Fulfilled by third_user"))
+    t1 = threading.Thread(target=worker, args=(second_user, body_second))
+    t2 = threading.Thread(target=worker, args=(third_user, body_third))
     t1.start()
     t2.start()
     t1.join(timeout=10)
@@ -215,19 +211,20 @@ def test_a_writer_queued_on_the_row_lock_leaves_the_loop_serving(
     handler back on the loop, the stall lasts until ``lock_timeout``."""
     request = _make_requested_with_media(db, author=author)
     request_id = request.id
-    form = _fulfilment_form(conflict, request, title="")
+    holder_body = _fulfilment_body(conflict, request, second_user, title="By holder")
+    waiter_body = _fulfilment_body(conflict, request, third_user, title="By waiter")
 
     holding = threading.Event()
     release = threading.Event()
-    upload = evidence_intake.upload_proof_image
+    attach = events_form.attach_evidence_and_commit
 
-    async def paused_upload(file, user_id):
+    def paused_attach(*args, **kwargs):
         if not holding.is_set():
             holding.set()
-            await asyncio.to_thread(release.wait, _WAIT_S)
-        return await upload(file, user_id)
+            release.wait(_WAIT_S)
+        return attach(*args, **kwargs)
 
-    monkeypatch.setattr(evidence_intake, "upload_proof_image", paused_upload)
+    monkeypatch.setattr(events_form, "attach_evidence_and_commit", paused_attach)
 
     responses: dict[str, object] = {}
     threads: list[threading.Thread] = []
@@ -252,21 +249,20 @@ def test_a_writer_queued_on_the_row_lock_leaves_the_loop_serving(
             thread.start()
             return thread
 
-        def geolocate(name: str, fulfiller: User) -> None:
+        def geolocate(name: str, fulfiller: User, payload: dict[str, object]) -> None:
             send(
                 name,
                 "POST",
                 f"/api/v1/events/{request_id}/versions",
                 headers=_session_headers(fulfiller),
-                data={**form, "title": f"By {name}"},
-                files=[proof_file_part()],
+                json=payload,
             )
 
         event.listen(engine, "before_cursor_execute", record)
         try:
-            geolocate("holder", second_user)
-            assert holding.wait(_WAIT_S), "the holder never reached its upload"
-            geolocate("waiter", third_user)
+            geolocate("holder", second_user, holder_body)
+            assert holding.wait(_WAIT_S), "the holder never reached the commit"
+            geolocate("waiter", third_user, waiter_body)
             assert _lock_waiter_appears(db), "the waiter never queued on the row lock"
             probe = send("health", "GET", "/health")
             probe.join(_PROBE_S)
@@ -300,7 +296,7 @@ def test_a_lock_wait_past_the_timeout_answers_409(db, author, second_user, confl
     request = _make_requested_with_media(db, author=author)
     request_id = request.id
     headers = login_as(client, second_user)
-    form = _fulfilment_form(conflict, request, title="Never lands")
+    payload = _fulfilment_body(conflict, request, second_user, title="Never lands")
     responses = []
 
     def geolocate() -> None:
@@ -308,8 +304,7 @@ def test_a_lock_wait_past_the_timeout_answers_409(db, author, second_user, confl
             client.post(
                 f"/api/v1/events/{request_id}/versions",
                 headers=headers,
-                data=form,
-                files=[proof_file_part()],
+                json=payload,
             )
         )
 

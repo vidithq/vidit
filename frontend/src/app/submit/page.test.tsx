@@ -124,7 +124,6 @@ describe("the submit draft", () => {
       eventDate: "2026-10-20",
       eventTime: "14:05",
       proof: "<p>Shadows match.</p>",
-      proofFiles: [],
       tagIds: [],
       conflictIds: ["c1"],
       siteLinks: [],
@@ -154,6 +153,7 @@ describe("the submit draft", () => {
     const upload = {
       id: "up1",
       kind: "image",
+      purpose: "source",
       sha256: "0",
       original_filename: "frame.jpg",
       storage_url: "https://cdn.test/uploads/up1.jpg",

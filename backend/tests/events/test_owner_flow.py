@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 
 from app.models.event import STATUS_CLOSED, STATUS_DETECTED, STATUS_GEOLOCATED, Event
@@ -11,10 +10,9 @@ from tests.conftest import login_as
 from tests.events._helpers import (
     WORLD_BBOX,
     client,
-    proof_file_part,
-    proof_form_field,
     source_spec,
     sources_field,
+    staged_proof,
 )
 
 
@@ -28,51 +26,47 @@ def test_owner_has_no_delete_verb(db, author):
     assert db.query(Event).filter(Event.id == geo_id).first() is not None
 
 
-def _kept(geo, url=DETECTION_URL, **kw) -> str:
-    """The ``sources`` field re-posting the row's one source by ``id``, with its file if any."""
+def _kept(geo, url=DETECTION_URL, **kw) -> list[dict]:
+    """The ``sources`` list re-posting the row's one source by ``id``, with its file if any."""
     [source] = geo.sources
     media_id = str(source.media.id) if source.media is not None else None
     return sources_field(source_spec(url, id=str(source.id), media_id=media_id, **kw))
 
 
 def _geolocate_form(**overrides):
-    """A bare form: no conflict and no proof image, so it fails the floor without
+    """A bare JSON body: no conflict and no proof image, so it fails the floor without
     ``_floor_form``."""
-    form = {
+    payload = {
         "title": "Edited title",
-        "lat": "50.0",
-        "lng": "30.0",
+        "lat": 50.0,
+        "lng": 30.0,
         "occurred_date": "2026-05-01",
         "sources": sources_field(source_spec(DETECTION_URL)),
     }
-    form.update(overrides)
-    return form
+    payload.update(overrides)
+    return payload
 
 
-def _floor_form(conflict, geo, **overrides):
-    """A form that meets the floor; pair with a ``with_media=True`` row and ``_floor_files()``."""
+def _floor_form(user, conflict, geo, **overrides):
+    """A JSON body that meets the floor; pair with a ``with_media=True`` row."""
     overrides.setdefault("sources", _kept(geo))
+    overrides.setdefault("proof", staged_proof(user))
     return _geolocate_form(
-        conflict_ids=json.dumps([str(conflict.id)]),
-        proof=proof_form_field(),
+        conflict_ids=[str(conflict.id)],
         **overrides,
     )
 
 
-def _floor_files():
-    return [proof_file_part()]
-
-
 def test_geolocate_requires_authentication(db, author):
     geo = make_detection(db, author)
-    response = client.post(f"/api/v1/events/{geo.id}/versions", data=_geolocate_form())
+    response = client.post(f"/api/v1/events/{geo.id}/versions", json=_geolocate_form())
     assert response.status_code == 401
 
 
 def test_geolocate_returns_404_for_unknown_id(author):
     response = client.post(
         f"/api/v1/events/{uuid.uuid4()}/versions",
-        data=_geolocate_form(),
+        json=_geolocate_form(),
         headers=login_as(client, author),
     )
     assert response.status_code == 404
@@ -82,7 +76,7 @@ def test_geolocate_returns_404_for_soft_deleted(db, author):
     geo = make_detection(db, author, deleted=True)
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_geolocate_form(),
+        json=_geolocate_form(),
         headers=login_as(client, author),
     )
     assert response.status_code == 404
@@ -92,7 +86,7 @@ def test_geolocate_returns_403_when_not_owner(db, author, second_user):
     geo = make_detection(db, author)
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_geolocate_form(),
+        json=_geolocate_form(),
         headers=login_as(client, second_user),
     )
     assert response.status_code == 403
@@ -103,7 +97,7 @@ def test_a_publish_form_is_refused_on_a_published_row(db, author):
     geo = make_event(db, author=author)  # default status = geolocated
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_geolocate_form(version_no="0"),
+        json=_geolocate_form(version_no=0),
         headers=login_as(client, author),
     )
     assert response.status_code == 409
@@ -119,7 +113,7 @@ def test_publishing_a_closed_row_is_refused(db, author):
     )
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_geolocate_form(),
+        json=_geolocate_form(),
         headers=login_as(client, author),
     )
     assert response.status_code == 409
@@ -137,16 +131,16 @@ def test_geolocate_writes_fields_and_freezes(db, author, conflict):
     )
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_floor_form(
+        json=_floor_form(
+            author,
             conflict,
             geo,
             title="Completed title",
-            lat="50.25",
-            lng="30.5",
+            lat=50.25,
+            lng=30.5,
             occurred_date="2026-07-01",
             sources=sources,
         ),
-        files=_floor_files(),
         headers=login_as(client, author),
     )
     assert response.status_code == 200, response.text
@@ -175,12 +169,11 @@ def test_geolocate_writes_fields_and_freezes(db, author, conflict):
 def test_geolocate_accepts_missing_occurred_date(db, author, conflict):
     """A null date reads as Unknown: footage does not always establish when it happened."""
     geo = make_detection(db, author, with_media=True)
-    form = _floor_form(conflict, geo)
-    del form["occurred_date"]
+    payload = _floor_form(author, conflict, geo)
+    del payload["occurred_date"]
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=form,
-        files=_floor_files(),
+        json=payload,
         headers=login_as(client, author),
     )
     assert response.status_code == 200, response.text
@@ -189,21 +182,33 @@ def test_geolocate_accepts_missing_occurred_date(db, author, conflict):
     assert body["occurred_date"] is None
 
 
-def test_geolocate_applies_the_sources_but_ignores_provenance_and_state(db, author, conflict):
-    """The owner curates the form: the sources are editable. Only
-    ``detected_from_url`` (provenance) and ``status`` have no field, so sending
-    them is silently ignored. The row ends ``geolocated`` via the verb itself."""
+def test_geolocate_applies_the_sources_and_forbids_provenance_and_state_fields(
+    db, author, conflict
+):
+    """``detected_from_url`` (provenance) and ``status`` are not writable fields: sending them
+    422s under ``extra="forbid"``. A clean write updates sources while keeping provenance."""
     geo = make_detection(db, author, with_media=True)
+    rejected = client.post(
+        f"/api/v1/events/{geo.id}/versions",
+        json=_floor_form(
+            author,
+            conflict,
+            geo,
+            detected_from_url="https://evil.example/swap",
+            status="detected",
+        ),
+        headers=login_as(client, author),
+    )
+    assert rejected.status_code == 422
+
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_floor_form(
+        json=_floor_form(
+            author,
             conflict,
             geo,
             sources=_kept(geo, url="https://example.com/new-source"),
-            detected_from_url="https://evil.example/swap",  # ignored, no field
-            status="detected",  # ignored, no field
         ),
-        files=_floor_files(),
         headers=login_as(client, author),
     )
     assert response.status_code == 200
@@ -212,7 +217,7 @@ def test_geolocate_applies_the_sources_but_ignores_provenance_and_state(db, auth
         "https://example.com/new-source"
     ]
     assert body["detected_from_url"] == DETECTION_URL  # immutable
-    assert body["status"] == "geolocated"  # set by the verb, not the ignored field
+    assert body["status"] == "geolocated"
 
 
 def test_geolocate_rejects_out_of_range_coordinate(db, author):
@@ -220,7 +225,7 @@ def test_geolocate_rejects_out_of_range_coordinate(db, author):
     geo = make_detection(db, author)
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_geolocate_form(lat="200.0"),
+        json=_geolocate_form(lat=200.0),
         headers=login_as(client, author),
     )
     assert response.status_code == 400
@@ -231,8 +236,7 @@ def test_geolocate_blocked_without_media(db, author, conflict):
     geo = make_detection(db, author, with_media=False)
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_floor_form(conflict, geo),
-        files=_floor_files(),
+        json=_floor_form(author, conflict, geo),
         headers=login_as(client, author),
     )
     assert response.status_code == 400
@@ -243,7 +247,7 @@ def test_geolocate_blocked_without_proof_image(db, author, conflict):
     geo = make_detection(db, author, with_media=True)
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_geolocate_form(conflict_ids=json.dumps([str(conflict.id)]), sources=_kept(geo)),
+        json=_geolocate_form(conflict_ids=[str(conflict.id)], sources=_kept(geo)),
         headers=login_as(client, author),
     )
     assert response.status_code == 400
@@ -256,8 +260,7 @@ def test_geolocate_blocked_without_a_conflict(db, author):
     geo = make_detection(db, author, with_media=True)
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_geolocate_form(proof=proof_form_field(), sources=_kept(geo)),
-        files=_floor_files(),
+        json=_geolocate_form(proof=staged_proof(author), sources=_kept(geo)),
         headers=login_as(client, author),
     )
     assert response.status_code == 400
@@ -268,8 +271,7 @@ def test_geolocate_freezes_against_resubmit(db, author, conflict):
     geo = make_detection(db, author, with_media=True)
     ok = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_floor_form(conflict, geo, version_no="0"),
-        files=_floor_files(),
+        json=_floor_form(author, conflict, geo, version_no=0),
         headers=login_as(client, author),
     )
     assert ok.status_code == 200
@@ -278,8 +280,7 @@ def test_geolocate_freezes_against_resubmit(db, author, conflict):
 
     frozen = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_floor_form(conflict, geo, version_no="0"),
-        files=_floor_files(),
+        json=_floor_form(author, conflict, geo, version_no=0),
         headers=login_as(client, author),
     )
     assert frozen.status_code == 409
@@ -292,8 +293,7 @@ def test_geolocate_invalidates_points_cache(db, author, conflict):
     assert client.get(f"/api/v1/events/points?bbox={WORLD_BBOX}").headers.get("x-cache") == "HIT"
     client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_floor_form(conflict, geo),
-        files=_floor_files(),
+        json=_floor_form(author, conflict, geo),
         headers=login_as(client, author),
     )
     assert client.get(f"/api/v1/events/points?bbox={WORLD_BBOX}").headers.get("x-cache") == "MISS"
@@ -395,7 +395,7 @@ def test_retracted_row_cannot_be_edited(db, author, conflict):
     assert _close(geo.id, author).status_code == 200
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data=_floor_form(conflict, geo),
+        json=_floor_form(author, conflict, geo),
         headers=login_as(client, author),
     )
     assert response.status_code == 409

@@ -19,15 +19,12 @@ beforeEach(() => {
   mockFetch.mockResolvedValue({ id: "e1" });
 });
 
-/** The path and FormData the last apiFetch call carried. */
-function lastCall(): [string, FormData] {
+/** The path, method and parsed JSON body the last apiFetch call carried. */
+function lastCall(): [string, string | undefined, Record<string, unknown>] {
   const [path, options] = mockFetch.mock.calls.at(-1) as [string, RequestInit];
-  return [path, options.body as FormData];
+  return [path, options.method, JSON.parse(String(options.body)) as Record<string, unknown>];
 }
-const lastBody = () => lastCall()[1];
-
-const pngA = new File(["a"], "a.png", { type: "image/png" });
-const pngB = new File(["b"], "b.png", { type: "image/png" });
+const lastBody = () => lastCall()[2];
 
 const SOURCE: SourceCreate = {
   id: null,
@@ -49,10 +46,9 @@ const input: EventWriteInput = {
   lng: 37.8,
   sources: [SOURCE],
   occurred_date: "2026-01-02",
-  proof: "",
+  proof: '<p>See</p><img src="https://cdn.test/proof/u1/a.jpg">',
   tag_ids: ["t1"],
   conflict_ids: ["c1"],
-  proof_files: [pngA, pngB],
 };
 
 describe("parseGuessCoords", () => {
@@ -68,52 +64,51 @@ describe("parseGuessCoords", () => {
 });
 
 describe("the event write body", () => {
-  it("posts the whole source list as one JSON field, and no source file", async () => {
+  it("posts the whole source list and metadata as JSON", async () => {
     await createEvent(input);
-    const body = lastBody();
-    expect(JSON.parse(String(body.get("sources")))).toEqual([SOURCE]);
-    expect(body.get("file")).toBeNull();
-    expect(body.getAll("files")).toEqual([]);
+    expect(lastBody()).toEqual({
+      title: "Strike on depot",
+      lat: 48.5,
+      lng: 37.8,
+      sources: [SOURCE],
+      occurred_date: "2026-01-02",
+      proof: '<p>See</p><img src="https://cdn.test/proof/u1/a.jpg">',
+      tag_ids: ["t1"],
+      conflict_ids: ["c1"],
+    });
   });
 
-  it("posts an empty source list rather than none", async () => {
+  it("posts an empty source list rather than omitting it", async () => {
     await createEventRequest({ ...input, sources: [] });
-    expect(lastBody().get("sources")).toBe("[]");
+    expect(lastBody().sources).toEqual([]);
   });
 
-  it("attaches every proof file under proof_files", async () => {
-    await createEvent(input);
-    expect(lastBody().getAll("proof_files")).toEqual([pngA, pngB]);
+  it("omits proof when null or undefined and sends it when a string", async () => {
+    await createEventRequest({ ...input, proof: null });
+    expect("proof" in lastBody()).toBe(false);
+    await createEventRequest({ ...input, proof: "" });
+    expect(lastBody().proof).toBe("");
   });
 
-  it("posts the proof as its HTML string, unencoded", async () => {
-    const proof = '<p>See</p><img src="placeholder://a.png">';
-    await createEvent({ ...input, proof });
-    expect(lastBody().get("proof")).toBe(proof);
-  });
-
-  it("encodes tag_ids and conflict_ids as JSON arrays, and omits empty ones", async () => {
-    await createEvent(input);
-    expect(lastBody().get("tag_ids")).toBe('["t1"]');
-    expect(lastBody().get("conflict_ids")).toBe('["c1"]');
+  it("posts tag_ids and conflict_ids arrays even when empty", async () => {
     await createEvent({ ...input, tag_ids: [], conflict_ids: [] });
-    expect(lastBody().has("tag_ids")).toBe(false);
-    expect(lastBody().has("conflict_ids")).toBe(false);
+    expect(lastBody().tag_ids).toEqual([]);
+    expect(lastBody().conflict_ids).toEqual([]);
   });
 
   it("omits occurred_date and occurred_time when unknown", async () => {
     await createEvent({ ...input, occurred_date: undefined });
-    expect(lastBody().has("occurred_date")).toBe(false);
-    expect(lastBody().has("occurred_time")).toBe(false);
+    expect("occurred_date" in lastBody()).toBe(false);
+    expect("occurred_time" in lastBody()).toBe(false);
   });
 
   it("sends the subject point both-or-neither", async () => {
     await createEventRequest({ ...input, lat: undefined, lng: undefined });
-    expect(lastBody().has("lat")).toBe(false);
-    expect(lastBody().has("lng")).toBe(false);
+    expect("lat" in lastBody()).toBe(false);
+    expect("lng" in lastBody()).toBe(false);
     await createEventRequest(input);
-    expect(lastBody().get("lat")).toBe("48.5");
-    expect(lastBody().get("lng")).toBe("37.8");
+    expect(lastBody().lat).toBe(48.5);
+    expect(lastBody().lng).toBe(37.8);
   });
 });
 
@@ -123,22 +118,30 @@ describe("the event write endpoints", () => {
     ["request", () => createEventRequest(input), "POST", "/events/requests"],
     ["request edit", () => updateEventRequest("e1", input), "PUT", "/events/e1/request"],
     ["version", () => saveVersion("e1", { ...input, version_no: 0 }), "POST", "/events/e1/versions"],
-  ])("%s sends to its endpoint", async (_name, write, method, path) => {
+  ])("%s sends JSON to its endpoint", async (_name, write, method, path) => {
     await write();
-    expect(lastCall()[0]).toBe(path);
-    expect((mockFetch.mock.calls.at(-1) as [string, RequestInit])[1].method).toBe(method);
-    expect(lastBody().has("sources")).toBe(true);
+    const [calledPath, calledMethod, body] = lastCall();
+    expect(calledPath).toBe(path);
+    expect(calledMethod).toBe(method);
+    expect(Array.isArray(body.sources)).toBe(true);
   });
 
-  it("carries a trimmed version note, and none when blank", async () => {
+  it("carries a trimmed version note, and omits it when blank", async () => {
     await saveVersion("e1", { ...input, version_no: 1, note: "  moved the pin  " });
-    expect(lastBody().get("note")).toBe("moved the pin");
+    expect(lastBody().note).toBe("moved the pin");
     await saveVersion("e1", { ...input, version_no: 1, note: "   " });
-    expect(lastBody().has("note")).toBe(false);
+    expect("note" in lastBody()).toBe(false);
   });
 
   it("names the version the form was loaded at", async () => {
     await saveVersion("e1", { ...input, version_no: 0 });
-    expect(lastBody().get("version_no")).toBe("0");
+    expect(lastBody().version_no).toBe(0);
+  });
+
+  it("encodes geolocator_invites as username objects when provided", async () => {
+    await createEvent({ ...input, geolocator_invites: ["alice", "bob"] });
+    expect(lastBody().geolocator_invites).toEqual([{ username: "alice" }, { username: "bob" }]);
+    await createEvent({ ...input, geolocator_invites: [] });
+    expect("geolocator_invites" in lastBody()).toBe(false);
   });
 });

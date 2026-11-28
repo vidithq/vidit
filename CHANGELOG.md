@@ -14,6 +14,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ### Changed
 
+- Breaking: `POST /events`, `POST /events/requests`, `PUT /events/{event_id}/request` and `POST /events/{event_id}/versions` take `application/json` bodies instead of multipart forms, and proof images stage through `POST /uploads` with `purpose=proof` and are cited by `storage_url` in `proof`.
 - Breaking: `POST /events/{id}/report`, `POST /collections/{id}/report` and `POST /sites/{id}/report` become `POST /reports`, whose body names `kind` and `target_id`.
 - Breaking: `PATCH /admin/users/{id}/x-handle` and `PATCH /admin/users/{id}/invite-minting` become `PATCH /admin/users/{id}` with a partial body of `x_handle` and `invite_minting`.
 - Breaking: `POST /organizations/{slug}/invite/accept` and `/invite/decline` become `/invites/accept` and `/invites/decline`.

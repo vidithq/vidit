@@ -99,11 +99,11 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | POST | `/events/import-archive` | 🔒 | Enqueue your staged archive (by `upload_key`) for the backfill worker |
 | GET | `/events/import-archive/{job_id}` | 🔒 | Poll your import job (status + import counts) |
 | GET | `/events/{id}` | 🌐 | Full event detail, any lifecycle state |
-| POST | `/uploads` | 🔒 | Stage one source file, or each frame of a GIF, for a later event write (multipart, one file) |
+| POST | `/uploads` | 🔒 | Stage one source file (`purpose=source`, default) or proof image (`purpose=proof`), or each frame of a GIF, for a later event write (multipart, one file) |
 | POST | `/uploads/from-link` | 🔒 | Stage the file of an X, public Telegram or TikTok post, by its link |
 | POST | `/uploads/from-proof` | 🔒 | Stage a copy of a proof image of an event you edit |
-| POST | `/events` | 🔒 | Create an event born `geolocated` (multipart) |
-| POST | `/events/requests` | 🔒 | Open a request (multipart); creates a `requested` event |
+| POST | `/events` | 🔒 | Create an event born `geolocated` (JSON) |
+| POST | `/events/requests` | 🔒 | Open a request (JSON); creates a `requested` event |
 | PUT | `/events/{id}/request` | 🔒 | Correct an open request, owner only; overwrites it in place at version 0 |
 | POST | `/events/{id}/versions` | 🔒 | Publish a request or a detection, or correct a published event; files the version it supersedes |
 | GET | `/events/{id}/versions` | 🌐 | The event's superseded versions, newest first |
@@ -641,26 +641,25 @@ flowchart LR
 
 ### Event form fields
 
-Four multipart endpoints take the event form. Each sends the whole row state at once, its sources included. This table states every field once; each endpoint section lists only its own rules.
+Four JSON endpoints take the event write payload. Each sends the whole row state at once, its sources included. This table states every field once; each endpoint section lists only its own rules.
 
-Columns: **create** [`POST /events`](#post-events), **requests** [`POST /events/requests`](#post-eventsrequests), **request** [`PUT /events/{id}/request`](#put-eventsidrequest), **versions** [`POST /events/{id}/versions`](#post-eventsidversions). Values: **req** required; **opt** optional; **floor** optional on the wire, required by the [evidence floor](#evidence-floor); **no** not accepted, ignored if sent.
+Columns: **create** [`POST /events`](#post-events), **requests** [`POST /events/requests`](#post-eventsrequests), **request** [`PUT /events/{id}/request`](#put-eventsidrequest), **versions** [`POST /events/{id}/versions`](#post-eventsidversions). Values: **req** required; **opt** optional; **floor** optional on the wire, required by the [evidence floor](#evidence-floor); **no** not accepted (422 if sent).
 
 | Field | Rule | create | requests | request | versions |
 |---|---|---|---|---|---|
-| `title` | 1 to 255 characters | req | req | req | req |
-| `lat`, `lng` | Subject point. Latitude in [-90, 90], longitude in [-180, 180]. Both or neither; on request, posting neither clears the guess | req | opt | opt | req |
-| `sources` | JSON array of [`SourceCreate`](#sources): the event's whole source list, which replaces the stored one. Required on the wire; the floor decides what it must hold | req | req | req | req |
-| `occurred_date` | `YYYY-MM-DD`. Blank stores NULL | opt | opt | opt | opt |
-| `occurred_time` | `HH:MM`, UTC. Blank stores NULL. Independent of `occurred_date` | opt | opt | opt | opt |
-| `proof` | An HTML string, sanitized on the [rich text](#rich-text) rules. A `placeholder://<filename>` src resolves against `proof_files`; an already-uploaded URL passes through | opt | opt | opt | opt |
-| `tag_ids` | JSON array of tag ids. Replaces the event's tag set. A source's tags travel in its `tag_ids` | opt | opt | opt | opt |
-| `conflict_ids` | JSON array of [conflict](#conflicts) ids. Replaces the conflict set | floor | opt | opt | floor |
+| `title` | 1 to 255 characters after stripping whitespace | req | req | req | req |
+| `lat`, `lng` | Subject point. Latitude in [-90, 90], longitude in [-180, 180]. Both or neither; on request, omitting both clears the guess | req | opt | opt | req |
+| `sources` | Array of [`SourceCreate`](#sources): the event's whole source list, which replaces the stored one. Required on the wire; the floor decides what it must hold | req | req | req | req |
+| `occurred_date` | `YYYY-MM-DD`. Omitted or `null` stores NULL | opt | opt | opt | opt |
+| `occurred_time` | `HH:MM` (or `HH:MM:SS`), naive UTC with no offset. Omitted or `null` stores NULL. Independent of `occurred_date` | opt | opt | opt | opt |
+| `proof` | An HTML string, sanitized on the [rich text](#rich-text) rules. Inline images reference staged proof upload `storage_url` values from [`POST /uploads`](#post-uploads) (`purpose=proof`) or this event's already-stored images | opt | opt | opt | opt |
+| `tag_ids` | Array of tag ids. Replaces the event's tag set. A source's tags travel in its `tag_ids` | opt | opt | opt | opt |
+| `conflict_ids` | Array of [conflict](#conflicts) ids. Replaces the conflict set | floor | opt | opt | floor |
 | `note` | At most 280 characters, stored on the version this edit supersedes | no | no | no | opt |
 | `version_no` | The version the form was loaded at. A row that moved past it is `409 version_mismatch` | no | no | no | opt |
-| `proof_files` | The proof body's inline images, matched to its `placeholder://` srcs by filename | opt | opt | opt | opt |
-| `geolocator_invites` | JSON array of `GeolocatorInviteCreate` (`{"username": "bo"}`), at most 10 entries. See [Invitations on the publish](#invitations-on-the-publish). On **versions**, a publish only | opt | no | no | opt |
+| `geolocator_invites` | Array of `GeolocatorInviteCreate` (`{"username": "bo"}`), at most 10 entries. See [Invitations on the publish](#invitations-on-the-publish). On **versions**, a publish only | opt | no | no | opt |
 
-`status`, `requested_by` and the [detection provenance](data-model.md#event_detections) (`detected_from_url` among it) accept no field on any of the four. No write moves `detected_from_url`. A source's file never travels in the event form: it uploads first, through [`POST /uploads`](#post-uploads).
+`status`, `requested_by` and the [detection provenance](data-model.md#event_detections) (`detected_from_url` among it) are not writable fields: sending any unknown field returns 422. No write moves `detected_from_url`. Source files and proof images never travel in the event write: stage each file first through [`POST /uploads`](#post-uploads).
 
 #### Evidence floor
 
@@ -687,7 +686,7 @@ A link's `snapshot_url` is checked and stored in the same transaction as the wri
 
 #### Proof-image ceiling
 
-`max_proof_images_per_event` bounds what the final proof body displays: the already-uploaded images it still references plus the new files. A GIF counts once per frame. An image kept only because a past version displays it does not count. Over the ceiling is a 422 `too_many_files`.
+`max_proof_images_per_event` bounds what the final proof body displays: the event's already-stored images it still references plus newly staged proof images. Each frame of a split GIF is its own image and counts toward the ceiling. An image kept only because a past version displays it does not count. Over the ceiling is a 422 `too_many_files`.
 
 #### Rich text
 
@@ -696,13 +695,13 @@ An event's `proof` and a collection's `description` are HTML strings. The server
 - **Tags:** `p`, `h2`, `h3`, `strong`, `em`, `s`, `code`, `pre`, `a`, `ul`, `ol`, `li`, `blockquote`, `hr`, `br`, and `img` in a `proof`. Any other tag is removed and its text kept. `script` and `style` are removed with their content.
 - **Attributes:** `href` on `a`, `src` and `alt` on `img`. Every other attribute is removed. The server adds no `rel` or `target`; the renderer adds them.
 - **Links:** an `href` must be an `http` or `https` URL with a host. A link whose `href` fails is kept as plain text.
-- **Images:** a `src` must be a relative path or a URL on the configured media host (see [`engineering.md`](engineering.md#particularities-non-obvious-behavior-found-during-development)). A `placeholder://<filename>` src is accepted on the event forms only. An image whose `src` fails is removed.
+- **Images:** a `src` must be a relative path or a URL on the configured media host (see [`engineering.md`](engineering.md#particularities-non-obvious-behavior-found-during-development)). An image whose `src` fails is removed.
 - **Empty body:** every U+FFFC character is removed. A body with no text and no image is stored as `""`.
 - **Caps:** at most 200,000 characters, 10,000 `<` characters, 32 levels of nested elements, and 16 distinct formatting start tags (`b`, `big`, `code`, `em`, `font`, `i`, `nobr`, `s`, `small`, `strike`, `strong`, `tt`, `u`, with or without attributes). Two formatting tags are the same when their source text is identical, so every `<strong>` counts once. A body over a cap is `invalid_proof` or `invalid_description`.
 
 The plain-text projection (`sanitize.html_text`) measures the description cap and feeds `description_text` and search. It decodes entities and starts a new line at every `p`, `h2`, `h3`, `li`, `blockquote`, `pre`, `ul`, `ol` and `hr` boundary, at every `br`, and at every newline in the text. Each line is stripped, blank lines are dropped, and the rest join with `\n`.
 
-At publish, the server sanitizes the body first, uploads `proof_files`, and then rewrites each `placeholder://` src to the stored URL. A GIF in `proof_files` is stored as one PNG per frame, and its `img` repeats in place once per frame, in frame order, each copy keeping its `alt`.
+When an event write lands, the server sanitizes the proof HTML and promotes each staged proof upload (`purpose=proof`) it cites into a proof `media` row of the event in the same transaction.
 
 ### Sources
 
@@ -725,15 +724,15 @@ flowchart LR
   end
 
   upload["`**POST /uploads**
-  one file per request; answers an UploadRead id`"]:::spec
+  one file per request; answers UploadRead items`"]:::spec
   spec_new["`**upload_id**
-  a staged file of yours, consumed by the write`"]:::shared
+  a staged source file of yours, consumed by the write`"]:::shared
   spec_copy["`**media_id**
   a file of this event: the source's own is kept, another source's is copied`"]:::shared
   spec_id["`**id**
   a stored source of this event, updated in place`"]:::shared
   write["`**the event write**
-  multipart: sources as JSON, proof_files as file parts`"]:::spec
+  JSON: sources, proof HTML citing staged proof URLs`"]:::spec
   plan["`**plan_sources**, **check_publish_floor**
   caps, ids, files, links and snapshots, then the floor of this write`"]:::core
   rows[("`**sources**, **source_links**, **media**
@@ -806,7 +805,6 @@ The error table every event form endpoint shares. Each endpoint section names wh
 
 | Status | Code | Case |
 |---|---|---|
-| 400 | (plain string) | Empty or whitespace-only `title` |
 | 400 | `invalid_coordinates` | A coordinate out of range, or half of a pair, on the event or a source's `capture_position` |
 | 400 | `invalid_proof` | `proof` exceeds a [rich text](#rich-text) cap |
 | 400 | `proof_image_required` | No image in the final proof body |
@@ -819,32 +817,33 @@ The error table every event form endpoint shares. Each endpoint section names wh
 | 400 | `too_many_source_links` | More than 10 URLs on one source, after blanks and repeats are dropped |
 | 400 | `source_not_found` | A source `id` that is not one of the event's sources, or that repeats |
 | 400 | `source_media_not_found` | A `media_id` that names no file of this event's sources |
-| 400 | `upload_not_found` | An `upload_id` that does not exist or is not yours, or that another write already consumed |
-| 400 | `upload_expired` | An `upload_id` past its `expires_at`. Upload the file again |
-| 400 | `invalid_file` | A proof file of a disallowed type or size, or a proof src naming another event's image |
-| 400 | `evidence_processing_failed` | A proof image the server refuses (see [File limits](#file-limits)), or a failed upload |
-| 400 | `proof_files_mismatch` | A `placeholder://` src with no matching `proof_files` upload, or the reverse |
+| 400 | `upload_not_found` | A source `upload_id` or proof image URL that matches no staged upload of yours with the right `purpose`, or that another write already consumed |
+| 400 | `upload_expired` | A staged source or proof upload past its `expires_at`. Upload the file again |
+| 400 | `invalid_file` | A proof image src naming another event's stored image |
 | 400 | `snapshot_url_invalid`, `snapshot_url_too_long`, `snapshot_url_not_https`, `snapshot_provider_not_allowed`, `snapshot_not_a_replay_url`, `snapshot_not_a_snapshot_code` | A rejected [archived copy](#archived-copies) |
 | 403 | | You are not the owner (where the endpoint is owner-only) |
 | 404 | `event_not_found` | Unknown or soft-deleted event |
 | 409 | `invalid_state` | The row is not in a state this endpoint accepts |
 | 409 | `version_mismatch` | `POST /events/{id}/versions` only: the posted `version_no` is not the live version. Reload the event |
-| 413 | `upload_too_large` | The body exceeds the platform cap (`max_video_size + max_proof_images_per_event × max_image_size + 10 MB`). The middleware checks it before the body is read, and the 413 carries CORS headers |
+| 413 | `upload_too_large` | The body exceeds the platform cap (`max_video_size + 10 MB`). The middleware checks it before the body is read, and the 413 carries CORS headers |
 | 422 | `too_many_files` | Over the [proof-image ceiling](#proof-image-ceiling) |
-| 422 | | A missing required field, `title` over 255 characters, a malformed `occurred_date` or `occurred_time`, or a `sources` entry that fails its schema: an unknown field, a missing `kind`, a value outside `level` or `kind`, a URL over 2000 characters, a malformed instant, or both `upload_id` and `media_id`. The `loc` of each entry starts with `["body", "sources", <index>]` |
+| 422 | | A missing required field, an unknown field, a blank or over-255-character `title`, a malformed `occurred_date` or `occurred_time` (including an offset on `occurred_time`), or a `sources` entry that fails its schema: an unknown field, a missing `kind`, a value outside `level` or `kind`, a URL over 2000 characters, a malformed instant, or both `upload_id` and `media_id` |
 
 ### `POST /uploads` 🔒
 
-Stage one source file before the event write that uses it: the first layer of the two-layer upload. Each file travels on its own request, so a request carries at most one video. A source of a later event write names the returned `id` as its `upload_id`.
+Stage one file before the event write that uses it: the first layer of the two-layer upload. Each file travels on its own request, so a request carries at most one video.
 
-**Request body (`multipart/form-data`):** one `file` part, an image, a GIF or a video within the [file limits](#file-limits).
+**Request body (`multipart/form-data`):**
+- `file` (required): an image, a GIF, or (for `purpose=source` only) a video within the [file limits](#file-limits).
+- `purpose` (optional, default `source`): `source` for a source file referenced by `id` as a source's `upload_id`, or `proof` for a proof image referenced by `storage_url` in an event's `proof` HTML. A `proof` upload accepts images and GIFs only and produces no `_hero` or `_thumb` derivatives.
 
-**Response 201:** an array of `UploadRead`, one per staged file. A GIF stages one PNG per frame, in frame order, each named after the GIF with its frame number (`scan.gif` gives `scan-1.png`, `scan-2.png`); every other file stages as one item. Each item is a file of its own: a source names one `id`.
+**Response 201:** an array of `UploadRead`, one per staged file. A GIF stages one PNG per frame, in frame order, each named after the GIF with its frame number (`scan.gif` gives `scan-1.png`, `scan-2.png`); every other file stages as one item. Each item is a file of its own: a source names one `id`, and a proof body cites one `storage_url` per image.
 ```json
 [
   {
     "id": "uuid",
     "kind": "video",
+    "purpose": "source",
     "sha256": "f7c3bcd13f00e8a4b2d4e9b3f1a2c5d6e7f8901234567890abcdef1234567890",
     "original_filename": "IMG_2034.MOV",
     "storage_url": "https://<cloudfront-domain>/uploads/….mp4",
@@ -853,14 +852,15 @@ Stage one source file before the event write that uses it: the first layer of th
 ]
 ```
 
-`storage_url` lets the form preview the file. Only you can reference the upload. It expires 24 hours after it was staged: an event write naming it after `expires_at` is `upload_expired`, and the import worker deletes it within the hour after that. A write that takes it consumes it, so a second write naming it is `upload_not_found`.
+`storage_url` lets the form preview the file and, for `purpose=proof`, embed it directly in `proof`. Only you can reference the upload, and only for its declared `purpose`. It expires 24 hours after it was staged: an event write referencing it after `expires_at` is `upload_expired`, and the import worker deletes it within the hour after that. A write that takes it consumes it, so a second write referencing it is `upload_not_found`.
 
 **Errors:**
 | Status | Code | Case |
 |---|---|---|
-| 400 | `invalid_file` | Disallowed type or size |
+| 400 | `invalid_file` | Disallowed type or size, or a video uploaded with `purpose=proof` |
 | 400 | `evidence_processing_failed` | An image or a GIF the server refuses (see [File limits](#file-limits)), or a failed upload |
-| 429 | `too_many_uploads` | The upload would take you past 20 unexpired staged files no event uses, each GIF frame counting as one. Submit the form that uses them, or wait for them to expire |
+| 422 | | A `purpose` other than `source` or `proof` |
+| 429 | `too_many_uploads` | The upload would take you past 40 unexpired staged files no event uses, each GIF frame counting as one. Submit the forms that use them, or wait for them to expire |
 
 ### `POST /uploads/from-link` 🔒
 
@@ -1286,11 +1286,11 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
 
 Create an event directly, born `geolocated`. To open a request without coordinates, use [`POST /events/requests`](#post-eventsrequests). To publish an existing `requested` or `detected` event, use [`POST /events/{id}/versions`](#post-eventsidversions).
 
-**Request body (`multipart/form-data`):** the [event form](#event-form-fields), **create** column. The [evidence floor](#evidence-floor) applies.
+**Request body (`application/json`):** the [event form](#event-form-fields), **create** column. The [evidence floor](#evidence-floor) applies.
 
 **Response 201:** an [`EventRead`](#get-eventsid), `"status": "geolocated"`, with `requested_by: null` and you in `geolocators`. The analysts in `geolocator_invites` hold pending invitations (see [Invitations on the publish](#invitations-on-the-publish)).
 
-**Errors:** the [event write errors](#event-write-errors), except the plain-string 400, `source_not_found`, 403, 404 and `invalid_state`, plus the [invitation refusals](#invitations-on-the-publish).
+**Errors:** the [event write errors](#event-write-errors), except `source_not_found`, 403, 404 and `invalid_state`, plus the [invitation refusals](#invitations-on-the-publish).
 
 ---
 
@@ -1331,7 +1331,7 @@ Your queue of machine-`detected` events awaiting a publish, newest first. Scoped
 
 Open a request: create a `requested` event. A `direct` or `indirect` source with a file is required, and every source needs a URL and a kind. Coordinates, tags, conflicts and the event date are optional, and the proof body may carry images or none. You are recorded as both `owner` and `requested_by`; `requested_by` survives the later publish. The request is version 0 until it is published.
 
-**Request body (`multipart/form-data`):** the [event form](#event-form-fields), **requests** column.
+**Request body (`application/json`):** the [event form](#event-form-fields), **requests** column.
 
 **Response 201:** an [`EventRead`](#get-eventsid), `"status": "requested"`, with `coords` `null` unless you sent a guess.
 
@@ -1343,7 +1343,7 @@ Open a request: create a `requested` event. A `direct` or `indirect` source with
 
 Correct an open request in place. Owner only, and only while `requested`. **No version is filed:** the row keeps its id, `requested_at`, `requested_by` and provenance columns, moves `updated_at`, and stays at `version_no` 0. Publishing the request is [`POST /events/{id}/versions`](#post-eventsidversions), which anyone may call.
 
-**Request body (`multipart/form-data`):** the [event form](#event-form-fields), **request** column. Rules specific to this path:
+**Request body (`application/json`):** the [event form](#event-form-fields), **request** column. Rules specific to this path:
 
 - `sources` replaces the request's sources, on the floor of a request: a `direct` or `indirect` source with a file. Post each stored source's `id` to keep it, and its file's `media_id` to keep the file.
 - A file the write drops is deleted with its object, unless another file row still names it.
@@ -1364,7 +1364,7 @@ Publish a request or a detection, or correct a published event. The write files 
 
 **Concurrency.** Post `version_no`, the version your form was loaded at. When the row has moved past it, because a racing publish or edit landed first, the write answers `409 version_mismatch` before the ownership check, and nothing is written.
 
-**Request body (`multipart/form-data`):** the [event form](#event-form-fields), **versions** column. The [evidence floor](#evidence-floor) is re-checked against the post-edit state.
+**Request body (`application/json`):** the [event form](#event-form-fields), **versions** column. The [evidence floor](#evidence-floor) is re-checked against the post-edit state.
 
 **Editability.** Every field the publish form wrote is editable and versioned, the sources included: the title, the coordinates, the event date and time, the tags, the conflicts, the proof body, and every source with its links, tags, kind, capture time, capture position, graphic flag and file. The version records each source as it stood, its file included. `detected_from_url` is the one field no write moves.
 
@@ -1386,7 +1386,7 @@ Rules specific to this path:
 
 **Response 200:** an [`EventRead`](#get-eventsid), with `version_no` one higher: `"status": "geolocated"` and `"version_no": 1` after a publish.
 
-**Errors:** the [event write errors](#event-write-errors), except the plain-string 400, plus `nothing_changed`, `version_limit` and `version_mismatch` above. 403 means a detection or a published event you do not own. 409 `invalid_state` means the row is `closed`, or a correction posted `geolocator_invites`. A publish adds the [invitation refusals](#invitations-on-the-publish). A `note` over 280 characters, or a negative `version_no`, is a 422.
+**Errors:** the [event write errors](#event-write-errors), plus `nothing_changed`, `version_limit` and `version_mismatch` above. 403 means a detection or a published event you do not own. 409 `invalid_state` means the row is `closed`, or a correction posted `geolocator_invites`. A publish adds the [invitation refusals](#invitations-on-the-publish). A `note` over 280 characters, or a negative `version_no`, is a 422.
 
 ---
 
@@ -4488,4 +4488,4 @@ A GIF is accepted as a source file and as a proof image, never as a profile pict
 - It holds more than 6 frames. Upload it as an MP4 video, or as a GIF of 6 frames or fewer.
 - Its canvas exceeds the pixel limit, or one of its frames is over the image size limit once encoded as a PNG.
 
-`POST /uploads` and an event write's proof images return 400 `evidence_processing_failed` for a refused image, and `PUT /users/me/avatar` returns 422 `invalid_avatar`.
+`POST /uploads` returns 400 `evidence_processing_failed` for a refused image, and `PUT /users/me/avatar` returns 422 `invalid_avatar`.

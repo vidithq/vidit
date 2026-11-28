@@ -398,6 +398,7 @@ export const ORGANIZATION_INVITES: OrganizationInvite[] = [
 export const UPLOAD: Upload = {
   id: "55555555-5555-4555-8555-555555555571",
   kind: "image",
+  purpose: "source",
   sha256: "0".repeat(64),
   original_filename: "street.png",
   storage_url: MEDIA_URL,

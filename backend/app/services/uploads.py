@@ -1,9 +1,11 @@
-"""The first layer of the two-layer upload: stage a source file before the event write.
+"""The first layer of the two-layer upload: stage a source file or proof image before the event write.
 
 ``POST /uploads`` stores one picked file and records an ``uploads`` row (:func:`stage_upload`), so
-every request carries at most one file; a GIF stores, and records, one PNG per frame. An event write then names the row in a source's
-``upload_id``; ``services/events/sources`` takes it (:func:`take_uploads`), turns it into the
-source's ``media`` row and deletes it. A row nobody takes expires after ``UPLOAD_TTL`` and
+every request carries at most one file; a GIF stores, and records, one PNG per frame. Source
+uploads (``purpose='source'``) carry display derivatives and are named in a source's ``upload_id``
+(:func:`take_uploads`). Proof uploads (``purpose='proof'``) accept images only, carry no display
+derivatives, and are named by their ``storage_url`` inside the proof HTML
+(:func:`take_proof_uploads`). A row nobody takes expires after ``UPLOAD_TTL`` and
 :func:`reap_expired_uploads` deletes it with its object.
 """
 
@@ -19,7 +21,7 @@ from sqlalchemy import delete, func, or_
 from sqlalchemy.orm import Session
 
 from app.models.event import STATUS_REQUESTED, Event
-from app.models.media import Media, MediaKind
+from app.models.media import Media, MediaKind, MediaRole
 from app.models.upload import UPLOAD_TTL, Upload
 from app.models.user import User
 from app.services.event_filters import visible_events
@@ -28,6 +30,8 @@ from app.services.evidence_intake import (
     EvidenceProcessingFailedError,
     InvalidFileError,
     StoredObject,
+    UploadExpiredError,
+    UploadNotFoundError,
     sweep_unreferenced,
 )
 from app.services.evidence_processing import EvidenceProcessingError
@@ -39,6 +43,7 @@ from app.services.storage import (
     read_stored_bytes,
     stored_file_count,
     sweep_keys,
+    upload_proof_image,
     upload_source_bytes,
     upload_source_copy,
     upload_source_file,
@@ -54,21 +59,9 @@ from app.services.tweet_ingest import (
     is_importable_link,
 )
 
-# Staged files one account may hold at once: two full event forms' worth. An abuse bound on
-# storage held by files no event references.
-MAX_PENDING_UPLOADS_PER_USER = 20
-
-
-class UploadNotFoundError(EvidenceIntakeError):
-    """A source names an upload that does not exist or belongs to someone else."""
-
-    code = "upload_not_found"
-
-
-class UploadExpiredError(EvidenceIntakeError):
-    """A source names an upload past its ``expires_at``: upload the file again."""
-
-    code = "upload_expired"
+# Staged files one account may hold at once: two full event forms' worth (10 source files
+# plus 10 proof images each). An abuse bound on storage held by files no event references.
+MAX_PENDING_UPLOADS_PER_USER = 40
 
 
 class TooManyUploadsError(EvidenceIntakeError):
@@ -130,6 +123,7 @@ async def _record(
     *,
     uploader: User,
     kind: str,
+    purpose: MediaRole,
     store: Awaitable[list[StoredFile]],
     now: datetime,
 ) -> list[Upload]:
@@ -151,6 +145,7 @@ async def _record(
                 uploader_id=uploader.id,
                 storage_key=key,
                 kind=kind,
+                purpose=purpose,
                 sha256=result.sha256,
                 original_filename=original_filename,
                 expires_at=now + UPLOAD_TTL,
@@ -187,27 +182,40 @@ async def _stage_bytes(
     except ValueError as exc:
         raise InvalidFileError(str(exc)) from exc
     [upload] = await _record(
-        db, uploader=uploader, kind=kind, store=_named(store(data, content_type), name), now=now
+        db,
+        uploader=uploader,
+        kind=kind,
+        purpose="source",
+        store=_named(store(data, content_type), name),
+        now=now,
     )
     return upload
 
 
-async def stage_upload(db: Session, *, uploader: User, file: UploadFile) -> list[Upload]:
+async def stage_upload(
+    db: Session, *, uploader: User, file: UploadFile, purpose: MediaRole = "source"
+) -> list[Upload]:
     """Store one picked file and record it for a later event write; commits.
 
-    A GIF is stored and recorded as one PNG per frame, in frame order.
+    A GIF is stored and recorded as one PNG per frame, in frame order. A ``proof`` upload
+    accepts images only and skips display derivatives.
     """
     now = datetime.now(UTC)
     try:
         kind = validate_file(file)
     except ValueError as exc:
         raise InvalidFileError(str(exc)) from exc
+    if purpose == "proof" and kind != "image":
+        raise InvalidFileError("A proof takes images only.")
     try:
         count = await asyncio.to_thread(stored_file_count, file)
     except EvidenceProcessingError as exc:
         raise EvidenceProcessingFailedError(str(exc)) from exc
     _ensure_room(db, uploader, now, count)
-    return await _record(db, uploader=uploader, kind=kind, store=upload_source_file(file), now=now)
+    store = (
+        upload_proof_image(file, uploader.id) if purpose == "proof" else upload_source_file(file)
+    )
+    return await _record(db, uploader=uploader, kind=kind, purpose=purpose, store=store, now=now)
 
 
 async def stage_from_link(
@@ -298,7 +306,7 @@ def storage_url_of(upload: Upload) -> str:
 def take_uploads(
     db: Session, *, uploader: User, upload_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, Upload]:
-    """Lock the staged rows a write references, by id.
+    """Lock the staged source rows a write references, by id.
 
     The row lock makes a second write naming the same upload wait, then find it gone.
     """
@@ -308,7 +316,7 @@ def take_uploads(
     rows = {
         row.id: row
         for row in db.query(Upload)
-        .filter(Upload.id.in_(ids), Upload.uploader_id == uploader.id)
+        .filter(Upload.id.in_(ids), Upload.uploader_id == uploader.id, Upload.purpose == "source")
         .with_for_update()
         .all()
     }
@@ -322,6 +330,38 @@ def take_uploads(
     if expired:
         raise UploadExpiredError(
             "A source names an upload that has expired; upload the file again: "
+            + ", ".join(expired)
+        )
+    return rows
+
+
+def take_proof_uploads(
+    db: Session, *, uploader: User, storage_keys: Iterable[str]
+) -> dict[str, Upload]:
+    """Lock the staged proof rows a write's proof body displays, by storage key.
+
+    Keys with no matching row are omitted for the caller to classify (foreign event media vs
+    missing upload); matched rows past ``expires_at`` raise :class:`UploadExpiredError`.
+    """
+    keys = set(storage_keys)
+    if not keys:
+        return {}
+    rows = {
+        row.storage_key: row
+        for row in db.query(Upload)
+        .filter(
+            Upload.storage_key.in_(keys),
+            Upload.uploader_id == uploader.id,
+            Upload.purpose == "proof",
+        )
+        .with_for_update()
+        .all()
+    }
+    now = datetime.now(UTC)
+    expired = sorted(str(row.id) for row in rows.values() if row.expires_at <= now)
+    if expired:
+        raise UploadExpiredError(
+            "A proof image names an upload that has expired; upload the file again: "
             + ", ".join(expired)
         )
     return rows

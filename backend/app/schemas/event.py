@@ -1,11 +1,19 @@
 import uuid
 from datetime import date, datetime, time
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 from app.models.archive_import_job import ArchiveImportJobStatus
 from app.models.event import (
+    TITLE_MAX_LENGTH,
     BeforeClosedStatus,
     DetectedVia,
     EventStatus,
@@ -14,9 +22,10 @@ from app.models.event import (
 from app.schemas import UsernameRef
 from app.schemas.conflict import ConflictRead
 from app.schemas.media import MediaRead
-from app.schemas.source import CoordsRead, SourceRead
+from app.schemas.source import LIST_PARSE_CEILING, CoordsRead, SourceCreate, SourceRead
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
+from app.services.geolocator_credit import MAX_EVENT_GEOLOCATORS
 
 # ``GET /events?sort=``: ``created_at`` then ``id``, descending or ascending.
 EventListSort = Literal["newest", "oldest", "occurred"]
@@ -216,6 +225,86 @@ class GeolocatorInviteCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     username: UsernameRef
+
+
+EventTitle = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_MAX_LENGTH)
+]
+
+
+def _naive_time(value: time) -> time:
+    """The column stores a naive UTC time of day; an offset cannot be normalised without a date."""
+    if value.tzinfo is not None:
+        raise ValueError("occurred_time must be a UTC time of day with no offset (HH:MM)")
+    return value
+
+
+NaiveTime = Annotated[time, AfterValidator(_naive_time)]
+
+
+def _blank_is_none(value: str | None) -> str | None:
+    return (value or "").strip() or None
+
+
+_INVITES_DESCRIPTION = (
+    "Analysts invited to share the credit once the event is published, in the same transaction."
+)
+
+
+class EventWriteBase(BaseModel):
+    """Fields every event write carries."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: EventTitle
+    occurred_date: date | None = None
+    occurred_time: NaiveTime | None = None
+    proof: str | None = None
+    tag_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    conflict_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    sources: list[SourceCreate] = Field(max_length=LIST_PARSE_CEILING)
+
+
+class EventCreate(EventWriteBase):
+    """Body of ``POST /events``: direct geolocate."""
+
+    lat: float
+    lng: float
+    geolocator_invites: list[GeolocatorInviteCreate] = Field(
+        default_factory=list,
+        max_length=MAX_EVENT_GEOLOCATORS,
+        description=_INVITES_DESCRIPTION,
+    )
+
+
+class EventRequestWrite(EventWriteBase):
+    """Body of ``POST /events/requests`` and ``PUT /events/{id}/request``."""
+
+    # An approximate guess is allowed (both halves or neither).
+    lat: float | None = None
+    lng: float | None = None
+
+
+class EventVersionCreate(EventWriteBase):
+    """Body of ``POST /events/{id}/versions``: publish a request or a detection, or edit a
+    published event."""
+
+    lat: float
+    lng: float
+    # The editor's note, stored on the version this edit supersedes.
+    note: str | None = Field(None, max_length=VERSION_NOTE_MAX_LENGTH)
+    version_no: int | None = Field(
+        None,
+        ge=0,
+        description="The version the form was loaded at; a row that moved past it answers 409.",
+    )
+    geolocator_invites: list[GeolocatorInviteCreate] = Field(
+        default_factory=list,
+        max_length=MAX_EVENT_GEOLOCATORS,
+        description=_INVITES_DESCRIPTION,
+    )
+
+    _blank_note_is_none = field_validator("note")(_blank_is_none)
 
 
 class GeolocatorInviteRead(BaseModel):

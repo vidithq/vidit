@@ -8,7 +8,6 @@ concurrent edits serialize on.
 
 from __future__ import annotations
 
-import json
 import threading
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -38,11 +37,11 @@ from tests.conftest import login_as
 from tests.events._helpers import (
     client,
     filed_source,
-    proof_file_part,
-    proof_form_field,
     source_spec,
     sources_field,
     stage_file,
+    stage_proof,
+    staged_proof,
 )
 
 # A stored proof image on the dev media host the sanitiser admits.
@@ -84,28 +83,30 @@ def _keep(source_id, media_id, url=SOURCE_URL, **kw):
     return source_spec(url, id=str(source_id), media_id=str(media_id), **kw)
 
 
-def _kept(geo, **kw) -> str:
-    """The ``sources`` field re-posting the one stored source of a :func:`_published` row."""
+def _kept(geo, **kw) -> list[dict]:
+    """The ``sources`` list re-posting the one stored source of a :func:`_published` row."""
     [source] = geo.sources
     return sources_field(_keep(source.id, source.media.id, **kw))
 
 
-def _form(conflict, sources: str, **overrides):
-    """The full edit form, keeping the stored proof image; override per test."""
-    form = {
+def _form(conflict, sources, **overrides):
+    """The full JSON edit payload, keeping the stored proof image; override per test."""
+    payload = {
         "title": "Corrected title",
-        "lat": "50.0",
-        "lng": "30.0",
+        "lat": 50.0,
+        "lng": 30.0,
         "occurred_date": "2026-05-02",
         "proof": _proof_html(STORED_PROOF_URL),
-        "conflict_ids": json.dumps([str(conflict.id)]),
+        "conflict_ids": [str(conflict.id)],
         "sources": sources,
     }
-    form.update(overrides)
-    return form
+    payload.update(overrides)
+    return payload
 
 
-def _save_version(geo_id, user, **kwargs):
+def _save_version(geo_id, user, *, data=None, **kwargs):
+    if data is not None:
+        kwargs["json"] = data
     return client.post(
         f"/api/v1/events/{geo_id}/versions",
         headers=login_as(client, user),
@@ -113,21 +114,20 @@ def _save_version(geo_id, user, **kwargs):
     )
 
 
-def _publish(user, conflict, sources: str) -> dict:
+def _publish(user, conflict, sources) -> dict:
     """``POST /events``: a published event whose files sit in the local storage root."""
     response = client.post(
         "/api/v1/events",
         headers=login_as(client, user),
-        data={
+        json={
             "title": "Strike",
-            "lat": "48.5",
-            "lng": "34.5",
+            "lat": 48.5,
+            "lng": 34.5,
             "occurred_date": "2026-05-01",
-            "proof": proof_form_field(),
-            "conflict_ids": json.dumps([str(conflict.id)]),
+            "proof": staged_proof(user),
+            "conflict_ids": [str(conflict.id)],
             "sources": sources,
         },
-        files=[proof_file_part()],
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -150,7 +150,7 @@ def test_save_version_snapshots_the_old_version_and_bumps_the_row(db, author, co
         data=_form(
             conflict,
             _kept(geo),
-            tag_ids=json.dumps([str(free_tag.id)]),
+            tag_ids=[str(free_tag.id)],
             note="Coordinates were off by a block.",
         ),
     )
@@ -311,8 +311,7 @@ def test_hard_delete_erases_the_files_only_a_past_version_names(db, author, admi
     response = _save_version(
         body["id"],
         author,
-        data=_form(conflict, sources, proof=proof_form_field("proof-2.jpg")),
-        files=[proof_file_part("proof-2.jpg")],
+        data=_form(conflict, sources, proof=staged_proof(author, filename="proof-2.jpg")),
     )
     assert response.status_code == 200, response.text
     [old_proof] = extract_image_srcs(body["proof"])
@@ -485,7 +484,7 @@ def test_publishing_a_detection_files_it_as_version_0(db, author, conflict):
     """The publish is an edit: the detection's state is filed as version 0, the row is v1."""
     geo = _unpublished(db, author, conflict, STATUS_DETECTED)
     assert client.get(f"/api/v1/events/{geo.id}").json()["version_zero"] == "detection"
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo), version_no="0"))
+    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo), version_no=0))
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == STATUS_GEOLOCATED
@@ -514,8 +513,8 @@ def test_a_publish_that_changes_no_field_still_publishes(db, author, conflict):
             conflict,
             _kept(geo),
             title="As imported",
-            lat="48.5",
-            lng="34.5",
+            lat=48.5,
+            lng=34.5,
             occurred_date="2026-05-01",
         ),
     )
@@ -555,8 +554,8 @@ def test_fulfilling_a_request_files_it_as_version_0(db, author, second_user, con
     assert filed.edited_by_id == second_user.id
 
 
-def _invites(*usernames: str) -> str:
-    return json.dumps([{"username": name} for name in usernames])
+def _invites(*usernames: str) -> list[dict[str, str]]:
+    return [{"username": name} for name in usernames]
 
 
 def _pending_invitees(db, geo_id) -> set[uuid.UUID]:
@@ -578,16 +577,15 @@ def test_the_create_invites_co_geolocators_in_its_transaction(db, author, second
     response = client.post(
         "/api/v1/events",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "Strike",
-            "lat": "48.5",
-            "lng": "34.5",
-            "proof": proof_form_field(),
-            "conflict_ids": json.dumps([str(conflict.id)]),
+            "lat": 48.5,
+            "lng": 34.5,
+            "proof": staged_proof(author),
+            "conflict_ids": [str(conflict.id)],
             "sources": filed_source(author),
             "geolocator_invites": _invites(second_user.username),
         },
-        files=[proof_file_part()],
     )
     assert response.status_code == 201, response.text
     geo_id = uuid.UUID(response.json()["id"])
@@ -600,16 +598,15 @@ def test_a_refused_invitation_creates_no_event(db, author, conflict):
     response = client.post(
         "/api/v1/events",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "Strike",
-            "lat": "48.5",
-            "lng": "34.5",
-            "proof": proof_form_field(),
-            "conflict_ids": json.dumps([str(conflict.id)]),
+            "lat": 48.5,
+            "lng": 34.5,
+            "proof": staged_proof(author),
+            "conflict_ids": [str(conflict.id)],
             "sources": filed_source(author),
             "geolocator_invites": _invites("no-such-analyst"),
         },
-        files=[proof_file_part()],
     )
     assert (response.status_code, response.json()["detail"]["code"]) == (404, "user_not_found")
     db.expire_all()
@@ -683,7 +680,7 @@ def test_the_invitation_list_is_validated(db, author, conflict):
     response = _save_version(
         geo.id,
         author,
-        data=_form(conflict, _kept(geo), geolocator_invites=json.dumps([{"name": "x"}])),
+        data=_form(conflict, _kept(geo), geolocator_invites=[{"name": "x"}]),
     )
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"][:3] == ["body", "geolocator_invites", 0]
@@ -695,8 +692,7 @@ def test_version_0_keeps_the_proof_image_a_publish_drops(db, author, conflict):
     response = _save_version(
         geo.id,
         author,
-        data=_form(conflict, _kept(geo), proof=proof_form_field()),
-        files=[proof_file_part()],
+        data=_form(conflict, _kept(geo), proof=staged_proof(author)),
     )
     assert response.status_code == 200, response.text
     db.expire_all()
@@ -706,9 +702,7 @@ def test_version_0_keeps_the_proof_image_a_publish_drops(db, author, conflict):
 def test_save_version_holds_the_published_floor(db, author, conflict):
     """An edit cannot drop a published row below its floor: the conflict and the proof image."""
     geo = _published(db, author, conflict)
-    response = _save_version(
-        geo.id, author, data=_form(conflict, _kept(geo), conflict_ids=json.dumps([]))
-    )
+    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo), conflict_ids=[]))
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "conflict_required"
 
@@ -741,8 +735,7 @@ def test_snapshot_lists_only_the_images_that_version_displayed(db, author, confl
         _save_version(
             geo.id,
             author,
-            data=_form(conflict, _kept(geo), proof=proof_form_field()),
-            files=[proof_file_part()],
+            data=_form(conflict, _kept(geo), proof=staged_proof(author)),
         ).status_code
         == 200
     )
@@ -767,18 +760,16 @@ def test_snapshot_lists_only_the_images_that_version_displayed(db, author, confl
 def test_proof_image_cap_counts_what_the_new_body_displays(db, author, conflict, monkeypatch):
     """The ceiling is on the post-write body, not on one request.
 
-    One kept image plus one upload is two on a one-image cap, refused before anything
-    reaches S3.
+    One kept image plus one staged image is two on a one-image cap.
     """
     monkeypatch.setattr(settings, "max_proof_images_per_event", 1)
     geo = _published(db, author, conflict)
 
-    proof = _proof_html(STORED_PROOF_URL) + '<img src="placeholder://proof-1.jpg">'
+    proof = _proof_html(STORED_PROOF_URL) + f'<img src="{stage_proof(author)}">'
     response = _save_version(
         geo.id,
         author,
         data=_form(conflict, _kept(geo), proof=proof),
-        files=[proof_file_part()],
     )
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "too_many_files"
@@ -800,8 +791,7 @@ def test_history_pinned_images_do_not_consume_the_cap(db, author, conflict, monk
         response = _save_version(
             geo.id,
             author,
-            data=_form(conflict, _kept(geo), proof=proof_form_field(filename)),
-            files=[proof_file_part(filename)],
+            data=_form(conflict, _kept(geo), proof=staged_proof(author, filename=filename)),
         )
         assert response.status_code == 200, (filename, response.text)
 
@@ -1018,7 +1008,7 @@ def test_concurrent_versions_take_their_number_in_order(db, author, conflict):
         data = _form(conflict, sources, title=title)
         barrier.wait(timeout=2)
         statuses.append(
-            c.post(f"/api/v1/events/{geo_id}/versions", headers=headers, data=data).status_code
+            c.post(f"/api/v1/events/{geo_id}/versions", headers=headers, json=data).status_code
         )
 
     threads = [
@@ -1252,8 +1242,7 @@ def test_redact_frees_the_image_only_that_version_displayed(db, author, admin_us
         _save_version(
             geo.id,
             author,
-            data=_form(conflict, _kept(geo), proof=proof_form_field()),
-            files=[proof_file_part()],
+            data=_form(conflict, _kept(geo), proof=staged_proof(author)),
         ).status_code
         == 200
     )

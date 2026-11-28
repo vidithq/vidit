@@ -12,7 +12,6 @@ carry, so a decorator the docs miss, or a documented limit no route carries, fai
 from __future__ import annotations
 
 import fnmatch
-import json
 import re
 import uuid
 from pathlib import Path
@@ -411,16 +410,14 @@ _PROBE_SITE = {
 # An HTML description, enough to pass body validation.
 _PROBE_DESCRIPTION = html_from_text("A probe shelf.")
 
-# The unparseable date makes every submit handler 422 before touching storage.
-# `files` forces the multipart body the File(...) parameters require.
-_SUBMIT_FORM = {
+# Out-of-bounds latitude clears Pydantic validation (so slowapi counts the call) and fails
+# inside the handler before touching storage.
+_SUBMIT_JSON = {
     "title": "rate limit probe",
-    "lat": "0",
-    "lng": "0",
-    "sources": json.dumps([{"level": "direct", "links": [{"url": "https://example.com/post"}]}]),
-    "occurred_date": "not-a-date",
+    "lat": 95.0,
+    "lng": 0.0,
+    "sources": [],
 }
-_SUBMIT_FILE = {"files": {"proof_files": ("probe.txt", b"probe", "text/plain")}}
 
 
 class _Case(NamedTuple):
@@ -517,14 +514,15 @@ _DOCUMENTED_LIMITS = [
         "user",
         {"json": {"upload_key": "not-a-staged-key"}},
     ),
-    _Case("post", "/api/v1/events", 30, "user", {"data": _SUBMIT_FORM, **_SUBMIT_FILE}),
-    _Case("post", "/api/v1/events/requests", 30, "user", {"data": _SUBMIT_FORM, **_SUBMIT_FILE}),
+    _Case("post", "/api/v1/events", 30, "user", {"json": _SUBMIT_JSON}),
+    _Case("post", "/api/v1/events/requests", 30, "user", {"json": _SUBMIT_JSON}),
+    _Case("put", f"/api/v1/events/{_MISSING_ID}/request", 30, "user", {"json": _SUBMIT_JSON}),
     _Case(
         "post",
         f"/api/v1/events/{_MISSING_ID}/versions",
         30,
         "user",
-        {"data": _SUBMIT_FORM, **_SUBMIT_FILE},
+        {"json": _SUBMIT_JSON},
     ),
     _Case(
         "post",

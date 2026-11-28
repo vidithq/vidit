@@ -6,8 +6,6 @@ The event's flag is derived from its sources, and both read payloads carry it.
 
 from __future__ import annotations
 
-import json
-
 from app.models.event import STATUS_DETECTED, Event
 from app.models.source import Source
 from tests._fixtures import make_event
@@ -15,21 +13,20 @@ from tests.conftest import login_as
 from tests.events._helpers import (
     client,
     filed_source,
-    proof_file_part,
-    proof_form_field,
     source_spec,
     sources_field,
+    staged_proof,
 )
 
 
-def _create_form(conflict, sources: str):
+def _create_body(user, conflict, sources):
     return {
         "title": "Graphic flag probe",
-        "lat": "0.0",
-        "lng": "0.0",
+        "lat": 0.0,
+        "lng": 0.0,
         "occurred_date": "2026-05-01",
-        "proof": proof_form_field(),
-        "conflict_ids": json.dumps([str(conflict.id)]),
+        "proof": staged_proof(user),
+        "conflict_ids": [str(conflict.id)],
         "sources": sources,
     }
 
@@ -50,19 +47,18 @@ def _kept(source: Source, **extra) -> dict:
     return source_spec(id=str(source.id), media_id=str(source.media.id), **extra)
 
 
-def _geolocate(geo: Event, user, conflict, sources: str):
+def _geolocate(geo: Event, user, conflict, sources):
     return client.post(
         f"/api/v1/events/{geo.id}/versions",
-        data={
+        json={
             "title": "Edited title",
-            "lat": "50.0",
-            "lng": "30.0",
+            "lat": 50.0,
+            "lng": 30.0,
             "occurred_date": "2026-05-01",
-            "proof": proof_form_field(),
-            "conflict_ids": json.dumps([str(conflict.id)]),
+            "proof": staged_proof(user),
+            "conflict_ids": [str(conflict.id)],
             "sources": sources,
         },
-        files=[proof_file_part()],
         headers=login_as(client, user),
     )
 
@@ -77,8 +73,7 @@ def test_create_defaults_to_not_graphic(db, author, conflict):
     sources = filed_source(author)
     response = client.post(
         "/api/v1/events",
-        data=_create_form(conflict, sources),
-        files=[proof_file_part()],
+        json=_create_body(author, conflict, sources),
         headers=login_as(client, author),
     )
     assert response.status_code == 201, response.text
@@ -91,7 +86,7 @@ def test_request_records_the_declared_flag(db, author):
     sources = filed_source(author, is_graphic=True)
     response = client.post(
         "/api/v1/events/requests",
-        data={"title": "Graphic request", "sources": sources},
+        json={"title": "Graphic request", "sources": sources},
         headers=login_as(client, author),
     )
     assert response.status_code == 201, response.text

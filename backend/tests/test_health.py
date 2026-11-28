@@ -71,17 +71,13 @@ def test_negative_content_length_returns_413():
     assert detail["message"].startswith("Request body too large (max ")
 
 
-def test_body_size_cap_admits_full_event_batch():
-    """The cap admits the largest legitimate submit: one source video at
-    ``max_video_size`` plus a full proof-image batch at ``max_image_size`` each,
-    in one multipart request."""
+def test_body_size_cap_admits_one_video_upload():
+    """The cap admits the largest legitimate request: one video at ``max_video_size``
+    in ``POST /uploads``."""
     from app.config import settings
     from app.main import _MAX_REQUEST_BODY_BYTES
 
-    largest_legitimate_submit = (
-        settings.max_video_size + settings.max_proof_images_per_event * settings.max_image_size
-    )
-    assert largest_legitimate_submit <= _MAX_REQUEST_BODY_BYTES
+    assert settings.max_video_size <= _MAX_REQUEST_BODY_BYTES
 
 
 def test_413_response_carries_cors_headers():

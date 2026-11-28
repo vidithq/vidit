@@ -16,11 +16,11 @@ from .errors import ConflictRequiredError, InvalidProofError, ProofImageRequired
 
 
 def _sanitize_proof(proof_data: str | None) -> str | None:
-    """``placeholder://`` srcs are admitted; ``None`` passes through."""
+    """``None`` passes through."""
     if proof_data is None:
         return None
     try:
-        return sanitize_html(proof_data, allow_placeholders=True)
+        return sanitize_html(proof_data)
     except ValueError as exc:
         raise InvalidProofError(str(exc)) from exc
 

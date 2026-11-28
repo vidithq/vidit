@@ -46,7 +46,7 @@ def stamp_provenance(row: Event, provenance: ImportProvenance) -> None:
     )
 
 
-async def submit_request(
+def submit_request(
     db: Session,
     *,
     current_user: User,
@@ -77,10 +77,12 @@ async def submit_request(
     write_form(db, geo, form, prepared, guess_point)
     db.add(geo)
     db.flush()
-    return await commit_form(db, geo, form, prepared, sweep_context="event request create rollback")
+    return commit_form(
+        db, geo, prepared, uploader=current_user, sweep_context="event request create rollback"
+    )
 
 
-async def update_request(
+def update_request(
     db: Session,
     *,
     geo: Event,
@@ -104,6 +106,10 @@ async def update_request(
     prepared = prepare_form(db, form, geo=geo, uploader=current_user, publication=False)
     write_form(db, geo, form, prepared, guess_point)
     # No points-cache invalidation: the map serves located rows only.
-    return await commit_form(
-        db, geo, form, prepared, sweep_context=f"event {geo.id} request edit rollback"
+    return commit_form(
+        db,
+        geo,
+        prepared,
+        uploader=current_user,
+        sweep_context=f"event {geo.id} request edit rollback",
     )

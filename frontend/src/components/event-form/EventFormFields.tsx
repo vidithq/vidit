@@ -52,8 +52,6 @@ export interface EventFormDraft {
   eventDate: string;
   eventTime: string;
   proof: string | null;
-  /** New inline proof images, uploaded as `proof_files[]` at post. */
-  proofFiles: File[];
   tagIds: string[];
   conflictIds: string[];
   siteLinks: DraftSiteLink[];
@@ -93,6 +91,9 @@ export interface EventFormState {
   validationAttempt: number;
   flagIncomplete: (fields: MissingField[]) => void;
   clearIncomplete: () => void;
+  /** True while a proof image is staging through `POST /uploads`. */
+  proofUploading: boolean;
+  setProofUploading: Dispatch<SetStateAction<boolean>>;
   /** Every field as it stands, memoised on them: what the submit form stores across a reload. */
   draft: EventFormDraft;
   /** Puts a stored `draft` back into every field. */
@@ -113,7 +114,6 @@ function seedFields(row: EventDetail | null): EventFormFields {
     eventDate: row?.occurred_date ?? "",
     eventTime: seedEventTime(row),
     proof: row?.proof ?? null,
-    proofFiles: [],
     tagIds: row?.tags.map((t) => t.id) ?? [],
     conflictIds: row?.conflicts.map((c) => c.id) ?? [],
   };
@@ -129,6 +129,7 @@ export function useEventForm(row?: EventDetail | null): EventFormState {
   const seed = row ?? null;
 
   const [fields, setFields] = useState<EventFormFields>(() => seedFields(seed));
+  const [proofUploading, setProofUploading] = useState(false);
   const seededEventTime = seedEventTime(seed);
   // Stable per key, as `useState` setters are: a child effect that depends on one must not rerun.
   const [set] = useState<FieldSetter>(() => {
@@ -200,7 +201,6 @@ export function useEventForm(row?: EventDetail | null): EventFormState {
     proof,
     tag_ids: fields.tagIds,
     conflict_ids: conflictIds,
-    proof_files: fields.proofFiles,
   });
 
   return {
@@ -222,6 +222,8 @@ export function useEventForm(row?: EventDetail | null): EventFormState {
     validationAttempt: incomplete.validationAttempt,
     flagIncomplete: incomplete.flagIncomplete,
     clearIncomplete: incomplete.clearIncomplete,
+    proofUploading,
+    setProofUploading,
     draft,
     restoreDraft,
   };
@@ -352,8 +354,7 @@ function eventFormSlots(
           <ProofEditorPanel
             proof={form.fields.proof}
             onChange={form.set("proof")}
-            proofFiles={form.fields.proofFiles}
-            onProofFilesChange={form.set("proofFiles")}
+            onUploadingChange={form.setProofUploading}
             invalid={proofInvalid}
           />
         ),

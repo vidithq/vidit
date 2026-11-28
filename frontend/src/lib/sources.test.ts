@@ -95,7 +95,13 @@ describe("sourceCreatePayload", () => {
   });
 
   it("names a staged file by its upload and none while the upload runs", () => {
-    const upload = { ...FILE, original_filename: null, id: "u1", expires_at: "2099-01-01T00:00:00Z" };
+    const upload = {
+      ...FILE,
+      purpose: "source" as const,
+      original_filename: null,
+      id: "u1",
+      expires_at: "2099-01-01T00:00:00Z",
+    };
     expect(
       sourceCreatePayload(linked("https://t.me/c/1", { file: { state: "staged", upload } }))
     ).toMatchObject({ upload_id: "u1" });
@@ -161,7 +167,7 @@ describe("proofImagesFor", () => {
     const filed = { ...newSourceDraft(), file: { state: "stored", media: FILE } } as SourceDraft;
     const empty = newSourceDraft();
     expect(proofImagesFor(empty, [filed, empty], proof)).toEqual([]);
-    const upload = { id: "u1", kind: "image", sha256: "0", original_filename: null, storage_url: "https://cdn/u1", expires_at: "2099-01-01T00:00:00Z" } as const;
+    const upload = { id: "u1", kind: "image", purpose: "source", sha256: "0", original_filename: null, storage_url: "https://cdn/u1", expires_at: "2099-01-01T00:00:00Z" } as const;
     const copy = { ...newSourceDraft(), file: { state: "staged", upload, proof: proof.urls[1] } } as SourceDraft;
     expect(proofImagesFor(copy, [copy], proof)).toEqual(proof.urls);
   });
@@ -170,7 +176,7 @@ describe("proofImagesFor", () => {
 describe("restoredSourceDraft", () => {
   const now = Date.parse("2026-10-28T12:00:00Z");
   const upload = (expires_at: string) =>
-    ({ id: "u1", kind: "image", sha256: "0", original_filename: "frame.jpg", storage_url: "https://cdn/u1", expires_at }) as const;
+    ({ id: "u1", kind: "image", purpose: "source", sha256: "0", original_filename: "frame.jpg", storage_url: "https://cdn/u1", expires_at }) as const;
 
   it("keeps the fields and a staged file under a fresh key", () => {
     const draft = { ...newSourceDraft(), title: "North angle", file: { state: "staged", upload: upload("2026-10-29T00:00:00Z") } } as SourceDraft;
@@ -237,7 +243,7 @@ describe("sourceWriteError", () => {
 
 describe("uploadError", () => {
   it("names the staging cap, and keeps any other refusal's own words", () => {
-    expect(uploadError(new ApiError("x", 429, "too_many_uploads"))).toMatch(/too many source files/);
+    expect(uploadError(new ApiError("x", 429, "too_many_uploads"))).toMatch(/too many staged files/);
     expect(uploadError(new ApiError("This file type is not allowed.", 400, "invalid_file"))).toBe(
       "This file type is not allowed."
     );
