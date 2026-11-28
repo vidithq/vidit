@@ -8,6 +8,7 @@ so teardown sees a clean session.
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 
 import pytest
@@ -22,6 +23,8 @@ from app.models.event import (
     STATUS_REQUESTED,
     Event,
     EventGeolocator,
+    EventProofPoint,
+    EventTime,
 )
 from app.models.source import EventSource, Source, SourceLink
 from tests._fixtures import make_event
@@ -350,3 +353,116 @@ def test_event_geolocators_reverse_query_by_user(db, author, second_user):
     event_ids = {r.event_id for r in rows}
     assert event_ids == {older.id, newer.id}
     assert unrelated.id not in event_ids
+
+
+def test_event_osa_check_constraints_and_owner_osa_id_uniqueness(db, author, second_user):
+    bad_conf = _bare_event(
+        db,
+        author=author,
+        status=STATUS_REQUESTED,
+        location_confidence="high",
+    )
+    db.add(bad_conf)
+    with pytest.raises(IntegrityError, match="ck_events_location_confidence_valid"):
+        db.commit()
+    db.rollback()
+
+    bad_radius = _bare_event(
+        db,
+        author=author,
+        status=STATUS_REQUESTED,
+        location_radius_m=0.0,
+    )
+    db.add(bad_radius)
+    with pytest.raises(IntegrityError, match="ck_events_location_radius_positive"):
+        db.commit()
+    db.rollback()
+
+    bad_footprint = _bare_event(
+        db,
+        author=author,
+        status=STATUS_REQUESTED,
+        location_footprint=from_shape(Point(34.5, 48.5), srid=4326),
+    )
+    db.add(bad_footprint)
+    with pytest.raises(IntegrityError, match="ck_events_location_footprint_type"):
+        db.commit()
+    db.rollback()
+
+    bad_origin = _bare_event(
+        db,
+        author=author,
+        status=STATUS_REQUESTED,
+        origin_url="https://example.org/events/1",
+    )
+    db.add(bad_origin)
+    with pytest.raises(IntegrityError, match="ck_events_origin_tool"):
+        db.commit()
+    db.rollback()
+
+    for withdrawn_fields in (
+        {"withdrawn_at": datetime.now(UTC)},
+        {"withdrawn_reason": "Duplicate"},
+        {"withdrawn_at": datetime.now(UTC), "withdrawn_reason": "   "},
+    ):
+        db.add(_bare_event(db, author=author, status=STATUS_REQUESTED, **withdrawn_fields))
+        with pytest.raises(IntegrityError, match="ck_events_withdrawn_pair"):
+            db.commit()
+        db.rollback()
+
+    shared_osa_id = uuid.uuid4()
+    first = _bare_event(db, author=author, status=STATUS_REQUESTED, osa_id=shared_osa_id)
+    db.add(first)
+    db.commit()
+    try:
+        same_owner = _bare_event(db, author=author, status=STATUS_REQUESTED, osa_id=shared_osa_id)
+        db.add(same_owner)
+        with pytest.raises(IntegrityError, match="uq_events_owner_osa_id"):
+            db.commit()
+        db.rollback()
+
+        other_owner = _bare_event(
+            db, author=second_user, status=STATUS_REQUESTED, osa_id=shared_osa_id
+        )
+        db.add(other_owner)
+        db.commit()
+        db.delete(other_owner)
+        db.commit()
+    finally:
+        db.delete(first)
+        db.commit()
+
+
+def test_event_times_and_proof_points_check_constraints(db, author):
+    geo = make_event(db, author=author)
+
+    db.add(EventTime(event_id=geo.id, value="2026-03-14", role="invalid"))
+    with pytest.raises(IntegrityError, match="ck_event_times_role_valid"):
+        db.commit()
+    db.rollback()
+
+    db.add(EventTime(event_id=geo.id, value="2026-03-14", role="occurred", confidence="high"))
+    with pytest.raises(IntegrityError, match="ck_event_times_confidence_valid"):
+        db.commit()
+    db.rollback()
+
+    db.add(EventTime(event_id=geo.id, value="2026-03-14", role="observed", source_id=None))
+    with pytest.raises(IntegrityError, match="ck_event_times_observed_source"):
+        db.commit()
+    db.rollback()
+
+    pt = from_shape(Point(34.5, 48.5), srid=4326)
+    db.add(EventProofPoint(event_id=geo.id, coords=pt, role="target"))
+    with pytest.raises(IntegrityError, match="ck_event_proof_points_role_valid"):
+        db.commit()
+    db.rollback()
+
+    db.add(EventProofPoint(event_id=geo.id, coords=pt, role="landmark", confidence="high"))
+    with pytest.raises(IntegrityError, match="ck_event_proof_points_confidence_valid"):
+        db.commit()
+    db.rollback()
+
+    db.add(EventProofPoint(event_id=geo.id, coords=pt, role="camera", source_id=None))
+    with pytest.raises(IntegrityError, match="ck_event_proof_points_camera_source"):
+        db.commit()
+    db.rollback()

@@ -16,6 +16,15 @@ from app.schemas.event import (
     EventVersionRead,
     EventWriteBase,
 )
+from app.schemas.osa import (
+    EventProofPointRead,
+    EventTimeRead,
+    FootprintMultiPolygon,
+    FootprintPolygon,
+    LocationFootprint,
+    OsaOrigin,
+    OsaWithdrawn,
+)
 from app.services.event_filters import visible_events
 from app.services.events.form import EventForm
 from app.services.events.sources import build_source_read
@@ -24,7 +33,7 @@ from app.services.geolocator_credit import (
     live_geolocators,
 )
 from app.services.thumbnails import thumbnail_loads, thumbnail_media
-from app.services.versions import point_shape
+from app.services.versions import footprint_geojson, point_shape
 
 # Every relationship ``build_source_read`` reads, for a query that serves sources.
 SOURCE_LOAD = (
@@ -45,6 +54,8 @@ DETAIL_LOADS = (
     CREDIT_LOAD,
     SOURCE_LOAD,
     selectinload(Event.detection),
+    selectinload(Event.times),
+    selectinload(Event.proof_points),
 )
 
 
@@ -59,6 +70,17 @@ def event_form_from(body: EventWriteBase) -> EventForm:
         occurred_time=body.occurred_time,
         sources=body.sources,
         proof_media=body.proof_media,
+        location_confidence=body.location_confidence,
+        location_radius_m=body.location_radius_m,
+        location_footprint=body.location_footprint,
+        times=body.times,
+        proof_points=body.proof_points,
+        topics=body.topics,
+        license=body.license,
+        origin=body.origin,
+        withdrawn=body.withdrawn,
+        osa_id=body.osa_id,
+        fields_set=frozenset(body.model_fields_set),
     )
 
 
@@ -130,17 +152,63 @@ def build_version_read(row: EventVersion) -> EventVersionRead:
     )
 
 
+def _footprint_read(value: Any) -> LocationFootprint | None:
+    raw = footprint_geojson(value)
+    if raw is None:
+        return None
+    if raw["type"] == "Polygon":
+        return FootprintPolygon.model_validate(raw)
+    return FootprintMultiPolygon.model_validate(raw)
+
+
+def _proof_point_reads(geo: Event) -> list[EventProofPointRead]:
+    reads: list[EventProofPointRead] = []
+    for entry in geo.proof_points:
+        shape = point_shape(entry.coords)
+        assert shape is not None
+        reads.append(
+            EventProofPointRead(
+                id=entry.id,
+                lat=shape["lat"],
+                lng=shape["lng"],
+                role=entry.role,
+                label=entry.label,
+                source_id=entry.source_id,
+                confidence=entry.confidence,
+            )
+        )
+    return reads
+
+
 def build_event_read(geo: Event) -> EventRead:
     """Callers eager-load ``requested_by``,
     ``geolocators`` and their users, and the sources (``SOURCE_LOAD``).
     ``thumbnail`` may be a proof image on an event without a source file;
     callers wanting it there eager-load ``Event.media``.
     """
+    origin = (
+        OsaOrigin(tool=geo.origin_tool, url=geo.origin_url) if geo.origin_tool is not None else None
+    )
+    withdrawn = (
+        OsaWithdrawn(at=geo.withdrawn_at, reason=geo.withdrawn_reason)
+        if geo.withdrawn_at is not None and geo.withdrawn_reason is not None
+        else None
+    )
     return EventRead(
         **_card_fields(geo),
+        location_confidence=geo.location_confidence,
+        location_radius_m=geo.location_radius_m,
+        location_footprint=_footprint_read(geo.location_footprint),
         sources=[build_source_read(es.source, role=es.role) for es in geo.event_sources],
         proof=geo.proof,
         occurred_time=geo.occurred_time,
+        times=[EventTimeRead.model_validate(entry) for entry in geo.times],
+        proof_points=_proof_point_reads(geo),
+        topics=list(geo.topics),
+        license=geo.license,
+        origin=origin,
+        withdrawn=withdrawn,
+        osa_id=geo.osa_id,
         created_at=geo.created_at,
         geolocated_at=geo.geolocated_at,
         closed_at=geo.closed_at,

@@ -17,11 +17,23 @@ from app.models.event import (
     BeforeClosedStatus,
     DetectedVia,
     EventStatus,
+    OsaConfidence,
     VersionZero,
 )
 from app.schemas import UsernameRef
 from app.schemas.conflict import ConflictRead
 from app.schemas.media import MediaRead, ProofMediaCreate
+from app.schemas.osa import (
+    EventProofPointCreate,
+    EventProofPointRead,
+    EventTimeCreate,
+    EventTimeRead,
+    LocationFootprint,
+    OsaLicense,
+    OsaOrigin,
+    OsaTopic,
+    OsaWithdrawn,
+)
 from app.schemas.source import LIST_PARSE_CEILING, CoordsRead, SourceCreate, SourceRead
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
@@ -141,6 +153,9 @@ class EventRead(BaseModel):
     # ``geolocated`` row. Required-nullable: ``build_event_read`` always passes
     # it, so the key is always serialised.
     coords: CoordsRead | None
+    location_confidence: OsaConfidence | None = None
+    location_radius_m: float | None = None
+    location_footprint: LocationFootprint | None = None
     # In the order the author set (``models/source.event_source_order``).
     sources: list[SourceRead]
     # Sanitised HTML (``services/sanitize.sanitize_html``).
@@ -148,6 +163,13 @@ class EventRead(BaseModel):
     occurred_date: date | None
     # UTC; NULL when the hour is unknown.
     occurred_time: time | None
+    times: list[EventTimeRead] = Field(default_factory=list)
+    proof_points: list[EventProofPointRead] = Field(default_factory=list)
+    topics: list[str] = Field(default_factory=list)
+    license: str | None = None
+    origin: OsaOrigin | None = None
+    withdrawn: OsaWithdrawn | None = None
+    osa_id: uuid.UUID | None = None
     created_at: datetime
     # When the row became ``geolocated``: the date credited to version 1 on the
     # version pages. NULL until publication.
@@ -257,10 +279,22 @@ class EventWriteBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: EventTitle
+    location_confidence: OsaConfidence | None = None
+    location_radius_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    location_footprint: LocationFootprint | None = None
     occurred_date: date | None = None
     occurred_time: NaiveTime | None = None
+    times: list[EventTimeCreate] | None = Field(default=None, max_length=LIST_PARSE_CEILING)
     proof: str | None = None
     proof_media: list[ProofMediaCreate] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    proof_points: list[EventProofPointCreate] | None = Field(
+        default=None, max_length=LIST_PARSE_CEILING
+    )
+    topics: list[OsaTopic] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    license: OsaLicense = None
+    origin: OsaOrigin | None = None
+    withdrawn: OsaWithdrawn | None = None
+    osa_id: uuid.UUID | None = None
     tag_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     conflict_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     sources: list[SourceCreate] = Field(max_length=LIST_PARSE_CEILING)
@@ -270,6 +304,13 @@ class EventWriteBase(BaseModel):
     def _distinct_proof_media(cls, entries: list[ProofMediaCreate]) -> list[ProofMediaCreate]:
         if len({entry.storage_url for entry in entries}) != len(entries):
             raise ValueError("each proof image appears at most once in proof_media")
+        return entries
+
+    @field_validator("topics")
+    @classmethod
+    def _distinct_topics(cls, entries: list[str]) -> list[str]:
+        if len(set(entries)) != len(entries):
+            raise ValueError("each topic appears at most once in topics")
         return entries
 
 

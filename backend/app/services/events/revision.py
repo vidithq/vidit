@@ -22,6 +22,7 @@ from app.services.sanitize import extract_image_srcs
 from .coordinates import validate_coordinates
 from .errors import EventStateError, NothingChangedError, VersionMismatchError
 from .form import EventForm, commit_form, prepare_form, write_form
+from .osa import planned_proof_point_entries, planned_time_entries
 from .rules import _credit_geolocator
 from .sources import comparable
 
@@ -92,12 +93,33 @@ def save_version(
     proposed = {
         "title": form.title,
         "coords": {"lat": lat, "lng": lng},
+        "location_confidence": prepared.location_confidence,
+        "location_radius_m": prepared.location_radius_m,
+        "location_footprint": prepared.location_footprint_geojson,
         "occurred_date": (
-            form.occurred_date.isoformat() if form.occurred_date is not None else None
+            prepared.occurred_date.isoformat() if prepared.occurred_date is not None else None
         ),
         "occurred_time": (
-            form.occurred_time.isoformat() if form.occurred_time is not None else None
+            prepared.occurred_time.isoformat() if prepared.occurred_time is not None else None
         ),
+        "times": planned_time_entries(prepared.times, prepared.sources),
+        "proof_points": planned_proof_point_entries(prepared.proof_points, prepared.sources),
+        "topics": prepared.topics,
+        "license": prepared.license,
+        "origin": (
+            {"tool": prepared.origin_tool, "url": prepared.origin_url}
+            if prepared.origin_tool is not None
+            else None
+        ),
+        "withdrawn": (
+            {
+                "at": prepared.withdrawn_at.astimezone(UTC).isoformat(),
+                "reason": prepared.withdrawn_reason,
+            }
+            if prepared.withdrawn_at is not None
+            else None
+        ),
+        "osa_id": str(prepared.osa_id) if prepared.osa_id is not None else None,
         "tags": versions.tag_entries(prepared.tags),
         "conflicts": versions.conflict_entries(prepared.conflicts),
         "proof": proof,

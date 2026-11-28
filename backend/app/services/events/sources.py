@@ -328,8 +328,11 @@ def _apply_osa_metadata(source: Source, spec: SourceCreate, *, creating: bool) -
             source.origin_url = spec.origin.url
 
 
-def apply_sources(db: Session, geo: Event, planned: list[PlannedSource]) -> list[StoredObject]:
-    """Write the planned list onto ``geo`` (already flushed) and return the files it dropped.
+def apply_sources(
+    db: Session, geo: Event, planned: list[PlannedSource]
+) -> tuple[list[StoredObject], list[Source]]:
+    """Write the planned list onto ``geo`` (already flushed) and return the dropped files and
+    applied sources in list order.
 
     Stored sources the list leaves out are detached from ``geo`` and deleted if no other event
     cites them; the others are updated in place and new ones created, each at its place in the
@@ -362,6 +365,7 @@ def apply_sources(db: Session, geo: Event, planned: list[PlannedSource]) -> list
     db.flush()
     delete_orphan_sources(db, dropped_source_ids)
 
+    applied: list[Source] = []
     with db.no_autoflush:
         for index, p in enumerate(planned):
             es = p.stored_link
@@ -376,6 +380,7 @@ def apply_sources(db: Session, geo: Event, planned: list[PlannedSource]) -> list
                 source = es.source
                 es.role = p.spec.role
                 es.position = index
+            applied.append(source)
             source.title = p.spec.title
             source.capture_device = p.spec.capture_device
             source.captured_at = p.spec.captured_at
@@ -402,7 +407,7 @@ def apply_sources(db: Session, geo: Event, planned: list[PlannedSource]) -> list
                 )
     db.flush()
     db.expire(geo, ["event_sources", "sources"])
-    return removed
+    return removed, applied
 
 
 def _attach_file(

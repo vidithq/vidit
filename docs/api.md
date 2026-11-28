@@ -652,11 +652,21 @@ Columns: **create** [`POST /events`](#post-events), **requests** [`POST /events/
 |---|---|---|---|---|---|
 | `title` | 1 to 255 characters after stripping whitespace | req | req | req | req |
 | `lat`, `lng` | Subject point. Latitude in [-90, 90], longitude in [-180, 180]. Both or neither; on request, omitting both clears the guess | req | opt | opt | req |
+| `location_confidence` | OSA confidence on the concluded place: `certain`, `probable`, `possible` or `refuted`. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
+| `location_radius_m` | Positive uncertainty radius in metres around `coords`. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
+| `location_footprint` | GeoJSON `Polygon` or `MultiPolygon` in `[lng, lat]` with valid non-zero area. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
 | `sources` | Array of [`SourceCreate`](#sources): the event's whole source list, which replaces the stored one. Required on the wire; the floor decides what it must hold | req | req | req | req |
-| `occurred_date` | `YYYY-MM-DD`. Omitted or `null` stores NULL | opt | opt | opt | opt |
-| `occurred_time` | `HH:MM` (or `HH:MM:SS`), naive UTC with no offset. Omitted or `null` stores NULL. Independent of `occurred_date` | opt | opt | opt | opt |
+| `occurred_date` | `YYYY-MM-DD`. Omitted or `null` stores NULL and syncs the primary `occurred` entry in `times` when `times` is omitted | opt | opt | opt | opt |
+| `occurred_time` | `HH:MM` (or `HH:MM:SS`), naive UTC with no offset. Omitted or `null` stores NULL. Synced into `times` when `times` is omitted | opt | opt | opt | opt |
+| `times` | Array of `{value, role, source_id, source_index, confidence}` matching the OSA 0.3.0 time grammar (`role` defaults to `occurred`; `observed` requires `source_id` or `source_index`). When sent, replaces `event_times` and projects `occurred_date` and `occurred_time` from the first `occurred` entry | opt | opt | opt | opt |
 | `proof` | An HTML string, sanitized on the [rich text](#rich-text) rules. Inline images reference staged proof upload `storage_url` values from [`POST /uploads`](#post-uploads) (`purpose=proof`) or this event's already-stored images | opt | opt | opt | opt |
 | `proof_media` | Array of `{storage_url, credit, license}` attaching optional attribution (`credit`, up to 500 characters) and file licence (`license`, up to 255 characters) to proof images cited by `proof`. Omitting an existing proof image preserves its metadata | opt | opt | opt | opt |
+| `proof_points` | Array of `{lat, lng, role, label, source_id, source_index, confidence}` with `role` in `landmark`, `candidate`, `camera` (`camera` requires `source_id` or `source_index` and syncs with `sources[].capture_position`). Omitting on an edit preserves non-camera points and syncs camera points from `sources[].capture_position` | opt | opt | opt | opt |
+| `topics` | Array of unique Wikidata QIDs matching `^Q[1-9][0-9]*$`. Omitting on an edit preserves the stored list | opt | opt | opt | opt |
+| `license` | SPDX identifier or `http(s)` URL (up to 512 characters) for the event data. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
+| `origin` | `{tool, url}` naming the originating OSA tool (`^[a-z][a-z0-9_]{0,63}$`) and optional `http(s)` record URL. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
+| `withdrawn` | `{at, reason}` recording an OSA withdrawal timestamp and non-blank reason (up to 2000 characters). Omitting on an edit preserves the stored value | opt | opt | opt | opt |
+| `osa_id` | External OSA 0.3.0 UUID, unique per event owner. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
 | `tag_ids` | Array of tag ids. Replaces the event's tag set. A source's tags travel in its `tag_ids` | opt | opt | opt | opt |
 | `conflict_ids` | Array of [conflict](#conflicts) ids. Replaces the conflict set | floor | opt | opt | floor |
 | `note` | At most 280 characters, stored on the version this edit supersedes | no | no | no | opt |
@@ -822,6 +832,7 @@ The error table every event form endpoint shares. Each endpoint section names wh
 | Status | Code | Case |
 |---|---|---|
 | 400 | `invalid_coordinates` | A coordinate out of range, or half of a pair, on the event or a source's `capture_position` |
+| 400 | `invalid_footprint` | A `location_footprint` geometry that is self-intersecting or has zero area |
 | 400 | `invalid_proof` | `proof` exceeds a [rich text](#rich-text) cap |
 | 400 | `proof_image_required` | No image in the final proof body |
 | 400 | `conflict_required` | No conflict |
@@ -839,6 +850,7 @@ The error table every event form endpoint shares. Each endpoint section names wh
 | 400 | `snapshot_url_invalid`, `snapshot_url_too_long`, `snapshot_url_not_https`, `snapshot_provider_not_allowed`, `snapshot_not_a_replay_url`, `snapshot_not_a_snapshot_code` | A rejected [archived copy](#archived-copies) |
 | 403 | | You are not the owner (where the endpoint is owner-only) |
 | 404 | `event_not_found` | Unknown or soft-deleted event |
+| 409 | `duplicate_osa_id` | Another event owned by you already carries that `osa_id` |
 | 409 | `invalid_state` | The row is not in a state this endpoint accepts |
 | 409 | `version_mismatch` | `POST /events/{id}/versions` only: the posted `version_no` is not the live version. Reload the event |
 | 413 | `upload_too_large` | The body exceeds the platform cap (`max_video_size + 10 MB`). The middleware checks it before the body is read, and the 413 carries CORS headers |
@@ -1205,6 +1217,9 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
   "id": "uuid",
   "title": "Strike on depot, Donetsk",
   "coords": { "lat": 48.123, "lng": 37.456 },
+  "location_confidence": null,
+  "location_radius_m": null,
+  "location_footprint": null,
   "sources": [
     {
       "id": "uuid",
@@ -1255,6 +1270,15 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
   "proof": "<p>Matched the ridgeline and the pylon.</p><img src=\"https://media.example/proof/…jpg\">",
   "occurred_date": "2026-03-15",
   "occurred_time": "14:30:00",
+  "times": [
+    { "id": "uuid", "value": "2026-03-15T14:30:00Z", "role": "occurred", "source_id": null, "confidence": null }
+  ],
+  "proof_points": [],
+  "topics": [],
+  "license": null,
+  "origin": null,
+  "withdrawn": null,
+  "osa_id": null,
   "created_at": "2026-03-16T09:42:00Z",
   "geolocated_at": "2026-03-16T09:42:00Z",
   "closed_at": null,
@@ -1283,6 +1307,10 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
 | Field | Meaning |
 |---|---|
 | `coords` | The subject point. `null` on a coordinate-less `requested` event; every `geolocated` row carries it |
+| `location_confidence`, `location_radius_m`, `location_footprint` | Optional OSA 0.3.0 location certainty (`certain`, `probable`, `possible` or `refuted`), positive radius in metres, and GeoJSON `Polygon` or `MultiPolygon` outline, each `null` when unset |
+| `times` | Ordered OSA 0.3.0 time statements (`occurred`, `observed` or `valid`) stored in [`event_times`](data-model.md#event_times); `occurred_date` and `occurred_time` project the first `occurred` entry |
+| `proof_points` | Ordered OSA 0.3.0 proof points (`landmark`, `candidate` or `camera`) stored in [`event_proof_points`](data-model.md#event_proof_points); `camera` rows stay synced with `sources[].capture_position` |
+| `topics`, `license`, `origin`, `withdrawn`, `osa_id` | Optional OSA 0.3.0 event metadata: Wikidata QID list, SPDX or URL licence, originating `{tool, url}`, `{at, reason}` withdrawal pair, and per-owner external OSA UUID |
 | `sources` | Every source, as `SourceRead`, in the order the last write posted. Empty on a detection that declared none. A published row always carries a `direct` or `indirect` source with a file |
 | `sources[].links` | The source's URLs, ordered by `posted_at` with unknown last. Each link carries `posted_at_precision` (`instant` or `day`) and `archived`: `url` is the snapshot, `provider` is `wayback`, `archive_today`, `ghostarchive` or `other`, and `archived_at` is when it was recorded (nullable). `null` until an analyst records one (see [`archival.md`](archival.md)) |
 | `tags`, `sources[].tags` | The event's tags and each source's, ordered by `name`, on every read that carries them |
