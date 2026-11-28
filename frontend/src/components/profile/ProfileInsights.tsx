@@ -1,6 +1,6 @@
 "use client";
 
-import { SOURCE_KIND_LABELS, type SourceKind } from "@/lib/sources";
+import { CAPTURE_DEVICE_LABELS, type CaptureDevice } from "@/lib/sources";
 import { Bot, Camera, MapPin, Swords } from "lucide-react";
 
 import { profileSearchHref } from "@/lib/search";
@@ -39,7 +39,7 @@ export function ProfileInsights({ username }: { username: string }) {
 
   // The head of each ranked list (ordered count desc then name server-side), all the card prints.
   const topConflict = stats.top_conflicts[0];
-  const topKind = stats.source_kinds[0];
+  const topDevice = stats.capture_devices[0];
 
   return (
     <Card as="section">
@@ -73,10 +73,18 @@ export function ProfileInsights({ username }: { username: string }) {
         />
         <StatTile
           icon={Camera}
-          label="Top source kind"
+          label="Top capture device"
           small
-          value={topKind ? (SOURCE_KIND_LABELS[topKind.name as SourceKind] ?? topKind.name) : "None"}
-          href={topKind ? profileSearchHref(username, { sourceKinds: [topKind.name] }) : undefined}
+          value={
+            topDevice
+              ? (CAPTURE_DEVICE_LABELS[topDevice.name as CaptureDevice] ?? topDevice.name)
+              : "None"
+          }
+          href={
+            topDevice
+              ? profileSearchHref(username, { captureDevices: [topDevice.name] })
+              : undefined
+          }
         />
       </StatGrid>
 

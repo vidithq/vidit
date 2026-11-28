@@ -132,8 +132,8 @@ export const EVENT: EventDetail = {
     {
       id: "55555555-5555-4555-8555-555555555561",
       title: "Street footage from a passing car",
-      level: "direct",
-      kind: "dashcam",
+      role: "direct",
+      capture_device: "dashcam",
       captured_at: "2025-01-03T14:20:00Z",
       capture_position: null,
       is_graphic: false,
@@ -141,6 +141,7 @@ export const EVENT: EventDetail = {
         {
           url: "https://x.com/example/status/1234567890123456789",
           posted_at: "2025-01-03T16:02:00Z",
+          posted_at_precision: "instant",
           archived: {
             url: "https://web.archive.org/web/20250104120000/https://x.com/example/status/1234567890123456789",
             provider: "wayback",
@@ -191,6 +192,7 @@ export const EVENT_WITH_SOURCES: EventDetail = {
             {
               url: "https://www.gettyimages.com/detail/news-photo/residential-street-after-the-strike-2299208753",
               posted_at: null,
+              posted_at_precision: "instant",
               archived: null,
             },
           ]
@@ -471,7 +473,7 @@ export const ANALYST_STATS: UserStats = {
   detected_count: 0,
   media_count: 20,
   top_conflicts: [{ name: "Russia-Ukraine", count: 12 }],
-  source_kinds: [{ name: "drone", count: 8 }],
+  capture_devices: [{ name: "drone", count: 8 }],
   source_hosts: [{ name: "t.me", count: 12 }],
   other_hosts_count: 0,
   no_source_count: 0,
@@ -575,8 +577,8 @@ const SITE_OWNER = { id: SIGNED_IN_USER.id, username: SIGNED_IN_USER.username, a
 const SITE_SOURCES: SiteSource[] = ["2025-03-10", "2025-11-14", "2026-06-18"].map((day, i) => ({
   id: `88888888-8888-4888-8888-88888888889${i}`,
   title: i === 2 ? "Sentinel-2 true colour pass over the northern apron and the fuel bund" : "",
-  level: "context",
-  kind: "satellite",
+  role: "context",
+  capture_device: "satellite",
   captured_at: `${day}T10:30:00Z`,
   capture_position: null,
   is_graphic: false,
@@ -584,6 +586,7 @@ const SITE_SOURCES: SiteSource[] = ["2025-03-10", "2025-11-14", "2026-06-18"].ma
     {
       url: `https://browser.dataspace.copernicus.eu/?zoom=15&lat=-25.42&lng=137.18&datasetId=S2_L2A_CDAS&layerId=1_TRUE_COLOR&fromTime=${day}T00:00:00.000Z&toTime=${day}T23:59:59.999Z`,
       posted_at: null,
+      posted_at_precision: "instant",
       archived: null,
     },
   ],

@@ -13,8 +13,9 @@ import type { MissingFieldKey } from "@/lib/events";
 import {
   draftUrls,
   fileRunning,
+  holdsFile,
   importSourceFile,
-  isEvidenceLevel,
+  isEvidenceRole,
   MAX_SOURCES_PER_EVENT,
   newSourceDraft,
   proofImagesFor,
@@ -280,8 +281,8 @@ function placeUploads(
   const added = rest.map(
     (upload): SourceDraft => ({
       ...newSourceDraft(),
-      level: picked.level,
-      kind: picked.kind,
+      role: picked.role,
+      captureDevice: picked.captureDevice,
       file: { state: "staged", upload },
     })
   );
@@ -347,19 +348,16 @@ function RemoveSource({ index, onRemove }: { index: number; onRemove: () => void
 /** The fields of one editor a publish attempt flagged. */
 function sourceGaps(draft: SourceDraft, invalidKeys: ReadonlySet<MissingFieldKey>): SourceEditorInvalid {
   return {
-    link: invalidKeys.has("source_link") && draftUrls(draft).length === 0,
-    kind: invalidKeys.has("source_kind") && draft.kind === "",
+    link: invalidKeys.has("source_link") && draftUrls(draft).length === 0 && !holdsFile(draft),
   };
 }
 
-/** The first editor a publish attempt flagged: a missing link or kind, else the first direct or
- *  indirect source when none carries a file. */
+/** The first editor a publish attempt flagged: a source with neither a link nor a file, else the
+ *  first direct or indirect source when none carries a file. */
 function firstGap(drafts: SourceDraft[], invalidKeys: ReadonlySet<MissingFieldKey>): string | null {
   const gap =
-    drafts.find((d) => {
-      const { link, kind } = sourceGaps(d, invalidKeys);
-      return link || kind;
-    }) ?? (invalidKeys.has("source_file") ? drafts.find((d) => isEvidenceLevel(d.level)) : undefined);
+    drafts.find((d) => sourceGaps(d, invalidKeys).link) ??
+    (invalidKeys.has("source_file") ? drafts.find((d) => isEvidenceRole(d.role)) : undefined);
   return gap?.key ?? null;
 }
 

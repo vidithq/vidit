@@ -16,8 +16,8 @@ export interface FilterState {
   show: string[];
   conflicts: string[];
   tags: string[];
-  sourceKinds: string[];
-  levels: string[];
+  captureDevices: string[];
+  roles: string[];
   mediaTypes: string[];
   locationGuess: string[];
   following: boolean;
@@ -34,8 +34,8 @@ export const EMPTY_FILTERS: FilterState = {
   show: [],
   conflicts: [],
   tags: [],
-  sourceKinds: [],
-  levels: [],
+  captureDevices: [],
+  roles: [],
   mediaTypes: [],
   locationGuess: [],
   following: false,
@@ -59,8 +59,8 @@ export type DimensionKey =
   | "show"
   | "conflict"
   | "tags"
-  | "sourceKind"
-  | "level"
+  | "captureDevice"
+  | "role"
   | "media"
   | "locationGuess"
   | "following"
@@ -72,8 +72,8 @@ export type ListField =
   | "show"
   | "conflicts"
   | "tags"
-  | "sourceKinds"
-  | "levels"
+  | "captureDevices"
+  | "roles"
   | "mediaTypes"
   | "locationGuess";
 
@@ -111,18 +111,18 @@ export const DIMENSIONS: Record<DimensionKey, DimensionSpec> = {
     param: "conflict",
     surfaces: ALL,
   },
-  sourceKind: {
-    name: "Source kind",
-    concept: "source_kind",
-    control: { kind: "options", field: "sourceKinds", placeholder: "Search source kinds" },
-    param: "source_kind",
+  captureDevice: {
+    name: "Capture device",
+    concept: "capture_device",
+    control: { kind: "options", field: "captureDevices", placeholder: "Search capture devices" },
+    param: "capture_device",
     surfaces: ALL,
   },
-  level: {
-    name: "Level",
-    concept: "source_level",
-    control: { kind: "options", field: "levels", placeholder: "Search levels" },
-    param: "level",
+  role: {
+    name: "Role",
+    concept: "source_role",
+    control: { kind: "options", field: "roles", placeholder: "Search roles" },
+    param: "role",
     surfaces: ALL,
   },
   tags: {
@@ -182,7 +182,7 @@ export interface FilterGroup {
 export const FILTER_GROUPS: ReadonlyArray<FilterGroup> = [
   { title: "What", dimensions: ["show", "conflict", "tags"] },
   { title: "When", dimensions: [], dates: true },
-  { title: "Source", dimensions: ["sourceKind", "level", "media"] },
+  { title: "Source", dimensions: ["captureDevice", "role", "media"] },
   { title: "Where", dimensions: ["locationGuess"] },
   { title: "Who", dimensions: ["following", "author", "approved", "approvedBy"] },
 ];

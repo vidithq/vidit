@@ -106,7 +106,7 @@ describe("<FilterPanel> groups", () => {
 
     fireEvent.click(group("Source"));
     expect(group("Source")).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("combobox", { name: "Level" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Role" })).toBeInTheDocument();
     unmount();
 
     render(<Harness surface="search" />);
@@ -118,13 +118,13 @@ describe("<FilterPanel> groups", () => {
     render(
       <Harness
         surface="search"
-        initial={{ ...EMPTY_FILTERS, levels: ["direct"], eventFrom: "2024-01-01" }}
+        initial={{ ...EMPTY_FILTERS, roles: ["direct"], eventFrom: "2024-01-01" }}
       />,
     );
 
     expect(screen.getByTitle("Remove filter Event date: From 1 Jan 2024")).toBeInTheDocument();
-    fireEvent.click(screen.getByTitle("Remove filter Level: Direct"));
-    expect(screen.queryByTitle("Remove filter Level: Direct")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("Remove filter Role: Direct"));
+    expect(screen.queryByTitle("Remove filter Role: Direct")).not.toBeInTheDocument();
 
     fireEvent.click(group("When"));
     expect(screen.queryByTitle(/Remove filter Event date/)).not.toBeInTheDocument();
@@ -139,7 +139,7 @@ describe("<FilterPanel>", () => {
 
     expect(screen.getAllByRole("slider", { name: /window start/ })).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Play timeline" })).not.toBeInTheDocument();
-    for (const name of ["Show", "Conflict", "Tags", "Source kind", "Level", "Media", "Author"]) {
+    for (const name of ["Show", "Conflict", "Tags", "Capture device", "Role", "Media", "Author"]) {
       expect(screen.getByRole("combobox", { name })).toBeInTheDocument();
     }
     expect(screen.getByRole("switch", { name: "Following" })).toBeInTheDocument();
@@ -158,7 +158,7 @@ describe("<FilterPanel>", () => {
   it("lists a short list whole on focus, and closes after a pick", () => {
     render(<Harness surface="search" />);
 
-    fireEvent.focus(screen.getByRole("combobox", { name: "Level" }));
+    fireEvent.focus(screen.getByRole("combobox", { name: "Role" }));
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
       "Direct",
       "Indirect",
@@ -224,7 +224,7 @@ describe("<FilterPanel>", () => {
     render(
       <Harness
         surface="search"
-        initial={{ ...EMPTY_FILTERS, levels: ["direct"], eventFrom: "2024-01-01" }}
+        initial={{ ...EMPTY_FILTERS, roles: ["direct"], eventFrom: "2024-01-01" }}
       />,
     );
 
@@ -276,8 +276,8 @@ describe("<FilterCard>", () => {
   });
 
   it("shows the active filters once: under the header closed, in their groups open", () => {
-    render(<Harness surface="map" shape="card" initial={{ ...EMPTY_FILTERS, levels: ["direct"] }} />);
-    const pill = () => screen.queryAllByTitle("Remove filter Level: Direct");
+    render(<Harness surface="map" shape="card" initial={{ ...EMPTY_FILTERS, roles: ["direct"] }} />);
+    const pill = () => screen.queryAllByTitle("Remove filter Role: Direct");
 
     expect(pill()).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "Source" })).not.toBeInTheDocument();

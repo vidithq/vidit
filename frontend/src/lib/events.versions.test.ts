@@ -21,12 +21,13 @@ const ARCHIVE_TODAY = "https://archive.ph/two";
 
 const FOOTAGE: Source = source({
   id: "s1",
-  kind: "drone",
+  capture_device: "drone",
   captured_at: "2026-05-09T15:40:00Z",
   links: [
     {
       url: "https://t.me/channel/4242",
       posted_at: "2026-05-09T15:45:00Z",
+      posted_at_precision: "instant",
       archived: { url: WAYBACK, provider: "wayback", archived_at: "2026-06-01T00:00:00Z" },
     },
   ],
@@ -41,13 +42,23 @@ const FOOTAGE: Source = source({
 
 const MIRRORS: Source = source({
   id: "s2",
-  level: "context",
+  role: "context",
   links: [
-    { url: "https://t.me/mirror/1", posted_at: null, archived: null },
+    {
+      url: "https://t.me/mirror/1",
+      posted_at: null,
+      posted_at_precision: "instant",
+      archived: null,
+    },
     {
       url: "https://t.me/mirror/2",
       posted_at: null,
-      archived: { url: ARCHIVE_TODAY, provider: "archive_today", archived_at: "2026-06-01T00:00:00Z" },
+      posted_at_precision: "instant",
+      archived: {
+        url: ARCHIVE_TODAY,
+        provider: "archive_today",
+        archived_at: "2026-06-01T00:00:00Z",
+      },
     },
   ],
 });
@@ -211,7 +222,7 @@ describe("snapshotToEventView", () => {
     ]);
     // The preview is the first source file, as the server picks it.
     expect(older.thumbnail?.storage_url).toBe("https://m/old.mp4");
-    expect(older.sources[0].kind).toBe("drone");
+    expect(older.sources[0].capture_device).toBe("drone");
   });
 
   it("previews the first proof image when no source has a file", () => {
@@ -275,8 +286,8 @@ describe("changedFields", () => {
 
   it("names a changed source, whatever moved in it", () => {
     for (const patch of [
-      { kind: "satellite" },
-      { level: "indirect" },
+      { capture_device: "satellite" },
+      { role: "indirect" },
       { title: "Drone footage" },
       { capture_position: { lat: 1, lng: 2 } },
       { media: { id: "m0", kind: "image", sha256: "0", storage_url: "https://m/old.jpg" } },

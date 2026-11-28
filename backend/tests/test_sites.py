@@ -16,7 +16,7 @@ from shapely.geometry import Point
 from app.models.event import STATUS_CLOSED, STATUS_GEOLOCATED, Event
 from app.models.media import Media
 from app.models.site import EventSiteLink, Site, SiteContour, SiteVersion
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.models.user import User
 from app.services.auth import hash_password
 from tests._fixtures import client, error_code, fake_sha256
@@ -190,7 +190,11 @@ def test_create_site_with_its_first_source_and_contour(users):
     assert body["overlapping_sites"] == []
     assert body["centroid"] == pytest.approx({"lat": LAT, "lng": LNG})
     (source,) = body["sources"]
-    assert (source["kind"], source["level"], source["title"]) == ("satellite", "context", "Pass 1")
+    assert (source["capture_device"], source["role"], source["title"]) == (
+        "satellite",
+        "context",
+        "Pass 1",
+    )
     assert source["author"]["id"] == str(owner.id)
     assert source["note"] == "Runway visible."
     assert source["provider"]["id"] == "copernicus_browser"
@@ -378,12 +382,15 @@ def test_a_source_takes_a_staged_upload_or_the_file_of_a_published_event(db, use
         sha256=fake_sha256(),
     )
     db.add(
-        Source(
+        EventSource(
             event_id=event.id,
-            level="direct",
-            kind="satellite",
-            links=[SourceLink(url=COPERNICUS)],
-            media=media,
+            role="direct",
+            position=0,
+            source=Source(
+                capture_device="satellite",
+                links=[SourceLink(url=COPERNICUS)],
+                media=media,
+            ),
         )
     )
     db.commit()

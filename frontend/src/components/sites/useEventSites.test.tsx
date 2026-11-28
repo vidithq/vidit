@@ -113,8 +113,8 @@ describe("useEventSites", () => {
     viewer = { id: "u1" };
     const satellite = source({
       id: "sat",
-      kind: "satellite",
-      level: "indirect",
+      capture_device: "satellite",
+      role: "indirect",
       captured_at: "2026-03-15T10:20:00Z",
       media: { id: "m1", role: "source", storage_url: "", kind: "image", sha256: "", original_filename: "a.jpg" },
     });

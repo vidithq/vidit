@@ -22,7 +22,7 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import parse_qs, unquote, urlparse
 
-# The source kinds a provider check applies to, a subset of ``models/source.SourceKind``.
+# The capture devices a provider check applies to, a subset of ``models/source.CaptureDevice``.
 ImageryKind = Literal["satellite", "aircraft"]
 IMAGERY_KINDS: tuple[ImageryKind, ...] = ("satellite", "aircraft")
 
@@ -473,14 +473,15 @@ def _suggested(kind: str) -> str:
 
 
 def source_warnings(
-    kind: str, captured_at: datetime | None, links: Sequence[LinkCheck]
+    capture_device: str | None, captured_at: datetime | None, links: Sequence[LinkCheck]
 ) -> list[ImageryWarning]:
     """What keeps a reader from reopening a satellite or aircraft source's image at its date.
 
-    Empty for every other kind. A link of an unlisted host that carries an archived copy reads
-    as a third-party publication of the image, which a reader reopens from the copy.
+    Empty for every other capture device (or when unset). A link of an unlisted host that carries
+    an archived copy reads as a third-party publication of the image, which a reader reopens from
+    the copy.
     """
-    if kind not in IMAGERY_KINDS:
+    if capture_device not in IMAGERY_KINDS:
         return []
     warnings: list[ImageryWarning] = []
     unlisted = False
@@ -513,7 +514,7 @@ def source_warnings(
             ImageryWarning(
                 "provider_unknown",
                 "No link opens a listed imagery provider. Link a permalink from "
-                f"{_suggested(kind)}, or archive the publication that shows the image.",
+                f"{_suggested(capture_device)}, or archive the publication that shows the image.",
             )
         )
     if captured_at is None:

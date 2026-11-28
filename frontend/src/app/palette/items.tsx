@@ -33,7 +33,7 @@ const DETECTION_READY: EventDetail = {
   id: "detection-ready",
   status: "detected",
   proof: '<img src="/local-storage/demo.jpg">',
-  sources: [{ ...MOCK_SOURCE, kind: "unknown" }],
+  sources: [{ ...MOCK_SOURCE, capture_device: null }],
 };
 
 const DETECTION_SEVERAL_MISSING: EventDetail = {

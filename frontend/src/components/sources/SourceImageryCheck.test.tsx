@@ -64,12 +64,12 @@ afterEach(() => {
 
 describe("SourceImageryCheck", () => {
   it("checks a satellite source and shows each provider's help and credit", async () => {
-    render(<SourceImageryCheck draft={draft({ kind: "satellite" })} />);
+    render(<SourceImageryCheck draft={draft({ captureDevice: "satellite" })} />);
     await settle();
     const [path, init] = apiFetch.mock.calls[0];
     expect(path).toBe("/sources/check");
     expect(JSON.parse(init.body)).toEqual({
-      kind: "satellite",
+      capture_device: "satellite",
       captured_at: null,
       links: [
         { url: EARTH, snapshot_url: null },
@@ -87,15 +87,15 @@ describe("SourceImageryCheck", () => {
   });
 
   it("shows no warning", async () => {
-    render(<SourceImageryCheck draft={draft({ kind: "aircraft" })} />);
+    render(<SourceImageryCheck draft={draft({ captureDevice: "aircraft" })} />);
     await settle();
     expect(screen.queryByText("The link carries no imagery date.")).toBeNull();
     expect(screen.queryByText("Give the capture date.")).toBeNull();
   });
 
-  it("runs no check for another kind", async () => {
+  it("runs no check for another capture device", async () => {
     const { container } = render(
-      <SourceImageryCheck draft={draft({ kind: "drone" })} />
+      <SourceImageryCheck draft={draft({ captureDevice: "drone" })} />
     );
     await settle();
     expect(apiFetch).not.toHaveBeenCalled();
@@ -104,7 +104,7 @@ describe("SourceImageryCheck", () => {
 
   it("shows nothing when the check fails", async () => {
     apiFetch.mockRejectedValue(new Error("down"));
-    const { container } = render(<SourceImageryCheck draft={draft({ kind: "satellite" })} />);
+    const { container } = render(<SourceImageryCheck draft={draft({ captureDevice: "satellite" })} />);
     await settle();
     expect(container.textContent).toBe("");
   });

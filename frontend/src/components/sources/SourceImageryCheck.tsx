@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import {
   checkSource,
-  isImageryKind,
+  isImageryDevice,
   type ImageryProvider,
   type SourceCheck,
   type SourceDraft,
@@ -17,15 +17,15 @@ const CHECK_DEBOUNCE_MS = 500;
 /**
  * The imagery provider check of a satellite or aircraft source editor, run as the analyst types
  * (`POST /sources/check`): each provider a link opens, with how a reader reopens the image and
- * the credit it carries. Renders nothing for another kind, and an empty live region while the
- * check has not answered or failed: it is advice, never a gate.
+ * the credit it carries. Renders nothing for another capture device, and an empty live region
+ * while the check has not answered or failed: it is advice, never a gate.
  */
 export function SourceImageryCheck({ draft }: { draft: SourceDraft }) {
   const [check, setCheck] = useState<SourceCheck | null>(null);
-  const kind = draft.kind;
-  const fields = isImageryKind(kind)
+  const captureDevice = draft.captureDevice;
+  const fields = isImageryDevice(captureDevice)
     ? JSON.stringify([
-        kind,
+        captureDevice,
         draft.capturedAt,
         draft.links.map((link) => [link.url.trim(), link.snapshotUrl.trim()]),
       ])
@@ -33,12 +33,12 @@ export function SourceImageryCheck({ draft }: { draft: SourceDraft }) {
 
   useDebouncedEffect(
     () => {
-      if (!isImageryKind(kind)) {
+      if (!isImageryDevice(captureDevice)) {
         setCheck(null);
         return;
       }
       let live = true;
-      checkSource({ ...draft, kind })
+      checkSource({ ...draft, captureDevice })
         .then((result) => {
           if (live) setCheck(result);
         })

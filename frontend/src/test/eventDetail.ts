@@ -10,12 +10,19 @@ export const BOB = { id: "u2", username: "bob", avatar_url: null };
 export const source = (overrides: Partial<Source> = {}): Source => ({
   id: "s1",
   title: "",
-  level: "direct",
-  kind: "unknown",
+  role: "direct",
+  capture_device: null,
   captured_at: null,
   capture_position: null,
   is_graphic: false,
-  links: [{ url: "https://t.me/channel/12345", posted_at: null, archived: null }],
+  links: [
+    {
+      url: "https://t.me/channel/12345",
+      posted_at: null,
+      posted_at_precision: "instant",
+      archived: null,
+    },
+  ],
   tags: [],
   media: null,
   warnings: [],
@@ -59,15 +66,17 @@ export const eventDetail = (
 /** One source as `services/versions.source_entry` files it in a snapshot. */
 export const snapshotSource = (s: Source): Record<string, unknown> => ({
   title: s.title,
-  level: s.level,
-  kind: s.kind,
+  role: s.role,
+  capture_device: s.capture_device,
   captured_at: s.captured_at,
   capture_position: s.capture_position,
   is_graphic: s.is_graphic,
   links: s.links.map((l) => ({
     url: l.url,
     posted_at: l.posted_at,
+    posted_at_precision: l.posted_at_precision,
     snapshot_url: l.archived?.url ?? null,
+    archive_provider: l.archived?.provider ?? null,
     archived_at: l.archived?.archived_at ?? null,
   })),
   tags: s.tags,

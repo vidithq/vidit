@@ -60,7 +60,7 @@ from app.models.event import (
 )
 from app.models.organization import Organization
 from app.models.site import Site
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.models.user import User
 from app.schemas.search import SearchResponse, SearchSection, SearchType
 from app.services import organizations
@@ -167,7 +167,9 @@ def _event_document():
     positions, so a phrase never spans the title and a source."""
     source_titles = (
         select(func.string_agg(Source.title, literal_column("' '")))
-        .where(Source.event_id == Event.id)
+        .select_from(EventSource)
+        .join(Source, Source.id == EventSource.source_id)
+        .where(EventSource.event_id == Event.id)
         .scalar_subquery()
     )
     return _geo_tsvector().op("||")(

@@ -184,8 +184,8 @@ def test_save_version_snapshots_the_old_version_and_bumps_the_row(db, author, co
 
 SOURCE_CHANGES = {
     "title": ({"title": "Second angle"}, lambda s: s["title"]),
-    "level": ({"level": "indirect"}, lambda s: s["level"]),
-    "kind": ({"kind": "drone"}, lambda s: s["kind"]),
+    "role": ({"role": "indirect"}, lambda s: s["role"]),
+    "capture_device": ({"capture_device": "drone"}, lambda s: s["capture_device"]),
     "links": ({"url": "https://t.me/c/9"}, lambda s: [link["url"] for link in s["links"]]),
     "file": ({"upload": True}, lambda s: s["media"]["id"]),
 }
@@ -238,7 +238,7 @@ def test_a_version_cannot_leave_the_record_without_footage(db, author, conflict)
     [source] = geo.sources
 
     without_file = source_spec(id=str(source.id))
-    context_only = source_spec("https://news.example/report", level="context", kind="article")
+    context_only = source_spec("https://news.example/report", role="context", capture_device=None)
     for spec, code in ((without_file, "source_file_required"), (context_only, "source_required")):
         response = _save_version(geo.id, author, data=_form(conflict, sources_field(spec)))
         assert response.status_code == 400, response.text
@@ -249,15 +249,22 @@ def test_a_version_cannot_leave_the_record_without_footage(db, author, conflict)
     assert db.get(Event, geo.id).sources[0].media is not None
 
 
-def test_a_source_without_a_url_is_refused(db, author, conflict):
-    """A blank URL leaves the source with none, and every posted source needs one."""
+def test_a_source_without_a_url_or_file_is_refused(db, author, conflict):
+    """A source with neither a link nor a file is refused; a media-only direct source saves."""
     geo = _published(db, author, conflict)
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo, url="   ")))
+    empty_context = source_spec("   ", role="context", capture_device=None)
+    response = _save_version(
+        geo.id, author, data=_form(conflict, sources_field(*_kept(geo), empty_context))
+    )
     assert response.status_code == 400, response.text
     assert response.json()["detail"]["code"] == "source_link_required"
 
     db.expire_all()
     assert db.get(Event, geo.id).version_no == 1
+
+    media_only = _save_version(geo.id, author, data=_form(conflict, _kept(geo, url="   ")))
+    assert media_only.status_code == 200, media_only.text
+    assert media_only.json()["sources"][0]["links"] == []
 
 
 @pytest.mark.parametrize("how", ["replaced", "dropped"])
@@ -364,7 +371,7 @@ def test_moving_a_source_is_a_change_that_files_a_version(db, author, conflict):
     geo = _published(db, author, conflict, secondary_source_urls=[mirror])
     first, second = geo.sources
     keep_first = _keep(first.id, first.media.id)
-    keep_second = source_spec(mirror, id=str(second.id), kind="unknown", posted_at=None)
+    keep_second = source_spec(mirror, id=str(second.id), capture_device=None, posted_at=None)
 
     data = _form(conflict, sources_field(keep_first, keep_second))
     assert _save_version(geo.id, author, data=data).status_code == 200
@@ -405,6 +412,7 @@ def test_a_replaced_link_leaves_its_archived_copy_in_the_version(db, author, con
     geo = _published(db, author, conflict)
     link = geo.sources[0].links[0]
     link.snapshot_url = WAYBACK
+    link.archive_provider = "wayback"
     link.archived_at = datetime.now(UTC)
     db.commit()
 

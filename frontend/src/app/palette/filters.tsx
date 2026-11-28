@@ -17,7 +17,7 @@ const VOCABULARY = {
   tags: ["drone", "armor", "artillery", "air defence"].map((name, i) => ({ id: `t${i}`, name })),
   conflicts: MOCK_CONFLICTS,
 };
-const STARTING: FilterState = { ...EMPTY_FILTERS, levels: ["direct"], tags: ["drone"] };
+const STARTING: FilterState = { ...EMPTY_FILTERS, roles: ["direct"], tags: ["drone"] };
 
 /** The whole panel under its header: the groups, a line per dimension with its search field,
  *  the value pills under a line, the switch lines, the timelines and the result count. */

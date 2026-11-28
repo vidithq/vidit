@@ -40,49 +40,49 @@ const rowValue = (block: HTMLElement, label: string) =>
 
 describe("SourceBlock", () => {
   it("shows the file above the rows", () => {
-    const block = renderBlock({ media: IMAGE, kind: "drone" });
+    const block = renderBlock({ media: IMAGE, capture_device: "drone" });
     const img = within(block).getByRole("img", { name: ALT });
-    const title = within(block).getByText("Level");
-    expect(img.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const roleLabel = within(block).getByText("Role");
+    expect(img.compareDocumentPosition(roleLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(block).queryByText("No file")).toBeNull();
     expect(within(block).getByText("Drone · photo")).toBeInTheDocument();
   });
 
   it("shows no imagery warning on a satellite source", () => {
     const block = renderBlock({
-      kind: "satellite",
-      level: "context",
+      capture_device: "satellite",
+      role: "context",
       warnings: [{ code: "capture_date_missing", message: "Give the capture date.", url: null }],
     });
     expect(within(block).queryByText("Give the capture date.")).toBeNull();
   });
 
-  it("shows a No file box and the kind alone without a file", () => {
-    const block = renderBlock({ kind: "article" });
+  it("shows a No file box and the capture device alone without a file", () => {
+    const block = renderBlock({ capture_device: "drone" });
     expect(within(block).getByText("No file")).toBeInTheDocument();
     expect(within(block).queryByRole("img")).toBeNull();
-    expect(within(block).getByText("Article")).toBeInTheDocument();
+    expect(within(block).getByText("Drone")).toBeInTheDocument();
   });
 
   it("shows no file area on a context source without a file", () => {
-    const block = renderBlock({ level: "context", kind: "article" });
+    const block = renderBlock({ role: "context", capture_device: null });
     expect(within(block).queryByText("No file")).toBeNull();
     // The card starts with its rows.
-    expect(rowLabels(block)[0]).toBe("Level");
-    expect(block.firstElementChild?.textContent).toContain("Level");
+    expect(rowLabels(block)[0]).toBe("Role");
+    expect(block.firstElementChild?.textContent).toContain("Role");
   });
 
   it("keeps the file area of a context source that has a file", () => {
-    const block = renderBlock({ level: "context", media: IMAGE });
+    const block = renderBlock({ role: "context", media: IMAGE });
     expect(within(block).getByRole("img", { name: ALT })).toBeInTheDocument();
   });
 
-  it("drops an unknown kind, leaving the file's kind alone", () => {
+  it("omits an unset capture device, leaving the file's kind alone", () => {
     expect(within(renderBlock({ media: IMAGE })).getByText("Photo")).toBeInTheDocument();
   });
 
-  it("shows no Kind row for an unknown source without a file", () => {
-    expect(within(renderBlock()).queryByText("Kind")).toBeNull();
+  it("shows no Capture device row for a source with no device and no file", () => {
+    expect(within(renderBlock()).queryByText("Capture device")).toBeNull();
   });
 
   it("drops the Title row for an empty title, like every row without a value", () => {
@@ -99,14 +99,14 @@ describe("SourceBlock", () => {
 
   it("hides every row without a value", () => {
     const block = renderBlock({ links: [] });
-    expect(rowLabels(block)).toEqual(["Level"]);
+    expect(rowLabels(block)).toEqual(["Role"]);
   });
 
   it("lists the rows in order when every field is set", () => {
     const block = renderBlock({
       title: "Footage",
       media: IMAGE,
-      kind: "drone",
+      capture_device: "drone",
       captured_at: "2026-06-01T09:30:00Z",
       capture_position: { lat: 48.02, lng: 37.79 },
       tags: [{ id: "t1", name: "armor" }],
@@ -127,7 +127,12 @@ describe("SourceBlock", () => {
   it("shows one link by its host, with its archived copy and post time", () => {
     const block = renderBlock({
       links: [
-        { url: "https://t.me/channel/12345", posted_at: "2026-06-01T10:05:00Z", archived: ARCHIVED },
+        {
+          url: "https://t.me/channel/12345",
+          posted_at: "2026-06-01T10:05:00Z",
+          posted_at_precision: "instant",
+          archived: ARCHIVED,
+        },
       ],
     });
     expect(within(block).getByText("Links (1)")).toBeInTheDocument();
@@ -142,14 +147,21 @@ describe("SourceBlock", () => {
 
   it("shows the post date alone for a value at midnight UTC, the API's date-only form", () => {
     const block = renderBlock({
-      links: [{ url: "https://t.me/channel/12345", posted_at: "2026-01-13T00:00:00Z", archived: null }],
+      links: [
+        {
+          url: "https://t.me/channel/12345",
+          posted_at: "2026-01-13T00:00:00Z",
+          posted_at_precision: "day",
+          archived: null,
+        },
+      ],
     });
     expect(rowValue(block, "Posted")).toBe("13 Jan 2026");
   });
 
   it("gives an unknown post time its own Posted row, apart from Captured", () => {
     const block = renderBlock({ captured_at: "2026-05-22T09:00:00Z" });
-    expect(rowLabels(block)).toEqual(["Level", "Links (1)", "Posted", "Captured"]);
+    expect(rowLabels(block)).toEqual(["Role", "Links (1)", "Posted", "Captured"]);
     expect(rowValue(block, "Posted")).toBe("Unknown");
     expect(rowValue(block, "Captured")).toBe("22 May 2026, 09:00 UTC");
   });
@@ -157,8 +169,18 @@ describe("SourceBlock", () => {
   it("counts several links, one item each", () => {
     const block = renderBlock({
       links: [
-        { url: "https://t.me/channel/12345", posted_at: "2026-06-01T10:05:00Z", archived: ARCHIVED },
-        { url: "https://www.youtube.com/watch?v=abc", posted_at: null, archived: null },
+        {
+          url: "https://t.me/channel/12345",
+          posted_at: "2026-06-01T10:05:00Z",
+          posted_at_precision: "instant",
+          archived: ARCHIVED,
+        },
+        {
+          url: "https://www.youtube.com/watch?v=abc",
+          posted_at: null,
+          posted_at_precision: "instant",
+          archived: null,
+        },
       ],
     });
     expect(within(block).getByText("Links (2)")).toBeInTheDocument();
@@ -178,8 +200,18 @@ describe("SourceBlock", () => {
   it("reads links posted at the same time as one value", () => {
     const block = renderBlock({
       links: [
-        { url: "https://t.me/channel/12345", posted_at: null, archived: null },
-        { url: "https://www.youtube.com/watch?v=abc", posted_at: null, archived: null },
+        {
+          url: "https://t.me/channel/12345",
+          posted_at: null,
+          posted_at_precision: "instant",
+          archived: null,
+        },
+        {
+          url: "https://www.youtube.com/watch?v=abc",
+          posted_at: null,
+          posted_at_precision: "instant",
+          archived: null,
+        },
       ],
     });
     expect(rowValue(block, "Posted")).toBe("Unknown");

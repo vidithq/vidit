@@ -41,7 +41,7 @@ detection_count  # models/archive_import_job.py, worker-stamped, read by schemas
 end_year  # models/conflict.py, read by schemas/conflict.py ConflictRead
 reporter_id  # models/content_report.py, read by schemas/report.py ContentReportRead
 viewer_invite_pending  # set on EventRead by GET /events/{id}, read on the wire
-DOCUMENT_SOURCE_KINDS  # models/source.py, read by schemas/source.py SourceCreate
+osa_extensions  # models/source.py Source, stores OSA extension fields for round-trip export
 
 # ── Test-only helper ──────────────────────────────────────────────────────────
 # Called only from tests/, which the gate does not scan.

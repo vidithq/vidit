@@ -28,7 +28,7 @@ from app.models.event import (
 )
 from app.models.follow import Follow
 from app.models.media import Media
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.user import User
 from app.services import social as social_service
@@ -171,9 +171,14 @@ def _make_request(db, *, requester: User, title: str = "Help", at: datetime | No
         owner_id=requester.id,
         requested_by_id=requester.id,
         title=title,
-        sources=[
-            Source(
-                level="direct", kind="unknown", links=[SourceLink(url="https://example.com/ask")]
+        event_sources=[
+            EventSource(
+                role="direct",
+                position=0,
+                source=Source(
+                    capture_device=None,
+                    links=[SourceLink(url="https://example.com/ask")],
+                ),
             )
         ],
         status=STATUS_REQUESTED,
@@ -515,7 +520,7 @@ def tags(db):
     db.commit()
 
 
-def test_feed_filters_by_status_conflict_source_kind_level_and_tag(db, conflict, tags, make_user):
+def test_feed_filters_by_status_conflict_capture_device_role_and_tag(db, conflict, tags, make_user):
     """``status`` keeps one kind of row; the taxonomy filters match as on ``GET /events``, in both
     scopes, and the next-page link carries them. ``tag`` matches a tag on a source too."""
     source_tag, free = tags
@@ -525,13 +530,13 @@ def test_feed_filters_by_status_conflict_source_kind_level_and_tag(db, conflict,
     tagged_geo = make_event(db, author=analyst, title="Tagged geo")
     tagged_geo.conflicts = [conflict]
     tagged_geo.tags = [free]
-    tagged_geo.sources[0].kind = "drone"
+    tagged_geo.sources[0].capture_device = "drone"
     tagged_geo.sources[0].tags = [source_tag]
     make_event(db, author=analyst, title="Plain geo")
     tagged_ask = _make_request(db, requester=analyst, title="Tagged ask")
     tagged_ask.conflicts = [conflict]
     tagged_ask.tags = [free]
-    tagged_ask.sources[0].level = "indirect"
+    tagged_ask.event_sources[0].role = "indirect"
     _make_request(db, requester=analyst, title="Plain ask")
     db.add(Follow(follower_id=viewer.id, followed_id=analyst.id))
     db.commit()
@@ -549,9 +554,9 @@ def test_feed_filters_by_status_conflict_source_kind_level_and_tag(db, conflict,
         "Plain ask",
     }
     assert titles(f"conflict={conflict.name}") == {"Tagged geo", "Tagged ask"}
-    assert titles("source_kind=drone") == {"Tagged geo"}
-    assert titles("source_kind=drone&source_kind=smartphone") == {"Tagged geo", "Plain geo"}
-    assert titles("level=indirect") == {"Tagged ask"}
+    assert titles("capture_device=drone") == {"Tagged geo"}
+    assert titles("capture_device=drone&capture_device=smartphone") == {"Tagged geo", "Plain geo"}
+    assert titles("role=indirect") == {"Tagged ask"}
     assert titles(f"tag={source_tag.name}") == {"Tagged geo"}
     assert titles(f"tag={free.name}&status=requested") == {"Tagged ask"}
 
@@ -564,8 +569,8 @@ def test_feed_filters_by_status_conflict_source_kind_level_and_tag(db, conflict,
     assert client.get("/api/v1/feed?status=detection", headers=headers).status_code == 422
     closed = client.get("/api/v1/feed?scope=all&status=closed", headers=headers)
     assert closed.status_code == 200 and closed.json() == []
-    assert client.get("/api/v1/feed?source_kind=tripod", headers=headers).status_code == 422
-    assert client.get("/api/v1/feed?level=primary", headers=headers).status_code == 422
+    assert client.get("/api/v1/feed?capture_device=tripod", headers=headers).status_code == 422
+    assert client.get("/api/v1/feed?role=primary", headers=headers).status_code == 422
 
 
 def _stamp(row: Event, *, occurred: date | None, created: datetime) -> None:
@@ -676,7 +681,7 @@ def test_feed_dates_count_the_walked_rows_per_day(db, make_user):
     assert by_submission["occurred_date"] == _days(("2024-01-10", 1), ("2024-03-05", 1))
     assert by_submission["total"] == 3
 
-    assert _feed_dates(headers, source_kind="drone") == {
+    assert _feed_dates(headers, capture_device="drone") == {
         "occurred_date": _days(("2024-01-10", 1)),
         "submitted": _days(("2024-01-11", 1)),
         "total": 1,

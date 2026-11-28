@@ -67,8 +67,8 @@ def stage_file(
 def source_spec(
     url: str | None = "https://example.com/source",
     *,
-    level: str = "direct",
-    kind: str | None = "smartphone",
+    role: str | None = "direct",
+    capture_device: str | None = "smartphone",
     upload_id: str | None = None,
     media_id: str | None = None,
     posted_at: str | None = "2026-05-01T12:00",
@@ -77,10 +77,10 @@ def source_spec(
     **extra: Any,
 ) -> dict[str, Any]:
     """One ``SourceCreate`` as an event write posts it; ``links`` replaces the one built from
-    ``url``. ``kind=None`` leaves the kind out."""
+    ``url``. ``capture_device=None`` sends null."""
     spec: dict[str, Any] = {
-        "level": level,
-        **({"kind": kind} if kind is not None else {}),
+        "role": role,
+        "capture_device": capture_device,
         "links": (
             links
             if links is not None

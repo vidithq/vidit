@@ -16,7 +16,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.event import Event
 from app.models.media import Media
-from app.models.source import Source
+from app.models.source import EventSource, Source
 from app.schemas.media import MediaRead
 
 
@@ -25,7 +25,7 @@ def thumbnail_loads() -> tuple[_AbstractLoad, ...]:
     hydrate proof rows they will not show. ``selectinload``, never ``subqueryload``: with
     ``.and_()`` criteria subqueryload loses the outer correlation on a compiled-cache hit."""
     return (
-        selectinload(Event.sources).selectinload(Source.media),
+        selectinload(Event.event_sources).joinedload(EventSource.source).selectinload(Source.media),
         selectinload(Event.media.and_(Media.kind == "image")),
     )
 
@@ -41,7 +41,7 @@ def has_thumbnail() -> ColumnElement[bool]:
 def thumbnail_candidates(geo: Event) -> list[Media]:
     """The files a card may show, best first: sources' files in source order, then proof
     images."""
-    files = [source.media for source in geo.sources if source.media is not None]
+    files = [es.source.media for es in geo.event_sources if es.source.media is not None]
     return files + [m for m in geo.media if m.kind == "image"]
 
 

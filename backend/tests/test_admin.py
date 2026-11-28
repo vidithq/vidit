@@ -21,7 +21,7 @@ from app.models.event import (
 )
 from app.models.invite_code import InviteCode
 from app.models.media import Media
-from app.models.source import Source
+from app.models.source import EventSource, Source
 from app.models.upload import UPLOAD_TTL, Upload
 from app.models.user import User
 from app.services import storage as storage_module
@@ -581,7 +581,7 @@ def _swept(monkeypatch) -> list[str]:
 
 @pytest.fixture
 def published_event(db, regular_user):
-    return make_event(db, author=regular_user, kind="unknown")
+    return make_event(db, author=regular_user, capture_device=None)
 
 
 def test_soft_delete_event_stamps_once_and_writes_one_admin_event(admin_user, published_event, db):
@@ -866,7 +866,8 @@ def test_hard_delete_user_drops_row_and_events(admin_user, regular_user, publish
     media_id = (
         db.query(Media.id)
         .join(Source, Source.id == Media.source_id)
-        .filter(Source.event_id == request_id)
+        .join(EventSource, EventSource.source_id == Source.id)
+        .filter(EventSource.event_id == request_id)
         .scalar()
     )
 
@@ -892,7 +893,7 @@ def test_hard_delete_user_drops_row_and_events(admin_user, regular_user, publish
 
 def _fulfilled(db, fulfiller: User, requester: User) -> uuid.UUID:
     """A request ``requester`` opened and ``fulfiller`` geolocated, ownership transferred."""
-    event = make_event(db, author=fulfiller, kind="unknown")
+    event = make_event(db, author=fulfiller, capture_device=None)
     event.requested_by_id = requester.id
     db.commit()
     return event.id
@@ -1048,7 +1049,7 @@ def test_create_unguarded_invite_code_route_is_gone(regular_user):
 def _seed_request(db, author: User) -> uuid.UUID:
     """A ``requested`` event with no location and one source image at ``uploads/<id>.jpg``."""
     request = make_event(
-        db, author=author, status=STATUS_REQUESTED, lat=None, lng=None, kind="unknown"
+        db, author=author, status=STATUS_REQUESTED, lat=None, lng=None, capture_device=None
     )
     request.requested_by_id = author.id
     request.sources[0].media = _media(f"uploads/{request.id}.jpg")
@@ -1153,8 +1154,8 @@ def _stats_row(
         author=author,
         detected_from_url=f"https://x.com/a/{stem}" if machine else None,
         sources=[
-            source(url, level=level, media=_media(f"x/{stem}-{i}.jpg") if filed else None)
-            for i, (url, level, filed) in enumerate(sources)
+            source(url, role=role, media=_media(f"x/{stem}-{i}.jpg") if filed else None)
+            for i, (url, role, filed) in enumerate(sources)
         ],
         **kw,
     )

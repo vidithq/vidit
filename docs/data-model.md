@@ -268,20 +268,32 @@ erDiagram
         TIMESTAMPTZ resolved_at "nullable"
     }
 
+    event_sources {
+        UUID event_id PK,FK
+        UUID source_id PK,FK
+        VARCHAR role "nullable: direct | indirect | context"
+        SMALLINT position "the source's place in the event's list"
+    }
+
     sources {
         UUID id PK
-        UUID event_id FK "nullable, the event it supports"
         UUID site_id FK "nullable, the site that holds it"
         UUID author_id FK "nullable, a site source's analyst"
         TEXT note "nullable, a site source's note"
         TIMESTAMPTZ removed_at "nullable, a site source out of the live state"
         VARCHAR title "empty string for none"
-        VARCHAR level "direct | indirect | context"
-        SMALLINT position "an event's source's place in its list"
-        VARCHAR kind "where the source comes from"
+        VARCHAR capture_device "nullable, one of the 8 OSA capture devices"
         TIMESTAMPTZ captured_at "nullable, when the media was captured"
         GEOMETRY capture_position "nullable, where a capture was shot from"
         BOOLEAN is_graphic "death, injury or human remains"
+        UUID osa_id "nullable, external OSA UUID"
+        VARCHAR publisher_name "nullable, publisher display name"
+        VARCHAR publisher_platform "nullable, publisher platform"
+        TEXT publisher_url "nullable, publisher URL"
+        VARCHAR license "nullable, source licence"
+        VARCHAR origin_tool "nullable, originating OSA tool"
+        TEXT origin_url "nullable, originating record URL"
+        JSONB osa_extensions "nullable, preserved OSA extensions"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
@@ -291,8 +303,10 @@ erDiagram
         UUID source_id FK
         TEXT url "UNIQUE per source"
         TIMESTAMPTZ posted_at "nullable, when the media was posted there"
+        VARCHAR posted_at_precision "instant | day"
         TEXT snapshot_url "nullable, the archived copy"
-        TIMESTAMPTZ archived_at "nullable, set with snapshot_url"
+        VARCHAR archive_provider "nullable: wayback | archive_today | ghostarchive | other"
+        TIMESTAMPTZ archived_at "nullable, when the copy was recorded"
         TIMESTAMPTZ created_at
     }
 
@@ -522,7 +536,8 @@ erDiagram
     users |o--o{ audit_log : "actor_id"
     users ||--o{ events : "owner_id"
     users |o--o{ events : "requested_by_id"
-    events |o--o{ sources : "event_id"
+    events ||--o{ event_sources : "event_id"
+    sources ||--o{ event_sources : "source_id"
     sites |o--o{ sources : "site_id"
     users |o--o{ sources : "author_id"
     sources ||--o{ source_links : "source_id"
@@ -953,47 +968,46 @@ A source's file cannot take that route: a correction that drops a source, or rep
 
 ### `sources`
 
-One piece of evidence: at most one file, the URLs that file was posted at, and what is known about its capture. A source has one owner, an event or a site (`ck_sources_one_owner`). An event's sources are the evidence the event rests on: an event holds up to 10 (`MAX_SOURCES_PER_EVENT` in [`models/source.py`](../backend/app/models/source.py)), and none is the main one. A site's sources are dated satellite captures of the site (see [Sites](#sites)). [`api.md`](api.md#sources) states the write contract of an event's sources, and [`api.md`](api.md#post-sitesidsources) the one of a site's source.
+One piece of evidence: at most one file, the URLs that file was posted at, and what is known about its capture and provenance. Events link to sources through [`event_sources`](#event_sources), so several events can share one source row with independent roles and positions. An event holds up to 10 sources (`MAX_SOURCES_PER_EVENT` in [`models/source.py`](../backend/app/models/source.py)), and none is the main one. A site holds its dated satellite captures directly through `site_id` (see [Sites](#sites)). [`api.md`](api.md#sources) states the write contract of an event's sources, and [`api.md`](api.md#post-sitesidsources) states the contract of a site's source.
 
 | Column | Type | Constraints |
 |--------|------|-------------|
 | `id` | `UUID` | PK, default `uuid4()` |
-| `event_id` | `UUID` | FK → `events.id` ON DELETE CASCADE, nullable, indexed. The event the source supports; NULL on a site source. |
 | `site_id` | `UUID` | FK → `sites.id` ON DELETE CASCADE, nullable, indexed. The site that holds the source; NULL on an event's source. |
-| `author_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. The analyst who filed a site source: any signed-in analyst files one. NULL on an event's source, whose analyst is the event's owner, and once that account is erased. |
+| `author_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. The analyst who filed a site source: any signed-in analyst files one. NULL on an event's source and once that account is erased. |
 | `note` | `TEXT` | nullable. A site source's plain-text note on what the source shows, up to 500 characters at the API. NULL on an event's source. |
 | `removed_at` | `TIMESTAMPTZ` | nullable. When the analyst who filed a site source removed it from the site's live state. The row stays, so every [site version](#site_versions) that names the source stays readable. NULL on an event's source. |
 | `title` | `VARCHAR(255)` | NOT NULL, server_default `''`. An optional label; `''` is no title. Searched by `GET /search` as part of its event's document. |
-| `level` | `VARCHAR(10)` | NOT NULL, CHECK in `('direct', 'indirect', 'context')` (constraint `ck_sources_level_valid`). The evidence level: how close the source stands to the act. See the table below. |
-| `position` | `SMALLINT` | NOT NULL, default `0`. An event's source's place in its list, `0` first, as the last write posted it. `0` on a site source, whose sources read by `captured_at`. |
-| `kind` | `VARCHAR(20)` | NOT NULL, CHECK in `('smartphone', 'camera', 'static_camera', 'drone', 'aircraft', 'satellite', 'dashcam', 'body_cam', 'article', 'official_statement', 'other', 'unknown')` (constraint `ck_sources_kind_valid`). Where the source comes from, on every source, a file-less one included: what captured it (`camera` is a handheld or press camera, `static_camera` a CCTV or a webcam, `aircraft` a plane or a helicopter, historical aerial photos included) or the kind of document it is. A `satellite` or `aircraft` source is checked against the [imagery providers](imagery.md). Whether its file is a photo or a video is the file's own [`media.kind`](#media). A machine source is `unknown` until a review names it, and `unknown` keeps the choice satisfiable for a source of uncertain provenance. |
+| `capture_device` | `VARCHAR(20)` | nullable, CHECK in `('smartphone', 'camera', 'static_camera', 'drone', 'aircraft', 'satellite', 'dashcam', 'body_cam')` (constraint `ck_sources_capture_device_valid`). What captured the media (`camera` is a handheld or press camera, `static_camera` is CCTV or a webcam, `aircraft` is a plane or a helicopter, historical aerial photos included). NULL when unknown or when the source is not a capture (such as an article or official statement). A `satellite` or `aircraft` source is checked against the [imagery providers](imagery.md). Whether its file is a photo or a video is the file's own [`media.kind`](#media). |
 | `captured_at` | `TIMESTAMPTZ` | nullable. When the media was captured (UTC). Distinct from the event's `occurred_date` and from a link's `posted_at`. |
-| `capture_position` | `GEOMETRY(Point, 4326)` | nullable. Where a capture was shot from; a document has none. Not indexed, because no spatial read consumes it. |
+| `capture_position` | `GEOMETRY(Point, 4326)` | nullable. Where a capture was shot from. Not indexed, because no spatial read consumes it. |
 | `is_graphic` | `BOOLEAN` | NOT NULL, default `false`. `TRUE` when the media shows death, injury or human remains. An event is graphic when any of its sources is (`Event.is_graphic`). |
+| `osa_id` | `UUID` | nullable, indexed (`ix_sources_osa_id`). External OSA source UUID preserved across import and export. |
+| `publisher_name` | `VARCHAR(255)` | nullable. Display name or handle of the source publisher. Required whenever `publisher_platform` or `publisher_url` is set. |
+| `publisher_platform` | `VARCHAR(64)` | nullable. Platform identifier for the publisher (for example `telegram`, `x`, `youtube`). |
+| `publisher_url` | `TEXT` | nullable. HTTP or HTTPS URL of the publisher account or channel. |
+| `license` | `VARCHAR(255)` | nullable. SPDX licence identifier or URL for the source metadata and content. |
+| `origin_tool` | `VARCHAR(64)` | nullable. Identifier of the originating OSA tool (`^[a-z0-9][a-z0-9._-]{0,63}$`). Required whenever `origin_url` is set. |
+| `origin_url` | `TEXT` | nullable. HTTP or HTTPS URL of the originating record in that tool. |
+| `osa_extensions` | `JSONB` | nullable. Vendor extension bag preserved on OSA import and export. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, default `now()`, moved on every update |
 
-| Level | What the source shows | Supports a publication |
-|---|---|---|
-| `direct` | The act while it happens | yes |
-| `indirect` | The direct consequences of the act, after the fact | yes |
-| `context` | Anything else: an image from before, a portrait that identifies a victim, an article or a statement without media | no |
-
-The `kind` and `level` value domains have one home, the `SourceKind` and `SourceLevel` aliases in [`models/source.py`](../backend/app/models/source.py). The column CHECKs, the schemas, the `source_kind` and `level` filters and the generated frontend types derive from them; the frontend owns the display labels.
+The `capture_device` and `role` value domains have one home, the `CaptureDevice` and `SourceRole` aliases in [`models/source.py`](../backend/app/models/source.py). The column CHECKs, the schemas, the `capture_device` and `role` filters and the generated frontend types derive from them; the frontend owns the display labels.
 
 **Check constraints:**
-- `ck_sources_one_owner`: `num_nonnulls(event_id, site_id) = 1`. A source supports one event or sits on one site, never both and never neither.
-- `ck_sources_site_capture`: a site source is a `satellite` source of level `context` with a `captured_at`. It shows a state of the site, not an act, so it never supports a publication.
-- `ck_sources_site_fields`: `author_id`, `note` and `removed_at` stay NULL on an event's source.
+- `ck_sources_capture_device_valid`: `capture_device IS NULL OR capture_device IN (...)`.
+- `ck_sources_site_capture`: a site source has `capture_device = 'satellite'` and a non-NULL `captured_at`. It shows a state of the site, not an act.
+- `ck_sources_site_fields`: `author_id`, `note` and `removed_at` stay NULL when `site_id IS NULL`.
+- `ck_sources_publisher_name`: `(publisher_platform IS NULL AND publisher_url IS NULL) OR publisher_name IS NOT NULL`.
+- `ck_sources_origin_tool`: `origin_url IS NULL OR origin_tool IS NOT NULL`.
 
 **Indexes:**
-- `ix_sources_event_id` on `(event_id)`. Serves "this event's sources" and the cascade.
 - `ix_sources_site_id` on `(site_id)`. Serves a site's sources and the cascade.
 - `ix_sources_author_id` on `(author_id)` `WHERE author_id IS NOT NULL`. Serves the `ON DELETE SET NULL` of an account erasure; only site sources set `author_id`, so the index skips every event source.
+- `ix_sources_osa_id` on `(osa_id)`. Serves deduplication and lookup by external OSA source UUID.
 
-**The author sets the order.** An event's sources read by `position`, then by `created_at` and `id` (`models/source.source_order`). Each write stores the place every source holds in the posted list, so the author orders the list on the form. A detection's sources take the order its post declares them in.
-
-**A write posts the whole list.** Every event write posts the event's full source list, and the stored sources follow it (`services/events/sources.apply_sources`): an entry naming a stored source's `id` updates that source in place, an entry without one creates a source, and a stored source the list leaves out is deleted, its links, tags and `media` row with it. The source's file outlives its row while another `media` row or a readable version names it (see [`media`](#media)). A request's sources are not locked: the analyst who publishes a request rewrites them like any other field.
+**A write posts the whole list.** Every event write posts the event's full source list, and the stored links follow it (`services/events/sources.apply_sources`): an entry naming a stored source's `id` updates that source in place, an entry without one creates a source, and a stored `event_sources` link the list leaves out is detached. When a detached event source has no remaining event links and no `site_id`, its `sources` row is deleted along with its links, tags and `media` row; a source still linked to another event stays intact. A source's stored file object outlives its row while another `media` row or a readable version names it (see [`media`](#media)). A request's sources are not locked: the analyst who publishes a request rewrites them like any other field.
 
 **The graphic flag only rises from the forms.** A posted `false` leaves a stored source's `is_graphic` set. Only an admin clears it, through [`PATCH /admin/events/{id}/moderation`](api.md#patch-admineventsidmoderation), which sets or clears the flag on every source of the event; resolving a report as `marked_graphic` sets it on every source.
 
@@ -1001,13 +1015,38 @@ The `kind` and `level` value domains have one home, the `SourceKind` and `Source
 
 **Versioned with the event.** A source is part of what an event says, so an edit to a source on a `geolocated` event files a version like any other edit, and the snapshot keeps each source whole ([`event_versions`](#event_versions)).
 
-**A site source is never edited.** `services/events/sources.file_source` writes it with its links and file, through the same link cleaning, snapshot check and upload intake as an event's source. Every read of an event's source covers only rows with `event_id` set: the event joins, search, tags and profile stats never see a site source.
+**A site source is never edited.** `services/events/sources.file_source` writes it with its links and file, through the same link cleaning, snapshot check and upload intake as an event's source. Event queries join through `event_sources`, so event listings, search, tags and profile stats never read site sources.
+
+---
+
+### `event_sources`
+
+Many-to-many join table linking [`events`](#events) and [`sources`](#sources), carrying each source's per-event role and display order.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `event_id` | `UUID` | PK, FK → `events.id` ON DELETE CASCADE |
+| `source_id` | `UUID` | PK, FK → `sources.id` ON DELETE CASCADE |
+| `role` | `VARCHAR(10)` | nullable, CHECK in `('direct', 'indirect', 'context')` (constraint `ck_event_sources_role_valid`). How close the source stands to this event's act. NULL means not assessed. See the table below. |
+| `position` | `SMALLINT` | NOT NULL, default `0`. The source's place in this event's list, `0` first, as the last write posted it. |
+
+| Role | What the source shows | Supports a publication |
+|---|---|---|
+| `direct` | The act while it happens | yes |
+| `indirect` | The direct consequences of the act, after the fact | yes |
+| `context` | Anything else: an image from before, a portrait that identifies a victim, an article or a statement without media | no |
+
+**Indexes:**
+- Composite PK on `(event_id, source_id)` serves "this event's sources" and the event delete cascade.
+- `ix_event_sources_source_id` on `(source_id)` serves reverse lookups and orphan cleanup.
+
+**The author sets the order.** An event's sources read by `event_sources.position`, then by `sources.created_at` and `sources.id` (`models/source.event_source_order`). Each write stores the place every source holds in the posted list, so the author orders the list on the form. A detection's sources take the order its post declares them in.
 
 ---
 
 ### `source_links`
 
-One URL a source's media was posted at: the same media is often posted in several places. A source carries 1 to 10 links (`MAX_LINKS_PER_SOURCE`); an analyst's write refuses a source with none, and a machine source may carry none until it is published.
+One URL a source's media was posted at: the same media is often posted in several places. A source carries 0 to 10 links (`MAX_LINKS_PER_SOURCE`). An analyst's event write requires at least one link or an attached file (media-only sources are valid when a file is attached). A site source requires at least one reopenable link.
 
 | Column | Type | Constraints |
 |--------|------|-------------|
@@ -1015,15 +1054,17 @@ One URL a source's media was posted at: the same media is often posted in severa
 | `source_id` | `UUID` | FK → `sources.id` ON DELETE CASCADE, NOT NULL |
 | `url` | `TEXT` | NOT NULL. The API caps input at 2000 characters (`SOURCE_URL_MAX_LENGTH`). |
 | `posted_at` | `TIMESTAMPTZ` | nullable. When the media was posted at this URL (UTC). NULL unless known. |
+| `posted_at_precision` | `VARCHAR(10)` | NOT NULL, server_default `'instant'`, CHECK in `('instant', 'day')` (constraint `ck_source_links_posted_at_precision_valid`). Precision of `posted_at`. |
 | `snapshot_url` | `TEXT` | nullable. The archived copy an analyst recorded for this URL, checked for provider and path shape before it is stored (see [`archival.md`](archival.md)). |
-| `archived_at` | `TIMESTAMPTZ` | nullable. When that copy was recorded. |
+| `archive_provider` | `VARCHAR(20)` | nullable, CHECK in `('wayback', 'archive_today', 'ghostarchive', 'other')` (constraint `ck_source_links_archive_provider_valid`). The archive service holding `snapshot_url`. |
+| `archived_at` | `TIMESTAMPTZ` | nullable. When that copy was recorded. May be NULL when `snapshot_url` and `archive_provider` are set (for example on an OSA import without an archive timestamp). |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` |
 
 **Constraints:**
 - `uq_source_links_source_url` on `(source_id, url)`. One row per URL on a source. Its leading `source_id` also serves "this source's links", so the table has no other index.
-- `ck_source_links_archive_stamp`: `(snapshot_url IS NULL) = (archived_at IS NULL)`. A copy and its stamp travel together.
+- `ck_source_links_archive_stamp`: `(snapshot_url IS NULL) = (archive_provider IS NULL) AND (archived_at IS NULL OR snapshot_url IS NOT NULL)`. `snapshot_url` always pairs with `archive_provider`, and `archived_at` requires a snapshot.
 
-A source's links read by `posted_at` with unknown last, then `created_at` and `id`. A write replaces a source's links whole: it strips each URL, drops blanks and repeats, and checks each pasted snapshot. A re-posted snapshot that names the stored copy (`services/source_archive.same_snapshot`) keeps its `archived_at`; any other paste is stamped at the write. The archive provider (`wayback`, `archive_today` or `ghostarchive`) is not a column: the read derives it from the snapshot URL's host (`services/source_archive.provider_of`).
+A source's links read by `posted_at` with unknown last, then `created_at` and `id`. A write replaces a source's links whole: it strips each URL, drops blanks and repeats, checks each pasted snapshot, and stores its `archive_provider`. A re-posted snapshot that names the stored copy (`services/source_archive.same_snapshot`) keeps its `archived_at`; any other paste is stamped at the write.
 
 ---
 

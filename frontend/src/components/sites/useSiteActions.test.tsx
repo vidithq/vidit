@@ -23,8 +23,8 @@ import { useSiteActions } from "./useSiteActions";
 const SOURCE: SiteSource = {
   id: "s1",
   title: "Pass",
-  level: "context",
-  kind: "satellite",
+  role: "context",
+  capture_device: "satellite",
   captured_at: "2026-09-07T09:00:00Z",
   capture_position: null,
   is_graphic: false,

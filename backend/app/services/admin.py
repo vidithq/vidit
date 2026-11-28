@@ -22,7 +22,7 @@ from app.models.event import (
 from app.models.invite_code import InviteCode
 from app.models.media import Media
 from app.models.site import Site
-from app.models.source import EVIDENCE_LEVELS, Source, SourceLink
+from app.models.source import EVIDENCE_ROLES, EventSource, Source, SourceLink
 from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.admin import (
@@ -40,6 +40,7 @@ from app.services import api_tokens, geolocator_credit, organizations, versions
 from app.services.auth import bump_token_version, generate_invite_code, invite_code_status
 from app.services.cases import CaseNotFoundError
 from app.services.events.errors import EventNotFoundError
+from app.services.events.sources import delete_orphan_sources
 from app.services.evidence_intake import (
     StoredObject,
     event_objects,
@@ -446,9 +447,10 @@ def hard_delete_event(
     if geo is None:
         raise EventNotFoundError("Event not found")
 
-    # Read the files before the cascade fires: every media row, plus the source files a
-    # correction dropped, which outlive their rows.
+    # Read the files and source ids before the cascade fires: every media row, plus the source
+    # files a correction dropped, which outlive their rows.
     objects = event_objects(db, geo)
+    source_ids = [es.source_id for es in geo.event_sources]
 
     result = AdminEventDeleteResponse(
         event_id=geo.id, title=geo.title, mode="hard", media_count=len(objects)
@@ -459,6 +461,8 @@ def hard_delete_event(
         "media_count": len(objects),
     }
     db.delete(geo)
+    db.flush()
+    delete_orphan_sources(db, source_ids)
     log_admin_event(db, actor_id=actor_id, action="event_hard_deleted", target=target)
     db.commit()
 
@@ -674,8 +678,10 @@ def hard_delete_user(
     # files of its sites (the owner cascade drops their rows), and its profile picture (personal
     # data on the same erasure request, referenced by nothing else once the row is gone).
     objects: list[StoredObject] = []
+    source_ids: list[uuid.UUID] = []
     for geo in deleted_events:
         objects.extend(event_objects(db, geo))
+        source_ids.extend(es.source_id for es in geo.event_sources)
     objects.extend(
         upload_object(upload) for upload in db.query(Upload).filter(Upload.uploader_id == user.id)
     )
@@ -701,6 +707,8 @@ def hard_delete_user(
     # 3. Drop events manually so their cascades fire before the user row goes.
     for geo in deleted_events:
         db.delete(geo)
+    db.flush()
+    delete_orphan_sources(db, source_ids)
 
     # 4. The approvals they placed for an organization stay.
     db.execute(
@@ -733,13 +741,20 @@ def purge_detected_events(
 
     detections = (
         db.query(Event)
-        .options(selectinload(Event.media), selectinload(Event.sources).selectinload(Source.media))
+        .options(
+            selectinload(Event.media),
+            selectinload(Event.event_sources)
+            .joinedload(EventSource.source)
+            .selectinload(Source.media),
+        )
         .filter(Event.owner_id == user.id, Event.status == STATUS_DETECTED)
         .all()
     )
     objects: list[StoredObject] = []
+    source_ids: list[uuid.UUID] = []
     for detection in detections:
         objects.extend(event_objects(db, detection))
+        source_ids.extend(es.source_id for es in detection.event_sources)
 
     result = AdminPurgeDetectedResponse(
         user_id=user.id,
@@ -749,6 +764,8 @@ def purge_detected_events(
     )
     for detection in detections:
         db.delete(detection)
+    db.flush()
+    delete_orphan_sources(db, source_ids)
     log_admin_event(
         db,
         actor_id=actor_id,
@@ -780,7 +797,9 @@ def detection_quality_stats(db: Session) -> AdminDetectionStatsRead:
     )
 
     pending = and_(Event.status == STATUS_DETECTED, Event.deleted_at.is_(None), machine)
-    has_source = Event.sources.any(and_(Source.level.in_(EVIDENCE_LEVELS), Source.media.has()))
+    has_source = Event.event_sources.any(
+        and_(EventSource.role.in_(EVIDENCE_ROLES), EventSource.source.has(Source.media.has()))
+    )
     has_proof = Event.media.any(Media.kind == "image")
     has_url = Event.sources.any(Source.links.any(SourceLink.id.isnot(None)))
     (

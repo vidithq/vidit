@@ -162,7 +162,7 @@ class UserRead(BaseModel):
 
 
 class TagCount(BaseModel):
-    """One (name, count) entry for a conflict, source-kind or source-host tally."""
+    """One (name, count) entry for a conflict, capture-device or source-host tally."""
 
     name: str
     count: int
@@ -183,8 +183,8 @@ class UserStatsRead(BaseModel):
     ``total_events``; every other field describes it. ``requested`` and
     ``closed`` rows take part in no aggregate.
 
-    ``source_kinds`` counts the events per kind their sources name, ``unknown`` left out (an
-    event with sources of two kinds counts under both).
+    ``capture_devices`` counts the events per capture device their sources name,
+    NULL left out (an event with sources from two capture devices counts under both).
 
     ``source_hosts`` breaks the set down by the host of each event's first
     source URL (lowercased, leading ``www.`` removed): top hosts, with
@@ -200,7 +200,7 @@ class UserStatsRead(BaseModel):
     total_events: int
     media_count: int
     top_conflicts: list[TagCount]
-    source_kinds: list[TagCount]
+    capture_devices: list[TagCount]
     source_hosts: list[TagCount]
     other_hosts_count: int
     no_source_count: int

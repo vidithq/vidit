@@ -3160,16 +3160,13 @@ export interface components {
          * @description One link's archived copy.
          */
         ArchivedLinkRead: {
-            /**
-             * Archived At
-             * Format: date-time
-             */
-            archived_at: string;
+            /** Archived At */
+            archived_at: string | null;
             /**
              * Provider
              * @enum {string}
              */
-            provider: "wayback" | "archive_today" | "ghostarchive";
+            provider: "wayback" | "archive_today" | "ghostarchive" | "other";
             /** Url */
             url: string;
         };
@@ -3632,20 +3629,20 @@ export interface components {
             approved_by_org?: string | null;
             /** Author */
             author?: string | null;
+            /** Capture Device */
+            capture_device?: string[] | null;
             /** Conflict */
             conflict?: string[] | null;
             /** Has Coords */
             has_coords?: boolean | null;
-            /** Level */
-            level?: string[] | null;
             /** Media */
             media?: string[] | null;
             /** Occurred Date From */
             occurred_date_from?: string | null;
             /** Occurred Date To */
             occurred_date_to?: string | null;
-            /** Source Kind */
-            source_kind?: string[] | null;
+            /** Role */
+            role?: string[] | null;
             /** Status */
             status?: string[] | null;
             /** Submitted From */
@@ -5147,6 +5144,8 @@ export interface components {
          */
         SiteSourceFiledRead: {
             author: components["schemas"]["AuthorRef"] | null;
+            /** Capture Device */
+            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
             capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
@@ -5164,22 +5163,20 @@ export interface components {
             id: string;
             /** Is Graphic */
             is_graphic: boolean;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam" | "article" | "official_statement" | "other" | "unknown";
-            /**
-             * Level
-             * @enum {string}
-             */
-            level: "direct" | "indirect" | "context";
+            /** License */
+            license?: string | null;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
             /** Note */
             note: string | null;
+            origin?: components["schemas"]["SourceOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
             provider: components["schemas"]["ImageryProviderRead"] | null;
+            publisher?: components["schemas"]["SourcePublisher"] | null;
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -5193,6 +5190,8 @@ export interface components {
          */
         SiteSourceRead: {
             author: components["schemas"]["AuthorRef"] | null;
+            /** Capture Device */
+            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
             capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
@@ -5208,22 +5207,20 @@ export interface components {
             id: string;
             /** Is Graphic */
             is_graphic: boolean;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam" | "article" | "official_statement" | "other" | "unknown";
-            /**
-             * Level
-             * @enum {string}
-             */
-            level: "direct" | "indirect" | "context";
+            /** License */
+            license?: string | null;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
             /** Note */
             note: string | null;
+            origin?: components["schemas"]["SourceOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
             provider: components["schemas"]["ImageryProviderRead"] | null;
+            publisher?: components["schemas"]["SourcePublisher"] | null;
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -5339,13 +5336,13 @@ export interface components {
          * @description A source as the form holds it, for ``POST /sources/check``.
          */
         SourceCheck: {
-            /** Captured At */
-            captured_at?: string | null;
             /**
-             * Kind
+             * Capture Device
              * @enum {string}
              */
-            kind: "satellite" | "aircraft";
+            capture_device: "satellite" | "aircraft";
+            /** Captured At */
+            captured_at?: string | null;
             /** Links */
             links?: components["schemas"]["SourceCheckLink"][];
         };
@@ -5372,13 +5369,15 @@ export interface components {
          *
          *     A write posts the event's whole list and the stored sources follow it. ``id`` names a
          *     stored source of this event to update in place; a source without one is created, and a
-         *     stored source the list leaves out is deleted.
+         *     stored source the list leaves out is detached (and deleted if no other event cites it).
          *
          *     The file is one of ``upload_id`` (a staged file from ``POST /uploads``) and ``media_id``
          *     (a stored file of this event: this source's own keeps it, another source's is copied onto
          *     this one as a new media row on the same stored object). Neither means no file.
          */
         SourceCreate: {
+            /** Capture Device */
+            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
             capture_position?: components["schemas"]["CoordsCreate"] | null;
             /** Captured At */
             captured_at?: string | null;
@@ -5389,16 +5388,8 @@ export interface components {
              * @default false
              */
             is_graphic: boolean;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam" | "article" | "official_statement" | "other" | "unknown";
-            /**
-             * Level
-             * @enum {string}
-             */
-            level: "direct" | "indirect" | "context";
+            /** License */
+            license?: string | null;
             /** Links */
             links?: components["schemas"]["SourceLinkCreate"][];
             /** Media Credit */
@@ -5407,6 +5398,12 @@ export interface components {
             media_id?: string | null;
             /** Media License */
             media_license?: string | null;
+            origin?: components["schemas"]["SourceOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
+            publisher?: components["schemas"]["SourcePublisher"] | null;
+            /** Role */
+            role?: ("direct" | "indirect" | "context") | null;
             /** Tag Ids */
             tag_ids?: string[];
             /**
@@ -5428,8 +5425,18 @@ export interface components {
          * @description One URL of a source as the event form posts it.
          */
         SourceLinkCreate: {
+            /** Archive Provider */
+            archive_provider?: ("wayback" | "archive_today" | "ghostarchive" | "other") | null;
+            /** Archived At */
+            archived_at?: string | null;
             /** Posted At */
             posted_at?: string | null;
+            /**
+             * Posted At Precision
+             * @default instant
+             * @enum {string}
+             */
+            posted_at_precision: "instant" | "day";
             /** Snapshot Url */
             snapshot_url?: string | null;
             /** Url */
@@ -5440,14 +5447,43 @@ export interface components {
             archived: components["schemas"]["ArchivedLinkRead"] | null;
             /** Posted At */
             posted_at: string | null;
+            /**
+             * Posted At Precision
+             * @enum {string}
+             */
+            posted_at_precision: "instant" | "day";
             /** Url */
             url: string;
+        };
+        /**
+         * SourceOrigin
+         * @description Where a source was created (OSA origin).
+         */
+        SourceOrigin: {
+            /** Tool */
+            tool: string;
+            /** Url */
+            url?: string | null;
+        };
+        /**
+         * SourcePublisher
+         * @description The account, channel, outlet or agency that published a source.
+         */
+        SourcePublisher: {
+            /** Name */
+            name: string;
+            /** Platform */
+            platform?: string | null;
+            /** Url */
+            url?: string | null;
         };
         /**
          * SourceRead
          * @description One source of an event, in the event's source order.
          */
         SourceRead: {
+            /** Capture Device */
+            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
             capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
@@ -5458,19 +5494,17 @@ export interface components {
             id: string;
             /** Is Graphic */
             is_graphic: boolean;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam" | "article" | "official_statement" | "other" | "unknown";
-            /**
-             * Level
-             * @enum {string}
-             */
-            level: "direct" | "indirect" | "context";
+            /** License */
+            license?: string | null;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
+            origin?: components["schemas"]["SourceOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
+            publisher?: components["schemas"]["SourcePublisher"] | null;
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -5555,7 +5589,7 @@ export interface components {
         };
         /**
          * TagCount
-         * @description One (name, count) entry for a conflict, source-kind or source-host tally.
+         * @description One (name, count) entry for a conflict, capture-device or source-host tally.
          */
         TagCount: {
             /** Count */
@@ -5790,8 +5824,8 @@ export interface components {
          *     ``total_events``; every other field describes it. ``requested`` and
          *     ``closed`` rows take part in no aggregate.
          *
-         *     ``source_kinds`` counts the events per kind their sources name, ``unknown`` left out (an
-         *     event with sources of two kinds counts under both).
+         *     ``capture_devices`` counts the events per capture device their sources name,
+         *     NULL left out (an event with sources from two capture devices counts under both).
          *
          *     ``source_hosts`` breaks the set down by the host of each event's first
          *     source URL (lowercased, leading ``www.`` removed): top hosts, with
@@ -5804,6 +5838,8 @@ export interface components {
         UserStatsRead: {
             /** Activity */
             activity: components["schemas"]["ActivityBucket"][];
+            /** Capture Devices */
+            capture_devices: components["schemas"]["TagCount"][];
             /** Detected Count */
             detected_count: number;
             /** Geolocated Count */
@@ -5816,8 +5852,6 @@ export interface components {
             other_hosts_count: number;
             /** Source Hosts */
             source_hosts: components["schemas"]["TagCount"][];
-            /** Source Kinds */
-            source_kinds: components["schemas"]["TagCount"][];
             /** Top Conflicts */
             top_conflicts: components["schemas"]["TagCount"][];
             /** Total Events */
@@ -7517,8 +7551,8 @@ export interface operations {
                 /** @description Opaque cursor from a Link: rel=next header */
                 cursor?: string | null;
                 conflict?: string[] | null;
-                source_kind?: string[] | null;
-                level?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
                 tag?: string[] | null;
                 occurred_date_from?: string | null;
                 occurred_date_to?: string | null;
@@ -7772,8 +7806,8 @@ export interface operations {
                 /** @description south,west,north,east, four floats */
                 bbox: string;
                 conflict?: string[] | null;
-                source_kind?: string[] | null;
-                level?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
                 tag?: string[] | null;
                 occurred_date_from?: string | null;
                 occurred_date_to?: string | null;
@@ -8659,8 +8693,8 @@ export interface operations {
                 cursor?: string | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
-                source_kind?: string[] | null;
-                level?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
                 tag?: string[] | null;
                 occurred_date_from?: string | null;
                 occurred_date_to?: string | null;
@@ -8712,8 +8746,8 @@ export interface operations {
                 scope?: "following" | "all";
                 status?: string[] | null;
                 conflict?: string[] | null;
-                source_kind?: string[] | null;
-                level?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
                 tag?: string[] | null;
                 occurred_date_from?: string | null;
                 occurred_date_to?: string | null;
@@ -9503,8 +9537,8 @@ export interface operations {
                 type?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
-                source_kind?: string[] | null;
-                level?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
                 tag?: string[] | null;
                 occurred_date_from?: string | null;
                 occurred_date_to?: string | null;
@@ -9589,8 +9623,8 @@ export interface operations {
                 type?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
-                source_kind?: string[] | null;
-                level?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
                 tag?: string[] | null;
                 occurred_date_from?: string | null;
                 occurred_date_to?: string | null;
@@ -9645,8 +9679,8 @@ export interface operations {
                 type?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
-                source_kind?: string[] | null;
-                level?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
                 tag?: string[] | null;
                 occurred_date_from?: string | null;
                 occurred_date_to?: string | null;

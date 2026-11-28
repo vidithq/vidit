@@ -164,13 +164,14 @@ describe("SourcesField", () => {
   });
 
   it("shows the first source with a gap on a publish attempt", () => {
-    const complete = { ...withUrl("https://a.example/1"), kind: "drone" as const };
-    const { rerender } = render(<Host initial={[complete, withUrl("https://b.example/2")]} />);
+    const complete = withUrl("https://a.example/1");
+    const bare = newSourceDraft();
+    const { rerender } = render(<Host initial={[complete, bare]} />);
     expect(scrolledTo).not.toHaveBeenCalled();
     rerender(
       <Host
-        initial={[complete, withUrl("https://b.example/2")]}
-        invalidKeys={new Set(["source_kind"])}
+        initial={[complete, bare]}
+        invalidKeys={new Set(["source_link"])}
         attempt={1}
       />
     );
@@ -212,7 +213,11 @@ describe("SourcesField", () => {
 
   it("opens a source after the picking one for each further frame of a GIF", async () => {
     upload.mockResolvedValue([stagedFile("f1"), stagedFile("f2"), stagedFile("f3")]);
-    const picked = { ...newSourceDraft(), level: "indirect" as const, kind: "satellite" as const };
+    const picked = {
+      ...newSourceDraft(),
+      role: "indirect" as const,
+      captureDevice: "satellite" as const,
+    };
     const after = withUrl("https://a.example/after");
     render(<Host initial={[picked, after]} />);
     pick("compare.gif", "image/gif");
@@ -221,7 +226,7 @@ describe("SourcesField", () => {
     expect(seen.current.map((d) => (d.file?.state === "staged" ? d.file.upload.id : null))).toEqual(
       ["f1", "f2", "f3", null]
     );
-    expect(seen.current.slice(1, 3).map((d) => [d.level, d.kind])).toEqual([
+    expect(seen.current.slice(1, 3).map((d) => [d.role, d.captureDevice])).toEqual([
       ["indirect", "satellite"],
       ["indirect", "satellite"],
     ]);
@@ -362,7 +367,7 @@ describe("SourcesField", () => {
         media: { id: "m1", role: "source", kind: "image", sha256: "0", storage_url: "https://cdn/m1.jpg" },
       },
     };
-    const context: SourceDraft = { ...withUrl("https://example.com/c"), level: "context" };
+    const context: SourceDraft = { ...withUrl("https://example.com/c"), role: "context" };
     const { unmount } = render(
       <Host initial={[filed, withUrl("https://example.com/b")]} proofImages={PROOF} />
     );

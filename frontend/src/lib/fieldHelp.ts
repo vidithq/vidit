@@ -41,16 +41,16 @@ export const FIELD_HELP = {
     label: "What is the conflict?",
   },
   sources: {
-    text: "The evidence: one block per source, none of them the main one. A source is one file and the URLs it was posted at. Publishing needs a direct or indirect source with a file; a context source may be a URL only. Add another source for other footage of the same event. When two sources hold the same footage, move the links onto one and remove the other.",
+    text: "The evidence: one block per source, none of them the main one. A source carries a file, the URLs it was posted at, or both. Publishing needs a direct or indirect source with a file; a context source may be a URL only. Add another source for other footage of the same event. When two sources hold the same footage, move the links onto one and remove the other.",
     label: "What are sources?",
   },
-  source_level: {
+  source_role: {
     text: "Direct: the act while it happens. Indirect: its direct consequences, after the fact (smoke, damage, wreckage). Context: anything else, such as an image from before, a portrait that identifies a victim, or an article or statement without media.",
-    label: "What is the evidence level?",
+    label: "What is the source role?",
   },
-  source_kind: {
-    text: "Where the source comes from: what captured it (smartphone, camera, static camera such as CCTV or a webcam, drone, aircraft such as a plane or a helicopter (historical aerial photos included), satellite, dashcam, or body / helmet cam), or an article, an official statement or something else. Whether the file is a photo or a video comes from the file itself. Pick Unknown when the source does not say. Required on every source.",
-    label: "What is the source kind?",
+  capture_device: {
+    text: "Optional. What captured the image or video: smartphone, camera, static camera (CCTV or webcam), drone, aircraft (plane, helicopter, or aerial photo), satellite, dashcam, or body / helmet cam. Leave blank when the source is not a capture or the device is unknown.",
+    label: "What is the capture device?",
   },
   graphic_content: {
     text: "Blurs this source's file behind an age confirmation for viewers. Flag footage showing death, injury or human remains. Once a source is saved flagged, only an admin removes the flag: ask a moderator to review it.",
@@ -65,7 +65,7 @@ export const FIELD_HELP = {
     label: "What is the capture time?",
   },
   capture_position: {
-    text: "Optional. Where the capture was made from, in decimal degrees (latitude then longitude), when that's a different spot from the subject: e.g. a drone or a rooftop looking down at the strike. Leave blank when the capture was made at the subject, or the vantage point is unknown. An article, an official statement or another document has none.",
+    text: "Optional. Where the capture was made from, in decimal degrees (latitude then longitude), when that's a different spot from the subject: e.g. a drone or a rooftop looking down at the strike. Leave blank when the capture was made at the subject, the vantage point is unknown, or the source is not a capture.",
     label: "What is the capture position?",
   },
   source_links: {
@@ -117,7 +117,7 @@ export const FIELD_HELP = {
     label: "What goes in Proof?",
   },
   detection_queue_filter: {
-    text: "Ready: the import left the detection with every piece of evidence a publish needs, so a review adds the conflict and the source kind, then publishes it. Incomplete: the import left a required piece missing (a source URL, the coordinates, a source file, or a proof image), so it needs a manual pass on the form before it can be published.",
+    text: "Ready: the import left the detection with every piece of evidence a publish needs, so a review adds the conflict and publishes it. Incomplete: the import left a required piece missing (coordinates, a source file, a URL or file on a source, or a proof image), so it needs a manual pass on the form before it can be published.",
     label: "What does this filter select?",
   },
   version_note: {

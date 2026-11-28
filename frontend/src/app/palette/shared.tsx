@@ -62,8 +62,8 @@ export const MOCK_MEDIA: Media = {
 export const MOCK_SOURCE: Source = {
   id: "s1",
   title: "Drone footage of the strike",
-  level: "direct",
-  kind: "drone",
+  role: "direct",
+  capture_device: "drone",
   captured_at: "2026-05-09T15:40:00Z",
   capture_position: { lat: 48.0201, lng: 37.7951 },
   is_graphic: false,
@@ -71,13 +71,19 @@ export const MOCK_SOURCE: Source = {
     {
       url: "https://t.me/channel/4242",
       posted_at: "2026-05-09T15:45:00Z",
+      posted_at_precision: "instant",
       archived: {
         url: "https://web.archive.org/web/20260601120000/https://t.me/channel/4242",
         provider: "wayback",
         archived_at: "2026-06-01T12:00:00Z",
       },
     },
-    { url: "https://www.youtube.com/watch?v=mirror2", posted_at: null, archived: null },
+    {
+      url: "https://www.youtube.com/watch?v=mirror2",
+      posted_at: null,
+      posted_at_precision: "instant",
+      archived: null,
+    },
   ],
   tags: [{ id: "t4", name: "armor" }],
   media: MOCK_MEDIA,
@@ -88,11 +94,18 @@ export const MOCK_CONTEXT_SOURCE: Source = {
   ...MOCK_SOURCE,
   id: "s2",
   title: "",
-  level: "context",
-  kind: "article",
+  role: "context",
+  capture_device: null,
   captured_at: null,
   capture_position: null,
-  links: [{ url: "https://news.example/article", posted_at: null, archived: null }],
+  links: [
+    {
+      url: "https://news.example/article",
+      posted_at: null,
+      posted_at_precision: "instant",
+      archived: null,
+    },
+  ],
   tags: [],
   media: null,
 };

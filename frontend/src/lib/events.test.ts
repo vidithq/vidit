@@ -9,7 +9,7 @@ import {
   type EventFieldsState,
 } from "./events";
 
-const FULL_FLOOR = { hasEvidenceFile: true, missingLink: false, missingKind: false };
+const FULL_FLOOR = { hasEvidenceFile: true, missingLink: false };
 
 // A fully-complete detection; each test knocks one field out. The proof carries an image node
 // (`proofHasImage`).
@@ -36,14 +36,13 @@ describe("missingEventFields", () => {
         lat: "",
         lng: "",
         proof: null,
-        sources: { hasEvidenceFile: false, missingLink: true, missingKind: true },
+        sources: { hasEvidenceFile: false, missingLink: true },
         hasConflict: false,
       })
     ).toEqual([
       "Title",
       "Source file",
       "Source URL",
-      "Source kind",
       "Proof",
       "Coordinates",
       "Conflict",
@@ -81,7 +80,7 @@ describe("missingEventFields", () => {
       ...complete,
       title: "",
       proof: null,
-      sources: { hasEvidenceFile: false, missingLink: true, missingKind: false },
+      sources: { hasEvidenceFile: false, missingLink: true },
     };
     const request = missingEventRequestFields(state);
     expect(missingEventFields(state).slice(0, request.length)).toEqual(request);
@@ -96,12 +95,17 @@ describe("batchCompletionBlockers", () => {
     sha256: "0",
     storage_url: "https://cdn/x.jpg",
   };
-  const LINK = { url: "https://x.com/a/status/1", posted_at: null, archived: null };
-  // A detection as the import leaves it, missing only the source kind and conflict the review supplies.
+  const LINK = {
+    url: "https://x.com/a/status/1",
+    posted_at: null,
+    posted_at_precision: "instant" as const,
+    archived: null,
+  };
+  // A detection as the import leaves it, missing only the conflict the review supplies.
   const importedDetection = {
     coords: { lat: 48.5, lng: 37.8 },
     proof: '<img src="https://x/y.jpg">',
-    sources: [{ level: "direct" as const, links: [LINK], media: FILE }],
+    sources: [{ role: "direct" as const, links: [LINK], media: FILE }],
   };
 
   it("clears a detection the import filled", () => {
@@ -118,7 +122,7 @@ describe("batchCompletionBlockers", () => {
     expect(
       batchCompletionBlockers({
         ...importedDetection,
-        sources: [{ level: "context", links: [LINK], media: FILE }],
+        sources: [{ role: "context", links: [LINK], media: FILE }],
       })
     ).toEqual(["Source file"]);
   });
@@ -128,7 +132,7 @@ describe("batchCompletionBlockers", () => {
       batchCompletionBlockers({
         coords: null,
         proof: null,
-        sources: [{ level: "direct", links: [], media: null }],
+        sources: [{ role: "direct", links: [], media: null }],
       })
     ).toEqual(["Coordinates", "Proof image", "Source URL", "Source file"]);
   });
@@ -144,21 +148,30 @@ describe("batchCompletionBlockers", () => {
     // The server counts srcs, not tags, and text can name the tag.
     const proofImageWithoutSrc = '<img alt="src=&quot;x&quot;"><p>&lt;img src="y"&gt;</p>';
     const proofImageWithSrcInAValue = '<img alt="x src=">';
-    const withFile = { level: "direct" as const, links: [LINK], media: FILE };
+    const withFile = { role: "direct" as const, links: [LINK], media: FILE };
     const ready = { ...importedDetection, proof: proofWithImage };
-    const mirror = { level: "direct" as const, links: [{ ...LINK, url: "https://t.me/c/2" }], media: null };
+    const mirror = {
+      role: "direct" as const,
+      links: [{ ...LINK, url: "https://t.me/c/2" }],
+      media: null,
+    };
 
     const cases: [string, Parameters<typeof batchCompletionBlockers>[0], boolean][] = [
       ["ready", ready, true],
       ["ready_with_a_nested_proof_image", { ...ready, proof: proofImageNested }, true],
-      ["ready_on_an_indirect_source", { ...ready, sources: [{ ...withFile, level: "indirect" }] }, true],
+      ["ready_on_an_indirect_source", { ...ready, sources: [{ ...withFile, role: "indirect" }] }, true],
       ["ready_beside_a_source_without_a_file", { ...ready, sources: [withFile, mirror] }, true],
-      ["a_source_without_a_url", { ...ready, sources: [{ ...withFile, links: [] }] }, false],
+      ["ready_with_a_media_only_source", { ...ready, sources: [{ ...withFile, links: [] }] }, true],
       ["no_source", { ...ready, sources: [] }, false],
       ["no_source_file", { ...ready, sources: [{ ...withFile, media: null }] }, false],
       [
+        "a_source_with_neither_url_nor_file",
+        { ...ready, sources: [withFile, { role: "context", links: [], media: null }] },
+        false,
+      ],
+      [
         "only_a_context_source_has_the_file",
-        { ...ready, sources: [{ ...withFile, level: "context" }] },
+        { ...ready, sources: [{ ...withFile, role: "context" }] },
         false,
       ],
       ["no_coordinates", { ...ready, coords: null }, false],
@@ -186,9 +199,9 @@ describe("missingEventRequestFields", () => {
     expect(
       requestLabels({
         title: "",
-        sources: { hasEvidenceFile: false, missingLink: true, missingKind: true },
+        sources: { hasEvidenceFile: false, missingLink: true },
       })
-    ).toEqual(["Title", "Source file", "Source URL", "Source kind"]);
+    ).toEqual(["Title", "Source file", "Source URL"]);
   });
 
   it("treats a blank-string title as missing", () => {

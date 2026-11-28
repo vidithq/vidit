@@ -122,10 +122,10 @@ def test_publishing_a_closed_row_is_refused(db, author):
 
 def test_geolocate_writes_fields_and_freezes(db, author, conflict):
     """The whole form lands, the source's capture details included; no tag is required."""
-    geo = make_detection(db, author, with_media=True, kind="unknown")
+    geo = make_detection(db, author, with_media=True, capture_device=None)
     sources = _kept(
         geo,
-        kind="drone",
+        capture_device="drone",
         capture_position={"lat": 50.3, "lng": 30.6},
         posted_at="2026-06-30T07:45",
     )
@@ -149,7 +149,7 @@ def test_geolocate_writes_fields_and_freezes(db, author, conflict):
     assert body["coords"] == {"lat": 50.25, "lng": 30.5}
     assert body["occurred_date"] == "2026-07-01"
     [source] = body["sources"]
-    assert source["kind"] == "drone"
+    assert source["capture_device"] == "drone"
     assert source["capture_position"] == {"lat": 50.3, "lng": 30.6}
     assert source["links"][0]["posted_at"].startswith("2026-06-30T07:45")
     assert body["tags"] == []

@@ -7,10 +7,10 @@ import type { Option } from "@/components/ui/OptionSearch";
 import { conflictLabel, sortConflicts } from "@/lib/conflicts";
 import { searchTypeLabel } from "@/lib/items";
 import {
-  LEVEL_LABELS,
-  SOURCE_KIND_LABELS,
-  SOURCE_KINDS,
-  SOURCE_LEVELS,
+  CAPTURE_DEVICE_LABELS,
+  CAPTURE_DEVICES,
+  ROLE_LABELS,
+  SOURCE_ROLES,
 } from "@/lib/sources";
 import {
   DATE_DIMENSIONS,
@@ -68,10 +68,10 @@ export function dimensionOptions(
       return [...vocabulary.tags]
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((t) => ({ value: t.name, label: t.name }));
-    case "sourceKind":
-      return SOURCE_KINDS.map((value) => ({ value, label: SOURCE_KIND_LABELS[value] }));
-    case "level":
-      return SOURCE_LEVELS.map((value) => ({ value, label: LEVEL_LABELS[value] }));
+    case "captureDevice":
+      return CAPTURE_DEVICES.map((value) => ({ value, label: CAPTURE_DEVICE_LABELS[value] }));
+    case "role":
+      return SOURCE_ROLES.map((value) => ({ value, label: ROLE_LABELS[value] }));
     case "media":
       return Object.entries(MEDIA_LABELS).map(([value, label]) => ({ value, label }));
     case "locationGuess":

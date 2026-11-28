@@ -24,7 +24,7 @@ from app.models.event import (
     Event,
 )
 from app.models.media import Media
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag, event_tags
 from app.models.user import User
 from app.schemas.case import DESCRIPTION_MAX_LENGTH, MAX_CREATE_EVENTS
@@ -40,8 +40,8 @@ def _description(text: str) -> str:
     return html_from_text(text)
 
 
-# The table's own defaults: an undated event on an ``unknown`` source.
-_make_event = functools.partial(make_event, occurred_date=None, kind="unknown")
+# The table's own defaults: an undated event with no capture device.
+_make_event = functools.partial(make_event, occurred_date=None, capture_device=None)
 
 
 @pytest.fixture
@@ -1141,23 +1141,25 @@ def _add_media(
     name: str,
     kind: str = "image",
     role: str = "source",
-    level: str = "direct",
+    source_role: str = "direct",
     is_graphic: bool = False,
 ):
-    """Give one event a file the card rule may pick: a new source of ``level`` carrying it, or a
-    proof image."""
+    """Give one event a file the card rule may pick: a new source of ``source_role`` carrying it,
+    or a proof image."""
     media = Media(sha256=fake_sha256(), storage_url=f"https://media.example.com/{name}", kind=kind)
     if role == "proof":
         event.media.append(media)
         return
-    event.sources.append(
-        Source(
-            level=level,
-            kind="unknown",
-            position=len(event.sources),
-            is_graphic=is_graphic,
-            links=[SourceLink(url=f"https://example.com/{name}")],
-            media=media,
+    event.event_sources.append(
+        EventSource(
+            role=source_role,
+            position=len(event.event_sources),
+            source=Source(
+                capture_device=None,
+                is_graphic=is_graphic,
+                links=[SourceLink(url=f"https://example.com/{name}")],
+                media=media,
+            ),
         )
     )
 
@@ -1222,7 +1224,7 @@ def test_mosaic_skips_an_item_with_any_graphic_source(db, owner):
     case = _make_case(db, owner=owner)
     flagged = _make_event(db, author=owner, occurred_date=date(2026, 3, 1))
     _add_media(db, flagged, "unflagged.jpg")
-    _add_media(db, flagged, "context.mp4", kind="video", level="context", is_graphic=True)
+    _add_media(db, flagged, "context.mp4", kind="video", source_role="context", is_graphic=True)
     shown = _make_event(db, author=owner, occurred_date=date(2026, 3, 2))
     _add_media(db, shown, "shown.jpg")
     for event in (flagged, shown):
@@ -1238,7 +1240,7 @@ def test_a_tile_takes_the_first_source_image_in_source_order(db, owner):
     case = _make_case(db, owner=owner)
     event = _make_event(db, author=owner, occurred_date=date(2026, 3, 1))
     _add_media(db, event, "proof.jpg", role="proof")
-    _add_media(db, event, "context.jpg", level="context")
+    _add_media(db, event, "context.jpg", source_role="context")
     _add_media(db, event, "direct.jpg")
     _add(db, case, event)
     db.commit()

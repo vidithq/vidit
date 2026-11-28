@@ -21,7 +21,7 @@ import pytest
 
 from app.models.event import STATUS_DETECTED, Event, EventDetection
 from app.models.media import Media
-from app.models.source import Source
+from app.models.source import EventSource, Source
 from app.models.user import User
 from app.services.detection import backfill_from_archive, persist_detections
 from app.services.sanitize import extract_image_srcs
@@ -443,7 +443,8 @@ def _source_files(db, event: Event) -> list[Media]:
     return (
         db.query(Media)
         .join(Source, Media.source_id == Source.id)
-        .filter(Source.event_id == event.id)
+        .join(EventSource, EventSource.source_id == Source.id)
+        .filter(EventSource.event_id == event.id)
         .all()
     )
 

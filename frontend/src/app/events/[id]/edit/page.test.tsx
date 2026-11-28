@@ -93,8 +93,15 @@ const linkWrites = () =>
 /** The row's one source: its footage, posted once, with a seconds-precise post time. */
 const source = (over: Partial<Source> = {}): Source =>
   urlSource({
-    kind: "drone",
-    links: [{ url: "https://t.me/channel/12345", posted_at: "2026-05-30T14:32:27Z", archived: null }],
+    capture_device: "drone",
+    links: [
+      {
+        url: "https://t.me/channel/12345",
+        posted_at: "2026-05-30T14:32:27Z",
+        posted_at_precision: "instant",
+        archived: null,
+      },
+    ],
     media: {
       id: "m1",
       role: "source",
@@ -110,7 +117,7 @@ function detectionFixture(overrides: Partial<EventDetail> = {}): EventDetail {
     status: "detected",
     version_no: 0,
     detected_from_url: "https://x.com/analyst/status/1",
-    sources: [source({ kind: "unknown" })],
+    sources: [source({ capture_device: null })],
     proof: '<img src="https://cdn.test/p.jpg">',
     geolocated_at: null,
     ...overrides,
@@ -164,10 +171,10 @@ function resource(path: string) {
   return null;
 }
 
-/** Make the two picks a review makes: the conflict, and the kind the import left unknown. */
+/** Make the two picks a review makes: the conflict, and the capture device the import left empty. */
 function fillTheFloor() {
   pickOption("Conflict", /Russian invasion of Ukraine/);
-  pickOption(/kind$/, "Drone");
+  pickOption(/capture device$/, "Drone");
 }
 
 /** Fill the floor, then publish (the first click arms, the second writes). */
@@ -559,7 +566,7 @@ describe("editing a published geolocation", () => {
     expect(input.note).toBe("Coordinates were off by a block.");
     // An untouched source goes back with its id and its file, so it is kept, not re-filed.
     expect(input.sources).toEqual([
-      expect.objectContaining({ id: "s1", media_id: "m1", kind: "drone" }),
+      expect.objectContaining({ id: "s1", media_id: "m1", capture_device: "drone" }),
     ]);
   });
 
@@ -752,18 +759,17 @@ describe("editing an open request", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/requests/d1"));
   });
 
-  it("saves a request whose source is of unknown kind", async () => {
-    // Unknown is a kind like any other: the request saves with it.
+  it("saves a request whose source has no capture device", async () => {
     render(<EditEventPage />);
 
     fireEvent.click(screen.getByRole("button", { name: "Save request" }));
     await waitFor(() => expect(updateRequestMock).toHaveBeenCalledTimes(1));
-    expect(updateRequestMock.mock.calls[0][1].sources[0].kind).toBe("unknown");
+    expect(updateRequestMock.mock.calls[0][1].sources[0].capture_device).toBeNull();
   });
 
   it("covers the footage of a flagged source behind the age gate", () => {
     // The owner can meet footage here they have never seen: a flagged source's file is covered as on other pages.
-    row = requestFixture({ sources: [source({ kind: "unknown", is_graphic: true })] });
+    row = requestFixture({ sources: [source({ capture_device: null, is_graphic: true })] });
     render(<EditEventPage />);
 
     expect(

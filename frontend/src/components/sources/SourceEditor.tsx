@@ -27,24 +27,23 @@ import { TagsField } from "@/components/ui/TagPicker";
 import { cn } from "@/lib/cn";
 import { safeHostname } from "@/lib/format";
 import {
+  CAPTURE_DEVICE_LABELS,
+  CAPTURE_DEVICES,
   capturePositionInvalid,
   draftUrls,
-  hasCapturePosition,
   isImportableLink,
-  LEVEL_LABELS,
   MAX_LINKS_PER_SOURCE,
+  ROLE_LABELS,
   SOURCE_FIELDS,
+  SOURCE_ROLES,
   SOURCE_TITLE_MAX_LEN,
   sourceName,
   SOURCE_URL_MAX_LEN,
-  SOURCE_KIND_LABELS,
-  SOURCE_KINDS,
-  SOURCE_LEVELS,
+  type CaptureDevice,
   type LinkDraft,
   type LinkPost,
   type SourceDraft,
-  type SourceKind,
-  type SourceLevel,
+  type SourceRole,
 } from "@/lib/sources";
 import type { Media, Tag } from "@/types";
 
@@ -52,20 +51,21 @@ import { SourceHeader } from "./SourceBlock";
 import { SourceImageryCheck } from "./SourceImageryCheck";
 import { FieldError } from "@/components/ui/ErrorNotice";
 
-const LEVEL_OPTIONS = SOURCE_LEVELS.map((value) => ({ value, label: LEVEL_LABELS[value] }));
-const KIND_OPTIONS = SOURCE_KINDS.map((value) => ({ value, label: SOURCE_KIND_LABELS[value] }));
+const ROLE_OPTIONS = SOURCE_ROLES.map((value) => ({ value, label: ROLE_LABELS[value] }));
+const CAPTURE_DEVICE_OPTIONS = CAPTURE_DEVICES.map((value) => ({
+  value,
+  label: CAPTURE_DEVICE_LABELS[value],
+}));
 
 /** Which of the editor's fields a publish attempt flagged. */
 export interface SourceEditorInvalid {
   link?: boolean;
-  kind?: boolean;
   captured?: boolean;
 }
 
 /** Whether a field under **Capture details** holds a value. */
 function holdsDetails(draft: SourceDraft): boolean {
-  const position =
-    hasCapturePosition(draft.kind) && (draft.captureLat.trim() !== "" || draft.captureLng.trim() !== "");
+  const position = draft.captureLat.trim() !== "" || draft.captureLng.trim() !== "";
   return draft.capturedAt !== "" || position || draft.tagIds.length > 0 || draft.isGraphic;
 }
 
@@ -256,30 +256,31 @@ export function SourceEditor({
   const classification = (
     <>
       <div className="space-y-1.5">
-        <FieldLabel {...SOURCE_FIELDS.level} />
+        <FieldLabel {...SOURCE_FIELDS.role} />
         <OptionSearch
           single
-          aria-label={`${name} level`}
-          placeholder="Search levels"
-          options={LEVEL_OPTIONS}
-          selected={[draft.level]}
+          aria-label={`${name} role`}
+          placeholder="Search roles"
+          options={ROLE_OPTIONS}
+          selected={draft.role ? [draft.role] : []}
           onChange={(next) => {
-            if (next[0]) update({ level: next[0] as SourceLevel });
+            if (next[0]) update({ role: next[0] as SourceRole });
           }}
         />
       </div>
 
       <div className="space-y-1.5">
-        <FieldLabel {...SOURCE_FIELDS.kind} htmlFor={id("kind")} invalid={invalid.kind} />
+        <FieldLabel {...SOURCE_FIELDS.capture_device} htmlFor={id("capture_device")} />
         <OptionSearch
           single
-          id={id("kind")}
-          aria-label={`${name} kind`}
-          placeholder="Search source kinds"
-          options={KIND_OPTIONS}
-          selected={draft.kind ? [draft.kind] : []}
-          invalid={invalid.kind}
-          onChange={(next) => update({ kind: (next[0] ?? "") as SourceKind | "" })}
+          id={id("capture_device")}
+          aria-label={`${name} capture device`}
+          placeholder="Search capture devices"
+          options={CAPTURE_DEVICE_OPTIONS}
+          selected={draft.captureDevice ? [draft.captureDevice] : []}
+          onChange={(next) =>
+            update({ captureDevice: (next[0] ?? null) as CaptureDevice | null })
+          }
         />
       </div>
     </>
@@ -325,20 +326,18 @@ export function SourceEditor({
       <div id={id("details")} hidden={!detailsOpen} className="space-y-4">
         {captured}
 
-        {hasCapturePosition(draft.kind) && (
-          <div className="space-y-1.5">
-            <FieldLabel {...SOURCE_FIELDS.capture_position} />
-            <CoordinateInputs
-              idPrefix={id("capture_")}
-              required={false}
-              lat={draft.captureLat}
-              setLat={(captureLat) => update({ captureLat })}
-              lng={draft.captureLng}
-              setLng={(captureLng) => update({ captureLng })}
-              invalid={positionInvalid}
-            />
-          </div>
-        )}
+        <div className="space-y-1.5">
+          <FieldLabel {...SOURCE_FIELDS.capture_position} />
+          <CoordinateInputs
+            idPrefix={id("capture_")}
+            required={false}
+            lat={draft.captureLat}
+            setLat={(captureLat) => update({ captureLat })}
+            lng={draft.captureLng}
+            setLng={(captureLng) => update({ captureLng })}
+            invalid={positionInvalid}
+          />
+        </div>
 
         {tags && setTags && (
           <TagsField

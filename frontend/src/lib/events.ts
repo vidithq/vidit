@@ -8,11 +8,13 @@ import { hhmm } from "./format";
 import { proofHasImage } from "./proof";
 import { snapshotProvider } from "./snapshots";
 import {
-  isEvidenceLevel,
-  SOURCE_LEVELS,
+  CAPTURE_DEVICES,
+  isEvidenceRole,
+  SOURCE_ROLES,
+  type CaptureDevice,
   type Source,
   type SourceCreate,
-  type SourceLevel,
+  type SourceRole,
 } from "./sources";
 import type {
   ArchiveImportJob,
@@ -43,7 +45,6 @@ export type MissingFieldKey =
   | "coordinates"
   | "source_file"
   | "source_link"
-  | "source_kind"
   | "proof"
   | "proof_image"
   | "conflict_tag"
@@ -77,7 +78,6 @@ const FIELD_LABELS: Record<MissingFieldKey, string> = {
   coordinates: EVENT_FIELDS.coordinates.label,
   source_file: "Source file",
   source_link: "Source URL",
-  source_kind: "Source kind",
   proof: "Proof",
   proof_image: "Proof image",
   conflict_tag: EVENT_FIELDS.conflicts.label,
@@ -328,28 +328,45 @@ function snapshotSource(
   liveGraphicFiles: ReadonlySet<string>
 ): Source {
   const media = asMedia(entry.media);
-  const level = entry.level;
+  const rawRole = entry.role ?? entry.level;
+  const role: Source["role"] = SOURCE_ROLES.includes(rawRole as SourceRole)
+    ? (rawRole as SourceRole)
+    : null;
+  const rawDevice = asNullableString(entry.capture_device ?? entry.kind);
+  const captureDevice: Source["capture_device"] =
+    rawDevice !== null && CAPTURE_DEVICES.includes(rawDevice as CaptureDevice)
+      ? (rawDevice as CaptureDevice)
+      : null;
   return {
     id: `v${versionNo}-${index}`,
+    osa_id: asNullableString(entry.osa_id),
     title: asString(entry.title, ""),
-    level: SOURCE_LEVELS.includes(level as SourceLevel) ? (level as SourceLevel) : "direct",
-    kind: (asNullableString(entry.kind) as Source["kind"] | null) ?? "unknown",
+    role,
+    capture_device: captureDevice,
     captured_at: asNullableString(entry.captured_at),
     capture_position: asCoords(entry.capture_position),
     is_graphic:
       entry.is_graphic === true || (media !== null && liveGraphicFiles.has(media.storage_url)),
+    publisher: (entry.publisher as Source["publisher"] | undefined) ?? null,
+    license: asNullableString(entry.license),
+    origin: (entry.origin as Source["origin"] | undefined) ?? null,
     links: asList<Record<string, unknown>>(entry.links).map((link) => {
       const snapshotUrl = asNullableString(link.snapshot_url);
-      const provider = snapshotUrl ? snapshotProvider(snapshotUrl) : null;
+      const storedProvider = asNullableString(link.archive_provider) as
+        | NonNullable<Source["links"][number]["archived"]>["provider"]
+        | null;
+      const provider = storedProvider ?? (snapshotUrl ? snapshotProvider(snapshotUrl) : null);
+      const precision = link.posted_at_precision === "day" ? "day" : "instant";
       return {
         url: asString(link.url, ""),
         posted_at: asNullableString(link.posted_at),
+        posted_at_precision: precision,
         archived:
           snapshotUrl && provider
             ? {
                 url: snapshotUrl,
                 provider,
-                archived_at: asNullableString(link.archived_at) ?? "",
+                archived_at: asNullableString(link.archived_at),
               }
             : null,
       };
@@ -442,12 +459,12 @@ const sourceKeys = (view: EventDetail): string[] =>
   view.sources.map((s) =>
     JSON.stringify([
       s.title,
-      s.level,
-      s.kind,
+      s.role,
+      s.capture_device,
       instantKey(s.captured_at),
       s.capture_position ? [s.capture_position.lat, s.capture_position.lng] : null,
       s.is_graphic,
-      s.links.map((l) => `${l.url} ${instantKey(l.posted_at)}`).sort(),
+      s.links.map((l) => `${l.url} ${instantKey(l.posted_at)} ${l.posted_at_precision}`).sort(),
       s.tags.map((t) => t.id).sort(),
       s.media?.storage_url ?? null,
     ])
@@ -760,15 +777,17 @@ export async function awaitImportJob(
 export function batchCompletionBlockers(geo: {
   coords: unknown | null;
   proof: string | null;
-  sources: readonly Pick<Source, "level" | "links" | "media">[];
+  sources: readonly Pick<Source, "role" | "links" | "media">[];
 }): string[] {
   // In the server's check order.
   const missing: string[] = [];
   if (!geo.coords) missing.push(FIELD_LABELS.coordinates);
   // The leg the queue most often has to flag.
   if (!geo.proof || !proofHasImage(geo.proof)) missing.push(FIELD_LABELS.proof_image);
-  if (geo.sources.some((s) => s.links.length === 0)) missing.push(FIELD_LABELS.source_link);
-  if (!geo.sources.some((s) => isEvidenceLevel(s.level) && s.media !== null)) {
+  if (geo.sources.some((s) => s.links.length === 0 && s.media === null)) {
+    missing.push(FIELD_LABELS.source_link);
+  }
+  if (!geo.sources.some((s) => isEvidenceRole(s.role) && s.media !== null)) {
     missing.push(FIELD_LABELS.source_file);
   }
   return missing;
@@ -794,10 +813,8 @@ export function closeEvent(id: string, closeReason: string): Promise<EventDetail
 export interface SourceFloorState {
   /** A direct or indirect source carries a file. */
   hasEvidenceFile: boolean;
-  /** Some source has no URL. */
+  /** Some source has neither a URL nor a file. */
   missingLink: boolean;
-  /** Some source names no kind. */
-  missingKind: boolean;
 }
 
 /** Raw input values a geolocation form validates before submit. */
@@ -837,8 +854,8 @@ export function missingSummary(missing: readonly { label: string }[]): string {
   return `${missing.length} missing: ${missing.map((m) => m.label).join(", ")}`;
 }
 
-/** Every unmet required field for a request: a title, and a direct or indirect source with a
- *  file, every source with a URL and a kind. Mirrors `POST /events/requests`. */
+/** Every unmet required field for a request: a title, a direct or indirect source with a
+ *  file, and every source with a URL or a file. Mirrors `POST /events/requests`. */
 export function missingEventRequestFields(s: {
   title: string;
   sources: SourceFloorState;
@@ -848,6 +865,5 @@ export function missingEventRequestFields(s: {
   if (!s.title.trim()) add("title");
   if (!s.sources.hasEvidenceFile) add("source_file");
   if (s.sources.missingLink) add("source_link");
-  if (s.sources.missingKind) add("source_kind");
   return missing;
 }

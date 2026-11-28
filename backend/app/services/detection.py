@@ -36,13 +36,21 @@ from app.models.event import (
     EventVersion,
 )
 from app.models.media import Media, MediaRole
-from app.models.source import EVIDENCE_LEVELS, Source, SourceKind, SourceLevel, SourceLink
+from app.models.source import (
+    EVIDENCE_ROLES,
+    CaptureDevice,
+    EventSource,
+    Source,
+    SourceLink,
+    SourceRole,
+)
 from app.models.user import User
 from app.schemas.source import SourceCreate, SourceLinkCreate
 from app.services import uploads
 from app.services.event_filters import lock_event
 from app.services.events import ImportProvenance, stamp_provenance, submit_request
 from app.services.events.form import EventForm
+from app.services.events.sources import delete_orphan_sources
 from app.services.evidence_intake import (
     EvidenceIntakeError,
     StoredObject,
@@ -364,58 +372,62 @@ async def _store_media(
     return source_media, proof_image_urls
 
 
-# What an import owns of one source: its level, kind, title and ``(url, posted_at)`` links.
-_SourceShape = tuple[SourceLevel, SourceKind, str, list[tuple[str, datetime | None]]]
+# What an import owns of one source: its role, capture device, title and ``(url, posted_at)`` links.
+_SourceShape = tuple[
+    SourceRole | None, CaptureDevice | None, str, list[tuple[str, datetime | None]]
+]
 
 
 def _declared_shape(work: Detection | RequestDraft, has_footage: bool) -> list[_SourceShape]:
     """The sources the engine's work declares, in order.
 
-    The declared source, ``direct`` and ``unknown`` (a review names the kind), with its URL and
-    post time, when there is a URL or footage; then one source per mirror or context link, with
-    the level, kind, title and post time the resolution gave it.
+    The declared source, ``direct`` with unset capture device (a review may name one), with its
+    URL and post time, when there is a URL or footage; then one source per mirror or context link,
+    with the role, capture device, title and post time the resolution gave it.
     """
     shape: list[_SourceShape] = []
     if work.source_url is not None:
-        shape.append(("direct", "unknown", "", [(work.source_url, work.source_posted_at)]))
+        shape.append(("direct", None, "", [(work.source_url, work.source_posted_at)]))
     elif has_footage:
-        shape.append(("direct", "unknown", "", []))
+        shape.append(("direct", None, "", []))
     shape += [
-        (extra.level, extra.kind, extra.title, [(extra.url, extra.posted_at)])
+        (extra.role, extra.capture_device, extra.title, [(extra.url, extra.posted_at)])
         for extra in work.secondary_sources
     ]
     return shape
 
 
-def _import_sources(detection: Detection, source_media: Media | None) -> list[Source]:
-    """The sources a detection declares, the footage on the declared one."""
-    sources = [
-        Source(
-            level=level,
-            kind=kind,
-            title=title,
+def _import_sources(detection: Detection, source_media: Media | None) -> list[EventSource]:
+    """The event-source links a detection declares, the footage on the declared one."""
+    links = [
+        EventSource(
+            role=role,
             position=position,
-            links=[SourceLink(url=url, posted_at=posted_at) for url, posted_at in links],
+            source=Source(
+                capture_device=capture_device,
+                title=title,
+                links=[SourceLink(url=url, posted_at=posted_at) for url, posted_at in urls],
+            ),
         )
-        for position, (level, kind, title, links) in enumerate(
+        for position, (role, capture_device, title, urls) in enumerate(
             _declared_shape(detection, source_media is not None)
         )
     ]
     if source_media is not None:
-        sources[0].media = source_media
-    return sources
+        links[0].source.media = source_media
+    return links
 
 
-def _import_shape(sources: Sequence[Source]) -> list[_SourceShape]:
+def _import_shape(event_sources: Sequence[EventSource]) -> list[_SourceShape]:
     """What an import owns of a row's sources, in order."""
     return [
         (
-            source.level,
-            source.kind,
-            source.title,
-            [(link.url, link.posted_at) for link in source.links],
+            link.role,
+            link.source.capture_device,
+            link.source.title,
+            [(sl.url, sl.posted_at) for sl in link.source.links],
         )
-        for source in sources
+        for link in event_sources
     ]
 
 
@@ -457,7 +469,7 @@ async def _persist_one(
 
         source_media, proof_image_urls = await _store_media(db, geo, resolved, uploaded_keys)
         # Mirrors and context links already normalized and capped by the resolution.
-        geo.sources = _import_sources(detection, source_media)
+        geo.event_sources = _import_sources(detection, source_media)
         if proof_image_urls:
             geo.proof = html_from_text(detection.proof_text, image_srcs=proof_image_urls)
         db.commit()
@@ -546,7 +558,9 @@ async def _upsert_one(
     if _row_disposition(row) != "upsert":
         db.rollback()  # drop the lock; a scan of unchanged rows must not hoard them
         return False
-    stored_source_media = [source.media for source in row.sources if source.media is not None]
+    stored_source_media = [
+        es.source.media for es in row.event_sources if es.source.media is not None
+    ]
     stored = list(row.media) + stored_source_media
     if stored and not media_resolution.complete:
         # The fetch came back short, so an outage is indistinguishable from a deletion: keep
@@ -571,7 +585,7 @@ async def _upsert_one(
         if reuse_media:
             proof_image_urls = extract_image_srcs(row.proof)
             footage = stored_source_media[0] if stored_source_media else None
-            if _import_shape(row.sources) != _declared_shape(detection, footage is not None):
+            if _import_shape(row.event_sources) != _declared_shape(detection, footage is not None):
                 # The same stored object on a new row: the old row goes with its source.
                 copy = (
                     Media(
@@ -587,19 +601,23 @@ async def _upsert_one(
                     if footage is not None
                     else None
                 )
-                row.sources = []
+                old_source_ids = [es.source_id for es in row.event_sources]
+                row.event_sources = []
                 db.flush()
-                row.sources = _import_sources(detection, copy)
+                delete_orphan_sources(db, old_source_ids)
+                row.event_sources = _import_sources(detection, copy)
                 changed = True
         else:
             replaced = media_objects(stored)
             for media in list(row.media):
                 db.delete(media)
-            row.sources = []
+            old_source_ids = [es.source_id for es in row.event_sources]
+            row.event_sources = []
             # Flush the deletes before the new rows land beside them.
             db.flush()
+            delete_orphan_sources(db, old_source_ids)
             source_media, proof_image_urls = await _store_media(db, row, resolved, uploaded_keys)
-            row.sources = _import_sources(detection, source_media)
+            row.event_sources = _import_sources(detection, source_media)
             changed = True
         proof = html_from_text(detection.proof_text, image_srcs=proof_image_urls)
         if row.proof != proof:
@@ -630,26 +648,26 @@ def _id_chunks(ids: list[uuid.UUID]) -> Iterator[list[uuid.UUID]]:
 
 def _rows_without_footage(db: Session, ids: list[uuid.UUID]) -> set[uuid.UUID]:
     """The rows none of whose direct or indirect sources carries a file, read off the durable
-    rows: the set the publish floor reads (``EVIDENCE_LEVELS``), so a context file is no footage.
+    rows: the set the publish floor reads (``EVIDENCE_ROLES``), so a context file is no footage.
     """
     stored: set[uuid.UUID] = set()
     for chunk in _id_chunks(ids):
         stored.update(
             event_id
-            for (event_id,) in db.query(Source.event_id)
-            .join(Media, Media.source_id == Source.id)
-            .filter(Source.event_id.in_(chunk), Source.level.in_(EVIDENCE_LEVELS))
+            for (event_id,) in db.query(EventSource.event_id)
+            .join(Media, Media.source_id == EventSource.source_id)
+            .filter(EventSource.event_id.in_(chunk), EventSource.role.in_(EVIDENCE_ROLES))
         )
     return set(ids) - stored
 
 
 def _media_by_event(db: Session, *criteria: ColumnElement[bool]) -> list[tuple[uuid.UUID, str]]:
     """``(event_id, sha256)`` for every file matching ``criteria``: proof images and sources'."""
-    event_id = func.coalesce(Media.event_id, Source.event_id)
+    event_id = func.coalesce(Media.event_id, EventSource.event_id)
     return [
         (row_event_id, sha)
         for row_event_id, sha in db.query(event_id, Media.sha256)
-        .outerjoin(Source, Source.id == Media.source_id)
+        .outerjoin(EventSource, EventSource.source_id == Media.source_id)
         .filter(*criteria)
     ]
 
@@ -662,7 +680,9 @@ def _rows_with_duplicate_media(db: Session, ids: list[uuid.UUID]) -> set[uuid.UU
     """
     mine: list[tuple[uuid.UUID, str]] = []
     for chunk in _id_chunks(ids):
-        mine.extend(_media_by_event(db, func.coalesce(Media.event_id, Source.event_id).in_(chunk)))
+        mine.extend(
+            _media_by_event(db, func.coalesce(Media.event_id, EventSource.event_id).in_(chunk))
+        )
     if not mine:
         return set()
     own = set(ids)
@@ -890,13 +910,13 @@ async def open_request(
             conflict_ids=[],
             sources=[
                 SourceCreate(
-                    level=level,
-                    kind=kind,
+                    role=role,
+                    capture_device=capture_device,
                     title=title,
                     links=[SourceLinkCreate(url=url, posted_at=at) for url, at in links],
                     upload_id=staged.id if position == 0 else None,
                 )
-                for position, (level, kind, title, links) in enumerate(
+                for position, (role, capture_device, title, links) in enumerate(
                     _declared_shape(draft, has_footage=True)
                 )
             ],

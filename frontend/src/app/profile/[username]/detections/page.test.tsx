@@ -92,7 +92,7 @@ function detectionFixture(
     status: "detected",
     version_no: 0,
     detected_from_url: "https://x.com/analyst/status/1",
-    sources: [urlSource({ kind: "unknown", media: MEDIA })],
+    sources: [urlSource({ capture_device: null, media: MEDIA })],
     proof: '<img src="https://cdn.test/p.jpg">',
     geolocated_at: null,
     ...overrides,
@@ -205,7 +205,7 @@ describe("DetectionsPage review workspace", () => {
     });
     fireEvent.focus(help);
     const tooltip = screen.getByRole("tooltip");
-    expect(tooltip).toHaveTextContent("conflict and the source kind");
+    expect(tooltip).toHaveTextContent("adds the conflict and publishes it");
 
     fireEvent.click(within(queue).getByRole("button", { name: "Ready" }));
     expect(lastPaths).toContain("/events/detections?page=1&per_page=100&readiness=ready");
@@ -220,11 +220,11 @@ describe("DetectionsPage review workspace", () => {
     );
     render(<DetectionsPage />);
 
-    // Pick the suggested conflict in one click and set the source kind.
+    // Pick the suggested conflict in one click and set the capture device.
     fireEvent.click(
       screen.getByRole("button", { name: "Add Russian invasion of Ukraine (2022-present)" }),
     );
-    pickOption(/kind$/, "Drone");
+    pickOption(/capture device$/, "Drone");
 
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));

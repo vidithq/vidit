@@ -37,6 +37,7 @@ const PROVIDER_LABELS: Record<ArchivedLink["provider"], string> = {
   wayback: "Wayback Machine",
   archive_today: "archive.today",
   ghostarchive: "Ghostarchive",
+  other: "Archive",
 };
 
 /**

@@ -23,7 +23,7 @@ from app.models.event import (
     Event,
     EventGeolocator,
 )
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from tests._fixtures import make_event
 from tests.conftest import login_as
 from tests.events._helpers import (
@@ -178,37 +178,115 @@ def test_geolocated_stamp_check_rejects_geolocated_without_geolocated_at(db, aut
     db.rollback()
 
 
-@pytest.mark.parametrize(
-    ("field", "value", "constraint"),
-    [
-        ("level", "primary", "ck_sources_level_valid"),
-        ("kind", "periscope", "ck_sources_kind_valid"),
-    ],
-)
-def test_source_checks_reject_values_outside_the_domain(db, author, field, value, constraint):
-    """``level`` and ``kind`` are closed lists in Postgres, not only in the Literals."""
+def test_event_source_role_check_rejects_values_outside_the_domain(db, author):
+    """``event_sources.role`` is a closed list in Postgres, not only in the Literal."""
     geo = make_event(db, author=author)
-    source = Source(
-        event_id=geo.id, level="direct", kind="unknown", links=[SourceLink(url="https://e.com/x")]
-    )
-    setattr(source, field, value)
-    db.add(source)
-    with pytest.raises(IntegrityError, match=constraint):
+    extra = Source(capture_device=None, links=[SourceLink(url="https://e.com/x")])
+    db.add(EventSource(event_id=geo.id, source=extra, role="primary", position=1))
+    with pytest.raises(IntegrityError, match="ck_event_sources_role_valid"):
         db.commit()
     db.rollback()
 
 
-def test_source_link_archive_stamp_check_pairs_the_copy_with_its_time(db, author):
-    """A snapshot URL without ``archived_at`` is rejected, so a copy always says when."""
+def test_source_capture_device_check_rejects_values_outside_the_domain(db):
+    """``sources.capture_device`` holds only the 8 OSA values or NULL."""
+    bad = Source(capture_device="article", links=[SourceLink(url="https://e.com/x")])
+    db.add(bad)
+    with pytest.raises(IntegrityError, match="ck_sources_capture_device_valid"):
+        db.commit()
+    db.rollback()
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"publisher_platform": "telegram"},
+        {"publisher_url": "https://t.me/channel"},
+    ],
+)
+def test_source_publisher_check_requires_name_when_platform_or_url_is_set(db, fields):
+    bad = Source(**fields)
+    db.add(bad)
+    with pytest.raises(IntegrityError, match="ck_sources_publisher_name"):
+        db.commit()
+    db.rollback()
+
+
+def test_source_origin_check_requires_tool_when_url_is_set(db):
+    bad = Source(origin_url="https://example.org/case/1")
+    db.add(bad)
+    with pytest.raises(IntegrityError, match="ck_sources_origin_tool"):
+        db.commit()
+    db.rollback()
+
+
+def test_source_link_archive_and_precision_checks(db, author):
+    """Snapshot URL pairs with archive_provider, archived_at needs a snapshot, and
+    archived_at may be NULL when snapshot_url and archive_provider are set."""
     geo = make_event(db, author=author)
+    source_id = geo.sources[0].id
+
+    # Snapshot with provider and NULL archived_at is allowed.
+    ok = SourceLink(
+        source_id=source_id,
+        url="https://example.com/no-timestamp",
+        snapshot_url="https://web.archive.org/web/2026/https://example.com/no-timestamp",
+        archive_provider="wayback",
+        archived_at=None,
+        posted_at_precision="day",
+    )
+    db.add(ok)
+    db.commit()
+    db.delete(ok)
+    db.commit()
+
+    # Snapshot without archive_provider is rejected.
     db.add(
         SourceLink(
-            source_id=geo.sources[0].id,
-            url="https://example.com/mirror",
-            snapshot_url="https://web.archive.org/web/2026/https://example.com/mirror",
+            source_id=source_id,
+            url="https://example.com/missing-provider",
+            snapshot_url="https://web.archive.org/web/2026/https://example.com/missing-provider",
+            archived_at=datetime.now(UTC),
         )
     )
     with pytest.raises(IntegrityError, match="ck_source_links_archive_stamp"):
+        db.commit()
+    db.rollback()
+
+    # archived_at without snapshot_url is rejected.
+    db.add(
+        SourceLink(
+            source_id=source_id,
+            url="https://example.com/orphan-timestamp",
+            archived_at=datetime.now(UTC),
+        )
+    )
+    with pytest.raises(IntegrityError, match="ck_source_links_archive_stamp"):
+        db.commit()
+    db.rollback()
+
+    # Invalid archive_provider is rejected.
+    db.add(
+        SourceLink(
+            source_id=source_id,
+            url="https://example.com/bad-provider",
+            snapshot_url="https://web.archive.org/web/2026/https://example.com/bad-provider",
+            archive_provider="local",
+        )
+    )
+    with pytest.raises(IntegrityError, match="ck_source_links_archive_provider_valid"):
+        db.commit()
+    db.rollback()
+
+    # Invalid posted_at_precision is rejected.
+    db.add(
+        SourceLink(
+            source_id=source_id,
+            url="https://example.com/bad-precision",
+            posted_at_precision="month",
+        )
+    )
+    with pytest.raises(IntegrityError, match="ck_source_links_posted_at_precision_valid"):
         db.commit()
     db.rollback()
 

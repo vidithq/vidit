@@ -5,8 +5,8 @@ import {
   isImportableLink,
   capturePositionInvalid,
   firstSourceUrl,
-  isEvidenceLevel,
-  SOURCE_LEVELS,
+  isEvidenceRole,
+  SOURCE_ROLES,
   newSourceDraft,
   proofImagesFor,
   restoredSourceDraft,
@@ -30,13 +30,14 @@ const FILE = {
 
 const STORED = source({
   id: "s1",
-  kind: "drone",
+  capture_device: "drone",
   captured_at: "2026-05-09T15:40:27Z",
   capture_position: { lat: 48.1, lng: 37.9 },
   links: [
     {
       url: "https://t.me/c/1",
       posted_at: "2026-05-09T15:45:31Z",
+      posted_at_precision: "instant",
       archived: {
         url: "https://archive.ph/abcde",
         provider: "archive_today",
@@ -59,8 +60,8 @@ describe("sourceCreatePayload", () => {
     expect(sourceCreatePayload(sourceDraftFrom(STORED))).toEqual({
       id: "s1",
       title: "",
-      level: "direct",
-      kind: "drone",
+      role: "direct",
+      capture_device: "drone",
       // An untouched instant keeps its seconds.
       captured_at: "2026-05-09T15:40:27Z",
       capture_position: { lat: 48.1, lng: 37.9 },
@@ -69,6 +70,7 @@ describe("sourceCreatePayload", () => {
         {
           url: "https://t.me/c/1",
           posted_at: "2026-05-09T15:45:31Z",
+          posted_at_precision: "instant",
           snapshot_url: "https://archive.ph/abcde",
         },
       ],
@@ -107,34 +109,33 @@ describe("sourceCreatePayload", () => {
     ).toMatchObject({ upload_id: "u1" });
     const running = sourceCreatePayload(
       linked("https://t.me/c/1", {
-        kind: "drone",
+        captureDevice: "drone",
         file: { state: "uploading", file: new File(["x"], "x.png"), token: 1 },
       })
     );
     expect(running.upload_id).toBeNull();
     expect(running.media_id).toBeNull();
-    // The kind describes the source, file or not.
-    expect(running.kind).toBe("drone");
-  });
-
-  it("posts no capture position for a document kind", () => {
-    const draft = { ...sourceDraftFrom(STORED), kind: "article" as const };
-    expect(sourceCreatePayload(draft).capture_position).toBeNull();
+    // The capture device describes the source, file or not.
+    expect(running.capture_device).toBe("drone");
   });
 
   it("drops an out-of-bounds capture pair, which the editor flags", () => {
-    const draft = linked("https://t.me/c/1", { kind: "drone", captureLat: "48.1", captureLng: "190" });
+    const draft = linked("https://t.me/c/1", {
+      captureDevice: "drone",
+      captureLat: "48.1",
+      captureLng: "190",
+    });
     expect(sourceCreatePayload(draft).capture_position).toBeNull();
     expect(capturePositionInvalid(draft)).toBe(true);
     expect(capturePositionInvalid({ ...draft, captureLng: "37.9" })).toBe(false);
     expect(capturePositionInvalid({ ...draft, captureLat: "", captureLng: "" })).toBe(false);
-    expect(capturePositionInvalid({ ...draft, kind: "article" })).toBe(false);
   });
 });
 
-describe("isEvidenceLevel", () => {
+describe("isEvidenceRole", () => {
   it("counts direct and indirect sources toward the floor, context ones not", () => {
-    expect(SOURCE_LEVELS.filter(isEvidenceLevel)).toEqual(["direct", "indirect"]);
+    expect(SOURCE_ROLES.filter(isEvidenceRole)).toEqual(["direct", "indirect"]);
+    expect(isEvidenceRole(null)).toBe(false);
   });
 });
 
@@ -142,14 +143,15 @@ describe("sourceFloor", () => {
   it("reads a direct or indirect source with a file as evidence, and a context one not", () => {
     const withFile = linked("https://t.me/c/1", { file: { state: "stored", media: FILE } });
     expect(sourceFloor([withFile]).hasEvidenceFile).toBe(true);
-    expect(sourceFloor([{ ...withFile, level: "context" }]).hasEvidenceFile).toBe(false);
+    expect(sourceFloor([{ ...withFile, role: "context" }]).hasEvidenceFile).toBe(false);
   });
 
-  it("flags a source without a URL and a source without a kind", () => {
-    const floor = sourceFloor([
-      { ...newSourceDraft(), links: [], file: { state: "stored", media: FILE } },
-    ]);
-    expect(floor).toEqual({ hasEvidenceFile: true, missingLink: true, missingKind: true });
+  it("allows a media-only source and flags one with neither URL nor file", () => {
+    const mediaOnly = { ...newSourceDraft(), links: [], file: { state: "stored" as const, media: FILE } };
+    expect(sourceFloor([mediaOnly])).toEqual({ hasEvidenceFile: true, missingLink: false });
+
+    const bare = { ...newSourceDraft(), links: [], file: null };
+    expect(sourceFloor([bare])).toEqual({ hasEvidenceFile: false, missingLink: true });
   });
 });
 
@@ -159,7 +161,7 @@ describe("proofImagesFor", () => {
   it("offers the proof images to an empty direct or indirect source while none holds a file", () => {
     const empty = newSourceDraft();
     expect(proofImagesFor(empty, [empty], proof)).toEqual(proof.urls);
-    expect(proofImagesFor({ ...empty, level: "context" }, [empty], proof)).toEqual([]);
+    expect(proofImagesFor({ ...empty, role: "context" }, [empty], proof)).toEqual([]);
     expect(proofImagesFor(empty, [empty], undefined)).toEqual([]);
   });
 
@@ -167,8 +169,19 @@ describe("proofImagesFor", () => {
     const filed = { ...newSourceDraft(), file: { state: "stored", media: FILE } } as SourceDraft;
     const empty = newSourceDraft();
     expect(proofImagesFor(empty, [filed, empty], proof)).toEqual([]);
-    const upload = { id: "u1", kind: "image", purpose: "source", sha256: "0", original_filename: null, storage_url: "https://cdn/u1", expires_at: "2099-01-01T00:00:00Z" } as const;
-    const copy = { ...newSourceDraft(), file: { state: "staged", upload, proof: proof.urls[1] } } as SourceDraft;
+    const upload = {
+      id: "u1",
+      kind: "image",
+      purpose: "source",
+      sha256: "0",
+      original_filename: null,
+      storage_url: "https://cdn/u1",
+      expires_at: "2099-01-01T00:00:00Z",
+    } as const;
+    const copy = {
+      ...newSourceDraft(),
+      file: { state: "staged", upload, proof: proof.urls[1] },
+    } as SourceDraft;
     expect(proofImagesFor(copy, [copy], proof)).toEqual(proof.urls);
   });
 });
@@ -176,23 +189,41 @@ describe("proofImagesFor", () => {
 describe("restoredSourceDraft", () => {
   const now = Date.parse("2026-10-28T12:00:00Z");
   const upload = (expires_at: string) =>
-    ({ id: "u1", kind: "image", purpose: "source", sha256: "0", original_filename: "frame.jpg", storage_url: "https://cdn/u1", expires_at }) as const;
+    ({
+      id: "u1",
+      kind: "image",
+      purpose: "source",
+      sha256: "0",
+      original_filename: "frame.jpg",
+      storage_url: "https://cdn/u1",
+      expires_at,
+    }) as const;
 
   it("keeps the fields and a staged file under a fresh key", () => {
-    const draft = { ...newSourceDraft(), title: "North angle", file: { state: "staged", upload: upload("2026-10-29T00:00:00Z") } } as SourceDraft;
+    const draft = {
+      ...newSourceDraft(),
+      title: "North angle",
+      file: { state: "staged", upload: upload("2026-10-29T00:00:00Z") },
+    } as SourceDraft;
     const restored = restoredSourceDraft(draft, now);
     expect(restored.key).not.toBe(draft.key);
     expect({ ...restored, key: draft.key }).toEqual(draft);
   });
 
   it("asks for a new pick of a file the reload cut or whose upload expired", () => {
-    const cut = { ...newSourceDraft(), file: { state: "uploading", file: new File(["x"], "clip.mp4"), token: 1 } } as SourceDraft;
+    const cut = {
+      ...newSourceDraft(),
+      file: { state: "uploading", file: new File(["x"], "clip.mp4"), token: 1 },
+    } as SourceDraft;
     expect(restoredSourceDraft(cut, now).file).toEqual({
       state: "failed",
       name: "clip.mp4",
       error: "The page reloaded before this file finished uploading. Pick it again.",
     });
-    const expired = { ...newSourceDraft(), file: { state: "staged", upload: upload("2026-10-28T11:00:00Z") } } as SourceDraft;
+    const expired = {
+      ...newSourceDraft(),
+      file: { state: "staged", upload: upload("2026-10-28T11:00:00Z") },
+    } as SourceDraft;
     expect(restoredSourceDraft(expired, now).file).toEqual({
       state: "failed",
       name: "frame.jpg",
@@ -208,7 +239,7 @@ describe("sourcesChanged", () => {
 
   it("reads a moved field, a new copy, a new source or a removed one as a change", () => {
     const draft = sourceDraftFrom(STORED);
-    expect(sourcesChanged([STORED], [{ ...draft, kind: "satellite" }])).toBe(true);
+    expect(sourcesChanged([STORED], [{ ...draft, captureDevice: "satellite" }])).toBe(true);
     expect(
       sourcesChanged(
         [STORED],

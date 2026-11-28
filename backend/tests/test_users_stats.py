@@ -30,7 +30,7 @@ from app.models.event import (
     STATUS_GEOLOCATED,
     STATUS_REQUESTED,
 )
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from tests._fixtures import client, make_event
 
 
@@ -38,11 +38,11 @@ def _month_str(d: date) -> str:
     return f"{d.year:04d}-{d.month:02d}"
 
 
-# The stats read an ``unknown`` source as no kind and a dateless row as off the activity row.
-_make_geo = functools.partial(make_event, kind="unknown", occurred_date=None)
+# The stats read a null capture_device as unset and a dateless row as off the activity row.
+_make_geo = functools.partial(make_event, capture_device=None, occurred_date=None)
 
 
-# ── Tests ─────────────────────────────────────────────────────────────────
+# Tests
 
 
 def test_stats_empty_profile_all_zeros(live_user):
@@ -54,7 +54,7 @@ def test_stats_empty_profile_all_zeros(live_user):
     assert body["total_events"] == 0
     assert body["media_count"] == 0
     assert body["top_conflicts"] == []
-    assert body["source_kinds"] == []
+    assert body["capture_devices"] == []
     assert body["source_hosts"] == []
     assert body["other_hosts_count"] == 0
     assert body["no_source_count"] == 0
@@ -70,7 +70,7 @@ def test_stats_mixed_profile(db, live_user, conflict, free_tag):
         conflicts=[conflict],
         tags=[free_tag],
         with_media=True,
-        kind="drone",
+        capture_device="drone",
         occurred_date=today,
     )
     _make_geo(db, author=live_user, conflicts=[conflict], with_media=True, occurred_date=today)
@@ -84,7 +84,7 @@ def test_stats_mixed_profile(db, live_user, conflict, free_tag):
     assert body["total_events"] == 3
     assert body["media_count"] == 2
     assert body["top_conflicts"] == [{"name": conflict.name, "count": 2}]
-    assert body["source_kinds"] == [{"name": "drone", "count": 1}]
+    assert body["capture_devices"] == [{"name": "drone", "count": 1}]
     assert body["source_hosts"] == [{"name": "example.com", "count": 3}]
     assert body["activity"] == [{"period": _month_str(today), "count": 3}]
 
@@ -185,7 +185,7 @@ def test_stats_excludes_soft_deleted_events(db, live_user, conflict):
         db,
         author=live_user,
         conflicts=[conflict],
-        kind="drone",
+        capture_device="drone",
         with_media=True,
         deleted=True,
         occurred_date=date.today(),
@@ -196,7 +196,7 @@ def test_stats_excludes_soft_deleted_events(db, live_user, conflict):
     assert body["total_events"] == 1
     assert body["media_count"] == 0
     assert body["top_conflicts"] == []
-    assert body["source_kinds"] == []
+    assert body["capture_devices"] == []
     assert body["source_hosts"] == [{"name": "example.com", "count": 1}]
     assert body["activity"] == [{"period": _month_str(date.today()), "count": 1}]
 
@@ -209,7 +209,7 @@ def test_stats_excludes_requested_calls_for_help(db, live_user, conflict):
         author=live_user,
         status=STATUS_REQUESTED,
         conflicts=[conflict],
-        kind="drone",
+        capture_device="drone",
         with_media=True,
         occurred_date=date(2025, 9, 9),
         source_url="https://requested.example/post",
@@ -219,7 +219,7 @@ def test_stats_excludes_requested_calls_for_help(db, live_user, conflict):
     assert body["total_events"] == 1
     assert body["media_count"] == 0
     assert body["top_conflicts"] == []
-    assert body["source_kinds"] == []
+    assert body["capture_devices"] == []
     assert body["source_hosts"] == [{"name": "example.com", "count": 1}]
     assert body["activity"] == [{"period": "2025-04", "count": 1}]
 
@@ -242,7 +242,7 @@ def test_stats_excludes_closed_rows(db, live_user, conflict, before_closed_statu
         status=STATUS_CLOSED,
         before_closed_status=before_closed_status,
         conflicts=[conflict],
-        kind="drone",
+        capture_device="drone",
         with_media=True,
         occurred_date=date(2025, 9, 9),
         source_url=source_url,
@@ -254,7 +254,7 @@ def test_stats_excludes_closed_rows(db, live_user, conflict, before_closed_statu
     assert body["total_events"] == 1
     assert body["media_count"] == 0
     assert body["top_conflicts"] == []
-    assert body["source_kinds"] == []
+    assert body["capture_devices"] == []
     assert body["source_hosts"] == [{"name": "example.com", "count": 1}]
     assert body["other_hosts_count"] == 0
     assert body["no_source_count"] == 0
@@ -268,7 +268,7 @@ def test_stats_counts_an_open_detection(db, live_user, conflict):
         author=live_user,
         status=STATUS_DETECTED,
         conflicts=[conflict],
-        kind="drone",
+        capture_device="drone",
         with_media=True,
         occurred_date=date(2025, 4, 2),
         source_url=None,
@@ -279,7 +279,7 @@ def test_stats_counts_an_open_detection(db, live_user, conflict):
     assert body["total_events"] == 1
     assert body["media_count"] == 1
     assert body["top_conflicts"] == [{"name": conflict.name, "count": 1}]
-    assert body["source_kinds"] == [{"name": "drone", "count": 1}]
+    assert body["capture_devices"] == [{"name": "drone", "count": 1}]
     assert body["no_source_count"] == 1
     assert body["activity"] == [{"period": "2025-04", "count": 1}]
 
@@ -396,28 +396,36 @@ def test_stats_source_hosts_read_the_first_sources_first_link(db, live_user):
         db,
         author=live_user,
         sources=[
-            Source(
-                level="context",
-                kind="unknown",
+            EventSource(
+                role="context",
                 position=2,
-                links=[SourceLink(url="https://context.example/1")],
+                source=Source(
+                    capture_device=None,
+                    links=[SourceLink(url="https://context.example/1")],
+                ),
             ),
-            Source(
-                level="direct",
-                kind="unknown",
+            EventSource(
+                role="direct",
                 position=1,
-                captured_at=early + timedelta(hours=1),
-                links=[SourceLink(url="https://later-capture.example/1")],
+                source=Source(
+                    capture_device=None,
+                    captured_at=early + timedelta(hours=1),
+                    links=[SourceLink(url="https://later-capture.example/1")],
+                ),
             ),
-            Source(
-                level="direct",
-                kind="unknown",
+            EventSource(
+                role="direct",
                 position=0,
-                captured_at=early,
-                links=[
-                    SourceLink(url="https://repost.example/1", posted_at=early + timedelta(days=1)),
-                    SourceLink(url="https://first-post.example/1", posted_at=early),
-                ],
+                source=Source(
+                    capture_device=None,
+                    captured_at=early,
+                    links=[
+                        SourceLink(
+                            url="https://repost.example/1", posted_at=early + timedelta(days=1)
+                        ),
+                        SourceLink(url="https://first-post.example/1", posted_at=early),
+                    ],
+                ),
             ),
         ],
     )
@@ -436,31 +444,51 @@ def test_stats_media_count_adds_source_files_and_proof_images(db, live_user):
     assert body["media_count"] == 3
 
 
-def test_stats_source_kinds_count_each_event_once_per_kind(db, live_user):
-    """Two sources of one event with the same kind count once; an ``unknown`` source counts
-    nowhere."""
+def test_stats_capture_devices_count_each_event_once_per_device(db, live_user):
+    """Two sources of one event with the same capture device count once; null counts nowhere."""
     _make_geo(
         db,
         author=live_user,
         sources=[
-            Source(level="direct", kind="drone", links=[SourceLink(url="https://a.example/1")]),
-            Source(level="direct", kind="drone", links=[SourceLink(url="https://a.example/2")]),
-            Source(level="context", kind="unknown", links=[SourceLink(url="https://a.example/3")]),
+            EventSource(
+                role="direct",
+                source=Source(
+                    capture_device="drone", links=[SourceLink(url="https://a.example/1")]
+                ),
+            ),
+            EventSource(
+                role="direct",
+                source=Source(
+                    capture_device="drone", links=[SourceLink(url="https://a.example/2")]
+                ),
+            ),
+            EventSource(
+                role="context",
+                source=Source(capture_device=None, links=[SourceLink(url="https://a.example/3")]),
+            ),
         ],
     )
     _make_geo(
         db,
         author=live_user,
         sources=[
-            Source(level="direct", kind="drone", links=[SourceLink(url="https://b.example/1")]),
-            Source(
-                level="indirect", kind="satellite", links=[SourceLink(url="https://b.example/2")]
+            EventSource(
+                role="direct",
+                source=Source(
+                    capture_device="drone", links=[SourceLink(url="https://b.example/1")]
+                ),
+            ),
+            EventSource(
+                role="indirect",
+                source=Source(
+                    capture_device="satellite", links=[SourceLink(url="https://b.example/2")]
+                ),
             ),
         ],
     )
 
     body = client.get(f"/api/v1/users/{live_user.username}/stats").json()
-    assert body["source_kinds"] == [
+    assert body["capture_devices"] == [
         {"name": "drone", "count": 2},
         {"name": "satellite", "count": 1},
     ]

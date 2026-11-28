@@ -7,7 +7,7 @@ from typing import Literal
 from sqlalchemy import ColumnElement, and_
 
 from app.models.event import Event
-from app.models.source import EVIDENCE_LEVELS, Source
+from app.models.source import EVIDENCE_ROLES, EventSource, Source
 
 # Proof-image leg as a regex over the stored HTML, the same verdict as
 # :func:`sanitize.extract_image_srcs` on a canonical body: ``<img`` there is
@@ -28,20 +28,24 @@ def detection_ready_predicate() -> ColumnElement[bool]:
 
     1. ``coords`` present;
     2. a ``direct`` or ``indirect`` source with a file (``EXISTS``);
-    3. no source without a URL;
+    3. no source without either a URL or a file;
     4. a proof image (:data:`_PROOF_IMAGE_PATTERN`).
 
-    The conflict and source kind are supplied per row by the review, so they
-    are not checked here. `batchCompletionBlockers`
-    (``frontend/src/lib/events.ts``) draws the same line; keep the three in
-    step (``tests/events/test_detections_readiness.py``).
+    The conflict is supplied per row by the review, so it is not checked here.
+    `batchCompletionBlockers` (``frontend/src/lib/events.ts``) draws the same line;
+    keep the three in step (``tests/events/test_detections_readiness.py``).
 
     Every leg is TRUE or FALSE, never NULL, so ``not_()`` is the exact complement.
     """
     return and_(
         Event.coords.isnot(None),
         # ``.any()`` lowers to EXISTS, so several sources do not multiply rows.
-        Event.sources.any(and_(Source.level.in_(EVIDENCE_LEVELS), Source.media.has())),
-        ~Event.sources.any(~Source.links.any()),
+        Event.event_sources.any(
+            and_(
+                EventSource.role.in_(EVIDENCE_ROLES),
+                EventSource.source.has(Source.media.has()),
+            )
+        ),
+        ~Event.sources.any(and_(~Source.links.any(), ~Source.media.has())),
         Event.proof.regexp_match(_PROOF_IMAGE_PATTERN),
     )

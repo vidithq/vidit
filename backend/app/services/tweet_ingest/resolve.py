@@ -10,6 +10,8 @@ from datetime import UTC, date, datetime
 from typing import Final, Literal, TypedDict
 from urllib.parse import parse_qsl, urlencode, urlparse
 
+from app.services.imagery import ImageryKind
+
 from .extract import (
     ParsedCoord,
     clean_proof_text,
@@ -27,7 +29,6 @@ from .records import (
 from .urls import (
     NO_HANDLE,
     TWITTER_URL_HOST_RE,
-    ContextKind,
     canonical_tweet_url,
     context_host,
     hostname,
@@ -232,15 +233,17 @@ class LinkSource:
 
     url: str
     posted_at: datetime | None = None
-    level: Literal["direct", "context"] = "direct"
-    kind: Literal["unknown"] | ContextKind = "unknown"
+    role: Literal["direct", "context"] = "direct"
+    capture_device: ImageryKind | None = None
     title: str = ""
 
 
 def _link_source(url: str) -> LinkSource:
     host = context_host(url)
     if host is not None:
-        return LinkSource(url=url, level="context", kind=host.kind, title=host.title)
+        return LinkSource(
+            url=url, role="context", capture_device=host.capture_device, title=host.title
+        )
     return LinkSource(url=url, posted_at=x_status_posted_at(url))
 
 
@@ -268,7 +271,7 @@ def resolve_secondary_sources(
 
 
 def footage_candidates(sources: list[LinkSource]) -> list[LinkSource]:
-    return [source for source in sources if source.level == "direct"]
+    return [source for source in sources if source.role == "direct"]
 
 
 def _chased_footage(thread: list[TweetRecord], link: str) -> SourcePost | None:

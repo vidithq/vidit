@@ -27,8 +27,15 @@ import { MOCK_CONTEXT_SOURCE, MOCK_DETAIL, MOCK_SOURCE, Variant, type PaletteCat
 const MOCK_SATELLITE_SOURCE: Source = {
   ...MOCK_CONTEXT_SOURCE,
   id: "s3",
-  kind: "satellite",
-  links: [{ url: "https://earth.google.com/web/@48.0201,37.7951,50a", posted_at: null, archived: null }],
+  capture_device: "satellite",
+  links: [
+    {
+      url: "https://earth.google.com/web/@48.0201,37.7951,50a",
+      posted_at: null,
+      posted_at_precision: "instant",
+      archived: null,
+    },
+  ],
 };
 
 function PaletteSourcesField() {

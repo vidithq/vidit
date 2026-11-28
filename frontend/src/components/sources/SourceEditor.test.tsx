@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  CAPTURE_DEVICE_LABELS,
   newSourceDraft,
   SOURCE_FIELDS,
   sourceDraftFrom,
+  type CaptureDevice,
   type LinkPost,
   type SourceDraft,
 } from "@/lib/sources";
@@ -14,7 +16,6 @@ import type { Tag } from "@/types";
 
 import { SourceEditor, type SourceEditorInvalid } from "./SourceEditor";
 import { pickOption } from "@/test/options";
-import { SOURCE_KIND_LABELS, type SourceKind } from "@/lib/sources";
 
 import { apiFetch } from "@/test/apiStub";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
@@ -61,9 +62,10 @@ function Host({
   );
 }
 
-const kindField = () => screen.getByRole("combobox", { name: "Source 1 kind" });
-/** Picks a kind by its value. */
-const pickKind = (kind: SourceKind) => pickOption(kindField(), SOURCE_KIND_LABELS[kind]);
+const deviceField = () => screen.getByRole("combobox", { name: "Source 1 capture device" });
+/** Picks a capture device by its value. */
+const pickDevice = (device: CaptureDevice) =>
+  pickOption(deviceField(), CAPTURE_DEVICE_LABELS[device]);
 
 const details = () => screen.getByRole("button", { name: "Capture details" });
 const openDetails = () => fireEvent.click(details());
@@ -75,17 +77,16 @@ describe("SourceEditor", () => {
   it("starts a new source as a direct one with one blank link and no file", () => {
     render(<Host initial={newSourceDraft()} />);
     expect(screen.getByRole("region", { name: "Source 1" })).toBeInTheDocument();
-    expect(draftNow().level).toBe("direct");
+    expect(draftNow().role).toBe("direct");
     expect(screen.getByText("Direct")).toBeInTheDocument();
     expect(screen.getByLabelText("Source 1 link 1")).toHaveValue("");
-    // Every source names its kind, with or without a file: none is picked yet.
-    expect(draftNow().kind).toBe("");
+    expect(draftNow().captureDevice).toBeNull();
   });
 
-  it("names the kind of a source without a file", () => {
+  it("picks a capture device on a source without a file", () => {
     render(<Host initial={newSourceDraft()} />);
-    pickKind("article");
-    expect(draftNow().kind).toBe("article");
+    pickDevice("drone");
+    expect(draftNow().captureDevice).toBe("drone");
   });
 
   it("shows the provider's reopening help and credit as a satellite link is typed", async () => {
@@ -108,7 +109,7 @@ describe("SourceEditor", () => {
     });
     try {
       render(<Host initial={newSourceDraft()} />);
-      pickKind("satellite");
+      pickDevice("satellite");
       fireEvent.change(screen.getByLabelText("Source 1 link 1"), { target: { value: earth } });
       await act(async () => {
         vi.advanceTimersByTime(500);
@@ -119,17 +120,6 @@ describe("SourceEditor", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("hides the capture position of a document kind", () => {
-    render(<Host initial={newSourceDraft()} />);
-    expect(screen.getByText("Capture position")).toBeInTheDocument();
-    for (const kind of ["article", "official_statement", "other"]) {
-      pickKind(kind as SourceKind);
-      expect(screen.queryByText("Capture position")).toBeNull();
-    }
-    pickKind("drone");
-    expect(screen.getByText("Capture position")).toBeInTheDocument();
   });
 
   it("hands a picked file to the list, which uploads it", () => {
@@ -184,15 +174,19 @@ describe("SourceEditor", () => {
     expect(screen.getByText(/Importing the file from x\.com/)).toBeInTheDocument();
   });
 
-  it("keeps the kind when the file is removed", () => {
+  it("keeps the capture device when the file is removed", () => {
     render(
       <Host
-        initial={{ ...newSourceDraft(), kind: "drone", file: { state: "stored", media: FILE } }}
+        initial={{
+          ...newSourceDraft(),
+          captureDevice: "drone",
+          file: { state: "stored", media: FILE },
+        }}
       />
     );
     fireEvent.click(screen.getByRole("button", { name: "Remove media" }));
     expect(draftNow().file).toBeNull();
-    expect(draftNow().kind).toBe("drone");
+    expect(draftNow().captureDevice).toBe("drone");
   });
 
   it("says nothing of a missing link until a publish attempt flags it", () => {
@@ -261,6 +255,7 @@ describe("SourceEditor", () => {
         {
           url: "https://t.me/c/1",
           posted_at: null,
+          posted_at_precision: "instant",
           archived: {
             url: "https://archive.ph/abcde",
             provider: "archive_today",
@@ -289,15 +284,14 @@ describe("SourceEditor", () => {
     expect(screen.getByRole("button", { name: "Archive source 1, link 2, this link" })).toBeInTheDocument();
   });
 
-  it("flags a source with no URL and no kind", () => {
+  it("flags a source with no URL when flagged invalid", () => {
     render(
       <Host
-        initial={{ ...newSourceDraft(), file: { state: "stored", media: FILE } }}
-        invalid={{ link: true, kind: true }}
+        initial={{ ...newSourceDraft(), file: null }}
+        invalid={{ link: true }}
       />
     );
     expect(screen.getByText("Links (0)").parentElement!.className).toContain("text-red-400");
-    expect(kindField()).toHaveAttribute("aria-invalid", "true");
   });
 
   it("picks a tag of the shared catalogue for this source and removes it", () => {
@@ -335,7 +329,7 @@ describe("SourceEditor as a site source", () => {
   it("explains the required capture time, not the optional one of an event source", () => {
     render(
       <SourceEditor
-        draft={{ ...newSourceDraft(), kind: "satellite", level: "context" }}
+        draft={{ ...newSourceDraft(), captureDevice: "satellite", role: "context" }}
         index={0}
         variant="site-source"
         name="Source 1"
@@ -354,7 +348,12 @@ describe("SourceEditor as a site source", () => {
     const draft = newSourceDraft();
     render(
       <SourceEditor
-        draft={{ ...draft, kind: "satellite", level: "context", links: [{ ...draft.links[0], url }] }}
+        draft={{
+          ...draft,
+          captureDevice: "satellite",
+          role: "context",
+          links: [{ ...draft.links[0], url }],
+        }}
         index={0}
         variant="site-source"
         name="Source 1"

@@ -21,7 +21,7 @@ from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, STATUS_REQUESTE
 from app.models.media import Media
 from app.models.organization import Organization, OrganizationMember
 from app.models.site import Site, SiteContour
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.services.search import HIGHLIGHT_START, HIGHLIGHT_STOP
 from tests._fixtures import case_description, client, fake_sha256, make_event, source
 from tests.conftest import login_as
@@ -167,13 +167,15 @@ def test_search_proof_only_event_surfaces_proof_image_thumbnail(db, caller):
 def test_search_matches_a_request_by_source_title_and_url(db, caller):
     """A request matches on a source title (full text) and on a source URL (substring)."""
     token = _unique_token()
-    context = Source(
-        level="context",
-        kind="unknown",
-        links=[
-            SourceLink(url="https://example.com/context-a"),
-            SourceLink(url="https://example.com/context-b"),
-        ],
+    context = EventSource(
+        role="context",
+        source=Source(
+            capture_device=None,
+            links=[
+                SourceLink(url="https://example.com/context-a"),
+                SourceLink(url="https://example.com/context-b"),
+            ],
+        ),
     )
     request_id = make_event(
         db,
@@ -200,7 +202,10 @@ def test_a_source_match_still_obeys_the_filters(db, caller, other_author, free_t
         title="Mine",
         sources=[
             source(
-                f"https://t.me/{token}/1", title=f"Thermal {token}", kind="drone", tags=[free_tag]
+                f"https://t.me/{token}/1",
+                title=f"Thermal {token}",
+                capture_device="drone",
+                tags=[free_tag],
             )
         ],
     )
@@ -208,7 +213,13 @@ def test_a_source_match_still_obeys_the_filters(db, caller, other_author, free_t
         db,
         author=other_author,
         title="Theirs",
-        sources=[source(f"https://t.me/{token}/2", title=f"Thermal {token}", kind="smartphone")],
+        sources=[
+            source(
+                f"https://t.me/{token}/2",
+                title=f"Thermal {token}",
+                capture_device="smartphone",
+            )
+        ],
     )
     ids = [mine.id, theirs.id]
 
@@ -221,7 +232,7 @@ def test_a_source_match_still_obeys_the_filters(db, caller, other_author, free_t
     for q in (f"thermal {token}", f"t.me/{token}"):
         assert hits(q=q, author=caller.username) == [str(ids[0])], q
         assert hits(q=q, tag=free_tag.name) == [str(ids[0])], q
-        assert hits(q=q, source_kind="smartphone") == [str(ids[1])], q
+        assert hits(q=q, capture_device="smartphone") == [str(ids[1])], q
 
 
 @pytest.mark.parametrize("status", [STATUS_GEOLOCATED, STATUS_REQUESTED])
@@ -1123,8 +1134,7 @@ def seed_site(db, caller):
         captured = datetime(2025, 1, 1, 10, 0, tzinfo=UTC)
         live = Source(
             site_id=site.id,
-            kind="satellite",
-            level="context",
+            capture_device="satellite",
             title=source_title,
             note=note,
             captured_at=captured,
@@ -1144,8 +1154,7 @@ def seed_site(db, caller):
             db.add(
                 Source(
                     site_id=site.id,
-                    kind="satellite",
-                    level="context",
+                    capture_device="satellite",
                     title=removed_title,
                     captured_at=captured,
                     removed_at=datetime.now(UTC),

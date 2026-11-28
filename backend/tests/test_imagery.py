@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import text
 
-from app.models.source import SOURCE_KINDS
+from app.models.source import CAPTURE_DEVICES
 from app.services.imagery import (
     IMAGERY_KINDS,
     PROVIDERS,
@@ -191,13 +191,13 @@ def test_a_missing_capture_date_warns():
     ]
 
 
-@pytest.mark.parametrize("kind", ["drone", "article", "unknown"])
-def test_other_kinds_carry_no_warning(kind):
-    assert source_warnings(kind, None, [LinkCheck("https://bit.ly/abc")]) == []
+@pytest.mark.parametrize("device", ["drone", "smartphone", None])
+def test_other_devices_carry_no_warning(device):
+    assert source_warnings(device, None, [LinkCheck("https://bit.ly/abc")]) == []
 
 
-def test_the_imagery_kinds_are_source_kinds():
-    assert set(IMAGERY_KINDS) <= set(SOURCE_KINDS)
+def test_the_imagery_kinds_are_capture_devices():
+    assert set(IMAGERY_KINDS) <= set(CAPTURE_DEVICES)
     assert all(set(p.kinds) <= set(IMAGERY_KINDS) for p in PROVIDERS)
 
 
@@ -207,12 +207,12 @@ def test_every_reopenable_provider_names_its_credit():
         assert provider.help, provider.id
 
 
-def test_the_kind_list_matches_the_database_check(db):
-    """``SOURCE_KINDS`` and ``ck_sources_kind_valid`` are two copies of one list."""
+def test_the_capture_device_list_matches_the_database_check(db):
+    """``CAPTURE_DEVICES`` and ``ck_sources_capture_device_valid`` are two copies of one list."""
     definition = db.execute(
         text(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
-            " WHERE conrelid = 'sources'::regclass AND conname = 'ck_sources_kind_valid'"
+            " WHERE conrelid = 'sources'::regclass AND conname = 'ck_sources_capture_device_valid'"
         )
     ).scalar_one()
-    assert set(re.findall(r"'(\w+)'", definition)) == set(SOURCE_KINDS)
+    assert set(re.findall(r"'(\w+)'", definition)) == set(CAPTURE_DEVICES)

@@ -26,7 +26,7 @@ from app.models.event import (
     EventVersion,
 )
 from app.models.media import Media
-from app.models.source import Source, SourceLink
+from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.source import SourceCreate
@@ -77,21 +77,26 @@ def _make_request(
         before_closed_status=STATUS_REQUESTED if status == STATUS_CLOSED else None,
         close_reason="Withdrawn" if status == STATUS_CLOSED else None,
     )
-    request.sources = [
-        Source(
-            level="direct",
-            kind="unknown",
-            links=[SourceLink(url=source_url, posted_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC))],
-            media=(
-                Media(
-                    sha256=fake_sha256(),
-                    storage_url=(
-                        f"http://localhost:8000/local-storage/request_uploads/{uuid.uuid4()}/x.jpg"
-                    ),
-                    kind="image",
-                )
-                if with_media
-                else None
+    request.event_sources = [
+        EventSource(
+            role="direct",
+            position=0,
+            source=Source(
+                capture_device=None,
+                links=[
+                    SourceLink(url=source_url, posted_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC))
+                ],
+                media=(
+                    Media(
+                        sha256=fake_sha256(),
+                        storage_url=(
+                            f"http://localhost:8000/local-storage/request_uploads/{uuid.uuid4()}/x.jpg"
+                        ),
+                        kind="image",
+                    )
+                    if with_media
+                    else None
+                ),
             ),
         )
     ]
@@ -105,7 +110,7 @@ def _make_request(
     return request
 
 
-def _kept(event: Event, *, kind: str | None = "smartphone", **kw) -> list[dict]:
+def _kept(event: Event, *, capture_device: str | None = "smartphone", **kw) -> list[dict]:
     """The ``sources`` list re-posting every stored source of ``event`` by ``id`` with its
     own file."""
     return sources_field(
@@ -114,7 +119,7 @@ def _kept(event: Event, *, kind: str | None = "smartphone", **kw) -> list[dict]:
                 source.links[0].url,
                 id=str(source.id),
                 media_id=str(source.media.id) if source.media is not None else None,
-                kind=kind,
+                capture_device=capture_device,
                 **kw,
             )
             for source in event.sources
@@ -126,7 +131,7 @@ def _create_request(user: User, **data):
     """``POST /events/requests`` as ``user``, with one filed direct source unless ``sources``
     is given."""
     if "sources" not in data:
-        data["sources"] = filed_source(user, url="https://example.com/post/1", kind="unknown")
+        data["sources"] = filed_source(user, url="https://example.com/post/1", capture_device=None)
     return client.post("/api/v1/events/requests", headers=login_as(client, user), json=data)
 
 
@@ -251,7 +256,7 @@ def test_create_happy_path(db, author, free_tag):
     assert body["requested_by"]["username"] == author.username
     assert any(t["name"] == free_tag.name for t in body["tags"])
     [source] = body["sources"]
-    assert source["level"] == "direct" and source["media"] is not None
+    assert source["role"] == "direct" and source["media"] is not None
 
     # The created row is a requested event with no location and the poster on
     # ``requested_by_id``, the invariant fulfilment relies on.
@@ -272,7 +277,7 @@ def test_create_accepts_coordinate_guess(author):
 
 def test_create_occurred_date_is_optional(author):
     """``occurred_date`` is optional; the link keeps its own post time either way."""
-    sources = filed_source(author, kind="unknown", posted_at="2026-05-02T09:30")
+    sources = filed_source(author, capture_device=None, posted_at="2026-05-02T09:30")
     with_dates = _create_request(
         author, title="Dated request", occurred_date="2026-05-01", sources=sources
     )
@@ -489,14 +494,14 @@ def test_geolocate_fulfilment_reuses_existing_media(db, author, second_user, con
     assert db.query(Media).filter(Media.event_id == request_id).count() == 1
 
 
-def test_fulfilment_publishes_a_source_of_unknown_kind(db, author, second_user, conflict):
-    """``unknown`` is a kind like any other: the publication takes it."""
+def test_fulfilment_publishes_a_source_without_capture_device(db, author, second_user, conflict):
+    """A source may leave ``capture_device`` unset when unknown or non-capture."""
     request = _make_request(db, author=author)
     response = _geolocate_fulfilment(
-        request.id, second_user, conflict, _kept(request, kind="unknown")
+        request.id, second_user, conflict, _kept(request, capture_device=None)
     )
     assert response.status_code == 200, response.text
-    assert response.json()["sources"][0]["kind"] == "unknown"
+    assert response.json()["sources"][0]["capture_device"] is None
 
 
 def test_geolocate_fulfilment_honors_analyst_title_and_tags(
@@ -549,7 +554,7 @@ def _edit_request(request: Event, editor: User, **overrides):
     payload = {
         "title": "Edited title",
         "occurred_date": "2026-05-02",
-        "sources": _kept(request, kind="unknown"),
+        "sources": _kept(request, capture_device=None),
     }
     payload.update(overrides)
     return client.put(
@@ -634,7 +639,7 @@ def test_edit_request_accepts_the_stored_instant_verbatim(db, author):
             _POST_URL,
             id=str(stored.id),
             media_id=str(stored.media.id),
-            kind="unknown",
+            capture_device=None,
             posted_at="2026-05-01T12:00:27Z",
         )
     )
@@ -667,7 +672,7 @@ def test_edit_request_cannot_unset_the_graphic_flag(db, author):
     db.commit()
 
     response = _edit_request(
-        request, author, sources=_kept(request, kind="unknown", is_graphic=False)
+        request, author, sources=_kept(request, capture_device=None, is_graphic=False)
     )
     assert response.status_code == 200, response.text
     assert response.json()["is_graphic"] is True
@@ -728,7 +733,7 @@ def test_edit_request_loses_the_race_to_a_fulfilment(db, author):
                 conflict_ids=[],
                 sources=[
                     SourceCreate.model_validate(
-                        source_spec("https://example.com/raced", kind="unknown")
+                        source_spec("https://example.com/raced", capture_device=None)
                     )
                 ],
             ),
@@ -748,7 +753,7 @@ def test_edit_request_refuses_to_leave_the_row_without_footage(db, author):
     [stored] = request.sources
 
     response = _edit_request(
-        request, author, sources=sources_field(source_spec(id=str(stored.id), kind="unknown"))
+        request, author, sources=sources_field(source_spec(id=str(stored.id), capture_device=None))
     )
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "source_file_required"
@@ -768,7 +773,7 @@ def test_edit_request_requires_authentication(db, author):
     request = _make_request(db, author=author)
     response = client.put(
         f"/api/v1/events/{request.id}/request",
-        json={"title": "Edited title", "sources": _kept(request, kind="unknown")},
+        json={"title": "Edited title", "sources": _kept(request, capture_device=None)},
     )
     assert response.status_code == 401
 

@@ -21,7 +21,7 @@ from app.models.case import Case, CaseEvent
 from app.models.content_report import ContentReport
 from app.models.event import Event
 from app.models.media import Media
-from app.models.source import Source, source_tags
+from app.models.source import EventSource, source_tags
 from app.models.tag import Tag, event_tags
 from app.models.user import User
 from app.schemas.case import (
@@ -231,8 +231,8 @@ def tags_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, list
         return {}
     item_tags = union(
         select(event_tags.c.event_id, event_tags.c.tag_id),
-        select(Source.event_id, source_tags.c.tag_id).join(
-            source_tags, source_tags.c.source_id == Source.id
+        select(EventSource.event_id, source_tags.c.tag_id).join(
+            source_tags, source_tags.c.source_id == EventSource.source_id
         ),
     ).subquery()
     rows = (
