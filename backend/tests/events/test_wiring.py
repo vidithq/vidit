@@ -26,5 +26,6 @@ def test_literal_get_routes_are_not_shadowed_by_item(path):
     """A literal-path GET reaches its own handler, not ``GET /{id}`` (which would 422 on the
     path segment)."""
     response = client.get(path)
-    errors = response.json().get("detail", []) if response.status_code == 422 else []
+    detail = response.json().get("detail") if response.status_code == 422 else None
+    errors = detail if isinstance(detail, list) else []
     assert not [error for error in errors if error["loc"][0] == "path"], response.text

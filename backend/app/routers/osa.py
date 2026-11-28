@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from dataclasses import dataclass
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from starlette.datastructures import UploadFile
 
 from app.dependencies import DB, CurrentUser, OptionalUser
@@ -107,6 +110,16 @@ def export_case_osa(
     return _export_response(payload)
 
 
+@dataclass(frozen=True)
+class _RawOsaImport:
+    content_type: str
+    raw: bytes | None
+    filename: str | None = None
+    upload_content_type: str | None = None
+    form_conflict_id: str | None = None
+    missing_file_part: bool = False
+
+
 async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
     chunks: list[bytes] = []
     total = 0
@@ -118,61 +131,87 @@ async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
+async def _read_raw_osa_import(request: Request) -> _RawOsaImport:
+    """Read raw body or multipart upload off the event loop before the sync DB handler runs."""
+    content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    if content_type in ("application/json", "application/zip", "application/x-zip-compressed"):
+        return _RawOsaImport(content_type=content_type, raw=await request.body())
+    if content_type == "multipart/form-data":
+        form = await request.form()
+        upload = form.get("file")
+        raw_conflict = form.get("conflict_id")
+        form_conflict_id = raw_conflict.strip() if isinstance(raw_conflict, str) else None
+        if not isinstance(upload, UploadFile):
+            return _RawOsaImport(
+                content_type=content_type,
+                raw=None,
+                form_conflict_id=form_conflict_id,
+                missing_file_part=True,
+            )
+        try:
+            raw = await _read_upload_bounded(upload, MAX_OSA_ZIP_BYTES)
+        finally:
+            await upload.close()
+        return _RawOsaImport(
+            content_type=content_type,
+            raw=raw,
+            filename=upload.filename,
+            upload_content_type=upload.content_type,
+            form_conflict_id=form_conflict_id,
+        )
+    return _RawOsaImport(content_type=content_type, raw=None)
+
+
+# Plain ``def`` plus ``asyncio.run``, matching ``routers/uploads.py`` so DB work stays in FastAPI's threadpool.
 @router.post("/osa/import", response_model=OsaImportResult)
 @limiter.limit("10/minute")
-async def import_osa(
+def import_osa(
     request: Request,
     db: DB,
     current_user: CurrentUser,
+    payload: Annotated[_RawOsaImport, Depends(_read_raw_osa_import)],
     conflict_id: uuid.UUID | None = Query(
         None,
         description="Optional conflict UUID attached to imported events.",
     ),
 ) -> OsaImportResult:
     """Import an OSA 0.3.0 JSON document or ``.osa.zip`` package into your account."""
-    content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
     resolved_conflict_id = conflict_id
 
-    if content_type == "application/json":
-        raw = await request.body()
-        parsed = osa_service.read_osa_json_bytes(raw)
-    elif content_type in ("application/zip", "application/x-zip-compressed"):
-        raw = await request.body()
-        parsed = osa_service.read_osa_zip_bytes(raw)
-    elif content_type == "multipart/form-data":
-        form = await request.form()
-        upload = form.get("file")
-        if not isinstance(upload, UploadFile):
+    if payload.content_type == "application/json":
+        assert payload.raw is not None
+        parsed = osa_service.read_osa_json_bytes(payload.raw)
+    elif payload.content_type in ("application/zip", "application/x-zip-compressed"):
+        assert payload.raw is not None
+        parsed = osa_service.read_osa_zip_bytes(payload.raw)
+    elif payload.content_type == "multipart/form-data":
+        if payload.missing_file_part or payload.raw is None:
             raise InvalidOsaDocumentError("Multipart upload must include a 'file' part")
-        if resolved_conflict_id is None:
-            raw_conflict = form.get("conflict_id")
-            if isinstance(raw_conflict, str) and raw_conflict.strip():
-                try:
-                    resolved_conflict_id = uuid.UUID(raw_conflict.strip())
-                except ValueError as exc:
-                    raise InvalidOsaDocumentError("conflict_id must be a valid UUID") from exc
-        try:
-            raw = await _read_upload_bounded(upload, MAX_OSA_ZIP_BYTES)
-        finally:
-            await upload.close()
+        if resolved_conflict_id is None and payload.form_conflict_id:
+            try:
+                resolved_conflict_id = uuid.UUID(payload.form_conflict_id)
+            except ValueError as exc:
+                raise InvalidOsaDocumentError("conflict_id must be a valid UUID") from exc
         if osa_service.is_zip_payload(
-            raw, filename=upload.filename, content_type=upload.content_type
+            payload.raw, filename=payload.filename, content_type=payload.upload_content_type
         ):
-            parsed = osa_service.read_osa_zip_bytes(raw)
+            parsed = osa_service.read_osa_zip_bytes(payload.raw)
         else:
-            if len(raw) > MAX_OSA_JSON_BYTES:
+            if len(payload.raw) > MAX_OSA_JSON_BYTES:
                 raise OsaArchiveTooLargeError(
                     f"OSA JSON document exceeds the {MAX_OSA_JSON_BYTES} byte limit"
                 )
-            parsed = osa_service.read_osa_json_bytes(raw)
+            parsed = osa_service.read_osa_json_bytes(payload.raw)
     else:
         raise UnsupportedOsaMediaTypeError(
             "Send application/json, application/zip, or multipart/form-data with a file part."
         )
 
-    return await osa_service.import_osa_payload(
-        db,
-        parsed=parsed,
-        current_user=current_user,
-        conflict_id=resolved_conflict_id,
+    return asyncio.run(
+        osa_service.import_osa_payload(
+            db,
+            parsed=parsed,
+            current_user=current_user,
+            conflict_id=resolved_conflict_id,
+        )
     )
