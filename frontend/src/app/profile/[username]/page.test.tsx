@@ -182,13 +182,13 @@ describe("public profile order", () => {
       "collections",
       "recent submissions",
     ]);
-    // The links are buttons in the header here, so the section that titles
+    // The links sit in the header's identity block here, so the section that titles
     // their inputs belongs to edit mode alone.
     expect(screen.queryByText("Linked accounts")).toBeNull();
   });
 
-  it("puts where to reach the analyst in the header, above the work", async () => {
-    mountProfile();
+  it("puts where to reach the analyst in the identity block under the handle, above the work", async () => {
+    const { container } = mountProfile();
     await screen.findByText("Insights");
 
     // Bare marks: the handle goes in the accessible name, since a brand mark names only the platform.
@@ -199,8 +199,14 @@ describe("public profile order", () => {
     const site = screen.getByRole("link", { name: "Website: ana.example" });
     expect(site).toHaveAttribute("href", "https://ana.example/");
 
-    // The row rides the header action cluster, right of the handle, not a
-    // scroll of the portfolio away.
+    // The row sits inside the identity block (`h1 + div`) below the metadata line, above the work.
+    const identity = container.querySelector("h1 + div")!;
+    expect(identity).toContainElement(x);
+    expect(identity).toContainElement(site);
+    expect(
+      screen.getByText("4 followers").compareDocumentPosition(x) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(
       x.compareDocumentPosition(screen.getByText("Coverage")) &
         Node.DOCUMENT_POSITION_FOLLOWING
@@ -298,8 +304,6 @@ describe("public profile order", () => {
     expect(
       [...row.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
     ).toEqual([
-      "X / Twitter: @ana_osint",
-      "Website: ana.example",
       "Edit profile",
       "New collection",
       "Sign out",
@@ -408,13 +412,14 @@ describe("public profile identity", () => {
     expect(screen.queryByRole("link", { name: /Discord/ })).toBeNull();
   });
 
-  it("renders no links line for a profile that carries no link", () => {
-    withProfile({ external_links: {} });
-    mountProfile();
+  it("renders no links line for a profile that carries no reachable link", () => {
+    withProfile({ external_links: { website: "ftp://invalid.example" } });
+    const { container } = mountProfile();
 
-    // Nothing at all rather than an empty row: the line is the links.
+    // Nothing at all rather than an empty wrapper div: the identity stack holds only bio and metadata.
     expect(screen.queryByRole("link", { name: /X \/ Twitter/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Website/ })).toBeNull();
+    expect(container.querySelector("h1 + div > div")?.children).toHaveLength(2);
   });
 
   it("prints the analyst's zeros in the identity line rather than hiding them", () => {

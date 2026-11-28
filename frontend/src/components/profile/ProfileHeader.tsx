@@ -55,9 +55,9 @@ export function ProfileTitle({ name, edit }: { name: string; edit: ProfileEditSt
 }
 
 /**
- * The lines under the handle: the analyst's own framing (bio), then account metadata. `<PageShell>`
- * owns the slot and its `[overflow-wrap:anywhere]`, which keeps a bio holding a bare URL inside the
- * frame on a phone. Edit mode drops the block.
+ * The lines under the handle: the analyst's own framing (bio), account metadata, and any linked
+ * accounts. `<PageShell>` owns the slot and its `[overflow-wrap:anywhere]`, which keeps a bio
+ * holding a bare URL inside the frame on a phone. Edit mode drops the block.
  *
  * The bio: empty renders nothing; an http(s) URL in it links through `<OutboundLink>` and breaks
  * where it must; long wraps rather than clamps (`BIO_MAX_LEN` caps it at 500, and an ellipsis
@@ -80,6 +80,7 @@ export function ProfileIdentity({
     <>
       <IdentityLines
         bio={profile.bio}
+        links={profile.external_links}
         segments={[
           <button
             key="followers"
@@ -114,9 +115,17 @@ export function ProfileIdentity({
   );
 }
 
-/** The bio, then the metadata segments joined by middots: the identity block of an analyst's
- * profile and of an organization's page. */
-export function IdentityLines({ bio: rawBio, segments }: { bio: string | null; segments: ReactNode[] }) {
+/** The bio, the metadata segments joined by middots, and any linked accounts: the identity block
+ * of an analyst's profile and of an organization's page. */
+export function IdentityLines({
+  bio: rawBio,
+  segments,
+  links,
+}: {
+  bio: string | null;
+  segments: ReactNode[];
+  links?: ExternalLinks;
+}) {
   const bio = rawBio?.trim() || null;
 
   return (
@@ -146,46 +155,50 @@ export function IdentityLines({ bio: rawBio, segments }: { bio: string | null; s
           </span>
         ))}
       </div>
+      {links && <LinkedAccountsLine links={links} />}
     </div>
   );
 }
 
-/** The header action cluster: the icon row (linked accounts, then Edit profile when `canEdit`,
- * then `icons`), and `children` (Follow on someone else's profile). The marks sit right of the
- * title, where pages keep controls that act on their subject: ghost icon buttons throughout, Edit
- * profile included. `gap-1.5` matches the event page's action cluster; the cluster's `gap-2`
- * separates the row from the far-right button. It wraps and right-aligns, so on a phone marks and
- * button break onto separate lines. Edit mode renders `ProfileEditActions` in its place. */
+/** The header action cluster: the icon row (Edit profile when `canEdit`, then `icons`), and
+ * `children` (Follow on someone else's profile, or an organization invite response). The controls
+ * sit right of the title, where pages keep controls that act on their subject: ghost icon buttons
+ * throughout, Edit profile included. `gap-1.5` matches the event page's action cluster; the
+ * cluster's `gap-2` separates the row from the far-right button. It wraps and right-aligns, so on
+ * a phone marks and button break onto separate lines. Returns `null` when empty. Edit mode renders
+ * `ProfileEditActions` in its place. */
 export function ProfileActions({
-  links,
   canEdit,
   edit,
   icons,
   children,
 }: {
-  links: ExternalLinks;
   canEdit: boolean;
   edit: ProfileEditState;
   icons?: ReactNode;
   children?: ReactNode;
 }) {
+  if (!canEdit && !icons && !children) return null;
+  const hasIcons = canEdit || !!icons;
+
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <div className="flex flex-wrap items-center justify-end gap-1.5">
-        <LinkedAccountsLine links={links} />
-        {canEdit && (
-          <Button
-            icon
-            variant="ghost"
-            onClick={edit.startEditing}
-            aria-label="Edit profile"
-            title="Edit profile"
-          >
-            <SquarePen size={14} />
-          </Button>
-        )}
-        {icons}
-      </div>
+      {hasIcons && (
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          {canEdit && (
+            <Button
+              icon
+              variant="ghost"
+              onClick={edit.startEditing}
+              aria-label="Edit profile"
+              title="Edit profile"
+            >
+              <SquarePen size={14} />
+            </Button>
+          )}
+          {icons}
+        </div>
+      )}
       {children}
     </div>
   );

@@ -80,10 +80,15 @@ export default function OrganizationPage() {
       // The analyst profile's column, so both pages read at one width.
       column="wide"
       title={<ProfileTitle name={org.name} edit={edit} />}
-      subtitle={edit.editing ? undefined : <IdentityLines bio={org.bio} segments={segments} />}
+      subtitle={
+        edit.editing ? undefined : (
+          <IdentityLines bio={org.bio} segments={segments} links={org.external_links} />
+        )
+      }
       actions={
-        !edit.editing && (
-          <ProfileActions links={org.external_links} canEdit={org.viewer_can_manage} edit={edit}>
+        !edit.editing &&
+        (org.viewer_can_manage || org.viewer_invited) && (
+          <ProfileActions canEdit={org.viewer_can_manage} edit={edit}>
             {org.viewer_invited && (
               <InviteAnswerButtons
                 answer={(choice) => answerOrganizationInvite(slug, choice)}

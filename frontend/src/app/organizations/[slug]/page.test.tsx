@@ -120,10 +120,18 @@ describe("OrganizationPage", () => {
   it("shows a visitor the profile and the members, with no controls", () => {
     signIn(null);
     serve(ORG);
-    render(<OrganizationPage />);
+    const { container } = render(<OrganizationPage />);
 
     expect(screen.getByRole("heading", { name: "Open Source Watch" })).toBeInTheDocument();
     expect(screen.getByText("2 members")).toBeInTheDocument();
+    const website = screen.getByRole("link", { name: "Website: example.org" });
+    expect(website).toHaveAttribute("href", "https://example.org/");
+    const identity = container.querySelector("h1 + div")!;
+    expect(identity).toContainElement(website);
+    expect(
+      screen.getByText("2 members").compareDocumentPosition(website) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     const lead = screen.getByRole("link", { name: /^lead/ });
     expect(lead).toHaveAttribute("href", "/profile/lead");
     expect(within(lead).getByText("Org manager")).toBeInTheDocument();
@@ -132,6 +140,15 @@ describe("OrganizationPage", () => {
     expect(screen.queryByRole("button", { name: "Edit profile" })).toBeNull();
     expect(screen.queryByText("Invites")).toBeNull();
     expect(screen.queryByText("Approval requests")).toBeNull();
+  });
+
+  it("renders no links row when the organization has no external links", () => {
+    signIn(null);
+    serve({ ...ORG, external_links: {} });
+    const { container } = render(<OrganizationPage />);
+
+    expect(screen.queryByRole("link", { name: /Website/ })).toBeNull();
+    expect(container.querySelector("h1 + div > div")?.children).toHaveLength(2);
   });
 
   it("lists the approvals placed in the organization's name", async () => {
@@ -195,7 +212,13 @@ describe("OrganizationPage", () => {
     fireEvent.focus(screen.getByLabelText("Analyst"));
     expect(screen.getByText("No mutual follow to invite.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Invite" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Edit profile" })).toBeInTheDocument();
+    const edit = screen.getByRole("button", { name: "Edit profile" });
+    expect(edit).toBeInTheDocument();
+    expect(
+      [...edit.parentElement!.querySelectorAll("a, button")].map((el) =>
+        el.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Edit profile"]);
   });
 
   it("lists pending invites as rows to the invitee's profile, Withdraw outside the link", async () => {

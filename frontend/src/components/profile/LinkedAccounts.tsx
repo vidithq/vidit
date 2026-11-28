@@ -53,7 +53,7 @@ const LINK_PLATFORMS: {
   },
 ];
 
-/** Edit-mode inputs, one per platform, under the bio field. Nothing in view mode: reading the links is the header action cluster. */
+/** Edit-mode inputs, one per platform, under the bio field. Nothing in view mode: reading the links is part of the identity block. */
 export function LinkedAccountsFields({ edit }: { edit: ProfileEditState }) {
   if (!edit.editing) return null;
 
@@ -96,11 +96,9 @@ export function LinkedAccountsFields({ edit }: { edit: ProfileEditState }) {
 }
 
 /**
- * Where to reach the analyst: one ghost icon button per linked platform, the brand mark alone, in
- * the header action cluster right of the handle (above the work, like the event page's share
- * controls). The account each mark reaches is in its `title` and accessible name
- * (`X / Twitter: @analyst_example`). The row is the site's one icon control, the owner's Edit profile
- * included.
+ * Where to reach the analyst or organization: one ghost icon button per linked platform, the brand
+ * mark alone, in a compact left-aligned row under the metadata line. The account each mark reaches
+ * is in its `title` and accessible name (`X / Twitter: @analyst_example`).
  *
  * The name prints `displayLinkValue`, not the stored string, so an X value reads `@analyst_example`
  * whether stored as a URL or a bare handle.
@@ -111,36 +109,32 @@ export function LinkedAccountsFields({ edit }: { edit: ProfileEditState }) {
  *
  * A `link` platform whose value `resolveLinkHref` refuses renders nothing: a mark that goes
  * nowhere is a dead control. The backend validates on the way in, so this is a stored value the
- * strict parse still refuses (a URL on a host the platform does not own, for one). A profile with
- * no reachable account renders nothing, which on someone else's profile leaves the Follow button
- * alone.
- *
- * A fragment, not a row: the header cluster owns the row, since the owner's Edit profile mark
- * belongs to it too.
+ * strict parse still refuses (a URL on a host the platform does not own, for one). When no
+ * reachable link remains, returns `null` so no empty wrapper or extra vertical margin renders.
  */
 export function LinkedAccountsLine({ links }: { links: ExternalLinks }) {
-  return (
-    <>
-      {LINK_PLATFORMS.flatMap(({ key, label, Icon, action }) => {
-        const value = links[key]?.trim() ?? "";
-        if (!value) return [];
-        const shown = displayLinkValue(key, value);
-        const name = `${label}: ${shown}`;
+  const items = LINK_PLATFORMS.flatMap(({ key, label, Icon, action }) => {
+    const value = links[key]?.trim() ?? "";
+    if (!value) return [];
+    const shown = displayLinkValue(key, value);
+    const name = `${label}: ${shown}`;
 
-        if (action === "copy") {
-          return [
-            <CopyHandle key={key} Icon={Icon} label={label} shown={shown} value={value} />,
-          ];
-        }
+    if (action === "copy") {
+      return [
+        <CopyHandle key={key} Icon={Icon} label={label} shown={shown} value={value} />,
+      ];
+    }
 
-        const href = resolveLinkHref(key, value);
-        if (!href) return [];
-        return [
-          <IconLink key={key} external href={href} label={name} icon={<Icon size={14} />} />,
-        ];
-      })}
-    </>
-  );
+    const href = resolveLinkHref(key, value);
+    if (!href) return [];
+    return [
+      <IconLink key={key} external href={href} label={name} icon={<Icon size={14} />} />,
+    ];
+  });
+
+  if (items.length === 0) return null;
+
+  return <div className="flex flex-wrap items-center gap-1.5 pt-1">{items}</div>;
 }
 
 /** The account a reader can only take away: the brand mark on `CopyButton`, the app's one copy
