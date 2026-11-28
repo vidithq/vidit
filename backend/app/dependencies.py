@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Cookie, Depends, HTTPException, Query, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg2.errors import LockNotAvailable
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.errors import CodedError
 from app.models.user import User
+from app.services import api_tokens
 from app.services.auth import decode_session_token, session_subject
 from app.services.auth_cookies import SESSION_COOKIE
 
@@ -65,10 +67,36 @@ def _touch_last_seen(db: Session, user: User) -> None:
         db.rollback()
 
 
+# A personal API token (``services/api_tokens``). ``auto_error=False``: a request without one
+# falls back to the session cookie.
+bearer_scheme = HTTPBearer(
+    auto_error=False,
+    scheme_name="ApiToken",
+    description="A personal API token from `POST /auth/tokens`, sent as `Bearer vdt_...`.",
+)
+
+
+def _token_user(db: Session, raw: str) -> User:
+    token = api_tokens.authenticate(db, raw)
+    if token is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "invalid_token", "message": "The API token is invalid or revoked."},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user: User = token.user
+    _touch_last_seen(db, user)
+    return user
+
+
 def get_current_user(
     db: DB,
     session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+    bearer: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> User:
+    # ``CSRFMiddleware`` refuses a request that carries both, so at most one is set here.
+    if bearer is not None:
+        return _token_user(db, bearer.credentials)
     if not session_cookie:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -101,16 +129,50 @@ def get_current_user(
 def get_current_user_optional(
     db: DB,
     session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+    bearer: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> User | None:
-    """For public reads that personalize, such as ``is_following``."""
+    """For public reads that personalize, such as ``is_following``.
+
+    A bad API token still 401s: a client that sent one must not read as anonymous unawares.
+    """
+    if bearer is not None:
+        return _token_user(db, bearer.credentials)
     try:
-        return get_current_user(db, session_cookie)
+        return get_current_user(db, session_cookie, None)
     except HTTPException:
         return None
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
 OptionalUser = Annotated[User | None, Depends(get_current_user_optional)]
+
+
+class TokenCannotManageTokensError(CodedError):
+    code = "token_cannot_manage_tokens"
+    status_code = 403
+
+
+class TokenNotAllowedError(CodedError):
+    code = "token_not_allowed"
+    status_code = 403
+
+
+def _refuse_token(error_cls: type[CodedError], message: str):
+    def dependency(bearer: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)) -> None:
+        if bearer is not None:
+            raise error_cls(message)
+
+    return dependency
+
+
+# A token cannot mint or revoke tokens, so a leaked one cannot entrench itself.
+refuse_token_management = _refuse_token(
+    TokenCannotManageTokensError, "Manage API tokens from a signed-in session."
+)
+# Mounted on the whole ``/admin`` router.
+refuse_token_on_admin = _refuse_token(
+    TokenNotAllowedError, "Admin routes take a signed-in session, not an API token."
+)
 
 
 def require_admin(current_user: CurrentUser) -> User:

@@ -36,7 +36,7 @@ from app.schemas.admin import (
     AdminUserUpdate,
 )
 from app.schemas.user import AuthorRef
-from app.services import geolocator_credit, organizations, versions
+from app.services import api_tokens, geolocator_credit, organizations, versions
 from app.services.auth import bump_token_version, generate_invite_code, invite_code_status
 from app.services.collections import CollectionNotFoundError
 from app.services.events.errors import EventNotFoundError
@@ -564,6 +564,7 @@ def soft_delete_user(
     # also covers paths that fetched the user first, and stops a later un-soft-delete (the
     # column is recoverable) from reviving old sessions.
     bump_token_version(user)
+    api_tokens.revoke_all(db, user_id=user.id)
     # Release the X handle: the UNIQUE constraint spans tombstoned rows, so a kept link would
     # 409 every future re-link while the PATCH endpoint refuses tombstoned targets. The audit
     # target records the freed value.
@@ -655,10 +656,10 @@ def hard_delete_user(
        ``db.delete`` cascades to that row's media, contributor rows and tags.
     4. Delete the analyst's own approvals; those they placed for an organization stay the
        organization's, with ``reviewer_id`` set to NULL. Delete the user.
-       ``password_reset_tokens``, their collections (and memberships), their sites (with their
-       sources, contours and links), their invitations and their contributor rows on other
-       people's events cascade-drop; ``audit_log.actor_id``, ``invite_codes.used_by_id`` and
-       ``invite_codes.created_by_id`` flip to NULL, so invite-code rows outlive the user as
+       ``password_reset_tokens``, ``api_tokens``, their collections (and memberships), their
+       sites (with their sources, contours and links), their invitations and their contributor rows
+       on other people's events cascade-drop; ``audit_log.actor_id``, ``invite_codes.used_by_id``
+       and ``invite_codes.created_by_id`` flip to NULL, so invite-code rows outlive the user as
        audit trail.
     5. Commit, then sweep S3 (see :func:`services.storage.sweep_keys`).
     """

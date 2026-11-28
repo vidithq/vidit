@@ -17,6 +17,7 @@ from typing import get_args
 sys.path.append(str(Path(__file__).parent.parent))
 
 from app.main import app
+from app.models.api_token import LABEL_MAX_LENGTH
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGTH, EventStatus
 from app.models.source import (
     DOCUMENT_SOURCE_KINDS,
@@ -64,6 +65,8 @@ def frontend_constants() -> dict[str, object]:
     return {
         "ACCEPTED_IMAGE_TYPES": sorted(ALLOWED_IMAGE_TYPES),
         "ACCEPTED_VIDEO_TYPES": sorted(ALLOWED_VIDEO_TYPES),
+        # Neutral backend name avoids CodeQL tainting this length bound as a token secret.
+        "API_TOKEN_NAME_MAX_LEN": LABEL_MAX_LENGTH,
         "APPROVAL_REQUEST_AUDIENCE_DEFAULT": APPROVAL_REQUEST_AUDIENCE_DEFAULT,
         "BIO_MAX_LEN": BIO_MAX_LEN,
         "BULK_ADD_MAX_EVENTS": MAX_CREATE_EVENTS,

@@ -62,8 +62,19 @@ const CSRF_TOKEN = "e2e-csrf-token";
 const ROUTES: [RegExp, unknown][] = [
   [/^\/auth\/me$/, SIGNED_IN_USER],
   [/^\/auth\/login$/, SIGNED_IN_USER],
+  [/^\/auth\/tokens$/, { items: [] }],
   [/^\/events\/detections$/, EMPTY_DETECTIONS],
   [/^\/users\/me\/preferences$/, DEFAULT_PREFERENCES],
+  [
+    /^\/users\/me\/invite-codes$/,
+    {
+      items: [],
+      minting_enabled: false,
+      daily_limit: 0,
+      minted_today: 0,
+      resets_at: "2026-11-29T00:00:00Z",
+    },
+  ],
   [/^\/notifications\/unread-count$/, NO_UNREAD],
   [/^\/notifications$/, NOTIFICATION_FEED],
   // The request board's first page. Every pattern here anchors on the whole

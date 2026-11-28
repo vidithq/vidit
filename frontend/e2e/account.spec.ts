@@ -75,7 +75,11 @@ test.describe("settings", () => {
 
     const tooltips = page.getByRole("switch", { name: "Show help tooltips" });
     await expect(tooltips).toHaveAttribute("aria-checked", "true");
+    // Wait for async settings cards (invite codes, API tokens) to settle, then scroll the pill into
+    // view before reading coordinates for a raw mouse click at 320x568.
+    await page.waitForLoadState("networkidle");
     const pill = tooltips.locator("xpath=..").locator("span[aria-hidden=true]").last();
+    await pill.scrollIntoViewIfNeeded();
     const box = (await pill.boundingBox())!;
     await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
 

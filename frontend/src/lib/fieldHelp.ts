@@ -188,6 +188,10 @@ export const FIELD_HELP = {
     text: "Each invite code is single use and bound to the invitee's X handle, which their new account links on sign-up. Share the link with the analyst you invite.",
     label: "How do invite codes work?",
   },
+  api_tokens: {
+    text: "An API client, such as another analysis tool, sends a token to act as your account without signing in. A token cannot manage tokens or reach admin pages. Revoke one you no longer use; changing your password revokes them all.",
+    label: "What are API tokens for?",
+  },
   display_settings: {
     text: "Saved to your account and applied wherever you sign in.",
     label: "Where do display settings apply?",

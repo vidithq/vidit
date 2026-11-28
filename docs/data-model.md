@@ -138,6 +138,16 @@ erDiagram
         TIMESTAMPTZ created_at
     }
 
+    api_tokens {
+        UUID id PK
+        UUID user_id FK
+        VARCHAR name
+        VARCHAR token_hash "sha256 of the secret"
+        VARCHAR prefix "the secret's first 12 characters"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ last_used_at "nullable"
+    }
+
     password_reset_tokens {
         UUID id PK
         UUID user_id FK
@@ -501,6 +511,7 @@ erDiagram
     users |o--o{ invite_codes : "created_by_id"
     invite_codes ||--o{ pending_registrations : "invite_code_id"
     users ||--o{ password_reset_tokens : "user_id"
+    users ||--o{ api_tokens : "user_id"
     users |o--o{ audit_log : "actor_id"
     users ||--o{ events : "owner_id"
     users |o--o{ events : "requested_by_id"
@@ -620,6 +631,28 @@ Lifecycle: `mint` creates a token, `consume` redeems it, and `revoke_all_live_fo
 
 ---
 
+### `api_tokens`
+
+Personal API tokens. An API client sends one as `Authorization: Bearer` in place of the session cookie ([`api.md`](api.md#api-tokens)). [`services/api_tokens.py`](../backend/app/services/api_tokens.py) mints, lists, revokes and authenticates them.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `id` | `UUID` | PK, default `uuid4()` |
+| `user_id` | `UUID` | FK → `users.id` ON DELETE CASCADE, NOT NULL |
+| `name` | `VARCHAR(100)` | NOT NULL. The owner's label for the token. |
+| `token_hash` | `VARCHAR(64)` | UNIQUE (`uq_api_tokens_token_hash`), NOT NULL. `sha256(secret)`. The plaintext token exists only in the response that minted it. |
+| `prefix` | `VARCHAR(16)` | NOT NULL. The first 12 characters of the secret, `vdt_` included, so the owner can tell tokens apart. |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL |
+| `last_used_at` | `TIMESTAMPTZ` | nullable. The last authenticated request, rewritten at most once a minute. NULL until the first use. |
+
+Indexes:
+
+- `ix_api_tokens_user_id` on `(user_id)`. Supports the list, the cap check and the per-account revocation.
+
+Lifecycle: a mint locks the account row and refuses an eleventh token. A revoke deletes the row, so the next request with that secret gets a 401. A password change, a password reset and a soft delete of the account delete every token of the account; a hard delete cascades. Authentication also refuses a token whose account is inactive or soft-deleted.
+
+---
+
 ### `invite_codes`
 
 | Column | Type | Constraints |
@@ -673,7 +706,7 @@ Lifecycle: `POST /auth/register` inserts a row through `services/registration.py
 
 ### `audit_log`
 
-An append-only log of the actions that change an account or that a site admin or sponsor takes. [`services/audit.log_auth_event`](../backend/app/services/audit.py) writes the account actions: the auth router calls it synchronously on `login`, `failed_login`, `logout`, `register_pending`, `register_resent`, `register_confirmed`, `password_reset_requested`, `password_reset_completed` and `password_changed`. The write runs inside a SAVEPOINT (`db.begin_nested()`), so an INSERT failure rolls back only the audit row and the caller's transaction stays usable. [`services/admin.log_admin_event`](../backend/app/services/admin.py) writes the admin actions and the sponsored invite mints in the caller's transaction.
+An append-only log of the actions that change an account or that a site admin or sponsor takes. [`services/audit.log_auth_event`](../backend/app/services/audit.py) writes the account actions: the auth router calls it synchronously on `login`, `failed_login`, `logout`, `register_pending`, `register_resent`, `register_confirmed`, `password_reset_requested`, `password_reset_completed` and `password_changed`, and the token routes call it on `api_token_created` and `api_token_revoked`. The write runs inside a SAVEPOINT (`db.begin_nested()`), so an INSERT failure rolls back only the audit row and the caller's transaction stays usable. [`services/admin.log_admin_event`](../backend/app/services/admin.py) writes the admin actions and the sponsored invite mints in the caller's transaction.
 
 | Column | Type | Constraints |
 |--------|------|-------------|

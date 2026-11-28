@@ -1,3 +1,4 @@
+from app.models.api_token import ApiToken
 from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest
 from app.models.archive_import_job import ArchiveImportJob

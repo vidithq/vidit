@@ -492,6 +492,10 @@ _DOCUMENTED_LIMITS = [
         "user",
         {"json": {"current_password": "wrong-password", "new_password": "password123"}},
     ),
+    # Ten tokens mint, then ``token_limit`` 409s until the 30/hour limit.
+    _Case("post", "/api/v1/auth/tokens", 30, "user", {"json": {"name": "rate limit probe"}}),
+    _Case("get", "/api/v1/auth/tokens", 120),
+    _Case("delete", f"/api/v1/auth/tokens/{_MISSING_ID}", 60),
     _Case(
         "get", "/api/v1/events/possible-duplicates", 60, "user", {"params": {"lat": 0, "lng": 0}}
     ),
