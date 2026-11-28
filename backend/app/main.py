@@ -10,8 +10,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
-from pydantic.json_schema import models_json_schema
 from slowapi.errors import RateLimitExceeded
 from starlette.types import ASGIApp
 
@@ -40,7 +38,6 @@ from app.routers import (
     users,
     webhooks,
 )
-from app.schemas.source import SourceCreate
 from app.services import archive_jobs
 from app.services.storage import (
     DEV_STAGING_UPLOAD_PATH,
@@ -50,11 +47,6 @@ from app.services.tweet_ingest import archive_zip
 
 configure_logging()
 init_sentry()
-
-
-# Models a multipart write takes as a JSON form field (``routers/events/_common.parse_sources``).
-# No route names them, so the spec lists them for the frontend codegen.
-_FORM_FIELD_MODELS: tuple[type[BaseModel], ...] = (SourceCreate,)
 
 
 class _ViditAPI(FastAPI):
@@ -68,13 +60,7 @@ class _ViditAPI(FastAPI):
             return self.openapi_schema
         # ``super().openapi`` caches the dict it returns, so the additions persist.
         schema = super().openapi()
-        _, defs = models_json_schema(
-            [(model, "validation") for model in _FORM_FIELD_MODELS],
-            ref_template="#/components/schemas/{model}",
-        )
         components = schema.setdefault("components", {}).setdefault("schemas", {})
-        for name, definition in defs.get("$defs", {}).items():
-            components.setdefault(name, definition)
         components.update(_error_envelope_schemas())
         return schema
 
@@ -195,14 +181,10 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 # buffered up to ``cap`` here, so the unauthenticated webhook pins its own
 # small cap.
 #
-# The ceiling admits one source video (``max_video_size``), a full proof batch
-# at ``max_image_size``, plus 10 MB for multipart envelope and form fields. All
-# read from ``settings`` so this module never imports a router.
-_MAX_REQUEST_BODY_BYTES = (
-    settings.max_video_size
-    + settings.max_proof_images_per_event * settings.max_image_size
-    + (10 * 1024 * 1024)
-)
+# The ceiling admits one source video (``max_video_size``) plus 10 MB for the
+# multipart envelope and form fields. Read from ``settings`` so this module
+# never imports a router.
+_MAX_REQUEST_BODY_BYTES = settings.max_video_size + (10 * 1024 * 1024)
 
 
 class UploadTooLargeError(CodedError):

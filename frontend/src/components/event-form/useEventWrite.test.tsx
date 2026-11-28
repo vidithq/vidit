@@ -6,7 +6,13 @@ import type { MissingField } from "@/lib/events";
 import { UPLOADS_RUNNING_MESSAGE, newSourceDraft, type SourceDraft } from "@/lib/sources";
 
 import type { EventFormState } from "./EventFormFields";
-import { REQUEST_SITE_LINKS, WRITE_FALLBACK, useEventWrite, writeGroup } from "./useEventWrite";
+import {
+  PROOF_UPLOADS_RUNNING_MESSAGE,
+  REQUEST_SITE_LINKS,
+  WRITE_FALLBACK,
+  useEventWrite,
+  writeGroup,
+} from "./useEventWrite";
 
 const TITLE: MissingField = { key: "title", label: "Title" };
 const CONFLICT: MissingField = { key: "conflict_tag", label: "Conflict" };
@@ -24,12 +30,14 @@ function stubForm({
   requestMissing = [],
   blockedMessage = null,
   sources = [],
+  proofUploading = false,
   siteLinks = 0,
 }: {
   publishMissing?: MissingField[];
   requestMissing?: MissingField[];
   blockedMessage?: string | null;
   sources?: SourceDraft[];
+  proofUploading?: boolean;
   /** How many Linked sites the form holds. */
   siteLinks?: number;
 } = {}) {
@@ -38,6 +46,7 @@ function stubForm({
     requestMissing,
     taxonomy: { blockedMessage },
     fields: { sources },
+    proofUploading,
     siteLinks: { links: Array.from({ length: siteLinks }, () => ({})) },
     flagIncomplete: vi.fn(),
     clearIncomplete: vi.fn(),
@@ -99,6 +108,14 @@ describe("useEventWrite gate order", () => {
     const { hook, post, attempt } = renderWrite(form);
     attempt();
     expect(hook.result.current.error).toBe(UPLOADS_RUNNING_MESSAGE);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("holds a full floor while a proof image uploads", () => {
+    const form = stubForm({ proofUploading: true });
+    const { hook, post, attempt } = renderWrite(form);
+    attempt();
+    expect(hook.result.current.error).toBe(PROOF_UPLOADS_RUNNING_MESSAGE);
     expect(post).not.toHaveBeenCalled();
   });
 

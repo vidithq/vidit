@@ -36,26 +36,17 @@ import { GifSplit } from "@/components/ui/GifSplit";
 import { FIELD_TEXT } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
 import { ACCEPTED_EVIDENCE_IMAGE_MIME, GIF_MIME, MAX_GIF_FRAMES } from "@/lib/mediaTypes";
-import { isSafeLinkHref, proofImageSrcs } from "@/lib/proof";
-import {
-  gifFrameCount,
-  gifRefusal,
-  PROOF_PLACEHOLDER_PREFIX,
-  safeProofFilename,
-  splitGif,
-} from "@/lib/proofImages";
+import { isSafeLinkHref } from "@/lib/proof";
+import { gifFrameCount, gifRefusal } from "@/lib/proofImages";
+import { uploadError, uploadProofImage } from "@/lib/sources";
 
 interface RichTextEditorProps {
   onChange: (html: string) => void;
-  /** The proof body's inline images, kept locally while typing and uploaded at publish (as
-   * `proof_files[]`). Fires on every change so the parent stages exactly the files the body
-   * still references. */
-  onProofFilesChange?: (files: File[]) => void;
+  /** Fires when proof image uploads start or all finish, so the host form holds writes while an
+   *  image is still uploading. */
+  onUploadingChange?: (uploading: boolean) => void;
   /** Stored HTML to start from. Read once at mount: pair with a `key` on the parent to re-seed. */
   initialContent?: string | null;
-  /** The files `onProofFilesChange` last reported, read once at mount: a remount seeded with
-   *  `placeholder://` srcs still previews and reports them. */
-  initialProofFiles?: readonly File[];
   /** False for a body stored without images (a collection's description): no image block, no
    * upload path. */
   allowImages?: boolean;
@@ -67,28 +58,7 @@ interface RichTextEditorProps {
   bare?: boolean;
 }
 
-type StagedImage = { placeholder: string; previewUrl: string; file: File };
-
 type GifSplitShown = { host: HTMLElement; name: string; frames: number; done: boolean };
-
-// A transparent pixel: what an image shows when its placeholder has no staged file.
-const BLANK_IMAGE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
-
-/** What an image block's URL loads from: a staged file's blob URL, a stored URL as is. A
- *  placeholder with no staged file (the staging emptied as the editor unmounts) loads a blank
- *  pixel, so no `placeholder://` src reaches an `img`, which the browser cannot fetch. */
-export function previewUrl(url: string, staged: readonly StagedImage[]): string {
-  const hit = staged.find((s) => s.placeholder === url);
-  if (hit) return hit.previewUrl;
-  return url.startsWith(PROOF_PLACEHOLDER_PREFIX) ? BLANK_IMAGE : url;
-}
-
-/** The staged files the emitted HTML still references as an `<img src>`: a deleted image drops
- *  its file. */
-export function referencedProofFiles(html: string, staged: readonly StagedImage[]): File[] {
-  const srcs = new Set(proofImageSrcs(html));
-  return staged.filter((s) => srcs.has(s.placeholder)).map((s) => s.file);
-}
 
 const { paragraph, bulletListItem, numberedListItem, quote, divider, codeBlock, image } =
   defaultBlockSpecs;
@@ -200,76 +170,84 @@ function UploadOnlyFilePanel({ blockId }: FilePanelProps) {
  * The BlockNote rich-text editor, HTML in and out, for an event's proof and a collection's
  * description: one editor, so marks, lists and link rules stay the same in both.
  *
- * In a proof, a picked image never leaves the browser while typing: BlockNote's upload hook
- * stages the file and stores `placeholder://<filename>` as the block's URL, and `resolveFileUrl`
- * previews it from a blob URL. The parent posts the files still referenced as `proof_files[]` at
- * publish, where the server matches each to its placeholder by filename (see `docs/design.md`,
- * rich text). `allowImages={false}` drops the image block for a body stored without images (a
- * collection's description).
+ * In a proof, a picked image stages at once through `POST /uploads` with `purpose=proof` and
+ * inserts its `storage_url` directly into the block (see `docs/design.md`, rich text). A GIF
+ * splits into one PNG per frame on the server, inserting sibling image blocks in frame order.
+ * `allowImages={false}` drops the image block for a body stored without images (a collection's
+ * description).
  */
 export default function RichTextEditor({
   onChange,
-  onProofFilesChange,
+  onUploadingChange,
   initialContent,
-  initialProofFiles,
   allowImages = true,
   invalid = false,
   bare = false,
 }: RichTextEditorProps) {
-  const stagedRef = useRef<StagedImage[]>([]);
-  // Filenames claimed this session, so two picks of `IMG.jpg` don't share a placeholder (the
-  // server rejects a duplicate proof filename).
-  const usedNamesRef = useRef<Set<string>>(new Set());
   const seedingRef = useRef(false);
-
-  const stage = (file: File) => {
-    usedNamesRef.current.add(file.name);
-    const placeholder = `${PROOF_PLACEHOLDER_PREFIX}${file.name}`;
-    stagedRef.current.push({ placeholder, previewUrl: URL.createObjectURL(file), file });
-    return placeholder;
-  };
-
-  const stageNamed = (file: File) => {
-    const name = safeProofFilename(file.name, usedNamesRef.current);
-    if (name === null) throw new Error("Unusable filename");
-    // Upload under exactly `name` so the server's `safe_original_filename` reproduces the
-    // placeholder suffix (a File can't be renamed).
-    return stage(file.name === name ? file : new File([file], name, { type: file.type }));
-  };
+  const pendingUploadsRef = useRef(0);
+  const onUploadingChangeRef = useRef(onUploadingChange);
+  useEffect(() => {
+    onUploadingChangeRef.current = onUploadingChange;
+  }, [onUploadingChange]);
 
   const [refusal, setRefusal] = useState<string | null>(null);
   const [split, setSplit] = useState<GifSplitShown | null>(null);
 
-  // A GIF goes in as its frames, one image block each, the way the server stores it: the first
-  // frame fills the block that picked it and the others follow it, and the block shows the split
-  // while it runs. A GIF the server refuses leaves no block and prints why. Both block edits wait
-  // a task, past BlockNote's own update of the picking block.
+  const removeBlockSoon = (blockId: string | undefined) => {
+    if (blockId) setTimeout(() => editor.removeBlocks([blockId]));
+  };
+
+  // Stage a picked image or GIF through `POST /uploads` (`purpose=proof`). A multi-frame GIF
+  // splits on the server: the first frame fills the picking block and the rest follow it, while
+  // the block shows the split status. Both block edits wait a task, past BlockNote's own update
+  // of the picking block.
   const uploadFile = async (file: File, blockId?: string) => {
     setRefusal(null);
-    if (file.type !== GIF_MIME) return stageNamed(file);
-    const frames = gifFrameCount(new Uint8Array(await file.arrayBuffer()));
-    const refused = gifRefusal(frames, MAX_GIF_FRAMES);
-    if (refused !== null || frames === null) {
-      setRefusal(refused);
-      if (blockId) setTimeout(() => editor.removeBlocks([blockId]));
+    let gifFrames: number | null = null;
+    if (file.type === GIF_MIME) {
+      gifFrames = gifFrameCount(new Uint8Array(await file.arrayBuffer()));
+      const refused = gifRefusal(gifFrames, MAX_GIF_FRAMES);
+      if (refused !== null || gifFrames === null) {
+        setRefusal(refused);
+        removeBlockSoon(blockId);
+        return "";
+      }
+      if (gifFrames > 1) showSplit(blockId, file.name, gifFrames, false);
+    }
+
+    pendingUploadsRef.current += 1;
+    if (pendingUploadsRef.current === 1) onUploadingChangeRef.current?.(true);
+    try {
+      const staged = await uploadProofImage(file);
+      setSplit(null);
+      if (staged.length === 0) {
+        removeBlockSoon(blockId);
+        return "";
+      }
+      const [first, ...rest] = staged;
+      if (blockId && rest.length > 0) {
+        setTimeout(() => {
+          editor.insertBlocks(
+            rest.map((item) => ({ type: "image" as const, props: { url: item.storage_url } })),
+            blockId,
+            "after",
+          );
+          showSplit(blockId, file.name, staged.length, true);
+        });
+      }
+      return first.storage_url;
+    } catch (err) {
+      setSplit(null);
+      setRefusal(uploadError(err));
+      removeBlockSoon(blockId);
       return "";
+    } finally {
+      if (pendingUploadsRef.current > 0) {
+        pendingUploadsRef.current -= 1;
+        if (pendingUploadsRef.current === 0) onUploadingChangeRef.current?.(false);
+      }
     }
-    if (frames > 1) showSplit(blockId, file.name, frames, false);
-    const pngs = await splitGif(file, frames);
-    setSplit(null);
-    if (pngs === null) return stageNamed(file);
-    const [first, ...rest] = pngs.map(stageNamed);
-    if (blockId && rest.length > 0) {
-      setTimeout(() => {
-        editor.insertBlocks(
-          rest.map((url) => ({ type: "image" as const, props: { url } })),
-          blockId,
-          "after",
-        );
-        showSplit(blockId, file.name, pngs.length, true);
-      });
-    }
-    return first;
   };
 
   // The image block's own box shows the split while it runs and the line once it lands. BlockNote
@@ -290,11 +268,19 @@ export default function RichTextEditor({
     return () => host.remove();
   }, [split]);
 
+  useEffect(() => {
+    return () => {
+      if (pendingUploadsRef.current > 0) {
+        pendingUploadsRef.current = 0;
+        onUploadingChangeRef.current?.(false);
+      }
+    };
+  }, []);
+
   const editor = useCreateBlockNote({
     schema: allowImages ? SCHEMA_WITH_IMAGES : SCHEMA_TEXT_ONLY,
     links: { isValidLink: isSafeLinkHref },
     uploadFile: allowImages ? uploadFile : undefined,
-    resolveFileUrl: async (url: string) => previewUrl(url, stagedRef.current),
     pasteHandler: ({ event, defaultPasteHandler }) =>
       refusesFiles(event.clipboardData, allowImages) || defaultPasteHandler(),
     // Drop has no public hook. A direct editor prop runs before BlockNote's own drop plugin, and
@@ -312,29 +298,13 @@ export default function RichTextEditor({
     },
   });
 
-  // Seed once; the parent re-keys to re-seed. An unmount empties the staging and revokes its blob
-  // URLs (compose then navigate must not leak them) on the next task, once the editor's images
-  // are gone: a revoked blob still in an `img` fails. A dev double mount mounts again before that
-  // task, and its images resolve their URLs again in between, so the staging stays for them.
-  const mountedRef = useRef(false);
+  // Seed once; the parent re-keys to re-seed.
   useEffect(() => {
-    mountedRef.current = true;
-    const staged = stagedRef.current;
-    const usedNames = usedNamesRef.current;
-    if (staged.length === 0) initialProofFiles?.forEach(stage);
     if (initialContent) {
       seedingRef.current = true;
       editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(initialContent));
       seedingRef.current = false;
     }
-    return () => {
-      mountedRef.current = false;
-      setTimeout(() => {
-        if (mountedRef.current) return;
-        for (const s of staged.splice(0)) URL.revokeObjectURL(s.previewUrl);
-        usedNames.clear();
-      }, 0);
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
@@ -343,7 +313,6 @@ export default function RichTextEditor({
     // BlockNote writes U+FFFC into an empty block so it survives its own round trip; it is not text.
     const html = editor.blocksToHTMLLossy(editor.document).replaceAll("\uFFFC", "");
     onChange(html);
-    onProofFilesChange?.(referencedProofFiles(html, stagedRef.current));
   };
 
   return (

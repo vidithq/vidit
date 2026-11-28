@@ -41,7 +41,7 @@ from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER
 from app.services.collections import COVER_TILES
 from app.services.geolocator_credit import MAX_EVENT_GEOLOCATORS
 from app.services.pagination import MAX_PAGE_SIZE
-from app.services.sanitize import _TEXT_TAGS, PROOF_PLACEHOLDER_PREFIX
+from app.services.sanitize import _TEXT_TAGS
 from app.services.sites import DEFAULT_MARGIN_M
 from app.services.source_archive import PROVIDER_HOSTS
 from app.services.storage import (
@@ -50,7 +50,6 @@ from app.services.storage import (
     GIF_CONTENT_TYPE,
     LOCAL_STORAGE_URL_PREFIX,
     MAX_GIF_FRAMES,
-    ORIGINAL_FILENAME_MAX_LEN,
 )
 from app.services.tweet_ingest.archive_zip import MAX_UPLOAD_BYTES
 
@@ -93,11 +92,9 @@ def frontend_constants() -> dict[str, object]:
         "MAX_SOURCES_PER_EVENT": MAX_SOURCES_PER_EVENT,
         "MAX_ZONE_AREA_KM2": MAX_ZONE_AREA_KM2,
         "MOSAIC_MAX_TILES": COVER_TILES,
-        "ORIGINAL_FILENAME_MAX_LEN": ORIGINAL_FILENAME_MAX_LEN,
         # Neutral backend names avoid CodeQL tainting these bounds as password secrets.
         "PASSWORD_MAX_BYTES": BCRYPT_MAX_BYTES,
         "PASSWORD_MIN_LENGTH": MIN_LENGTH_CHARS,
-        "PROOF_PLACEHOLDER_PREFIX": PROOF_PLACEHOLDER_PREFIX,
         "PROOF_TEXT_TAGS": sorted(_TEXT_TAGS),
         "REPORT_DETAILS_MAX_LEN": DETAILS_MAX_LENGTH,
         "SITE_MARGIN_M": DEFAULT_MARGIN_M,

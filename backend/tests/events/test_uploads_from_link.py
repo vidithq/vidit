@@ -19,11 +19,10 @@ from tests._fixtures import TINY_JPEG, TINY_MP4, stored_path
 from tests.conftest import login_as
 from tests.events._helpers import (
     client,
-    proof_file_part,
-    proof_form_field,
     source_spec,
     sources_field,
     stage_file,
+    staged_proof,
 )
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -124,16 +123,15 @@ def test_an_x_post_file_is_staged_like_an_upload_and_taken_by_the_event_write(
     response = client.post(
         "/api/v1/events",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "Strike",
-            "lat": "48.5",
-            "lng": "34.5",
+            "lat": 48.5,
+            "lng": 34.5,
             "occurred_date": "2026-05-01",
-            "proof": proof_form_field(),
-            "conflict_ids": f'["{conflict.id}"]',
+            "proof": staged_proof(author),
+            "conflict_ids": [str(conflict.id)],
             "sources": sources_field(source_spec(_STATUS_URL, upload_id=staged["id"])),
         },
-        files=[proof_file_part()],
     )
     assert response.status_code == 201, response.text
     assert response.json()["sources"][0]["media"]["storage_url"] == staged["storage_url"]

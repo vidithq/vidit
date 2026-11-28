@@ -9,7 +9,6 @@ from app.services.sanitize import (
     extract_image_srcs,
     html_from_text,
     html_text,
-    rewrite_image_srcs,
     sanitize_html,
 )
 
@@ -165,7 +164,7 @@ def test_refused_link_becomes_text():
     "href", ["mailto:x@example.com", "/relative", "example.com", "placeholder://x"]
 )
 def test_non_http_links_become_text(href):
-    assert sanitize_html(f'<a href="{href}">t</a>', allow_placeholders=True) == "t"
+    assert sanitize_html(f'<a href="{href}">t</a>') == "t"
 
 
 def test_http_and_https_links_pass():
@@ -234,54 +233,8 @@ def test_image_src_pinned_to_s3_bucket_when_no_cdn(monkeypatch):
     assert sanitize_html(html) == bucket
 
 
-# --- placeholders -------------------------------------------------------------
-
-
-def test_placeholder_src_needs_the_flag():
-    html = '<img src="placeholder://a.png">'
-    assert sanitize_html(html) == ""
-    assert sanitize_html(html, allow_placeholders=True) == html
-
-
-def test_placeholder_filename_with_spaces_and_markup_chars_survives():
-    html = '<img src="placeholder://Screen Shot 2026 (1) &amp; &quot;x&quot;.png">'
-    out = sanitize_html(html, allow_placeholders=True)
-    assert out == html
-    assert extract_image_srcs(out) == ['placeholder://Screen Shot 2026 (1) & "x".png']
-
-
-def test_bare_placeholder_prefix_is_dropped():
-    assert sanitize_html('<img src="placeholder://">', allow_placeholders=True) == ""
-
-
-def test_placeholder_text_outside_an_image_is_kept_verbatim():
-    html = "<p>see placeholder://x.png</p>"
-    assert sanitize_html(html, allow_placeholders=True) == html
-
-
-def test_rewrite_image_srcs_swaps_placeholders_for_stored_urls(dev_media):
-    body = sanitize_html(
-        '<p>x</p><img src="placeholder://a b.png"><img src="https://m.example/kept.png">',
-        allow_placeholders=True,
-    )
-    out = rewrite_image_srcs(body, {"placeholder://a b.png": ["https://m.example/new.png"]})
-    assert (
-        out == '<p>x</p><img src="https://m.example/new.png"><img src="https://m.example/kept.png">'
-    )
-
-
-def test_rewrite_image_srcs_repeats_an_image_once_per_mapped_url(dev_media):
-    body = sanitize_html(
-        '<p>x</p><img src="placeholder://a&amp;b.gif" alt="Depot"><p>y</p>',
-        allow_placeholders=True,
-    )
-    out = rewrite_image_srcs(
-        body, {"placeholder://a&b.gif": ["https://m.example/1.png", "https://m.example/2.png"]}
-    )
-    assert out == (
-        '<p>x</p><img src="https://m.example/1.png" alt="Depot">'
-        '<img src="https://m.example/2.png" alt="Depot"><p>y</p>'
-    )
+def test_placeholder_src_is_dropped():
+    assert sanitize_html('<img src="placeholder://a.png">') == ""
 
 
 # --- caps -----------------------------------------------------------------------

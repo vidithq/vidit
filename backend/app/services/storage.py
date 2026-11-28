@@ -556,10 +556,7 @@ def stored_file_count(file: UploadFile) -> int:
 
 
 def _gif_frame_filename(name: str | None, index: int, count: int) -> str | None:
-    """``scan.gif`` gives ``scan-1.png``, ``scan-2.png``, or ``scan.png`` for a lone frame.
-
-    Mirrored by ``frontend/src/lib/proofImages.ts::gifFrameFilename``; change both.
-    """
+    """``scan.gif`` gives ``scan-1.png``, ``scan-2.png``, or ``scan.png`` for a lone frame."""
     safe = safe_original_filename(name)
     if safe is None:
         return None
@@ -737,7 +734,6 @@ async def upload_avatar_image(file: UploadFile, owner_id: UUID) -> UploadResult:
 
 
 # 255: common filesystem-name max (NTFS / ext4), above any camera filename.
-# Generated into the frontend's ``lib/api-constants.ts``.
 ORIGINAL_FILENAME_MAX_LEN = 255
 
 # Rejected in a stored filename: ``Cc`` (control chars) and ``Cf`` (format

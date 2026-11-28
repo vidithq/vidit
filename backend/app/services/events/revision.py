@@ -28,7 +28,7 @@ _UNPUBLISHED = (STATUS_REQUESTED, STATUS_DETECTED)
 _WRITABLE = (*_UNPUBLISHED, STATUS_GEOLOCATED)
 
 
-async def save_version(
+def save_version(
     db: Session,
     *,
     geo: Event,
@@ -118,8 +118,12 @@ async def save_version(
     if fulfils_request:
         notifications.notify_request_fulfilled(db, event=geo, fulfiller=current_user)
     # The version filed above renders the dropped files, so the sweep keeps them.
-    await commit_form(
-        db, geo, form, prepared, sweep_context=f"event {geo.id} save_version rollback"
+    commit_form(
+        db,
+        geo,
+        prepared,
+        uploader=current_user,
+        sweep_context=f"event {geo.id} save_version rollback",
     )
     # Coordinates may have moved, and a publish puts the row on the map.
     points_cache.invalidate()

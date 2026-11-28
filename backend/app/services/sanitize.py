@@ -6,10 +6,7 @@ other.
 """
 
 import re
-import secrets
-from collections.abc import Mapping, Sequence
 from html import escape as html_escape
-from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 
@@ -17,11 +14,6 @@ import nh3
 
 from app.config import settings
 from app.services.storage import LOCAL_STORAGE_URL_PREFIX
-
-# Src scheme for a not-yet-uploaded proof image (``placeholder://<filename>``,
-# the file rides in the same multipart request). Intake resolves it before
-# storing, so no persisted body carries one. Generated into the frontend's ``lib/api-constants.ts``.
-PROOF_PLACEHOLDER_PREFIX = "placeholder://"
 
 # Every tag but ``img``, which only a proof carries.
 _TEXT_TAGS = frozenset(
@@ -80,22 +72,17 @@ _PLAIN_TAG_REST = re.compile(
 # ``<a>`` lost it; the parser never nests links, so the lazy match pairs it
 # with its own ``</a>``.
 _BARE_IMG = re.compile(r'<img(?:\s(?!src=)[a-z-]+="[^"]*")*>')
-_CANONICAL_IMG = re.compile(r'<img(?:\s[a-z-]+="[^"]*")*>')
-_IMG_SRC = re.compile(r'\ssrc="([^"]*)"')
 _BARE_LINK = re.compile(r"<a>(.*?)</a>", re.DOTALL)
 
 # The editor writes U+FFFC into an empty block; it carries no text.
 _OBJECT_REPLACEMENT = "\ufffc"
 
 
-def _safe_image_src(value: str, *, allow_placeholders: bool = False) -> str | None:
+def _safe_image_src(value: str) -> str | None:
     """The src if it is relative or on the configured media host, else ``None``.
 
     Mirrored by ``isSafeImageSrc`` (`lib/proof.tsx`).
     """
-    if allow_placeholders and value.startswith(PROOF_PLACEHOLDER_PREFIX):
-        # A bare prefix names no file; drop the image rather than 400 at intake.
-        return value if len(value) > len(PROOF_PLACEHOLDER_PREFIX) else None
     # Reject protocol-relative URLs before the relative-path return below
     # (``//attacker.example/pixel.gif`` would exfiltrate viewers' IP/UA).
     # Normalise like a browser (WHATWG): strip tab/CR/LF, backslash to slash,
@@ -195,31 +182,12 @@ def _check_size(html: str) -> None:
             )
 
 
-def _clean(
-    html: str,
-    *,
-    allow_images: bool,
-    allow_placeholders: bool,
-    src_map: Mapping[str, str] | None = None,
-) -> str:
-    # ammonia parses every ``href`` / ``src`` with the url crate before the
-    # filter runs, and ``placeholder://<filename>`` puts the filename where a
-    # host goes, so a space in it would fail that parse. Swapping the prefix
-    # for a per-call relative path keeps the value for the filter to judge.
-    marker = f"/{secrets.token_hex(16)}/"
-    if allow_placeholders:
-        html = html.replace(PROOF_PLACEHOLDER_PREFIX, marker)
-
+def _clean(html: str, *, allow_images: bool) -> str:
     def attribute_filter(tag: str, attr: str, value: str) -> str | None:
-        if allow_placeholders and value.startswith(marker):
-            value = PROOF_PLACEHOLDER_PREFIX + value[len(marker) :]
         if tag == "a" and attr == "href":
             return safe_link_href(value)
         if tag == "img" and attr == "src":
-            src = _safe_image_src(value, allow_placeholders=allow_placeholders)
-            if src is not None and src_map is not None:
-                return src_map.get(src, src)
-            return src
+            return _safe_image_src(value)
         return value
 
     cleaned = nh3.clean(
@@ -231,16 +199,13 @@ def _clean(
         link_rel=None,
         url_schemes={"http", "https"},
     )
-    cleaned = _BARE_LINK.sub(r"\1", _BARE_IMG.sub("", cleaned)).replace(_OBJECT_REPLACEMENT, "")
-    if allow_placeholders:
-        cleaned = cleaned.replace(marker, PROOF_PLACEHOLDER_PREFIX)
-    return cleaned
+    return _BARE_LINK.sub(r"\1", _BARE_IMG.sub("", cleaned)).replace(_OBJECT_REPLACEMENT, "")
 
 
-def sanitize_html(html: str, *, allow_images: bool = True, allow_placeholders: bool = False) -> str:
+def sanitize_html(html: str, *, allow_images: bool = True) -> str:
     """The canonical, allowlisted form of a rich-text body; raises ValueError over a cap."""
     _check_size(html)
-    cleaned = _clean(html, allow_images=allow_images, allow_placeholders=allow_placeholders)
+    cleaned = _clean(html, allow_images=allow_images)
     reader = _Reader(cleaned)
     if reader.max_depth > _MAX_DEPTH:
         raise ValueError(f"Rich text exceeds max nesting depth ({_MAX_DEPTH})")
@@ -249,46 +214,16 @@ def sanitize_html(html: str, *, allow_images: bool = True, allow_placeholders: b
     return cleaned
 
 
-def rewrite_image_srcs(html: str, src_map: Mapping[str, Sequence[str]]) -> str:
-    """A sanitised proof body with each image whose src is in ``src_map`` shown once per mapped URL.
-
-    An image mapped to several URLs (the frames of a GIF) repeats in place, each
-    copy keeping its other attributes. The swap runs inside the sanitiser, so
-    the result stays canonical. Mapped URLs are ones storage minted, so they
-    skip the host check.
-    """
-    marker = f"{PROOF_PLACEHOLDER_PREFIX}{secrets.token_hex(16)}/"
-    flat = {src: urls[0] for src, urls in src_map.items() if urls}
-
-    def repeat(match: re.Match[str]) -> str:
-        tag = match.group(0)
-        src = _IMG_SRC.search(tag)
-        urls = src_map.get(unescape(src.group(1))) if src else None
-        if src is None or not urls:
-            return tag
-        copies = []
-        for url in urls:
-            placeholder = f"{marker}{len(flat)}"
-            flat[placeholder] = url
-            copies.append(tag[: src.start(1)] + placeholder + tag[src.end(1) :])
-        return "".join(copies)
-
-    expanded = _CANONICAL_IMG.sub(repeat, html)
-    return _clean(expanded, allow_images=True, allow_placeholders=True, src_map=flat)
-
-
 def html_from_text(text: str, *, image_srcs: list[str] | None = None) -> str:
     """One paragraph per non-blank line, then one ``img`` per src; empty input yields ``""``.
 
-    The srcs are ones storage minted, so like :func:`rewrite_image_srcs` they
-    skip the host check.
+    The srcs are ones storage minted, so they skip the host check.
     """
     paragraphs = "".join(
         f"<p>{html_escape(line, quote=False)}</p>" for line in text.split("\n") if line.strip()
     )
-    minted = {f"{PROOF_PLACEHOLDER_PREFIX}{i}": [src] for i, src in enumerate(image_srcs or [])}
-    images = "".join(f'<img src="{placeholder}">' for placeholder in minted)
-    return sanitize_html(paragraphs, allow_images=False) + rewrite_image_srcs(images, minted)
+    images = "".join(f'<img src="{html_escape(src, quote=True)}">' for src in (image_srcs or []))
+    return sanitize_html(paragraphs, allow_images=False) + images
 
 
 class _Reader(HTMLParser):

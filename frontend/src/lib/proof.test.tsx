@@ -199,10 +199,6 @@ describe("proofHasImage", () => {
     expect(proofHasImage("<img>")).toBe(false);
   });
 
-  it("counts a placeholder src, which is an image about to upload", () => {
-    expect(proofHasImage('<img src="placeholder://shot.jpg">')).toBe(true);
-  });
-
   it("finds an image nested inside another tag", () => {
     expect(proofHasImage('<blockquote><img src="https://x/y.jpg"></blockquote>')).toBe(true);
   });
@@ -272,7 +268,7 @@ describe("storedProofImages", () => {
   it("keeps the stored images the form still shows, in its order, once each", () => {
     const img = (src: string) => `<img src="${src}">`;
     const stored = `<p>x</p>${img("https://cdn/a.jpg")}${img("https://cdn/b.jpg")}`;
-    const form = `${img("https://cdn/b.jpg")}${img("placeholder://new.jpg")}${img("https://cdn/a.jpg")}${img("https://cdn/b.jpg")}`;
+    const form = `${img("https://cdn/b.jpg")}${img("https://cdn/new.jpg")}${img("https://cdn/a.jpg")}${img("https://cdn/b.jpg")}`;
     expect(storedProofImages(form, stored)).toEqual(["https://cdn/b.jpg", "https://cdn/a.jpg"]);
     expect(storedProofImages(form, null)).toEqual([]);
   });

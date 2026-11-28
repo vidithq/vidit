@@ -8,7 +8,6 @@ so teardown sees a clean session.
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 
 import pytest
@@ -29,10 +28,9 @@ from tests._fixtures import make_event
 from tests.conftest import login_as
 from tests.events._helpers import (
     client,
-    proof_file_part,
-    proof_form_field,
     source_spec,
     sources_field,
+    staged_proof,
 )
 
 
@@ -224,21 +222,20 @@ def test_a_source_holds_each_url_once(db, author):
 
 
 def test_geolocate_rejects_missing_coordinates_at_the_form_boundary(db, author, conflict):
-    """``lat`` / ``lng`` are required Form fields, so omitting them 422s before the
+    """``lat`` / ``lng`` are required fields, so omitting them 422s before the
     service or the CHECK is reached."""
     geo = make_event(db, author=author, status=STATUS_DETECTED, with_media=True)
     [source] = geo.sources
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "No coordinates supplied",
             "occurred_date": "2026-05-01",
-            "conflict_ids": json.dumps([str(conflict.id)]),
+            "conflict_ids": [str(conflict.id)],
             "sources": sources_field(source_spec(id=str(source.id), media_id=str(source.media.id))),
-            "proof": proof_form_field(),
+            "proof": staged_proof(author),
         },
-        files=[proof_file_part()],
     )
     assert response.status_code == 422
 

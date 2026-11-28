@@ -6,7 +6,6 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, time
 
-from fastapi import UploadFile
 from geoalchemy2.elements import WKBElement
 from sqlalchemy.orm import Session
 
@@ -15,6 +14,7 @@ from app.models.event import Event
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.source import SourceCreate
+from app.services import uploads
 from app.services.evidence_intake import attach_evidence_and_commit
 
 from .rules import (
@@ -38,7 +38,6 @@ class EventForm:
     tag_ids: list[uuid.UUID]
     conflict_ids: list[uuid.UUID]
     sources: list[SourceCreate]
-    proof_files: list[UploadFile]
 
 
 @dataclass(frozen=True)
@@ -87,16 +86,23 @@ def write_form(
         geo.conflicts = prepared.conflicts
 
 
-async def commit_form(
-    db: Session, geo: Event, form: EventForm, prepared: PreparedForm, *, sweep_context: str
+def commit_form(
+    db: Session,
+    geo: Event,
+    prepared: PreparedForm,
+    *,
+    uploader: User,
+    sweep_context: str,
 ) -> Event:
-    """Write the sources onto the flushed ``geo``, then attach the proof images and commit."""
+    """Write the sources onto the flushed ``geo``, promote staged proof images, and commit."""
     removed = apply_sources(db, geo, prepared.sources)
-    await attach_evidence_and_commit(
+    attach_evidence_and_commit(
         db,
         event=geo,
         proof_html=prepared.proof,
-        proof_files=form.proof_files,
+        take_proof_uploads=lambda keys: uploads.take_proof_uploads(
+            db, uploader=uploader, storage_keys=keys
+        ),
         sweep_context=sweep_context,
         removed=removed,
     )

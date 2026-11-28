@@ -13,8 +13,7 @@ from app.models.source import EVIDENCE_LEVELS, Source
 # :func:`sanitize.extract_image_srcs` on a canonical body: ``<img`` there is
 # always markup (text escapes ``<``), and every attribute is a `` name="value"``
 # token whose value escapes ``"``, so walking the tokens finds a real ``src``
-# and never one spelled inside a value. ``placeholder://`` srcs never persist,
-# so no prefix test is needed.
+# and never one spelled inside a value.
 _PROOF_IMAGE_PATTERN = r'<img(\s[a-z-]+="[^"]*")*\ssrc="'
 
 

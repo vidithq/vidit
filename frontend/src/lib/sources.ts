@@ -11,7 +11,8 @@ import { DOCUMENT_SOURCE_KINDS, EVIDENCE_LEVELS, MAX_LINKS_PER_SOURCE, MAX_SOURC
 /** One source of an event, in the event's source order. */
 export type Source = components["schemas"]["SourceRead"];
 type SourceLink = components["schemas"]["SourceLinkRead"];
-/** A staged source file (`POST /uploads`), referenced by a source's `upload_id`. */
+/** A staged file (`POST /uploads`), referenced by a source's `upload_id` or a proof body's
+ *  `storage_url`. */
 export type Upload = components["schemas"]["UploadRead"];
 type LinkUpload = components["schemas"]["LinkUploadRead"];
 export type SourceLevel = Source["level"];
@@ -384,6 +385,15 @@ export async function uploadSourceFile(file: File): Promise<Upload[]> {
   return apiFetch<Upload[]>("/uploads", { method: "POST", body: fd });
 }
 
+/** `POST /uploads` with `purpose=proof`: stage one proof image before the event write that
+ *  references its `storage_url`. A GIF stages one PNG per frame, in frame order. */
+export async function uploadProofImage(file: File): Promise<Upload[]> {
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("purpose", "proof");
+  return apiFetch<Upload[]>("/uploads", { method: "POST", body: fd });
+}
+
 const X_HOST_RE = /^(?:www\.)?(?:x|twitter)\.com$/i;
 const X_STATUS_PATH_RE = /^\/(?:\w+\/status|i\/web\/status)\/\d+/i;
 const TELEGRAM_HOST_RE = /^(?:www\.)?t\.me$/i;
@@ -477,10 +487,10 @@ const SOURCE_ERROR_MESSAGES = {
   source_not_found: "A source changed since this form loaded. Reload the page and try again.",
   source_media_not_found:
     "A source file changed since this form loaded. Reload the page and try again.",
-  upload_not_found: "A source file upload was not found. Remove the file and upload it again.",
-  upload_expired: "A source file upload expired. Remove the file and upload it again.",
+  upload_not_found: "A staged file upload was not found. Remove the file and upload it again.",
+  upload_expired: "A staged file upload expired. Remove the file and upload it again.",
   too_many_uploads:
-    "You have too many source files waiting to be used. Submit the forms that use them, or wait a day for them to expire.",
+    "You have too many staged files waiting to be used. Submit the forms that use them, or wait a day for them to expire.",
   conflict_required: "Pick at least one conflict.",
 } satisfies Partial<Record<ErrorCode, string>>;
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 
 import pytest
@@ -91,17 +90,17 @@ def test_the_staged_copy_fills_the_detections_source_on_the_publish(db, author, 
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
         headers=login_as(client, author),
-        data={
+        json={
             "title": "Strike",
-            "lat": "48.5",
-            "lng": "34.5",
+            "lat": 48.5,
+            "lng": 34.5,
             "occurred_date": "2026-05-01",
             "proof": geo.proof,
-            "conflict_ids": json.dumps([str(conflict.id)]),
+            "conflict_ids": [str(conflict.id)],
             "sources": sources_field(
                 source_spec(SOURCE_URL, id=str(source.id), upload_id=staged["id"])
             ),
-            "version_no": "0",
+            "version_no": 0,
         },
     )
 

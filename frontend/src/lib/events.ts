@@ -170,50 +170,37 @@ export interface EventWriteInput {
   occurred_date?: string;
   /** Optional ISO `HH:MM`, UTC; omitted clears it. */
   occurred_time?: string;
+  /** Proof HTML; inline images reference staged (`POST /uploads` with `purpose=proof`) or stored
+   *  storage URLs. */
   proof?: string | null;
   /** Replaces the tag set wholesale. */
   tag_ids: string[];
   /** Replaces the conflict set wholesale. */
   conflict_ids: string[];
-  /** Inline proof images, uploaded with the write; matched to `placeholder://<filename>` srcs,
-   *  which the server rewrites. */
-  proof_files: File[];
 }
 
-/** The multipart body every event write posts. Source files never travel here: each one
- *  uploads first (`POST /uploads`) and the source names it. */
-function eventFormData(input: EventWriteInput): FormData {
-  const fd = new FormData();
-  fd.append("title", input.title);
-  // Both-or-neither, matching the backend.
-  if (input.lat !== undefined && input.lng !== undefined) {
-    fd.append("lat", String(input.lat));
-    fd.append("lng", String(input.lng));
-  }
-  fd.append("sources", JSON.stringify(input.sources));
-  if (input.occurred_date) fd.append("occurred_date", input.occurred_date);
-  if (input.occurred_time) fd.append("occurred_time", input.occurred_time);
-  if (input.proof) fd.append("proof", input.proof);
-  if (input.tag_ids.length > 0) fd.append("tag_ids", JSON.stringify(input.tag_ids));
-  if (input.conflict_ids.length > 0) {
-    fd.append("conflict_ids", JSON.stringify(input.conflict_ids));
-  }
-  for (const file of input.proof_files) fd.append("proof_files", file);
-  return fd;
+/** The JSON body every event write posts. Source files and proof images stage first through
+ *  `POST /uploads` and are referenced by `upload_id` or `storage_url`. */
+function eventWriteBody(input: EventWriteInput) {
+  const hasCoords = input.lat !== undefined && input.lng !== undefined;
+  return {
+    title: input.title,
+    ...(hasCoords && { lat: input.lat, lng: input.lng }),
+    sources: input.sources,
+    ...(input.occurred_date && { occurred_date: input.occurred_date }),
+    ...(input.occurred_time && { occurred_time: input.occurred_time }),
+    ...(input.proof !== undefined && input.proof !== null && { proof: input.proof }),
+    tag_ids: input.tag_ids,
+    conflict_ids: input.conflict_ids,
+  };
 }
 
 /** The analysts a publish invites to share the credit, by username. Only the two publishing
  *  writes take them. */
-function appendGeolocatorInvites(fd: FormData, usernames: string[] = []): void {
-  if (usernames.length === 0) return;
-  fd.append(
-    "geolocator_invites",
-    JSON.stringify(usernames.map((username) => ({ username }))),
-  );
-}
-
-function postEventForm<T>(path: string, fd: FormData, method: "POST" | "PUT" = "POST"): Promise<T> {
-  return apiFetch<T>(path, { method, body: fd });
+function geolocatorInvites(usernames?: string[]) {
+  return usernames && usernames.length > 0
+    ? { geolocator_invites: usernames.map((username) => ({ username })) }
+    : {};
 }
 
 /** `POST /events/{id}/versions`: publishes a request or a detection (version 0 becomes version
@@ -225,11 +212,16 @@ export function saveVersion(
   id: string,
   input: EventWriteInput & { note?: string; version_no: number; geolocator_invites?: string[] }
 ): Promise<EventDetail> {
-  const fd = eventFormData(input);
-  if (input.note?.trim()) fd.append("note", input.note.trim());
-  fd.append("version_no", String(input.version_no));
-  appendGeolocatorInvites(fd, input.geolocator_invites);
-  return postEventForm(`/events/${id}/versions`, fd);
+  const note = input.note?.trim();
+  return apiFetch<EventDetail>(`/events/${id}/versions`, {
+    method: "POST",
+    body: JSON.stringify({
+      ...eventWriteBody(input),
+      version_no: input.version_no,
+      ...(note && { note }),
+      ...geolocatorInvites(input.geolocator_invites),
+    }),
+  });
 }
 
 // Version history: reads behind /events/{id}/history and /vN.
@@ -599,26 +591,36 @@ export function eventVersioned(
   };
 }
 
-/** `POST /events` (multipart); returns the new id. */
+/** `POST /events`; returns the new id. */
 export function createEvent(
   input: EventWriteInput & { geolocator_invites?: string[] }
 ): Promise<{ id: string }> {
-  const fd = eventFormData(input);
-  appendGeolocatorInvites(fd, input.geolocator_invites);
-  return postEventForm("/events", fd);
+  return apiFetch<{ id: string }>("/events", {
+    method: "POST",
+    body: JSON.stringify({
+      ...eventWriteBody(input),
+      ...geolocatorInvites(input.geolocator_invites),
+    }),
+  });
 }
 
-/** Open a request: `POST /events/requests` (multipart). The coordinate guess is optional and
- *  the floor is a direct or indirect source with a file. */
+/** Open a request: `POST /events/requests`. The coordinate guess is optional and the floor is a
+ *  direct or indirect source with a file. */
 export function createEventRequest(input: EventWriteInput): Promise<EventDetail> {
-  return postEventForm("/events/requests", eventFormData(input));
+  return apiFetch<EventDetail>("/events/requests", {
+    method: "POST",
+    body: JSON.stringify(eventWriteBody(input)),
+  });
 }
 
 /** Correct an open request: `PUT /events/{id}/request`, owner-only, `requested`-only. No
  *  version is filed (a request is a question, not a vouched claim): the row is overwritten.
  *  Posting no guess clears it. */
 export function updateEventRequest(id: string, input: EventWriteInput): Promise<EventDetail> {
-  return postEventForm(`/events/${id}/request`, eventFormData(input), "PUT");
+  return apiFetch<EventDetail>(`/events/${id}/request`, {
+    method: "PUT",
+    body: JSON.stringify(eventWriteBody(input)),
+  });
 }
 
 /** `POST /events/import-from-tweet`: runs detection over one of your own X posts and

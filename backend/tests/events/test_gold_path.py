@@ -24,8 +24,7 @@ from tests._fixtures import TINY_JPEG, reap_users, zip_bytes
 from tests.events._helpers import (
     WORLD_BBOX,
     client,
-    proof_file_part,
-    proof_form_field,
+    proof_html,
     source_spec,
     sources_field,
 )
@@ -185,16 +184,23 @@ def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_cod
             files={"file": ("footage.jpg", TINY_JPEG, "image/jpeg")},
         )
         assert staged.status_code == 201, staged.text
+        staged_proof_upload = client.post(
+            "/api/v1/uploads",
+            headers=auth_headers,
+            data={"purpose": "proof"},
+            files={"file": ("proof-1.jpg", TINY_JPEG, "image/jpeg")},
+        )
+        assert staged_proof_upload.status_code == 201, staged_proof_upload.text
         geolocated = client.post(
             f"/api/v1/events/{event_id}/versions",
-            data={
+            json={
                 "title": "Depot strike, verified",
-                "lat": "48.213",
-                "lng": "37.512",
+                "lat": 48.213,
+                "lng": 37.512,
                 "occurred_date": "2025-11-12",
-                "version_no": "0",
-                "proof": proof_form_field(),
-                "conflict_ids": json.dumps([str(conflict.id)]),
+                "version_no": 0,
+                "proof": proof_html(staged_proof_upload.json()[0]["storage_url"]),
+                "conflict_ids": [str(conflict.id)],
                 "sources": sources_field(
                     source_spec(
                         f"https://x.com/{handle}/status/{_TWEET_ID}",
@@ -203,7 +209,6 @@ def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_cod
                     )
                 ),
             },
-            files=[proof_file_part()],
             headers=auth_headers,
         )
         assert geolocated.status_code == 200, geolocated.text
@@ -217,12 +222,12 @@ def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_cod
         # Frozen: a second publish from the version 0 form 409s.
         frozen = client.post(
             f"/api/v1/events/{event_id}/versions",
-            data={
+            json={
                 "title": "x",
-                "lat": "1",
-                "lng": "1",
+                "lat": 1.0,
+                "lng": 1.0,
                 "occurred_date": "2025-11-12",
-                "version_no": "0",
+                "version_no": 0,
                 "sources": sources_field(source_spec("https://example.com/s")),
             },
             headers=auth_headers,

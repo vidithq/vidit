@@ -894,9 +894,8 @@ async def open_request(
                     _declared_shape(draft, has_footage=True)
                 )
             ],
-            proof_files=[],
         )
-        row = await submit_request(
+        row = submit_request(
             db, current_user=owner, form=form, provenance=_provenance(draft, "bot")
         )
     except EvidenceIntakeError:

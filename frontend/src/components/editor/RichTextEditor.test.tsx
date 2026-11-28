@@ -1,13 +1,15 @@
-import { StrictMode, type FormEvent } from "react";
+import { type FormEvent } from "react";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { en } from "@blocknote/core/locales";
 import type { useCreateBlockNote } from "@blocknote/react";
 
 import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
+import { ApiError } from "@/lib/api";
+import type { Upload } from "@/lib/sources";
 import { tinyGif } from "@/test/gif";
 
-import RichTextEditor, { previewUrl, referencedProofFiles } from "./RichTextEditor";
+import RichTextEditor from "./RichTextEditor";
 
 // The created editor, so a test drives edits through BlockNote's own API (jsdom has no typing).
 let editor: ReturnType<typeof useCreateBlockNote>;
@@ -20,11 +22,10 @@ vi.mock("@blocknote/react", async (importOriginal) => {
   };
 });
 
-// jsdom decodes no image: a test names the frames a GIF splits into.
-const splitGif = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/proofImages", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/proofImages")>()),
-  splitGif,
+const uploadProofImage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/sources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sources")>()),
+  uploadProofImage,
 }));
 
 // The toolbar positions itself from the selection's rects, which jsdom's Range does not implement.
@@ -33,47 +34,19 @@ beforeAll(() => {
   Range.prototype.getBoundingClientRect = () => new DOMRect();
 });
 
-const png = (name: string) => new File(["x"], name, { type: "image/png" });
-
-describe("referencedProofFiles", () => {
-  const a = { placeholder: "placeholder://a.png", previewUrl: "blob:a", file: png("a.png") };
-  const b = { placeholder: "placeholder://b.png", previewUrl: "blob:b", file: png("b.png") };
-
-  it("keeps the files the body still shows, in staging order", () => {
-    const html = '<p>x</p><img src="placeholder://b.png"><img src="placeholder://a.png">';
-    expect(referencedProofFiles(html, [a, b])).toEqual([a.file, b.file]);
-  });
-
-  it("drops a file whose image was deleted", () => {
-    expect(referencedProofFiles('<img src="placeholder://a.png">', [a, b])).toEqual([a.file]);
-  });
-
-  it("ignores a placeholder that only appears as text or a link", () => {
-    const html = '<p>placeholder://a.png <a href="placeholder://b.png">b</a></p>';
-    expect(referencedProofFiles(html, [a, b])).toEqual([]);
-  });
-
-  it("stages nothing for an uploaded image's media-host src", () => {
-    expect(referencedProofFiles('<img src="https://cdn.test/p.jpg">', [a])).toEqual([]);
-  });
+beforeEach(() => {
+  uploadProofImage.mockReset();
 });
 
-describe("previewUrl", () => {
-  const a = { placeholder: "placeholder://a.png", previewUrl: "blob:a", file: png("a.png") };
-
-  it("previews a staged image from its blob URL", () => {
-    expect(previewUrl("placeholder://a.png", [a])).toBe("blob:a");
-  });
-
-  it("never hands an img a placeholder src, staged or not", () => {
-    const src = previewUrl("placeholder://gone.png", [a]);
-    expect(src.startsWith("placeholder://")).toBe(false);
-    expect(src.startsWith("data:image/")).toBe(true);
-  });
-
-  it("loads a stored image from its own URL", () => {
-    expect(previewUrl("https://media.example/proof.jpg", [a])).toBe("https://media.example/proof.jpg");
-  });
+const png = (name: string) => new File(["x"], name, { type: "image/png" });
+const staged = (id: string, name = `${id}.png`): Upload => ({
+  id,
+  kind: "image",
+  purpose: "proof",
+  sha256: "0".repeat(64),
+  original_filename: name,
+  storage_url: `https://cdn.test/proof/u1/${name}`,
+  expires_at: "2099-01-01T00:00:00Z",
 });
 
 describe("RichTextEditor", () => {
@@ -95,71 +68,50 @@ describe("RichTextEditor", () => {
     expect(box().className).toContain(FORM_INVALID_FIELD);
   });
 
-  it("emits the typed text as HTML and stages only the images the body still shows", async () => {
+  it("stages a picked image through POST /uploads and emits its storage_url in HTML", async () => {
     const onChange = vi.fn();
-    const onProofFilesChange = vi.fn();
-    render(<RichTextEditor onChange={onChange} onProofFilesChange={onProofFilesChange} />);
-    const kept = png("kept.png");
-    const dropped = png("dropped.png");
+    const onUploadingChange = vi.fn();
+    const uploaded = staged("p1", "kept.png");
+    uploadProofImage.mockResolvedValueOnce([uploaded]);
+    render(<RichTextEditor onChange={onChange} onUploadingChange={onUploadingChange} />);
+    const file = png("kept.png");
 
     await act(async () => {
-      const keptUrl = await editor.uploadFile!(kept);
-      await editor.uploadFile!(dropped);
+      const url = await editor.uploadFile!(file);
       editor.replaceBlocks(editor.document, [
         { type: "paragraph", content: "Ruins north of the rail yard" },
         { type: "paragraph" },
-        { type: "image", props: { url: keptUrl as string } },
+        { type: "image", props: { url: url as string } },
       ]);
     });
 
-    await waitFor(() => expect(onProofFilesChange).toHaveBeenLastCalledWith([kept]));
+    expect(uploadProofImage).toHaveBeenCalledWith(file);
+    expect(onUploadingChange).toHaveBeenNthCalledWith(1, true);
+    expect(onUploadingChange).toHaveBeenLastCalledWith(false);
     const html = onChange.mock.lastCall![0] as string;
     expect(html).toContain("Ruins north of the rail yard");
+    expect(html).toContain(uploaded.storage_url);
     expect(html).not.toContain("\uFFFC");
   });
 
-  it("keeps a staged image across a remount", async () => {
-    const first = vi.fn();
-    const mounted = render(<RichTextEditor onChange={() => {}} onProofFilesChange={first} />);
-    const file = png("frame.png");
+  it("removes the block and prints the refusal when staging fails", async () => {
+    uploadProofImage.mockRejectedValueOnce(new ApiError("Too many", 429, "too_many_uploads"));
+    const onUploadingChange = vi.fn();
+    const { findByRole } = render(
+      <RichTextEditor onChange={() => {}} onUploadingChange={onUploadingChange} />,
+    );
+
     await act(async () => {
-      const url = (await editor.uploadFile!(file)) as string;
-      editor.replaceBlocks(editor.document, [{ type: "image", props: { url } }]);
+      editor.replaceBlocks(editor.document, [{ type: "image" }]);
+      const blockId = editor.document[0].id;
+      const url = await editor.uploadFile!(png("bad.png"), blockId);
+      expect(url).toBe("");
+      await new Promise((done) => setTimeout(done));
     });
-    await waitFor(() => expect(first).toHaveBeenLastCalledWith([file]));
-    const html = editor.blocksToHTMLLossy(editor.document);
-    mounted.unmount();
 
-    const second = vi.fn();
-    const { container } = render(
-      <RichTextEditor
-        onChange={() => {}}
-        onProofFilesChange={second}
-        initialContent={html}
-        initialProofFiles={[file]}
-      />,
-    );
-    await waitFor(() => expect(container.querySelector("img")?.src).toMatch(/^blob:/));
-    act(() => {
-      editor.insertBlocks([{ type: "paragraph", content: "More" }], editor.document[0], "after");
-    });
-    await waitFor(() => expect(second).toHaveBeenLastCalledWith([file]));
-  });
-
-  it("previews its seeded images through a dev double mount", async () => {
-    const file = png("frame.png");
-    const { container } = render(
-      <StrictMode>
-        <RichTextEditor
-          onChange={() => {}}
-          initialContent='<img src="placeholder://frame.png">'
-          initialProofFiles={[file]}
-        />
-      </StrictMode>,
-    );
-    await waitFor(() => expect(container.querySelector("img")?.src).toMatch(/^blob:/));
-    await act(() => new Promise((done) => setTimeout(done, 10)));
-    expect(container.querySelector("img")?.src).toMatch(/^blob:/);
+    expect(await findByRole("alert")).toHaveTextContent(/too many staged files/i);
+    expect(editor.document.some((b: { type: string }) => b.type === "image")).toBe(false);
+    expect(onUploadingChange).toHaveBeenLastCalledWith(false);
   });
 
   describe("a GIF", () => {
@@ -179,21 +131,24 @@ describe("RichTextEditor", () => {
       return url;
     }
 
-    it("goes in as one image per frame, in frame order", async () => {
-      const frames = ["scan-1.png", "scan-2.png", "scan-3.png", "scan-4.png"].map(png);
-      splitGif.mockResolvedValueOnce(frames);
-      const onProofFilesChange = vi.fn();
-      render(<RichTextEditor onChange={() => {}} onProofFilesChange={onProofFilesChange} />);
+    it("goes in as one image per frame returned by the server, in frame order", async () => {
+      const frames = [1, 2, 3, 4].map((n) => staged(`f${n}`, `scan-${n}.png`));
+      uploadProofImage.mockResolvedValueOnce(frames);
+      const onChange = vi.fn();
+      render(<RichTextEditor onChange={onChange} />);
 
-      expect(await pick(gif(4))).toBe("placeholder://scan-1.png");
-      expect(splitGif).toHaveBeenLastCalledWith(expect.any(File), 4);
-      expect(editor.document.filter((b: { type: string }) => b.type === "image")).toHaveLength(4);
-      await waitFor(() => expect(onProofFilesChange).toHaveBeenLastCalledWith(frames));
+      expect(await pick(gif(4))).toBe(frames[0].storage_url);
+      expect(uploadProofImage).toHaveBeenCalledTimes(1);
+      const images = editor.document.filter((b: { type: string }) => b.type === "image");
+      expect(images).toHaveLength(4);
+      expect(images.map((b: { props: { url: string } }) => b.props.url)).toEqual(
+        frames.map((f) => f.storage_url),
+      );
     });
 
     it("shows the split in the block that picked it, then says what it became", async () => {
-      let split: (files: File[]) => void = () => {};
-      splitGif.mockReturnValueOnce(new Promise((done) => (split = done)));
+      let finish: (uploads: Upload[]) => void = () => {};
+      uploadProofImage.mockReturnValueOnce(new Promise<Upload[]>((done) => (finish = done)));
       const { container } = render(<RichTextEditor onChange={() => {}} />);
       let blockId = "";
       let url: Promise<unknown> = Promise.resolve();
@@ -211,7 +166,7 @@ describe("RichTextEditor", () => {
       );
 
       await act(async () => {
-        split(["scan-1.png", "scan-2.png", "scan-3.png"].map(png));
+        finish([1, 2, 3].map((n) => staged(`f${n}`, `scan-${n}.png`)));
         editor.updateBlock(blockId, { props: { url: (await url) as string } });
         await new Promise((done) => setTimeout(done));
       });
@@ -220,14 +175,7 @@ describe("RichTextEditor", () => {
       expect(container).not.toHaveTextContent("Splitting");
     });
 
-    it("goes in whole where the browser cannot split it", async () => {
-      splitGif.mockResolvedValueOnce(null);
-      render(<RichTextEditor onChange={() => {}} />);
-      expect(await pick(gif(2))).toBe("placeholder://scan.gif");
-      expect(editor.document.filter((b: { type: string }) => b.type === "image")).toHaveLength(1);
-    });
-
-    it("is refused past six frames, leaving no image and saying why", async () => {
+    it("is refused past six frames without uploading, leaving no image and saying why", async () => {
       const { findByRole, queryByText } = render(<RichTextEditor onChange={() => {}} />);
       expect(await pick(gif(7))).toBe("");
 
@@ -235,7 +183,7 @@ describe("RichTextEditor", () => {
         "This GIF holds 7 frames, and a GIF may hold at most 6. Insert a GIF of 6 frames or fewer.",
       );
       expect(editor.document.some((b: { type: string }) => b.type === "image")).toBe(false);
-      expect(splitGif).not.toHaveBeenCalledWith(expect.any(File), 7);
+      expect(uploadProofImage).not.toHaveBeenCalled();
       expect(queryByText(/Splitting|became/)).toBeNull();
     });
   });

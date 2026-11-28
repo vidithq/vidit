@@ -1396,10 +1396,10 @@ flowchart LR
     direction TB
     editor["`**RichTextEditor**
     BlockNote, schema cut to the allowlist; emits blocksToHTMLLossy`"]:::shared
-    staged["`**uploadFile**, **resolveFileUrl**
-    stage the picked file under placeholder://name, preview it from a blob URL`"]:::shared
+    staged["`**uploadFile**
+    stages the picked image via POST /uploads (purpose=proof) and inserts storage_url`"]:::shared
     form["`**the form**
-    proof or description HTML, plus proof_files[] still referenced`"]:::spec
+    JSON event write with proof or description HTML`"]:::spec
     text["`**htmlText**
     plain-text projection the description counter measures`"]:::shared
     editor --> form
@@ -1410,7 +1410,7 @@ flowchart LR
   subgraph server [Server]
     direction TB
     intake["`**intake**
-    rewrites each placeholder:// src to the stored media URL`"]:::spec
+    promotes staged proof uploads cited in proof into media rows`"]:::spec
     sanitize["`**sanitize.py**
     nh3 tag and attribute allowlist, safe_link_href, _safe_image_src`"]:::core
     stored["`**TEXT column**
@@ -1437,7 +1437,7 @@ flowchart LR
 
 #### Images
 
-An image uploads at publish under a placeholder; the server matches each file to its placeholder by filename.
+A picked proof image stages at once through `POST /uploads` with `purpose=proof` and embeds its `storage_url` in the proof HTML. The event write promotes each staged upload the proof cites into a `media` row in the same transaction.
 
 #### Storage
 
