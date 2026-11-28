@@ -4,7 +4,7 @@ from app.models.approval_request import ApprovalRequest
 from app.models.archive_import_job import ArchiveImportJob
 from app.models.audit_log import AuditLog
 from app.models.bot_mention import BotCatchUpCursor, BotMention
-from app.models.case import Case, CaseEvent
+from app.models.case import Case, CaseEvent, CaseSource, case_conflicts, case_tags
 from app.models.conflict import Conflict, event_conflicts
 from app.models.content_report import ContentReport
 from app.models.event import (

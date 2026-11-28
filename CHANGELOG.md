@@ -6,6 +6,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ### Added
 
+- Cases carry OSA 0.3.0 metadata (`topics`, `license`, `origin`, `withdrawn`, `osa_id`), direct `case_tags` and `case_conflicts` links, and ordered collected sources via `POST /cases/{id}/sources` and `DELETE /cases/{id}/sources/{source_id}` with orphan-source cleanup.
 - `POST /uploads` and every media read carry `original_sha256` (the pre-strip digest when intake re-encoded the file) and `mime`; media reads also carry optional `credit` and `license`, writable on source and proof media.
 - `GET /conflicts/suggested` returns your most used conflicts, filled with the platform's, and the event forms offer the top three as one-click pills under the conflict search.
 - `/profile/{username}/detections` opens the active detection directly in the edit form beside a persistent queue rail on wide screens (with a compact bar and queue sheet on narrow screens) and syncs the selected detection in `?id=`; `/profile/{username}/detections/review` redirects there.

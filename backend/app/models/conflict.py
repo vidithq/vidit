@@ -50,6 +50,7 @@ class Conflict(Base):
     created_at: Mapped[CreatedAt]
 
     events = relationship("Event", secondary=event_conflicts, back_populates="conflicts")
+    cases = relationship("Case", secondary="case_conflicts", back_populates="conflicts")
 
     __table_args__ = (
         literal_check("origin", ConflictOrigin, "ck_conflicts_origin_valid"),

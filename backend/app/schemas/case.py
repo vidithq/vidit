@@ -2,10 +2,13 @@ import uuid
 from datetime import date, datetime
 from typing import Self
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.event import TITLE_MAX_LENGTH
 from app.models.media import MediaKind, MediaRole
+from app.schemas.conflict import ConflictRead
+from app.schemas.osa import OsaLicense, OsaOrigin, OsaTopic, OsaWithdrawn
+from app.schemas.source import LIST_PARSE_CEILING, SourceCreate, SourceRead
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
 from app.services.event_filters import EventFilters
@@ -26,6 +29,14 @@ class CaseWrite(BaseModel):
 
     title: str = Field(min_length=1, max_length=TITLE_MAX_LENGTH)
     description: str
+    topics: list[OsaTopic] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    tag_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    conflict_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    source_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    license: OsaLicense = None
+    origin: OsaOrigin | None = None
+    withdrawn: OsaWithdrawn | None = None
+    osa_id: uuid.UUID | None = None
 
     @field_validator("title")
     @classmethod
@@ -35,9 +46,21 @@ class CaseWrite(BaseModel):
             raise ValueError("must not be empty")
         return cleaned
 
+    @field_validator("topics")
+    @classmethod
+    def _distinct_topics(cls, values: list[str]) -> list[str]:
+        if len(set(values)) != len(values):
+            raise ValueError("topics must not contain duplicates")
+        return values
+
+    @field_validator("tag_ids", "conflict_ids", "source_ids")
+    @classmethod
+    def _unique_uuids(cls, values: list[uuid.UUID]) -> list[uuid.UUID]:
+        return list(dict.fromkeys(values))
+
 
 class CaseCreate(CaseWrite):
-    """Body of ``POST /cases``: title, description and the opening events."""
+    """Body of ``POST /cases``: title, description, optional OSA metadata, and opening events."""
 
     event_ids: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_CREATE_EVENTS)
 
@@ -48,8 +71,27 @@ class CaseCreate(CaseWrite):
 
 
 class CaseUpdate(CaseWrite):
-    """Body of ``PATCH /cases/{id}``: title and description together,
-    under the create's caps, so one request states what the case is."""
+    """Body of ``PATCH /cases/{id}``: title and description together, plus optional OSA fields.
+    Omitted optional fields keep their stored values."""
+
+
+class CaseSourceAdd(BaseModel):
+    """Body of ``POST /cases/{id}/sources``: attach an existing source by ``source_id``
+    or create a new collected source via ``source``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: uuid.UUID | None = None
+    source: SourceCreate | None = None
+    position: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> Self:
+        if (self.source_id is None) == (self.source is None):
+            raise ValueError("send exactly one of source_id or source")
+        if self.source is not None and self.source.id is not None:
+            raise ValueError("new case source must not carry an id; use source_id to attach")
+        return self
 
 
 class CaseCoverTile(BaseModel):
@@ -62,22 +104,36 @@ class CaseCoverTile(BaseModel):
 
 
 class CaseRead(BaseModel):
-    """One case as every read surface renders it. The counts, dates, cover and tags are
-    computed at read time over the events the case may show."""
+    """One case as every list and card surface renders it. The counts, dates, cover and derived
+    tags are computed at read time over the events the case may show."""
 
     id: uuid.UUID
+    osa_id: uuid.UUID | None = None
     owner: AuthorRef
     title: str
     description: str
     description_text: str
     cover: list[CaseCoverTile]
+    topics: list[str] = Field(default_factory=list)
     tags: list[TagRead]
+    conflicts: list[ConflictRead] = Field(default_factory=list)
+    license: str | None = None
+    origin: OsaOrigin | None = None
+    withdrawn: OsaWithdrawn | None = None
     event_count: int
+    source_count: int = 0
     first_date: date | None
     last_date: date | None
     created_at: datetime
+    updated_at: datetime | None = None
     # Set only on a withheld case, which only an admin reads.
     hidden_at: datetime | None
+
+
+class CaseDetail(CaseRead):
+    """Full case read including collected sources in position order."""
+
+    sources: list[SourceRead] = Field(default_factory=list)
 
 
 class CaseMembershipRead(BaseModel):

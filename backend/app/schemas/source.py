@@ -1,9 +1,8 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import (
-    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -14,44 +13,27 @@ from pydantic import (
 
 from app.models.media import MediaKind, MediaRole
 from app.models.source import (
-    SOURCE_ORIGIN_TOOL_MAX_LENGTH,
     SOURCE_PUBLISHER_NAME_MAX_LENGTH,
     SOURCE_PUBLISHER_PLATFORM_MAX_LENGTH,
     SOURCE_TITLE_MAX_LENGTH,
-    SOURCE_URL_MAX_LENGTH,
     ArchiveProvider,
     CaptureDevice,
     PostedAtPrecision,
     SourceRole,
 )
 from app.schemas.media import MediaCredit, MediaLicense, MediaRead
+from app.schemas.osa import (
+    OsaOrigin,
+    OsaUrl,
+    UtcDatetime,
+    blank_is_none,
+    http_url_or_none,
+)
 from app.schemas.tag import TagRead
 from app.services.imagery import ImageryKind, ProviderGroup, SourceWarningCode
-from app.services.sanitize import safe_link_href
 
-SourceUrl = Annotated[str, StringConstraints(max_length=SOURCE_URL_MAX_LENGTH)]
-OSA_TOOL_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
-
-
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
-
-
-def _blank_is_none(value: str | None) -> str | None:
-    return (value or "").strip() or None
-
-
-def _http_url_or_none(value: str | None) -> str | None:
-    cleaned = _blank_is_none(value)
-    if cleaned is None:
-        return None
-    if safe_link_href(cleaned) is None:
-        raise ValueError("URL must be an http(s) link")
-    return cleaned
-
-
-# An instant without an offset reads as UTC, as the forms send it.
-UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
+SourceUrl = OsaUrl
+SourceOrigin = OsaOrigin
 
 # Bound on the lists a request may carry before the service counts them. The service owns the
 # product caps (``models/source.MAX_SOURCES_PER_EVENT``, ``MAX_LINKS_PER_SOURCE``) and answers
@@ -95,26 +77,8 @@ class SourcePublisher(BaseModel):
     ) = None
     url: SourceUrl | None = None
 
-    _blank_platform_is_none = field_validator("platform")(_blank_is_none)
-    _clean_url = field_validator("url")(_http_url_or_none)
-
-
-class SourceOrigin(BaseModel):
-    """Where a source was created (OSA origin)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    tool: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True,
-            max_length=SOURCE_ORIGIN_TOOL_MAX_LENGTH,
-            pattern=OSA_TOOL_PATTERN,
-        ),
-    ]
-    url: SourceUrl | None = None
-
-    _clean_url = field_validator("url")(_http_url_or_none)
+    _blank_platform_is_none = field_validator("platform")(blank_is_none)
+    _clean_url = field_validator("url")(http_url_or_none)
 
 
 class SourceLinkCreate(BaseModel):

@@ -35,6 +35,7 @@ from app.services.cases import (
 )
 from app.services.event_filters import visible_events
 from app.services.events.errors import EventNotFoundError
+from app.services.evidence_intake import StoredObject, sweep_unreferenced
 from app.services.row_locks import lock_row
 from app.services.sites import SiteNotFoundError, visible_sites
 
@@ -245,11 +246,16 @@ def resolve_report(
             "resolution": resolution,
         },
     )
+    case_sweep: list[StoredObject] = []
     if case is not None:
         erased = {"case_id": str(case.id), "title": case.title}
-        if erase_if_released(db, case=case):
+        released = erase_if_released(db, case=case)
+        if released is not None:
+            case_sweep = released
             log_admin_event(db, actor_id=actor_id, action="case_erased", target=erased)
     db.commit()
+    if case_sweep:
+        sweep_unreferenced(db, case_sweep, context=f"report {report.id} case erase")
     return report, hidden_changed
 
 

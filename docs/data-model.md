@@ -379,7 +379,16 @@ erDiagram
         VARCHAR title
         TEXT description "what the case holds, sanitized HTML"
         TEXT description_text "its plain-text projection"
+        TEXT_ARRAY topics "Wikidata QIDs"
+        VARCHAR license "nullable, SPDX identifier or http(s) URL"
+        VARCHAR origin_tool "nullable, originating OSA tool"
+        TEXT origin_url "nullable, originating record URL"
+        TIMESTAMPTZ withdrawn_at "nullable, owner withdrawal timestamp"
+        TEXT withdrawn_reason "nullable, owner withdrawal reason"
+        UUID osa_id "nullable, external OSA UUID, unique per owner"
+        JSONB osa_extensions "default {}, preserved OSA extensions"
         TIMESTAMPTZ hidden_at "nullable, admin takedown"
+        TIMESTAMPTZ deleted_at "nullable, pending erasure"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
@@ -388,6 +397,24 @@ erDiagram
         UUID case_id FK
         UUID event_id FK
         TIMESTAMPTZ added_at
+    }
+
+    case_sources {
+        UUID case_id PK,FK
+        UUID source_id PK,FK
+        INTEGER position "source order in the case"
+        TIMESTAMPTZ added_at
+        JSONB osa_extensions "default {}"
+    }
+
+    case_tags {
+        UUID case_id PK,FK
+        UUID tag_id PK,FK
+    }
+
+    case_conflicts {
+        UUID case_id PK,FK
+        UUID conflict_id PK,FK
     }
 
     sites {
@@ -569,6 +596,12 @@ erDiagram
     users ||--o{ cases : "owner_id"
     cases ||--o{ case_events : "case_id"
     events ||--o{ case_events : "event_id"
+    cases ||--o{ case_sources : "case_id"
+    sources ||--o{ case_sources : "source_id"
+    cases ||--o{ case_tags : "case_id"
+    tags ||--o{ case_tags : "tag_id"
+    cases ||--o{ case_conflicts : "case_id"
+    conflicts ||--o{ case_conflicts : "conflict_id"
     users ||--o{ sites : "owner_id"
     sites ||--o{ site_versions : "site_id"
     users |o--o{ site_versions : "edited_by_id"
@@ -1253,35 +1286,49 @@ A stored value the API no longer accepts, such as a retired kind or palette, rea
 
 ### `cases`
 
-A named, curated set of events one analyst is credited on, as owner or as a co-geolocator, shown on the owner's public profile: a spatial dossier or an operation reconstruction. Personal, with exactly one owner and no collaborators. Two written fields say what it is, the title and a required description, and the items order themselves by when their events happened, so the table carries no manual position, no denormalized count and no version history.
+An investigation dossier that groups events one analyst is credited on and collected sources, shown on the owner's public profile. A case has one owner and no collaborators. The events in a case order themselves by when they happened, while collected sources keep an explicit `position` in [`case_sources`](#case_sources).
 
 | Column | Type | Constraints |
 |--------|------|-------------|
 | `id` | `UUID` | PK, default `uuid4()` |
-| `owner_id` | `UUID` | FK → `users.id` ON DELETE CASCADE, NOT NULL. The one owner. Cascades, unlike `events.owner_id`: a case is one analyst's own shelf and nothing on it outlives their account, so a GDPR hard delete passes straight through and leaves no stored object behind, a case holding no file of its own. |
-| `title` | `VARCHAR(255)` | NOT NULL. The same width as `events.title`, from the shared `TITLE_MAX_LENGTH` in [`models/event.py`](../backend/app/models/event.py), so one cap governs an event title and a case title alike. The API floor is 1 character. |
-| `description` | `TEXT` | NOT NULL. What the case holds, written by the owner on the create and on every edit as sanitized HTML, the same sanitizer [`events.proof`](#events) takes, minus images. |
-| `description_text` | `TEXT` | NOT NULL. The plain-text projection of `description`, written beside it on every write from `services/sanitize.html_text`. Stored rather than derived per read because the cases search index is a GIN over it: a `to_tsvector` over the HTML would index tag names and entities instead of the words the owner wrote. It is also what a surface with no room for rich text prints, and what the API caps at 500 characters, the figure [`users.bio`](#users) takes for the same class of body; there is no database constraint, so changing the cap does not require a migration. The API floor is 1 character after whitespace is stripped. |
-| `hidden_at` | `TIMESTAMPTZ` | nullable. Takedown: NULL = visible, timestamp = withheld from every read but an admin's, the owner's included. The same reversible axis [`events.hidden_at`](#events) carries. Set by `PATCH /admin/cases/{id}/moderation` with `hidden: true`, or by resolving a [content report](#content_reports) filed against the case as `hidden`. Cleared only by `PATCH /admin/cases/{id}/moderation` with `hidden: false`. |
-| `deleted_at` | `TIMESTAMPTZ` | nullable. Pending erasure: the owner deleted the case while an open [content report](#content_reports) named it. Withheld from every read but an admin's, the owner's included, and never cleared. Resolving the last open report erases the row. |
+| `owner_id` | `UUID` | FK → `users.id` ON DELETE CASCADE, NOT NULL. The one owner. Cascades on user erasure; `hard_delete_user` collects any case-only sources before the delete so orphan cleanup removes them and sweeps unreferenced media. |
+| `title` | `VARCHAR(255)` | NOT NULL. The same width as `events.title`, from `TITLE_MAX_LENGTH` in [`models/event.py`](../backend/app/models/event.py). The API floor is 1 character. |
+| `description` | `TEXT` | NOT NULL. Sanitized HTML, using the same allowlist as [`events.proof`](#events), without images. |
+| `description_text` | `TEXT` | NOT NULL. Plain-text projection of `description`, computed from `services/sanitize.html_text` on every write. Backs the GIN full-text index and the 500-character API cap. |
+| `topics` | `VARCHAR(32)[]` | NOT NULL, `server_default '{}'`. Unique Wikidata QIDs matching `^Q[1-9][0-9]*$`. |
+| `license` | `VARCHAR(512)` | nullable. SPDX license identifier (such as `CC-BY-4.0`) or an `http(s)://` URL for the case data. |
+| `origin_tool` | `VARCHAR(64)` | nullable. Lowercase OSA tool name (`^[a-z][a-z0-9_]{0,63}$`) that created the case. |
+| `origin_url` | `TEXT` | nullable. Source record URL in the originating tool. |
+| `withdrawn_at` | `TIMESTAMPTZ` | nullable. When the owner withdrew the case. Withdrawn cases leave public reads and default listings, while remaining readable by the owner and site admins. |
+| `withdrawn_reason` | `TEXT` | nullable. Non-blank explanation for withdrawal. |
+| `osa_id` | `UUID` | nullable. External OSA record UUID, unique per owner when set. |
+| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Unread OSA extension fields preserved across exchanges. |
+| `hidden_at` | `TIMESTAMPTZ` | nullable. Admin takedown timestamp. NULL = visible; non-NULL = withheld from every read except an admin's, including the owner's. Set by `PATCH /admin/cases/{id}/moderation` or by resolving a [content report](#content_reports) as `hidden`. |
+| `deleted_at` | `TIMESTAMPTZ` | nullable. Pending erasure timestamp set when the owner deletes a case that an open [content report](#content_reports) names. Withheld from every read except an admin's, and erased once the last open report resolves. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, SQLAlchemy `onupdate` stamp |
 
+**Check constraints:**
+- `ck_cases_origin_tool`: `origin_url IS NULL OR origin_tool IS NOT NULL`.
+- `ck_cases_withdrawn_pair`: `(withdrawn_at IS NULL) = (withdrawn_reason IS NULL) AND (withdrawn_reason IS NULL OR btrim(withdrawn_reason) <> '')`.
+
 **Indexes:**
-- `ix_cases_owner_created_at` on `(owner_id, created_at)`. Backs the profile section's only read, this analyst's cases newest first.
-- `ix_cases_search_fts`, a GIN over `to_tsvector('simple_unaccent', coalesce(title, '') || ' ' || coalesce(description_text, ''))`. Backs the case hits of [`GET /search`](api.md#get-search). The expression has to stay identical to the one `services/search._case_tsvector` builds, config name included, or the planner drops the index and scans the table.
+- `ix_cases_owner_created_at` on `(owner_id, created_at)`. Backs the profile list of an analyst's cases, newest first.
+- `ix_cases_osa_id` on `(osa_id)`. Supports lookup by OSA record UUID.
+- `uq_cases_owner_osa_id`: partial UNIQUE index on `(owner_id, osa_id) WHERE osa_id IS NOT NULL`. Keeps each owner's OSA UUIDs distinct while allowing two analysts to hold separate copies of the same OSA record.
+- `ix_cases_search_fts`, a GIN over `to_tsvector('simple_unaccent', coalesce(title, '') || ' ' || coalesce(description_text, ''))`. Backs the case hits of [`GET /search`](api.md#get-search). The expression must stay identical to `services/search._case_tsvector`.
 
-**The description is HTML, and its projection is a column.** The pair is written together in `services/cases`, on the create and on every edit, which is also where the HTML is sanitized and judged, so nothing can store a description whose stored projection describes different words. See [`api.md`](api.md#rich-text) for the tag and attribute allowlist, and [`api.md`](api.md#cases) for what a refused description answers.
+**The description is HTML, and its projection is a column.** `services/cases` sanitizes `description` and computes `description_text` together on create and update. See [`api.md`](api.md#rich-text) for the tag allowlist and [`api.md`](api.md#cases) for refusal codes.
 
-**What a case shows is one predicate, not a column.** `services/event_filters.collectable_events` is a visible event (`deleted_at IS NULL AND hidden_at IS NULL`) in one of the two worked statuses, `geolocated` or `detected`. The item list, the item count, the date range, the card mosaic and the eligibility check the add verb runs all read it, so an event that later closes or is taken down leaves all five at once with no write to `case_events`. A `requested` row is an ask rather than an answer; a `closed` row is one the owner rejected or retracted, and a curated shelf must not go on presenting it as work that stands.
+**What a case shows is one predicate, not a column.** `services/event_filters.collectable_events` selects visible events (`deleted_at IS NULL AND hidden_at IS NULL`) in `geolocated` or `detected`. The item list, count, date range, cover mosaic, derived tag union, and add check all read it, so an event that closes or is withheld leaves all of them with no write to `case_events`.
 
-**Counts and the date range are computed per read.** `event_count` is the number of showable items, `first_date` and `last_date` the smallest and largest `occurred_date` among them. Nothing is stored, so no write path can leave a stale figure behind.
+**Counts and the date range are computed per read.** `event_count` counts showable events, `source_count` counts rows in `case_sources`, and `first_date` and `last_date` give the earliest and latest `occurred_date` among showable events.
 
-**The card mosaic is computed, not stored.** A case carries no cover column and no cover object. The `cover` field of the read is up to four tiles taken off the items themselves: walk the showable items in chronological order, skip one flagged `is_graphic`, take each remaining item's card media (`services/thumbnails.pick_thumbnail`, preferring an image over a clip on an item carrying both), and stop at four. A graphic item is skipped rather than ending the walk, so a card never shows death or injury to a reader who did not open the item. The list is empty when no item qualifies. See [`api.md`](api.md#get-casesid).
+**The card mosaic is computed, not stored.** `cover` holds up to four tiles from showable non-graphic events in chronological order, taking each event's card media (`services/thumbnails.pick_thumbnail`, preferring an image over a video).
 
-**An open report holds back the owner's delete.** `services/cases.delete_case` erases the row, its memberships with it, unless an open [content report](#content_reports) names the case. Then it only stamps `deleted_at`, so the moderators keep the evidence and the owner cannot erase reported content to repeat it. `services/reports.resolve_report` erases the row once the last open report on it is resolved, whatever the verdict. Both lock the case row before they count the open reports, so a delete and a verdict that race never leave a deleted case with no open report. The owner's write verbs answer 404 on a case pending erasure, an admin's included.
+**An open report holds back the owner's delete.** `services/cases.delete_case` erases the case, its memberships, and any collected sources that become orphaned unless an open [content report](#content_reports) names it. While an open report exists, `delete_case` sets `deleted_at`; `services/reports.resolve_report` calls `erase_if_released` once the last open report resolves, deleting the case, cleaning up orphan sources, and sweeping unreferenced media.
 
-**The credit invariant lives in the service.** An event joins only the cases of an analyst it credits (`services/event_filters.credited_to`), which spans three tables and so is no CHECK: `services/cases.ensure_collectable` enforces it, and an attempt to shelve an event that does not credit you is a 403. Removing a co-geolocator deletes that analyst's memberships of the event in the same transaction. See [`api.md`](api.md#cases).
+**The credit invariant lives in the service.** An event joins only the cases of an analyst it credits (`services/event_filters.credited_to`), enforced by `services/cases.ensure_collectable`. Removing a co-geolocator deletes that analyst's memberships of the event in the same transaction.
 
 ---
 
@@ -1293,14 +1340,61 @@ One membership: this event is on this case.
 |--------|------|-------------|
 | `case_id` | `UUID` | FK → `cases.id` ON DELETE CASCADE |
 | `event_id` | `UUID` | FK → `events.id` ON DELETE CASCADE |
-| `added_at` | `TIMESTAMPTZ` | NOT NULL. When the owner put the event on the case. Not a read key: the list orders by when the events happened, not by when they were shelved. |
+| `added_at` | `TIMESTAMPTZ` | NOT NULL. When the owner put the event on the case. Not a read key: the list orders by when the events happened. |
 
-Composite PK: `(case_id, event_id)`. The pair is the identity, so adding an event twice is the same row. Both add verbs write through `services/cases.insert_memberships`, an `INSERT ... ON CONFLICT DO NOTHING` on the pair, so they are idempotent without a read-then-write.
+Composite PK: `(case_id, event_id)`. Both add verbs write through `services/cases.insert_memberships` using `INSERT ... ON CONFLICT DO NOTHING`.
 
 **Indexes:**
-- `ix_case_events_event_id` on `(event_id)`. The PK's leading `case_id` serves the forward read, what is on this case; this covers the reverse, which of my cases hold this event, behind `GET /events/{id}/cases`.
+- `ix_case_events_event_id` on `(event_id)`. Serves reverse lookups for `GET /events/{id}/cases`.
 
-Both foreign keys cascade, so neither a hard-deleted event nor a hard-deleted case leaves a membership pointing at nothing. Dropping a case removes its memberships and touches no event: a case is a view over the analyst's published record, so removing the view is not a judgement on any geolocation.
+Both foreign keys cascade, so neither a hard-deleted event nor a hard-deleted case leaves a dangling row. Dropping a case removes its memberships and leaves its events intact.
+
+---
+
+### `case_sources`
+
+Collected sources linked to a case, including sources not yet cited by any event.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `case_id` | `UUID` | PK, FK → `cases.id` ON DELETE CASCADE |
+| `source_id` | `UUID` | PK, FK → `sources.id` ON DELETE CASCADE |
+| `position` | `INTEGER` | NOT NULL, `server_default 0`. Display and export order within the case. |
+| `added_at` | `TIMESTAMPTZ` | NOT NULL, `server_default now()`. When the source was linked to the case. |
+| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Preserved OSA reference extensions. |
+
+**Indexes:**
+- `ix_case_sources_source_id` on `(source_id)`. Supports reverse lookups and orphan checks.
+
+**Orphan source safety.** `services/events/sources.delete_orphan_sources` deletes a non-site `sources` row only when no `event_sources` row and no `case_sources` row references it. Detaching a shared source from an event leaves the source intact while a case holds it; detaching it from the case or deleting the case removes the source and sweeps its unreferenced media once no event, site, or case links remain.
+
+---
+
+### `case_tags`
+
+Many-to-many join table between `cases` and `tags` for tags directly assigned to a case.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `case_id` | `UUID` | PK, FK → `cases.id` ON DELETE CASCADE |
+| `tag_id` | `UUID` | PK, FK → `tags.id` ON DELETE CASCADE |
+
+**Indexes:**
+- `ix_case_tags_tag_id` on `(tag_id)`.
+
+---
+
+### `case_conflicts`
+
+Many-to-many join table between `cases` and `conflicts` for conflicts directly assigned to a case.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `case_id` | `UUID` | PK, FK → `cases.id` ON DELETE CASCADE |
+| `conflict_id` | `UUID` | PK, FK → `conflicts.id` ON DELETE CASCADE |
+
+**Indexes:**
+- `ix_case_conflicts_conflict_id` on `(conflict_id)`.
 
 ---
 

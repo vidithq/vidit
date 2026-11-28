@@ -17,6 +17,7 @@ from geoalchemy2.elements import WKBElement
 from sqlalchemy import delete, exists
 from sqlalchemy.orm import Session, joinedload
 
+from app.models.case import CaseSource
 from app.models.event import Event
 from app.models.media import Media
 from app.models.source import (
@@ -289,7 +290,7 @@ def _link_rows(source: Source, links: list[_CleanLink]) -> list[SourceLink]:
 
 
 def delete_orphan_sources(db: Session, source_ids: Iterable[uuid.UUID]) -> None:
-    """Delete unreferenced event-only sources whose last ``event_sources`` link was removed."""
+    """Delete unreferenced non-site sources with no event or case links left."""
     ids = list(dict.fromkeys(source_ids))
     if not ids:
         return
@@ -298,6 +299,7 @@ def delete_orphan_sources(db: Session, source_ids: Iterable[uuid.UUID]) -> None:
             Source.id.in_(ids),
             Source.site_id.is_(None),
             ~exists().where(EventSource.source_id == Source.id),
+            ~exists().where(CaseSource.source_id == Source.id),
         )
     )
 
@@ -472,6 +474,53 @@ def file_source(
         license_set=license_set,
     )
     db.add(source)
+    return source
+
+
+def create_standalone_source(db: Session, *, spec: SourceCreate, uploader: User) -> Source:
+    """Create a standalone source outside an event write (such as a collected case source).
+    Staged and flushed; the caller links it to its parent and commits."""
+    if spec.media_id is not None:
+        raise SourceMediaNotFoundError("media_id is only supported on event writes")
+    cleaned_links = _clean_links(spec.links, require_link=False)
+    staged = uploads.take_uploads(
+        db, uploader=uploader, upload_ids=[spec.upload_id] if spec.upload_id else []
+    )
+    upload = staged.get(spec.upload_id) if spec.upload_id else None
+    if (spec.links and not cleaned_links) or (not cleaned_links and upload is None):
+        raise SourceLinkRequiredError("Every source needs a URL or a file")
+    tags = (
+        db.query(Tag).filter(Tag.id.in_(spec.tag_ids)).order_by(Tag.name).all()
+        if spec.tag_ids
+        else []
+    )
+    position = spec.capture_position
+    source = Source(
+        title=spec.title,
+        capture_device=spec.capture_device,
+        captured_at=spec.captured_at,
+        capture_position=_optional_point(
+            position.lat if position else None,
+            position.lng if position else None,
+            field="capture_position",
+        ),
+        is_graphic=spec.is_graphic,
+    )
+    _apply_osa_metadata(source, spec, creating=True)
+    source.links = _link_rows(source, cleaned_links)
+    source.tags = tags
+    _attach_file(
+        db,
+        source,
+        upload=upload,
+        copy_of=None,
+        credit=spec.media_credit,
+        license=spec.media_license,
+        credit_set="media_credit" in spec.model_fields_set,
+        license_set="media_license" in spec.model_fields_set,
+    )
+    db.add(source)
+    db.flush()
     return source
 
 

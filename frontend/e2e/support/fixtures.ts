@@ -268,6 +268,7 @@ export const CASE: Case = {
   cover: [{ url: MEDIA_URL, kind: "image", role: "source" }],
   tags: [],
   event_count: 2,
+  source_count: 0,
   first_date: "2025-01-03",
   last_date: "2025-01-04",
   created_at: "2025-01-05T08:00:00Z",
