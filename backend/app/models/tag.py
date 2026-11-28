@@ -29,3 +29,4 @@ class Tag(Base):
 
     events = relationship("Event", secondary=event_tags, back_populates="tags")
     sources = relationship("Source", secondary="source_tags", back_populates="tags")
+    cases = relationship("Case", secondary="case_tags", back_populates="tags")

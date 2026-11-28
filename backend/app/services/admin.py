@@ -38,7 +38,7 @@ from app.schemas.admin import (
 from app.schemas.user import AuthorRef
 from app.services import api_tokens, geolocator_credit, organizations, versions
 from app.services.auth import bump_token_version, generate_invite_code, invite_code_status
-from app.services.cases import CaseNotFoundError
+from app.services.cases import CaseNotFoundError, owned_case_source_cleanup_targets
 from app.services.events.errors import EventNotFoundError
 from app.services.events.sources import delete_orphan_sources
 from app.services.evidence_intake import (
@@ -686,6 +686,9 @@ def hard_delete_user(
         upload_object(upload) for upload in db.query(Upload).filter(Upload.uploader_id == user.id)
     )
     objects.extend(owned_site_objects(db, user.id))
+    case_source_ids, case_source_objects = owned_case_source_cleanup_targets(db, user.id)
+    source_ids.extend(case_source_ids)
+    objects.extend(case_source_objects)
     avatar_key = avatar_key_of(user.avatar_url)
 
     result = AdminUserDeleteResponse(
@@ -708,7 +711,6 @@ def hard_delete_user(
     for geo in deleted_events:
         db.delete(geo)
     db.flush()
-    delete_orphan_sources(db, source_ids)
 
     # 4. The approvals they placed for an organization stay.
     db.execute(
@@ -717,6 +719,8 @@ def hard_delete_user(
         )
     )
     db.delete(user)
+    db.flush()
+    delete_orphan_sources(db, source_ids)
 
     log_admin_event(db, actor_id=actor_id, action="user_hard_deleted", target=target)
     db.commit()

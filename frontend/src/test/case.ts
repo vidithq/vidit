@@ -12,6 +12,7 @@ export const caseRow = (overrides: Partial<Case> = {}): Case => ({
   cover: [],
   tags: [],
   event_count: 5,
+  source_count: 0,
   first_date: "2026-03-14",
   last_date: "2026-03-16",
   created_at: "2026-03-21T09:00:00Z",

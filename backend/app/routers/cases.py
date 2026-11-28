@@ -1,4 +1,4 @@
-"""The ``/cases`` endpoints: one analyst's curated sets of their own events.
+"""The ``/cases`` endpoints: one analyst's curated sets of their own events and sources.
 
 Rules live in ``services/cases``; this module resolves the row and hands
 the verb its arguments.
@@ -16,14 +16,17 @@ from app.schemas.case import (
     CaseBulkAddResult,
     CaseBulkAddSkipped,
     CaseCreate,
-    CaseRead,
+    CaseDetail,
+    CaseSourceAdd,
     CaseUpdate,
     CollectableCount,
     SearchMatch,
 )
 from app.schemas.event import EventList
+from app.schemas.source import SourceRead
 from app.services import cases as cases_service
 from app.services import cases_bulk
+from app.services.events.sources import build_source_read
 from app.services.pagination import (
     MAX_PAGE_SIZE,
     decode_chronological_cursor,
@@ -37,18 +40,28 @@ from app.services.pagination import (
 router = APIRouter()
 
 
-@router.post("", response_model=CaseRead, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=CaseDetail, status_code=status.HTTP_201_CREATED)
 @limiter.limit("30/minute")
-def create_case(request: Request, body: CaseCreate, db: DB, current_user: CurrentUser) -> CaseRead:
-    """Open a case under a title and description, holding ``event_ids``."""
+def create_case(
+    request: Request, body: CaseCreate, db: DB, current_user: CurrentUser
+) -> CaseDetail:
+    """Open a case under a title, description, optional OSA metadata, and opening events."""
     case = cases_service.create_case(
         db,
         owner=current_user,
         title=body.title,
         description=body.description,
         event_ids=body.event_ids,
+        topics=body.topics,
+        tag_ids=body.tag_ids,
+        conflict_ids=body.conflict_ids,
+        source_ids=body.source_ids,
+        license=body.license,
+        origin=body.origin,
+        withdrawn=body.withdrawn,
+        osa_id=body.osa_id,
     )
-    return cases_service.build_case_read(db, case)
+    return cases_service.build_case_detail(db, case)
 
 
 # Ahead of the ``/{case_id}`` reads (see ``routers/events/item.py``).
@@ -86,16 +99,18 @@ def list_collectable_matches(
     return [build_event_list(event) for event in rows]
 
 
-@router.get("/{case_id}", response_model=CaseRead)
+@router.get("/{case_id}", response_model=CaseDetail)
 @authenticated_read_quota
 @limiter.limit("120/minute")
-def get_case(request: Request, case_id: uuid.UUID, db: DB, current_user: OptionalUser) -> CaseRead:
-    """One case's header: owner, title, item count and date range."""
+def get_case(
+    request: Request, case_id: uuid.UUID, db: DB, current_user: OptionalUser
+) -> CaseDetail:
+    """One case's header, OSA metadata, and collected sources."""
     case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
-    return cases_service.build_case_read(db, case)
+    return cases_service.build_case_detail(db, case)
 
 
-@router.patch("/{case_id}", response_model=CaseRead)
+@router.patch("/{case_id}", response_model=CaseDetail)
 @limiter.limit("30/minute")
 def update_case(
     request: Request,
@@ -103,8 +118,8 @@ def update_case(
     body: CaseUpdate,
     db: DB,
     current_user: CurrentUser,
-) -> CaseRead:
-    """Write your case's title and description (owner only, else 403)."""
+) -> CaseDetail:
+    """Write your case's title, description, and optional OSA metadata (owner only, else 403)."""
     case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
     updated = cases_service.update_case_details(
         db,
@@ -112,8 +127,17 @@ def update_case(
         user=current_user,
         title=body.title,
         description=body.description,
+        fields_set=set(body.model_fields_set),
+        topics=body.topics,
+        tag_ids=body.tag_ids,
+        conflict_ids=body.conflict_ids,
+        source_ids=body.source_ids,
+        license=body.license,
+        origin=body.origin,
+        withdrawn=body.withdrawn,
+        osa_id=body.osa_id,
     )
-    return cases_service.build_case_read(db, updated)
+    return cases_service.build_case_detail(db, updated)
 
 
 @router.delete("/{case_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -122,6 +146,42 @@ def delete_case(request: Request, case_id: uuid.UUID, db: DB, current_user: Curr
     """Drop your case (owner only)."""
     case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
     cases_service.delete_case(db, case=case, user=current_user)
+
+
+@router.post("/{case_id}/sources", response_model=SourceRead, status_code=status.HTTP_201_CREATED)
+@limiter.limit("30/minute")
+def add_source_to_case(
+    request: Request,
+    case_id: uuid.UUID,
+    body: CaseSourceAdd,
+    db: DB,
+    current_user: CurrentUser,
+) -> SourceRead:
+    """Attach an existing source or create a new collected source on your case."""
+    case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
+    source = cases_service.add_source(
+        db,
+        case=case,
+        user=current_user,
+        source_id=body.source_id,
+        source_spec=body.source,
+        position=body.position,
+    )
+    return build_source_read(source, role=None)
+
+
+@router.delete("/{case_id}/sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("60/minute")
+def remove_source_from_case(
+    request: Request,
+    case_id: uuid.UUID,
+    source_id: uuid.UUID,
+    db: DB,
+    current_user: CurrentUser,
+) -> None:
+    """Detach one collected source from your case (owner only)."""
+    case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
+    cases_service.remove_source(db, case=case, source_id=source_id, user=current_user)
 
 
 @router.get("/{case_id}/events", response_model=list[EventList])

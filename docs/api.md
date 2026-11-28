@@ -124,10 +124,12 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | POST | `/events/{id}/approval-requests` | 🔒 | Ask an analyst or an organization to approve a published event you geolocated |
 | POST | `/events/{id}/approval-requests/{request_id}/decline` | 🔒 | Decline an approval request addressed to you or to an organization you manage |
 | **Cases** | | | |
-| POST | `/cases` | 🔒 | Open a case (title, description, and the events it holds) |
-| GET | `/cases/{id}` | 🌐 | One case: owner, title, description, tags, item count, date range |
-| PATCH | `/cases/{id}` | 🔒 | Write your case's title and description |
-| DELETE | `/cases/{id}` | 🔒 | Drop your case; the events it held stay |
+| POST | `/cases` | 🔒 | Open a case with title, description, optional OSA metadata, opening events, and collected sources |
+| GET | `/cases/{id}` | 🌐 | One case with OSA metadata, counts, date range, and collected sources |
+| PATCH | `/cases/{id}` | 🔒 | Update your case's title, description, and optional OSA metadata |
+| DELETE | `/cases/{id}` | 🔒 | Drop your case and clean up orphaned collected sources; events stay |
+| POST | `/cases/{id}/sources` | 🔒 | Attach an existing source or create a collected source on your case |
+| DELETE | `/cases/{id}/sources/{source_id}` | 🔒 | Detach a collected source from your case (idempotent) |
 | GET | `/cases/{id}/events` | 🌐 | Its items, oldest event first (cursor-paged) |
 | POST | `/cases/{id}/events` | 🔒 | Put many of your events on it, by id or by search (idempotent) |
 | POST | `/cases/collectable-count` | 🔒 | Count your events a search lists that a case can hold |
@@ -283,8 +285,8 @@ This table is the one statement of each limit. The endpoint sections do not repe
 | `POST /events/{id}/approval-requests/{request_id}/decline` | 60/min |
 | **Cases** | |
 | `GET /cases/{id}`, `GET /cases/{id}/events` | 120/min |
-| `POST /cases`, `PATCH /cases/{id}`, `DELETE /cases/{id}` | 30/min |
-| `PUT`/`DELETE /cases/{id}/events/{event_id}` | 60/min |
+| `POST /cases`, `PATCH /cases/{id}`, `DELETE /cases/{id}`, `POST /cases/{id}/sources` | 30/min |
+| `PUT`/`DELETE /cases/{id}/events/{event_id}`, `DELETE /cases/{id}/sources/{source_id}` | 60/min |
 | `POST /cases/{id}/events` | 10/min |
 | `POST /cases/collectable-count`, `POST /cases/collectable-events` | 60/min |
 | **Sites** | |
@@ -2295,25 +2297,34 @@ List the most used conflicts for the conflict field of the event forms to offer 
 
 ## Cases
 
-A case is a named set of events one analyst is credited on, as owner or as a [co-geolocator](#shared-credit), shown on the owner's public profile. [`data-model.md`](data-model.md#cases) describes the storage. On the wire:
+A case groups events one analyst is credited on (as owner or [co-geolocator](#shared-credit)) and collected sources, shown on the owner's public profile. [`data-model.md`](data-model.md#cases) describes the storage. On the wire:
 
 - **Title:** required, 1 to 255 characters after stripping surrounding whitespace.
 - **Description:** required, an HTML string sanitized on the [rich text](#rich-text) rules. An `img` is removed.
-- **Description cap:** 500 characters, measured on the plain-text projection that every read serves as `description_text`, not on the HTML.
-- **`invalid_description` (400):** the body exceeds a rich text cap, its projection is empty, or its projection exceeds 500 characters. A `description` that is not a string is a 422.
-- **What a case shows:** visible events (neither soft-deleted nor withheld) in `geolocated` or `detected`. The same predicate governs the item list, the count, the date range, the mosaic, the tag union, and the add check. An event that leaves that set leaves all six with no membership write.
-- **Order:** items order themselves by when their events happened; there is no manual order.
+- **Description cap:** 500 characters, measured on `description_text` rather than on the HTML markup.
+- **`invalid_description` (400):** the body exceeds a rich text cap, its projection is empty, or its projection exceeds 500 characters. A non-string `description` returns 422.
+- **What a case shows:** visible events (neither soft-deleted nor withheld) in `geolocated` or `detected`. The same predicate governs the item list, count, date range, mosaic, derived tag union, and add check.
+- **Order:** events order themselves by when they happened; collected sources keep an explicit `position`.
+- **OSA metadata:** cases accept optional `topics` (unique Wikidata QIDs `^Q[1-9][0-9]*$`), `tag_ids`, `conflict_ids`, `source_ids`, `license` (SPDX identifier or `http(s)://` URL), `origin` (`{"tool", "url"}`), `withdrawn` (`{"at", "reason"}`), and `osa_id` (UUID unique per owner).
 
 ### `POST /cases` 🔒
 
-Open a case, holding the events you pick.
+Open a case, optionally carrying opening events, collected sources, and OSA metadata.
 
 **Body:**
 ```json
 {
   "title": "Zaporizhzhia plant",
   "description": "<p>Strikes and their aftermath at the plant, <strong>2025 to 2026</strong>.</p>",
-  "event_ids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"]
+  "event_ids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+  "topics": ["Q110999040"],
+  "tag_ids": [],
+  "conflict_ids": [],
+  "source_ids": [],
+  "license": "CC-BY-4.0",
+  "origin": { "tool": "azimut", "url": "https://example.org/cases/1" },
+  "withdrawn": null,
+  "osa_id": null
 }
 ```
 
@@ -2321,31 +2332,40 @@ Open a case, holding the events you pick.
 |---|---|---|---|
 | `title` | string | yes | 1 to 255 characters after surrounding whitespace is stripped. |
 | `description` | string | yes | HTML, sanitized on the [rich text](#rich-text) rules. Its plain-text projection holds 1 to 500 characters. |
-| `event_ids` | array of UUIDs | no | Defaults to empty. |
+| `event_ids` | array of UUIDs | no | Defaults to empty. At most 500 ids. |
+| `topics` | array of strings | no | Unique Wikidata QIDs matching `^Q[1-9][0-9]*$`. Defaults to empty. |
+| `tag_ids` | array of UUIDs | no | Tags attached directly to the case. Defaults to empty. |
+| `conflict_ids` | array of UUIDs | no | Conflicts attached directly to the case. Defaults to empty. |
+| `source_ids` | array of UUIDs | no | Existing sources to link in list order. Defaults to empty. |
+| `license` | string \| null | no | SPDX license identifier or `http(s)://` URL, up to 512 characters. |
+| `origin` | object \| null | no | `{"tool": "^[a-z][a-z0-9_]{0,63}$", "url": "http(s)://..."}` (`url` optional). |
+| `withdrawn` | object \| null | no | `{"at": "RFC3339", "reason": "non-empty string"}`. |
+| `osa_id` | UUID \| null | no | External OSA UUID, unique per owner when set. |
 
-A body without `title` or without `description` is a 422. Repeated ids collapse to one membership, and more than 500 ids is a 422. Each id runs the checks of [`PUT /cases/{id}/events/{event_id}`](#put-casesideventsevent_id) in the same transaction: a refusal on any id fails the whole create.
+A body without `title` or without `description` returns 422. Repeated ids collapse to one membership, and more than 500 `event_ids` returns 422. Each event id runs the checks of [`PUT /cases/{id}/events/{event_id}`](#put-casesideventsevent_id) in the same transaction: a refusal on any id fails the whole create.
 
-**Response 201:** the new [`CaseRead`](#get-casesid).
+**Response 201:** the new [`CaseDetail`](#get-casesid).
 
 **Errors:**
 | Code | Case |
 |------|------|
 | 400 | `invalid_description` |
 | 403 | One of `event_ids` does not credit you |
-| 404 | `event_not_found`: an id no event carries |
-| 409 | `event_not_collectable`: an event's state is not one a case shows |
-| 422 | `title` or `description` missing; title empty or over 255 characters; `description` not a string; or more than 500 `event_ids` |
+| 404 | `event_not_found` or `source_not_found` |
+| 409 | `event_not_collectable`, or `duplicate_case_osa_id` |
+| 422 | `title` or `description` missing or invalid; invalid `topics`, `license`, `origin`, or `withdrawn`; or more than 500 `event_ids` |
 
 ---
 
 ### `GET /cases/{id}` 🌐
 
-One case's header: owner, title, description, tags, item count, and the date range its items span.
+One case's full detail: owner, title, description, OSA metadata, tags, conflicts, counts, date range, and collected sources.
 
-**Response 200:** a `CaseRead`.
+**Response 200:** a `CaseDetail` (extends `CaseRead` with `sources`).
 ```json
 {
   "id": "uuid",
+  "osa_id": null,
   "owner": { "id": "uuid", "username": "analyst", "avatar_url": "https://…/avatars/…jpg" },
   "title": "Zaporizhzhia plant",
   "description": "<p>Strikes and their aftermath at the plant, 2025 to 2026.</p>",
@@ -2354,61 +2374,126 @@ One case's header: owner, title, description, tags, item count, and the date ran
     { "url": "https://…/uploads/…jpg", "kind": "image", "role": "source" },
     { "url": "https://…/uploads/…mp4", "kind": "video", "role": "source" }
   ],
+  "topics": ["Q110999040"],
   "tags": [
     { "id": "uuid", "name": "nuclear plant" },
     { "id": "uuid", "name": "power grid" }
   ],
+  "conflicts": [],
+  "license": "CC-BY-4.0",
+  "origin": { "tool": "azimut", "url": "https://example.org/cases/1" },
+  "withdrawn": null,
   "event_count": 12,
+  "source_count": 1,
   "first_date": "2026-03-01",
   "last_date": "2026-07-09",
   "created_at": "2026-08-01T09:12:00Z",
-  "hidden_at": null
+  "updated_at": "2026-08-01T09:12:00Z",
+  "hidden_at": null,
+  "sources": []
 }
 ```
 
-All computed fields are computed per read over the events the case shows, never stored.
+Computed fields are calculated per read over the case's showable events and collected sources.
 
 | Field | Meaning |
 |---|---|
-| `description_text` | The description's plain-text projection |
-| `event_count` | How many events the case shows |
-| `first_date`, `last_date` | The smallest and largest `occurred_date` among them; both `null` when none carries a date |
-| `cover` | Zero to four tiles, in item order, skipping graphic items, each the item's card media (an image preferred over a clip). `kind` is `image` or `video`. `role` is `source` for a source's file or `proof` for a proof image; a `proof` `url` has no `_hero` / `_thumb` derivatives, so read it as is |
-| `tags` | The union of the tags of the items and of their sources (`TagRead`), ordered by `name`. A case carries no tag of its own |
-| `hidden_at` | When an admin withheld the case. Only an admin reads a withheld case, so every other reader gets `null` |
+| `description_text` | Plain-text projection of `description` |
+| `topics` | Unique Wikidata QIDs attached to the case |
+| `tags` | Union of the case's own tags, its collected sources' tags, and the tags of its showable events and their sources (`TagRead`), ordered by `name` |
+| `conflicts` | Conflicts directly attached to the case (`ConflictRead`), ordered by `name` |
+| `license` | SPDX identifier or `http(s)://` URL for the case data, or `null` |
+| `origin` | Originating tool metadata (`{"tool", "url"}`), or `null` |
+| `withdrawn` | Withdrawal record (`{"at", "reason"}`), or `null` |
+| `osa_id` | External OSA UUID, or `null` |
+| `event_count` | Number of showable events in the case |
+| `source_count` | Number of collected sources linked to the case |
+| `sources` | Collected sources (`SourceRead`) ordered by `position` (`CaseDetail` only) |
+| `first_date`, `last_date` | Earliest and latest `occurred_date` among showable events; both `null` when none carries a date |
+| `cover` | Zero to four tiles in item order, skipping graphic items, each using the item's card media (preferring an image over a video) |
+| `hidden_at` | Admin takedown timestamp; non-null only for admins reading a withheld case |
 
-A withheld case (`hidden_at`, see [`PATCH /admin/cases/{id}/moderation`](#patch-admincasesidmoderation)) answers 404 for everyone but an admin, its owner included. So do a case [pending erasure](#delete-casesid) and a case whose owner is soft-deleted.
+A withheld case (`hidden_at`, see [`PATCH /admin/cases/{id}/moderation`](#patch-admincasesidmoderation)), a case [pending erasure](#delete-casesid), and a case whose owner is soft-deleted return 404 for everyone except admins. A withdrawn case (`withdrawn` non-null) leaves public listings and search and returns 404 for anonymous viewers and non-owners, while remaining readable by its owner and site admins.
 
 **Errors:**
 | Code | Case |
 |------|------|
-| 404 | `case_not_found`: unknown, withheld, pending erasure, or the owner is soft-deleted |
+| 404 | `case_not_found`: unknown, withheld, withdrawn (to non-owner), pending erasure, or owner soft-deleted |
 
 ---
 
 ### `PATCH /cases/{id}` 🔒
 
-Write your case's title and description. Owner only. Both fields are required on every edit, under the rules of [Cases](#cases).
+Update your case's title, description, and optional OSA metadata. Owner only. `title` and `description` are required on every edit; omitted optional fields (`topics`, `tag_ids`, `conflict_ids`, `source_ids`, `license`, `origin`, `withdrawn`, `osa_id`) keep their stored values.
 
-**Body:** `title` and `description`, as in [`POST /cases`](#post-cases) without `event_ids`.
+**Body:** `CaseUpdate` (the fields of [`POST /cases`](#post-cases) without `event_ids`).
 
-**Response 200:** the updated [`CaseRead`](#get-casesid).
+**Response 200:** the updated [`CaseDetail`](#get-casesid).
 
 **Errors:**
 | Code | Case |
 |------|------|
 | 400 | `invalid_description` |
 | 403 | Not your case |
-| 404 | `case_not_found` |
-| 422 | `title` or `description` missing; title empty or over 255 characters; or `description` not a string |
+| 404 | `case_not_found` or `source_not_found` |
+| 409 | `duplicate_case_osa_id` |
+| 422 | `title` or `description` missing or invalid; or invalid OSA metadata |
 
 ---
 
 ### `DELETE /cases/{id}` 🔒
 
-Drop your case and its memberships. Owner only. The events it held are untouched.
+Drop your case and its memberships. Owner only. Events held by the case stay untouched; collected sources linked only to this case are deleted and their unreferenced media swept.
 
-While an open [content report](#post-reports) names the case, the delete only marks it pending erasure (`cases.deleted_at`). The response is the same 204. The case answers 404 at once for everyone but an admin, its owner included, and leaves every list and search. A moderator still reads it in full from the [report queue](#get-adminreports). Resolving the last open report on it, whatever the verdict, erases it. A case that no open report names is erased at once.
+While an open [content report](#post-reports) names the case, delete sets `cases.deleted_at` and returns 204. The case returns 404 for everyone except admins and leaves every list and search. Resolving the last open report erases the case and cleans up orphaned collected sources.
+
+**Response 204:** no body.
+
+**Errors:**
+| Code | Case |
+|------|------|
+| 403 | Not your case |
+| 404 | `case_not_found` |
+
+---
+
+### `POST /cases/{id}/sources` 🔒
+
+Attach an existing source or create a new collected source on your case. Owner only. Send exactly one of `source_id` or `source`, plus an optional non-negative `position`.
+
+**Body (attach existing):**
+```json
+{ "source_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "position": 0 }
+```
+
+**Body (create standalone collected source):**
+```json
+{
+  "source": {
+    "title": "Eyewitness clip",
+    "capture_device": "smartphone",
+    "links": [{ "url": "https://example.org/post/1" }]
+  }
+}
+```
+
+When `position` is omitted, the source appends after the highest existing position. Re-attaching an already-linked `source_id` is idempotent and updates `position` when provided.
+
+**Response 201:** the linked [`SourceRead`](#sources).
+
+**Errors:**
+| Code | Case |
+|------|------|
+| 400 | Source validation failure (`invalid_source_url`, `source_link_required`, etc.) |
+| 403 | Not your case |
+| 404 | `case_not_found` or `source_not_found` |
+| 422 | Neither or both of `source_id` and `source` provided, or invalid source fields |
+
+---
+
+### `DELETE /cases/{id}/sources/{source_id}` 🔒
+
+Detach one collected source from your case. Owner only. Idempotent: detaching a source not linked to the case returns 204. If no event, site, or other case references the source afterwards, the server deletes the source row and sweeps its unreferenced media.
 
 **Response 204:** no body.
 

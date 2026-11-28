@@ -122,6 +122,8 @@ class Source(Base):
     events = relationship(
         "Event", secondary="event_sources", back_populates="sources", viewonly=True
     )
+    case_sources = relationship("CaseSource", back_populates="source", cascade="all, delete-orphan")
+    cases = relationship("Case", secondary="case_sources", back_populates="sources", viewonly=True)
     author = relationship("User")
     links = relationship(
         "SourceLink",

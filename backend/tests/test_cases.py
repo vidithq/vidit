@@ -14,7 +14,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.database import SessionLocal
 from app.models.audit_log import AuditLog
-from app.models.case import Case, CaseEvent
+from app.models.case import Case, CaseEvent, CaseSource
+from app.models.conflict import Conflict
 from app.models.content_report import ContentReport
 from app.models.event import (
     STATUS_CLOSED,
@@ -1742,3 +1743,358 @@ def test_profile_cases_page_by_cursor(db, owner):
     assert len(second.json()) == 1
     assert "link" not in second.headers
     assert {item["title"] for item in first.json() + second.json()} == set(titles)
+
+
+@pytest.fixture
+def make_conflict(db):
+    created: list[uuid.UUID] = []
+
+    def _make(name: str, wikidata_id: str | None = None) -> Conflict:
+        conflict = Conflict(
+            name=f"{name}-{uuid.uuid4().hex[:6]}",
+            wikidata_id=wikidata_id,
+            origin="manual",
+        )
+        db.add(conflict)
+        db.commit()
+        db.refresh(conflict)
+        created.append(conflict.id)
+        return conflict
+
+    yield _make
+
+    if created:
+        db.execute(Conflict.__table__.delete().where(Conflict.id.in_(created)))
+        db.commit()
+
+
+def test_case_osa_metadata_crud_roundtrip(db, owner, make_tag, make_conflict):
+    """Topics, direct tags, conflicts, license, origin, withdrawn, and osa_id round-trip on create and patch."""
+    own_tag = make_tag("case-own-tag")
+    second_tag = make_tag("case-second-tag")
+    conflict_a = make_conflict("Alpha conflict")
+    conflict_b = make_conflict("Beta conflict")
+    osa_id = uuid.uuid4()
+    headers = login_as(client, owner)
+
+    created = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "OSA Dossier",
+            "description": _description("Investigation with OSA metadata."),
+            "topics": ["Q110999040", "Q212"],
+            "tag_ids": [str(own_tag.id)],
+            "conflict_ids": [str(conflict_a.id)],
+            "license": "CC-BY-4.0",
+            "origin": {"tool": "azimut", "url": "https://example.org/cases/42"},
+            "osa_id": str(osa_id),
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["osa_id"] == str(osa_id)
+    assert body["topics"] == ["Q110999040", "Q212"]
+    assert [t["id"] for t in body["tags"]] == [str(own_tag.id)]
+    assert [c["id"] for c in body["conflicts"]] == [str(conflict_a.id)]
+    assert body["license"] == "CC-BY-4.0"
+    assert body["origin"] == {"tool": "azimut", "url": "https://example.org/cases/42"}
+    assert body["withdrawn"] is None
+    assert body["sources"] == []
+    assert body["source_count"] == 0
+
+    case_id = body["id"]
+
+    # Omitting optional OSA fields on PATCH keeps stored values intact.
+    title_only = client.patch(
+        f"/api/v1/cases/{case_id}",
+        json={"title": "OSA Dossier v2", "description": _description("Still described.")},
+        headers=headers,
+    )
+    assert title_only.status_code == 200
+    kept = title_only.json()
+    assert kept["title"] == "OSA Dossier v2"
+    assert kept["osa_id"] == str(osa_id)
+    assert kept["topics"] == ["Q110999040", "Q212"]
+    assert [t["id"] for t in kept["tags"]] == [str(own_tag.id)]
+    assert [c["id"] for c in kept["conflicts"]] == [str(conflict_a.id)]
+    assert kept["license"] == "CC-BY-4.0"
+    assert kept["origin"] == {"tool": "azimut", "url": "https://example.org/cases/42"}
+
+    # Updating and clearing optional OSA fields.
+    updated = client.patch(
+        f"/api/v1/cases/{case_id}",
+        json={
+            "title": "OSA Dossier v3",
+            "description": _description("Updated metadata."),
+            "topics": ["Q212"],
+            "tag_ids": [str(second_tag.id)],
+            "conflict_ids": [str(conflict_b.id)],
+            "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+            "origin": None,
+        },
+        headers=headers,
+    )
+    assert updated.status_code == 200
+    changed = updated.json()
+    assert changed["topics"] == ["Q212"]
+    assert [t["id"] for t in changed["tags"]] == [str(second_tag.id)]
+    assert [c["id"] for c in changed["conflicts"]] == [str(conflict_b.id)]
+    assert changed["license"] == "https://creativecommons.org/licenses/by-sa/4.0/"
+    assert changed["origin"] is None
+
+
+def test_case_osa_id_is_unique_per_owner_only(db, owner, stranger):
+    """One owner cannot reuse an osa_id across two cases; another owner may carry the same osa_id."""
+    shared_osa_id = str(uuid.uuid4())
+    owner_headers = login_as(client, owner)
+
+    first = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "First",
+            "description": _description("First case."),
+            "osa_id": shared_osa_id,
+        },
+        headers=owner_headers,
+    )
+    assert first.status_code == 201
+
+    duplicate = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Second",
+            "description": _description("Duplicate osa_id for same owner."),
+            "osa_id": shared_osa_id,
+        },
+        headers=owner_headers,
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["code"] == "duplicate_case_osa_id"
+
+    other_case = client.post(
+        "/api/v1/cases",
+        json={"title": "Other", "description": _description("No osa_id yet.")},
+        headers=owner_headers,
+    )
+    assert other_case.status_code == 201
+    conflict_patch = client.patch(
+        f"/api/v1/cases/{other_case.json()['id']}",
+        json={
+            "title": "Other",
+            "description": _description("Trying to collide on PATCH."),
+            "osa_id": shared_osa_id,
+        },
+        headers=owner_headers,
+    )
+    assert conflict_patch.status_code == 409
+    assert conflict_patch.json()["detail"]["code"] == "duplicate_case_osa_id"
+
+    # A different owner can use the same osa_id.
+    client.cookies.clear()
+    stranger_create = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Stranger copy",
+            "description": _description("Imported copy by another analyst."),
+            "osa_id": shared_osa_id,
+        },
+        headers=login_as(client, stranger),
+    )
+    assert stranger_create.status_code == 201
+    assert stranger_create.json()["osa_id"] == shared_osa_id
+
+
+def test_withdrawn_case_is_hidden_from_public_and_listings_but_readable_by_owner_and_admin(
+    db, owner, stranger, admin_user
+):
+    token = f"wd{uuid.uuid4().hex[:8]}"
+    case = _make_case(db, owner=owner, title=f"Withdrawn {token}")
+    _add(db, case, _make_event(db, author=owner, occurred_date=date(2026, 5, 1)))
+
+    withdrawn_at = "2026-06-01T12:00:00Z"
+    owner_headers = login_as(client, owner)
+    patched = client.patch(
+        f"/api/v1/cases/{case.id}",
+        json={
+            "title": case.title,
+            "description": _description("Taken back."),
+            "withdrawn": {"at": withdrawn_at, "reason": "Source was fabricated"},
+        },
+        headers=owner_headers,
+    )
+    assert patched.status_code == 200
+    assert patched.json()["withdrawn"]["reason"] == "Source was fabricated"
+
+    # Owner reads it directly, but default profile listings omit it.
+    assert client.get(f"/api/v1/cases/{case.id}", headers=owner_headers).status_code == 200
+    assert client.get(f"/api/v1/users/{owner.username}/cases", headers=owner_headers).json() == []
+
+    # Anonymous and stranger get 404 and do not see it in search or profile lists.
+    client.cookies.clear()
+    assert client.get(f"/api/v1/cases/{case.id}").status_code == 404
+    assert client.get(f"/api/v1/users/{owner.username}/cases").json() == []
+    assert client.get(f"/api/v1/search?q={token}&type=case").json()["hits"] == []
+    assert (
+        client.get(f"/api/v1/cases/{case.id}", headers=login_as(client, stranger)).status_code
+        == 404
+    )
+
+    # Admin still reads it directly.
+    client.cookies.clear()
+    admin_get = client.get(f"/api/v1/cases/{case.id}", headers=login_as(client, admin_user))
+    assert admin_get.status_code == 200
+    assert admin_get.json()["withdrawn"]["reason"] == "Source was fabricated"
+
+    # Clearing withdrawn makes it visible again.
+    client.cookies.clear()
+    restored = client.patch(
+        f"/api/v1/cases/{case.id}",
+        json={
+            "title": case.title,
+            "description": _description("Reinstated."),
+            "withdrawn": None,
+        },
+        headers=login_as(client, owner),
+    )
+    assert restored.status_code == 200
+    assert restored.json()["withdrawn"] is None
+    client.cookies.clear()
+    assert client.get(f"/api/v1/cases/{case.id}").status_code == 200
+
+
+def test_case_sources_attach_order_create_and_detach(db, owner, stranger):
+    case = _make_case(db, owner=owner)
+    event = _make_event(db, author=owner, occurred_date=date(2026, 5, 1))
+    event_source_id = event.sources[0].id
+    headers = login_as(client, owner)
+
+    # Create a standalone collected source directly on the case.
+    created_source = client.post(
+        f"/api/v1/cases/{case.id}/sources",
+        json={
+            "source": {
+                "title": "Standalone Telegram clip",
+                "capture_device": "smartphone",
+                "links": [{"url": "https://t.me/channel/101"}],
+                "origin": {"tool": "azimut"},
+            },
+            "position": 5,
+        },
+        headers=headers,
+    )
+    assert created_source.status_code == 201, created_source.text
+    standalone_id = uuid.UUID(created_source.json()["id"])
+    assert created_source.json()["title"] == "Standalone Telegram clip"
+    assert created_source.json()["role"] is None
+
+    # Attach an existing source at an earlier position so it sorts first.
+    attached = client.post(
+        f"/api/v1/cases/{case.id}/sources",
+        json={"source_id": str(event_source_id), "position": 1},
+        headers=headers,
+    )
+    assert attached.status_code == 201
+    assert attached.json()["id"] == str(event_source_id)
+
+    detail = client.get(f"/api/v1/cases/{case.id}", headers=headers).json()
+    assert detail["source_count"] == 2
+    assert [s["id"] for s in detail["sources"]] == [str(event_source_id), str(standalone_id)]
+
+    # Stranger cannot attach or detach sources.
+    client.cookies.clear()
+    stranger_headers = login_as(client, stranger)
+    assert (
+        client.post(
+            f"/api/v1/cases/{case.id}/sources",
+            json={"source_id": str(event_source_id)},
+            headers=stranger_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(
+            f"/api/v1/cases/{case.id}/sources/{standalone_id}",
+            headers=stranger_headers,
+        ).status_code
+        == 403
+    )
+
+    # Detaching the standalone source deletes the now-orphaned Source row.
+    client.cookies.clear()
+    headers = login_as(client, owner)
+    assert (
+        client.delete(
+            f"/api/v1/cases/{case.id}/sources/{standalone_id}", headers=headers
+        ).status_code
+        == 204
+    )
+    # Idempotent repeat delete.
+    assert (
+        client.delete(
+            f"/api/v1/cases/{case.id}/sources/{standalone_id}", headers=headers
+        ).status_code
+        == 204
+    )
+
+    db.expire_all()
+    assert db.query(Source).filter(Source.id == standalone_id).first() is None
+    assert db.query(CaseSource).filter(CaseSource.case_id == case.id).count() == 1
+
+
+def test_shared_source_survives_event_detach_and_cleans_up_on_case_detach_or_delete(db, owner):
+    """A source linked to both an event and a case survives event deletion, then is removed when
+    its last case link goes."""
+    from app.services.events.sources import delete_orphan_sources
+
+    event = _make_event(db, author=owner, occurred_date=date(2026, 5, 1))
+    shared_source_id = event.sources[0].id
+    headers = login_as(client, owner)
+
+    case_resp = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Evidence locker",
+            "description": _description("Holds a shared source."),
+            "source_ids": [str(shared_source_id)],
+        },
+        headers=headers,
+    )
+    assert case_resp.status_code == 201
+    case_id = uuid.UUID(case_resp.json()["id"])
+    assert [s["id"] for s in case_resp.json()["sources"]] == [str(shared_source_id)]
+
+    # Detach source from the event and invoke orphan cleanup: Source must survive via case_sources.
+    db.query(EventSource).filter(EventSource.source_id == shared_source_id).delete()
+    db.flush()
+    delete_orphan_sources(db, [shared_source_id])
+    db.commit()
+    db.expire_all()
+    assert db.query(Source).filter(Source.id == shared_source_id).first() is not None
+
+    # Now delete the case: the source has no remaining event, site, or case links, so it is cleaned up.
+    assert client.delete(f"/api/v1/cases/{case_id}", headers=headers).status_code == 204
+    db.expire_all()
+    assert db.query(Source).filter(Source.id == shared_source_id).first() is None
+
+
+def test_deleting_case_preserves_source_still_linked_to_event(db, owner):
+    event = _make_event(db, author=owner, occurred_date=date(2026, 5, 1))
+    shared_source_id = event.sources[0].id
+    headers = login_as(client, owner)
+
+    case_resp = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Temporary dossier",
+            "description": _description("Links an event source."),
+            "source_ids": [str(shared_source_id)],
+        },
+        headers=headers,
+    )
+    assert case_resp.status_code == 201
+    case_id = uuid.UUID(case_resp.json()["id"])
+
+    assert client.delete(f"/api/v1/cases/{case_id}", headers=headers).status_code == 204
+    db.expire_all()
+    assert db.query(Source).filter(Source.id == shared_source_id).first() is not None

@@ -685,7 +685,7 @@ export interface paths {
         put?: never;
         /**
          * Create Case
-         * @description Open a case under a title and description, holding ``event_ids``.
+         * @description Open a case under a title, description, optional OSA metadata, and opening events.
          */
         post: operations["create_case_api_v1_cases_post"];
         delete?: never;
@@ -743,7 +743,7 @@ export interface paths {
         };
         /**
          * Get Case
-         * @description One case's header: owner, title, item count and date range.
+         * @description One case's header, OSA metadata, and collected sources.
          */
         get: operations["get_case_api_v1_cases__case_id__get"];
         put?: never;
@@ -757,7 +757,7 @@ export interface paths {
         head?: never;
         /**
          * Update Case
-         * @description Write your case's title and description (owner only, else 403).
+         * @description Write your case's title, description, and optional OSA metadata (owner only, else 403).
          */
         patch: operations["update_case_api_v1_cases__case_id__patch"];
         trace?: never;
@@ -805,6 +805,46 @@ export interface paths {
          * @description Take one event off your case (owner only).
          */
         delete: operations["remove_event_from_case_api_v1_cases__case_id__events__event_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Source To Case
+         * @description Attach an existing source or create a new collected source on your case.
+         */
+        post: operations["add_source_to_case_api_v1_cases__case_id__sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Source From Case
+         * @description Detach one collected source from your case (owner only).
+         */
+        delete: operations["remove_source_from_case_api_v1_cases__case_id__sources__source_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3272,41 +3312,37 @@ export interface components {
         };
         /**
          * CaseCreate
-         * @description Body of ``POST /cases``: title, description and the opening events.
+         * @description Body of ``POST /cases``: title, description, optional OSA metadata, and opening events.
          */
         CaseCreate: {
+            /** Conflict Ids */
+            conflict_ids?: string[];
             /** Description */
             description: string;
             /** Event Ids */
             event_ids?: string[];
+            /** License */
+            license?: string | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
+            /** Source Ids */
+            source_ids?: string[];
+            /** Tag Ids */
+            tag_ids?: string[];
             /** Title */
             title: string;
+            /** Topics */
+            topics?: string[];
+            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
-         * CaseMembershipRead
-         * @description One of the caller's cases, and whether one event is already in it.
+         * CaseDetail
+         * @description Full case read including collected sources in position order.
          */
-        CaseMembershipRead: {
-            /** Cover */
-            cover: components["schemas"]["CaseCoverTile"][];
-            /** Event Count */
-            event_count: number;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** In Case */
-            in_case: boolean;
-            /** Title */
-            title: string;
-        };
-        /**
-         * CaseRead
-         * @description One case as every read surface renders it. The counts, dates, cover and tags are
-         *     computed at read time over the events the case may show.
-         */
-        CaseRead: {
+        CaseDetail: {
+            /** Conflicts */
+            conflicts?: components["schemas"]["ConflictRead"][];
             /** Cover */
             cover: components["schemas"]["CaseCoverTile"][];
             /**
@@ -3331,22 +3367,137 @@ export interface components {
             id: string;
             /** Last Date */
             last_date: string | null;
+            /** License */
+            license?: string | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
             owner: components["schemas"]["AuthorRef"];
+            /**
+             * Source Count
+             * @default 0
+             */
+            source_count: number;
+            /** Sources */
+            sources?: components["schemas"]["SourceRead"][];
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
+            /** Topics */
+            topics?: string[];
+            /** Updated At */
+            updated_at?: string | null;
+            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
+        };
+        /**
+         * CaseMembershipRead
+         * @description One of the caller's cases, and whether one event is already in it.
+         */
+        CaseMembershipRead: {
+            /** Cover */
+            cover: components["schemas"]["CaseCoverTile"][];
+            /** Event Count */
+            event_count: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** In Case */
+            in_case: boolean;
+            /** Title */
+            title: string;
+        };
+        /**
+         * CaseRead
+         * @description One case as every list and card surface renders it. The counts, dates, cover and derived
+         *     tags are computed at read time over the events the case may show.
+         */
+        CaseRead: {
+            /** Conflicts */
+            conflicts?: components["schemas"]["ConflictRead"][];
+            /** Cover */
+            cover: components["schemas"]["CaseCoverTile"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string;
+            /** Description Text */
+            description_text: string;
+            /** Event Count */
+            event_count: number;
+            /** First Date */
+            first_date: string | null;
+            /** Hidden At */
+            hidden_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Date */
+            last_date: string | null;
+            /** License */
+            license?: string | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
+            owner: components["schemas"]["AuthorRef"];
+            /**
+             * Source Count
+             * @default 0
+             */
+            source_count: number;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /** Topics */
+            topics?: string[];
+            /** Updated At */
+            updated_at?: string | null;
+            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
+        };
+        /**
+         * CaseSourceAdd
+         * @description Body of ``POST /cases/{id}/sources``: attach an existing source by ``source_id``
+         *     or create a new collected source via ``source``.
+         */
+        CaseSourceAdd: {
+            /** Position */
+            position?: number | null;
+            source?: components["schemas"]["SourceCreate"] | null;
+            /** Source Id */
+            source_id?: string | null;
         };
         /**
          * CaseUpdate
-         * @description Body of ``PATCH /cases/{id}``: title and description together,
-         *     under the create's caps, so one request states what the case is.
+         * @description Body of ``PATCH /cases/{id}``: title and description together, plus optional OSA fields.
+         *     Omitted optional fields keep their stored values.
          */
         CaseUpdate: {
+            /** Conflict Ids */
+            conflict_ids?: string[];
             /** Description */
             description: string;
+            /** License */
+            license?: string | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
+            /** Source Ids */
+            source_ids?: string[];
+            /** Tag Ids */
+            tag_ids?: string[];
             /** Title */
             title: string;
+            /** Topics */
+            topics?: string[];
+            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * ChangePasswordRequest
@@ -3569,7 +3720,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_invite" | "invalid_or_expired_token" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_required" | "daily_cap_reached" | "duplicate_case_osa_id" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_invite" | "invalid_or_expired_token" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseRequest
          * @description Body for ``POST /events/{id}/close``. The reason is required because a
@@ -4392,6 +4543,29 @@ export interface components {
             external_links?: components["schemas"]["ExternalLinks"] | null;
         };
         /**
+         * OsaOrigin
+         * @description Where a record was created (OSA origin).
+         */
+        OsaOrigin: {
+            /** Tool */
+            tool: string;
+            /** Url */
+            url?: string | null;
+        };
+        /**
+         * OsaWithdrawn
+         * @description When and why the authors withdrew a record (OSA withdrawn).
+         */
+        OsaWithdrawn: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
          * PaginatedEventDetails
          * @description Full-detail paginated events: the owner Detections-queue payload.
          *
@@ -4563,6 +4737,8 @@ export interface components {
          * @description The ``CaseRead`` every surface renders. No ``*_highlight``.
          */
         SearchCaseHit: {
+            /** Conflicts */
+            conflicts?: components["schemas"]["ConflictRead"][];
             /** Cover */
             cover: components["schemas"]["CaseCoverTile"][];
             /**
@@ -4587,16 +4763,31 @@ export interface components {
             id: string;
             /** Last Date */
             last_date: string | null;
+            /** License */
+            license?: string | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
+            /** Osa Id */
+            osa_id?: string | null;
             owner: components["schemas"]["AuthorRef"];
+            /**
+             * Source Count
+             * @default 0
+             */
+            source_count: number;
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
+            /** Topics */
+            topics?: string[];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             type: "case";
+            /** Updated At */
+            updated_at?: string | null;
+            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * SearchEventHit
@@ -5170,7 +5361,7 @@ export interface components {
             media: components["schemas"]["MediaRead"] | null;
             /** Note */
             note: string | null;
-            origin?: components["schemas"]["SourceOrigin"] | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
             /** Osa Id */
             osa_id?: string | null;
             provider: components["schemas"]["ImageryProviderRead"] | null;
@@ -5214,7 +5405,7 @@ export interface components {
             media: components["schemas"]["MediaRead"] | null;
             /** Note */
             note: string | null;
-            origin?: components["schemas"]["SourceOrigin"] | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
             /** Osa Id */
             osa_id?: string | null;
             provider: components["schemas"]["ImageryProviderRead"] | null;
@@ -5398,7 +5589,7 @@ export interface components {
             media_id?: string | null;
             /** Media License */
             media_license?: string | null;
-            origin?: components["schemas"]["SourceOrigin"] | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
             /** Osa Id */
             osa_id?: string | null;
             publisher?: components["schemas"]["SourcePublisher"] | null;
@@ -5456,16 +5647,6 @@ export interface components {
             url: string;
         };
         /**
-         * SourceOrigin
-         * @description Where a source was created (OSA origin).
-         */
-        SourceOrigin: {
-            /** Tool */
-            tool: string;
-            /** Url */
-            url?: string | null;
-        };
-        /**
          * SourcePublisher
          * @description The account, channel, outlet or agency that published a source.
          */
@@ -5499,7 +5680,7 @@ export interface components {
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
-            origin?: components["schemas"]["SourceOrigin"] | null;
+            origin?: components["schemas"]["OsaOrigin"] | null;
             /** Osa Id */
             osa_id?: string | null;
             publisher?: components["schemas"]["SourcePublisher"] | null;
@@ -7149,7 +7330,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaseRead"];
+                    "application/json": components["schemas"]["CaseDetail"];
                 };
             };
             /** @description Validation Error */
@@ -7256,7 +7437,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaseRead"];
+                    "application/json": components["schemas"]["CaseDetail"];
                 };
             };
             /** @description Validation Error */
@@ -7324,7 +7505,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaseRead"];
+                    "application/json": components["schemas"]["CaseDetail"];
                 };
             };
             /** @description Validation Error */
@@ -7451,6 +7632,75 @@ export interface operations {
             path: {
                 case_id: string;
                 event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_source_to_case_api_v1_cases__case_id__sources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseSourceAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_source_from_case_api_v1_cases__case_id__sources__source_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                source_id: string;
             };
             cookie?: {
                 vidit_session?: string | null;
