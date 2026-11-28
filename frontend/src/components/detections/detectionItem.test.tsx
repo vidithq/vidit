@@ -63,9 +63,9 @@ describe("detectionItem", () => {
     expect(screen.getByText("Strike near Bakhmut")).toBeInTheDocument();
     expect(screen.getByText("t.me")).toBeInTheDocument();
     // The link is stretched over the row, so a middle click or a new tab opens it from anywhere on
-    // it: to the form, inside a review pass starting at this detection.
+    // it: to the review workspace focused on this detection.
     const row = screen.getByRole("link", { name: "Strike near Bakhmut" });
-    expect(row).toHaveAttribute("href", "/events/d1/edit?queue=1");
+    expect(row).toHaveAttribute("href", "/profile/ana/detections?id=d1");
   });
 
   it("says which entry the detection came in from, beside the date and the host", () => {

@@ -10,6 +10,7 @@ const baseProps = {
   setEventTime: () => {},
   taxonomy: {
     conflicts: [],
+    suggestedConflicts: [],
     blockedMessage: null,
     tags: [],
     setTags: () => {},

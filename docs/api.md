@@ -159,6 +159,7 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | POST | `/tags` | 🔒 | Create a tag, or get the one already named so |
 | **Conflicts** | | | |
 | GET | `/conflicts` | 🌐 | List the conflict referential (`?used=true` narrows to conflicts on live events) |
+| GET | `/conflicts/suggested` | 🔒 | Your most used conflicts, then the platform's, for the conflict field of the forms |
 | **Users** | | | |
 | GET | `/users/{username}` | 🌐 | Public analyst profile |
 | GET | `/users/{username}/stats` | 🌐 | Aggregated shape of an analyst's work (status split, tags, source hosts, activity) |
@@ -296,7 +297,7 @@ This table is the one statement of each limit. The endpoint sections do not repe
 | `GET /search`, `GET /search/sections`, `GET /search/dates`, `GET /search/authors` | 60/min |
 | `GET /tags`, `GET /tags/suggested` | 60/min |
 | `POST /tags` | 30/min |
-| `GET /conflicts` | 60/min |
+| `GET /conflicts`, `GET /conflicts/suggested` | 60/min |
 | **Users / Feed** | |
 | `GET /users/{username}`, `GET /users/{username}/stats`, `GET /users/{username}/cases`, `GET /users/{username}/organizations`, `GET /users/{username}/followers`, `GET /users/{username}/following`, `GET /feed`, `GET /feed/dates` | 120/min |
 | `PATCH /users/me` | 30/min |
@@ -2255,6 +2256,24 @@ List the conflict referential, `is_ongoing` first, then by name. Server-managed 
 `start_year` and `end_year` disambiguate same-named entries. `tier` is the Wikipedia death-toll tier (`major`, `minor`, `conflict`; see [`data-model.md`](data-model.md#conflicts)), `null` for an unclassified row.
 
 Ongoing-conflict names and dates derive from Wikipedia's "List of ongoing armed conflicts," available under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Any surface that lists them must carry that attribution.
+
+---
+
+### `GET /conflicts/suggested` 🔒
+
+List the most used conflicts for the conflict field of the event forms to offer in one click.
+
+**Query params:**
+| Param | Type | Description |
+|-------|------|-------------|
+| `limit` | int | Maximum number of conflicts to return (default `3`, range `1` to `20`). Out of range returns 422. |
+
+- Your conflicts come first, ranked by how many of your live visible events carry each conflict.
+- The platform's most used conflicts on live visible events fill the rest of the list up to `limit`.
+- Ties rank by name.
+- The `"Other"` conflict is excluded. Conflicts used only on deleted or withheld events are left out.
+
+**Response 200:** an array of `ConflictRead`, most used first.
 
 ---
 

@@ -22,6 +22,8 @@ interface TagPickerProps {
   setSelectedTagIds: Dispatch<SetStateAction<string[]>>;
   /** `GET /conflicts` (~800 rows), filtered client-side. */
   conflicts: Conflict[];
+  /** `GET /conflicts/suggested`: the conflicts the field offers in one click. */
+  suggestedConflicts?: Conflict[];
   selectedConflictIds: string[];
   setSelectedConflictIds: Dispatch<SetStateAction<string[]>>;
   /** Flag the conflict group blocking submit (red label + outline). */
@@ -39,6 +41,7 @@ export function TagPicker({
   selectedTagIds,
   setSelectedTagIds,
   conflicts,
+  suggestedConflicts,
   selectedConflictIds,
   setSelectedConflictIds,
   conflictInvalid = false,
@@ -48,6 +51,7 @@ export function TagPicker({
       {conflicts.length > 0 && (
         <ConflictsField
           conflicts={conflicts}
+          suggested={suggestedConflicts}
           selected={selectedConflictIds}
           setSelected={setSelectedConflictIds}
           invalid={conflictInvalid}
@@ -132,6 +136,8 @@ export function TagsField({
 
 const tagOption = (t: Tag) => ({ value: t.id, label: t.name });
 
+const conflictOption = (c: Conflict) => ({ value: c.id, label: conflictLabel(c) });
+
 /**
  * The conflicts picked from the referential, filtered client-side, by tier then name
  * (`sortConflicts`), with "Other" pinned last. The list holds the ongoing conflicts and "Other"
@@ -139,11 +145,13 @@ const tagOption = (t: Tag) => ({ value: t.id, label: t.name });
  */
 function ConflictsField({
   conflicts,
+  suggested = [],
   selected,
   setSelected,
   invalid,
 }: {
   conflicts: Conflict[];
+  suggested?: Conflict[];
   selected: string[];
   setSelected: (next: string[]) => void;
   invalid: boolean;
@@ -157,9 +165,10 @@ function ConflictsField({
       <OptionSearch
         aria-label={EVENT_FIELDS.conflicts.label}
         placeholder="Search conflicts"
-        options={sortConflicts(conflicts).map((c) => ({ value: c.id, label: conflictLabel(c) }))}
+        options={sortConflicts(conflicts).map(conflictOption)}
         selected={selected}
         onChange={setSelected}
+        suggestions={suggested.map(conflictOption)}
         includeEnded={{ isEnded: (id) => ended.has(id), label: "Include ended conflicts" }}
         invalid={invalid}
       />

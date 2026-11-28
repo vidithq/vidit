@@ -1,61 +1,36 @@
 "use client";
 
-import { useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { Suspense, useEffect } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 
-import { PageLoading, PageShell } from "@/components/ui/PageShell";
-import { useApiResource } from "@/hooks/useApiResource";
-import { ErrorNotice } from "@/components/ui/ErrorNotice";
-import { useRequireAuth } from "@/hooks/useRequireAuth";
+import { PageLoading } from "@/components/ui/PageShell";
 import { skipBackRecord } from "@/lib/navigation";
-import {
-  detectionsReviewPath,
-  type PaginatedEventDetails,
-} from "@/lib/events";
-import { detectionsQueueHref, eventEditHref, profileHref } from "@/lib/routes";
+import { detectionsQueueHref } from "@/lib/routes";
+
+export default function DetectionReviewRedirectPage() {
+  return (
+    <Suspense fallback={<PageLoading />}>
+      <RedirectBody />
+    </Suspense>
+  );
+}
 
 /**
- * Entry to a review pass: opens the first detection of the queue and hands the
- * walk to that detection's edit URL. The history entry is replaced and
- * `skipBackRecord` keeps this redirect out of the back-stack.
+ * Legacy `/detections/review` address: redirects straight to the unified detections review
+ * workspace at `/profile/[username]/detections`, preserving `?id=` when present.
  */
-export default function DetectionReviewPage() {
+function RedirectBody() {
   const params = useParams();
   const router = useRouter();
-  const { user, loading: authLoading } = useRequireAuth();
+  const searchParams = useSearchParams();
   const username = typeof params.username === "string" ? params.username : "";
-  const isOwn = !!user && user.username === username;
-  const queueHref = detectionsQueueHref(username);
+  const id = searchParams.get("id") ?? undefined;
 
-  // Same owner rule as the queue: the endpoint scopes to `current_user` and ignores the URL username.
   useEffect(() => {
-    if (user && !isOwn) router.replace(profileHref(username));
-  }, [user, isOwn, username, router]);
-
-  const { data, error, refetch } = useApiResource<PaginatedEventDetails>(
-    isOwn ? detectionsReviewPath() : null
-  );
-
-  // An empty queue ends the pass on the queue list, which says so itself.
-  useEffect(() => {
-    if (!data) return;
-    const first = data.items[0];
-    // Not part of the walk: left in the back-stack, Back would redirect again.
+    if (!username) return;
     skipBackRecord();
-    router.replace(first ? eventEditHref(first.id, true) : queueHref);
-  }, [data, router, queueHref]);
+    router.replace(detectionsQueueHref(username, id));
+  }, [username, id, router]);
 
-  if (authLoading || !user || !isOwn) {
-    return <PageLoading />;
-  }
-
-  return (
-    <PageShell back backFallback={queueHref} title="Review detections">
-      {error ? (
-        <ErrorNotice error={error} onRetry={refetch} />
-      ) : (
-        <PageLoading variant="line" />
-      )}
-    </PageShell>
-  );
+  return <PageLoading />;
 }

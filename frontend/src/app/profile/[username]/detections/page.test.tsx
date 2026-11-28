@@ -1,186 +1,292 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FIELD_HELP } from "@/lib/fieldHelp";
+import { ANA, signedInAs } from "@/test/auth";
+import { eventDetail, source as urlSource } from "@/test/eventDetail";
+import { pickOption } from "@/test/options";
+import type { Conflict, EventDetail } from "@/types";
 
+vi.mock("@/components/map/Map", () => import("@/test/mapStub"));
+vi.mock("@/components/editor/RichTextEditor", () => ({
+  default: () => <div data-testid="proof-editor" />,
+}));
+
+const replace = vi.fn();
+let queryId: string | null = null;
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace, back: vi.fn() }),
   useParams: () => ({ username: "ana" }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(queryId ? `id=${queryId}` : ""),
 }));
 
 vi.mock("@/hooks/useRequireAuth", () => import("@/test/requireAuthStub"));
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => signedInAs("ana", ANA),
+}));
 
-import { ApiError, apiFetchPage } from "@/test/apiStub";
+const refreshCount = vi.fn();
+vi.mock("@/contexts/DetectionsContext", () => ({
+  useDetectionsCount: () => ({ count: 3, refresh: refreshCount }),
+}));
+
+const refetchQueue = vi.fn();
+let lastPaths: string[] = [];
+let queueError: { title: string | null; message: string; fields: Record<string, string> } | null =
+  null;
+vi.mock("@/hooks/useApiResource", () => ({
+  useApiResource: (path: string | null) => {
+    if (path !== null) lastPaths.push(path);
+    const isQueue = path?.startsWith("/events/detections") ?? false;
+    return {
+      data: path === null || (isQueue && queueError) ? null : resource(path),
+      error: isQueue ? queueError : null,
+      loading: false,
+      refetch: isQueue ? refetchQueue : () => {},
+    };
+  },
+}));
+
+import { apiFetch } from "@/test/apiStub";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
-import type { EventDetail } from "@/types";
-import { eventDetail } from "@/test/eventDetail";
+vi.mock("@/lib/events", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/events")>()),
+  saveVersion: vi.fn(),
+  closeEvent: vi.fn(),
+}));
+
+import { closeEvent, saveVersion } from "@/lib/events";
 
 import DetectionsPage from "./page";
 
-const detectionFixture = (overrides: Partial<EventDetail> = {}) =>
-  eventDetail("d1", "Strike near Bakhmut", { status: "detected", geolocated_at: null, ...overrides });
+const saveVersionMock = vi.mocked(saveVersion);
+const closeMock = vi.mocked(closeEvent);
 
-const pageOf = (path: string) => Number(new URLSearchParams(path.split("?")[1]).get("page"));
+const CONFLICTS: Conflict[] = [
+  {
+    id: "c1",
+    name: "Russian invasion of Ukraine",
+    wikidata_id: "Q110999040",
+    start_year: 2022,
+    end_year: null,
+    is_ongoing: true,
+    tier: "major",
+  },
+];
 
-/** Answers every page read with `overrides`, the page number read off the path. */
-function answer(overrides: (path: string) => Record<string, unknown> = () => ({})) {
-  apiFetchPage.mockImplementation(async (path: string) => ({
-    items: {
-      items: [detectionFixture()],
-      total: 1,
-      page: pageOf(path),
-      per_page: 10,
-      ready_total: 1,
-      incomplete_total: 0,
-      ...overrides(path),
-    },
-    nextCursor: null,
-  }));
+const MEDIA = {
+  id: "m1",
+  role: "source" as const,
+  storage_url: "/local-storage/evidence.jpg",
+  kind: "image" as const,
+  sha256: "0".repeat(64),
+};
+
+function detectionFixture(
+  id: string,
+  title: string,
+  overrides: Partial<EventDetail> = {},
+): EventDetail {
+  return eventDetail(id, title, {
+    status: "detected",
+    version_no: 0,
+    detected_from_url: "https://x.com/analyst/status/1",
+    sources: [urlSource({ kind: "unknown", media: MEDIA })],
+    proof: '<img src="https://cdn.test/p.jpg">',
+    geolocated_at: null,
+    ...overrides,
+  });
 }
 
-const lastPath = () => apiFetchPage.mock.calls.at(-1)?.[0];
+let queueItems: EventDetail[] = [];
+let readyTotal = 0;
+let incompleteTotal = 0;
 
-beforeEach(() => answer());
+function resource(path: string) {
+  if (path.startsWith("/events/detections")) {
+    return {
+      items: queueItems,
+      total: queueItems.length,
+      page: 1,
+      per_page: 100,
+      ready_total: readyTotal,
+      incomplete_total: incompleteTotal,
+    };
+  }
+  if (path === "/conflicts") return CONFLICTS;
+  if (path === "/conflicts/suggested") return CONFLICTS;
+  if (path === "/tags/suggested") return [];
+  if (path.endsWith("/site-links")) return [];
+  if (path.startsWith("/sites/suggestions")) return [];
+  return null;
+}
 
-describe("DetectionsPage queue filter", () => {
-  it("explains the one-word options behind the `?` beside the bar", async () => {
+function rail() {
+  return screen.getByRole("complementary", { name: "Detection queue" });
+}
+
+beforeEach(() => {
+  replace.mockClear();
+  refetchQueue.mockClear();
+  refreshCount.mockClear();
+  lastPaths = [];
+  queryId = null;
+  queueError = null;
+  apiFetch.mockResolvedValue([]);
+  saveVersionMock.mockReset();
+  closeMock.mockReset();
+  queueItems = [
+    detectionFixture("d1", "Strike near Bakhmut"),
+    detectionFixture("d2", "Convoy north of El Fasher"),
+    detectionFixture("d3", "Bridge span over Oskil", { proof: "<p></p>" }),
+  ];
+  readyTotal = 2;
+  incompleteTotal = 1;
+});
+
+describe("DetectionsPage review workspace", () => {
+  it("opens the first detection directly in the edit form and syncs ?id via replace", async () => {
     render(<DetectionsPage />);
 
-    // The labels do not say what they select, so one house `?` carries the sentence for the bar.
-    const help = await screen.findByRole("button", {
+    expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Strike near Bakhmut");
+    expect(await screen.findByTestId("proof-editor")).toBeInTheDocument();
+    expect(within(rail()).getByText("Detection 1 of 3")).toBeInTheDocument();
+    expect(within(rail()).getByText("2 ready · 1 incomplete")).toBeInTheDocument();
+    expect(within(rail()).getByRole("button", { name: "Strike near Bakhmut" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d1", {
+        scroll: false,
+      }),
+    );
+  });
+
+  it("opens the exact detection named by ?id", () => {
+    queryId = "d2";
+    render(<DetectionsPage />);
+
+    expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Convoy north of El Fasher");
+    expect(within(rail()).getByText("Detection 2 of 3")).toBeInTheDocument();
+    expect(
+      within(rail()).getByRole("button", { name: "Convoy north of El Fasher" }),
+    ).toHaveAttribute("aria-current", "true");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("keeps the rail mounted while switching detections by click or Previous and Next", () => {
+    render(<DetectionsPage />);
+    const queue = rail();
+
+    expect(within(queue).getByRole("button", { name: "Previous" })).toBeDisabled();
+    fireEvent.click(within(queue).getByRole("button", { name: "Convoy north of El Fasher" }));
+
+    expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Convoy north of El Fasher");
+    expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d2", {
+      scroll: false,
+    });
+
+    fireEvent.click(within(queue).getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Bridge span over Oskil");
+    expect(within(queue).getByRole("button", { name: "Next" })).toBeDisabled();
+
+    fireEvent.click(within(queue).getByRole("button", { name: "Previous" }));
+    expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Convoy north of El Fasher");
+  });
+
+  it("refetches the filtered queue on readiness change and explains Ready and Incomplete", () => {
+    render(<DetectionsPage />);
+    const queue = rail();
+
+    const help = within(queue).getByRole("button", {
       name: FIELD_HELP.detection_queue_filter.label,
     });
     fireEvent.focus(help);
     const tooltip = screen.getByRole("tooltip");
     expect(tooltip).toHaveTextContent("conflict and the source kind");
-    expect(tooltip).toHaveTextContent("a manual pass on the form");
-    // The options themselves carry no native hover text: Vidit never uses it.
-    for (const label of ["All", "Ready", "Incomplete"]) {
-      expect(screen.getByRole("button", { name: label })).not.toHaveAttribute("title");
-    }
+
+    fireEvent.click(within(queue).getByRole("button", { name: "Ready" }));
+    expect(lastPaths).toContain("/events/detections?page=1&per_page=100&readiness=ready");
+
+    fireEvent.click(within(queue).getByRole("button", { name: "Incomplete" }));
+    expect(lastPaths).toContain("/events/detections?page=1&per_page=100&readiness=incomplete");
   });
 
-  it("asks the server for the filtered queue instead of hiding loaded rows", async () => {
-    // Regression: the toggle used to filter the loaded ten rows while the pager cut server-side, reading "no ready detections" over a large queue.
-    render(<DetectionsPage />);
-
-    await screen.findByText("Strike near Bakhmut");
-    expect(lastPath()).toBe("/events/detections?page=1&per_page=10&readiness=all");
-
-    fireEvent.click(screen.getByRole("button", { name: "Ready" }));
-    expect(lastPath()).toBe("/events/detections?page=1&per_page=10&readiness=ready");
-
-    fireEvent.click(await screen.findByRole("button", { name: "Incomplete" }));
-    expect(lastPath()).toBe("/events/detections?page=1&per_page=10&readiness=incomplete");
-  });
-
-  it("restarts the walk at page 1 when the filter changes", async () => {
-    // A filter change resets the page: keeping it could land past the end of the filtered set.
-    answer((path) => ({
-      items: [detectionFixture({ id: pageOf(path) === 2 ? "d2" : "d1" })],
-      total: 40,
-      ready_total: 12,
-      incomplete_total: 28,
-    }));
-    render(<DetectionsPage />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
-    expect(lastPath()).toBe("/events/detections?page=2&per_page=10&readiness=all");
-
-    fireEvent.click(await screen.findByRole("button", { name: "Ready" }));
-    expect(lastPath()).toBe("/events/detections?page=1&per_page=10&readiness=ready");
-  });
-
-  it("appends the next page under the rows already loaded", async () => {
-    answer((path) => ({
-      items: [
-        detectionFixture(
-          pageOf(path) === 2 ? { id: "d2", title: "Strike near Avdiivka" } : { id: "d1" },
-        ),
-      ],
-      total: 2,
-      per_page: 1,
-    }));
-    render(<DetectionsPage />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
-
-    expect(await screen.findByText("Strike near Avdiivka")).toBeInTheDocument();
-    expect(screen.getByText("Strike near Bakhmut")).toBeInTheDocument();
-    // The walk ends with the last row.
-    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-  });
-
-  it("keeps the loaded rows when a later page fails, and retries it", async () => {
-    answer(() => ({ total: 20 }));
-    render(<DetectionsPage />);
-    apiFetchPage.mockRejectedValueOnce(
-      new ApiError("Retry in a moment.", 500, null, false, {
-        title: "Vidit hit a problem",
-        message: "Retry in a moment.",
-        fields: {},
-      }),
+  it("advances to the next detection after publishing and refreshes the queue", async () => {
+    saveVersionMock.mockResolvedValue(
+      detectionFixture("d1", "Strike near Bakhmut", { status: "geolocated", version_no: 1 }),
     );
-
-    fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
-
-    expect(await screen.findByText("Vidit hit a problem")).toBeInTheDocument();
-    expect(screen.getByText("Strike near Bakhmut")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(lastPath()).toBe("/events/detections?page=2&per_page=10&readiness=all");
-  });
-
-  it("states a failed queue read in the error banner", async () => {
-    apiFetchPage.mockRejectedValue(new ApiError("Server error", 500));
     render(<DetectionsPage />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Server error");
+    // Pick the suggested conflict in one click and set the source kind.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add Russian invasion of Ukraine (2022-present)" }),
+    );
+    pickOption(/kind$/, "Drone");
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(
+        "Convoy north of El Fasher",
+      ),
+    );
+    expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d2", {
+      scroll: false,
+    });
+    expect(refetchQueue).toHaveBeenCalledTimes(1);
+    expect(refreshCount).toHaveBeenCalledTimes(1);
   });
 
-  it("states the whole queue's split under every filter", async () => {
-    // The two figures must not depend on the loaded page or the filter.
-    answer(() => ({ total: 12, ready_total: 12, incomplete_total: 28 }));
+  it("advances to the next detection after closing", async () => {
+    closeMock.mockResolvedValue(detectionFixture("d1", "Strike near Bakhmut", { status: "closed" }));
     render(<DetectionsPage />);
 
-    expect(await screen.findByText(/12 ready · 28 incomplete/)).toBeInTheDocument();
-    expect(screen.queryByText(/on this page/)).not.toBeInTheDocument();
+    const actions = screen.getByRole("complementary", { name: "Actions" });
+    fireEvent.click(within(actions).getByRole("button", { name: "Close this detection" }));
+    const dialog = screen.getByRole("dialog", { name: "Close this detection" });
+    fireEvent.change(within(dialog).getByLabelText(/Close reason/), {
+      target: { value: "Duplicate." },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close this detection" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(
+        "Convoy north of El Fasher",
+      ),
+    );
+    expect(refetchQueue).toHaveBeenCalledTimes(1);
   });
 
-  it("names the queue in the filter's words only, with no helper line under the title", async () => {
-    answer(() => ({ total: 40, ready_total: 12, incomplete_total: 28 }));
+  it("shows a clean empty state when the queue has no detections", () => {
+    queueItems = [];
+    readyTotal = 0;
+    incompleteTotal = 0;
     render(<DetectionsPage />);
 
-    expect(await screen.findByText("1 of 40 detections")).toBeInTheDocument();
-    expect(screen.queryByText(/awaiting|pending|to submit|To confirm|Missing/)).toBeNull();
+    expect(screen.getByText("Nothing left to review.")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Detection queue" })).toBeNull();
   });
 
-  it("counts the loaded rows against the filtered total, and names it", async () => {
-    answer(() => ({ total: 12, ready_total: 12, incomplete_total: 28 }));
+  it("states a failed queue read in the error banner", () => {
+    queueError = { title: null, message: "Server error", fields: {} };
     render(<DetectionsPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Ready" }));
-    expect(await screen.findByText("1 of 12 ready")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Server error");
   });
 
-  it("says which set came back empty, without blaming the page", async () => {
-    answer(() => ({ items: [], total: 0, ready_total: 0, incomplete_total: 7 }));
+  it("opens the phone queue sheet from the narrow bar and closes it on selection", () => {
     render(<DetectionsPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Ready" }));
-    expect(await screen.findByText("No ready detections.")).toBeInTheDocument();
-    // The queue is not empty, so the toggle stays.
-    expect(screen.queryByText("Nothing left to review.")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Incomplete" })).toBeInTheDocument();
-  });
+    fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+    const sheet = screen.getByRole("dialog", { name: "Detection queue" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Bridge span over Oskil" }));
 
-  it("reduces an emptied queue to one line, with no import pitch or link", async () => {
-    answer(() => ({ items: [], total: 0, ready_total: 0, incomplete_total: 0 }));
-    render(<DetectionsPage />);
-
-    expect(await screen.findByText("Nothing left to review.")).toBeInTheDocument();
-    // The header's back arrow returns to the profile; the list adds no control of its own.
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Ready" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Detection queue" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Bridge span over Oskil");
   });
 });

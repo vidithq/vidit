@@ -1317,7 +1317,7 @@ No other icon marks a removal, and [`eslint.config.mjs`](../frontend/eslint.conf
 | `import` | Choose a different file, Create the detection |
 | `less`, `more` | Manage, open and closed |
 | `remove` | Clear, Start over, Decline, Withdraw, Clear link |
-| `review` | Start reviewing, Open the detections queue |
+| `review` | Open the detections queue, Queue |
 | `search` | Your geolocations |
 | `show` | Restore, the graphic content cover, Open the request, Open the event |
 | `unsubscribe` | Turn off |
@@ -1372,7 +1372,7 @@ flowchart TB
 
 **Required by default.** No field carries a required marker: the button's count names what is missing, and a click turns every missing field red at once. Every publish arms in place before it writes, because a publish makes the event public. The account forms follow the same rule.
 
-The detections queue filters on the server, since a filter over the rows on screen reads as one about the queue. A review pass is the edit form with the queue flag, one URL per detection, so a reload keeps the place.
+The detections queue filters on the server, since a filter over the rows on screen reads as one about the queue. `/profile/{username}/detections` opens the active detection directly in the edit form beside a sticky right queue rail on wide viewports (a compact bar and bottom sheet below `lg`), keeping the selection in `?id=`. The conflict and tag pickers offer your most used entries, then the platform's, as one-click pills.
 
 ### Rich text
 

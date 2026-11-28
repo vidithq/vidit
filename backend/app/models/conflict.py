@@ -15,6 +15,10 @@ ConflictTier = Literal["major", "minor", "conflict"]
 # DataError.
 CONFLICT_NAME_MAX_LENGTH = 200
 
+# The conflict escape row's name. Mirrors frontend `lib/conflicts.ts` `CONFLICT_OTHER_NAME` and
+# the baseline migration; change all.
+CONFLICT_ESCAPE_NAME = "Other"
+
 event_conflicts = Table(
     "event_conflicts",
     Base.metadata,

@@ -3,6 +3,7 @@
 import {
   useMemo,
   useState,
+  type ComponentProps,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
@@ -125,9 +126,14 @@ function seedFields(row: EventDetail | null): EventFormFields {
  * Seeds are `useState` initialisers, so they apply at mount. The edit form mounts after its row
  * loaded, which gives the proof editor its `initialContent`; the submit form seeds empty.
  */
-export function useEventForm(row?: EventDetail | null): EventFormState {
+export function useEventForm(
+  row?: EventDetail | null,
+  sharedTaxonomy?: TaxonomyState,
+): EventFormState {
   const seed = row ?? null;
+  const seedId = seed?.id ?? null;
 
+  const [seededId, setSeededId] = useState<string | null>(seedId);
   const [fields, setFields] = useState<EventFormFields>(() => seedFields(seed));
   const [proofUploading, setProofUploading] = useState(false);
   const seededEventTime = seedEventTime(seed);
@@ -149,11 +155,18 @@ export function useEventForm(row?: EventDetail | null): EventFormState {
       return setters.get(key) as Dispatch<SetStateAction<EventFormFields[K]>>;
     };
   });
-  const { title, lat, lng, sources, eventTime, proof, conflictIds } = fields;
-
-  const taxonomy = useTaxonomy();
+  const ownTaxonomy = useTaxonomy(!sharedTaxonomy);
+  const taxonomy = sharedTaxonomy ?? ownTaxonomy;
   const siteLinks = useSiteLinksDraft(seed);
   const incomplete = useIncompleteForm();
+
+  if (seedId !== seededId) {
+    setSeededId(seedId);
+    setFields(seedFields(seed));
+    setProofUploading(false);
+    incomplete.clearIncomplete();
+  }
+  const { title, lat, lng, sources, eventTime, proof, conflictIds } = fields;
 
   // Memoised so the scans rerun only when an input changes.
   const floor = useMemo(() => sourceFloor(sources), [sources]);
@@ -256,6 +269,10 @@ export function EventFormShell({
   backFallback,
   onBack,
   actions,
+  panels,
+  rail,
+  railLabel,
+  narrowRail,
   formId,
   onSubmit,
   fields,
@@ -268,6 +285,10 @@ export function EventFormShell({
   onBack?: () => void;
   /** The writes, pinned top right. */
   actions: ReactNode;
+  panels?: ReactNode;
+  rail?: ReactNode;
+  railLabel?: string;
+  narrowRail?: ComponentProps<typeof EventShell>["narrowRail"];
   /** The `<form>`'s id, which the Title field and a submit button join from outside it. */
   formId?: string;
   onSubmit?: () => void;
@@ -281,6 +302,10 @@ export function EventFormShell({
       byline={byline}
       backFallback={backFallback}
       onBack={onBack}
+      panels={panels}
+      rail={rail}
+      railLabel={railLabel}
+      narrowRail={narrowRail}
       actions={{
         pinned: actions,
         below: (
@@ -336,6 +361,7 @@ function eventFormSlots(
     body: {
       sources: (
         <SourcesField
+          key={row?.id ?? "new"}
           sources={form.fields.sources}
           setSources={form.set("sources")}
           tags={form.taxonomy.tags}
@@ -352,6 +378,7 @@ function eventFormSlots(
       proof: {
         content: (
           <ProofEditorPanel
+            key={row?.id ?? "new"}
             proof={form.fields.proof}
             onChange={form.set("proof")}
             onUploadingChange={form.setProofUploading}

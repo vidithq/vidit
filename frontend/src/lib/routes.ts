@@ -20,8 +20,10 @@ export function profileHref(username: string): string {
   return `/profile/${encodeURIComponent(username)}`;
 }
 
-export function detectionsQueueHref(username: string): string {
-  return `${profileHref(username)}/detections`;
+/** The detections review workspace for an analyst; `id` focuses one detection in the queue. */
+export function detectionsQueueHref(username: string, id?: string): string {
+  const base = `${profileHref(username)}/detections`;
+  return id ? `${base}?id=${encodeURIComponent(id)}` : base;
 }
 
 /** The `/submit` entry paths, each kept in the `mode` query so a reload or Back returns to it. */

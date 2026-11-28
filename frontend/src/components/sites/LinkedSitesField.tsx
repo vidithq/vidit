@@ -46,10 +46,16 @@ const NO_LINKS: DraftSiteLink[] = [];
 
 /** The form's Linked sites, seeded from the live links of a published row, else empty. */
 export function useSiteLinksDraft(row: EventDetail | null): SiteLinksDraft {
+  const rowId = row?.id ?? null;
   const live = useApiResource<EventSiteLink[]>(
     row?.status === "geolocated" ? eventSiteLinksPath(row.id) : null,
   );
   const [edited, setEdited] = useState<DraftSiteLink[] | null>(null);
+  const [lastRowId, setLastRowId] = useState<string | null>(rowId);
+  if (rowId !== lastRowId) {
+    setLastRowId(rowId);
+    setEdited(null);
+  }
   const before = live.data ?? NO_LINKS;
   const links = edited ?? before;
   const key = (list: DraftSiteLink[]) =>

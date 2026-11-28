@@ -546,6 +546,7 @@ _DOCUMENTED_LIMITS = [
         "user",
         {"json": {"name": "rate-limit-probe"}},
     ),
+    _Case("get", "/api/v1/conflicts/suggested", 60),
     # The `text/plain` probe is rejected before any storage write.
     _Case(
         "post",

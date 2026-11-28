@@ -48,10 +48,12 @@ const CONFLICTS: Conflict[] = [
 // Stateful host so pill clicks round-trip through the selection state.
 function Host({
   conflicts = CONFLICTS,
+  suggestedConflicts,
   initialTags = [],
   suggestedTags,
 }: {
   conflicts?: Conflict[];
+  suggestedConflicts?: Conflict[];
   initialTags?: Tag[];
   suggestedTags?: Tag[];
 }) {
@@ -66,6 +68,7 @@ function Host({
       selectedTagIds={selectedTagIds}
       setSelectedTagIds={setSelectedTagIds}
       conflicts={conflicts}
+      suggestedConflicts={suggestedConflicts}
       selectedConflictIds={selectedConflictIds}
       setSelectedConflictIds={setSelectedConflictIds}
     />
@@ -298,6 +301,48 @@ describe("TagPicker suggested tags", () => {
 
   it("draws no row without suggestions", () => {
     render(<Host initialTags={TAGS} />);
+    expect(suggestions()).not.toBeInTheDocument();
+  });
+});
+
+describe("TagPicker suggested conflicts", () => {
+  const suggestions = () => screen.queryByRole("group", { name: "Suggested conflict" });
+
+  it("adds a suggested conflict in one click and hides it once selected", () => {
+    render(<Host suggestedConflicts={[CONFLICTS[0], CONFLICTS[1]]} />);
+    const first = screen.getByRole("button", {
+      name: "Add Russian invasion of Ukraine (2022-present)",
+    });
+    fireEvent.click(first);
+
+    expect(
+      screen.getByRole("button", { name: "Remove Russian invasion of Ukraine (2022-present)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add Russian invasion of Ukraine (2022-present)" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add Sudanese civil war (2023-present)" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a picked suggested conflict again after removal", () => {
+    render(<Host suggestedConflicts={[CONFLICTS[0]]} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add Russian invasion of Ukraine (2022-present)" }),
+    );
+    expect(suggestions()).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Russian invasion of Ukraine (2022-present)" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Add Russian invasion of Ukraine (2022-present)" }),
+    ).toBeInTheDocument();
+  });
+
+  it("draws no row without suggested conflicts", () => {
+    render(<Host />);
     expect(suggestions()).not.toBeInTheDocument();
   });
 });
