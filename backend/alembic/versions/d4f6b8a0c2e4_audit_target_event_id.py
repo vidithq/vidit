@@ -1,7 +1,7 @@
 """name the event resource "event" in the stored admin log
 
 Revision ID: d4f6b8a0c2e4
-Revises: c3e5a7b9d1f2
+Revises: d5f7a9b1c3e6
 Create Date: 2026-11-24 16:00:00.000000
 
 ``audit_log`` is the only table whose stored values named the event resource
@@ -24,7 +24,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "d4f6b8a0c2e4"
-down_revision: Union[str, None] = "c3e5a7b9d1f2"
+down_revision: Union[str, None] = "d5f7a9b1c3e6"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

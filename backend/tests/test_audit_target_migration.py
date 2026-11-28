@@ -9,7 +9,7 @@ import pytest
 from tests._migrations import alembic, database_at
 
 REVISION = "d4f6b8a0c2e4"
-DOWN_REVISION = "c3e5a7b9d1f2"
+DOWN_REVISION = "d5f7a9b1c3e6"
 # The stored names the migration replaces, spelled once.
 OLD = "geolocation"
 
