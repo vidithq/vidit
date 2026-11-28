@@ -3,12 +3,14 @@
 import { useCallback, useMemo } from "react";
 
 import type { MapPoint } from "@/types";
+import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { CARD_FRAME } from "@/components/ui/Card";
 import { FilterCard, FilterSheetBar, type FilterPanelProps } from "@/components/filters/FilterPanel";
-import { dayCounts, inWindow, type FilterPatch } from "@/components/filters/model";
+import { dayCounts, inWindow, showScope, type FilterPatch } from "@/components/filters/model";
 import { useFilterSurface } from "@/components/filters/useFilterSurface";
 import { useMapState } from "@/contexts/MapStateContext";
 import { cn } from "@/lib/cn";
+import { downloadEventsOsa } from "@/lib/osa";
 
 /**
  * The map's filter panel, bound to `MapStateContext`. From `lg` up it is the `<FilterCard>`
@@ -20,12 +22,15 @@ export function MapFilters({
   points,
   count,
   loading,
+  bbox,
 }: {
   /** The points the Show field leaves, before the date windows. */
   points: MapPoint[];
   /** The points and sites the map draws under every filter. */
   count: number;
   loading: boolean;
+  /** The current viewport bounds (`west,south,east,north`), null until the map reports bounds. */
+  bbox: string | null;
 }) {
   const {
     filters,
@@ -72,6 +77,10 @@ export function MapFilters({
     },
   };
 
+  const canExport = bbox !== null && showScope(filters.show).events;
+  const exportMap = (format: "json" | "zip") =>
+    downloadEventsOsa(format, { ...filters, bbox: bbox ?? undefined });
+
   return (
     <>
       <FilterCard
@@ -85,10 +94,36 @@ export function MapFilters({
       <div
         className={cn(
           CARD_FRAME,
+          "absolute top-4 left-[368px] z-1000 p-1 safe-mt safe-ml max-lg:hidden",
+        )}
+      >
+        <OsaExportMenu
+          variant="ghost"
+          align="start"
+          disabled={!canExport}
+          panelClassName="z-1100"
+          onExport={exportMap}
+        />
+      </div>
+      <div
+        className={cn(
+          CARD_FRAME,
           "absolute top-4 right-4 left-16 z-1000 w-fit p-2 safe-mt safe-mr sm:left-[72px] lg:hidden",
         )}
       >
-        <FilterSheetBar {...props} count={count} loading={loading} />
+        <FilterSheetBar
+          {...props}
+          count={count}
+          loading={loading}
+          actions={
+            <OsaExportMenu
+              iconOnly
+              disabled={!canExport}
+              panelClassName="z-1100"
+              onExport={exportMap}
+            />
+          }
+        />
       </div>
     </>
   );

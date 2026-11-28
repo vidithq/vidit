@@ -255,9 +255,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     # `allow_headers` covers requests only. Browser clients need to read
-    # `Retry-After` (429 backoff), `Link` (next-page cursor of capped lists)
-    # and `X-Request-ID` (bug reports).
-    expose_headers=["Retry-After", "Link", REQUEST_ID_HEADER],
+    # `Retry-After` (429 backoff), `Link` (next-page cursor of capped lists),
+    # `Content-Disposition` (export filenames) and `X-Request-ID` (bug reports).
+    expose_headers=["Retry-After", "Link", "Content-Disposition", REQUEST_ID_HEADER],
 )
 
 

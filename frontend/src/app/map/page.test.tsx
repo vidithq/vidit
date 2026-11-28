@@ -81,6 +81,11 @@ vi.mock("@/lib/api", async (importOriginal) => ({
       reads.push({ path, signal: options?.signal ?? undefined, resolve, reject });
     }),
 }));
+const downloadEventsOsa = vi.fn();
+vi.mock("@/lib/osa", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/osa")>()),
+  downloadEventsOsa: (format: unknown, params: unknown) => downloadEventsOsa(format, params),
+}));
 
 import HomePage from "./page";
 import { seedOpenFilterGroups } from "@/test/filters";
@@ -392,6 +397,21 @@ describe("map sites layer", () => {
     fireEvent.click(within(desktop()).getByRole("button", { name: "Clear all" }));
     expect(drawn()).toEqual({ events: 2, sites: 1 });
     expect(lineValues()).toEqual([]);
+  });
+
+  it("exports filtered map events with the active viewport bbox", async () => {
+    downloadEventsOsa.mockResolvedValue("vidit-events.osa.json");
+    await loadMap();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Export" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "OSA JSON (.osa.json)" }));
+
+    await waitFor(() =>
+      expect(downloadEventsOsa).toHaveBeenCalledWith(
+        "json",
+        expect.objectContaining({ bbox: expect.any(String) }),
+      ),
+    );
   });
 
   it("opens the same panel in a sheet from the phone bar", async () => {
