@@ -650,7 +650,7 @@ def test_feed_dates_count_the_walked_rows_per_day(db, make_user):
     stranger = make_user("stranger")
 
     drone = make_event(db, author=analyst, title="Drone")
-    drone.sources[0].kind = "drone"
+    drone.sources[0].capture_device = "drone"
     _stamp(drone, occurred=date(2024, 1, 10), created=datetime(2024, 1, 11, 23, 30, tzinfo=UTC))
     phone = make_event(db, author=analyst, title="Phone")
     _stamp(phone, occurred=date(2024, 1, 10), created=datetime(2024, 2, 1, 8, 0, tzinfo=UTC))

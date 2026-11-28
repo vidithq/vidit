@@ -131,8 +131,8 @@ def make_event(
     source_url: str | None = "https://example.com/source",
     # Each its own ``direct`` source, as the migration and the imports write them.
     secondary_source_urls: list[str] | None = None,
-    # Replaces the sources the URL arguments build.
-    sources: list[EventSource | Source] | None = None,
+    # Replaces the sources the URL arguments build (or a factory returning fresh instances).
+    sources: list[EventSource | Source] | Callable[[], list[EventSource | Source]] | None = None,
     # Sets every source's role.
     role: str | None = "direct",
     with_media: bool = False,
@@ -144,89 +144,94 @@ def make_event(
     """One event row owned by ``author``, a published geolocation by default, stamped as the
     lifecycle CHECKs require."""
     now = datetime.now(UTC)
-    geo = Event(
-        owner_id=author.id,
-        title=title or f"Geo {uuid.uuid4().hex[:8]}",
-        coords=(
-            from_shape(Point(lng, lat), srid=4326) if lat is not None and lng is not None else None
-        ),
-        occurred_date=occurred_date,
-        occurred_time=occurred_time,
-        status=status,
-    )
-    if sources is None:
-        event_sources: list[EventSource] = []
-        if source_url is not None or with_media:
-            event_sources.append(
-                EventSource(
-                    role=role,
-                    position=0,
-                    source=Source(
-                        capture_device=capture_device,
-                        is_graphic=is_graphic,
-                        created_at=now,
-                        links=(
-                            [
-                                SourceLink(
-                                    url=source_url,
-                                    posted_at=source_posted_at
-                                    or datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
-                                )
-                            ]
-                            if source_url is not None
-                            else []
+    if callable(sources):
+        sources = sources()
+    with db.no_autoflush:
+        geo = Event(
+            owner_id=author.id,
+            title=title or f"Geo {uuid.uuid4().hex[:8]}",
+            coords=(
+                from_shape(Point(lng, lat), srid=4326)
+                if lat is not None and lng is not None
+                else None
+            ),
+            occurred_date=occurred_date,
+            occurred_time=occurred_time,
+            status=status,
+        )
+        if sources is None:
+            event_sources: list[EventSource] = []
+            if source_url is not None or with_media:
+                event_sources.append(
+                    EventSource(
+                        role=role,
+                        position=0,
+                        source=Source(
+                            capture_device=capture_device,
+                            is_graphic=is_graphic,
+                            created_at=now,
+                            links=(
+                                [
+                                    SourceLink(
+                                        url=source_url,
+                                        posted_at=source_posted_at
+                                        or datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
+                                    )
+                                ]
+                                if source_url is not None
+                                else []
+                            ),
+                            media=_media() if with_media else None,
                         ),
-                        media=_media() if with_media else None,
-                    ),
+                    )
                 )
-            )
-        for offset, url in enumerate(secondary_source_urls or [], start=1):
-            event_sources.append(
-                EventSource(
-                    role=role,
-                    position=len(event_sources),
-                    source=Source(
-                        capture_device=None,
-                        created_at=now + timedelta(microseconds=offset),
-                        links=[SourceLink(url=url)],
-                    ),
+            for offset, url in enumerate(secondary_source_urls or [], start=1):
+                event_sources.append(
+                    EventSource(
+                        role=role,
+                        position=len(event_sources),
+                        source=Source(
+                            capture_device=None,
+                            created_at=now + timedelta(microseconds=offset),
+                            links=[SourceLink(url=url)],
+                        ),
+                    )
                 )
-            )
-    else:
-        event_sources = []
-        for position, item in enumerate(sources):
-            if isinstance(item, EventSource):
-                if item.position is None:
-                    item.position = position
-                event_sources.append(item)
-            else:
-                event_sources.append(EventSource(role=role, position=position, source=item))
-    geo.event_sources = event_sources
-    if proof is not None:
-        geo.proof = proof
-    stamp = at or now
-    if status == STATUS_GEOLOCATED:
-        geo.geolocated_at = stamp
-    elif status == STATUS_DETECTED:
-        geo.detected_at = stamp
-    elif status == STATUS_REQUESTED:
-        geo.requested_at = stamp
-    elif status == STATUS_CLOSED:
-        geo.closed_at = stamp
-        geo.before_closed_status = before_closed_status
-    if detected_from_url is not None:
-        geo.detection = EventDetection(from_url=detected_from_url)
-    if deleted:
-        geo.deleted_at = now
-    if hidden:
-        geo.hidden_at = now
-    if tags:
-        geo.tags = tags
-    if conflicts:
-        geo.conflicts = conflicts
-    if proof_images:
-        geo.media = [_media() for _ in range(proof_images)]
-    db.add(geo)
+        else:
+            event_sources = []
+            for position, item in enumerate(sources):
+                if isinstance(item, EventSource):
+                    if item.position is None:
+                        item.position = position
+                    event_sources.append(item)
+                else:
+                    event_sources.append(EventSource(role=role, position=position, source=item))
+        geo.event_sources = event_sources
+        if proof is not None:
+            geo.proof = proof
+        stamp = at or now
+        if status == STATUS_GEOLOCATED:
+            geo.geolocated_at = stamp
+        elif status == STATUS_DETECTED:
+            geo.detected_at = stamp
+        elif status == STATUS_REQUESTED:
+            geo.requested_at = stamp
+        elif status == STATUS_CLOSED:
+            geo.closed_at = stamp
+            geo.before_closed_status = before_closed_status
+        if detected_from_url is not None:
+            geo.detection = EventDetection(from_url=detected_from_url)
+        if deleted:
+            geo.deleted_at = now
+        if hidden:
+            geo.hidden_at = now
+        if tags:
+            geo.tags = tags
+        if conflicts:
+            geo.conflicts = conflicts
+        if proof_images:
+            geo.media = [_media() for _ in range(proof_images)]
+        db.add(geo)
     db.commit()
     db.refresh(geo)
     return geo

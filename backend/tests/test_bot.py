@@ -490,9 +490,10 @@ async def test_a_tagged_post_creates_a_detection(db, linked_owner):
     point = to_shape(event.coords)
     assert point.y == pytest.approx(48.123456)
     assert point.x == pytest.approx(37.654321)
-    # The declared source: one direct source of kind unknown, its URL and post time, no file.
-    (source,) = event.sources
-    assert (source.level, source.kind, source.media) == ("direct", "unknown", None)
+    # The declared source: one direct source with no capture device, its URL and post time, no file.
+    (event_source,) = event.event_sources
+    source = event_source.source
+    assert (event_source.role, source.capture_device, source.media) == ("direct", None, None)
     (link,) = source.links
     assert link.url == _SOURCE_URL
     assert link.posted_at is not None
@@ -1062,8 +1063,9 @@ async def test_a_coordinate_less_mirror_post_opens_a_request(
     assert row.coords is None
     assert row.requested_at is not None
     assert row.owner_id == linked_owner.id == row.requested_by_id
-    (source,) = row.sources
-    assert (source.level, source.kind) == ("direct", "unknown")
+    (event_source,) = row.event_sources
+    source = event_source.source
+    assert (event_source.role, source.capture_device) == ("direct", None)
     (link,) = source.links
     # The chased original, not the mirroring post.
     assert link.url == source_url

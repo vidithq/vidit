@@ -849,6 +849,7 @@ async def test_upsert_replaces_source_media_and_sweeps_the_old_objects(db, owner
     )
     stored = db.query(Event).filter(Event.owner_id == owner.id).one()
     [old] = _source_media(db, stored.id)
+    old_sha256 = old.sha256
     old_key = get_storage().key_from_url(old.storage_url)
     assert old_key is not None and stored_bytes(old_key)
 
@@ -862,7 +863,7 @@ async def test_upsert_replaces_source_media_and_sweeps_the_old_objects(db, owner
 
     db.expire_all()
     [fresh] = _source_media(db, stored.id)
-    assert fresh.sha256 != old.sha256
+    assert fresh.sha256 != old_sha256
     with pytest.raises(FileNotFoundError):
         stored_bytes(old_key)
 

@@ -132,20 +132,24 @@ async def test_consolidated_backfill_matches_contract(db, owner, tmp_path):
     for typology, (url, posted_at) in link_expected.items():
         [row] = _rows_for(db, owner, typology)
         assert _source_links(row) == [[(url, posted_at)]], typology
-        assert [(s.level, s.kind) for s in row.sources] == [("direct", "unknown")], typology
+        assert [(es.role, es.source.capture_device) for es in row.event_sources] == [
+            ("direct", None)
+        ], typology
         assert _source_files(db, row) == [], typology
 
     # Context-host links: each a context source after the footage, never the footage itself.
     [context_row] = _rows_for(db, owner, "context_links")
-    assert [(s.level, s.kind, s.title) for s in context_row.sources] == [
-        ("direct", "unknown", ""),
+    assert [
+        (es.role, es.source.capture_device, es.source.title) for es in context_row.event_sources
+    ] == [
+        ("direct", None, ""),
         ("context", "satellite", "Google Earth web"),
-        ("context", "article", ""),
+        ("context", None, ""),
     ]
     [imagery_row] = _rows_for(db, owner, "context_link_only")
-    assert [(s.level, s.kind, s.title) for s in imagery_row.sources] == [
-        ("context", "satellite", "Copernicus Browser")
-    ]
+    assert [
+        (es.role, es.source.capture_device, es.source.title) for es in imagery_row.event_sources
+    ] == [("context", "satellite", "Copernicus Browser")]
 
     # Media roles + proof-image injection, per typology.
     # referenceless: 2 proof images, both injected into the proof.
@@ -382,7 +386,7 @@ async def test_reimport_fills_a_detection_an_earlier_run_left_bare(
     assert row.status == STATUS_DETECTED
     assert row.detection.from_url == permalink
     assert _source_links(row) == [[(_TG_URL, _TG_POSTED_AT)]]
-    assert [(s.level, s.kind) for s in row.sources] == [("direct", "unknown")]
+    assert [(es.role, es.source.capture_device) for es in row.event_sources] == [("direct", None)]
     source = _source_files(db, row)
     assert len(source) == 1 and source[0].kind == "video"
 

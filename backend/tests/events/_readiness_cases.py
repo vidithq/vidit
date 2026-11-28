@@ -50,7 +50,7 @@ READINESS_CASES: dict[str, tuple[dict[str, Any], bool]] = {
     "a_source_with_neither_url_nor_file": (
         {
             "proof": PROOF_WITH_IMAGE,
-            "sources": [Source(capture_device=None, links=[])],
+            "sources": lambda: [Source(capture_device=None, links=[])],
         },
         False,
     ),

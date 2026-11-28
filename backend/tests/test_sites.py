@@ -192,7 +192,7 @@ def test_create_site_with_its_first_source_and_contour(users):
     (source,) = body["sources"]
     assert (source["capture_device"], source["role"], source["title"]) == (
         "satellite",
-        "context",
+        None,
         "Pass 1",
     )
     assert source["author"]["id"] == str(owner.id)

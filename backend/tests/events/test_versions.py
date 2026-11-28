@@ -250,7 +250,8 @@ def test_a_version_cannot_leave_the_record_without_footage(db, author, conflict)
 
 
 def test_a_source_without_a_url_or_file_is_refused(db, author, conflict):
-    """A source with neither a link nor a file is refused; a media-only direct source saves."""
+    """A blank link or a source with neither a link nor a file is refused; a media-only direct
+    source with ``links=[]`` saves."""
     geo = _published(db, author, conflict)
     empty_context = source_spec("   ", role="context", capture_device=None)
     response = _save_version(
@@ -259,10 +260,14 @@ def test_a_source_without_a_url_or_file_is_refused(db, author, conflict):
     assert response.status_code == 400, response.text
     assert response.json()["detail"]["code"] == "source_link_required"
 
+    blank_link = _save_version(geo.id, author, data=_form(conflict, _kept(geo, url="   ")))
+    assert blank_link.status_code == 400, blank_link.text
+    assert blank_link.json()["detail"]["code"] == "source_link_required"
+
     db.expire_all()
     assert db.get(Event, geo.id).version_no == 1
 
-    media_only = _save_version(geo.id, author, data=_form(conflict, _kept(geo, url="   ")))
+    media_only = _save_version(geo.id, author, data=_form(conflict, _kept(geo, url=None)))
     assert media_only.status_code == 200, media_only.text
     assert media_only.json()["sources"][0]["links"] == []
 

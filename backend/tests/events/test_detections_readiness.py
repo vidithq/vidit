@@ -18,18 +18,20 @@ from tests.events._readiness_cases import READINESS_CASES, READY_CASE_NAMES
 
 def _clears_publish_floor(geo: Event) -> bool:
     """The floor a publish holds the stored row to, in the server's check order."""
-    if geo.coords is None or any(not source.links for source in geo.sources):
+    if geo.coords is None or any(
+        not source.links and source.media is None for source in geo.sources
+    ):
         return False
     try:
         _require_proof_image(geo.proof)
-        check_publish_floor((s.level, s.media is not None) for s in geo.sources)
+        check_publish_floor((es.role, es.source.media is not None) for es in geo.event_sources)
     except EvidenceIntakeError:
         return False
     return True
 
 
 def test_sql_predicate_and_publish_floor_agree_row_by_row(db, author):
-    """A review supplies the conflict and the source kind, so only the evidence floor can refuse."""
+    """A review supplies the conflict, so only the evidence floor can refuse."""
     rows = {
         name: make_detection(db, author, **overrides)
         for name, (overrides, _) in READINESS_CASES.items()

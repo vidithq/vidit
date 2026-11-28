@@ -20,9 +20,9 @@ async function boxesInOneFrame(scope: Locator, labels: string[]) {
   );
 }
 
-/** Picks a kind in the source's kind field, whose list opens on the page body. */
-async function pickKind(page: Page, source: Locator, label: string) {
-  await source.getByRole("combobox", { name: /kind$/ }).click();
+/** Picks a capture device in the source's capture device field, whose list opens on the page body. */
+async function pickCaptureDevice(page: Page, source: Locator, label: string) {
+  await source.getByRole("combobox", { name: /capture device$/i }).click();
   await page.getByRole("option", { name: label, exact: true }).click();
 }
 
@@ -53,16 +53,16 @@ test.describe("submit", () => {
     const request = actions.getByRole("button", { name: "Publish request" });
     await expect(publish).toBeVisible();
 
-    // Every condition is unmet on an empty form: a geolocation misses the request's four and
+    // Every condition is unmet on an empty form: a geolocation misses the request's three and
     // its own three. Each button says so, and its count names them.
     await expect(publish).toHaveAccessibleDescription(
-      "7 missing: Title, Source file, Source URL, Source kind, Proof, Coordinates, Conflict",
+      "6 missing: Title, Source file, Source URL, Proof, Coordinates, Conflict",
     );
     await expect(request).toHaveAccessibleDescription(
-      "4 missing: Title, Source file, Source URL, Source kind",
+      "3 missing: Title, Source file, Source URL",
     );
-    await expect(actions.getByRole("button", { name: /^7 missing: / })).toHaveText("7");
-    await expect(actions.getByRole("button", { name: /^4 missing: / })).toHaveText("4");
+    await expect(actions.getByRole("button", { name: /^6 missing: / })).toHaveText("6");
+    await expect(actions.getByRole("button", { name: /^3 missing: / })).toHaveText("3");
 
     const publishBox = (await publish.boundingBox())!;
     const requestBox = (await request.boundingBox())!;
@@ -114,7 +114,7 @@ test.describe("submit", () => {
 
     const rail = page.getByRole("complementary", { name: "Actions" });
     // A mouse on a count lists what is missing.
-    const label = "4 missing: Title, Source file, Source URL, Source kind";
+    const label = "3 missing: Title, Source file, Source URL";
     await rail.getByRole("button", { name: label }).hover();
     await expect(page.getByText(label, { exact: true }).and(page.locator(":visible"))).toBeVisible();
     await page.mouse.move(0, 0);
@@ -206,7 +206,7 @@ test.describe("submit", () => {
     });
     await expect(first.getByText(/^Uploading/)).toHaveCount(0);
     await expect(first.getByRole("button", { name: "View image" })).toBeVisible();
-    await expect(first.getByRole("combobox", { name: "Source 1 kind" })).toBeEnabled();
+    await expect(first.getByRole("combobox", { name: "Source 1 capture device" })).toBeEnabled();
 
     await first.getByLabel("Source 1 link 1", { exact: true }).fill("https://t.me/channel/12345");
     await second.getByLabel("Source 2 link 1", { exact: true }).fill("https://x.com/user/status/1");
@@ -299,7 +299,7 @@ test.describe("submit", () => {
     await page.getByRole("button", { name: "Add a source" }).click();
     await page.getByRole("button", { name: "Previous source" }).click();
     const first = page.getByRole("region", { name: "Source 1" });
-    await pickKind(page, first, "Smartphone");
+    await pickCaptureDevice(page, first, "Smartphone");
     await first.getByLabel("Source 1 link 1", { exact: true }).fill("https://t.me/channel/12345");
     await first.getByRole("button", { name: "Capture details" }).click();
     await expect(first.getByLabel("Latitude", { exact: true })).toBeVisible();
@@ -358,7 +358,7 @@ test.describe("submit", () => {
       if (width) await page.setViewportSize({ width, height: 900 });
       await page.goto("/submit?mode=single");
       const source = page.getByRole("region", { name: "Source 1" });
-      await pickKind(page, source, "Smartphone");
+      await pickCaptureDevice(page, source, "Smartphone");
       // The capture position sits under the source's folded Capture details.
       await source.getByRole("button", { name: "Capture details" }).click();
       const location = page.getByRole("heading", { name: /^Location/ }).locator("xpath=ancestor::section[1]");
@@ -558,7 +558,7 @@ test.describe("publish counts on a touch screen", () => {
     await page.goto("/submit?mode=single");
 
     const actions = page.getByRole("complementary", { name: "Actions" });
-    const label = "4 missing: Title, Source file, Source URL, Source kind";
+    const label = "3 missing: Title, Source file, Source URL";
     const list = page.getByText(label, { exact: true }).and(page.locator(":visible"));
     const request = actions.getByRole("button", { name: "Publish request" });
     await actions.getByRole("button", { name: label }).tap();

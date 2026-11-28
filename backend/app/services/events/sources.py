@@ -194,7 +194,7 @@ def plan_sources(
         upload = staged.get(spec.upload_id) if spec.upload_id else None
         cleaned_links = _clean_links(spec.links, require_link=False)
         has_file = keeps_media or upload is not None or copy_of is not None
-        if not cleaned_links and not has_file:
+        if (spec.links and not cleaned_links) or (not cleaned_links and not has_file):
             raise SourceLinkRequiredError("Every source needs a URL or a file")
         position = spec.capture_position
         planned.append(
