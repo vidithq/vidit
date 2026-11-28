@@ -4,7 +4,7 @@
 against, ``POST /admin/reports/{id}/resolve`` closes one with a verdict that
 may mutate the target, and ``PATCH /admin/events/{id}/moderation`` moves the
 same two fields with no report behind it. A report names an event or a
-collection, so the queue tests cover both and the verdict tests cover which
+case, so the queue tests cover both and the verdict tests cover which
 ones each kind takes. Every mutation leaves an ``audit_log`` row, which is
 what these tests pin alongside the state changes.
 """
@@ -18,11 +18,11 @@ from shapely.geometry import Point
 from sqlalchemy.exc import IntegrityError
 
 from app.models.audit_log import AuditLog
-from app.models.collection import Collection
+from app.models.case import Case
 from app.models.content_report import ContentReport
 from app.models.event import Event
 from app.models.source import Source, SourceLink
-from tests._fixtures import audit_row, client, collection_description
+from tests._fixtures import audit_row, case_description, client
 from tests.conftest import login_as
 
 
@@ -51,22 +51,22 @@ def event(db, regular_user):
 
 
 @pytest.fixture
-def collection(db, regular_user):
-    """One live collection of the reporting user's, the other report target."""
-    row = Collection(
+def case(db, regular_user):
+    """One live case of the reporting user's, the other report target."""
+    row = Case(
         owner_id=regular_user.id,
         title=f"Shelf {uuid.uuid4().hex[:8]}",
-        **collection_description(),
+        **case_description(),
     )
     db.add(row)
     db.commit()
     db.refresh(row)
     yield row
     db.expire_all()
-    db.query(ContentReport).filter(ContentReport.collection_id == row.id).delete(
+    db.query(ContentReport).filter(ContentReport.case_id == row.id).delete(
         synchronize_session=False
     )
-    db.query(Collection).filter(Collection.id == row.id).delete(synchronize_session=False)
+    db.query(Case).filter(Case.id == row.id).delete(synchronize_session=False)
     db.commit()
 
 
@@ -81,9 +81,9 @@ def _report(db, event, *, reason: str = "other", resolved: bool = False) -> Cont
     return row
 
 
-def _collection_report(db, collection, *, reason: str = "other") -> ContentReport:
-    """One open report filed against a collection, written straight to the table."""
-    row = ContentReport(collection_id=collection.id, reason=reason)
+def _case_report(db, case, *, reason: str = "other") -> ContentReport:
+    """One open report filed against a case, written straight to the table."""
+    row = ContentReport(case_id=case.id, reason=reason)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -124,7 +124,7 @@ def test_resolve_marked_graphic_sets_the_flag_and_stamps_the_report(db, admin_us
     assert audit_row(db, admin_user, "report_resolved").target == {
         "report_id": str(report.id),
         "event_id": str(event.id),
-        "collection_id": None,
+        "case_id": None,
         "site_id": None,
         "resolution": "marked_graphic",
     }
@@ -264,7 +264,7 @@ def test_orphaned_report_can_still_be_dismissed(db, admin_user, event):
     assert audit_row(db, admin_user, "report_resolved").target == {
         "report_id": str(report.id),
         "event_id": None,
-        "collection_id": None,
+        "case_id": None,
         "site_id": None,
         "resolution": "dismissed",
     }
@@ -313,13 +313,13 @@ def test_admin_reads_when_a_withheld_event_was_withheld(db, admin_user, event):
     assert read.json()["hidden_at"] == hide.json()["hidden_at"]
 
 
-def test_admin_reads_when_a_withheld_collection_was_withheld(db, admin_user, collection):
+def test_admin_reads_when_a_withheld_case_was_withheld(db, admin_user, case):
     headers = login_as(client, admin_user)
-    path = f"/api/v1/collections/{collection.id}"
+    path = f"/api/v1/cases/{case.id}"
     assert client.get(path, headers=headers).json()["hidden_at"] is None
 
     hide = client.patch(
-        f"/api/v1/admin/collections/{collection.id}/moderation",
+        f"/api/v1/admin/cases/{case.id}/moderation",
         json={"hidden": True},
         headers=headers,
     )
@@ -384,10 +384,10 @@ def test_moderation_404_for_unknown_event(admin_user):
     assert response.json()["detail"]["code"] == "event_not_found"
 
 
-def test_queue_lists_reports_of_both_kinds(db, admin_user, event, collection, regular_user):
+def test_queue_lists_reports_of_both_kinds(db, admin_user, event, case, regular_user):
     """Each row names its target by title and owner, so two items with the same title stay apart."""
     event_report = _report(db, event)
-    collection_report = _collection_report(db, collection, reason="privacy")
+    case_report = _case_report(db, case, reason="privacy")
 
     response = client.get("/api/v1/admin/reports", headers=login_as(client, admin_user))
     assert response.status_code == 200, response.text
@@ -398,19 +398,19 @@ def test_queue_lists_reports_of_both_kinds(db, admin_user, event, collection, re
     assert reported_event["event"]["id"] == str(event.id)
     assert reported_event["event"]["title"] == event.title
     assert reported_event["event"]["owner"]["username"] == regular_user.username
-    assert reported_event["collection"] is None
+    assert reported_event["case"] is None
 
-    reported = rows[str(collection_report.id)]
+    reported = rows[str(case_report.id)]
     assert reported["event_id"] is None
     assert reported["event"] is None
-    assert reported["collection"]["id"] == str(collection.id)
-    assert reported["collection"]["title"] == collection.title
-    assert reported["collection"]["owner"]["username"] == regular_user.username
+    assert reported["case"]["id"] == str(case.id)
+    assert reported["case"]["title"] == case.title
+    assert reported["case"]["owner"]["username"] == regular_user.username
 
 
-def test_resolve_hidden_withholds_the_collection(db, admin_user, collection):
-    """The verdict writes the same stamp as ``PATCH /admin/collections/{id}/moderation``."""
-    report = _collection_report(db, collection, reason="illegal_content")
+def test_resolve_hidden_withholds_the_case(db, admin_user, case):
+    """The verdict writes the same stamp as ``PATCH /admin/cases/{id}/moderation``."""
+    report = _case_report(db, case, reason="illegal_content")
 
     response = client.post(
         f"/api/v1/admin/reports/{report.id}/resolve",
@@ -421,27 +421,27 @@ def test_resolve_hidden_withholds_the_collection(db, admin_user, collection):
     assert response.json()["resolution"] == "hidden"
 
     db.expire_all()
-    assert db.query(Collection).filter(Collection.id == collection.id).one().hidden_at is not None
-    # Clear the admin session: admins can read taken-down collections.
+    assert db.query(Case).filter(Case.id == case.id).one().hidden_at is not None
+    # Clear the admin session: admins can read taken-down cases.
     client.cookies.clear()
-    assert client.get(f"/api/v1/collections/{collection.id}").status_code == 404
+    assert client.get(f"/api/v1/cases/{case.id}").status_code == 404
 
-    assert audit_row(db, admin_user, "collection_hidden").target == {
-        "collection_id": str(collection.id),
-        "title": collection.title,
+    assert audit_row(db, admin_user, "case_hidden").target == {
+        "case_id": str(case.id),
+        "title": case.title,
     }
     assert audit_row(db, admin_user, "report_resolved").target == {
         "report_id": str(report.id),
         "event_id": None,
-        "collection_id": str(collection.id),
+        "case_id": str(case.id),
         "site_id": None,
         "resolution": "hidden",
     }
 
 
-def test_resolve_marked_graphic_is_refused_for_a_collection(db, admin_user, collection):
+def test_resolve_marked_graphic_is_refused_for_a_case(db, admin_user, case):
     """``is_graphic`` lives on ``events``, so the verdict is a 409 and the report stays open."""
-    report = _collection_report(db, collection, reason="graphic_not_flagged")
+    report = _case_report(db, case, reason="graphic_not_flagged")
 
     response = client.post(
         f"/api/v1/admin/reports/{report.id}/resolve",
@@ -453,11 +453,11 @@ def test_resolve_marked_graphic_is_refused_for_a_collection(db, admin_user, coll
 
     db.expire_all()
     assert db.query(ContentReport).filter(ContentReport.id == report.id).one().resolved_at is None
-    assert db.query(Collection).filter(Collection.id == collection.id).one().hidden_at is None
+    assert db.query(Case).filter(Case.id == case.id).one().hidden_at is None
 
 
-def test_resolve_dismissed_leaves_the_collection_untouched(db, admin_user, collection):
-    report = _collection_report(db, collection)
+def test_resolve_dismissed_leaves_the_case_untouched(db, admin_user, case):
+    report = _case_report(db, case)
 
     response = client.post(
         f"/api/v1/admin/reports/{report.id}/resolve",
@@ -467,15 +467,15 @@ def test_resolve_dismissed_leaves_the_collection_untouched(db, admin_user, colle
     assert response.status_code == 200, response.text
 
     db.expire_all()
-    assert db.query(Collection).filter(Collection.id == collection.id).one().hidden_at is None
+    assert db.query(Case).filter(Case.id == case.id).one().hidden_at is None
     client.cookies.clear()
-    assert client.get(f"/api/v1/collections/{collection.id}").status_code == 200
-    assert audit_row(db, admin_user, "collection_hidden") is None
+    assert client.get(f"/api/v1/cases/{case.id}").status_code == 200
+    assert audit_row(db, admin_user, "case_hidden") is None
 
 
-def test_a_report_names_one_target_at_most(db, event, collection):
+def test_a_report_names_one_target_at_most(db, event, case):
     """``ck_content_reports_one_target``: the database refuses a row with both targets."""
-    db.add(ContentReport(event_id=event.id, collection_id=collection.id, reason="other"))
+    db.add(ContentReport(event_id=event.id, case_id=case.id, reason="other"))
     with pytest.raises(IntegrityError):
         db.commit()
     db.rollback()

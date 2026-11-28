@@ -1,5 +1,5 @@
 """Shared geolocation credit: invitations and their answers, removal, the read surfaces that
-credit every geolocator, collections, and the erasure hand-over."""
+credit every geolocator, cases, and the erasure hand-over."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.config import settings
-from app.models.collection import Collection, CollectionEvent
+from app.models.case import Case, CaseEvent
 from app.models.event import STATUS_CLOSED, Event, EventGeolocator
 from app.models.notification import Notification, NotificationDelivery
 from app.models.organization import Organization, OrganizationMember
@@ -286,24 +286,24 @@ def test_the_invitation_and_the_hand_over_reach_the_inbox(
 # ── Removal ──────────────────────────────────────────────────────────
 
 
-def _collection_with(db, owner: User, geo: Event) -> Collection:
-    collection = Collection(
+def _case_with(db, owner: User, geo: Event) -> Case:
+    case = Case(
         owner_id=owner.id,
         title="Shelf",
         description=html_from_text("A shelf."),
         description_text="A shelf.",
     )
-    db.add(collection)
+    db.add(case)
     db.flush()
-    db.add(CollectionEvent(collection_id=collection.id, event_id=geo.id))
+    db.add(CaseEvent(case_id=case.id, event_id=geo.id))
     db.commit()
-    return collection
+    return case
 
 
 def test_owner_removes_a_co_geolocator(db, author, second_user):
     geo = published_geo(db, author)
     _credit(db, geo, second_user)
-    collection = _collection_with(db, second_user, geo)
+    case = _case_with(db, second_user, geo)
 
     headers = login_as(client, author)
     path = f"{_EVENTS}/{geo.id}/geolocators/{second_user.username}"
@@ -311,7 +311,7 @@ def test_owner_removes_a_co_geolocator(db, author, second_user):
 
     assert _geolocator_names(geo) == [author.username]
     assert _notifications(db, second_user) == [("co_geolocator_removed", author.id, geo.id)]
-    assert db.query(CollectionEvent).filter_by(collection_id=collection.id).count() == 0
+    assert db.query(CaseEvent).filter_by(case_id=case.id).count() == 0
     again = client.delete(path, headers=login_as(client, author))
     assert again.json()["detail"]["code"] == "geolocator_not_found"
 
@@ -476,10 +476,10 @@ def test_a_co_geolocator_collects_the_event(db, author, second_user, make_user):
     geo = published_geo(db, author)
     _credit(db, geo, second_user)
     headers = login_as(client, second_user)
-    memberships = client.get(f"{_EVENTS}/{geo.id}/collections")
+    memberships = client.get(f"{_EVENTS}/{geo.id}/cases")
     assert memberships.status_code == 200
     created = client.post(
-        "/api/v1/collections",
+        "/api/v1/cases",
         json={
             "title": "Shared work",
             "description": html_from_text("Co-credited."),
@@ -490,9 +490,9 @@ def test_a_co_geolocator_collects_the_event(db, author, second_user, make_user):
     assert created.status_code == 201, created.text
 
     stranger_headers = login_as(client, make_user())
-    assert client.get(f"{_EVENTS}/{geo.id}/collections").status_code == 403
+    assert client.get(f"{_EVENTS}/{geo.id}/cases").status_code == 403
     refused = client.post(
-        "/api/v1/collections",
+        "/api/v1/cases",
         json={
             "title": "Not mine",
             "description": html_from_text("Nope."),

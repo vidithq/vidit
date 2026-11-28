@@ -16,13 +16,13 @@ from pydantic import BaseModel, Field
 
 from app.models.event import EventStatus
 from app.models.site import SiteKind
-from app.schemas.collection import CollectionRead
+from app.schemas.case import CaseRead
 from app.schemas.media import MediaRead
 from app.schemas.site import SiteLastSourceRead
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
 
-SearchType = Literal["event", "site", "collection", "user", "organization"]
+SearchType = Literal["event", "site", "case", "user", "organization"]
 
 
 class SearchEventHit(BaseModel):
@@ -66,10 +66,10 @@ class SearchSiteHit(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class SearchCollectionHit(CollectionRead):
-    """The ``CollectionRead`` every surface renders. No ``*_highlight``."""
+class SearchCaseHit(CaseRead):
+    """The ``CaseRead`` every surface renders. No ``*_highlight``."""
 
-    type: Literal["collection"] = "collection"
+    type: Literal["case"] = "case"
 
 
 class SearchUserHit(BaseModel):
@@ -102,7 +102,7 @@ class SearchOrganizationHit(BaseModel):
 
 
 SearchHit = Annotated[
-    SearchEventHit | SearchSiteHit | SearchCollectionHit | SearchUserHit | SearchOrganizationHit,
+    SearchEventHit | SearchSiteHit | SearchCaseHit | SearchUserHit | SearchOrganizationHit,
     Field(discriminator="type"),
 ]
 

@@ -180,16 +180,16 @@ export function redactEventVersion(id: string, versionNo: number): Promise<Admin
   });
 }
 
-/** A collection's takedown state after the PATCH: `hidden_at` is null once restored. */
-export type AdminCollectionModeration = components["schemas"]["AdminCollectionHideResponse"];
+/** A case's takedown state after the PATCH: `hidden_at` is null once restored. */
+export type AdminCaseModeration = components["schemas"]["AdminCaseHideResponse"];
 
-/** Withhold a collection from every read but an admin's, or restore it. */
-export function setCollectionModeration(
+/** Withhold a case from every read but an admin's, or restore it. */
+export function setCaseModeration(
   id: string,
   hidden: boolean
-): Promise<AdminCollectionModeration> {
-  return apiFetch<AdminCollectionModeration>(
-    `/admin/collections/${encodeURIComponent(id)}/moderation`,
+): Promise<AdminCaseModeration> {
+  return apiFetch<AdminCaseModeration>(
+    `/admin/cases/${encodeURIComponent(id)}/moderation`,
     { method: "PATCH", body: JSON.stringify({ hidden }) }
   );
 }

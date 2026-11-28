@@ -30,11 +30,11 @@ vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
 import { ApiError } from "@/lib/api";
 import { readResponse } from "@/lib/errors";
-import type { Collection } from "@/lib/collections";
+import type { Case } from "@/lib/cases";
 import type { OrganizationMembership } from "@/lib/organizations";
 import type { PublicProfile, UserStats } from "@/lib/users";
 import { signedInAs, signedOut } from "@/test/auth";
-import { collection, eventRow } from "@/test/collection";
+import { caseRow, eventRow } from "@/test/case";
 import type { EventListItem, MapPoint } from "@/types";
 
 import ProfilePage from "./page";
@@ -76,8 +76,8 @@ const STATS: UserStats = {
 // [id, lat, lng, occurred_date, added_date, detected]
 const POINT: MapPoint = ["e1", 48.5, 37.8, "2026-06-01", "2026-06-02", 0];
 
-const COLLECTIONS: Collection[] = [
-  collection({
+const CASES: Case[] = [
+  caseRow({
     event_count: 2,
     first_date: "2026-06-01",
     last_date: "2026-06-02",
@@ -101,7 +101,7 @@ const MEMBERSHIPS: OrganizationMembership[] = [
 /** The blocks a reader meets, each named by text only that block shows, pinned by document position. */
 const BLOCKS: Record<string, string> = {
   "Recent submissions": "recent submissions",
-  Collections: "collections",
+  Cases: "cases",
   Insights: "insights",
   Coverage: "coverage",
   // Edit mode only: this eyebrow titles the inputs.
@@ -133,13 +133,13 @@ function mockReads({
   submissions = [SUBMISSION],
   points = [POINT],
   memberships = MEMBERSHIPS,
-  collections = COLLECTIONS,
+  cases = CASES,
 }: {
   profile?: PublicProfile;
   submissions?: EventListItem[];
   points?: MapPoint[];
   memberships?: OrganizationMembership[];
-  collections?: Collection[];
+  cases?: Case[];
   stats?: UserStats | null;
 } = {}) {
   useApiResource.mockImplementation((path: string | null) => ({
@@ -149,8 +149,8 @@ function mockReads({
       ? submissions
       : path?.startsWith("/events/points")
         ? points
-        : path?.startsWith("/users/ana/collections")
-          ? collections
+        : path?.startsWith("/users/ana/cases")
+          ? cases
           : { ...profile, organizations: memberships },
     error: null,
     loading: false,
@@ -179,7 +179,7 @@ describe("public profile order", () => {
       "coverage",
       "insights",
       // The analyst's grouping, between the Insights card and the list.
-      "collections",
+      "cases",
       "recent submissions",
     ]);
     // The links sit in the header's identity block here, so the section that titles
@@ -288,12 +288,12 @@ describe("public profile order", () => {
       "detections queue",
       "coverage",
       "insights",
-      "collections",
+      "cases",
       "recent submissions",
     ]);
   });
 
-  it("puts New collection and Sign out in the owner's header row, after Edit profile", async () => {
+  it("puts New case and Sign out in the owner's header row, after Edit profile", async () => {
     const logout = vi.fn();
     useAuth.mockReturnValue({ ...signedInAs("ana", { id: "u1" }), logout });
     mountProfile();
@@ -305,12 +305,12 @@ describe("public profile order", () => {
       [...row.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
     ).toEqual([
       "Edit profile",
-      "New collection",
+      "New case",
       "Sign out",
     ]);
-    expect(within(row).getByRole("link", { name: "New collection" })).toHaveAttribute(
+    expect(within(row).getByRole("link", { name: "New case" })).toHaveAttribute(
       "href",
-      "/collections/new",
+      "/cases/new",
     );
 
     // The first click arms, the second signs out.
@@ -320,11 +320,11 @@ describe("public profile order", () => {
     expect(logout).toHaveBeenCalledOnce();
   });
 
-  it("gives a visitor neither New collection nor Sign out", async () => {
+  it("gives a visitor neither New case nor Sign out", async () => {
     mountProfile();
     await screen.findByText("Insights");
 
-    expect(screen.queryByRole("link", { name: "New collection" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "New case" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });
 });
@@ -344,7 +344,7 @@ describe("public profile identity", () => {
       submissions: [],
       points: [],
       memberships,
-      collections: [],
+      cases: [],
       stats: null,
     });
   }

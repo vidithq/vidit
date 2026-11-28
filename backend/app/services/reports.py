@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.errors import CodedError
-from app.models.collection import Collection
+from app.models.case import Case
 from app.models.content_report import (
     ContentReport,
     ContentReportResolution,
@@ -28,10 +28,10 @@ from app.models.user import User
 from app.schemas.report import ContentReportCreate
 from app.services import email
 from app.services.admin import log_admin_event, move_takedown
-from app.services.collections import (
-    CollectionNotFoundError,
+from app.services.cases import (
+    CaseNotFoundError,
     erase_if_released,
-    visible_collections,
+    visible_cases,
 )
 from app.services.event_filters import visible_events
 from app.services.events.errors import EventNotFoundError
@@ -73,16 +73,16 @@ class _Target(NamedTuple):
 
 
 # Each kind files against ``ContentReport.<kind>_id`` (``ck_content_reports_one_target``). The
-# visibility read is viewer-blind: an admin reads a withheld collection or site, but nobody files
+# visibility read is viewer-blind: an admin reads a withheld case or site, but nobody files
 # a report against one.
 _TARGETS: dict[str, _Target] = {
     "event": _Target(Event, Event.title, visible_events, EventNotFoundError, "Event not found"),
-    "collection": _Target(
-        Collection,
-        Collection.title,
-        visible_collections,
-        CollectionNotFoundError,
-        "Collection not found",
+    "case": _Target(
+        Case,
+        Case.title,
+        visible_cases,
+        CaseNotFoundError,
+        "Case not found",
     ),
     "site": _Target(Site, Site.name, visible_sites, SiteNotFoundError, "Site not found"),
 }
@@ -144,7 +144,7 @@ def list_reports(db: Session, *, page: int, per_page: int) -> tuple[list[Content
         db.query(ContentReport)
         .options(
             joinedload(ContentReport.event).joinedload(Event.owner),
-            joinedload(ContentReport.collection).joinedload(Collection.owner),
+            joinedload(ContentReport.case).joinedload(Case.owner),
             joinedload(ContentReport.site).joinedload(Site.owner),
         )
         .order_by(
@@ -196,12 +196,12 @@ def resolve_report(
         raise ReportAlreadyResolvedError("This report is already resolved")
 
     hidden_changed = False
-    collection: Collection | None = None
-    if report.collection_id is not None:
-        # Locked whatever the verdict, serializing with ``DELETE /admin/collections/{id}`` and
+    case: Case | None = None
+    if report.case_id is not None:
+        # Locked whatever the verdict, serializing with ``PATCH /admin/cases/{id}/moderation`` and
         # with the owner's delete, which reads the open reports under the same lock. Withheld
-        # and owner-deleted collections stay reachable (the stamp is idempotent).
-        collection = lock_row(db, Collection, Collection.id == report.collection_id).one()
+        # and owner-deleted cases stay reachable (the stamp is idempotent).
+        case = lock_row(db, Case, Case.id == report.case_id).one()
     site: Site | None = None
     if report.site_id is not None and resolution != "dismissed":
         site = lock_row(db, Site, Site.id == report.site_id).one()
@@ -216,13 +216,13 @@ def resolve_report(
                 _mark_graphic(db, event=event, actor_id=actor_id, graphic=True)
             elif resolution == "hidden":
                 hidden_changed = move_takedown(db, row=event, hidden=True, actor_id=actor_id)
-        elif collection is not None or site is not None:
+        elif case is not None or site is not None:
             if resolution == "marked_graphic":
                 raise ReportVerdictNotApplicableError(
                     "Only an event carries footage, so only an event can be marked graphic"
                 )
-            if collection is not None:
-                move_takedown(db, row=collection, hidden=True, actor_id=actor_id)
+            if case is not None:
+                move_takedown(db, row=case, hidden=True, actor_id=actor_id)
             elif site is not None:
                 move_takedown(db, row=site, hidden=True, actor_id=actor_id)
         else:
@@ -245,10 +245,10 @@ def resolve_report(
             "resolution": resolution,
         },
     )
-    if collection is not None:
-        erased = {"collection_id": str(collection.id), "title": collection.title}
-        if erase_if_released(db, collection=collection):
-            log_admin_event(db, actor_id=actor_id, action="collection_erased", target=erased)
+    if case is not None:
+        erased = {"case_id": str(case.id), "title": case.title}
+        if erase_if_released(db, case=case):
+            log_admin_event(db, actor_id=actor_id, action="case_erased", target=erased)
     db.commit()
     return report, hidden_changed
 

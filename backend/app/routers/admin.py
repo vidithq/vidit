@@ -4,14 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 
 from app.cache import points_cache
 from app.dependencies import DB, AdminUser, Cursor, refuse_token_on_admin
-from app.models.collection import Collection
+from app.models.case import Case
 from app.models.site import Site
 from app.models.user import User
 from app.ratelimit import limiter
 from app.routers.events._common import build_version_read
 from app.schemas.admin import (
-    AdminCollectionHideResponse,
-    AdminCollectionModerationUpdate,
+    AdminCaseHideResponse,
+    AdminCaseModerationUpdate,
     AdminDetectionStatsRead,
     AdminEventDeleteResponse,
     AdminEventModerationRead,
@@ -256,24 +256,22 @@ def delete_event_admin(
 
 
 @router.patch(
-    "/collections/{collection_id}/moderation",
-    response_model=AdminCollectionHideResponse,
+    "/cases/{case_id}/moderation",
+    response_model=AdminCaseHideResponse,
 )
 @limiter.limit("60/hour")
-def set_collection_moderation(
+def set_case_moderation(
     request: Request,
-    collection_id: uuid.UUID,
-    body: AdminCollectionModerationUpdate,
+    case_id: uuid.UUID,
+    body: AdminCaseModerationUpdate,
     db: DB,
     current_user: AdminUser,
-) -> AdminCollectionHideResponse:
-    """Set a collection's moderation state: withhold it, or restore it."""
-    collection = admin_service.set_takedown(
-        db, Collection, collection_id, hidden=body.hidden, actor_id=current_user.id
+) -> AdminCaseHideResponse:
+    """Set a case's moderation state: withhold it, or restore it."""
+    case = admin_service.set_takedown(
+        db, Case, case_id, hidden=body.hidden, actor_id=current_user.id
     )
-    return AdminCollectionHideResponse(
-        collection_id=collection.id, title=collection.title, hidden_at=collection.hidden_at
-    )
+    return AdminCaseHideResponse(case_id=case.id, title=case.title, hidden_at=case.hidden_at)
 
 
 @router.patch("/sites/{site_id}/moderation", response_model=AdminSiteModerationRead)

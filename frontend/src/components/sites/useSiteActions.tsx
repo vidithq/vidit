@@ -21,7 +21,7 @@ import {
   type Site,
   type SiteSource,
 } from "@/lib/sites";
-import { searchPickableEvents } from "@/lib/collections";
+import { searchPickableEvents } from "@/lib/cases";
 import { formatDate } from "@/lib/format";
 import { eventItem } from "@/lib/items";
 import type { EventDetail } from "@/types";

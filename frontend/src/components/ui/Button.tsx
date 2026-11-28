@@ -176,7 +176,7 @@ export const ACTION_ICONS = {
   map: Globe,
   mint: Ticket,
   more: ChevronDown,
-  newCollection: FolderPlus,
+  newCase: FolderPlus,
   newSite: MapPinPlus,
   next: ChevronRight,
   password: KeyRound,

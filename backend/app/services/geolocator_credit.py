@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.errors import CodedError
 from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest
-from app.models.collection import Collection, CollectionEvent
+from app.models.case import Case, CaseEvent
 from app.models.event import STATUS_GEOLOCATED, Event, EventGeolocator
 from app.models.user import User
 from app.schemas.user import AuthorRef
@@ -277,8 +277,8 @@ def remove(db: Session, *, geo: Event, actor: User, username: str) -> None:
     """Take ``username``'s credit off ``geo``: the owner removes a co-geolocator, or one leaves.
 
     The owner cannot leave (409 ``owner_cannot_leave``); anyone else removing someone else is
-    403. A removed analyst's collections drop the event in the same transaction, since a
-    collection holds only credited work, and their row turns ``departed``, so they never
+    403. A removed analyst's cases drop the event in the same transaction, since a
+    case holds only credited work, and their row turns ``departed``, so they never
     approve the event. The open approval requests they sent about the
     event are withdrawn, since only a geolocator asks for one; they keep counting toward the
     daily cap. The owner's removal notifies the analyst
@@ -306,11 +306,9 @@ def remove(db: Session, *, geo: Event, actor: User, username: str) -> None:
         .values(status="withdrawn", resolved_at=datetime.now(UTC))
     )
     db.execute(
-        delete(CollectionEvent).where(
-            CollectionEvent.event_id == geo.id,
-            CollectionEvent.collection_id.in_(
-                select(Collection.id).where(Collection.owner_id == target.id)
-            ),
+        delete(CaseEvent).where(
+            CaseEvent.event_id == geo.id,
+            CaseEvent.case_id.in_(select(Case.id).where(Case.owner_id == target.id)),
         )
     )
     db.commit()

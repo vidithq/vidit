@@ -64,7 +64,7 @@ def _published(username: str) -> str:
     return f"/api/v1/events?author={username}&status=geolocated&sort=occurred"
 
 
-@pytest.mark.parametrize("page", ["", "/stats", "/collections", "/organizations"])
+@pytest.mark.parametrize("page", ["", "/stats", "/cases", "/organizations"])
 @pytest.mark.parametrize("who", ["unknown", "soft-deleted"])
 def test_user_pages_404_for_an_unknown_or_soft_deleted_user(soft_deleted_user, page, who):
     """Same 404 for both: any distinguishable answer would reveal removed usernames."""

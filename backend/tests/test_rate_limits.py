@@ -131,11 +131,11 @@ _READ_LIMITS = [
     ("/api/v1/conflicts", 60),
     ("/api/v1/users/no-such-user", 120),
     ("/api/v1/users/no-such-user/stats", 120),
-    ("/api/v1/users/no-such-user/collections", 120),
+    ("/api/v1/users/no-such-user/cases", 120),
     ("/api/v1/users/no-such-user/followers", 120),
     ("/api/v1/users/no-such-user/following", 120),
-    (f"/api/v1/collections/{uuid.UUID(int=0)}", 120),
-    (f"/api/v1/collections/{uuid.UUID(int=0)}/events", 120),
+    (f"/api/v1/cases/{uuid.UUID(int=0)}", 120),
+    (f"/api/v1/cases/{uuid.UUID(int=0)}/events", 120),
     ("/api/v1/users/no-such-user/organizations", 120),
     (f"/api/v1/sites?bbox={WORLD_BBOX}", 60),
     (f"/api/v1/sites/{uuid.UUID(int=0)}", 120),
@@ -385,7 +385,7 @@ def test_read_quota_key_rejects_a_forged_token(regular_user):
 #   `DELETE /users/me/avatar` touch the throwaway `user` row;
 # * admin actions write `audit_log` rows, `POST /admin/invite-codes`
 #   mints 30 codes;
-# * `POST /collections` opens 30 collections and `POST /sites` 30 sites (both dropped by the
+# * `POST /cases` opens 30 cases and `POST /sites` 30 sites (both dropped by the
 #   owner cascade);
 # * the `reap-*` cases delete expired `password_reset_tokens` / `pending_registrations`.
 
@@ -602,22 +602,22 @@ _DOCUMENTED_LIMITS = [
     # The create stores a row per request; the other probes 404 after the limiter.
     _Case(
         "post",
-        "/api/v1/collections",
+        "/api/v1/cases",
         30,
         "user",
         {"json": {"title": "rate limit probe", "description": _PROBE_DESCRIPTION}},
     ),
     _Case(
         "patch",
-        f"/api/v1/collections/{_MISSING_ID}",
+        f"/api/v1/cases/{_MISSING_ID}",
         30,
         "user",
         {"json": {"title": "probe", "description": _PROBE_DESCRIPTION}},
     ),
-    _Case("delete", f"/api/v1/collections/{_MISSING_ID}", 30),
-    _Case("put", f"/api/v1/collections/{_MISSING_ID}/events/{_MISSING_ID}", 60),
-    _Case("delete", f"/api/v1/collections/{_MISSING_ID}/events/{_MISSING_ID}", 60),
-    _Case("get", f"/api/v1/events/{_MISSING_ID}/collections", 120),
+    _Case("delete", f"/api/v1/cases/{_MISSING_ID}", 30),
+    _Case("put", f"/api/v1/cases/{_MISSING_ID}/events/{_MISSING_ID}", 60),
+    _Case("delete", f"/api/v1/cases/{_MISSING_ID}/events/{_MISSING_ID}", 60),
+    _Case("get", f"/api/v1/events/{_MISSING_ID}/cases", 120),
     # The site create stores a row per request; the other probes 404 after the limiter.
     _Case("post", "/api/v1/sites", 30, "user", {"json": _PROBE_SITE}),
     _Case("post", "/api/v1/sites/overlaps", 60, "user", {"json": {"zone": _PROBE_ZONE}}),
@@ -716,7 +716,7 @@ _DOCUMENTED_LIMITS = [
     _Case("delete", f"/api/v1/admin/events/{_MISSING_ID}", 60, "admin"),
     _Case(
         "patch",
-        f"/api/v1/admin/collections/{_MISSING_ID}/moderation",
+        f"/api/v1/admin/cases/{_MISSING_ID}/moderation",
         60,
         "admin",
         {"json": {"hidden": True}},

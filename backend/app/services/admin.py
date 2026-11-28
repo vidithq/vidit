@@ -11,7 +11,7 @@ from app.models.approval import EventApproval
 from app.models.archive_import_job import ArchiveImportJob
 from app.models.audit_log import ACTION_LOGIN, AuditLog
 from app.models.bot_mention import BotMention
-from app.models.collection import Collection
+from app.models.case import Case
 from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
@@ -38,7 +38,7 @@ from app.schemas.admin import (
 from app.schemas.user import AuthorRef
 from app.services import api_tokens, geolocator_credit, organizations, versions
 from app.services.auth import bump_token_version, generate_invite_code, invite_code_status
-from app.services.collections import CollectionNotFoundError
+from app.services.cases import CaseNotFoundError
 from app.services.events.errors import EventNotFoundError
 from app.services.evidence_intake import (
     StoredObject,
@@ -390,7 +390,7 @@ def soft_delete_event(
 
 
 def move_takedown(
-    db: Session, *, row: Event | Collection | Site, hidden: bool, actor_id: uuid.UUID
+    db: Session, *, row: Event | Case | Site, hidden: bool, actor_id: uuid.UUID
 ) -> bool:
     """Stamp or clear one row's ``hidden_at`` and file the ``<table>_hidden`` audit row, or
     ``event_unhidden`` / ``<table>_restored``. No commit. A row already in that state files
@@ -401,9 +401,9 @@ def move_takedown(
     target: dict[str, str]
     if isinstance(row, Event):
         noun, restored, target = "event", "unhidden", {"event_id": str(row.id)}
-    elif isinstance(row, Collection):
-        noun, restored = "collection", "restored"
-        target = {"collection_id": str(row.id), "title": row.title}
+    elif isinstance(row, Case):
+        noun, restored = "case", "restored"
+        target = {"case_id": str(row.id), "title": row.title}
     else:
         noun, restored, target = "site", "restored", {"site_id": str(row.id), "name": row.name}
     log_admin_event(
@@ -415,13 +415,13 @@ def move_takedown(
     return True
 
 
-_TAKEDOWN_NOT_FOUND: dict[type[Collection | Site], tuple[type[CodedError], str]] = {
-    Collection: (CollectionNotFoundError, "Collection not found"),
+_TAKEDOWN_NOT_FOUND: dict[type[Case | Site], tuple[type[CodedError], str]] = {
+    Case: (CaseNotFoundError, "Case not found"),
     Site: (SiteNotFoundError, "Site not found"),
 }
 
 
-def set_takedown[T: (Collection, Site)](
+def set_takedown[T: (Case, Site)](
     db: Session, model: type[T], row_id: uuid.UUID, *, hidden: bool, actor_id: uuid.UUID
 ) -> T:
     """Move one row's takedown either way, by id. Locked like the event a report verdict
@@ -656,7 +656,7 @@ def hard_delete_user(
        ``db.delete`` cascades to that row's media, contributor rows and tags.
     4. Delete the analyst's own approvals; those they placed for an organization stay the
        organization's, with ``reviewer_id`` set to NULL. Delete the user.
-       ``password_reset_tokens``, ``api_tokens``, their collections (and memberships), their
+       ``password_reset_tokens``, ``api_tokens``, their cases (and memberships), their
        sites (with their sources, contours and links), their invitations and their contributor rows
        on other people's events cascade-drop; ``audit_log.actor_id``, ``invite_codes.used_by_id``
        and ``invite_codes.created_by_id`` flip to NULL, so invite-code rows outlive the user as

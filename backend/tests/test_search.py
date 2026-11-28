@@ -16,14 +16,14 @@ import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Polygon
 
-from app.models.collection import Collection, CollectionEvent
+from app.models.case import Case, CaseEvent
 from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, STATUS_REQUESTED, Event
 from app.models.media import Media
 from app.models.organization import Organization, OrganizationMember
 from app.models.site import Site, SiteContour
 from app.models.source import Source, SourceLink
 from app.services.search import HIGHLIGHT_START, HIGHLIGHT_STOP
-from tests._fixtures import client, collection_description, fake_sha256, make_event, source
+from tests._fixtures import case_description, client, fake_sha256, make_event, source
 from tests.conftest import login_as
 
 
@@ -43,7 +43,7 @@ def _grouped(body: dict) -> dict[str, list[dict]]:
     return {
         "located": of("event", STATUS_GEOLOCATED, STATUS_DETECTED),
         "requests": of("event", STATUS_REQUESTED),
-        "collections": of("collection"),
+        "cases": of("case"),
         "users": of("user"),
         "organizations": of("organization"),
         "sites": of("site"),
@@ -323,113 +323,113 @@ def test_search_excludes_soft_deleted_users(make_user):
 
 
 @pytest.fixture
-def seed_collection(db, caller):
-    """Open a collection, optionally with one showable event on it; it goes with its owner.
+def seed_case(db, caller):
+    """Open a case, optionally with one showable event on it; it goes with its owner.
 
     The item's title carries no test token, so it stays out of the located group.
     """
 
     def _make(title, description, *, owner=None, empty=False, hidden=False):
-        collection = Collection(
+        case = Case(
             owner_id=(owner or caller).id,
             title=title,
             hidden_at=datetime.now(UTC) if hidden else None,
-            **collection_description(description),
+            **case_description(description),
         )
-        db.add(collection)
+        db.add(case)
         db.flush()
-        collection_id = collection.id
+        case_id = case.id
         if not empty:
             item = make_event(db, author=owner or caller, title=f"Item {uuid.uuid4().hex[:8]}")
-            db.add(CollectionEvent(collection_id=collection_id, event_id=item.id))
+            db.add(CaseEvent(case_id=case_id, event_id=item.id))
         db.commit()
-        return collection_id
+        return case_id
 
     return _make
 
 
-def test_search_matches_collection_by_title(caller, seed_collection):
-    """A title hit returns the full collection card payload."""
+def test_search_matches_case_by_title(caller, seed_case):
+    """A title hit returns the full case card payload."""
     token = _unique_token()
-    collection_id = seed_collection(f"Sites around {token}", "What this one holds.")
-    response = client.get(f"/api/v1/search?q={token}&type=collection")
+    case_id = seed_case(f"Sites around {token}", "What this one holds.")
+    response = client.get(f"/api/v1/search?q={token}&type=case")
     assert response.status_code == 200
     body = _grouped(response.json())
-    assert [hit["id"] for hit in body["collections"]] == [str(collection_id)]
-    hit = body["collections"][0]
+    assert [hit["id"] for hit in body["cases"]] == [str(case_id)]
+    hit = body["cases"][0]
     assert hit["owner"]["username"] == caller.username
     assert hit["event_count"] == 1
     assert hit["description_text"] == "What this one holds."
 
 
-def test_search_matches_collection_by_description(caller, seed_collection):
+def test_search_matches_case_by_description(caller, seed_case):
     """The index covers the description's plain-text projection."""
     token = _unique_token()
-    collection_id = seed_collection("A plain name", f"Everything about {token}.")
-    response = client.get(f"/api/v1/search?q={token}&type=collection")
-    assert [hit["id"] for hit in _grouped(response.json())["collections"]] == [str(collection_id)]
+    case_id = seed_case("A plain name", f"Everything about {token}.")
+    response = client.get(f"/api/v1/search?q={token}&type=case")
+    assert [hit["id"] for hit in _grouped(response.json())["cases"]] == [str(case_id)]
 
 
-def test_search_matches_a_word_the_description_only_bolds(db, caller, seed_collection):
+def test_search_matches_a_word_the_description_only_bolds(db, caller, seed_case):
     """The index reads the projection, not the HTML, so marked runs are findable."""
     token = _unique_token()
-    collection_id = seed_collection("A plain name", "Placeholder.")
-    collection = db.query(Collection).filter(Collection.id == collection_id).one()
-    collection.description = f"<p><strong>{token}</strong></p>"
-    collection.description_text = token
+    case_id = seed_case("A plain name", "Placeholder.")
+    case = db.query(Case).filter(Case.id == case_id).one()
+    case.description = f"<p><strong>{token}</strong></p>"
+    case.description_text = token
     db.commit()
 
-    response = client.get(f"/api/v1/search?q={token}&type=collection")
-    assert [hit["id"] for hit in _grouped(response.json())["collections"]] == [str(collection_id)]
+    response = client.get(f"/api/v1/search?q={token}&type=case")
+    assert [hit["id"] for hit in _grouped(response.json())["cases"]] == [str(case_id)]
 
 
-def test_search_excludes_hidden_collections(caller, seed_collection):
-    """A withheld collection is out of search."""
+def test_search_excludes_hidden_cases(caller, seed_case):
+    """A withheld case is out of search."""
     token = _unique_token()
-    seed_collection(f"Withheld {token}", "Taken down.", hidden=True)
-    response = client.get(f"/api/v1/search?q={token}&type=collection")
-    assert _grouped(response.json())["collections"] == []
+    seed_case(f"Withheld {token}", "Taken down.", hidden=True)
+    response = client.get(f"/api/v1/search?q={token}&type=case")
+    assert _grouped(response.json())["cases"] == []
 
 
-def test_search_excludes_empty_collections(caller, seed_collection):
-    """A collection with nothing showable on it stays out, as on a profile."""
+def test_search_excludes_empty_cases(caller, seed_case):
+    """A case with nothing showable on it stays out, as on a profile."""
     token = _unique_token()
-    seed_collection(f"Nothing on it {token}", "Still scaffolding.", empty=True)
-    response = client.get(f"/api/v1/search?q={token}&type=collection")
-    assert _grouped(response.json())["collections"] == []
+    seed_case(f"Nothing on it {token}", "Still scaffolding.", empty=True)
+    response = client.get(f"/api/v1/search?q={token}&type=case")
+    assert _grouped(response.json())["cases"] == []
 
 
-def test_author_filter_narrows_collections_to_that_owner(db, caller, other_author, seed_collection):
-    """``author`` narrows the collections to that owner rather than leaving them out."""
+def test_author_filter_narrows_cases_to_that_owner(db, caller, other_author, seed_case):
+    """``author`` narrows the cases to that owner rather than leaving them out."""
     token = _unique_token()
-    mine = seed_collection(f"Mine {token}", "Owned by the caller.")
-    seed_collection(f"Theirs {token}", "Owned by somebody else.", owner=other_author)
+    mine = seed_case(f"Mine {token}", "Owned by the caller.")
+    seed_case(f"Theirs {token}", "Owned by somebody else.", owner=other_author)
     response = client.get(f"/api/v1/search?q={token}&author={caller.username}")
     body = _grouped(response.json())
-    assert [hit["id"] for hit in body["collections"]] == [str(mine)]
+    assert [hit["id"] for hit in body["cases"]] == [str(mine)]
 
 
-def test_an_event_filter_leaves_the_collections_out(caller, seed_collection):
-    """A filter a collection has no reading of leaves the collections out; ``status`` narrows
+def test_an_event_filter_leaves_the_cases_out(caller, seed_case):
+    """A filter a case has no reading of leaves the cases out; ``status`` narrows
     the events alone."""
     token = _unique_token()
-    shelf = seed_collection(f"Shelf {token}", "One shelf.")
+    shelf = seed_case(f"Shelf {token}", "One shelf.")
     response = client.get(f"/api/v1/search?q={token}&conflict=Yemen")
-    assert _grouped(response.json())["collections"] == []
+    assert _grouped(response.json())["cases"] == []
     response = client.get(f"/api/v1/search?q={token}&status=geolocated")
-    assert [c["id"] for c in _grouped(response.json())["collections"]] == [str(shelf)]
+    assert [c["id"] for c in _grouped(response.json())["cases"]] == [str(shelf)]
 
 
-def test_tag_filter_narrows_the_collections_group(db, free_tag, caller, seed_collection):
-    """A collection's tags are its items' and their sources', so a tag keeps the collections
+def test_tag_filter_narrows_the_cases_group(db, free_tag, caller, seed_case):
+    """A case's tags are its items' and their sources', so a tag keeps the cases
     holding one, in a search and in browse mode."""
     token = _unique_token()
-    on_event = seed_collection(f"Event tag {token}", "One shelf.")
-    on_source = seed_collection(f"Source tag {token}", "One shelf.")
-    untagged = seed_collection(f"No tag {token}", "One shelf.")
+    on_event = seed_case(f"Event tag {token}", "One shelf.")
+    on_source = seed_case(f"Source tag {token}", "One shelf.")
+    untagged = seed_case(f"No tag {token}", "One shelf.")
 
-    def item(collection_id):
-        event_id = db.query(CollectionEvent.event_id).filter_by(collection_id=collection_id)
+    def item(case_id):
+        event_id = db.query(CaseEvent.event_id).filter_by(case_id=case_id)
         return db.query(Event).filter(Event.id == event_id.scalar_subquery()).one()
 
     event_tagged, source_tagged = item(on_event), item(on_source)
@@ -439,62 +439,60 @@ def test_tag_filter_narrows_the_collections_group(db, free_tag, caller, seed_col
     for q in (token, ""):
         body = _grouped(
             client.get(
-                "/api/v1/search", params={"q": q, "type": "collection", "tag": free_tag.name}
+                "/api/v1/search", params={"q": q, "type": "case", "tag": free_tag.name}
             ).json()
         )
-        ids = {c["id"] for c in body["collections"]}
+        ids = {c["id"] for c in body["cases"]}
         assert ids >= {str(on_event), str(on_source)}
         assert str(untagged) not in ids
 
 
-def test_browse_lists_the_authors_collections_newest_first(caller, seed_collection):
-    """Empty query plus ``author`` browses that analyst's collections (the profile "Show more")."""
+def test_browse_lists_the_authors_cases_newest_first(caller, seed_case):
+    """Empty query plus ``author`` browses that analyst's cases (the profile "Show more")."""
     token = _unique_token()
-    older = seed_collection(f"Older {token}", "Shelved first.")
-    newer = seed_collection(f"Newer {token}", "Shelved second.")
-    response = client.get(f"/api/v1/search?type=collection&author={caller.username}")
+    older = seed_case(f"Older {token}", "Shelved first.")
+    newer = seed_case(f"Newer {token}", "Shelved second.")
+    response = client.get(f"/api/v1/search?type=case&author={caller.username}")
     assert response.status_code == 200
     body = _grouped(response.json())
-    assert [hit["id"] for hit in body["collections"]] == [str(newer), str(older)]
-    assert body["collections"][0]["event_count"] == 1
+    assert [hit["id"] for hit in body["cases"]] == [str(newer), str(older)]
+    assert body["cases"][0]["event_count"] == 1
 
 
-def test_browse_excludes_hidden_and_empty_collections(caller, seed_collection):
+def test_browse_excludes_hidden_and_empty_cases(caller, seed_case):
     """Browse applies the same visibility and non-empty predicates as a typed query."""
     token = _unique_token()
-    shown = seed_collection(f"Shown {token}", "Holds something.")
-    seed_collection(f"Withheld {token}", "Taken down.", hidden=True)
-    seed_collection(f"Bare {token}", "Still scaffolding.", empty=True)
-    response = client.get(f"/api/v1/search?type=collection&author={caller.username}")
+    shown = seed_case(f"Shown {token}", "Holds something.")
+    seed_case(f"Withheld {token}", "Taken down.", hidden=True)
+    seed_case(f"Bare {token}", "Still scaffolding.", empty=True)
+    response = client.get(f"/api/v1/search?type=case&author={caller.username}")
     body = _grouped(response.json())
-    assert [hit["id"] for hit in body["collections"]] == [str(shown)]
+    assert [hit["id"] for hit in body["cases"]] == [str(shown)]
 
 
-def test_browse_without_an_author_leaves_the_group_empty(caller, seed_collection):
-    """An empty query with no author (or a filter a collection has no reading of) answers with
+def test_browse_without_an_author_leaves_the_group_empty(caller, seed_case):
+    """An empty query with no author (or a filter a case has no reading of) answers with
     nothing."""
     token = _unique_token()
-    seed_collection(f"Shelf {token}", "One shelf.")
-    assert _grouped(client.get("/api/v1/search?type=collection").json())["collections"] == []
+    seed_case(f"Shelf {token}", "One shelf.")
+    assert _grouped(client.get("/api/v1/search?type=case").json())["cases"] == []
     filtered = _grouped(
-        client.get(f"/api/v1/search?type=collection&author={caller.username}&media=video").json()
+        client.get(f"/api/v1/search?type=case&author={caller.username}&media=video").json()
     )
-    assert filtered["collections"] == []
+    assert filtered["cases"] == []
 
 
-def test_typed_query_still_narrows_within_an_author(caller, seed_collection):
+def test_typed_query_still_narrows_within_an_author(caller, seed_case):
     """The text predicate applies alongside ``author``."""
     token = _unique_token()
-    wanted = seed_collection(f"Kupiansk {token}", "The eastern approach.")
-    seed_collection(f"Kherson {token}", "The river bank.")
-    response = client.get(
-        f"/api/v1/search?q=Kupiansk {token}&type=collection&author={caller.username}"
-    )
+    wanted = seed_case(f"Kupiansk {token}", "The eastern approach.")
+    seed_case(f"Kherson {token}", "The river bank.")
+    response = client.get(f"/api/v1/search?q=Kupiansk {token}&type=case&author={caller.username}")
     body = _grouped(response.json())
-    assert [hit["id"] for hit in body["collections"]] == [str(wanted)]
+    assert [hit["id"] for hit in body["cases"]] == [str(wanted)]
 
 
-def test_collection_fts_query_uses_the_gin_index(db):
+def test_case_fts_query_uses_the_gin_index(db):
     """The ORM tsvector must match the migration's GIN index expression, or it silently seq-scans."""
     from sqlalchemy import func as safunc
     from sqlalchemy import text as satext
@@ -502,17 +500,17 @@ def test_collection_fts_query_uses_the_gin_index(db):
     from app.services import search as search_service
 
     tsquery = safunc.plainto_tsquery(search_service._TS_CONFIG, "depot")
-    stmt = db.query(Collection.id).filter(search_service._collection_tsvector().op("@@")(tsquery))
+    stmt = db.query(Case.id).filter(search_service._case_tsvector().op("@@")(tsquery))
     compiled = stmt.statement.compile(db.get_bind(), compile_kwargs={"literal_binds": True})
     db.execute(satext("SET enable_seqscan = off"))
     try:
         plan = "\n".join(row[0] for row in db.execute(satext(f"EXPLAIN {compiled}")))
     finally:
         db.execute(satext("RESET enable_seqscan"))
-    assert "ix_collections_search_fts" in plan, plan
+    assert "ix_cases_search_fts" in plan, plan
 
 
-def test_search_type_all_returns_every_group(db, caller, make_user, seed_collection, seed_org):
+def test_search_type_all_returns_every_group(db, caller, make_user, seed_case, seed_org):
     token = _unique_token()
     geo = make_event(db, author=caller, title=f"Geo {token} unique-token row")
     request = make_event(
@@ -526,7 +524,7 @@ def test_search_type_all_returns_every_group(db, caller, make_user, seed_collect
     )
     user = make_user(username=token)
     org_id = seed_org(name=f"Org {token}")
-    collection_id = seed_collection(f"Shelf {token}", "One shelf.")
+    case_id = seed_case(f"Shelf {token}", "One shelf.")
     response = client.get(f"/api/v1/search?q={token}")
     assert response.status_code == 200
     raw = response.json()
@@ -534,7 +532,7 @@ def test_search_type_all_returns_every_group(db, caller, make_user, seed_collect
     assert [h["id"] for h in body["located"]] == [str(geo.id)]
     assert [h["id"] for h in body["requests"]] == [str(request.id)]
     assert [h["id"] for h in body["users"]] == [str(user.id)]
-    assert [h["id"] for h in body["collections"]] == [str(collection_id)]
+    assert [h["id"] for h in body["cases"]] == [str(case_id)]
     assert [h["id"] for h in body["organizations"]] == [str(org_id)]
     assert raw["total"] == 5
     assert raw["query"] == token
@@ -593,17 +591,17 @@ def test_cursor_walks_every_ranked_match_once(db, caller):
     assert walked == [str(i) for i in reversed(ids[:3])] + [str(i) for i in reversed(ids[3:])]
 
 
-def test_cursor_walks_one_order_across_types(db, caller, seed_collection, seed_site, seed_org):
+def test_cursor_walks_one_order_across_types(db, caller, seed_case, seed_site, seed_org):
     """Every type ranks on its own text with one ``ts_rank``, and ties fall to the newest, so a
     walk one hit at a time reads the same order as a single page."""
     token = _unique_token()
     geo = make_event(db, author=caller, title=f"{token} strike").id
     site = seed_site(f"{token} depot")
-    collection = seed_collection(f"{token} shelf", "Plain words.")
+    case = seed_case(f"{token} shelf", "Plain words.")
     org = seed_org(name=f"{token} watch")
     page = client.get(f"/api/v1/search?q={token}&limit=50").json()
     one_page = [h["id"] for h in page["hits"]]
-    assert sorted(one_page) == sorted(str(i) for i in (geo, site, collection, org))
+    assert sorted(one_page) == sorted(str(i) for i in (geo, site, case, org))
     walked, totals = _walk(f"q={token}", limit=1)
     assert walked == one_page
     assert totals == [4] * 4
@@ -890,18 +888,18 @@ def test_the_query_takes_phrases_or_and_exclusions(db, caller):
     assert set(_geo_ids(q=f"{token} OR {other}")) == {str(i) for i in ids}
 
 
-def test_the_last_word_matches_as_a_prefix_while_typing(db, caller, seed_collection):
-    """A word still being typed finds the events, the analyst and the collection it begins, and
+def test_the_last_word_matches_as_a_prefix_while_typing(db, caller, seed_case):
+    """A word still being typed finds the events, the analyst and the case it begins, and
     a whole word ranks above a longer word it only begins."""
     token = _unique_token()
     longer = make_event(db, author=caller, title=f"Shelling near {token}ka").id
     whole = make_event(db, author=caller, title=f"Shelling near {token}").id
-    collection_id = seed_collection(f"Front of {token}ka", "What this one holds.")
+    case_id = seed_case(f"Front of {token}ka", "What this one holds.")
     body = _grouped(client.get("/api/v1/search", params={"q": f"shelling {token[:-2]}"}).json())
     assert {h["id"] for h in body["located"]} == {str(whole), str(longer)}
     body = _grouped(client.get("/api/v1/search", params={"q": token}).json())
     assert [h["id"] for h in body["located"]] == [str(whole), str(longer)]
-    assert [c["id"] for c in body["collections"]] == [str(collection_id)]
+    assert [c["id"] for c in body["cases"]] == [str(case_id)]
     users = client.get("/api/v1/search", params={"q": caller.username[:-3], "type": "user"})
     assert [u["username"] for u in _grouped(users.json())["users"]] == [caller.username]
     for q in (f'"{token[:-2]}"', f"{token[:-2]} -x", token[:2]):
@@ -1257,17 +1255,17 @@ def test_hidden_sites_stay_out_of_search(caller, soft_deleted_user, seed_site):
     ("types", "groups"),
     [
         (("event",), {"located"}),
-        (("collection",), {"collections"}),
+        (("case",), {"cases"}),
         (("site",), {"sites"}),
         (("site", "event"), {"sites", "located"}),
-        ((), {"located", "collections", "sites"}),
+        ((), {"located", "cases", "sites"}),
     ],
-    ids=["event", "collection", "site", "site-and-event", "every-type"],
+    ids=["event", "case", "site", "site-and-event", "every-type"],
 )
-def test_type_narrows_the_hits(db, caller, seed_collection, seed_site, types, groups):
+def test_type_narrows_the_hits(db, caller, seed_case, seed_site, types, groups):
     token = _unique_token()
     seeded = {
-        "collections": [str(seed_collection(f"Shelf {token}", "One shelf."))],
+        "cases": [str(seed_case(f"Shelf {token}", "One shelf."))],
         "sites": [str(seed_site(f"Site {token}"))],
         "located": [str(make_event(db, author=caller, title=f"Event {token}").id)],
     }
@@ -1314,20 +1312,20 @@ def _sections(**params) -> dict:
 
 
 def test_sections_hold_the_top_hits_of_each_type_in_a_fixed_order(
-    db, caller, seed_collection, seed_site, seed_org
+    db, caller, seed_case, seed_site, seed_org
 ):
     """Each section is the first page ``GET /search`` returns for its type alone, cursor
     included, and the sections follow the type order whatever the ranks."""
     token = _unique_token()
     geos = [make_event(db, author=caller, title=f"{token} strike {i}").id for i in range(4)]
     site = seed_site(f"{token} {token} depot")
-    collection = seed_collection(f"{token} shelf", "Plain words.")
+    case = seed_case(f"{token} shelf", "Plain words.")
     org = seed_org(name=f"{token} watch")
     body = _sections(q=token, limit=3)
     assert [s["type"] for s in body["sections"]] == [
         "event",
         "site",
-        "collection",
+        "case",
         "organization",
     ]
     for section in body["sections"]:
@@ -1348,7 +1346,7 @@ def test_sections_hold_the_top_hits_of_each_type_in_a_fixed_order(
     assert sorted(walked) == sorted(str(i) for i in geos)
     assert [s["hits"][0]["id"] for s in body["sections"][1:]] == [
         str(site),
-        str(collection),
+        str(case),
         str(org),
     ]
     assert all(s["cursor"] is None for s in body["sections"][1:])
@@ -1368,19 +1366,19 @@ def test_sections_keep_the_requests_with_the_events(db, caller):
 
 
 def test_sections_follow_the_types_and_the_filters_each_type_answers(
-    db, caller, other_author, seed_collection, seed_site, seed_org
+    db, caller, other_author, seed_case, seed_site, seed_org
 ):
     token = _unique_token()
     mine = make_event(db, author=caller, title=f"{token} strike").id
     make_event(db, author=other_author, title=f"{token} strike")
     my_site = seed_site(f"{token} depot")
     seed_site(f"{token} depot", owner=other_author)
-    seed_collection(f"{token} shelf", "Plain words.", owner=other_author)
+    seed_case(f"{token} shelf", "Plain words.", owner=other_author)
     seed_org(name=f"{token} watch")
     picked = _sections(q=token, type=["site", "organization"])
     assert [s["type"] for s in picked["sections"]] == ["site", "organization"]
 
-    # ``author`` narrows the events and the sites, keeps the collections it owns (none
+    # ``author`` narrows the events and the sites, keeps the cases it owns (none
     # here), and leaves the organizations out, so their sections go.
     authored = _sections(q=token, author=caller.username)
     assert [s["type"] for s in authored["sections"]] == ["event", "site"]
@@ -1389,22 +1387,20 @@ def test_sections_follow_the_types_and_the_filters_each_type_answers(
 
     # ``status`` narrows the events alone.
     requested = _sections(q=token, status="requested")
-    assert [s["type"] for s in requested["sections"]] == ["site", "collection", "organization"]
+    assert [s["type"] for s in requested["sections"]] == ["site", "case", "organization"]
 
     # Any other event filter leaves every other type out.
     conflict = _sections(q=token, conflict="Yemen")
     assert conflict["sections"] == []
 
 
-def test_sections_leave_out_what_search_never_lists(
-    db, caller, make_user, seed_collection, seed_site
-):
+def test_sections_leave_out_what_search_never_lists(db, caller, make_user, seed_case, seed_site):
     token = _unique_token()
     make_event(db, author=caller, title=f"Withheld {token}", hidden=True)
     make_user(username=f"{token}gone", deleted_at=datetime.now(UTC))
     seed_site(f"{token} depot", hidden=True)
-    seed_collection(f"{token} shelf", "Plain words.", hidden=True)
-    seed_collection(f"{token} empty shelf", "Plain words.", empty=True)
+    seed_case(f"{token} shelf", "Plain words.", hidden=True)
+    seed_case(f"{token} empty shelf", "Plain words.", empty=True)
     assert _sections(q=token)["sections"] == []
 
 
@@ -1430,10 +1426,10 @@ def test_sections_refuse_a_value_outside_its_domain(params):
 
 
 def test_has_coords_narrows_the_events_and_leaves_the_other_types_out(
-    db, caller, seed_collection, seed_site
+    db, caller, seed_case, seed_site
 ):
     """The located rows always carry a point, so ``has_coords=false`` keeps the blind requests.
-    No other type answers it, so the sites and collections go, in both search reads."""
+    No other type answers it, so the sites and cases go, in both search reads."""
     token = _unique_token()
     located = make_event(db, author=caller, title=f"Located {token}").id
     guessed = make_event(db, author=caller, title=f"Guessed {token}", status=STATUS_REQUESTED).id
@@ -1441,14 +1437,14 @@ def test_has_coords_narrows_the_events_and_leaves_the_other_types_out(
         db, author=caller, title=f"Blind {token}", status=STATUS_REQUESTED, lat=None, lng=None
     ).id
     seed_site(f"{token} depot")
-    seed_collection(f"{token} shelf", "Plain words.")
+    seed_case(f"{token} shelf", "Plain words.")
 
     def hits(**params) -> list[tuple[str, str]]:
         response = client.get("/api/v1/search", params={"q": token, **params})
         assert response.status_code == 200, response.text
         return sorted((h["type"], h["id"]) for h in response.json()["hits"])
 
-    assert {type_ for type_, _ in hits()} == {"event", "site", "collection"}
+    assert {type_ for type_, _ in hits()} == {"event", "site", "case"}
     assert hits(has_coords="false") == [("event", str(blind))]
     assert hits(has_coords="true") == sorted([("event", str(located)), ("event", str(guessed))])
 

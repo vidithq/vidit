@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { COLLECTION_ID, EVENT_ID, SIGNED_IN_USER, SITE_ID } from "./support/fixtures";
+import { CASE_ID, EVENT_ID, SIGNED_IN_USER, SITE_ID } from "./support/fixtures";
 import { grantSession, mockApi } from "./support/mockApi";
 
 /**
@@ -12,8 +12,8 @@ test.describe("protected pages", () => {
   for (const path of [
     "/feed",
     `/profile/${SIGNED_IN_USER.username}/detections`,
-    "/collections/new",
-    `/collections/${COLLECTION_ID}/edit`,
+    "/cases/new",
+    `/cases/${CASE_ID}/edit`,
     "/sites/new",
     `/sites/${SITE_ID}/edit`,
     `/sites/${SITE_ID}/sources/new`,
@@ -28,14 +28,14 @@ test.describe("protected pages", () => {
 
   test("returns to the page after sign-in", async ({ page }) => {
     await mockApi(page);
-    await page.goto("/collections/new");
-    await expect(page).toHaveURL("/login?next=%2Fcollections%2Fnew");
+    await page.goto("/cases/new");
+    await expect(page).toHaveURL("/login?next=%2Fcases%2Fnew");
 
     await page.getByLabel("Email").fill(SIGNED_IN_USER.email);
     await page.getByLabel("Password").fill("correct-horse-battery");
     await page.getByRole("button", { name: "Sign in" }).click();
 
-    await expect(page).toHaveURL("/collections/new");
+    await expect(page).toHaveURL("/cases/new");
     await expect(page.getByLabel("Title", { exact: true })).toBeVisible();
   });
 

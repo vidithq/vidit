@@ -82,6 +82,13 @@ const nextConfig = {
       { source: "/icon/:size(android-192|android-512)", destination: "/icon/:size.png" },
     ];
   },
+  // Legacy /collections URLs moved to /cases.
+  async redirects() {
+    return [
+      { source: "/collections", destination: "/cases", statusCode: 301 },
+      { source: "/collections/:path*", destination: "/cases/:path*", statusCode: 301 },
+    ];
+  },
   // Tightly-scoped allowlist for `next/image`. Only the hosts we actually
   // serve media from belong here — third-party hosts (picsum, unpkg, user
   // avatar URLs from arbitrary domains, etc.) must stay outside the

@@ -110,7 +110,7 @@ const LIST_DIMENSIONS = Object.values(DIMENSIONS).flatMap(({ control, param }) =
 const APPROVED_BY_ORG = "approved_by_org";
 
 /** The filter set under its wire names (`DIMENSIONS`), the one mapping the query string and a
- *  JSON body (`SearchMatch.filters`, `lib/collections.ts`) both read. A list is any-match within
+ *  JSON body (`SearchMatch.filters`, `lib/cases.ts`) both read. A list is any-match within
  *  itself and AND across lists. Show sends its statuses alone, since the other kinds it picks
  *  are not event filters. An author the `USERNAME_RE` gate refuses is dropped rather than
  *  sent to a 422. */
@@ -213,8 +213,8 @@ export function hitsOf<T extends SearchHitType>(
 /** A `/search` URL scoped to one analyst: the profile's one entry into the filtered catalogue
  *  (Insights tiles, *See all* links). `author` is an exact username match
  *  (`services/event_filters.apply_author_filter`). `type` defaults to the analyst's events, of
- *  the statuses `filters.show` names or of every status; `collection` lists the analyst's shelf,
- *  which `author` narrows to the collections they own. */
+ *  the statuses `filters.show` names or of every status; `case` lists the analyst's shelf,
+ *  which `author` narrows to the cases they own. */
 export function profileSearchHref(
   username: string,
   filters: EventFilterParams = {},

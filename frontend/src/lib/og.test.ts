@@ -91,7 +91,7 @@ describe("ogProfileCounts", () => {
 });
 
 describe("ogMosaicBoxes", () => {
-  // The panel the collection card draws: 16:9, with `<ItemMedia>`'s gap.
+  // The panel the case card draws: 16:9, with `<ItemMedia>`'s gap.
   const frame = { width: 480, height: 270, gap: 2 };
 
   it("gives a lone tile the whole panel", () => {
@@ -121,7 +121,7 @@ describe("ogMosaicBoxes", () => {
     ]);
   });
 
-  it("draws nothing for a collection with no mosaic", () => {
+  it("draws nothing for a case with no mosaic", () => {
     expect(ogMosaicBoxes(0, frame)).toEqual([]);
   });
 

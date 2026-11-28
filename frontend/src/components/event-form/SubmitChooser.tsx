@@ -6,7 +6,7 @@ import { XGlyph } from "@/components/ui/BrandGlyphs";
 import { IconTile } from "@/components/ui/IconTile";
 import { Pill } from "@/components/ui/Pill";
 import { cn } from "@/lib/cn";
-import { CollectionIcon, newCollectionHref } from "@/lib/collections";
+import { CaseIcon, newCaseHref } from "@/lib/cases";
 import { IMPORT_GLYPH } from "@/lib/importEntries";
 import { submitHref } from "@/lib/routes";
 import { NEW_SITE_HREF } from "@/lib/sites";
@@ -148,7 +148,7 @@ const SITE_PREVIEW = (
   </MapPlate>
 );
 
-const COLLECTION_PREVIEW = (
+const CASE_PREVIEW = (
   <Plate>
     <div className="relative aspect-[4/3] h-[70%]">
       <MiniCard className="absolute inset-0 translate-x-3 -translate-y-2 rotate-3 opacity-40" />
@@ -207,12 +207,12 @@ export const SUBMIT_PATHS = [
     preview: SITE_PREVIEW,
   },
   {
-    href: newCollectionHref(),
-    icon: <CollectionIcon {...GLYPH} />,
-    title: "Collection",
+    href: newCaseHref(),
+    icon: <CaseIcon {...GLYPH} />,
+    title: "Case",
     note: "You want to share a set of events.",
     needs: ["Title", "Description"],
-    preview: COLLECTION_PREVIEW,
+    preview: CASE_PREVIEW,
   },
 ];
 

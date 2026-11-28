@@ -23,7 +23,7 @@ from app.routers.events._common import (
     resolve_live_event,
     resolve_readable_event,
 )
-from app.schemas.collection import CollectionMembershipRead
+from app.schemas.case import CaseMembershipRead
 from app.schemas.event import (
     EventCloseRequest,
     EventRead,
@@ -32,7 +32,7 @@ from app.schemas.event import (
     EventVersionList,
     EventVersionRead,
 )
-from app.services import collections as collections_service
+from app.services import cases as cases_service
 from app.services import events as events_service
 from app.services import versions as versions_service
 from app.services.geolocator_credit import has_pending_invite
@@ -170,15 +170,13 @@ def get_event_version(
     return build_version_read(row)
 
 
-@router.get("/{event_id}/collections", response_model=list[CollectionMembershipRead])
+@router.get("/{event_id}/cases", response_model=list[CaseMembershipRead])
 @limiter.limit("120/minute")
-def list_event_collections(
-    request: Request, event_id: uuid.UUID, current_user: CurrentUser, db: DB
-):
-    """Your collections, each saying whether this event is already on it."""
+def list_event_cases(request: Request, event_id: uuid.UUID, current_user: CurrentUser, db: DB):
+    """Your cases, each saying whether this event is already on it."""
     geo = resolve_live_event(db, event_id)
-    collections_service.ensure_credited(db, event_id=geo.id, user=current_user)
-    return collections_service.list_memberships(db, owner=current_user, event_id=geo.id)
+    cases_service.ensure_credited(db, event_id=geo.id, user=current_user)
+    return cases_service.list_memberships(db, owner=current_user, event_id=geo.id)
 
 
 @router.post("/{event_id}/close", response_model=EventRead)

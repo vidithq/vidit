@@ -40,12 +40,12 @@ describe("<Popover>", () => {
 
   it("takes focus itself when no field in it does, so Escape still closes it", () => {
     render(
-      <Popover label="Add to collection" icon={<span>+</span>}>
+      <Popover label="Add to case" icon={<span>+</span>}>
         {() => <p>No field here</p>}
       </Popover>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
-    const dialog = screen.getByRole("dialog", { name: "Add to collection" });
+    fireEvent.click(screen.getByRole("button", { name: "Add to case" }));
+    const dialog = screen.getByRole("dialog", { name: "Add to case" });
     expect(dialog).toHaveFocus();
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();

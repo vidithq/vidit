@@ -13,8 +13,8 @@ import {
   ANALYST_PROFILE,
   ANALYST_STATS,
   COLLECTED_EVENT,
-  COLLECTION,
-  COLLECTION_ID,
+  CASE,
+  CASE_ID,
   CONFLICTS,
   DATE_HISTOGRAM,
   SUGGESTED_TAGS,
@@ -101,11 +101,11 @@ const ROUTES: [RegExp, unknown][] = [
   [new RegExp(`^/events/${EVENT_ID}/site-links$`), []],
   // The owner's pending invitations, which the edit page's Geolocators card reads.
   [new RegExp(`^/events/${EVENT_ID}/geolocator-invites$`), []],
-  // The collection page: its header, then the one page of items the map and
+  // The case page: its header, then the one page of items the map and
   // the list both read.
-  [new RegExp(`^/collections/${COLLECTION_ID}$`), COLLECTION],
+  [new RegExp(`^/cases/${CASE_ID}$`), CASE],
   [
-    new RegExp(`^/collections/${COLLECTION_ID}/events$`),
+    new RegExp(`^/cases/${CASE_ID}/events$`),
     [COLLECTED_EVENT, SECOND_COLLECTED_EVENT],
   ],
   // The site page and its forms: the site, which the signed-in analyst owns, and its unlinked
@@ -129,10 +129,10 @@ const ROUTES: [RegExp, unknown][] = [
   [new RegExp(`^/users/${SIGNED_IN_USER.username}$`), ANALYST_PROFILE],
   [new RegExp(`^/users/${SIGNED_IN_USER.username}/organizations$`), ANALYST_ORGANIZATIONS],
   [new RegExp(`^/users/${SIGNED_IN_USER.username}/stats$`), ANALYST_STATS],
-  // The profile's Collections grid, which the signed-in analyst owns.
+  // The profile's Cases grid, which the signed-in analyst owns.
   [
-    new RegExp(`^/users/${SIGNED_IN_USER.username}/collections$`),
-    [COLLECTION],
+    new RegExp(`^/users/${SIGNED_IN_USER.username}/cases$`),
+    [CASE],
   ],
 ];
 

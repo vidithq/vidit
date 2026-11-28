@@ -22,7 +22,7 @@ function openShareIntent(path: string, lines: string[]): void {
 }
 
 interface ShareOnXProps {
-  /** The record's own page, e.g. `/events/{id}` or `/collections/{id}`. */
+  /** The record's own page, e.g. `/events/{id}` or `/cases/{id}`. */
   path: string;
   /** The tweet body, one line per entry. */
   lines: string[];

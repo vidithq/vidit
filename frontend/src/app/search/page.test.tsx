@@ -54,13 +54,13 @@ let currentUser: { id: string; username: string } | null = null;
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: currentUser }) }));
 
 const countCollectableMatches = vi.fn();
-vi.mock("@/lib/collections", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/collections")>()),
+vi.mock("@/lib/cases", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/cases")>()),
   countCollectableMatches: (match: unknown) => countCollectableMatches(match),
 }));
 
 import type {
-  SearchCollectionHit,
+  SearchCaseHit,
   SearchEventHit,
   SearchHit,
   SearchOrganizationHit,
@@ -75,14 +75,14 @@ import { ApiError } from "@/lib/api";
 import { NO_ANSWER } from "@/lib/errors";
 import SearchPage from "./page";
 import { seedOpenFilterGroups, sheetButton } from "@/test/filters";
-import { collection } from "@/test/collection";
+import { caseRow } from "@/test/case";
 import { OWNER } from "@/test/eventDetail";
 import { pickOption } from "@/test/options";
 
 
-const collectionHit = (over: Partial<SearchCollectionHit> = {}): SearchCollectionHit => ({
-  type: "collection",
-  ...collection({
+const caseHit = (over: Partial<SearchCaseHit> = {}): SearchCaseHit => ({
+  type: "case",
+  ...caseRow({
     title: "Nova Kakhovka dam",
     description: "<p>The breach and the flooding downstream of it.</p>",
     description_text: "The breach and the flooding downstream of it.",
@@ -206,7 +206,7 @@ describe("the search page with no kind picked", () => {
         eventHit(),
         eventHit({ id: "r1", status: "requested", title: "Open call", title_highlight: "Open call", occurred_date: null }),
         siteHit(),
-        collectionHit(),
+        caseHit(),
         userHit(),
         orgHit(),
       ]),
@@ -220,7 +220,7 @@ describe("the search page with no kind picked", () => {
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "Events",
       "Sites",
-      "Collections",
+      "Cases",
       "Analysts",
       "Organizations",
     ]);
@@ -233,7 +233,7 @@ describe("the search page with no kind picked", () => {
     expect(events).toContainElement(rowOf("/requests/r1"));
 
     expect(rowOf("/sites/s1").querySelector("mark")).toHaveTextContent("Kakhovka");
-    expect(linkTo("/collections/c1")).toBeInTheDocument();
+    expect(linkTo("/cases/c1")).toBeInTheDocument();
     expect(linkTo("/profile/kakhovka_watch")).toBeInTheDocument();
     expect(rowOf("/organizations/kakhovka-watch")).toHaveTextContent("1 member");
 
@@ -245,7 +245,7 @@ describe("the search page with no kind picked", () => {
   it("leads each kind that holds more to its own list through See all", async () => {
     searchParams = new URLSearchParams("q=kakhovka&tag=dam&author=ana");
     searchSections.mockResolvedValue(
-      sections([eventHit(), siteHit(), collectionHit()], { more: ["event", "collection"] }),
+      sections([eventHit(), siteHit(), caseHit()], { more: ["event", "case"] }),
     );
 
     render(<SearchPage />);
@@ -259,9 +259,9 @@ describe("the search page with no kind picked", () => {
       "/search?q=kakhovka&type=event&tag=dam&author=ana",
     );
     // A kind other than events keeps only the filters it answers.
-    expect(seeAll("Collections")).toHaveAttribute(
+    expect(seeAll("Cases")).toHaveAttribute(
       "href",
-      "/search?q=kakhovka&type=collection&tag=dam&author=ana",
+      "/search?q=kakhovka&type=case&tag=dam&author=ana",
     );
     expect(seeAll("Sites")).not.toBeInTheDocument();
   });
@@ -291,14 +291,14 @@ describe("the search page with no kind picked", () => {
   });
 
   it("lists sections for a pick of several kinds", async () => {
-    searchParams = new URLSearchParams("q=kakhovka&type=site&type=collection");
-    searchSections.mockResolvedValue(sections([siteHit(), collectionHit()]));
+    searchParams = new URLSearchParams("q=kakhovka&type=site&type=case");
+    searchSections.mockResolvedValue(sections([siteHit(), caseHit()]));
 
     render(<SearchPage />);
 
     expect(await screen.findByRole("region", { name: "Sites" })).toBeInTheDocument();
     expect(searchSections).toHaveBeenCalledWith(
-      expect.objectContaining({ types: ["site", "collection"] }),
+      expect.objectContaining({ types: ["site", "case"] }),
     );
   });
 });
@@ -362,7 +362,7 @@ describe("the Show field", () => {
       "Detected",
       "Geolocated",
       "Sites",
-      "Collections",
+      "Cases",
       "Analysts",
       "Organizations",
     ]);
@@ -409,24 +409,24 @@ describe("the Show field", () => {
 
     // While the next search runs, the last count stays under the loading dot.
     searchSections.mockReturnValueOnce(new Promise(() => {}));
-    chip("Collections");
+    chip("Cases");
     await waitFor(() =>
       expect(header()).toHaveAttribute("aria-busy", "true"),
     );
     expect(header()).toHaveAccessibleDescription("1 result");
   });
 
-  it("keeps the tags and the author when the pick steps from events to collections", async () => {
+  it("keeps the tags and the author when the pick steps from events to cases", async () => {
     searchParams = new URLSearchParams("type=event&status=geolocated&tag=dam&author=ana&conflict=Yemen");
 
     render(<SearchPage />);
     await waitFor(() => expect(search).toHaveBeenCalled());
     chip("Geolocated");
-    chip("Collections");
+    chip("Cases");
 
     await waitFor(() =>
       expect(search).toHaveBeenLastCalledWith(
-        expect.objectContaining({ types: ["collection"], tags: ["dam"], author: "ana", conflicts: [] }),
+        expect.objectContaining({ types: ["case"], tags: ["dam"], author: "ana", conflicts: [] }),
       ),
     );
     expect(line("Tags")).toBeInTheDocument();
@@ -438,17 +438,17 @@ describe("the Show field", () => {
   });
 
   it("browses one analyst's shelf on an author alone", async () => {
-    // Where the profile's Collections `See all` lands: author only, no query.
-    searchParams = new URLSearchParams("type=collection&author=ana");
-    search.mockResolvedValue(response({ query: "", hits: [collectionHit()] }));
+    // Where the profile's Cases `See all` lands: author only, no query.
+    searchParams = new URLSearchParams("type=case&author=ana");
+    search.mockResolvedValue(response({ query: "", hits: [caseHit()] }));
 
     render(<SearchPage />);
 
     expect(await screen.findByText("Nova Kakhovka dam")).toBeInTheDocument();
     expect(search).toHaveBeenCalledWith(
-      expect.objectContaining({ q: "", types: ["collection"], author: "ana" }),
+      expect.objectContaining({ q: "", types: ["case"], author: "ana" }),
     );
-    expect(within(rail()).getByRole("button", { name: "Remove Collections" })).toBeInTheDocument();
+    expect(within(rail()).getByRole("button", { name: "Remove Cases" })).toBeInTheDocument();
   });
 
   it("reads a profile link's type=event as every status", async () => {
@@ -717,14 +717,14 @@ describe("the selection", () => {
     await waitFor(() => expect(head).toBeEnabled());
   });
 
-  it("wakes Add to collection on a pick, and the head checkbox clears a partial selection", async () => {
+  it("wakes Add to case on a pick, and the head checkbox clears a partial selection", async () => {
     render(<SearchPage />);
     await screen.findByRole("checkbox", { name: "Select all" });
     fireEvent.click(own());
 
     expect(actions()).not.toHaveAttribute("inert");
     expect(
-      within(actions() as HTMLElement).getByRole("button", { name: "Add to collection" }),
+      within(actions() as HTMLElement).getByRole("button", { name: "Add to case" }),
     ).toBeInTheDocument();
     expect(screen.getByText("1 selected")).toBeInTheDocument();
     const head = screen.getByRole("checkbox", { name: "Clear selection" }) as HTMLInputElement;

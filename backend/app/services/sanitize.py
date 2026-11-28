@@ -1,4 +1,4 @@
-"""Server-side sanitisation of rich-text HTML (event proofs, collection descriptions).
+"""Server-side sanitisation of rich-text HTML (event proofs, case descriptions).
 
 The rules are in ``docs/api.md`` (Rich text). The allowlists and URL predicates
 mirror the front end (`lib/proof.tsx`); a security fix to either side needs the

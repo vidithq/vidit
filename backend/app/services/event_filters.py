@@ -82,7 +82,7 @@ def credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElement[bool]:
     """The predicate for an event credited to any of ``user_ids``: owned, or geolocated with them.
 
     The one home of authorship on the read side. The profile count and feed, the profile stats,
-    the follow feed, the ``?author=`` filter and the collection add verb all match through it, so
+    the follow feed, the ``?author=`` filter and the case add verb all match through it, so
     an analyst who accepted a credit finds the event wherever their own work is listed. The
     owner leg carries the states without geolocator rows (``detected``, ``requested``); on a
     ``geolocated`` row the owner is a geolocator too.
@@ -136,14 +136,14 @@ def live_detections() -> ColumnElement[bool]:
 
 
 def collectable_events() -> ColumnElement[bool]:
-    """The predicate for an event a collection may hold: visible, and worked.
+    """The predicate for an event a case may hold: visible, and worked.
 
-    Every collection read goes through it (item page, count, date range, card mosaic, the add
+    Every case read goes through it (item page, count, date range, card mosaic, the add
     verb's eligibility check), so a row that closes, is taken down or is soft-deleted drops out
-    of all of them without a write to ``collection_events``.
+    of all of them without a write to ``case_events``.
 
     It is :func:`visible_events` plus ``geolocated`` and ``detected``. ``requested`` is out
-    because a collection curates answers, and ``closed`` is out because a rejected detection
+    because a case curates answers, and ``closed`` is out because a rejected detection
     or a retracted geolocation is a decision the owner took against the row.
     """
     return and_(
@@ -212,7 +212,7 @@ def owner_username_matches(author: str) -> ColumnElement[bool]:
     Callers gate ``author`` through :data:`USERNAME_PATTERN`.
 
     A predicate rather than a query leg because the event groups match it on every credited
-    analyst (:meth:`EventFilters.apply`), and search matches it on the owner of a collection or
+    analyst (:meth:`EventFilters.apply`), and search matches it on the owner of a case or
     a site (``services/search``); one home keeps them matching alike.
     """
     return func.lower(User.username) == author.lower()
@@ -344,7 +344,7 @@ def taxonomy_predicates(
     ``conflicts`` referential (its own join, so a same-named free tag can't poison it);
     ``source_kind`` and ``level`` keep an event with a source of that kind or level; ``tag``
     matches a tag on the event or on one of its sources. :meth:`EventFilters.apply` reads them, and
-    search reads ``tag`` for the collections. Callers gate ``source_kind`` and ``level`` through
+    search reads ``tag`` for the cases. Callers gate ``source_kind`` and ``level`` through
     :func:`validate_source_filters`.
     """
     # ``.any(...)`` lowers to EXISTS, so it doesn't row-multiply like a JOIN.
@@ -514,7 +514,7 @@ class EventFilters:
     def validate(self) -> None:
         """422 on a value outside its domain, as the query-parameter boundary refuses it.
 
-        For a filter set that arrives as a JSON body (``schemas/collection.SearchMatch``), where no
+        For a filter set that arrives as a JSON body (``schemas/case.SearchMatch``), where no
         ``Query(pattern=...)`` guards the three names. Dates are parsed later, in
         :meth:`apply`, which refuses a malformed one the same way.
         """

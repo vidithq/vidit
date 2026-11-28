@@ -30,7 +30,7 @@ def event_filters(
         None,
         pattern=USERNAME_PATTERN,
         description="Keep the events credited to this username (exact, case-insensitive); on"
-        " search, also the sites and collections it owns",
+        " search, also the sites and cases it owns",
     ),
     media: list[str] | None = Query(None),
     approved: bool = Query(False, description="Keep events approved on their live version"),

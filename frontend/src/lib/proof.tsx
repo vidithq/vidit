@@ -116,7 +116,7 @@ function parserOptions({ gateImages }: ProofRenderOptions): HTMLReactParserOptio
   return options;
 }
 
-/** A stored proof or collection description (server-sanitized HTML) as React: allowlisted tags
+/** A stored proof or case description (server-sanitized HTML) as React: allowlisted tags
  *  only, every attribute dropped but a safe link href and a safe image src. */
 export function renderProof(
   html: string | null,

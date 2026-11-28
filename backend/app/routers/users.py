@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
 from app.models.user import User
 from app.ratelimit import authenticated_read_quota, limiter
-from app.schemas.collection import CollectionRead
+from app.schemas.case import CaseRead
 from app.schemas.invite_code import (
     SponsoredInviteCodeCreate,
     SponsoredInviteCodeList,
@@ -17,7 +17,7 @@ from app.schemas.organization import OrganizationMembershipRead
 from app.schemas.preferences import UserPreferencesRead, UserPreferencesUpdate
 from app.schemas.profile import UserProfile
 from app.schemas.user import AuthorRef, UserRead, UserStatsRead, UserUpdate
-from app.services import collections as collections_service
+from app.services import cases as cases_service
 from app.services import organizations as organizations_service
 from app.services import preferences as preferences_service
 from app.services import social, sponsored_invites, user_stats
@@ -145,10 +145,10 @@ def get_user_stats(request: Request, username: str, db: DB) -> UserStatsRead:
     return user_stats.get_user_stats(db, user_id=user.id)
 
 
-@router.get("/{username}/collections", response_model=list[CollectionRead])
+@router.get("/{username}/cases", response_model=list[CaseRead])
 @authenticated_read_quota
 @limiter.limit("120/minute")
-def get_user_collections(
+def get_user_cases(
     request: Request,
     response: Response,
     username: str,
@@ -156,11 +156,11 @@ def get_user_collections(
     current_user: OptionalUser,
     limit: int = Query(MAX_PAGE_SIZE, ge=1),
     cursor: Cursor = None,
-) -> list[CollectionRead]:
-    """One analyst's collections, newest first (``Link: rel="next"`` cursor)."""
+) -> list[CaseRead]:
+    """One analyst's cases, newest first (``Link: rel="next"`` cursor)."""
     user = _get_live_user_or_404(db, username)
     size = page_size(limit)
-    window = collections_service.list_owned_collections(
+    window = cases_service.list_owned_cases(
         db,
         owner_id=user.id,
         include_empty=current_user is not None and current_user.id == user.id,
@@ -168,7 +168,7 @@ def get_user_collections(
         cursor=decode_cursor(cursor),
     )
     rows = paged(request, response, window, size, lambda r: encode_cursor(r.created_at, r.id))
-    return collections_service.build_collection_reads(db, rows)
+    return cases_service.build_case_reads(db, rows)
 
 
 @router.get("/{username}/organizations", response_model=list[OrganizationMembershipRead])

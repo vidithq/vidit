@@ -110,7 +110,7 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | GET | `/events/{id}/versions/{version_no}` | 🌐 | One superseded version, by its number |
 | POST | `/events/{id}/close` | 🔒 | Withdraw, reject or retract an event, owner only (→ `closed`) |
 | GET | `/events/detections` | 🔒 | Your `detected` events awaiting a publish (paginated, filterable on readiness) |
-| GET | `/events/{id}/collections` | 🔒 | Your collections, each saying whether this event is on it (credited analysts only) |
+| GET | `/events/{id}/cases` | 🔒 | Your cases, each saying whether this event is on it (credited analysts only) |
 | GET | `/events/{id}/geolocator-invites` | 🔒 | Pending invitations to share the event's credit: all for the owner, yours otherwise |
 | POST | `/events/{id}/geolocator-invites` | 🔒 | Invite an analyst to share a published event's credit, owner only |
 | DELETE | `/events/{id}/geolocator-invites/{username}` | 🔒 | Withdraw a pending invitation, owner only |
@@ -123,17 +123,17 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | GET | `/events/{id}/approval-request-targets` | 🔒 | The analysts and organizations you can ask to approve the event now, geolocators only |
 | POST | `/events/{id}/approval-requests` | 🔒 | Ask an analyst or an organization to approve a published event you geolocated |
 | POST | `/events/{id}/approval-requests/{request_id}/decline` | 🔒 | Decline an approval request addressed to you or to an organization you manage |
-| **Collections** | | | |
-| POST | `/collections` | 🔒 | Open a collection (title, description, and the events it holds) |
-| GET | `/collections/{id}` | 🌐 | One collection: owner, title, description, tags, item count, date range |
-| PATCH | `/collections/{id}` | 🔒 | Write your collection's title and description |
-| DELETE | `/collections/{id}` | 🔒 | Drop your collection; the events it held stay |
-| GET | `/collections/{id}/events` | 🌐 | Its items, oldest event first (cursor-paged) |
-| POST | `/collections/{id}/events` | 🔒 | Put many of your events on it, by id or by search (idempotent) |
-| POST | `/collections/collectable-count` | 🔒 | Count your events a search lists that a collection can hold |
-| POST | `/collections/collectable-events` | 🔒 | Page through those events, newest first (cursor-paged) |
-| PUT | `/collections/{id}/events/{event_id}` | 🔒 | Put one of your events on it (idempotent) |
-| DELETE | `/collections/{id}/events/{event_id}` | 🔒 | Take one event off it (idempotent) |
+| **Cases** | | | |
+| POST | `/cases` | 🔒 | Open a case (title, description, and the events it holds) |
+| GET | `/cases/{id}` | 🌐 | One case: owner, title, description, tags, item count, date range |
+| PATCH | `/cases/{id}` | 🔒 | Write your case's title and description |
+| DELETE | `/cases/{id}` | 🔒 | Drop your case; the events it held stay |
+| GET | `/cases/{id}/events` | 🌐 | Its items, oldest event first (cursor-paged) |
+| POST | `/cases/{id}/events` | 🔒 | Put many of your events on it, by id or by search (idempotent) |
+| POST | `/cases/collectable-count` | 🔒 | Count your events a search lists that a case can hold |
+| POST | `/cases/collectable-events` | 🔒 | Page through those events, newest first (cursor-paged) |
+| PUT | `/cases/{id}/events/{event_id}` | 🔒 | Put one of your events on it (idempotent) |
+| DELETE | `/cases/{id}/events/{event_id}` | 🔒 | Take one event off it (idempotent) |
 | **Sites** | | | |
 | GET | `/sites` | 🌐 | The sites whose zone valid on a date meets a bounding box |
 | POST | `/sites` | 🔒 | Create a site with its first source, its contour and your linked events; answers with the sites its zone overlaps |
@@ -149,7 +149,7 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | POST | `/events/{id}/site-links` | 🔒 | Link your published event to a site, or change the effect of its link (idempotent) |
 | DELETE | `/events/{id}/site-links/{site_id}` | 🔒 | Unlink your event from a site (idempotent) |
 | **Search** | | | |
-| GET | `/search` | 🌐 | One ranked list of events, sites, collections, analysts and organizations |
+| GET | `/search` | 🌐 | One ranked list of events, sites, cases, analysts and organizations |
 | GET | `/search/sections` | 🌐 | The top hits of each type, one section per type |
 | GET | `/search/dates` | 🌐 | The events a search lists, counted per day |
 | GET | `/search/authors` | 🌐 | Username typeahead for the author filter and the co-geolocator invite |
@@ -170,7 +170,7 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | GET | `/users/me/invite-codes` | 🔒 | The invite codes you minted, newest first, and your daily quota |
 | POST | `/users/me/invite-codes` | 🔒 | Mint a single-use invite code bound to the invitee's X handle |
 | POST | `/users/me/invite-codes/{id}/revoke` | 🔒 | Revoke an active invite code you minted, keeping its row |
-| GET | `/users/{username}/collections` | 🌐 | List an analyst's collections |
+| GET | `/users/{username}/cases` | 🌐 | List an analyst's cases |
 | GET | `/users/{username}/organizations` | 🌐 | List the organizations an analyst belongs to |
 | GET | `/users/{username}/followers` | 🌐 | List an analyst's followers |
 | GET | `/users/{username}/following` | 🌐 | List the analysts an analyst follows |
@@ -201,7 +201,7 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | GET | `/feed` | 🔒 | Published geolocations, open requests and machine detections, from followed analysts or everyone |
 | GET | `/feed/dates` | 🔒 | The rows of the feed, counted per day |
 | **Reports** | | | |
-| POST | `/reports` | 🌐 | Report an event, a collection or a site for moderation (anonymous allowed) |
+| POST | `/reports` | 🌐 | Report an event, a case or a site for moderation (anonymous allowed) |
 | **Webhooks** | | | |
 | GET | `/webhooks/x` | 🌐 | X webhook CRC challenge (HMAC answer, no DB) |
 | POST | `/webhooks/x` | 🌐 | Receive an X Account Activity delivery (signature-verified) and queue bot mentions |
@@ -218,11 +218,11 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | POST | `/admin/users/{id}/restore` | 🛡️ | Undo a soft delete |
 | DELETE | `/admin/users/{id}/detected-events` | 🛡️ | Purge every detection the user owns, account untouched |
 | DELETE | `/admin/events/{id}` | 🛡️ | Soft delete or `?hard=true` GDPR erasure |
-| PATCH | `/admin/collections/{id}/moderation` | 🛡️ | Withhold a collection from public view, or restore it (moves `hidden_at`) |
+| PATCH | `/admin/cases/{id}/moderation` | 🛡️ | Withhold a case from public view, or restore it (moves `hidden_at`) |
 | PATCH | `/admin/sites/{id}/moderation` | 🛡️ | Withhold a site from public view, or restore it (moves `hidden_at`) |
 | PATCH | `/admin/users/{id}` | 🛡️ | Link or clear the bot-attribution X handle, and turn invite minting from Settings on or off |
 | DELETE | `/admin/approvals/{approval_id}` | 🛡️ | Delete one approval; its reviewer or organization can approve that version again |
-| GET | `/admin/reports` | 🛡️ | The moderation queue: event, collection and site reports, open ones first |
+| GET | `/admin/reports` | 🛡️ | The moderation queue: event, case and site reports, open ones first |
 | POST | `/admin/reports/{id}/resolve` | 🛡️ | Close one report with a verdict, applying it to what the report names |
 | PATCH | `/admin/events/{id}/moderation` | 🛡️ | Set an event's graphic flag / takedown directly, no report behind it |
 | POST | `/admin/events/{id}/versions/{version_no}/redact` | 🛡️ | Blank one filed version, keeping its number |
@@ -272,7 +272,7 @@ This table is the one statement of each limit. The endpoint sections do not repe
 | `POST /events/{id}/versions` | 30/min |
 | `POST /events/{id}/close` | 60/min |
 | `POST /reports` | 10/hour (per IP only, anonymous allowed), one bucket for the three kinds |
-| `GET /events/{id}/collections`, `GET /events/{id}/geolocator-invites` | 120/min |
+| `GET /events/{id}/cases`, `GET /events/{id}/geolocator-invites` | 120/min |
 | `POST /events/{id}/geolocator-invites`, `DELETE /events/{id}/geolocator-invites/{username}` | 30/hour |
 | `POST /events/{id}/geolocator-invites/accept`, `POST /events/{id}/geolocator-invites/decline`, `DELETE /events/{id}/geolocators/{username}` | 60/min |
 | `GET /events/{id}/approvals` | 120/min |
@@ -280,12 +280,12 @@ This table is the one statement of each limit. The endpoint sections do not repe
 | `GET /events/{id}/approval-requests`, `GET /events/{id}/approval-request-targets` | 120/min |
 | `POST /events/{id}/approval-requests` | 30/hour, plus the daily cap in [Approval requests](#approval-requests) |
 | `POST /events/{id}/approval-requests/{request_id}/decline` | 60/min |
-| **Collections** | |
-| `GET /collections/{id}`, `GET /collections/{id}/events` | 120/min |
-| `POST /collections`, `PATCH /collections/{id}`, `DELETE /collections/{id}` | 30/min |
-| `PUT`/`DELETE /collections/{id}/events/{event_id}` | 60/min |
-| `POST /collections/{id}/events` | 10/min |
-| `POST /collections/collectable-count`, `POST /collections/collectable-events` | 60/min |
+| **Cases** | |
+| `GET /cases/{id}`, `GET /cases/{id}/events` | 120/min |
+| `POST /cases`, `PATCH /cases/{id}`, `DELETE /cases/{id}` | 30/min |
+| `PUT`/`DELETE /cases/{id}/events/{event_id}` | 60/min |
+| `POST /cases/{id}/events` | 10/min |
+| `POST /cases/collectable-count`, `POST /cases/collectable-events` | 60/min |
 | **Sites** | |
 | `GET /sites`, `POST /sites/overlaps` | 60/min |
 | `GET /sites/{id}`, `GET /sites/{id}/versions`, `GET /sites/{id}/versions/{version_no}` | 120/min |
@@ -298,7 +298,7 @@ This table is the one statement of each limit. The endpoint sections do not repe
 | `POST /tags` | 30/min |
 | `GET /conflicts` | 60/min |
 | **Users / Feed** | |
-| `GET /users/{username}`, `GET /users/{username}/stats`, `GET /users/{username}/collections`, `GET /users/{username}/organizations`, `GET /users/{username}/followers`, `GET /users/{username}/following`, `GET /feed`, `GET /feed/dates` | 120/min |
+| `GET /users/{username}`, `GET /users/{username}/stats`, `GET /users/{username}/cases`, `GET /users/{username}/organizations`, `GET /users/{username}/followers`, `GET /users/{username}/following`, `GET /feed`, `GET /feed/dates` | 120/min |
 | `PATCH /users/me` | 30/min |
 | `PUT`/`DELETE /users/me/avatar` | 20/min |
 | `POST`/`DELETE /users/{username}/follow` | 60/min |
@@ -324,7 +324,7 @@ This table is the one statement of each limit. The endpoint sections do not repe
 | **Admin** 🛡️ | |
 | `POST /admin/invite-codes` · `POST /admin/organizations` · `POST /admin/organizations/{slug}/managers` · `DELETE /admin/organizations/{slug}` · `DELETE /admin/users/{id}` · `DELETE /admin/users/{id}/detected-events` · `POST /admin/users/{id}/restore` | 30/hour |
 | `POST /admin/invite-codes/{id}/revoke` · `DELETE /admin/invite-codes/{id}` · `PATCH /admin/users/{id}` · `DELETE /admin/events/{id}` · `DELETE /admin/approvals/{approval_id}` | 60/hour |
-| `POST /admin/reports/{id}/resolve` · `PATCH /admin/events/{id}/moderation` · `POST /admin/events/{id}/versions/{version_no}/redact` · `PATCH /admin/collections/{id}/moderation` · `PATCH /admin/sites/{id}/moderation` | 60/hour |
+| `POST /admin/reports/{id}/resolve` · `PATCH /admin/events/{id}/moderation` · `POST /admin/events/{id}/versions/{version_no}/redact` · `PATCH /admin/cases/{id}/moderation` · `PATCH /admin/sites/{id}/moderation` | 60/hour |
 | `POST /admin/maintenance/reap-*` · `POST /admin/maintenance/send-completion-digests` | 30/hour |
 
 The read-only admin probes (`GET /admin/detection-stats`, `/admin/users`, `/admin/invite-codes` list, `/admin/organizations` list, `/admin/reports` list) carry no limit. The [`/webhooks/x`](#webhooks) pair carries none either: both are HMAC-gated.
@@ -333,7 +333,7 @@ The read-only admin probes (`GET /admin/detection-stats`, `/admin/users`, `/admi
 
 **1000/hour per account.** One bucket is shared across these 34 read paths, not one bucket per endpoint:
 
-`GET /events` · `/events/{id}` · `/events/{id}/versions` · `/events/{id}/versions/{version_no}` · `/events/{id}/approvals` · `/events/{id}/site-links` · `/events/points` · `/events/detections` · `/events/possible-duplicates` · `/search` · `/search/sections` · `/search/dates` · `/search/authors` · `/tags` · `/conflicts` · `/users/{username}` · `/users/{username}/stats` · `/users/{username}/collections` · `/users/{username}/organizations` · `/users/{username}/followers` · `/users/{username}/following` · `/organizations/{slug}` · `/organizations/{slug}/members` · `/organizations/{slug}/approvals` · `/collections/{id}` · `/collections/{id}/events` · `/sites` · `/sites/suggestions` · `/sites/{id}` · `/sites/{id}/versions` · `/sites/{id}/versions/{version_no}` · `/feed` · `/feed/dates` · `POST /collections/collectable-events`
+`GET /events` · `/events/{id}` · `/events/{id}/versions` · `/events/{id}/versions/{version_no}` · `/events/{id}/approvals` · `/events/{id}/site-links` · `/events/points` · `/events/detections` · `/events/possible-duplicates` · `/search` · `/search/sections` · `/search/dates` · `/search/authors` · `/tags` · `/conflicts` · `/users/{username}` · `/users/{username}/stats` · `/users/{username}/cases` · `/users/{username}/organizations` · `/users/{username}/followers` · `/users/{username}/following` · `/organizations/{slug}` · `/organizations/{slug}/members` · `/organizations/{slug}/approvals` · `/cases/{id}` · `/cases/{id}/events` · `/sites` · `/sites/suggestions` · `/sites/{id}` · `/sites/{id}/versions` · `/sites/{id}/versions/{version_no}` · `/feed` · `/feed/dates` · `POST /cases/collectable-events`
 
 - The key is `User.id`, read from the signature-verified session cookie or from the account of the API token.
 - The backend evaluates the per-IP table limit first, so a request the table rejects costs the account nothing.
@@ -691,7 +691,7 @@ A link's `snapshot_url` is checked and stored in the same transaction as the wri
 
 #### Rich text
 
-An event's `proof` and a collection's `description` are HTML strings. The server sanitizes every incoming body with [`services/sanitize.py`](../backend/app/services/sanitize.py) and stores and serves the canonical result:
+An event's `proof` and a case's `description` are HTML strings. The server sanitizes every incoming body with [`services/sanitize.py`](../backend/app/services/sanitize.py) and stores and serves the canonical result:
 
 - **Tags:** `p`, `h2`, `h3`, `strong`, `em`, `s`, `code`, `pre`, `a`, `ul`, `ol`, `li`, `blockquote`, `hr`, `br`, and `img` in a `proof`. Any other tag is removed and its text kept. `script` and `style` are removed with their content.
 - **Attributes:** `href` on `a`, `src` and `alt` on `img`. Every other attribute is removed. The server adds no `rel` or `target`; the renderer adds them.
@@ -1484,21 +1484,21 @@ One superseded version by its number, the read behind a `/events/{id}/vN` addres
 
 ---
 
-### `GET /events/{id}/collections` 🔒
+### `GET /events/{id}/cases` 🔒
 
-Your collections, each saying whether this event is already on it. Only an analyst the event credits, its owner or a [co-geolocator](#shared-credit), may put it on a collection, so anyone else gets a 403. Empty collections are listed; withheld collections and collections [pending erasure](#delete-collectionsid) are not.
+Your cases, each saying whether this event is already on it. Only an analyst the event credits, its owner or a [co-geolocator](#shared-credit), may put it on a case, so anyone else gets a 403. Empty cases are listed; withheld cases and cases [pending erasure](#delete-casesid) are not.
 
-**Response 200:** an array of `CollectionMembershipRead`.
+**Response 200:** an array of `CaseMembershipRead`.
 ```json
 [
-  { "id": "uuid", "title": "Zaporizhzhia plant", "cover": [{ "url": "…", "kind": "image", "role": "source" }], "event_count": 12, "in_collection": true },
-  { "id": "uuid", "title": "March strikes", "cover": [], "event_count": 0, "in_collection": false }
+  { "id": "uuid", "title": "Zaporizhzhia plant", "cover": [{ "url": "…", "kind": "image", "role": "source" }], "event_count": 12, "in_case": true },
+  { "id": "uuid", "title": "March strikes", "cover": [], "event_count": 0, "in_case": false }
 ]
 ```
 
-`cover` is the collection's mosaic, as on [`GET /collections/{id}`](#get-collectionsid).
+`cover` is the case's mosaic, as on [`GET /cases/{id}`](#get-casesid).
 
-Thinner than [`CollectionRead`](#get-collectionsid): no description, mosaic or date range. `event_count` uses the same predicate as the collection reads. Unpaged, newest first, and capped at 100 rows (`MAX_POPOVER_COLLECTIONS` in [`services/collections.py`](../backend/app/services/collections.py)); older collections past the cap are absent with nothing marking the cut.
+Thinner than [`CaseRead`](#get-casesid): no description, mosaic or date range. `event_count` uses the same predicate as the case reads. Unpaged, newest first, and capped at 100 rows (`MAX_POPOVER_CASES` in [`services/cases.py`](../backend/app/services/cases.py)); older cases past the cap are absent with nothing marking the cut.
 
 **Errors:**
 | Code | Case |
@@ -1572,7 +1572,7 @@ flowchart LR
   credits[("`**event_geolocators**
   one row per analyst and event: invited, active or departed`")]:::store
   credited["`**credited_to**
-  profile, stats, feed, author filter, collections`"]:::shared
+  profile, stats, feed, author filter, cases`"]:::shared
 
   invite --> credits
   drop --> credits
@@ -1584,11 +1584,11 @@ flowchart LR
   credits --> credited
 ```
 
-An event's geolocators are the analysts it credits. The owner is always one of them; any other is an analyst the owner invited who accepted. Credit grants no write right: editing, filing a version, closing and inviting stay with the owner. Every read that lists an analyst's work matches any credited analyst: the profile count and feed, the profile stats, the follow feed, the `author` filter of [`GET /events`](#get-events) and [`GET /search`](#get-search), the author typeahead, and the collection add check.
+An event's geolocators are the analysts it credits. The owner is always one of them; any other is an analyst the owner invited who accepted. Credit grants no write right: editing, filing a version, closing and inviting stay with the owner. Every read that lists an analyst's work matches any credited analyst: the profile count and feed, the profile stats, the follow feed, the `author` filter of [`GET /events`](#get-events) and [`GET /search`](#get-search), the author typeahead, and the case add check.
 
 - **Invitation.** The owner of a `geolocated` event invites an analyst by username. The invitation waits as an `invited` row in [`event_geolocators`](data-model.md#event_geolocators), and the invitee receives a `co_geolocator_invite` [notification](#notifications). An event holds at most 10 `active` geolocators and `invited` invitations together, a soft-deleted analyst not counted (`MAX_EVENT_GEOLOCATORS` in [`services/geolocator_credit.py`](../backend/app/services/geolocator_credit.py)).
 - **Answer.** Accepting turns the invitation into credit, the row `active`, in one transaction, which also deletes the invitee's [approvals](#approvals) of the event (`delete_approvals_on_join`) and deletes the open [approval requests](#approval-requests) addressed to them. Declining or a withdrawal deletes the invitation, or returns a former geolocator's row to `departed`.
-- **Removal.** The owner removes a co-geolocator, who receives a `co_geolocator_removed` notification, or a co-geolocator leaves. The owner cannot leave. The removed analyst's collections drop the event in the same transaction, and the analyst's row turns `departed`: a former geolocator never [approves](#approvals) the event or receives an [approval request](#approval-requests) for it. The open approval requests the analyst sent about the event are withdrawn (`status` `withdrawn`), since only a geolocator asks for one; they keep counting toward the daily cap.
+- **Removal.** The owner removes a co-geolocator, who receives a `co_geolocator_removed` notification, or a co-geolocator leaves. The owner cannot leave. The removed analyst's cases drop the event in the same transaction, and the analyst's row turns `departed`: a former geolocator never [approves](#approvals) the event or receives an [approval request](#approval-requests) for it. The open approval requests the analyst sent about the event are withdrawn (`status` `withdrawn`), since only a geolocator asks for one; they keep counting toward the daily cap.
 - **Erasure.** A hard delete of the owner's account hands the event, unless it is soft-deleted, to the earliest live co-geolocator; see [`DELETE /admin/users/{id}`](#delete-adminusersid).
 
 Every write locks the event row first, so an invitation, its answer and an erasure on the same event serialize. A soft-deleted or withheld event answers 404 on every route below.
@@ -1958,7 +1958,7 @@ Decline an approval request addressed to you, or to an organization you are a me
 
 ## Search
 
-Full-text discovery across five hit types: `event` (`geolocated` and `detected` rows with coordinates, and open requests), `site`, `collection`, `user` (an analyst) and `organization`. [`GET /search`](#get-search) returns them in one ranked list, [`GET /search/sections`](#get-searchsections) returns the top hits of each type, and [`GET /search/dates`](#get-searchdates) counts the event hits per day. Proof content is not searched.
+Full-text discovery across five hit types: `event` (`geolocated` and `detected` rows with coordinates, and open requests), `site`, `case`, `user` (an analyst) and `organization`. [`GET /search`](#get-search) returns them in one ranked list, [`GET /search/sections`](#get-searchsections) returns the top hits of each type, and [`GET /search/dates`](#get-searchdates) counts the event hits per day. Proof content is not searched.
 
 ### `GET /search` 🌐
 
@@ -1966,7 +1966,7 @@ Full-text discovery across five hit types: `event` (`geolocated` and `detected` 
 | Param | Type | Description |
 |-------|------|-------------|
 | `q` | string | Free-text query. |
-| `type` | enum, repeatable | `event`, `site`, `collection`, `user` or `organization`. Omitted, every type. Anything else → 422. |
+| `type` | enum, repeatable | `event`, `site`, `case`, `user` or `organization`. Omitted, every type. Anything else → 422. |
 | `limit` | int | Hits per page. 1 ≤ `limit` ≤ 50, default 20. |
 | `cursor` | string | The `cursor` of a previous response. Returns the next page; send the same `q`, `type` and filters as the request that returned it. |
 | *filter set* | | The event filters of [`GET /events`](#get-events): `status`, `conflict`, `source_kind`, `level`, `tag`, `media` (repeatable), `occurred_date_from` / `occurred_date_to`, `submitted_from` / `submitted_to`, `author`, `approved`, `approved_by`, `approved_by_org`, `has_coords`. See *Filters* below. |
@@ -1990,7 +1990,7 @@ The last word of `q` also matches as a prefix, so a word you are still typing fi
 |------|----------|-------------------------|--------------|
 | `event` | The title and the titles of its sources together, so `-drone` excludes an event when its title or any of its source titles holds `drone`. Also matches when a source URL contains `q`, see below. | The title. | A closed, withheld or soft-deleted row. |
 | `site` | The name and the titles and notes of its live sources together. A removed source does not count. | The name. | A withheld site and one whose owner is soft-deleted, as on [`GET /sites`](#get-sites). |
-| `collection` | The title and `description_text` together. | The title and `description_text`; no highlight. | A withheld collection, one [pending erasure](#delete-collectionsid), one whose owner is soft-deleted, and one holding nothing showable. |
+| `case` | The title and `description_text` together. | The title and `description_text`; no highlight. | A withheld case, one [pending erasure](#delete-casesid), one whose owner is soft-deleted, and one holding nothing showable. |
 | `user` | The username and bio together, or a word of `q` that is its exact username. | The username and bio. | A soft-deleted account. |
 | `organization` | The name, slug and bio together. | The name, slug and bio. | A deleted organization. |
 
@@ -2002,15 +2002,15 @@ The last word of `q` also matches as a prefix, so a word you are still typing fi
 **Filters.**
 
 - `status` narrows the events to those statuses. It leaves the other types as they are.
-- `author` keeps the events credited to that analyst, the sites they own and the collections they own. It leaves out analysts and organizations.
-- `tag` keeps the events tagged with one of the values and the collections whose [`tags`](#get-collectionsid) hold one. It leaves out sites, analysts and organizations.
+- `author` keeps the events credited to that analyst, the sites they own and the cases they own. It leaves out analysts and organizations.
+- `tag` keeps the events tagged with one of the values and the cases whose [`tags`](#get-casesid) hold one. It leaves out sites, analysts and organizations.
 - `has_coords` keeps the events with a point (`true`) or without one (`false`). A located event always carries a point, so `false` keeps the requests without a location guess.
 - Every other filter narrows the events and leaves out every other type. `has_coords` is one of them.
 - An empty `q` with no active filter returns an empty list.
-- An empty `q` with an active filter enters **browse mode**: the filtered view, newest first, with plain titles as their own highlight. Analysts and organizations need a `q`, so browse mode leaves them out. With `author` or `tag`, browse mode lists the matching sites and collections too.
+- An empty `q` with an active filter enters **browse mode**: the filtered view, newest first, with plain titles as their own highlight. Analysts and organizations need a `q`, so browse mode leaves them out. With `author` or `tag`, browse mode lists the matching sites and cases too.
 - When nothing matches, no filter other than `status` is active and no `cursor` is sent, `suggestion` may hold a respelling of `q` that finds results. Each word that no visible event title and no live username holds is replaced by the closest one that does, by trigram similarity (`pg_trgm`, at least 0.35): `Khan Younis` suggests `Khan Yunis`. A word that names an analyst is spelled as their username. `OR`, excluded words, quotes and punctuation stay as typed. `suggestion` is `null` when no word has a close match, or when the respelling finds nothing either with the same `type` and `status`.
 
-**Highlight markers:** every hit but a collection carries one or more `*_highlight` fields with STX (`U+0002`) / ETX (`U+0003`) control bytes around matched fragments. JSON encodes them as `\u0002` / `\u0003`. The frontend (`lib/search.ts::splitHighlights`) splits on those bytes and wraps the inner segments in `<mark>`. No raw HTML crosses the wire.
+**Highlight markers:** every hit but a case carries one or more `*_highlight` fields with STX (`U+0002`) / ETX (`U+0003`) control bytes around matched fragments. JSON encodes them as `\u0002` / `\u0003`. The frontend (`lib/search.ts::splitHighlights`) splits on those bytes and wraps the inner segments in `<mark>`. No raw HTML crosses the wire.
 
 **Response 200:**
 ```json
@@ -2041,7 +2041,7 @@ The last word of `q` also matches as a prefix, so a word you are still typing fi
       "last_source": { "id": "uuid", "captured_at": "2026-04-10T09:30:00Z", "provider": null },
       "media": []
     },
-    { "type": "collection", "…": "CollectionRead" },
+    { "type": "case", "…": "CaseRead" },
     {
       "type": "user",
       "id": "uuid",
@@ -2073,7 +2073,7 @@ The last word of `q` also matches as a prefix, so a word you are still typing fi
 - `type` tells the hits apart; each type carries its own fields.
 - An event hit's `lat` and `lng` are its subject coordinate, `null` on a request. `media` holds at most one row, the card thumbnail of [`GET /events`](#get-events).
 - A site hit's `last_source` is its live source with the latest capture, and `media` holds the site's picture, the [`media` of `GET /sites`](#get-sites).
-- A collection hit is the full [`CollectionRead`](#get-collectionsid) with `type`.
+- A case hit is the full [`CaseRead`](#get-casesid) with `type`.
 - `bio_highlight` is `null` when only the username, or an organization's name or slug, matched.
 - `total` is the whole match count, before the `limit` cut. On a page read with `cursor` it is still the whole count.
 - `cursor` is set when another page holds at least one hit, and `null` on the last page.
@@ -2088,7 +2088,7 @@ The last word of `q` also matches as a prefix, so a word you are still typing fi
 
 ### `GET /search/sections` 🌐
 
-The top hits of each type, one section per type that has a hit, in a fixed order: `event`, `site`, `collection`, `user`, `organization`. A request is an `event` hit, so it shares the events' section. Read it for an overview page that lists results by type.
+The top hits of each type, one section per type that has a hit, in a fixed order: `event`, `site`, `case`, `user`, `organization`. A request is an `event` hit, so it shares the events' section. Read it for an overview page that lists results by type.
 
 **Query params:** `q`, `type` and the *filter set* of [`GET /search`](#get-search), with the same meaning, plus:
 
@@ -2258,20 +2258,20 @@ Ongoing-conflict names and dates derive from Wikipedia's "List of ongoing armed 
 
 ---
 
-## Collections
+## Cases
 
-A collection is a named set of events one analyst is credited on, as owner or as a [co-geolocator](#shared-credit), shown on the owner's public profile. [`data-model.md`](data-model.md#collections) describes the storage. On the wire:
+A case is a named set of events one analyst is credited on, as owner or as a [co-geolocator](#shared-credit), shown on the owner's public profile. [`data-model.md`](data-model.md#cases) describes the storage. On the wire:
 
 - **Title:** required, 1 to 255 characters after stripping surrounding whitespace.
 - **Description:** required, an HTML string sanitized on the [rich text](#rich-text) rules. An `img` is removed.
 - **Description cap:** 500 characters, measured on the plain-text projection that every read serves as `description_text`, not on the HTML.
 - **`invalid_description` (400):** the body exceeds a rich text cap, its projection is empty, or its projection exceeds 500 characters. A `description` that is not a string is a 422.
-- **What a collection shows:** visible events (neither soft-deleted nor withheld) in `geolocated` or `detected`. The same predicate governs the item list, the count, the date range, the mosaic, the tag union, and the add check. An event that leaves that set leaves all six with no membership write.
+- **What a case shows:** visible events (neither soft-deleted nor withheld) in `geolocated` or `detected`. The same predicate governs the item list, the count, the date range, the mosaic, the tag union, and the add check. An event that leaves that set leaves all six with no membership write.
 - **Order:** items order themselves by when their events happened; there is no manual order.
 
-### `POST /collections` 🔒
+### `POST /cases` 🔒
 
-Open a collection, holding the events you pick.
+Open a case, holding the events you pick.
 
 **Body:**
 ```json
@@ -2288,9 +2288,9 @@ Open a collection, holding the events you pick.
 | `description` | string | yes | HTML, sanitized on the [rich text](#rich-text) rules. Its plain-text projection holds 1 to 500 characters. |
 | `event_ids` | array of UUIDs | no | Defaults to empty. |
 
-A body without `title` or without `description` is a 422. Repeated ids collapse to one membership, and more than 500 ids is a 422. Each id runs the checks of [`PUT /collections/{id}/events/{event_id}`](#put-collectionsideventsevent_id) in the same transaction: a refusal on any id fails the whole create.
+A body without `title` or without `description` is a 422. Repeated ids collapse to one membership, and more than 500 ids is a 422. Each id runs the checks of [`PUT /cases/{id}/events/{event_id}`](#put-casesideventsevent_id) in the same transaction: a refusal on any id fails the whole create.
 
-**Response 201:** the new [`CollectionRead`](#get-collectionsid).
+**Response 201:** the new [`CaseRead`](#get-casesid).
 
 **Errors:**
 | Code | Case |
@@ -2298,16 +2298,16 @@ A body without `title` or without `description` is a 422. Repeated ids collapse 
 | 400 | `invalid_description` |
 | 403 | One of `event_ids` does not credit you |
 | 404 | `event_not_found`: an id no event carries |
-| 409 | `event_not_collectable`: an event's state is not one a collection shows |
+| 409 | `event_not_collectable`: an event's state is not one a case shows |
 | 422 | `title` or `description` missing; title empty or over 255 characters; `description` not a string; or more than 500 `event_ids` |
 
 ---
 
-### `GET /collections/{id}` 🌐
+### `GET /cases/{id}` 🌐
 
-One collection's header: owner, title, description, tags, item count, and the date range its items span.
+One case's header: owner, title, description, tags, item count, and the date range its items span.
 
-**Response 200:** a `CollectionRead`.
+**Response 200:** a `CaseRead`.
 ```json
 {
   "id": "uuid",
@@ -2331,63 +2331,63 @@ One collection's header: owner, title, description, tags, item count, and the da
 }
 ```
 
-All computed fields are computed per read over the events the collection shows, never stored.
+All computed fields are computed per read over the events the case shows, never stored.
 
 | Field | Meaning |
 |---|---|
 | `description_text` | The description's plain-text projection |
-| `event_count` | How many events the collection shows |
+| `event_count` | How many events the case shows |
 | `first_date`, `last_date` | The smallest and largest `occurred_date` among them; both `null` when none carries a date |
 | `cover` | Zero to four tiles, in item order, skipping graphic items, each the item's card media (an image preferred over a clip). `kind` is `image` or `video`. `role` is `source` for a source's file or `proof` for a proof image; a `proof` `url` has no `_hero` / `_thumb` derivatives, so read it as is |
-| `tags` | The union of the tags of the items and of their sources (`TagRead`), ordered by `name`. A collection carries no tag of its own |
-| `hidden_at` | When an admin withheld the collection. Only an admin reads a withheld collection, so every other reader gets `null` |
+| `tags` | The union of the tags of the items and of their sources (`TagRead`), ordered by `name`. A case carries no tag of its own |
+| `hidden_at` | When an admin withheld the case. Only an admin reads a withheld case, so every other reader gets `null` |
 
-A withheld collection (`hidden_at`, see [`PATCH /admin/collections/{id}/moderation`](#patch-admincollectionsidmoderation)) answers 404 for everyone but an admin, its owner included. So do a collection [pending erasure](#delete-collectionsid) and a collection whose owner is soft-deleted.
+A withheld case (`hidden_at`, see [`PATCH /admin/cases/{id}/moderation`](#patch-admincasesidmoderation)) answers 404 for everyone but an admin, its owner included. So do a case [pending erasure](#delete-casesid) and a case whose owner is soft-deleted.
 
 **Errors:**
 | Code | Case |
 |------|------|
-| 404 | `collection_not_found`: unknown, withheld, pending erasure, or the owner is soft-deleted |
+| 404 | `case_not_found`: unknown, withheld, pending erasure, or the owner is soft-deleted |
 
 ---
 
-### `PATCH /collections/{id}` 🔒
+### `PATCH /cases/{id}` 🔒
 
-Write your collection's title and description. Owner only. Both fields are required on every edit, under the rules of [Collections](#collections).
+Write your case's title and description. Owner only. Both fields are required on every edit, under the rules of [Cases](#cases).
 
-**Body:** `title` and `description`, as in [`POST /collections`](#post-collections) without `event_ids`.
+**Body:** `title` and `description`, as in [`POST /cases`](#post-cases) without `event_ids`.
 
-**Response 200:** the updated [`CollectionRead`](#get-collectionsid).
+**Response 200:** the updated [`CaseRead`](#get-casesid).
 
 **Errors:**
 | Code | Case |
 |------|------|
 | 400 | `invalid_description` |
-| 403 | Not your collection |
-| 404 | `collection_not_found` |
+| 403 | Not your case |
+| 404 | `case_not_found` |
 | 422 | `title` or `description` missing; title empty or over 255 characters; or `description` not a string |
 
 ---
 
-### `DELETE /collections/{id}` 🔒
+### `DELETE /cases/{id}` 🔒
 
-Drop your collection and its memberships. Owner only. The events it held are untouched.
+Drop your case and its memberships. Owner only. The events it held are untouched.
 
-While an open [content report](#post-reports) names the collection, the delete only marks it pending erasure (`collections.deleted_at`). The response is the same 204. The collection answers 404 at once for everyone but an admin, its owner included, and leaves every list and search. A moderator still reads it in full from the [report queue](#get-adminreports). Resolving the last open report on it, whatever the verdict, erases it. A collection that no open report names is erased at once.
+While an open [content report](#post-reports) names the case, the delete only marks it pending erasure (`cases.deleted_at`). The response is the same 204. The case answers 404 at once for everyone but an admin, its owner included, and leaves every list and search. A moderator still reads it in full from the [report queue](#get-adminreports). Resolving the last open report on it, whatever the verdict, erases it. A case that no open report names is erased at once.
 
 **Response 204:** no body.
 
 **Errors:**
 | Code | Case |
 |------|------|
-| 403 | Not your collection |
-| 404 | `collection_not_found` |
+| 403 | Not your case |
+| 404 | `case_not_found` |
 
 ---
 
-### `GET /collections/{id}/events` 🌐
+### `GET /cases/{id}/events` 🌐
 
-The collection's items, in the order the events happened. Cursor-paged; [Pagination](#pagination) gives the ordering and cap.
+The case's items, in the order the events happened. Cursor-paged; [Pagination](#pagination) gives the ordering and cap.
 
 **Query params:** `limit` and `cursor`, see [Pagination](#pagination).
 
@@ -2396,34 +2396,34 @@ The collection's items, in the order the events happened. Cursor-paged; [Paginat
 **Errors:**
 | Code | Case |
 |------|------|
-| 404 | `collection_not_found` |
+| 404 | `case_not_found` |
 | 422 | Malformed `cursor`, or `limit` below 1 |
 
 ---
 
-### `PUT /collections/{id}/events/{event_id}` 🔒
+### `PUT /cases/{id}/events/{event_id}` 🔒
 
-Put an event that credits you on one of your collections: one you own, or one you share as a [co-geolocator](#shared-credit). Idempotent: an event already on it returns 204 and writes no second row.
+Put an event that credits you on one of your cases: one you own, or one you share as a [co-geolocator](#shared-credit). Idempotent: an event already on it returns 204 and writes no second row.
 
-Three refusals, in this order: the collection is not yours (403); the event does not credit you (403); the event's state is not one a collection shows (409). Losing your credit on an event takes it off your collections.
+Three refusals, in this order: the case is not yours (403); the event does not credit you (403); the event's state is not one a case shows (409). Losing your credit on an event takes it off your cases.
 
 **Response 204:** no body.
 
 **Errors:**
 | Code | Case |
 |------|------|
-| 403 | The collection belongs to someone else, or the event does not credit you |
-| 404 | `collection_not_found`, or `event_not_found` |
+| 403 | The case belongs to someone else, or the event does not credit you |
+| 404 | `case_not_found`, or `event_not_found` |
 | 409 | `event_not_collectable` |
 
 ---
 
-### `POST /collections/{id}/events` 🔒
+### `POST /cases/{id}/events` 🔒
 
-Put many events that credit you on one of your collections in one transaction. Name the events in one of two ways:
+Put many events that credit you on one of your cases in one transaction. Name the events in one of two ways:
 
 - `event_ids`: the ids. Repeated ids collapse to one.
-- `match`: a search. The server lists your located events (`geolocated` and `detected` rows with coordinates) that [`GET /search`](#get-search) returns for that search, whichever page a client has loaded. Only events that credit you and whose state a collection shows count. A `match` with an empty `q` and no filter names no event.
+- `match`: a search. The server lists your located events (`geolocated` and `detected` rows with coordinates) that [`GET /search`](#get-search) returns for that search, whichever page a client has loaded. Only events that credit you and whose state a case shows count. A `match` with an empty `q` and no filter names no event.
 
 `exclude_event_ids` leaves events out of a `match`, such as the ones a reader took off a list of its results. It applies to a `match` only, so sending it with `event_ids` is a 422. Repeated ids collapse to one, an id the match does not name changes nothing, and the server removes the excluded events before it counts the match against the 500 cap. More than 500 excluded ids is a 422 `too_many_events`.
 
@@ -2440,27 +2440,27 @@ Put many events that credit you on one of your collections in one transaction. N
 
 `filters` takes the names and values of the `GET /search` filter set; an omitted key is no filter. A value outside its domain is a 422, as on `GET /search`.
 
-The write is idempotent. An event already on the collection is skipped and counted. With `event_ids`, an event whose state a collection does not show is skipped and counted too, while an unknown id (404) or an event that does not credit you (403) fails the whole call and writes nothing.
+The write is idempotent. An event already on the case is skipped and counted. With `event_ids`, an event whose state a case does not show is skipped and counted too, while an unknown id (404) or an event that does not credit you (403) fails the whole call and writes nothing.
 
 **Response 200:**
 ```json
-{ "added": 44, "skipped": { "already_in_collection": 3, "not_collectable": 0 } }
+{ "added": 44, "skipped": { "already_in_case": 3, "not_collectable": 0 } }
 ```
 
 **Errors:**
 | Code | Case |
 |------|------|
-| 403 | The collection belongs to someone else, or an id names an event that does not credit you |
-| 404 | `collection_not_found`, or `event_not_found` |
+| 403 | The case belongs to someone else, or an id names an event that does not credit you |
+| 404 | `case_not_found`, or `event_not_found` |
 | 422 | `too_many_events`: more than 500 events, or more than 500 excluded ids; neither mode, or both; `exclude_event_ids` beside `event_ids`; a filter value outside its domain |
 
 ---
 
-### `POST /collections/collectable-count` 🔒
+### `POST /cases/collectable-count` 🔒
 
-Count the events [`POST /collections/{id}/events`](#post-collectionsidevents) resolves for a `match`: your events, in a state a collection shows, that the search lists among its located events. The count ignores what any collection already holds.
+Count the events [`POST /cases/{id}/events`](#post-casesidevents) resolves for a `match`: your events, in a state a case shows, that the search lists among its located events. The count ignores what any case already holds.
 
-**Body:** the `match` object of `POST /collections/{id}/events`.
+**Body:** the `match` object of `POST /cases/{id}/events`.
 ```json
 { "q": "kakhovka", "filters": { "tag": ["dam"] } }
 ```
@@ -2474,9 +2474,9 @@ Count the events [`POST /collections/{id}/events`](#post-collectionsidevents) re
 
 ---
 
-### `POST /collections/collectable-events` 🔒
+### `POST /cases/collectable-events` 🔒
 
-The events [`POST /collections/collectable-count`](#post-collectionscollectable-count) counts, as [`EventList`](#get-events) rows, newest first (`created_at`, then `id`, both descending). The body is the same `match` object. Every read of the set goes through one server function, so the count, this list and the bulk add never disagree.
+The events [`POST /cases/collectable-count`](#post-casescollectable-count) counts, as [`EventList`](#get-events) rows, newest first (`created_at`, then `id`, both descending). The body is the same `match` object. Every read of the set goes through one server function, so the count, this list and the bulk add never disagree.
 
 **Query params:**
 | Param | Type | Description |
@@ -2495,17 +2495,17 @@ Follow the `Link: rel="next"` cursor, sent exactly when the next page holds a ro
 
 ---
 
-### `DELETE /collections/{id}/events/{event_id}` 🔒
+### `DELETE /cases/{id}/events/{event_id}` 🔒
 
-Take one event off your collection. Owner only. Idempotent: an event the collection does not hold returns 204. Eligibility is not re-checked, so you can always clear a membership whose event has since closed or been withheld.
+Take one event off your case. Owner only. Idempotent: an event the case does not hold returns 204. Eligibility is not re-checked, so you can always clear a membership whose event has since closed or been withheld.
 
 **Response 204:** no body.
 
 **Errors:**
 | Code | Case |
 |------|------|
-| 403 | Not your collection |
-| 404 | `collection_not_found` |
+| 403 | Not your case |
+| 404 | `case_not_found` |
 
 ---
 
@@ -3343,13 +3343,13 @@ The revoke works while an admin keeps minting off for your account. A revoked co
 
 ---
 
-### `GET /users/{username}/collections`
+### `GET /users/{username}/cases`
 
-One analyst's collections, newest first. A reader gets the collections that show at least one event; the owner gets all of theirs, empty ones included. Withheld collections and collections pending erasure are in neither. Cursor-paged (see [Pagination](#pagination)).
+One analyst's cases, newest first. A reader gets the cases that show at least one event; the owner gets all of theirs, empty ones included. Withheld cases and cases pending erasure are in neither. Cursor-paged (see [Pagination](#pagination)).
 
 **Query params:** `limit` and `cursor`, see [Pagination](#pagination).
 
-**Response 200:** an array of [`CollectionRead`](#get-collectionsid).
+**Response 200:** an array of [`CaseRead`](#get-casesid).
 
 **Errors:**
 | Code | Case |
@@ -4018,7 +4018,7 @@ Case-insensitive substring match on username or email. `%` and `_` match themsel
 Remove a user. Both modes invalidate the points cache. Audited as `user_soft_deleted` or `user_hard_deleted`.
 
 - **Soft delete** (default) sets `users.deleted_at`, passes every owned live event another live analyst is credited on to the earliest of them, who receives an `ownership_transferred` notification, and soft-deletes every other live event the user owns. `transferred_events` counts the events handed over. The user can no longer log in (an opaque 401, like wrong credentials), and their profile answers 404. Idempotent: a repeat keeps the original timestamp.
-- **Hard delete** (`?hard=true`, GDPR erasure) drops the user row, every event and [collection](#collections) they owned, then sweeps their storage objects (source files, proof images, the files they staged through [`POST /uploads`](#post-uploads), and the profile picture). An object another file row still names stays. An owned event that credits another live analyst is kept instead: it passes to the earliest of them by credit time, with its media, versions and files, and that analyst receives an `ownership_transferred` notification that does not name the erased user. A soft-deleted co-geolocator is skipped. An event the user's soft delete hid (its `deleted_at` equals the user's) passes too and is restored; an event soft-deleted on its own is never handed over: it is deleted and swept like an uncredited one. Their own approvals go; an approval they placed for an organization stays the organization's, with `reviewer` set to `null`. Invite codes they issued or used survive with the reference set to NULL. The DB commits before the storage sweep.
+- **Hard delete** (`?hard=true`, GDPR erasure) drops the user row, every event and [case](#cases) they owned, then sweeps their storage objects (source files, proof images, the files they staged through [`POST /uploads`](#post-uploads), and the profile picture). An object another file row still names stays. An owned event that credits another live analyst is kept instead: it passes to the earliest of them by credit time, with its media, versions and files, and that analyst receives an `ownership_transferred` notification that does not name the erased user. A soft-deleted co-geolocator is skipped. An event the user's soft delete hid (its `deleted_at` equals the user's) passes too and is restored; an event soft-deleted on its own is never handed over: it is deleted and swept like an uncredited one. Their own approvals go; an approval they placed for an organization stays the organization's, with `reviewer` set to `null`. Invite codes they issued or used survive with the reference set to NULL. The DB commits before the storage sweep.
 - **Both modes** hand an organization's org manager role to its earliest-joined live member when the user was its last live org manager (see [Organizations](#organizations)). On a hard delete, this and the event hand-over commit in one transaction.
 
 **Response 200:**
@@ -4089,11 +4089,11 @@ Remove an event. Both modes invalidate the points cache. Audited as `event_soft_
 
 For `mode = "hard"`, `deleted_at` is `null` and `media_count` counts the files swept.
 
-### `PATCH /admin/collections/{id}/moderation` 🛡️
+### `PATCH /admin/cases/{id}/moderation` 🛡️
 
-Withhold a collection, or restore it, by moving `collections.hidden_at`. `hidden: true` stamps the takedown; `hidden: false` clears it. A withheld collection answers 404 on [`GET /collections/{id}`](#get-collectionsid) for everyone but an admin, its owner included, and drops off [`GET /users/{username}/collections`](#get-usersusernamecollections). The events on it are untouched in both directions.
+Withhold a case, or restore it, by moving `cases.hidden_at`. `hidden: true` stamps the takedown; `hidden: false` clears it. A withheld case answers 404 on [`GET /cases/{id}`](#get-casesid) for everyone but an admin, its owner included, and drops off [`GET /users/{username}/cases`](#get-usersusernamecases). The events on it are untouched in both directions.
 
-Idempotent: a collection already in the requested state keeps its timestamp and files no audit row. A write that takes effect is audited as `collection_hidden` or `collection_restored`.
+Idempotent: a case already in the requested state keeps its timestamp and files no audit row. A write that takes effect is audited as `case_hidden` or `case_restored`.
 
 **Request body:**
 ```json
@@ -4102,12 +4102,12 @@ Idempotent: a collection already in the requested state keeps its timestamp and 
 
 **Response 200:**
 ```json
-{ "collection_id": "uuid", "title": "Zaporizhzhia plant", "hidden_at": null }
+{ "case_id": "uuid", "title": "Zaporizhzhia plant", "hidden_at": null }
 ```
 
-`hidden_at` is `null` when the collection is live and the takedown time when it is withheld.
+`hidden_at` is `null` when the case is live and the takedown time when it is withheld.
 
-**Errors:** 404 `collection_not_found`.
+**Errors:** 404 `case_not_found`.
 
 ### `PATCH /admin/sites/{id}/moderation` 🛡️
 
@@ -4222,21 +4222,21 @@ Make a live analyst an org manager of the organization: the way back for one lef
 
 ### `GET /admin/reports` 🛡️
 
-The moderation queue: open reports first, then newest first within each group, event, collection and site reports in one list. Resolved reports stay listed; a report is never deleted. Offset-paged (see [Pagination](#pagination)).
+The moderation queue: open reports first, then newest first within each group, event, case and site reports in one list. Resolved reports stay listed; a report is never deleted. Offset-paged (see [Pagination](#pagination)).
 
 **Query params:** `page` and `per_page`, see [Pagination](#pagination).
 
 **Response 200:** `{items, total, page, per_page}`, whose `items` are [`ContentReportRead`](#post-reports).
 
 - `resolved_at` and `resolution` are both `null` while a report is open and both set once it is resolved. The resolving admin is recorded in `audit_log`, not on the wire.
-- A row names one target. `event_id` carries the event's id, and `event` its `id`, current `title` and `owner`. `collection` carries the collection's current title and owner, read at queue time, and `deleted_at`, the time its owner deleted it while a report was open, or `null`. Such a collection takes every verdict a live one takes. `site` carries the site's current `id`, `name` and `owner`.
-- All three are `null` when the target is gone (a hard-deleted event, an erased collection, or a site erased with its owner). Such a report takes only `dismissed`.
+- A row names one target. `event_id` carries the event's id, and `event` its `id`, current `title` and `owner`. `case` carries the case's current title and owner, read at queue time, and `deleted_at`, the time its owner deleted it while a report was open, or `null`. Such a case takes every verdict a live one takes. `site` carries the site's current `id`, `name` and `owner`.
+- All three are `null` when the target is gone (a hard-deleted event, an erased case, or a site erased with its owner). Such a report takes only `dismissed`.
 
 ### `POST /admin/reports/{id}/resolve` 🛡️
 
-Close one report with a verdict and apply it to the target. A report is resolved once; a second resolve is a 409. Audited as `report_resolved` (target `report_id`, `event_id`, `collection_id`, `site_id`, `resolution`). A verdict that changes the target also appends `event_marked_graphic`, `event_hidden`, `collection_hidden` or `site_hidden`, as the direct admin verbs do. Invalidates the points cache when the verdict hides an event.
+Close one report with a verdict and apply it to the target. A report is resolved once; a second resolve is a 409. Audited as `report_resolved` (target `report_id`, `event_id`, `case_id`, `site_id`, `resolution`). A verdict that changes the target also appends `event_marked_graphic`, `event_hidden`, `case_hidden` or `site_hidden`, as the direct admin verbs do. Invalidates the points cache when the verdict hides an event.
 
-On a collection [pending erasure](#delete-collectionsid), the verdict on the last open report erases the collection after applying, and appends `collection_erased` (target `collection_id`, `title`). The resolved report then carries `collection: null`.
+On a case [pending erasure](#delete-casesid), the verdict on the last open report erases the case after applying, and appends `case_erased` (target `case_id`, `title`). The resolved report then carries `case: null`.
 
 **Request body:**
 ```json
@@ -4245,8 +4245,8 @@ On a collection [pending erasure](#delete-collectionsid), the verdict on the las
 
 `resolution` is one of:
 
-- `marked_graphic`: sets `is_graphic` on every source of the event. Events only, since a collection or a site holds no footage of its own.
-- `hidden`: withholds the target, stamping `events.hidden_at`, `collections.hidden_at` or `sites.hidden_at`.
+- `marked_graphic`: sets `is_graphic` on every source of the event. Events only, since a case or a site holds no footage of its own.
+- `hidden`: withholds the target, stamping `events.hidden_at`, `cases.hidden_at` or `sites.hidden_at`.
 - `dismissed`: closes the report and leaves the target untouched.
 
 **Response 200:** the resolved `ContentReportRead`.
@@ -4257,7 +4257,7 @@ On a collection [pending erasure](#delete-collectionsid), the verdict on the las
 | 404 | `report_not_found`: unknown report id |
 | 409 | `report_already_resolved`: the report already carries a verdict |
 | 409 | `report_target_gone`: the target was deleted; resolve as `dismissed` instead |
-| 409 | `report_verdict_not_applicable`: `marked_graphic` against a collection or site report; the report stays open |
+| 409 | `report_verdict_not_applicable`: `marked_graphic` against a case or site report; the report stays open |
 
 ### `PATCH /admin/events/{id}/moderation` 🛡️
 
@@ -4340,7 +4340,7 @@ Email every analyst holding unpublished detections one message with the count an
 
 ### `POST /reports` 🌐
 
-Report an event, a collection or a site for moderation. Anonymous allowed; a signed-in reporter is recorded as `reporter_id`.
+Report an event, a case or a site for moderation. Anonymous allowed; a signed-in reporter is recorded as `reporter_id`.
 
 **Request body:**
 ```json
@@ -4354,17 +4354,17 @@ Report an event, a collection or a site for moderation. Anonymous allowed; a sig
 
 | Field | Rule |
 |---|---|
-| `kind` | `event`, `collection` or `site` |
-| `target_id` | The id of the reported event, collection or site |
+| `kind` | `event`, `case` or `site` |
+| `target_id` | The id of the reported event, case or site |
 | `reason` | `illegal_content`, `graphic_not_flagged`, `copyright`, `privacy` or `other` |
 | `details` | Optional free text, at most 2000 characters |
 
-**Response 201:** a `ContentReportRead`. It names its one target: `event_id` for an event, `collection` for a collection, `site` for a site, and `null` in the other two.
+**Response 201:** a `ContentReportRead`. It names its one target: `event_id` for an event, `case` for a case, `site` for a site, and `null` in the other two.
 ```json
 {
   "id": "uuid",
   "event_id": "uuid",
-  "collection": null,
+  "case": null,
   "site": null,
   "reason": "graphic_not_flagged",
   "details": "Shows a body at 0:14, no graphic-content warning on the card.",
@@ -4375,13 +4375,13 @@ Report an event, a collection or a site for moderation. Anonymous allowed; a sig
 }
 ```
 
-A reported collection reads as `{"id", "title", "owner", "deleted_at"}`, and a reported site as `{"id", "name", "owner"}`. Every report lands in the [`GET /admin/reports`](#get-adminreports) queue. A collection or a site takes the verdicts `hidden` and `dismissed`.
+A reported case reads as `{"id", "title", "owner", "deleted_at"}`, and a reported site as `{"id", "name", "owner"}`. Every report lands in the [`GET /admin/reports`](#get-adminreports) queue. A case or a site takes the verdicts `hidden` and `dismissed`.
 
 **Errors:**
 | Code | Case |
 |------|------|
 | 404 | `event_not_found`: unknown id, soft-deleted, or already withheld, one answer for all three |
-| 404 | `collection_not_found`: unknown id, already withheld, pending erasure, or owned by a soft-deleted account. An admin gets it too |
+| 404 | `case_not_found`: unknown id, already withheld, pending erasure, or owned by a soft-deleted account. An admin gets it too |
 | 404 | `site_not_found`: unknown id, already withheld, or owned by a soft-deleted account. An admin gets it too |
 | 422 | A `kind` outside the list, a missing or malformed `target_id`, an unknown `reason`, or `details` over 2000 characters |
 
@@ -4441,15 +4441,15 @@ One Account Activity delivery.
 | [`GET /notifications`](#get-notifications) | cursor | `created_at DESC, id DESC` | 100 | 100 |
 | [`GET /feed`](#get-feed) | cursor | `feed_at DESC, id DESC` | 10 | 100 |
 | [`GET /organizations/{slug}/approvals`](#get-organizationsslugapprovals) | cursor | `created_at DESC, id DESC` | 100 | 100 |
-| [`GET /users/{username}/collections`](#get-usersusernamecollections) | cursor | `created_at DESC, id DESC` | 100 | 100 |
+| [`GET /users/{username}/cases`](#get-usersusernamecases) | cursor | `created_at DESC, id DESC` | 100 | 100 |
 | [`GET /users/{username}/followers`](#get-usersusernamefollowers) | cursor | `created_at DESC, follower_id DESC` | 100 | 100 |
 | [`GET /users/{username}/following`](#get-usersusernamefollowing) | cursor | `created_at DESC, followed_id DESC` | 100 | 100 |
-| [`GET /collections/{id}/events`](#get-collectionsidevents) | cursor | `occurred_date, occurred_time, created_at, id` ascending; a missing date or time sorts last | 100 | 100 |
+| [`GET /cases/{id}/events`](#get-casesidevents) | cursor | `occurred_date, occurred_time, created_at, id` ascending; a missing date or time sorts last | 100 | 100 |
 | [`GET /events/detections`](#get-eventsdetections) | offset | `created_at DESC` | 20 | 100 |
 | `GET /admin/reports` | offset | open first, then newest | 20 | 100 |
 | [`GET /search`](#get-search) | cursor in the body | `ts_rank DESC, created_at DESC, id DESC` | 20 | 50 |
 | [`GET /search/sections`](#get-searchsections) | one cursor per section, read by `GET /search` | `ts_rank DESC, created_at DESC, id DESC` within each type | 5 | 10 |
-| [`GET /events/{id}/collections`](#get-eventsidcollections) | none | newest first | | 100 |
+| [`GET /events/{id}/cases`](#get-eventsidcases) | none | newest first | | 100 |
 | [`GET /events/{id}/approvals`](#get-eventsidapprovals) | none | version, then oldest first; the newest are kept | | 500 |
 | [`GET /tags`](#get-tags), [`GET /conflicts`](#get-conflicts) | none, returned whole | see endpoint | | 2000 (referential ceiling) |
 

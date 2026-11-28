@@ -7,7 +7,7 @@ import { useApiResource } from "@/hooks/useApiResource";
 import { eventListPath } from "@/lib/events";
 import { userPath, type PublicProfile } from "@/lib/users";
 import type { EventListItem } from "@/types";
-import { CollectionsSection } from "@/components/collections/CollectionsSection";
+import { CasesSection } from "@/components/cases/CasesSection";
 import { BioField } from "@/components/profile/BioField";
 import { LinkedAccountsFields } from "@/components/profile/LinkedAccounts";
 import {
@@ -93,8 +93,8 @@ export default function ProfilePage() {
   const shownProfile = { ...profile, followers_count: profile.followers_count + followersShift };
 
   // Portfolio order: identity block (`ProfileIdentity`, organization logos and linked-account icons
-  // included) and header actions (`ProfileActions`, with Edit profile, New collection and Sign out on
-  // your own, or Follow for visitors), then the coverage map, Insights, collections, recent
+  // included) and header actions (`ProfileActions`, with Edit profile, New case and Sign out on
+  // your own, or Follow for visitors), then the coverage map, Insights, cases, recent
   // submissions, open requests.
   // The detections entry is the exception: pending work, so it stays above the fold on the owner's profile.
   // Editing collapses the page to the form alone, with Cancel and Save pinned in the sticky actions.
@@ -140,7 +140,7 @@ export default function ProfilePage() {
 
           <ProfileInsights username={profile.username} />
 
-          <CollectionsSection username={profile.username} isOwn={isOwn} />
+          <CasesSection username={profile.username} isOwn={isOwn} />
 
           <RecentSubmissions
             profile={profile}

@@ -741,7 +741,7 @@ function FitBoundsCamera({ bounds, maxZoom }: { bounds: MapBounds; maxZoom: numb
   return null;
 }
 
-/** Flies the camera to a point whenever it changes (the collection page follows a step). The
+/** Flies the camera to a point whenever it changes (the case page follows a step). The
  * first target is skipped: the reader opens framed on the whole sequence. No `essential` flag,
  * so reduced motion gets the camera without the flight. Mounted for the map's life even while
  * the target is null, so the latch is spent once on the caller's frame. */

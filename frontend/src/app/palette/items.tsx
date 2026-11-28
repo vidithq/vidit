@@ -16,7 +16,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { detectionItem } from "@/components/detections/detectionItem";
 import { SUBMIT_PATHS } from "@/components/event-form/SubmitChooser";
 import { NO_ANSWER } from "@/lib/errors";
-import { collectionItem, eventItem, searchHitItem, siteItem } from "@/lib/items";
+import { caseItem, eventItem, searchHitItem, siteItem } from "@/lib/items";
 import { MOCK_DETAIL, MOCK_MEDIA, MOCK_SOURCE, Variant, type PaletteCategory } from "./shared";
 
 const ITEM_VARIANTS: { value: ItemVariant; label: string }[] = [
@@ -61,7 +61,7 @@ const MOCK_ITEMS = [
     owner: OWNER,
   }),
   siteItem({ id: "site-2", name: "Northern fuel depot", kind: "depot", owner: OWNER }),
-  collectionItem({
+  caseItem({
     id: "col-1",
     title: "Kupiansk rail corridor",
     cover: Array.from({ length: 4 }, () => ({
@@ -74,7 +74,7 @@ const MOCK_ITEMS = [
     last_date: "2026-05-09",
     owner: OWNER,
   }),
-  collectionItem({ id: "col-2", title: "Dam breach", cover: [], event_count: 0, owner: OWNER }),
+  caseItem({ id: "col-2", title: "Dam breach", cover: [], event_count: 0, owner: OWNER }),
   searchHitItem({
     type: "event",
     id: "hit-1",
@@ -133,7 +133,7 @@ function PaletteItems() {
           variant={variant}
           {...MOCK_ITEMS[0]}
           onSelect={() => {}}
-          selectLabel="Read this collection from here"
+          selectLabel="Read this case from here"
           selected
         />
       </div>

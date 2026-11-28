@@ -173,7 +173,7 @@ class ImageryNotReopenableError(CodedError):
 
 
 def visible_sites() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
-    """Not withheld, and owned by a non-deleted account, like ``collections.visible_collections``."""
+    """Not withheld, and owned by a non-deleted account, like ``cases.visible_cases``."""
     return Site.hidden_at.is_(None), Site.owner.has(User.deleted_at.is_(None))
 
 

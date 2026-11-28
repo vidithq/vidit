@@ -10,7 +10,7 @@ import { EVENT_STATUSES } from "@/lib/api-constants";
 export type Surface = "map" | "search" | "feed" | "requests";
 
 /** One surface's whole filter state. `show` holds the statuses and the other kinds the surface
- *  lists (`site`, `collection`, `user`, `organization`); an empty `show` shows everything. An
+ *  lists (`site`, `case`, `user`, `organization`); an empty `show` shows everything. An
  *  empty date edge is open. */
 export interface FilterState {
   show: string[];
@@ -225,7 +225,7 @@ export const KIND_DIMENSIONS: Record<
   ReadonlyArray<DimensionKey>
 > = {
   site: ["author"],
-  collection: ["tags", "author"],
+  case: ["tags", "author"],
   user: [],
   organization: [],
 };

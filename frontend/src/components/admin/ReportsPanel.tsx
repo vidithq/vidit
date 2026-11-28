@@ -8,7 +8,7 @@ import {
   type ContentReportList,
   type ContentReportResolution,
 } from "@/lib/admin";
-import { collectionHref } from "@/lib/collections";
+import { caseHref } from "@/lib/cases";
 import { siteHref } from "@/lib/sites";
 import { REPORT_REASON_LABELS, type ContentReport } from "@/lib/reports";
 import { formatInstant } from "@/lib/format";
@@ -32,21 +32,21 @@ import { PageLoading } from "@/components/ui/PageShell";
  * API owns the order). Resolved rows stay, so the queue doubles as the record of what was reported
  * and decided.
  *
- * A report names an event, a collection or a site. Every row prints the title or name and the owner
+ * A report names an event, a case or a site. Every row prints the title or name and the owner
  * it came back with, so two items with the same title stay apart.
  *
  * Each open row carries the verdicts its target can take. `hidden` withholds the target from every
  * public read, so it confirms in place, as on the event actions panel. `Mark graphic` is
- * event-only (the flag is an event column): a collection or site row doesn't offer it and the API
+ * event-only (the flag is an event column): a case or site row doesn't offer it and the API
  * answers 409 `report_verdict_not_applicable`. Each is recoverable: the event through the event
- * actions panel beside this one, the collection through the admin takedown, and the site through
+ * actions panel beside this one, the case through the admin takedown, and the site through
  * **Restore** on its page.
  *
  * A report whose target was since deleted survives the deletion: the row says the target is gone
  * instead of linking, and offers Dismiss alone (every other verdict gets 409
  * `report_target_gone`).
  *
- * A collection its owner deleted while a report on it was open is still here in full: the row marks
+ * A case its owner deleted while a report on it was open is still here in full: the row marks
  * it "Deleted by its owner" and takes the normal verdicts. Resolving its last open report, by any
  * verdict, erases it.
  */
@@ -78,12 +78,12 @@ function ReportRow({
   const busy = resolveMutation.loading;
   // Which kind of row this is. A report names one target, so at most one is set; none once the target was deleted.
   const event = report.event ?? null;
-  const collection = report.collection;
+  const reportedCase = report.case;
   const site = report.site ?? null;
   const isEvent = report.event_id !== null;
-  const targetGone = !isEvent && collection === null && site === null;
-  const ownerDeleted = Boolean(collection?.deleted_at);
-  const noun = isEvent ? "event" : site ? "site" : "collection";
+  const targetGone = !isEvent && reportedCase === null && site === null;
+  const ownerDeleted = Boolean(reportedCase?.deleted_at);
+  const noun = isEvent ? "event" : site ? "site" : "case";
 
   return (
     <li className={`${LIST_TILE} space-y-2`}>
@@ -106,12 +106,12 @@ function ReportRow({
             <AuthorByline author={event.owner} size="xs" />
           </>
         )}
-        {collection && (
+        {reportedCase && (
           <>
-            <Link href={collectionHref(collection.id)} className={TEXT_LINK}>
-              {collection.title}
+            <Link href={caseHref(reportedCase.id)} className={TEXT_LINK}>
+              {reportedCase.title}
             </Link>
-            <AuthorByline author={collection.owner} size="xs" />
+            <AuthorByline author={reportedCase.owner} size="xs" />
           </>
         )}
         {site && (
@@ -194,7 +194,7 @@ export function ReportsPanel() {
       <header>
         <SectionEyebrow title="Content reports" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
-          Anyone can report an event, a collection or a site, signed in or not. Open
+          Anyone can report an event, a case or a site, signed in or not. Open
           reports come first. A report is resolved once: mark the event graphic,
           hide the reported item from every public read, or dismiss the report.
           Nothing here is deleted, so the queue records what was reported and

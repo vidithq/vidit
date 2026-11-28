@@ -88,7 +88,7 @@ describe("useReportContent state per target", () => {
 });
 
 describe("useReportContent per kind", () => {
-  it.each(["event", "collection", "site"] as const)("sends a %s report", async (kind) => {
+  it.each(["event", "case", "site"] as const)("sends a %s report", async (kind) => {
     apiFetch.mockResolvedValue(undefined);
     render(<ReportHarness kind={kind} eventId="x1" />);
 

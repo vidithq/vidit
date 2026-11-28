@@ -93,7 +93,7 @@ def reap_users(db, user_ids: Iterable[uuid.UUID]) -> None:
         db.query(User).filter(User.id.in_(ids)).delete(synchronize_session=False)
     db.query(ContentReport).filter(
         ContentReport.event_id.is_(None),
-        ContentReport.collection_id.is_(None),
+        ContentReport.case_id.is_(None),
         ContentReport.site_id.is_(None),
     ).delete(synchronize_session=False)
     db.query(NotificationDelivery).filter(NotificationDelivery.notification_id.is_(None)).delete(
@@ -378,10 +378,10 @@ def tweet_record(**kw: Any) -> TweetRecord:
     return TweetRecord(**base)
 
 
-def collection_description(text: str = "What this shelf holds.") -> dict[str, Any]:
-    """The HTML description and its plain-text projection a ``collections`` row stores.
+def case_description(text: str = "What this shelf holds.") -> dict[str, Any]:
+    """The HTML description and its plain-text projection a ``cases`` row stores.
 
-    Spread it into the constructor: ``Collection(..., **collection_description("…"))``.
+    Spread it into the constructor: ``Case(..., **case_description("…"))``.
     """
     html = html_from_text(text)
     return {"description": html, "description_text": html_text(html)}

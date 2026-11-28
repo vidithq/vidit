@@ -83,8 +83,8 @@ export type SearchEventHit = components["schemas"]["SearchEventHit"];
 /** A site hit: the name with `name_highlight`, the kind, the latest source and its image. */
 export type SearchSiteHit = components["schemas"]["SearchSiteHit"];
 
-/** A collection hit: the `CollectionRead` every surface renders. */
-export type SearchCollectionHit = components["schemas"]["SearchCollectionHit"];
+/** A case hit: the `CaseRead` every surface renders. */
+export type SearchCaseHit = components["schemas"]["SearchCaseHit"];
 
 /** An analyst hit; `bio_highlight` is set only when the bio matched. */
 export type SearchUserHit = components["schemas"]["SearchUserHit"];

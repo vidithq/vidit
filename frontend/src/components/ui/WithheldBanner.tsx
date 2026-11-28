@@ -9,7 +9,7 @@ export function WithheldBanner({
   noun,
 }: {
   since: string;
-  noun: "event" | "collection" | "site";
+  noun: "event" | "case" | "site";
 }) {
   return (
     <p role="status" className={cn("rounded-lg px-4 py-3 text-sm", WARNING_CALLOUT)}>

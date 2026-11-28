@@ -47,7 +47,7 @@ interface RichTextEditorProps {
   onUploadingChange?: (uploading: boolean) => void;
   /** Stored HTML to start from. Read once at mount: pair with a `key` on the parent to re-seed. */
   initialContent?: string | null;
-  /** False for a body stored without images (a collection's description): no image block, no
+  /** False for a body stored without images (a case's description): no image block, no
    * upload path. */
   allowImages?: boolean;
   /** Red invalid outline on the editor's box (FORM_INVALID_FIELD) for a caller whose submit refuses the body. */
@@ -167,13 +167,13 @@ function UploadOnlyFilePanel({ blockId }: FilePanelProps) {
 }
 
 /**
- * The BlockNote rich-text editor, HTML in and out, for an event's proof and a collection's
+ * The BlockNote rich-text editor, HTML in and out, for an event's proof and a case's
  * description: one editor, so marks, lists and link rules stay the same in both.
  *
  * In a proof, a picked image stages at once through `POST /uploads` with `purpose=proof` and
  * inserts its `storage_url` directly into the block (see `docs/design.md`, rich text). A GIF
  * splits into one PNG per frame on the server, inserting sibling image blocks in frame order.
- * `allowImages={false}` drops the image block for a body stored without images (a collection's
+ * `allowImages={false}` drops the image block for a body stored without images (a case's
  * description).
  */
 export default function RichTextEditor({

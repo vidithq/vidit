@@ -24,7 +24,7 @@ import { FORM_LABEL, FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
  * two nodes: `trigger` is the red flag icon button closing the utilities tier next to the share
  * controls, and `panel` is the `ConfirmDialog` it opens (the reason, the details, then **Cancel**
  * and **Send report**), or the receipt once a report lands, rendered in the surface's body.
- * `useEventActions` assembles both into the event cluster, and the collection page into its own.
+ * `useEventActions` assembles both into the event cluster, and the case page into its own.
  *
  * Icon-only like the share pair: `aria-label` plus `title` carry the name. Red because reporting
  * is the destructive-in-intent act a reader can do to a published claim: the `danger` variant of

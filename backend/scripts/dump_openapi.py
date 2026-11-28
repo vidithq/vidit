@@ -31,14 +31,14 @@ from app.models.tag import NAME_MAX_LENGTH as TAG_NAME_MAX_LENGTH
 from app.models.user_preferences import APPROVAL_REQUEST_AUDIENCE_DEFAULT
 from app.schemas import USERNAME_PATTERN
 from app.schemas.auth import BCRYPT_MAX_BYTES, MIN_LENGTH_CHARS
-from app.schemas.collection import DESCRIPTION_MAX_LENGTH, MAX_CREATE_EVENTS
+from app.schemas.case import DESCRIPTION_MAX_LENGTH, MAX_CREATE_EVENTS
 from app.schemas.event import CLOSE_REASON_MAX_LENGTH, VERSION_NOTE_MAX_LENGTH
 from app.schemas.preferences import DISPLAY_DEFAULTS
 from app.schemas.report import DETAILS_MAX_LENGTH
 from app.schemas.site import MAX_ZONE_AREA_KM2, SITE_SOURCE_NOTE_MAX_LENGTH
 from app.schemas.user import BIO_MAX_LEN, SOCIAL_HANDLE_PATTERNS, SOCIAL_PROFILE_HOSTS
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER
-from app.services.collections import COVER_TILES
+from app.services.cases import COVER_TILES
 from app.services.geolocator_credit import MAX_EVENT_GEOLOCATORS
 from app.services.pagination import MAX_PAGE_SIZE
 from app.services.sanitize import _TEXT_TAGS
@@ -69,8 +69,8 @@ def frontend_constants() -> dict[str, object]:
         "APPROVAL_REQUEST_AUDIENCE_DEFAULT": APPROVAL_REQUEST_AUDIENCE_DEFAULT,
         "BIO_MAX_LEN": BIO_MAX_LEN,
         "BULK_ADD_MAX_EVENTS": MAX_CREATE_EVENTS,
+        "CASE_DESCRIPTION_MAX_LEN": DESCRIPTION_MAX_LENGTH,
         "CLOSE_REASON_MAX_LEN": CLOSE_REASON_MAX_LENGTH,
-        "COLLECTION_DESCRIPTION_MAX_LEN": DESCRIPTION_MAX_LENGTH,
         "CSRF_COOKIE": CSRF_COOKIE,
         "CSRF_HEADER": CSRF_HEADER,
         "DISPLAY_DEFAULTS": DISPLAY_DEFAULTS.model_dump(),

@@ -81,7 +81,7 @@ export const FEEDBACK: PaletteCategory = {
     },
     {
       entry: "WithheldBanner", tier: "high",
-      demo: <WithheldBanner since="2026-10-28T09:30:00Z" noun="collection" />,
+      demo: <WithheldBanner since="2026-10-28T09:30:00Z" noun="case" />,
     },
     {
       entry: "EmptyState", tier: "high",
