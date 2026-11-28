@@ -1,0 +1,61 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "@/lib/api";
+import { OsaExportMenu } from "./OsaExportMenu";
+
+describe("OsaExportMenu", () => {
+  it("opens a popover with JSON and ZIP actions and closes after a successful export", async () => {
+    const onExport = vi.fn().mockResolvedValue("event-e1.osa.json");
+    render(<OsaExportMenu iconOnly onExport={onExport} />);
+
+    const trigger = screen.getByRole("button", { name: "Export" });
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: "Export" });
+    expect(within(dialog).getByRole("button", { name: "OSA JSON (.osa.json)" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "OSA package (.osa.zip)" })).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "OSA JSON (.osa.json)" }));
+    await waitFor(() => expect(onExport).toHaveBeenCalledWith("json"));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Export" })).toBeNull());
+  });
+
+  it("shows downloading state while busy and triggers ZIP export", async () => {
+    let settle!: () => void;
+    const onExport = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    render(<OsaExportMenu onExport={onExport} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    fireEvent.click(screen.getByRole("button", { name: "OSA package (.osa.zip)" }));
+
+    expect(onExport).toHaveBeenCalledWith("zip");
+    expect(screen.getByRole("button", { name: "Downloading…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "OSA JSON (.osa.json)" })).toBeDisabled();
+
+    settle();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Export" })).toBeNull());
+  });
+
+  it("keeps the popover open and displays an error when export fails", async () => {
+    const onExport = vi
+      .fn()
+      .mockRejectedValue(
+        new ApiError("No exportable events match the current filters.", 422, "no_exportable_events"),
+      );
+    render(<OsaExportMenu onExport={onExport} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    fireEvent.click(screen.getByRole("button", { name: "OSA JSON (.osa.json)" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No exportable events match the current filters.",
+    );
+    expect(screen.getByRole("dialog", { name: "Export" })).toBeInTheDocument();
+  });
+});

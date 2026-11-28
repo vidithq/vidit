@@ -11,8 +11,10 @@ import { allApprovalsPath, type ApprovalList } from "@/lib/approvals";
 import { COLLECTABLE_STATUSES, CaseIcon } from "@/lib/cases";
 import { eventVersioned, hasPublishedRecord } from "@/lib/events";
 import { answerGeolocatorInvite, creditedAuthors, removeGeolocator } from "@/lib/geolocatorCredit";
+import { downloadEventOsa, isEventOsaExportable } from "@/lib/osa";
 import { eventEditHref, eventHref } from "@/lib/routes";
 import { AddToCasePanel } from "@/components/cases/AddToCasePanel";
+import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { IconLink } from "@/components/ui/IconLink";
@@ -103,6 +105,13 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
     answeredFor !== event.id;
   // Reporting your own event says nothing an edit or a close could not.
   const canReport = !isAuthor;
+  // Mirrors backend `services/osa/export._can_export_event` plus exportability checks.
+  const canSeePrivateExport = isAuthor || isGeolocator || Boolean(user?.is_admin);
+  const canExport =
+    onEventPage &&
+    isEventOsaExportable(event) &&
+    (event.status === "geolocated" || canSeePrivateExport) &&
+    (!event.withdrawn || canSeePrivateExport);
   // The asker's Edit opens the same form, so the asker gets Edit alone.
   const canGeolocate = !onEventPage && isOpenRequest && !canEdit;
 
@@ -128,6 +137,13 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
       title={event.title}
       caveat={event.status === "detected" ? "Detected and may still change." : undefined}
     />,
+    canExport && (
+      <OsaExportMenu
+        key={`export-${event.id}`}
+        iconOnly
+        onExport={(format) => downloadEventOsa(event.id, format)}
+      />
+    ),
     // Keyed by the row: this hook survives a client navigation between rows, and the next row
     // must not open with the previous one's popover open.
     canCollect && (

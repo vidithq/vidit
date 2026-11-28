@@ -497,6 +497,7 @@ A fact lives in one guide, and the others link to it:
 | The statuses and the path from detection to geolocation | `/guide#statuses` |
 | What makes a detection, what it carries, the parsing rules | `/import` |
 | Each way in: archive, pasted post, @ViditBot | `/import#archive`, `#paste`, `#bot` |
+| Importing an OSA 0.3.0 document or package | `/import#osa` |
 | What a proof is and how to build one | `/methodology` |
 
 The `/methodology` proof example has its step numbers baked into the image. Reordering the first four steps means re-baking it.
@@ -845,6 +846,7 @@ flowchart TB
 
 - **Version selector.** Every reader of a published record gets it, a retracted one included, because a corrected record is auditable only when anyone can walk the corrections. It shows on a single-version event too, so the version on screen is always named.
 - **Edit.** The owner's close and geolocators live on the edit page, not in the actions row.
+- **Export.** Available on exportable events (coordinates and at least one source), cases, search selections, the map, and the feed as a popover offering `.osa.json` and `.osa.zip`.
 - **Approvals.** They sit under the row with no card and scroll while the row stays pinned. An approval is final and covers one version, so **Approve** asks for confirmation. Outdated approvals are read on each version's page.
 
 Nothing in the actions row closes a row. The map side panel and the forms have no actions row: the panel previews a row whose page is one click away, and a form acts through its own write.
@@ -1121,7 +1123,7 @@ flowchart LR
 | Zone | Page | Forms |
 |---|---|---|
 | Title | Case title | **Title** field |
-| Actions | Share, Report, owner's Edit and Drop | **Cancel**, submit |
+| Actions | Share, Export, Report, owner's Edit and Drop | **Cancel**, submit |
 | Main | Description, Events | Description, picker |
 | Side | Coverage, Details | Same, for the save |
 

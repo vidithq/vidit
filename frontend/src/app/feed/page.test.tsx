@@ -73,6 +73,11 @@ vi.mock("@/hooks/useCursorList", () => ({
     return walk;
   },
 }));
+const downloadEventsOsa = vi.fn();
+vi.mock("@/lib/osa", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/osa")>()),
+  downloadEventsOsa: (format: unknown, params: unknown) => downloadEventsOsa(format, params),
+}));
 
 import FeedPage from "./page";
 import { histogram, seedOpenFilterGroups, sheetButton } from "@/test/filters";
@@ -390,6 +395,21 @@ describe("FeedPage", () => {
     expect(lastPath()).toBe("/feed?scope=all");
     fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog", { name: "Filters" })).toBeNull();
+  });
+
+  it("exports matching feed events with the active filters", async () => {
+    downloadEventsOsa.mockResolvedValue("vidit-events.osa.zip");
+    nav.state.query = "scope=all&tag=airstrike&author=ana";
+    walk.items = [item({})];
+    render(<FeedPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    fireEvent.click(screen.getByRole("button", { name: "OSA package (.osa.zip)" }));
+
+    expect(downloadEventsOsa).toHaveBeenCalledWith(
+      "zip",
+      expect.objectContaining({ tags: ["airstrike"], author: "ana" }),
+    );
   });
 
   it("says nothing matched the filters instead of the follow prompts", () => {

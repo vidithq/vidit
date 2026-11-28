@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BulkAddToCasePanel } from "@/components/cases/BulkAddToCasePanel";
+import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { Button, ICON_TAP_STEP } from "@/components/ui/Button";
 import { PopoverPanel } from "@/components/ui/Popover";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/cn";
+import { downloadEventsOsa } from "@/lib/osa";
 import {
   BULK_ADD_MAX_EVENTS,
   COLLECTABLE_STATUSES,
@@ -110,7 +112,18 @@ export function SearchSelectionActions({ selection }: { selection: SearchSelecti
   };
 
   return (
-    <>
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
+      <OsaExportMenu
+        variant="secondary"
+        onExport={(format) =>
+          downloadEventsOsa(
+            format,
+            "eventIds" in selection.target
+              ? { ids: selection.target.eventIds }
+              : selection.target.match,
+          )
+        }
+      />
       <Button
         action="collect"
         ref={anchorRef}
@@ -131,7 +144,7 @@ export function SearchSelectionActions({ selection }: { selection: SearchSelecti
           />
         </PopoverPanel>
       )}
-    </>
+    </div>
   );
 }
 

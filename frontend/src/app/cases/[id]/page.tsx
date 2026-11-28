@@ -7,6 +7,7 @@ import { SquarePen } from "lucide-react";
 import { CaseCoverage } from "@/components/cases/CaseCoverage";
 import { CaseItems } from "@/components/cases/CaseItems";
 import { CaseDetails, CaseShell } from "@/components/cases/CaseShell";
+import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { useReportContent } from "@/components/report/useReportContent";
 import ShareOnX from "@/components/share/ShareOnX";
 import { WithheldBanner } from "@/components/ui/WithheldBanner";
@@ -28,6 +29,7 @@ import {
   readerStep,
   type Case,
 } from "@/lib/cases";
+import { downloadCaseOsa } from "@/lib/osa";
 import { renderProof } from "@/lib/proof";
 import { profileHref } from "@/lib/routes";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -117,6 +119,10 @@ function CasePageBody() {
               caseRecord.title,
               `by ${caseRecord.owner.username} · ${caseMetaSegments(caseRecord).join(" · ")}`,
             ]}
+          />
+          <OsaExportMenu
+            iconOnly
+            onExport={(format) => downloadCaseOsa(caseRecord.id, format)}
           />
           {!isOwner && report.trigger}
           {isOwner && (

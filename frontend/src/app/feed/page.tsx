@@ -8,6 +8,7 @@ import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useCursorList } from "@/hooks/useCursorList";
 import { LoadMoreRow } from "@/components/ui/LoadMoreRow";
+import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { Item } from "@/components/ui/Item";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
@@ -21,6 +22,7 @@ import { anyActive } from "@/components/filters/model";
 import { useFilterSurface } from "@/components/filters/useFilterSurface";
 import { useTimelines } from "@/components/filters/useTimelines";
 import { FEED_PAGE, feedDatesPath, feedPath } from "@/lib/feed";
+import { downloadEventsOsa } from "@/lib/osa";
 import { formatDate } from "@/lib/format";
 import { eventItem } from "@/lib/items";
 import { userPath, type PublicProfile } from "@/lib/users";
@@ -153,6 +155,12 @@ function FeedPageBody() {
       rail={<FilterCard {...panel} {...tally} />}
       railLabel="Filters"
       narrowRail="hidden"
+      stickyActions={
+        <OsaExportMenu
+          variant="secondary"
+          onExport={(format) => downloadEventsOsa(format, filters)}
+        />
+      }
     >
       <FilterSheetBar {...panel} {...tally} className="lg:hidden" />
       {body}

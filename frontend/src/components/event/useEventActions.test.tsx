@@ -114,12 +114,13 @@ const rowControls = () =>
   );
 
 describe("the event actions per reader", () => {
-  it("gives the owner the version, Edit, Share, Add to case, Link to a site and Request approval, and no report", async () => {
+  it("gives the owner the version, Edit, Share, Export, Add to case, Link to a site and Request approval, and no report", async () => {
     renderAs(ANA, { status: "geolocated", surface: "event" });
     expect(rowControls()).toEqual([
       "v1: choose a version",
       "Edit",
       "Share",
+      "Export",
       "Add to case",
       "Link to a site",
       "Request approval",
@@ -132,12 +133,13 @@ describe("the event actions per reader", () => {
   });
 
   // Approving starts from the approvals under the row, after reading the record.
-  it("gives an analyst who may approve the version, Share, Report, then Approve in the same row", async () => {
+  it("gives an analyst who may approve the version, Share, Export, Report, then Approve in the same row", async () => {
     renderAs(ANALYST, { status: "geolocated", surface: "event" });
     expect(await within(row()).findByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(rowControls()).toEqual([
       "v1: choose a version",
       "Share",
+      "Export",
       "Report",
       "Approve",
       "What is an approval?",
@@ -148,12 +150,13 @@ describe("the event actions per reader", () => {
 
   // Credit only: a co-geolocator shelves the row and reads its geolocators (where they leave),
   // and never edits, closes or approves it.
-  it("gives a co-geolocator Add to case, Geolocators and Request approval beside Share and Report", async () => {
+  it("gives a co-geolocator Export, Add to case, Geolocators and Request approval beside Share and Report", async () => {
     renderAs(CO_GEOLOCATOR, { status: "geolocated", surface: "event" });
     await approvalsRead();
     expect(rowControls()).toEqual([
       "v1: choose a version",
       "Share",
+      "Export",
       "Add to case",
       "Geolocators",
       "Request approval",
@@ -162,10 +165,26 @@ describe("the event actions per reader", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  it("gives a signed-out reader the version, Share and Report", async () => {
+  it("gives a signed-out reader the version, Share, Export and Report", async () => {
     renderAs(null, { status: "geolocated", surface: "event" });
     await approvalsRead();
-    expect(rowControls()).toEqual(["v1: choose a version", "Share", "Report"]);
+    expect(rowControls()).toEqual(["v1: choose a version", "Share", "Export", "Report"]);
+  });
+
+  it("omits Export when the event lacks coordinates or sources", () => {
+    function Custom({ overrides }: { overrides: Partial<EventDetail> }) {
+      const { actions } = useEventActions({
+        event: { ...eventFixture("geolocated"), ...overrides },
+        surface: "event",
+      });
+      return <>{actions?.pinned}</>;
+    }
+    mocks.viewer = ANA;
+    const { rerender } = render(<Custom overrides={{ coords: null }} />);
+    expect(within(row()).queryByRole("button", { name: "Export" })).toBeNull();
+
+    rerender(<Custom overrides={{ sources: [] }} />);
+    expect(within(row()).queryByRole("button", { name: "Export" })).toBeNull();
   });
 
   it("carries no menu, no close, no stamps and no approve control in the row", async () => {

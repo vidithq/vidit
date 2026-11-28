@@ -58,6 +58,11 @@ vi.mock("@/lib/cases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/cases")>()),
   countCollectableMatches: (match: unknown) => countCollectableMatches(match),
 }));
+const downloadEventsOsa = vi.fn();
+vi.mock("@/lib/osa", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/osa")>()),
+  downloadEventsOsa: (format: unknown, params: unknown) => downloadEventsOsa(format, params),
+}));
 
 import type {
   SearchCaseHit,
@@ -726,6 +731,13 @@ describe("the selection", () => {
     expect(
       within(actions() as HTMLElement).getByRole("button", { name: "Add to case" }),
     ).toBeInTheDocument();
+    expect(
+      within(actions() as HTMLElement).getByRole("button", { name: "Export" }),
+    ).toBeInTheDocument();
+    downloadEventsOsa.mockResolvedValue("vidit-events.osa.json");
+    fireEvent.click(within(actions() as HTMLElement).getByRole("button", { name: "Export" }));
+    fireEvent.click(screen.getByRole("button", { name: "OSA JSON (.osa.json)" }));
+    await waitFor(() => expect(downloadEventsOsa).toHaveBeenCalledWith("json", { ids: ["e1"] }));
     expect(screen.getByText("1 selected")).toBeInTheDocument();
     const head = screen.getByRole("checkbox", { name: "Clear selection" }) as HTMLInputElement;
     expect(head.indeterminate).toBe(true);

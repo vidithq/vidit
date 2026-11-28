@@ -47,8 +47,13 @@ vi.mock("@/lib/reports", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/reports")>()),
   reportContent: vi.fn(),
 }));
+vi.mock("@/lib/osa", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/osa")>()),
+  downloadCaseOsa: vi.fn(),
+}));
 
 import { deleteCase, fetchCaseSequence, type Case } from "@/lib/cases";
+import { downloadCaseOsa } from "@/lib/osa";
 import { reportContent } from "@/lib/reports";
 
 import CasePage from "./page";
@@ -230,6 +235,19 @@ describe("CasePage", () => {
     );
     expect(screen.queryByTestId("map")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Coverage" })).not.toBeInTheDocument();
+  });
+
+  it("exports the case as OSA JSON or ZIP from the header", async () => {
+    vi.mocked(downloadCaseOsa).mockResolvedValue("case-c1.osa.json");
+    await renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    fireEvent.click(screen.getByRole("button", { name: "OSA JSON (.osa.json)" }));
+    await waitFor(() => expect(downloadCaseOsa).toHaveBeenCalledWith("c1", "json"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    fireEvent.click(screen.getByRole("button", { name: "OSA package (.osa.zip)" }));
+    await waitFor(() => expect(downloadCaseOsa).toHaveBeenCalledWith("c1", "zip"));
   });
 
   it("shares the case on X for a visitor, prefilled with the title, the byline line and its url", async () => {

@@ -244,6 +244,7 @@ export default function HomePage() {
         points={statusFiltered}
         count={visiblePoints.length + mapSites.length}
         loading={loading}
+        bbox={bbox}
       />
 
       {pointsError && (

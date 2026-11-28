@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import { ChevronDown, Filter } from "lucide-react";
 
 import type { DayCount } from "@/types";
@@ -364,9 +364,10 @@ export function FilterCard({
 export function FilterSheetBar({
   count,
   loading = false,
+  actions,
   className,
   ...props
-}: FilterPanelProps & FilterTally & { className?: string }) {
+}: FilterPanelProps & FilterTally & { actions?: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
   const tally = useResultCount({ count, loading });
   const pills = activePills(props.surface, props.state, props.vocabulary, props.onPatch);
@@ -382,6 +383,7 @@ export function FilterSheetBar({
         Filters
       </Button>
       {tally.text}
+      {actions}
       <ActiveFilterPills filters={pills} onClearAll={props.onClear} />
       {open && (
         <MediaOverlay variant="sheet" label="Filters" onClose={() => setOpen(false)}>
