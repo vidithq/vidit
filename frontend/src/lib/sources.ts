@@ -104,8 +104,11 @@ export function sourceKindLabel(source: Pick<Source, "kind" | "media">): string 
   return file ? `${kind} · ${file}` : kind;
 }
 
-/** One entry of an event write's `sources` JSON field, every field posted. */
-export type SourceCreate = Required<components["schemas"]["SourceCreate"]>;
+/** One entry of an event write's `sources` JSON field, every form-owned field posted (omits
+ *  optional `media_credit` / `media_license` so edits preserve server-stored attribution). */
+export type SourceCreate = Required<
+  Omit<components["schemas"]["SourceCreate"], "media_credit" | "media_license">
+>;
 
 /** `kinds` stays empty until the post answers. */
 export interface LinkPost {

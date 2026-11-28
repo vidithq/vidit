@@ -23,12 +23,15 @@ class UploadResult(NamedTuple):
     """``sha256`` is stored on the ``Media`` row (the S3 ETag is unfit: MD5, not
     stable across copies). ``derivative_keys`` are the sibling hero and
     thumbnail keys (empty for videos); callers add them to their cleanup list
-    so a failed commit sweeps them too.
+    so a failed commit sweeps them too. ``original_sha256`` is the digest of
+    the bytes as received, set only when the metadata strip re-encoded them.
     """
 
     url: str
     sha256: str  # hex-encoded, always 64 chars
     derivative_keys: tuple[str, ...] = ()
+    original_sha256: str | None = None
+    mime: str | None = None
 
 
 class StorageDeleteError(RuntimeError):
@@ -361,7 +364,7 @@ async def store(
         body.seek(0)
         sha256 = hasher.hexdigest()
     await storage.put(body, key, content_type)
-    return UploadResult(url=storage.public_url(key), sha256=sha256)
+    return UploadResult(url=storage.public_url(key), sha256=sha256, mime=content_type or None)
 
 
 def sweep_keys(keys: list[str], *, context: str) -> None:
@@ -424,6 +427,7 @@ class PreparedMedia(NamedTuple):
     hero: bytes | None
     thumb: bytes | None
     content_type: str
+    original_sha256: str | None = None
 
 
 def prepare_media(
@@ -450,11 +454,12 @@ def prepare_media(
         # caller and capped by ``validate_bytes``).
         return PreparedMedia(data, None, None, content_type)
     cleaned = strip_metadata(data, content_type) if strip else data
+    original = content_sha256(data) if cleaned != data else None
     if not produce_derivatives:
-        return PreparedMedia(cleaned, None, None, content_type)
+        return PreparedMedia(cleaned, None, None, content_type, original)
     hero = make_jpeg_derivative(cleaned, content_type, HERO_MAX_DIM)
     thumb = make_jpeg_derivative(cleaned, content_type, THUMBNAIL_MAX_DIM)
-    return PreparedMedia(cleaned, hero, thumb, content_type)
+    return PreparedMedia(cleaned, hero, thumb, content_type, original)
 
 
 async def upload_prepared_media(prepared: PreparedMedia, key: str) -> UploadResult:
@@ -467,7 +472,8 @@ async def upload_prepared_media(prepared: PreparedMedia, key: str) -> UploadResu
 
     storage = get_storage()
     if prepared.hero is None or prepared.thumb is None:
-        return await store(storage, prepared.cleaned, key, prepared.content_type)
+        result = await store(storage, prepared.cleaned, key, prepared.content_type)
+        return result._replace(original_sha256=prepared.original_sha256)
 
     hero_key = derivative_key(key, "hero")
     thumb_key = derivative_key(key, "thumb")
@@ -482,7 +488,9 @@ async def upload_prepared_media(prepared: PreparedMedia, key: str) -> UploadResu
     except Exception:
         sweep_keys(uploaded, context=f"partial upload of {key}")
         raise
-    return result._replace(derivative_keys=(hero_key, thumb_key))
+    return result._replace(
+        derivative_keys=(hero_key, thumb_key), original_sha256=prepared.original_sha256
+    )
 
 
 async def upload_bytes_with_optional_strip(
@@ -582,7 +590,8 @@ def _prepare_gif_frames(data: bytes, *, produce_derivatives: bool) -> list[Prepa
                 f"A frame of this GIF is {len(media.cleaned)} bytes as a PNG "
                 f"(max {settings.max_image_size})"
             )
-        prepared.append(media)
+        # Vidit encoded the frame itself, so no client holds its bytes before the strip.
+        prepared.append(media._replace(original_sha256=None))
     return prepared
 
 
@@ -641,13 +650,18 @@ async def upload_source_bytes(data: bytes, content_type: str) -> UploadResult:
     )
 
 
-async def upload_source_copy(data: bytes, content_type: str) -> UploadResult:
+async def upload_source_copy(
+    data: bytes, content_type: str, original_sha256: str | None = None
+) -> UploadResult:
     """A new object under ``uploads/``: the proof's own object stays where it is, under the
     bucket's Object Lock retention. The bytes land as they are, already stripped at intake, so
-    the copy keeps the proof's sha256, and gain the hero and thumbnail a source image has.
+    the copy keeps the proof's sha256 and ``original_sha256``, and gains the hero and thumbnail a
+    source image has.
     """
-    return await upload_bytes_with_optional_strip(
-        data, content_type, _source_file_key(content_type), strip=False
+    validate_bytes(data, content_type)
+    prepared = await asyncio.to_thread(prepare_media, data, content_type, strip=False)
+    return await upload_prepared_media(
+        prepared._replace(original_sha256=original_sha256), _source_file_key(content_type)
     )
 
 

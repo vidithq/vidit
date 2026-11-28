@@ -16,7 +16,7 @@ from app.models.event import TITLE_MAX_LENGTH
 from app.models.site import LinkEffect, SiteKind
 from app.models.source import SOURCE_TITLE_MAX_LENGTH
 from app.schemas.event import VERSION_NOTE_MAX_LENGTH, CoordsRead
-from app.schemas.media import MediaRead
+from app.schemas.media import MediaCredit, MediaLicense, MediaRead
 from app.schemas.source import (
     LIST_PARSE_CEILING,
     ImageryProviderRead,
@@ -87,6 +87,8 @@ class SiteSourceCreate(BaseModel):
     links: list[SourceLinkCreate] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     upload_id: uuid.UUID | None = None
     media_id: uuid.UUID | None = None
+    media_credit: MediaCredit | None = None
+    media_license: MediaLicense | None = None
     note: str | None = Field(None, max_length=SITE_SOURCE_NOTE_MAX_LENGTH)
 
     _blank_note_is_none = field_validator("note")(_blank_is_none)

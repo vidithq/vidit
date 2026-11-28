@@ -14,7 +14,7 @@ deletes the ones no ``media`` row and no readable version still names, after the
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 from sqlalchemy import select, text
@@ -25,6 +25,7 @@ from app.errors import CodedError
 from app.models.event import Event
 from app.models.media import Media
 from app.models.upload import Upload
+from app.schemas.media import ProofMediaCreate
 from app.services import versions
 from app.services.sanitize import extract_image_srcs
 from app.services.storage import derivative_key, get_storage, sweep_keys
@@ -221,6 +222,7 @@ def attach_evidence_and_commit(
     take_proof_uploads: Callable[[Iterable[str]], dict[str, Upload]],
     sweep_context: str,
     removed: list[StoredObject] | None = None,
+    proof_media: Sequence[ProofMediaCreate] = (),
 ) -> None:
     """Promote staged proof images, diff kept proof rows, commit, sweep.
 
@@ -284,14 +286,31 @@ def attach_evidence_and_commit(
     # Flush deletes before the inserts so a same-URL re-add can't collide.
     db.flush()
 
+    meta_by_url = {entry.storage_url: entry for entry in proof_media}
+    for m in event.media:
+        if m.storage_url not in displayed_srcs:
+            continue
+        meta = meta_by_url.get(m.storage_url)
+        if meta is None:
+            continue
+        if "credit" in meta.model_fields_set:
+            m.credit = meta.credit
+        if "license" in meta.model_fields_set:
+            m.license = meta.license
+
     for key, src in new_keys.items():
         upload = staged[key]
+        meta = meta_by_url.get(src)
         db.add(
             Media(
                 event_id=event.id,
                 storage_url=src,
                 kind="image",
                 sha256=upload.sha256,
+                original_sha256=upload.original_sha256,
+                mime=upload.mime,
+                credit=meta.credit if meta is not None else None,
+                license=meta.license if meta is not None else None,
                 original_filename=upload.original_filename,
             )
         )

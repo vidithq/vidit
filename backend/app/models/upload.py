@@ -23,6 +23,9 @@ class Upload(Base):
         String(10), default="source", server_default="source"
     )
     sha256: Mapped[str] = mapped_column(String(64))
+    # Hex SHA-256 of the file as received, set only when intake re-encoded it to other bytes.
+    original_sha256: Mapped[str | None] = mapped_column(String(64))
+    mime: Mapped[str | None] = mapped_column(String(100))
     original_filename: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[CreatedAt]
     expires_at: Mapped[datetime]

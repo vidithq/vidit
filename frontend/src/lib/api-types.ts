@@ -3585,6 +3585,8 @@ export interface components {
             occurred_time?: string | null;
             /** Proof */
             proof?: string | null;
+            /** Proof Media */
+            proof_media?: components["schemas"]["ProofMediaCreate"][];
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
             /** Tag Ids */
@@ -3746,6 +3748,8 @@ export interface components {
             occurred_time?: string | null;
             /** Proof */
             proof?: string | null;
+            /** Proof Media */
+            proof_media?: components["schemas"]["ProofMediaCreate"][];
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
             /** Tag Ids */
@@ -3808,6 +3812,8 @@ export interface components {
             occurred_time?: string | null;
             /** Proof */
             proof?: string | null;
+            /** Proof Media */
+            proof_media?: components["schemas"]["ProofMediaCreate"][];
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
             /** Tag Ids */
@@ -4045,8 +4051,12 @@ export interface components {
              * @enum {string}
              */
             kind: "image" | "video";
+            /** Mime */
+            mime?: string | null;
             /** Original Filename */
             original_filename: string | null;
+            /** Original Sha256 */
+            original_sha256?: string | null;
             /** Post Media */
             post_media: ("image" | "video")[];
             /**
@@ -4071,6 +4081,8 @@ export interface components {
         };
         /** MediaRead */
         MediaRead: {
+            /** Credit */
+            credit?: string | null;
             /**
              * Id
              * Format: uuid
@@ -4081,8 +4093,14 @@ export interface components {
              * @enum {string}
              */
             kind: "image" | "video";
+            /** License */
+            license?: string | null;
+            /** Mime */
+            mime?: string | null;
             /** Original Filename */
             original_filename?: string | null;
+            /** Original Sha256 */
+            original_sha256?: string | null;
             /**
              * Role
              * @enum {string}
@@ -4414,6 +4432,18 @@ export interface components {
             };
             /** Url */
             url: string;
+        };
+        /**
+         * ProofMediaCreate
+         * @description Optional attribution metadata attached to one proof image URL during an event write.
+         */
+        ProofMediaCreate: {
+            /** Credit */
+            credit?: string | null;
+            /** License */
+            license?: string | null;
+            /** Storage Url */
+            storage_url: string;
         };
         /** RegisterRequest */
         RegisterRequest: {
@@ -5075,8 +5105,12 @@ export interface components {
             captured_at: string;
             /** Links */
             links?: components["schemas"]["SourceLinkCreate"][];
+            /** Media Credit */
+            media_credit?: string | null;
             /** Media Id */
             media_id?: string | null;
+            /** Media License */
+            media_license?: string | null;
             /** Note */
             note?: string | null;
             /**
@@ -5348,8 +5382,12 @@ export interface components {
             level: "direct" | "indirect" | "context";
             /** Links */
             links?: components["schemas"]["SourceLinkCreate"][];
+            /** Media Credit */
+            media_credit?: string | null;
             /** Media Id */
             media_id?: string | null;
+            /** Media License */
+            media_license?: string | null;
             /** Tag Ids */
             tag_ids?: string[];
             /**
@@ -5599,8 +5637,12 @@ export interface components {
              * @enum {string}
              */
             kind: "image" | "video";
+            /** Mime */
+            mime?: string | null;
             /** Original Filename */
             original_filename: string | null;
+            /** Original Sha256 */
+            original_sha256?: string | null;
             /**
              * Purpose
              * @enum {string}

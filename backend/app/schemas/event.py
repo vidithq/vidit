@@ -21,7 +21,7 @@ from app.models.event import (
 )
 from app.schemas import UsernameRef
 from app.schemas.conflict import ConflictRead
-from app.schemas.media import MediaRead
+from app.schemas.media import MediaRead, ProofMediaCreate
 from app.schemas.source import LIST_PARSE_CEILING, CoordsRead, SourceCreate, SourceRead
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
@@ -260,9 +260,17 @@ class EventWriteBase(BaseModel):
     occurred_date: date | None = None
     occurred_time: NaiveTime | None = None
     proof: str | None = None
+    proof_media: list[ProofMediaCreate] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     tag_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     conflict_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     sources: list[SourceCreate] = Field(max_length=LIST_PARSE_CEILING)
+
+    @field_validator("proof_media")
+    @classmethod
+    def _distinct_proof_media(cls, entries: list[ProofMediaCreate]) -> list[ProofMediaCreate]:
+        if len({entry.storage_url for entry in entries}) != len(entries):
+            raise ValueError("each proof image appears at most once in proof_media")
+        return entries
 
 
 class EventCreate(EventWriteBase):
