@@ -25,6 +25,7 @@ from app.services.geolocator_credit import CARD_LOADS
 from app.services.pagination import keyset_before
 
 FeedScope = Literal["following", "all"]
+FollowDirection = Literal["followers", "following"]
 
 
 def follow_user(db: Session, *, follower_id: uuid.UUID, followed_user: User) -> bool:
@@ -138,6 +139,31 @@ def get_feed_dates(
     )
 
 
+def list_follows(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    direction: FollowDirection,
+    limit: int,
+    cursor: tuple[datetime, uuid.UUID] | None = None,
+) -> list[Row[tuple[User, datetime]]]:
+    """One window of live users following or followed by ``user_id``, newest follow first,
+    over-fetched by one row for ``pagination.paged``."""
+    if direction == "followers":
+        filter_col, join_col = Follow.followed_id, Follow.follower_id
+    else:
+        filter_col, join_col = Follow.follower_id, Follow.followed_id
+
+    query = (
+        db.query(User, Follow.created_at)
+        .join(Follow, join_col == User.id)
+        .filter(filter_col == user_id, User.deleted_at.is_(None))
+    )
+    if cursor is not None:
+        query = query.filter(keyset_before(Follow.created_at, join_col, cursor))
+    return query.order_by(Follow.created_at.desc(), join_col.desc()).limit(limit + 1).all()
+
+
 def build_profile(
     db: Session,
     user: User,
@@ -146,8 +172,18 @@ def build_profile(
     organizations: list[OrganizationMembershipRead],
 ) -> UserProfile:
     """The public profile of ``user`` as ``viewer`` reads it."""
-    followers_count = db.query(Follow).filter(Follow.followed_id == user.id).count()
-    following_count = db.query(Follow).filter(Follow.follower_id == user.id).count()
+    followers_count = (
+        db.query(Follow)
+        .join(User, User.id == Follow.follower_id)
+        .filter(Follow.followed_id == user.id, User.deleted_at.is_(None))
+        .count()
+    )
+    following_count = (
+        db.query(Follow)
+        .join(User, User.id == Follow.followed_id)
+        .filter(Follow.follower_id == user.id, User.deleted_at.is_(None))
+        .count()
+    )
     following = (
         viewer is not None
         and viewer.id != user.id

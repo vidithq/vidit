@@ -964,7 +964,7 @@ flowchart TB
 
 #### Identity
 
-The handle is the H1 beside the avatar, the event page's grammar. The metadata line carries no work figures. The profile never prints the account's email, even to its owner.
+The handle is the H1 beside the avatar, the event page's grammar. The metadata line carries no work figures. The follower and following counts open one dialog with both lists (`SegmentedControl`, `LinkRow` to each profile, cursor-paged), instead of dedicated pages. The profile never prints the account's email, even to its owner.
 
 #### Linked accounts
 

@@ -25,7 +25,7 @@ vi.mock("@/contexts/DetectionsContext", () => ({
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 
-import { apiFetch } from "@/test/apiStub";
+import { apiFetch, apiFetchPage } from "@/test/apiStub";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
 import { ApiError } from "@/lib/api";
@@ -425,6 +425,34 @@ describe("public profile identity", () => {
     expect(screen.getByText("0 followers")).toBeInTheDocument();
     expect(screen.getByText("0 following")).toBeInTheDocument();
     expect(screen.getByText("Member since 5 Jan 2026")).toBeInTheDocument();
+  });
+
+  it("opens the connections dialog on the clicked count's tab", async () => {
+    withProfile({});
+    apiFetchPage.mockResolvedValue({
+      items: [{ id: "u2", username: "bob", avatar_url: null }],
+      nextCursor: null,
+    });
+    mountProfile();
+
+    fireEvent.click(screen.getByRole("button", { name: "4 followers" }));
+    const dialog = screen.getByRole("dialog", { name: "ana connections" });
+    expect(within(dialog).getByRole("button", { name: "Followers" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(await within(dialog).findByRole("link", { name: "bob" })).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "ana connections" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "2 following" }));
+    const reopened = screen.getByRole("dialog", { name: "ana connections" });
+    expect(within(reopened).getByRole("button", { name: "Following" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await within(reopened).findByRole("link", { name: "bob" });
   });
 
   it("links every URL in the bio and leaves the sentence around it as text", () => {

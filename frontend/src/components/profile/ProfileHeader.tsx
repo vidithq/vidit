@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { FolderPlus, LogOut, SquarePen } from "lucide-react";
 
 import { useAuth } from "@/contexts/AuthContext";
@@ -9,7 +9,7 @@ import { newCollectionHref } from "@/lib/collections";
 import { countLabel, formatDate } from "@/lib/format";
 import { splitLinks } from "@/lib/outbound";
 import type { OrganizationMembership } from "@/lib/organizations";
-import type { PublicProfile } from "@/lib/users";
+import type { FollowListKind, PublicProfile } from "@/lib/users";
 import type { ExternalLinks } from "@/types";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
@@ -19,6 +19,7 @@ import { FORM_LABEL } from "@/components/ui/form-styles";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { ARMED_RING, TEXT_LINK } from "@/components/ui/styles";
 import { ACCEPTED_IMAGE_MIME } from "@/lib/mediaTypes";
+import { FollowListDialog } from "./FollowListDialog";
 import { LinkedAccountsLine } from "./LinkedAccounts";
 import { ProfileOrganizations } from "./ProfileOrganizations";
 import type { ProfileEditState } from "./useProfileEdit";
@@ -74,18 +75,42 @@ export function ProfileIdentity({
   profile: PublicProfile;
   organizations: OrganizationMembership[] | null;
 }) {
+  const [followTab, setFollowTab] = useState<FollowListKind | null>(null);
   return (
-    <IdentityLines
-      bio={profile.bio}
-      segments={[
-        countLabel(profile.followers_count, "follower"),
-        `${profile.following_count} following`,
-        `Member since ${formatDate(profile.created_at)}`,
-        ...(organizations?.length
-          ? [<ProfileOrganizations key="organizations" memberships={organizations} />]
-          : []),
-      ]}
-    />
+    <>
+      <IdentityLines
+        bio={profile.bio}
+        segments={[
+          <button
+            key="followers"
+            type="button"
+            onClick={() => setFollowTab("followers")}
+            className={`${TEXT_LINK} cursor-pointer`}
+          >
+            {countLabel(profile.followers_count, "follower")}
+          </button>,
+          <button
+            key="following"
+            type="button"
+            onClick={() => setFollowTab("following")}
+            className={`${TEXT_LINK} cursor-pointer`}
+          >
+            {`${profile.following_count} following`}
+          </button>,
+          `Member since ${formatDate(profile.created_at)}`,
+          ...(organizations?.length
+            ? [<ProfileOrganizations key="organizations" memberships={organizations} />]
+            : []),
+        ]}
+      />
+      {followTab && (
+        <FollowListDialog
+          username={profile.username}
+          initialTab={followTab}
+          onClose={() => setFollowTab(null)}
+        />
+      )}
+    </>
   );
 }
 

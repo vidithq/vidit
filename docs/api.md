@@ -169,6 +169,8 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | POST | `/users/me/invite-codes/{id}/revoke` | 🔒 | Revoke an active invite code you minted, keeping its row |
 | GET | `/users/{username}/collections` | 🌐 | List an analyst's collections |
 | GET | `/users/{username}/organizations` | 🌐 | List the organizations an analyst belongs to |
+| GET | `/users/{username}/followers` | 🌐 | List an analyst's followers |
+| GET | `/users/{username}/following` | 🌐 | List the analysts an analyst follows |
 | POST | `/users/{username}/follow` | 🔒 | Follow (idempotent; self-follow → 400) |
 | DELETE | `/users/{username}/follow` | 🔒 | Unfollow (idempotent; unknown user → 404) |
 | **Notifications** | | | |
@@ -290,7 +292,7 @@ This table is the one statement of each limit. The endpoint sections do not repe
 | `POST /tags` | 30/min |
 | `GET /conflicts` | 60/min |
 | **Users / Feed** | |
-| `GET /users/{username}`, `GET /users/{username}/stats`, `GET /users/{username}/collections`, `GET /users/{username}/organizations`, `GET /feed`, `GET /feed/dates` | 120/min |
+| `GET /users/{username}`, `GET /users/{username}/stats`, `GET /users/{username}/collections`, `GET /users/{username}/organizations`, `GET /users/{username}/followers`, `GET /users/{username}/following`, `GET /feed`, `GET /feed/dates` | 120/min |
 | `PATCH /users/me` | 30/min |
 | `PUT`/`DELETE /users/me/avatar` | 20/min |
 | `POST`/`DELETE /users/{username}/follow` | 60/min |
@@ -323,13 +325,13 @@ The read-only admin probes (`GET /admin/detection-stats`, `/admin/users`, `/admi
 
 ### Per-user read quota
 
-**1000/hour per account.** One bucket is shared across these 32 read paths, not one bucket per endpoint:
+**1000/hour per account.** One bucket is shared across these 34 read paths, not one bucket per endpoint:
 
-`GET /events` · `/events/{id}` · `/events/{id}/versions` · `/events/{id}/versions/{version_no}` · `/events/{id}/approvals` · `/events/{id}/site-links` · `/events/points` · `/events/detections` · `/events/possible-duplicates` · `/search` · `/search/sections` · `/search/dates` · `/search/authors` · `/tags` · `/conflicts` · `/users/{username}` · `/users/{username}/stats` · `/users/{username}/collections` · `/users/{username}/organizations` · `/organizations/{slug}` · `/organizations/{slug}/members` · `/organizations/{slug}/approvals` · `/collections/{id}` · `/collections/{id}/events` · `/sites` · `/sites/suggestions` · `/sites/{id}` · `/sites/{id}/versions` · `/sites/{id}/versions/{version_no}` · `/feed` · `/feed/dates` · `POST /collections/collectable-events`
+`GET /events` · `/events/{id}` · `/events/{id}/versions` · `/events/{id}/versions/{version_no}` · `/events/{id}/approvals` · `/events/{id}/site-links` · `/events/points` · `/events/detections` · `/events/possible-duplicates` · `/search` · `/search/sections` · `/search/dates` · `/search/authors` · `/tags` · `/conflicts` · `/users/{username}` · `/users/{username}/stats` · `/users/{username}/collections` · `/users/{username}/organizations` · `/users/{username}/followers` · `/users/{username}/following` · `/organizations/{slug}` · `/organizations/{slug}/members` · `/organizations/{slug}/approvals` · `/collections/{id}` · `/collections/{id}/events` · `/sites` · `/sites/suggestions` · `/sites/{id}` · `/sites/{id}/versions` · `/sites/{id}/versions/{version_no}` · `/feed` · `/feed/dates` · `POST /collections/collectable-events`
 
 - The key is `User.id`, read from the signature-verified session cookie.
 - The backend evaluates the per-IP table limit first, so a request the table rejects costs the account nothing.
-- Anonymous callers are exempt and keep the per-IP limits alone. Twenty-seven of the 34 paths answer anonymously.
+- Anonymous callers are exempt and keep the per-IP limits alone. Twenty-nine of the 34 paths answer anonymously.
 - Every authenticated read absent from the list is exempt, including `GET /auth/me` and the read-only admin probes.
 - `GET /events/import-archive/{job_id}` is exempt because an import polls it. It returns one job's progress counters and no catalog rows.
 
@@ -3276,6 +3278,36 @@ The organizations an analyst belongs to, by name, with their role in each. Anony
 
 ---
 
+### `GET /users/{username}/followers`
+
+Analysts following this analyst, newest follow first. Soft-deleted accounts are excluded. Anonymous callers are allowed. Cursor-paged (see [Pagination](#pagination)).
+
+**Query params:** `limit` and `cursor`, see [Pagination](#pagination).
+
+**Response 200:** an array of `AuthorRef` (`{ "id", "username", "avatar_url" }`).
+
+**Errors:**
+| Code | Case |
+|------|------|
+| 404 | User not found or soft-deleted |
+
+---
+
+### `GET /users/{username}/following`
+
+Analysts this analyst follows, newest follow first. Soft-deleted accounts are excluded. Anonymous callers are allowed. Cursor-paged (see [Pagination](#pagination)).
+
+**Query params:** `limit` and `cursor`, see [Pagination](#pagination).
+
+**Response 200:** an array of `AuthorRef` (`{ "id", "username", "avatar_url" }`).
+
+**Errors:**
+| Code | Case |
+|------|------|
+| 404 | User not found or soft-deleted |
+
+---
+
 ### `POST /users/{username}/follow` 🔒
 
 Follow another analyst. Idempotent: re-following returns 204. The first follow writes a `new_follower` [notification](#notifications) for the followed analyst; an unfollow and re-follow does not write a second one.
@@ -4317,6 +4349,8 @@ One Account Activity delivery.
 | [`GET /feed`](#get-feed) | cursor | `feed_at DESC, id DESC` | 10 | 100 |
 | [`GET /organizations/{slug}/approvals`](#get-organizationsslugapprovals) | cursor | `created_at DESC, id DESC` | 100 | 100 |
 | [`GET /users/{username}/collections`](#get-usersusernamecollections) | cursor | `created_at DESC, id DESC` | 100 | 100 |
+| [`GET /users/{username}/followers`](#get-usersusernamefollowers) | cursor | `created_at DESC, follower_id DESC` | 100 | 100 |
+| [`GET /users/{username}/following`](#get-usersusernamefollowing) | cursor | `created_at DESC, followed_id DESC` | 100 | 100 |
 | [`GET /collections/{id}/events`](#get-collectionsidevents) | cursor | `occurred_date, occurred_time, created_at, id` ascending; a missing date or time sorts last | 100 | 100 |
 | [`GET /events/detections`](#get-eventsdetections) | offset | `created_at DESC` | 20 | 100 |
 | `GET /admin/reports` | offset | open first, then newest | 20 | 100 |

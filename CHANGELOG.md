@@ -6,6 +6,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ### Added
 
+- `GET /users/{username}/followers` and `GET /users/{username}/following` return cursor-paged lists of live accounts, and clicking the follower or following counts on a profile opens a dialog with both lists.
 - The admin console runs the maintenance jobs (reap reset tokens, reap pending registrations, send completion digests) and lists their counts, redacts one filed version of an event, and hides or restores a collection by ID or link.
 - `GET /events` takes `sort=occurred`: newest event date first, undated events last.
 - `GET /auth/me` carries `is_admin` and `x_handle`, and `GET /users/{username}` carries the analyst's `organizations`.

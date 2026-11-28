@@ -9,9 +9,24 @@ import { SOCIAL_HANDLE_PATTERNS, SOCIAL_PROFILE_HOSTS } from "./api-constants";
  *  wholesale. */
 export type UserProfileUpdate = components["schemas"]["UserUpdate"];
 
+export type FollowListKind = "followers" | "following";
+
 /** One analyst's API path. */
 export function userPath(username: string): string {
   return `/users/${encodeURIComponent(username)}`;
+}
+
+/** Cursor-paged path for `GET /users/{username}/followers` or `/following`. */
+export function userFollowsPath(
+  username: string,
+  kind: FollowListKind,
+  { cursor = null, limit }: { cursor?: string | null; limit?: number } = {},
+): string {
+  const params = new URLSearchParams();
+  if (limit !== undefined) params.set("limit", String(limit));
+  if (cursor) params.set("cursor", cursor);
+  const query = params.toString();
+  return `${userPath(username)}/${kind}${query ? `?${query}` : ""}`;
 }
 
 /** Stage a registration: resolves once the confirmation email is queued and does not sign
