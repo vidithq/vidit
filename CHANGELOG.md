@@ -8,6 +8,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 - A pull request adds its changelog entry without the PR link; `scripts/changelog.py release` adds every link when a release is cut.
 - A new API response field needs no entry in the backend dead-code allowlist: the dead-code check skips the Pydantic schemas.
+- A serial backend test run works on its own copy of the migrated test database instead of the database `DATABASE_URL` names, and every test run drops the copies it made when it ends ([#888](https://github.com/vidithq/vidit/pull/888)).
 
 ### Fixed
 
