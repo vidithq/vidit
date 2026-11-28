@@ -6,16 +6,21 @@ import { useEffect, useId, useState, type ComponentProps } from "react";
 import { HeldCoverage } from "@/components/cases/CaseCoverage";
 import { CaseDetails, CaseShell } from "@/components/cases/CaseShell";
 import { EventPicker } from "@/components/cases/EventPicker";
+import { useTaxonomy } from "@/components/event-form/TaxonomyFields";
 import { TitleField } from "@/components/event-form/TitleField";
+import { OsaLicenseField, OsaTopicsField } from "@/components/osa/OsaMetadata";
 import { Button, type ButtonAction } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { CharCounter } from "@/components/ui/CharCounter";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { TagPicker } from "@/components/ui/TagPicker";
 import {
   CASE_DESCRIPTION_MAX_LEN,
   CASE_TITLE_MAX_LEN,
   type CaseDescription,
+  type CaseWriteMeta,
   type PickableEvent,
 } from "@/lib/cases";
 import { missingSummary } from "@/lib/events";
@@ -89,6 +94,10 @@ export function CaseDetailsForm({
   initialTitle = "",
   initialDescription = EMPTY_DESCRIPTION,
   initialEvents = [],
+  initialTagIds = [],
+  initialConflictIds = [],
+  initialTopics = [],
+  initialLicense = "",
   username,
   hint,
   submitLabel,
@@ -112,6 +121,10 @@ export function CaseDetailsForm({
   initialDescription?: CaseDescription;
   /** The current items on an edit, the `?event=` event on a create. */
   initialEvents?: PickableEvent[];
+  initialTagIds?: string[];
+  initialConflictIds?: string[];
+  initialTopics?: string[];
+  initialLicense?: string;
   /** Whose events the picker lists: the signed-in analyst. */
   username: string;
   /** A line under the description (the create page). */
@@ -124,6 +137,7 @@ export function CaseDetailsForm({
     title: string,
     description: CaseDescription,
     eventIds: string[],
+    meta?: CaseWriteMeta,
   ) => void;
   onCancel: () => void;
   /** The caller's write is in flight. */
@@ -137,6 +151,19 @@ export function CaseDetailsForm({
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
   const [events, setEvents] = useState<PickableEvent[]>(initialEvents);
+  const [tagIds, setTagIds] = useState<string[]>(initialTagIds);
+  const [conflictIds, setConflictIds] = useState<string[]>(initialConflictIds);
+  const [topics, setTopics] = useState<string[]>(initialTopics);
+  const [license, setLicense] = useState(initialLicense);
+  const [metaOpen, setMetaOpen] = useState(
+    () =>
+      initialTagIds.length > 0 ||
+      initialConflictIds.length > 0 ||
+      initialTopics.length > 0 ||
+      initialLicense.trim() !== "",
+  );
+  // Load conflicts and tags only once the metadata disclosure is opened or seeded.
+  const taxonomy = useTaxonomy(metaOpen);
   useEffect(() => {
     onEventsChange?.(events.length);
   }, [events.length, onEventsChange]);
@@ -232,11 +259,26 @@ export function CaseDetailsForm({
             setAttempt((n) => n + 1);
             return;
           }
-          onSubmit(
-            title.trim(),
-            description,
-            events.map((event) => event.id),
-          );
+          const sameList = (a: string[], b: string[]) =>
+            a.length === b.length && a.every((v, i) => v === b[i]);
+          const trimmedLicense = license.trim() || null;
+          const initialTrimmedLicense = initialLicense.trim() || null;
+          const metaChanged =
+            !sameList(tagIds, initialTagIds) ||
+            !sameList(conflictIds, initialConflictIds) ||
+            !sameList(topics, initialTopics) ||
+            trimmedLicense !== initialTrimmedLicense;
+          const ids = events.map((event) => event.id);
+          if (metaChanged) {
+            onSubmit(title.trim(), description, ids, {
+              tagIds,
+              conflictIds,
+              topics,
+              license: trimmedLicense,
+            });
+          } else {
+            onSubmit(title.trim(), description, ids);
+          }
         },
       }}
       main={
@@ -259,6 +301,41 @@ export function CaseDetailsForm({
               />
             </div>
             {hint && <p className="mt-1.5 text-xs text-neutral-500">{hint}</p>}
+          </section>
+
+          <section className="space-y-3">
+            <SectionEyebrow
+              title="Metadata"
+              margin="none"
+              toggle={{
+                open: metaOpen,
+                onToggle: () => setMetaOpen((open) => !open),
+                controls: "case-osa-metadata",
+              }}
+            />
+            <div id="case-osa-metadata" hidden={!metaOpen}>
+              <Card dense>
+                {taxonomy.conflictsError && (
+                  <ErrorNotice
+                    error={{ ...taxonomy.conflictsError, title: "Couldn't load the Conflict options" }}
+                    onRetry={taxonomy.reloadConflicts}
+                  />
+                )}
+                <TagPicker
+                  tags={taxonomy.tags}
+                  setTags={taxonomy.setTags}
+                  suggestedTags={taxonomy.suggestedTags}
+                  selectedTagIds={tagIds}
+                  setSelectedTagIds={setTagIds}
+                  conflicts={taxonomy.conflicts}
+                  suggestedConflicts={taxonomy.suggestedConflicts}
+                  selectedConflictIds={conflictIds}
+                  setSelectedConflictIds={setConflictIds}
+                />
+                <OsaTopicsField topics={topics} onChange={setTopics} id="case_topics" />
+                <OsaLicenseField value={license} onChange={setLicense} id="case_license" />
+              </Card>
+            </div>
           </section>
 
           <EventPicker

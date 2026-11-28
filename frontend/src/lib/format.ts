@@ -102,3 +102,9 @@ export function pluralNoun(count: number, noun: string): string {
 export function countLabel(count: number, noun: string): string {
   return `${count.toLocaleString("en-US")} ${pluralNoun(count, noun)}`;
 }
+
+/** A distance or radius in metres, switching to kilometres from 1,000 m up. */
+export function formatDistance(metres: number): string {
+  if (metres < 1000) return `${Math.round(metres)} m`;
+  return `${(metres / 1000).toFixed(1)} km`;
+}

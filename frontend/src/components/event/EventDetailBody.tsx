@@ -5,13 +5,29 @@ import { formatDate, hhmm } from "@/lib/format";
 import { conflictLabel } from "@/lib/conflicts";
 import { EVENT_FIELDS, provenanceLabel } from "@/lib/events";
 import { creditProps } from "@/lib/geolocatorCredit";
+import {
+  CONFIDENCE_LABELS,
+  CONFIDENCE_TONES,
+  PROOF_POINT_ROLE_LABELS,
+  secondaryEventTimes,
+  TIME_ROLE_LABELS,
+} from "@/lib/osaFields";
 import { renderProof } from "@/lib/proof";
 import { eventHref } from "@/lib/routes";
+import { CoordinateValue } from "@/components/event/CoordinateActions";
+import { EventLocationMetaRows } from "@/components/event/EventLocation";
+import {
+  OsaLicenseValue,
+  OsaOriginValue,
+  OsaTopicsValue,
+  OsaWithdrawnBanner,
+} from "@/components/osa/OsaMetadata";
 import { SourceLabel } from "@/components/ui/SourceLabel";
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { SourceBlocks } from "@/components/sources/SourceBlock";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
+import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { EVENT_SECTIONS, type EventLayoutSlots, type EventSlot } from "@/components/event/EventLayout";
 import { ProofSection } from "@/components/ui/ProofSection";
@@ -27,6 +43,7 @@ export function eventPanelContent(geo: EventDetail): MapPanelContent {
     byline: <AuthorByline {...creditProps(geo)} size="xs" avatar />,
     sources: geo.sources,
     coords: geo.coords,
+    locationRows: <EventLocationMetaRows geo={geo} compact />,
     details: <DetailRows geo={geo} compact />,
     footer: <ProofBlock geo={geo} compact />,
   };
@@ -49,9 +66,12 @@ export function eventPageSlots(geo: EventDetail, location?: EventSlot | null): E
 
 function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
   const sourceClass = compact ? "" : "text-sm";
+  const extraTimes = secondaryEventTimes(geo);
+  const topics = geo.topics ?? [];
 
   const rows = (
     <>
+      {compact && geo.withdrawn && <OsaWithdrawnBanner withdrawn={geo.withdrawn} compact />}
       <DetailRow {...EVENT_FIELDS.status} compact={compact}>
         <StatusBadge status={geo.status} />
       </DetailRow>
@@ -83,6 +103,27 @@ function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
           compact={compact}
           value={`${hhmm(geo.occurred_time)} UTC`}
         />
+      )}
+      {extraTimes.length > 0 && (
+        <DetailRow label="Times" compact={compact} align="start">
+          <ul className="space-y-1 text-right">
+            {extraTimes.map((entry) => (
+              <li key={entry.id} className="flex flex-wrap items-center justify-end gap-1.5">
+                <span className={`${compact ? "text-xs" : "text-sm"} text-neutral-400`}>
+                  {TIME_ROLE_LABELS[entry.role]}
+                </span>
+                <span className={`${compact ? "text-xs" : "text-sm"} font-mono text-neutral-200`}>
+                  {entry.value}
+                </span>
+                {entry.confidence && (
+                  <Pill tone={CONFIDENCE_TONES[entry.confidence]}>
+                    {CONFIDENCE_LABELS[entry.confidence]}
+                  </Pill>
+                )}
+              </li>
+            ))}
+          </ul>
+        </DetailRow>
       )}
       {/* The two dates read as one block: event, then submitted. */}
       <DetailRow
@@ -119,6 +160,21 @@ function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
           <DetailPills items={geo.tags} compact={compact} />
         </DetailRow>
       )}
+      {topics.length > 0 && (
+        <DetailRow label="Topics" compact={compact} align="start">
+          <OsaTopicsValue topics={topics} compact={compact} />
+        </DetailRow>
+      )}
+      {geo.license && (
+        <DetailRow label="License" compact={compact}>
+          <OsaLicenseValue license={geo.license} compact={compact} />
+        </DetailRow>
+      )}
+      {geo.origin && (
+        <DetailRow label="Origin" compact={compact}>
+          <OsaOriginValue origin={geo.origin} compact={compact} />
+        </DetailRow>
+      )}
       {/* The trace belongs to the full page. Fulfilment is a lifecycle move on this row, so the
           trace is who opened the request (`requested_by`). */}
       {!compact && geo.requested_by && (
@@ -132,16 +188,47 @@ function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
   return compact ? rows : <DetailCard>{rows}</DetailCard>;
 }
 
+function ProofPointsList({ geo, compact }: { geo: EventDetail; compact: boolean }) {
+  const points = geo.proof_points ?? [];
+  if (points.length === 0) return null;
+  return (
+    <div className={compact ? "mt-3 space-y-1.5 border-t border-neutral-800 pt-2" : "mt-4 space-y-2 border-t border-neutral-800 pt-3"}>
+      <SectionEyebrow as="h4" margin="none" title="Proof points" />
+      <ul className="space-y-1.5" aria-label="Proof points">
+        {points.map((point) => (
+          <li key={point.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <Pill tone="neutral">{PROOF_POINT_ROLE_LABELS[point.role]}</Pill>
+              {point.label && <span className="text-neutral-200">{point.label}</span>}
+              {point.confidence && (
+                <Pill tone={CONFIDENCE_TONES[point.confidence]}>
+                  {CONFIDENCE_LABELS[point.confidence]}
+                </Pill>
+              )}
+            </span>
+            <CoordinateValue lat={point.lat} lng={point.lng} compact />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ProofBlock({ geo, compact }: { geo: EventDetail; compact: boolean }) {
   // A proof body carries pasted URLs; a full-URL link text is one unbreakable token that scrolled the
   // page sideways on a phone without an anywhere-break. One wrapper for both the page and the map
   // panel, so neither regresses alone.
-  const body = geo.proof ? (
-    <div className="text-sm text-neutral-300 leading-relaxed [overflow-wrap:anywhere]">
-      {renderProof(geo.proof, { gateImages: geo.is_graphic })}
-    </div>
-  ) : (
-    <p className="text-sm text-neutral-500 italic">No proof provided</p>
+  const body = (
+    <>
+      {geo.proof ? (
+        <div className="text-sm text-neutral-300 leading-relaxed [overflow-wrap:anywhere]">
+          {renderProof(geo.proof, { gateImages: geo.is_graphic })}
+        </div>
+      ) : (
+        <p className="text-sm text-neutral-500 italic">No proof provided</p>
+      )}
+      <ProofPointsList geo={geo} compact={compact} />
+    </>
   );
 
   if (compact) {

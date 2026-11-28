@@ -125,6 +125,7 @@ export function EventEditForm({
   const versionState = (): EventVersionFormState => ({
     ...form.fields,
     sourcesMoved: sourcesChanged(geo.sources, form.fields.sources),
+    sourceCount: form.fields.sources.length,
   });
 
   const versionChanged = editingPublished && hasVersionChanges(geo, versionState());

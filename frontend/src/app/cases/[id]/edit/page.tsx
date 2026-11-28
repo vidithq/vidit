@@ -17,6 +17,7 @@ import {
   updateCase,
   type Case,
   type CaseDescription,
+  type CaseWriteMeta,
 } from "@/lib/cases";
 
 /**
@@ -44,8 +45,13 @@ export default function EditCasePage() {
       title: string,
       description: CaseDescription,
       eventIds: string[],
+      meta?: CaseWriteMeta,
     ) => {
-      await updateCase(id, title, description);
+      if (meta !== undefined) {
+        await updateCase(id, title, description, meta);
+      } else {
+        await updateCase(id, title, description);
+      }
       const before = new Set((items ?? []).map((item) => item.id));
       const after = new Set(eventIds);
       for (const eventId of eventIds) {
@@ -93,12 +99,16 @@ export default function EditCasePage() {
       initialTitle={caseRecord.title}
       initialDescription={caseRecord.description}
       initialEvents={items}
+      initialTagIds={caseRecord.tags.map((t) => t.id)}
+      initialConflictIds={(caseRecord.conflicts ?? []).map((c) => c.id)}
+      initialTopics={caseRecord.topics ?? []}
+      initialLicense={caseRecord.license ?? ""}
       submitLabel="Save case"
       submitAction="save"
       busy={save.loading}
       error={save.error}
-      onSubmit={(title, description, eventIds) =>
-        void save.run(title, description, eventIds)
+      onSubmit={(title, description, eventIds, meta) =>
+        void save.run(title, description, eventIds, meta)
       }
       onCancel={() => router.push(caseHref(caseRecord.id))}
     />

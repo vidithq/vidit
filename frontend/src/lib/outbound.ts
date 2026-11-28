@@ -20,6 +20,7 @@ const KNOWN_HOSTS: readonly string[] = [
   "github.com",
   "discord.gg",
   "www.google.com/maps",
+  "www.wikidata.org",
   "vercel.com",
   "railway.com",
   "aws.amazon.com",

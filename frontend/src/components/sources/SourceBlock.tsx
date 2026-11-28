@@ -1,16 +1,19 @@
 import { CoordinateValue } from "@/components/event/CoordinateActions";
 import { EVENT_SECTIONS } from "@/components/event/EventLayout";
+import { OsaLicenseValue } from "@/components/osa/OsaMetadata";
 import { ArchivedCopies, linkDescription } from "@/components/sources/ArchivedCopies";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
 import { MediaGallery } from "@/components/ui/MediaGallery";
+import { OutboundLink } from "@/components/ui/OutboundLink";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { SourceLabel } from "@/components/ui/SourceLabel";
 import { LIST_TILE } from "@/components/ui/form-styles";
+import { TEXT_LINK } from "@/components/ui/styles";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
-import { formatInstant, formatInstantOrDate, safeHostname } from "@/lib/format";
+import { formatInstant, formatInstantOrDate, parseHttp, safeHostname } from "@/lib/format";
 import {
   captureDeviceLabel,
   isEvidenceRole,
@@ -145,6 +148,44 @@ function SourceRows({
       {source.tags.length > 0 && (
         <DetailRow {...SOURCE_FIELDS.tags} compact={compact} align="start">
           <DetailPills items={source.tags} compact={compact} />
+        </DetailRow>
+      )}
+      {source.publisher && (
+        <DetailRow {...SOURCE_FIELDS.publisher} compact={compact}>
+          <span
+            className={cn(
+              "text-right text-neutral-200 [overflow-wrap:anywhere]",
+              !compact && "text-sm",
+            )}
+          >
+            {source.publisher.url && parseHttp(source.publisher.url) ? (
+              <OutboundLink href={source.publisher.url} className={TEXT_LINK}>
+                {source.publisher.name}
+              </OutboundLink>
+            ) : (
+              source.publisher.name
+            )}
+            {source.publisher.platform && (
+              <span className="text-neutral-400"> · {source.publisher.platform}</span>
+            )}
+          </span>
+        </DetailRow>
+      )}
+      {source.license && (
+        <DetailRow {...SOURCE_FIELDS.license} compact={compact}>
+          <OsaLicenseValue license={source.license} compact={compact} />
+        </DetailRow>
+      )}
+      {source.media?.credit && (
+        <DetailRow
+          {...SOURCE_FIELDS.media_credit}
+          compact={compact}
+          value={source.media.credit}
+        />
+      )}
+      {source.media?.license && (
+        <DetailRow {...SOURCE_FIELDS.media_license} compact={compact}>
+          <OsaLicenseValue license={source.media.license} compact={compact} />
         </DetailRow>
       )}
     </>

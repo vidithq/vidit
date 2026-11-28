@@ -151,4 +151,22 @@ describe("the event write endpoints", () => {
     await createEvent({ ...input, geolocator_invites: [] });
     expect("geolocator_invites" in lastBody()).toBe(false);
   });
+
+  it("includes optional OSA 0.3.0 event fields when provided", async () => {
+    await createEvent({
+      ...input,
+      location_confidence: "probable",
+      location_radius_m: 250,
+      topics: ["Q110999040"],
+      license: "CC-BY-4.0",
+      proof_points: [{ role: "landmark", lat: 48.51, lng: 37.81, label: "Tower" }],
+    });
+    expect(lastBody()).toMatchObject({
+      location_confidence: "probable",
+      location_radius_m: 250,
+      topics: ["Q110999040"],
+      license: "CC-BY-4.0",
+      proof_points: [{ role: "landmark", lat: 48.51, lng: 37.81, label: "Tower" }],
+    });
+  });
 });
