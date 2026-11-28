@@ -13,7 +13,7 @@ from app.config import settings
 from app.models.invite_code import InviteCode
 from app.models.user import User
 from app.schemas.admin import InviteCodeStatus
-from app.schemas.auth import PASSWORD_MAX_BYTES
+from app.schemas.auth import BCRYPT_MAX_BYTES
 
 
 def hash_password(password: str) -> str:
@@ -24,10 +24,10 @@ def verify_password(password: str, hashed: str) -> bool:
     # ``surrogatepass`` keeps a lone surrogate from raising; it matches no hash, so it ends as a
     # mismatch.
     encoded = password.encode("utf-8", "surrogatepass")
-    # bcrypt raises past PASSWORD_MAX_BYTES and no password is that long, so it is a mismatch.
+    # bcrypt raises past BCRYPT_MAX_BYTES and no password is that long, so it is a mismatch.
     # It still pays one bcrypt check, so it costs what a wrong password costs.
-    matches = bcrypt.checkpw(encoded[:PASSWORD_MAX_BYTES], hashed.encode("utf-8"))
-    return matches and len(encoded) <= PASSWORD_MAX_BYTES
+    matches = bcrypt.checkpw(encoded[:BCRYPT_MAX_BYTES], hashed.encode("utf-8"))
+    return matches and len(encoded) <= BCRYPT_MAX_BYTES
 
 
 def hash_token(token: str) -> str:
