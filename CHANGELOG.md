@@ -4,11 +4,32 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ## Unreleased
 
+### Added
+
+- The admin console runs the maintenance jobs (reap reset tokens, reap pending registrations, send completion digests) and lists their counts, redacts one filed version of an event, and hides or restores a collection by ID or link.
+- `GET /events` takes `sort=occurred`: newest event date first, undated events last.
+- `GET /auth/me` carries `is_admin` and `x_handle`, and `GET /users/{username}` carries the analyst's `organizations`.
+
 ### Changed
 
+- Breaking: `POST /events/{id}/report`, `POST /collections/{id}/report` and `POST /sites/{id}/report` become `POST /reports`, whose body names `kind` and `target_id`.
+- Breaking: `PATCH /admin/users/{id}/x-handle` and `PATCH /admin/users/{id}/invite-minting` become `PATCH /admin/users/{id}` with a partial body of `x_handle` and `invite_minting`.
+- Breaking: `POST /organizations/{slug}/invite/accept` and `/invite/decline` become `/invites/accept` and `/invites/decline`.
+- Breaking: `POST /events/{id}/request` becomes `PUT /events/{id}/request`.
+- Breaking: `GET /users/{username}/collections` pages by `limit` and `cursor` with a `Link` header and answers a bare array, instead of `page`, `per_page` and an envelope.
+- Breaking: `GET /events/{id}/collections` and `POST /uploads` answer a bare array instead of `{items}`.
+- Breaking: `AdminEventDeleteResponse` returns `event_id`, `AdminUserDeleteResponse` returns `cascaded_events`, the admin log names events as events, and the path parameters are `{event_id}` and `{invite_code_id}`.
 - A pull request adds its changelog entry without the PR link; `scripts/changelog.py release` adds every link when a release is cut.
 - A new API response field needs no entry in the backend dead-code allowlist: the dead-code check skips the Pydantic schemas.
 - A serial backend test run works on its own copy of the migrated test database instead of the database `DATABASE_URL` names, and every test run drops the copies it made when it ends ([#888](https://github.com/vidithq/vidit/pull/888)).
+
+### Removed
+
+- Breaking: `POST /events/batch-complete` and `DELETE /admin/collections/{id}` are gone; hide a collection with `PATCH /admin/collections/{id}/moderation`.
+- Breaking: `GET /events/{id}/site-suggestions` is gone; call `GET /sites/suggestions` with the event's `lat` and `lng`.
+- Breaking: `GET /admin/me` and `GET /users/me/x-handle` are gone; read `is_admin` and `x_handle` on `GET /auth/me`.
+- Breaking: `GET /users/{username}/events` is gone; call `GET /events?author={username}&status=geolocated&sort=occurred`.
+- Breaking: `UserProfile.geolocations_count` is gone; read `geolocated_count` on `GET /users/{username}/stats`.
 
 ### Fixed
 

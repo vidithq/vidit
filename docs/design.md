@@ -881,7 +881,7 @@ flowchart LR
   the Version note in its popover, the geolocators byline`"]:::shared
   versions["`**POST /events/{id}/versions**
   files the version it supersedes`"]:::core
-  request_write["`**POST /events/{id}/request**
+  request_write["`**PUT /events/{id}/request**
   overwrites in place`"]:::core
 
   request --> publish
@@ -892,7 +892,7 @@ flowchart LR
   save --> versions
 ```
 
-[`EventEditForm`](../frontend/src/components/geolocations/edit/EventEditForm.tsx) takes its shape from the row's status, so `/events/{id}/edit` is one address for the publish and every correction. A write posts the version the form loaded, so a row that moved meanwhile answers a conflict.
+[`EventEditForm`](../frontend/src/components/event-form/edit/EventEditForm.tsx) takes its shape from the row's status, so `/events/{id}/edit` is one address for the publish and every correction. A write posts the version the form loaded, so a row that moved meanwhile answers a conflict.
 
 - A request is anyone's to publish. A detection is its owner's.
 - **Save version N** names the version it creates, so you see what you are about to add.
@@ -1075,7 +1075,7 @@ flowchart LR
   gc["`**GET /collections/{id}**`"]:::core
   gce["`**GET /collections/{id}/events**
   walked to the end once`"]:::core
-  act["`**POST /collections/{id}/report**
+  act["`**POST /reports**
   **DELETE /collections/{id}**`"]:::core
   ge["`**GET /events/{id}/collections**`"]:::core
   pick["`**GET /events**, **GET /search**
