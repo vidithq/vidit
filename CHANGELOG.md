@@ -11,6 +11,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 ### Fixed
 
 - The models declare every database index, so a generated migration no longer proposes dropping the search, map and partial indexes, and CI fails when the models and the migrated schema differ ([#884](https://github.com/vidithq/vidit/pull/884)).
+- `docs/design.md` holds only the design decisions the code does not state, at under a quarter of its former size, and CI fails a pull request that takes it past its byte budget ([#886](https://github.com/vidithq/vidit/pull/886)).
 
 ## v0.8.3, 2026-11-24
 

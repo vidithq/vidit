@@ -436,6 +436,9 @@ jobs:
       - name: Changelog line length
         run: python3 scripts/changelog.py check
 
+      - name: Design doc byte budget
+        run: make check-design-size
+
   # Lightweight, opinionated guardrail: every PR to `main` must touch
   # at least one file under `docs/`, the reference surface (api /
   # data-model / engineering / design / backups / ingestion). If a change
