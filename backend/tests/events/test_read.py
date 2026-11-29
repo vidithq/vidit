@@ -450,10 +450,11 @@ def test_detected_row_renders_marked_across_surfaces(db, author):
     point = next(r for r in points if r[0] == str(geo.id))
     assert point[5] == 1
 
-    # Detail: status + the distinct detected_from_url provenance link.
+    # Detail: status + the distinct origin and origin_url provenance link.
     detail = client.get(f"/api/v1/events/{geo.id}").json()
     assert detail["status"] == "detected"
-    assert detail["detected_from_url"] == "https://x.com/a/status/1"
+    assert detail["origin"] == "x_bot"
+    assert detail["origin_url"] == "https://x.com/a/status/1"
 
     # List card: carries status too.
     listing = client.get("/api/v1/events").json()

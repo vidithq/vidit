@@ -21,14 +21,13 @@ export type Tag = components["schemas"]["TagRead"];
 /** One row of the conflicts referential (`GET /conflicts`). */
 export type Conflict = components["schemas"]["ConflictRead"];
 
-/** The 4-value event lifecycle: `requested` (open call) → `detected` (machine output, marked
- *  until its owner submits) → `geolocated` (a person vouched for it, then corrected as new
- *  versions) → `closed` (taken back by its owner from any of the three). */
+/** The 4-value event lifecycle: `requested` (open call) → `detected` (imported draft awaiting
+ *  owner review) → `geolocated` (a person vouched for it, then corrected as new versions) →
+ *  `closed` (taken back by its owner from any of the three). */
 export type EventStatus = components["schemas"]["EventRead"]["status"];
 
-/** Which entry produced a detection: the bot, a pasted URL, or an archive backfill. Null on
- *  rows imported before the column existed. */
-export type DetectedVia = NonNullable<components["schemas"]["EventRead"]["detected_via"]>;
+/** How an event entered Vidit: manual submit, X bot/paste, X archive, Azimut, or generic OSA. */
+export type EventOrigin = components["schemas"]["EventRead"]["origin"];
 
 /** Compact point from /events/points: [id, lat, lng, occurred_date, added_date, detected]. Dates
  *  are ISO `YYYY-MM-DD`; `occurred_date` is null when unknown (the scrubber skips such points).

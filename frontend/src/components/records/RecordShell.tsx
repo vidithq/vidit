@@ -25,9 +25,6 @@ export function RecordShell({
   actions,
   panels,
   form,
-  rail,
-  railLabel,
-  narrowRail,
   children,
 }: {
   title: ReactNode;
@@ -38,9 +35,6 @@ export function RecordShell({
   actions?: RecordShellActions;
   panels?: ReactNode;
   form?: ComponentProps<"form">;
-  rail?: ReactNode;
-  railLabel?: string;
-  narrowRail?: ComponentProps<typeof PageShell>["narrowRail"];
   children?: ReactNode;
 }) {
   return (
@@ -55,9 +49,6 @@ export function RecordShell({
         subtitle={subtitle}
         stickyActions={actions?.pinned}
         headerSide={actions?.below ?? null}
-        rail={rail}
-        railLabel={railLabel}
-        narrowRail={narrowRail}
       >
         {panels}
         {children &&

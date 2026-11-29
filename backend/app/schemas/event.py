@@ -18,7 +18,7 @@ from app.models.archive_import_job import ArchiveImportJobStatus
 from app.models.event import (
     TITLE_MAX_LENGTH,
     BeforeClosedStatus,
-    DetectedVia,
+    EventOrigin,
     EventStatus,
     VersionZero,
 )
@@ -279,12 +279,10 @@ class EventRead(BaseModel):
     close_reason: str | None
     # Drives the badge and requested-view routing. NULL while open.
     before_closed_status: BeforeClosedStatus | None
-    # The post a machine detection was imported from (not a source). NULL for
-    # human submits.
-    detected_from_url: str | None
-    # Ingest entry that produced the detection. Read-only, never moved by a
-    # re-import. NULL for human submits and older machine rows.
-    detected_via: DetectedVia | None
+    # How the event entered Vidit. Read-only, never moved after creation.
+    origin: EventOrigin
+    # The post a machine import was read from (not a source). NULL when none.
+    origin_url: str | None
     owner: AuthorRef
     # Who opened the request, kept across fulfilment. NULL for a direct geolocation.
     requested_by: AuthorRef | None

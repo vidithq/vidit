@@ -286,10 +286,10 @@ test.describe("submit", () => {
     await expect(page).toHaveURL(/\/submit\?mode=xpost$/);
 
     // The page's action, top right, outside the form it submits.
-    const createDetection = page
+    const createDraft = page
       .getByRole("complementary", { name: "Actions" })
-      .getByRole("button", { name: "Create the detection" });
-    await expectNarrowViewportLayout(page, createDetection);
+      .getByRole("button", { name: "Create the draft" });
+    await expectNarrowViewportLayout(page, createDraft);
   });
 
   test("opens the OSA import panel from the chooser on a narrow column", async ({ page }) => {

@@ -8,7 +8,7 @@ describe("StatusBadge", () => {
     const { rerender } = render(<StatusBadge status="requested" />);
     expect(screen.getByText("Requested")).toBeInTheDocument();
     rerender(<StatusBadge status="detected" />);
-    expect(screen.getByText("Detected")).toBeInTheDocument();
+    expect(screen.getByText("Draft")).toBeInTheDocument();
     rerender(<StatusBadge status="geolocated" />);
     expect(screen.getByText("Geolocated")).toBeInTheDocument();
     rerender(<StatusBadge status="closed" />);

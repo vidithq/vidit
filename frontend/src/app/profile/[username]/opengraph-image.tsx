@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
 export const alt =
-  "An analyst's portfolio on Vidit: handle, geolocated and detected counts, and followers.";
+  "An analyst's portfolio on Vidit: handle, geolocated and draft counts, and followers.";
 
 export default async function ProfileOpenGraphImage({
   params,

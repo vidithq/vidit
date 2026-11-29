@@ -360,7 +360,7 @@ describe("the Show field", () => {
     fireEvent.focus(line("Show")!);
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
       "Requested",
-      "Detected",
+      "Draft",
       "Geolocated",
       "Sites",
       "Cases",

@@ -18,8 +18,8 @@ describe("/import", () => {
       screen.getByRole("heading", { name: "Import your work from X" }),
     ).toBeInTheDocument();
     for (const heading of [
-      "What makes a detection",
-      "What the detection carries",
+      "What makes a draft",
+      "What the draft carries",
       "Tag @ViditBot on X",
       "Paste a post URL on Vidit",
       "Upload your X archive",

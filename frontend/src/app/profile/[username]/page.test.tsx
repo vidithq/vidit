@@ -104,7 +104,7 @@ const BLOCKS: Record<string, string> = {
   Coverage: "coverage",
   // Edit mode only: this eyebrow titles the inputs.
   "Linked accounts": "linked accounts",
-  "1 detection to review": "detections queue",
+  "1 draft to review": "detections queue",
 };
 
 /** The named blocks, in the order the document puts them. */

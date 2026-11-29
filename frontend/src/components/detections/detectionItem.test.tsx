@@ -29,8 +29,8 @@ function detectionFixture(overrides: Partial<EventDetail> = {}): EventDetail {
     is_graphic: false,
     close_reason: null,
     before_closed_status: null,
-    detected_from_url: "https://x.com/analyst/status/1",
-    detected_via: null,
+    origin: "manual",
+    origin_url: "https://x.com/analyst/status/1",
     owner: ANA,
     tags: [],
     conflicts: [],
@@ -68,15 +68,14 @@ describe("detectionItem", () => {
     expect(row).toHaveAttribute("href", "/profile/ana/detections?id=d1");
   });
 
-  it("says which entry the detection came in from, beside the date and the host", () => {
-    render(<QueueRow detection={detectionFixture({ detected_via: "archive" })} />);
-    expect(screen.getByText("From your archive")).toBeInTheDocument();
+  it("says which origin the draft came in from, beside the date and the host", () => {
+    render(<QueueRow detection={detectionFixture({ origin: "x_archive" })} />);
+    expect(screen.getByText("X archive")).toBeInTheDocument();
   });
 
-  it("says nothing about the entry when the detection predates the record", () => {
-    render(<QueueRow detection={detectionFixture({ detected_via: null })} />);
-    // Absent rather than "Unknown": a triage line is better one segment short than saying nothing.
-    expect(screen.queryByText(/archive|Pasted|bot/)).toBeNull();
+  it("says nothing about the origin when the draft is manual", () => {
+    render(<QueueRow detection={detectionFixture({ origin: "manual" })} />);
+    expect(screen.queryByText(/X archive|X bot|Azimut|OSA file/)).toBeNull();
   });
 
   it("names the one piece an incomplete detection is missing", () => {

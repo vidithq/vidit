@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 import { ApiError } from "@/lib/api";
@@ -71,9 +71,6 @@ export function EventEditForm({
   onDone,
   onCreditChanged,
   panels,
-  rail,
-  railLabel,
-  narrowRail,
 }: {
   geo: EventDetail;
   /** Where a save or a close lands, and the back fallback. A published request opens its event. */
@@ -81,7 +78,7 @@ export function EventEditForm({
   /** Whether the reader owns the row: the close, a request's in-place save and the geolocators
    *  are the owner's. */
   isOwner: boolean;
-  /** Shared taxonomy owned by a multi-row host (the review workspace), so switching detections
+  /** Shared taxonomy owned by a multi-row host (the review workspace), so switching drafts
    *  skips refetching conflicts and tags. */
   taxonomy?: TaxonomyState;
   /** Runs after a publish, version save, or close when the host owns navigation. */
@@ -89,9 +86,6 @@ export function EventEditForm({
   /** Runs after the owner changes the geolocators, so the page rereads the row. */
   onCreditChanged?: () => void;
   panels?: ReactNode;
-  rail?: ReactNode;
-  railLabel?: string;
-  narrowRail?: ComponentProps<typeof EventFormShell>["narrowRail"];
 }) {
   const router = useRouter();
   const { refresh: refreshDetectionCount } = useDetectionsCount();
@@ -192,7 +186,7 @@ export function EventEditForm({
       ? isOwner
         ? "Edit request"
         : "Geolocate request"
-      : "Publish detection";
+      : "Publish draft";
 
   // The version the save produces (live row N becomes N + 1). A change to the Linked sites alone
   // files no version.
@@ -274,9 +268,6 @@ export function EventEditForm({
       backFallback={redirectTo}
       actions={actions}
       panels={panels}
-      rail={rail}
-      railLabel={railLabel}
-      narrowRail={narrowRail}
       formId={EDIT_FORM_ID}
       onSubmit={submit.action.attempt}
       fields={{ row: geo, siteLinks: !isRequest }}

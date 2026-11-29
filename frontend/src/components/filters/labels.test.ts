@@ -10,11 +10,11 @@ describe("filter labels", () => {
   it("offers the Show options each surface lists", () => {
     const values = (surface: "map" | "search" | "feed") =>
       dimensionOptions("show", surface, NO_VOCABULARY).map((o) => o.label);
-    expect(values("map")).toEqual(["Detected", "Geolocated", "Sites"]);
-    expect(values("feed")).toEqual(["Requested", "Detected", "Geolocated"]);
+    expect(values("map")).toEqual(["Draft", "Geolocated", "Sites"]);
+    expect(values("feed")).toEqual(["Requested", "Draft", "Geolocated"]);
     expect(values("search")).toEqual([
       "Requested",
-      "Detected",
+      "Draft",
       "Geolocated",
       "Sites",
       "Cases",

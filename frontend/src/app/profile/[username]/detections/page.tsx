@@ -5,8 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 
 import { DETECTION_EMPTY } from "@/components/detections/detectionItem";
 import {
-  ReviewQueueRail,
-  ReviewQueueSheetBar,
+  ReviewQueueBar,
   type ReviewQueueProps,
 } from "@/components/detections/ReviewQueueRail";
 import { useTaxonomy } from "@/hooks/useTaxonomy";
@@ -33,9 +32,9 @@ export default function DetectionsPage() {
 }
 
 /**
- * The detections review workspace: opens the active detection directly in the edit form beside
- * a persistent sticky right queue rail on `lg+`, and a compact bar with a bottom sheet below `lg`.
- * `?id=<event_id>` selects a detection and stays synced via `router.replace`.
+ * The drafts review workspace: opens the active draft directly in the edit form under
+ * a compact queue bar that steps through drafts and opens the full queue list on demand.
+ * `?id=<event_id>` selects a draft and stays synced via `router.replace`.
  */
 function DetectionsReviewWorkspace() {
   const params = useParams();
@@ -131,7 +130,7 @@ function DetectionsReviewWorkspace() {
 
   if (queueError && !activeQueue) {
     return (
-      <PageShell back backFallback={backHref} title="Detections">
+      <PageShell back backFallback={backHref} title="Drafts">
         <ErrorNotice error={queueError} onRetry={refetchQueue} />
       </PageShell>
     );
@@ -143,7 +142,7 @@ function DetectionsReviewWorkspace() {
 
   if (readyTotal + incompleteTotal === 0) {
     return (
-      <PageShell back backFallback={backHref} title="Detections">
+      <PageShell back backFallback={backHref} title="Drafts">
         <EmptyState variant="boxed">{DETECTION_EMPTY.all}</EmptyState>
       </PageShell>
     );
@@ -153,7 +152,7 @@ function DetectionsReviewWorkspace() {
   const hasNext = currentIndex >= 0 && currentIndex < visibleItems.length - 1;
   const position =
     current !== null
-      ? `Detection ${currentIndex + 1} of ${Math.max(filteredTotal, visibleItems.length)}`
+      ? `Draft ${currentIndex + 1} of ${Math.max(filteredTotal, visibleItems.length)}`
       : null;
 
   const queueProps: ReviewQueueProps = {
@@ -176,20 +175,12 @@ function DetectionsReviewWorkspace() {
     onSelect: selectDetection,
   };
 
-  const rail = <ReviewQueueRail {...queueProps} />;
-  const phoneBar = <ReviewQueueSheetBar {...queueProps} />;
+  const queueBar = <ReviewQueueBar {...queueProps} />;
 
   if (!current) {
     return (
-      <PageShell
-        back
-        backFallback={backHref}
-        title="Detections"
-        rail={rail}
-        railLabel="Detection queue"
-        narrowRail="hidden"
-      >
-        {phoneBar}
+      <PageShell back backFallback={backHref} title="Drafts">
+        {queueBar}
         <EmptyState variant="boxed">{DETECTION_EMPTY[readiness]}</EmptyState>
       </PageShell>
     );
@@ -203,10 +194,7 @@ function DetectionsReviewWorkspace() {
       taxonomy={taxonomy}
       onDone={handleDone}
       onCreditChanged={refetchQueue}
-      panels={phoneBar}
-      rail={rail}
-      railLabel="Detection queue"
-      narrowRail="hidden"
+      panels={queueBar}
     />
   );
 }

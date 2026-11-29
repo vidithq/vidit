@@ -182,8 +182,8 @@ def build_event_read(geo: Event) -> EventRead:
         hidden_at=geo.hidden_at,
         version_no=geo.version_no,
         close_reason=geo.close_reason,
-        detected_from_url=geo.detection.from_url if geo.detection is not None else None,
-        detected_via=geo.detection.via if geo.detection is not None else None,
+        origin=geo.origin,
+        origin_url=geo.detection.from_url if geo.detection is not None else None,
         requested_by=(
             geo.requested_by
             if geo.requested_by is not None and geo.requested_by.deleted_at is None

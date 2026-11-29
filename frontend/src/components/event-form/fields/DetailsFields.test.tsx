@@ -48,26 +48,46 @@ describe("DetailsFields", () => {
     expect(setEventDate).toHaveBeenCalledWith("2026-03-14");
   });
 
-  it("turns the provenance URL into a link, without an editable field", () => {
-    render(<DetailsFields {...baseProps} detectedFromUrl="https://x.com/analyst/status/1" />);
+  it("turns the origin URL into a link with the origin badge, without an editable field", () => {
+    render(
+      <DetailsFields
+        {...baseProps}
+        origin="x_bot"
+        originUrl="https://x.com/analyst/status/1"
+      />
+    );
     const link = screen.getByRole("link", { name: "https://x.com/analyst/status/1" });
     expect(link).toHaveAttribute("href", "https://x.com/analyst/status/1");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(screen.queryByDisplayValue("https://x.com/analyst/status/1")).toBeNull();
     expect(screen.getByText(/provenance, can't change/)).toBeInTheDocument();
-    expect(screen.getByText("Detected from")).toBeInTheDocument();
+    expect(screen.getByText("Origin")).toBeInTheDocument();
+    expect(screen.getByText("X bot")).toBeInTheDocument();
+  });
+
+  it("renders a read-only origin pill when origin is non-manual with no origin URL", () => {
+    render(<DetailsFields {...baseProps} origin="azimut" originUrl={null} />);
+    expect(screen.getByText("Origin")).toBeInTheDocument();
+    expect(screen.getByText("Azimut")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("labels a bot-opened request's provenance as where it was requested from", () => {
     render(
-      <DetailsFields {...baseProps} detectedFromUrl="https://x.com/a/status/1" openedAsRequest />
+      <DetailsFields
+        {...baseProps}
+        origin="x_bot"
+        originUrl="https://x.com/a/status/1"
+        openedAsRequest
+      />
     );
     expect(screen.getByText("Requested from")).toBeInTheDocument();
   });
 
-  it("renders no provenance field when there is no provenance URL", () => {
-    render(<DetailsFields {...baseProps} />);
+  it("renders no origin field for a manual event with no provenance URL", () => {
+    render(<DetailsFields {...baseProps} origin="manual" originUrl={null} />);
+    expect(screen.queryByText("Origin")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
   });
 });

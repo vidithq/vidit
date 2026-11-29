@@ -352,3 +352,11 @@ def test_event_owner_osa_id_uniqueness(db, author, second_user):
     finally:
         db.delete(first)
         db.commit()
+
+
+def test_event_origin_check_rejects_unknown_value(db, author):
+    bad = _bare_event(db, author=author, status=STATUS_REQUESTED, origin="telegram")
+    db.add(bad)
+    with pytest.raises(IntegrityError, match="ck_events_origin_valid"):
+        db.commit()
+    db.rollback()

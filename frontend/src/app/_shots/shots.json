@@ -13,7 +13,7 @@
         { "target": "aside a[href=\"/requests\"]", "place": "right", "label": "Requests: footage nobody has placed yet." },
         { "target": "aside a[href=\"/feed\"]", "place": "right", "label": "Feed: what the analysts you follow publish." },
         { "target": "aside a[href=\"/search\"]", "place": "right", "label": "Search, then About, which holds the guides." },
-        { "target": "aside a[href^=\"/profile/\"]", "place": "right", "label": "Your profile, with your Detections queue." },
+        { "target": "aside a[href^=\"/profile/\"]", "place": "right", "label": "Your profile, with your Drafts queue." },
         { "target": "aside a[href=\"/notifications\"]", "place": "right", "label": "Notifications, then Settings." },
         { "target": "aside button[aria-label=\"Collapse sidebar\"]", "place": "right", "label": "Show or hide the labels." }
       ]

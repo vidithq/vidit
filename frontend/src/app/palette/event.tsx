@@ -18,7 +18,9 @@ import {
 } from "@/components/records/PublishActions";
 import { SourcesField } from "@/components/sources/SourcesField";
 import { eventPanelContent } from "@/components/event/EventDetailBody";
+import { OriginBadge } from "@/components/event/OriginBadge";
 import { MapPanelBody } from "@/components/map/MapSidePanel";
+import { EVENT_ORIGINS } from "@/lib/api-constants";
 import { sourceDraftFrom, type Source, type SourceDraft } from "@/lib/sources";
 import { EventShellPreview } from "./eventShellDemo";
 import { MOCK_CONTEXT_SOURCE, MOCK_DETAIL, MOCK_SOURCE, Variant, type PaletteCategory } from "./shared";
@@ -125,13 +127,28 @@ export const EVENT: PaletteCategory = {
   entries: [
     { entry: "EventShell", tier: "high", demo: <EventShellPreview /> },
     {
+      entry: "OriginBadge", tier: "high",
+      demo: (
+        <div className="flex flex-wrap items-center gap-3">
+          {EVENT_ORIGINS.filter((origin) => origin !== "manual").map((origin) => (
+            <OriginBadge
+              key={origin}
+              origin={origin}
+              url={origin === "x_bot" ? "https://x.com/analyst/status/1234567890" : null}
+            />
+          ))}
+        </div>
+      ),
+    },
+    {
       entry: "MapPanelBody / eventPanelContent", tier: "high",
       demo: (
         <div className="w-[380px] max-w-full space-y-4">
           <MapPanelBody
             content={eventPanelContent({
               ...MOCK_DETAIL,
-              detected_from_url: "https://x.com/analyst/status/1234567890",
+              origin: "x_bot",
+              origin_url: "https://x.com/analyst/status/1234567890",
             })}
           />
         </div>

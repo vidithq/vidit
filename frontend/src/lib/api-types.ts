@@ -3877,10 +3877,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** Detected From Url */
-            detected_from_url: string | null;
-            /** Detected Via */
-            detected_via: ("bot" | "paste" | "archive") | null;
             /** Geolocated At */
             geolocated_at: string | null;
             /** Geolocators */
@@ -3898,6 +3894,13 @@ export interface components {
             occurred_date: string | null;
             /** Occurred Time */
             occurred_time: string | null;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "manual" | "x_bot" | "x_archive" | "azimut" | "osa";
+            /** Origin Url */
+            origin_url: string | null;
             owner: components["schemas"]["AuthorRef"];
             /** Proof */
             proof: string | null;

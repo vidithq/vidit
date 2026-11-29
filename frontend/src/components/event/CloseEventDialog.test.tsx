@@ -30,7 +30,7 @@ describe("CloseEventDialog", () => {
     expect(screen.getByText(/Closing takes this request back/)).toBeInTheDocument();
   });
 
-  it("names the row it closes: a detection", () => {
+  it("names the row it closes: a draft", () => {
     render(
       <CloseEventDialog
         eventId="e1"
@@ -41,7 +41,7 @@ describe("CloseEventDialog", () => {
     );
     expect(screen.getByText("Close reason")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Close this detection" })
+      screen.getByRole("button", { name: "Close this draft" })
     ).toBeInTheDocument();
   });
 
@@ -76,7 +76,7 @@ describe("CloseEventDialog", () => {
     fireEvent.change(screen.getByLabelText("Close reason"), {
       target: { value: "  AI-generated image  " },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Close this detection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close this draft" }));
     await waitFor(() =>
       expect(mockClose).toHaveBeenCalledWith("e1", "AI-generated image")
     );

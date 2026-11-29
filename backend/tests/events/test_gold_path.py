@@ -168,7 +168,8 @@ def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_cod
         detail = client.get(f"/api/v1/events/{event_id}")
         assert detail.status_code == 200
         assert detail.json()["status"] == STATUS_DETECTED
-        assert detail.json()["detected_from_url"] == row.detection.from_url
+        assert detail.json()["origin"] == "x_archive"
+        assert detail.json()["origin_url"] == row.detection.from_url
 
         points = {p[0]: p for p in client.get(f"/api/v1/events/points?bbox={WORLD_BBOX}").json()}
         assert points[event_id][5] == 1  # the ``detected`` marker flag

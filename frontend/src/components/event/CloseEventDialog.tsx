@@ -22,7 +22,7 @@ import { FORM_LABEL } from "@/components/ui/form-styles";
  */
 const CLOSE_NOUN: Partial<Record<EventStatus, string>> = {
   requested: "request",
-  detected: "detection",
+  detected: "draft",
   geolocated: "geolocation",
 };
 

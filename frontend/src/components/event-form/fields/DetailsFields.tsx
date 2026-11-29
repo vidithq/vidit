@@ -2,14 +2,18 @@
 
 import type { Dispatch, SetStateAction } from "react";
 
+import { OriginBadge } from "@/components/event/OriginBadge";
 import type { TaxonomyState } from "@/hooks/useTaxonomy";
 import { Card } from "@/components/ui/Card";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { DateTimeInput } from "@/components/ui/DateTimeInput";
 import { FieldLabel } from "@/components/ui/FieldLabel";
+import { LOCKED_FIELD } from "@/components/ui/Input";
 import { TagPicker } from "@/components/event-form/TagPicker";
+import { cn } from "@/lib/cn";
 import { EVENT_FIELDS, provenanceLabel } from "@/lib/eventMeta";
 import { LockedHint } from "@/components/records/LockedHint";
+import type { EventOrigin } from "@/types";
 import { LockedUrl } from "./LockedUrl";
 
 interface DetailsFieldsProps {
@@ -18,9 +22,10 @@ interface DetailsFieldsProps {
   /** "HH:MM", UTC. */
   eventTime: string;
   setEventTime: (v: string) => void;
-  /** A machine detection's provenance, the post it was imported from. Shown read-only (the one
-   *  immutable field). */
-  detectedFromUrl?: string | null;
+  /** Where an imported row entered Vidit. Hidden for manual events without an origin URL. */
+  origin?: EventOrigin | null;
+  /** The post or external URL an imported row came from. Shown read-only. */
+  originUrl?: string | null;
   /** The row carries `requested_by`: the link reads "Requested from". */
   openedAsRequest?: boolean;
   /** The two catalogue fetches (`useTaxonomy`) the conflict and tag fields pick from. */
@@ -34,14 +39,15 @@ interface DetailsFieldsProps {
 }
 
 /** The Details card of every event form, in the order of the event page's Details card: when
- *  the event happened, the provenance link of an imported row, then the conflicts and the tags,
+ *  the event happened, the read-only origin of an imported row, then the conflicts and the tags,
  *  under the conflicts' retryable load error. */
 export function DetailsFields({
   eventDate,
   setEventDate,
   eventTime,
   setEventTime,
-  detectedFromUrl,
+  origin,
+  originUrl,
   openedAsRequest = false,
   taxonomy,
   selectedTagIds,
@@ -50,6 +56,9 @@ export function DetailsFields({
   setSelectedConflictIds,
   conflictInvalid = false,
 }: DetailsFieldsProps) {
+  const effectiveOrigin = origin && origin !== "manual" ? origin : null;
+  const showOrigin = Boolean(effectiveOrigin || originUrl);
+
   return (
     <Card dense>
       {/* One line at every width: two shrinking columns, in the side column and at 320px. */}
@@ -75,15 +84,23 @@ export function DetailsFields({
         </div>
       </div>
 
-      {/* Always locked and populated, so always the link form. */}
-      {detectedFromUrl && (
+      {showOrigin && (
         <div className="space-y-1.5">
           <FieldLabel
-            {...EVENT_FIELDS.detected_from}
-            label={provenanceLabel(openedAsRequest)}
+            {...EVENT_FIELDS.origin}
+            label={provenanceLabel(openedAsRequest && Boolean(originUrl))}
             trailing={<LockedHint>provenance, can&apos;t change</LockedHint>}
           />
-          <LockedUrl href={detectedFromUrl} />
+          {originUrl ? (
+            <LockedUrl
+              href={originUrl}
+              leading={effectiveOrigin ? <OriginBadge origin={effectiveOrigin} /> : undefined}
+            />
+          ) : (
+            <div className={cn(LOCKED_FIELD, "flex items-center")}>
+              <OriginBadge origin={effectiveOrigin} />
+            </div>
+          )}
         </div>
       )}
       {taxonomy.conflictsError && (

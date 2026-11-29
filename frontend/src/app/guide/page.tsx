@@ -78,7 +78,10 @@ function Section({
 
 const STATUSES: { status: EventStatus; note: ReactNode }[] = [
   { status: "geolocated", note: "An analyst placed it and stands behind it." },
-  { status: "detected", note: "Machine-read from an analyst's post on X, not yet vouched for." },
+  {
+    status: "detected",
+    note: "An imported entry awaiting its owner's review before being vouched as Geolocated.",
+  },
   {
     status: "requested",
     note: (
@@ -91,11 +94,11 @@ const STATUSES: { status: EventStatus; note: ReactNode }[] = [
       </>
     ),
   },
-  { status: "closed", note: "A withdrawn request, a rejected detection, or a retracted geolocation." },
+  { status: "closed", note: "A withdrawn request, a discarded draft, or a retracted geolocation." },
 ];
 
 const DETECTION_STEPS = [
-  { title: "An import puts it on the map and in your Detections queue, on your profile." },
+  { title: "An import puts it on the map and in your Drafts queue, on your profile." },
   { title: "You check the coordinates, the source, the proof and the date." },
   { title: "Only you publish it: Publish makes it a geolocation under your name." },
 ];
@@ -147,7 +150,7 @@ export default function GuidePage() {
             </div>
           ))}
         </dl>
-        <h3 className={SUBHEADING}>From detection to geolocation</h3>
+        <h3 className={SUBHEADING}>From draft to geolocation</h3>
         <NumberedSteps steps={DETECTION_STEPS} />
       </Section>
 
@@ -159,7 +162,7 @@ export default function GuidePage() {
             <Link href="/import#detection" className={TEXT_LINK}>
               import guide
             </Link>{" "}
-            says what makes a detection and covers each way in.
+            says what makes a draft and covers each way in.
           </>
         }
       >

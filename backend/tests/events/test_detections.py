@@ -75,7 +75,8 @@ def test_detections_includes_sources_tags_and_conflicts(db, author, conflict, fr
     assert source["capture_device"] is None
     assert [t["name"] for t in item["tags"]] == [free_tag.name]
     assert [c["name"] for c in item["conflicts"]] == [conflict.name]
-    assert item["detected_from_url"] == "https://x.com/a/status/1"
+    assert item["origin"] == "x_bot"
+    assert item["origin_url"] == "https://x.com/a/status/1"
 
 
 def test_detections_ordered_newest_first(db, author):

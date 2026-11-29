@@ -1215,3 +1215,25 @@ def test_a_source_file_already_on_another_event_warns(db, owner):
     )
     assert len(outcome.created) == 1
     assert outcome.warnings[DUPLICATE_MEDIA] == 1
+
+
+@pytest.mark.parametrize(
+    ("via", "status_id", "expected_origin"),
+    [
+        ("archive", "101", "x_archive"),
+        ("bot", "102", "x_bot"),
+        ("paste", "103", "x_bot"),
+    ],
+)
+def test_persist_sets_event_origin_by_via(db, owner, via, status_id, expected_origin):
+    outcome = _persist(
+        db,
+        owner=owner,
+        detections=[_detection(url=f"https://x.com/own/status/{status_id}")],
+        fetch_media=_image_fetcher,
+        via=via,
+    )
+    assert len(outcome.created) == 1
+    row = db.get(Event, outcome.created[0])
+    assert row is not None
+    assert row.origin == expected_origin

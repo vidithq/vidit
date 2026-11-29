@@ -22,11 +22,14 @@ from app.database import integrity_error_constraint
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict
 from app.models.event import (
+    ORIGIN_AZIMUT,
+    ORIGIN_OSA,
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
     STATUS_REQUESTED,
     Event,
+    EventOrigin,
 )
 from app.models.media import Media
 from app.models.source import (
@@ -119,6 +122,17 @@ def _build_source_passive(src_doc: Mapping[str, Any]) -> dict[str, Any]:
         if media_passive:
             passive["media"] = media_passive
     return passive
+
+
+def _osa_event_origin(document: Mapping[str, Any], ev_doc: Mapping[str, Any]) -> EventOrigin:
+    ev_origin = ev_doc.get("origin")
+    tool: Any = ev_origin.get("tool") if isinstance(ev_origin, Mapping) else None
+    if not isinstance(tool, str) or not tool.strip():
+        producer = document.get("producer")
+        tool = producer.get("tool") if isinstance(producer, Mapping) else None
+    if isinstance(tool, str) and "azimut" in tool.lower():
+        return ORIGIN_AZIMUT
+    return ORIGIN_OSA
 
 
 def _build_event_passive(
@@ -777,10 +791,12 @@ def import_osa_payload(
                 geo = existing
                 event_counts.updated += 1
             else:
+                origin = _osa_event_origin(document, ev_doc)
                 if not missing_publish:
                     geo = Event(
                         owner_id=current_user.id,
                         status=STATUS_GEOLOCATED,
+                        origin=origin,
                         version_no=1,
                         geolocated_at=now,
                     )
@@ -789,6 +805,7 @@ def import_osa_payload(
                     geo = Event(
                         owner_id=current_user.id,
                         status=STATUS_DETECTED,
+                        origin=origin,
                         version_no=0,
                         detected_at=now,
                     )

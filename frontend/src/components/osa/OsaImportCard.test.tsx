@@ -77,7 +77,7 @@ describe("OsaImportCard", () => {
     expect(status).toHaveTextContent("Cases: 1 created");
     expect(status).toHaveTextContent("Sources: 3 created, 1 reused");
     expect(status).toHaveTextContent("Event e2 landed as detected because it has no proof image.");
-    expect(screen.getByRole("link", { name: "Review detections" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Review drafts" })).toHaveAttribute(
       "href",
       "/profile/ana/detections",
     );

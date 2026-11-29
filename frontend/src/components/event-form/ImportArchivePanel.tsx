@@ -39,10 +39,10 @@ import { FilePreviewCard } from "@/components/records/FilePreviewCard";
 function importSummary(job: ArchiveImportJob): string {
   const parts: string[] = [];
   if (job.created > 0) {
-    parts.push(`${countLabel(job.created, "detection")} ready for review`);
+    parts.push(`${countLabel(job.created, "draft")} ready for review`);
   }
   if (job.updated > 0) {
-    parts.push(`${countLabel(job.updated, "detection")} updated`);
+    parts.push(`${countLabel(job.updated, "draft")} updated`);
   }
   if (job.skipped > 0) {
     parts.push(`${formatNumber(job.skipped)} already imported`);
@@ -194,7 +194,7 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
         <p className="text-sm text-neutral-200">
           Your archive is uploaded and the import is still running in the background.
           You can leave this page: we&apos;ll email you when it finishes, and new
-          detections land in your review queue as they&apos;re created.
+          drafts land in your review queue as they&apos;re created.
         </p>
         <div className="flex flex-wrap gap-3 pt-1">
           <Link
@@ -202,7 +202,7 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
             className={buttonClasses("primary")}
           >
             <ActionIcon action="review" />
-            Open the detections queue
+            Open the drafts queue
           </Link>
         </div>
       </div>
@@ -377,7 +377,7 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
                         ? `Everything in that archive is already imported (${result.skipped} ${
                             result.skipped === 1 ? "geolocation" : "geolocations"
                           }).`
-                        : "No geolocations found in that archive. Posts with a coordinate in their text become detections."}
+                        : "No geolocations found in that archive. Posts with a coordinate in their text become drafts."}
                   </p>
                 )}
                 <div className="flex flex-wrap gap-3">
@@ -387,7 +387,7 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
                       className={buttonClasses("primary")}
                     >
                       <ActionIcon action="review" />
-                      Review your detections
+                      Review your drafts
                     </Link>
                   ) : (
                     <Button

@@ -28,7 +28,15 @@ from app.core.constants import (
 from app.main import app
 from app.models.api_token import LABEL_MAX_LENGTH
 from app.models.conflict import CONFLICT_ESCAPE_NAME
-from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGTH, EventStatus
+from app.models.event import (
+    LAT_MAX,
+    LAT_MIN,
+    LNG_MAX,
+    LNG_MIN,
+    TITLE_MAX_LENGTH,
+    EventOrigin,
+    EventStatus,
+)
 from app.models.notification import NOTIFICATION_KIND_LABELS
 from app.models.source import (
     EVIDENCE_ROLES,
@@ -100,6 +108,7 @@ def frontend_constants() -> dict[str, object]:
         "CSRF_COOKIE": CSRF_COOKIE,
         "CSRF_HEADER": CSRF_HEADER,
         "DISPLAY_DEFAULTS": DISPLAY_DEFAULTS.model_dump(),
+        "EVENT_ORIGINS": list(get_args(EventOrigin)),
         "EVENT_STATUSES": list(get_args(EventStatus)),
         "EVENT_TITLE_MAX_LEN": TITLE_MAX_LENGTH,
         "EVIDENCE_ROLES": list(EVIDENCE_ROLES),

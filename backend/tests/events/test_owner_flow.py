@@ -185,7 +185,7 @@ def test_geolocate_accepts_missing_occurred_date(db, author, conflict):
 def test_geolocate_applies_the_sources_and_forbids_provenance_and_state_fields(
     db, author, conflict
 ):
-    """``detected_from_url`` (provenance) and ``status`` are not writable fields: sending them
+    """``origin_url`` (provenance), ``origin``, and ``status`` are not writable fields: sending them
     422s under ``extra="forbid"``. A clean write updates sources while keeping provenance."""
     geo = make_detection(db, author, with_media=True)
     rejected = client.post(
@@ -194,7 +194,8 @@ def test_geolocate_applies_the_sources_and_forbids_provenance_and_state_fields(
             author,
             conflict,
             geo,
-            detected_from_url="https://evil.example/swap",
+            origin_url="https://evil.example/swap",
+            origin="manual",
             status="detected",
         ),
         headers=login_as(client, author),
@@ -216,7 +217,8 @@ def test_geolocate_applies_the_sources_and_forbids_provenance_and_state_fields(
     assert [link["url"] for link in body["sources"][0]["links"]] == [
         "https://example.com/new-source"
     ]
-    assert body["detected_from_url"] == DETECTION_URL  # immutable
+    assert body["origin"] == "x_bot"  # immutable
+    assert body["origin_url"] == DETECTION_URL  # immutable
     assert body["status"] == "geolocated"
 
 

@@ -739,8 +739,8 @@ def test_edit_request_keeps_the_provenance_of_a_bot_opened_row(db, author):
 
     response = _edit_request(request, author)
     assert response.status_code == 200, response.text
-    assert response.json()["detected_from_url"] == provenance.url
-    assert response.json()["detected_via"] == "bot"
+    assert response.json()["origin"] == "x_bot"
+    assert response.json()["origin_url"] == provenance.url
 
     db.expire_all()
     edited = db.query(Event).filter(Event.id == request_id).one()

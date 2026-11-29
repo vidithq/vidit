@@ -1,14 +1,14 @@
 import Link from "next/link";
-import { ArrowRight, Bot } from "lucide-react";
+import { ArrowRight, FilePen } from "lucide-react";
 
 import { ACCENT_SURFACE } from "@/components/ui/styles";
 import { Dot } from "@/components/ui/Dot";
 import { countLabel } from "@/lib/format";
 import { detectionsQueueHref } from "@/lib/routes";
 
-/** Own-profile entry into the detections list: the count of machine-`detected` geolocations to
+/** Own-profile entry into the drafts list: the count of `detected` draft events to
  * review, linking to `/profile/{username}/detections`. The parent renders it only when
- * `count > 0`. Accent-tinted like `StatusBadge`, the same "machine, pending" signal. */
+ * `count > 0`. Accent-tinted like `StatusBadge`, the same pending draft signal. */
 export function DetectionsEntry({
   username,
   count,
@@ -23,12 +23,12 @@ export function DetectionsEntry({
     >
       <div className="flex items-center gap-3">
         <span className={`relative flex size-9 shrink-0 items-center justify-center rounded-full ${ACCENT_SURFACE}`}>
-          <Bot size={18} />
+          <FilePen size={18} />
           {/* Same orange dot as the sidebar profile row, tying the nudge to this block. */}
           <Dot className="absolute -top-0.5 -right-0.5 size-2.5 ring-2 ring-neutral-950" />
         </span>
         <p className="text-sm font-medium text-neutral-100">
-          {countLabel(count, "detection")} to review
+          {countLabel(count, "draft")} to review
         </p>
       </div>
       <ArrowRight

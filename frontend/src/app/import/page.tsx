@@ -31,7 +31,7 @@ import { Shot } from "../_shots/Shot";
 
 const TITLE = "Import your work from X";
 const DESCRIPTION =
-  "Tag @ViditBot, paste a post URL, or upload your X archive. Vidit reads your posts and creates a detection for each geolocation, with its coordinates, source, media and proof.";
+  "Tag @ViditBot, paste a post URL, or upload your X archive. Vidit reads your posts and creates a draft for each geolocation, with its coordinates, source, media and proof.";
 
 export const metadata: Metadata = staticPageMetadata({
   path: "/import",
@@ -89,12 +89,12 @@ export default function ImportGuidePage() {
       <Card as="section">
         <p className={BODY}>
           Vidit reads the geolocations you already publish on X and creates a
-          detection for each one. There are three ways in and one engine behind
+          draft for each one. There are three ways in and one engine behind
           them, so a post reads the same whichever you use. There is no format
           to learn: write your post as you always do.
         </p>
         <h2 id="detection" className={SECTION}>
-          What makes a detection
+          What makes a draft
         </h2>
         <p className={BODY}>
           Two conditions, the same for every entry. The post is yours: it comes
@@ -106,7 +106,7 @@ export default function ImportGuidePage() {
           so the bot climbs your own posts, up to three, until it finds the one
           carrying the coordinate.
         </p>
-        <h2 className={SECTION}>What the detection carries</h2>
+        <h2 className={SECTION}>What the draft carries</h2>
         <figure className="grid items-start gap-4 sm:grid-cols-2">
           <MockPost
             {...MOCK_ANALYST}
@@ -124,7 +124,7 @@ export default function ImportGuidePage() {
             <NumberedSteps steps={CARRIES} />
           </figcaption>
         </figure>
-        <h3 className={SECTION}>If a detection looks wrong</h3>
+        <h3 className={SECTION}>If a draft looks wrong</h3>
         <ul className={LIST}>
           <li>
             <span className="text-neutral-100">Coordinates:</span> decimal
@@ -162,13 +162,13 @@ export default function ImportGuidePage() {
           </li>
         </ul>
         <p className={NOTE}>
-          A detection then follows the{" "}
+          A draft then follows the{" "}
           <Link href="/guide#statuses" className={TEXT_LINK}>
-            path from detection to geolocation
+            path from draft to geolocation
           </Link>
-          . A post carrying several coordinates makes one detection each,
+          . A post carrying several coordinates makes one draft each,
           sharing every other field. Importing the same geolocation again reuses
-          the first detection, and one you already published or rejected stays
+          the first draft, and one you already published or discarded stays
           as it is, so re-running an import is always safe.
         </p>
         <h2 className={SECTION}>Three ways in</h2>
@@ -195,7 +195,7 @@ export default function ImportGuidePage() {
         </h2>
         <p className={BODY}>
           Upload your official X export and every geolocation you already
-          published comes back as a detection. This is the only entry that reads
+          published comes back as a draft. This is the only entry that reads
           your whole history at once, and the only entry that stitches full self
           threads, so a coordinate you posted three replies down still lands
           beside the source you posted at the top.
@@ -214,7 +214,7 @@ export default function ImportGuidePage() {
         </p>
         <p className={NOTE}>
           An export runs as a background job, so you can close the page. Vidit
-          emails you the outcome when it finishes: how many detections were
+          emails you the outcome when it finishes: how many drafts were
           created, updated and skipped, and how many need a source or carry
           several coordinates. To resume an import that failed, upload the same
           export again.
@@ -232,7 +232,7 @@ export default function ImportGuidePage() {
             Submit
           </Link>
           , pick <span className="text-neutral-100">From an X post</span> and
-          paste the link to one of your own posts. The detection is created
+          paste the link to one of your own posts. The draft is created
           while you wait; the review opens on it when nothing needs your
           attention, otherwise the page tells you what does. For a third
           party&apos;s footage, use the plain submit form with a source URL.
@@ -250,7 +250,7 @@ export default function ImportGuidePage() {
           Tag @ViditBot on X
         </h2>
         <p className={BODY}>
-          Tag @ViditBot on a geolocation post and the detection appears on Vidit
+          Tag @ViditBot on a geolocation post and the draft appears on Vidit
           within seconds. You do not leave your feed and you retype nothing. The
           bot stays silent for a handle not linked to a Vidit account. It reads
           public posts only, so a tag from a protected account imports nothing. Replying to a
@@ -262,7 +262,7 @@ export default function ImportGuidePage() {
           <h3 className={TILE_TITLE}>Your post, then your own reply</h3>
           <p className={`mt-1.5 mb-4 ${NOTE}`}>
             Post the geolocation, then reply to yourself with the source and the
-            tag. The bot reads both posts as one, and the detection is filed
+            tag. The bot reads both posts as one, and the draft is filed
             under the first of them, so tagging either one imports the same
             geolocation once. This is also how you import a post you published
             earlier. The coordinate, the source link and the tag can also sit on
@@ -327,16 +327,16 @@ export default function ImportGuidePage() {
           </div>
         </div>
         <p className={NOTE}>
-          The bot answers in-thread with your detection&apos;s reference and
+          The bot answers in-thread with your draft&apos;s reference and
           with what to fix at review: an empty source, several coordinates, a
           missing footage file or post date, or media already on Vidit. When
           nothing imports, it names why, a mirror with no clip attached
           included. Replies are capped per hour, so a burst of tags still
-          creates every detection while some of them go unanswered.
+          creates every draft while some of them go unanswered.
         </p>
         <div className="sm:max-w-md">
           <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>
-            {"✅ 1 detection saved · ref 94183d44\nReview from your profile"}
+            {"✅ 1 draft saved · ref 94183d44\nReview from your profile"}
           </MockPost>
         </div>
       </Card>
