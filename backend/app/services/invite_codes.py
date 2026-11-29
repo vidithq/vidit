@@ -153,24 +153,29 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
 
 def serialize_invite_codes(db: Session, invites: list[InviteCode]) -> list[AdminInviteCodeRead]:
     redeemers = _redeemer_reads(db, [i.used_by_user for i in invites if i.used_by_user is not None])
-    return [
-        AdminInviteCodeRead(
-            id=invite.id,
-            code=invite.code,
-            expires_at=invite.expires_at,
-            created_at=invite.created_at,
-            status=invite_code_status(invite),
-            redeemer=redeemers.get(invite.used_by_id) if invite.used_by_id else None,
-            used_at=invite.used_at,
-            x_handle=invite.x_handle,
-            sponsor=(
-                AuthorRef.model_validate(invite.created_by_user)
-                if invite.created_by_user is not None
-                else None
-            ),
+    result: list[AdminInviteCodeRead] = []
+    for invite in invites:
+        status = invite_code_status(invite)
+        result.append(
+            AdminInviteCodeRead(
+                id=invite.id,
+                code=invite.code,
+                expires_at=invite.expires_at,
+                created_at=invite.created_at,
+                status=status,
+                redeemer=redeemers.get(invite.used_by_id) if invite.used_by_id else None,
+                used_at=invite.used_at,
+                x_handle=invite.x_handle,
+                sponsor=(
+                    AuthorRef.model_validate(invite.created_by_user)
+                    if invite.created_by_user is not None
+                    else None
+                ),
+                can_revoke=status == "active",
+                can_delete=invite.used_by_id is None,
+            )
         )
-        for invite in invites
-    ]
+    return result
 
 
 def serialize_invite_code(db: Session, invite: InviteCode) -> AdminInviteCodeRead:

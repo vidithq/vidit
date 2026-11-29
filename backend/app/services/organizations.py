@@ -41,6 +41,7 @@ from app.schemas.organization import (
     OrganizationRead,
     OrganizationUpdate,
 )
+from app.schemas.user import AuthorRef, ExternalLinksRead
 from app.services import audit, notifications, social
 from app.services.row_locks import lock_row
 from app.services.storage import avatar_key_of, sweep_keys
@@ -346,7 +347,7 @@ def appoint_manager(
         target={"organization_id": str(org.id), "slug": org.slug, "user_id": str(user.id)},
     )
     db.commit()
-    return OrganizationMemberRead.model_validate(member)
+    return _member_read(member, manager_count=_live_manager_count(db, org.id))
 
 
 def delete_organization(db: Session, *, actor: User, slug: str) -> None:
@@ -422,13 +423,29 @@ def build_read(db: Session, org: Organization, *, viewer: User | None) -> Organi
         x_handle=org.x_handle,
         bio=org.bio,
         avatar_url=org.avatar_url,
-        external_links=org.external_links or {},
+        external_links=ExternalLinksRead.model_validate(org.external_links or {}),
         created_at=org.created_at,
         member_count=_live_members(db, org.id).count(),
         approval_request_audience=org.approval_request_audience if can_manage else None,
         viewer_role=role,
         viewer_invited=invited,
         viewer_can_manage=can_manage,
+    )
+
+
+def _live_manager_count(db: Session, org_id: uuid.UUID) -> int:
+    return _live_members(db, org_id).filter(OrganizationMember.role == "manager").count()
+
+
+def _member_read(row: OrganizationMember, *, manager_count: int) -> OrganizationMemberRead:
+    assert row.joined_at is not None
+    not_last_manager = row.role != "manager" or manager_count > 1
+    return OrganizationMemberRead(
+        user=AuthorRef.model_validate(row.user),
+        role=row.role,
+        joined_at=row.joined_at,
+        can_leave=not_last_manager,
+        can_demote=row.role == "manager" and manager_count > 1,
     )
 
 
@@ -443,7 +460,8 @@ def list_members(db: Session, org: Organization) -> list[OrganizationMemberRead]
         )
         .all()
     )
-    return [OrganizationMemberRead.model_validate(row) for row in rows]
+    manager_count = sum(1 for row in rows if row.role == "manager")
+    return [_member_read(row, manager_count=manager_count) for row in rows]
 
 
 def list_memberships(db: Session, user: User) -> list[OrganizationMembershipRead]:
@@ -568,10 +586,8 @@ def _member_or_404(db: Session, org: Organization, username: str) -> Organizatio
     return member
 
 
-# Mirrored by frontend OrganizationMembers.tsx lastManager; change both.
 def _guard_last_manager(db: Session, org: Organization, member: OrganizationMember) -> None:
-    managers = _live_members(db, org.id).filter(OrganizationMember.role == "manager")
-    if member.role == "manager" and managers.count() <= 1:
+    if member.role == "manager" and _live_manager_count(db, org.id) <= 1:
         raise LastManagerError("The last org manager cannot leave or be demoted")
 
 
@@ -583,7 +599,8 @@ def change_role(
     if role == "member":
         _guard_last_manager(db, org, member)
     member.role = role
-    return OrganizationMemberRead.model_validate(member)
+    db.flush()
+    return _member_read(member, manager_count=_live_manager_count(db, org.id))
 
 
 def remove_member(db: Session, org: Organization, *, actor: User, username: str) -> None:

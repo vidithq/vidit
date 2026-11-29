@@ -91,6 +91,8 @@ class AdminInviteCodeRead(BaseModel):
     # NULL while unredeemed, and once that account is erased.
     redeemer: AdminInviteRedeemerRead | None
     used_at: datetime | None
+    can_revoke: bool
+    can_delete: bool
 
 
 class AdminUserRead(BaseModel):

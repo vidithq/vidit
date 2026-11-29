@@ -98,7 +98,12 @@ const ROUTES: [RegExp, unknown][] = [
   [new RegExp(`^/events/${EVENT_ID}$`), EVENT],
   [
     new RegExp(`^/events/${EVENT_ID}/approvals$`),
-    { items: EVENT_APPROVALS, viewer_can_approve: false },
+    {
+      items: EVENT_APPROVALS,
+      viewer_can_approve: false,
+      eligible_organizations: [],
+      viewer_can_request_approval: false,
+    },
   ],
   // The event's site links: none, so the page shows no Sites block.
   [new RegExp(`^/events/${EVENT_ID}/site-links$`), []],

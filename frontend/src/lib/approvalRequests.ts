@@ -1,7 +1,5 @@
 import { apiFetch } from "./api";
 import type { components } from "./api-types";
-import { creditedAuthors } from "./geolocatorCredit";
-import type { AuthorRef as Author } from "@/types";
 import { APPROVAL_REQUEST_AUDIENCE_DEFAULT } from "./api-constants";
 
 export type ApprovalRequest = components["schemas"]["ApprovalRequestRead"];
@@ -70,14 +68,4 @@ export function declineApprovalRequest(eventId: string, requestId: string): Prom
   return apiFetch<ApprovalRequest>(`${approvalRequestsPath(eventId)}/${requestId}/decline`, {
     method: "POST",
   });
-}
-
-/** Whether `userId` may ask for approval of `event`: a published event they are credited on.
- *  Mirrors backend services/approval_requests._require_requester; change both. */
-export function canRequestApproval(
-  event: { status: string; owner: Author; geolocators: Author[] },
-  userId: string | undefined,
-): boolean {
-  if (!userId || event.status !== "geolocated") return false;
-  return creditedAuthors(event).some((a) => a.id === userId);
 }

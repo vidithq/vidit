@@ -43,7 +43,16 @@ beforeEach(() => {
       rows = [];
       return Promise.resolve(undefined);
     }
-    return Promise.resolve(path === ALL ? { items: rows, viewer_can_approve: false } : []);
+    return Promise.resolve(
+      path === ALL
+        ? {
+            items: rows,
+            viewer_can_approve: false,
+            eligible_organizations: [],
+            viewer_can_request_approval: false,
+          }
+        : [],
+    );
   });
 });
 
@@ -74,7 +83,16 @@ describe("deleting an approval", () => {
         rows = [];
         return Promise.resolve(undefined);
       }
-      return Promise.resolve(path === V1 ? { items: rows, viewer_can_approve: false } : []);
+      return Promise.resolve(
+        path === V1
+          ? {
+              items: rows,
+              viewer_can_approve: false,
+              eligible_organizations: [],
+              viewer_can_request_approval: false,
+            }
+          : [],
+      );
     });
     const { container } = render(<VersionApprovals event={event} versionNo={1} />);
     fireEvent.click(await trash());
@@ -112,7 +130,16 @@ describe("deleting an approval", () => {
     apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
       init?.method === "DELETE"
         ? Promise.reject(new ApiError("not found", 404, "approval_not_found"))
-        : Promise.resolve(path === ALL ? { items: rows, viewer_can_approve: false } : []),
+        : Promise.resolve(
+            path === ALL
+              ? {
+                  items: rows,
+                  viewer_can_approve: false,
+                  eligible_organizations: [],
+                  viewer_can_request_approval: false,
+                }
+              : [],
+          ),
     );
     render(<Panel />);
     fireEvent.click(await trash());

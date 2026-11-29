@@ -16,6 +16,9 @@ from .errors import InvalidTweetUrl
 # ── Hosts ─────────────────────────────────────────────────────────────────
 
 TWITTER_URL_HOST_RE = re.compile(r"^(?:www\.)?(?:x|twitter)\.com$", re.IGNORECASE)
+TWITTER_STATUS_PATH_RE = re.compile(
+    r"^/(?:\w+/status|i/web/status)/[0-9]{1,25}(?:/.*)?$", re.IGNORECASE
+)
 T_CO_HOST_RE = re.compile(r"^t\.co$", re.IGNORECASE)
 TELEGRAM_HOST_RE = re.compile(r"^(?:www\.)?t\.me$", re.IGNORECASE)
 TIKTOK_HOST_RE = re.compile(r"^(?:www\.|m\.)?tiktok\.com$", re.IGNORECASE)
@@ -177,10 +180,7 @@ def tiktok_short_url(url: str) -> str | None:
 
 
 def is_importable_link(url: str) -> bool:
-    """Whether a chaser of ``chase.chase_post`` reads ``url``.
-
-    Mirrored by frontend ``lib/sources.ts::isImportableLink``; change both.
-    """
+    """Whether a chaser of ``chase.chase_post`` reads ``url``."""
     return (
         x_status_id(url) is not None
         or telegram_post_url(url) is not None

@@ -46,16 +46,18 @@ PROVIDER_HOSTS: dict[str, ArchiveProvider] = {
 
 # Wayback replay path ``/web/<timestamp>/<original url>``: up to 14 digits
 # (``YYYYMMDDhhmmss``, truncated on older captures) plus an optional replay
-# modifier (``id_``, ``if_``, ...). Mirrored by `lib/snapshots.ts`.
-_WAYBACK_REPLAY_RE = re.compile(r"^/web/(\d{4,14})(?:[a-z]{2}_)?/(.+)$", re.IGNORECASE)
+# modifier (``id_``, ``if_``, ...). Exported to ``lib/api-constants.ts``.
+WAYBACK_REPLAY_PATTERN = r"^/web/\d{4,14}(?:[a-z]{2}_)?/(.+)$"
+_WAYBACK_REPLAY_RE = re.compile(WAYBACK_REPLAY_PATTERN, re.IGNORECASE)
 
 # archive.today snapshot path: ``/<code>`` (short base62; the ceiling is
 # headroom) or ``/<timestamp>/<original url>`` (see the capture regex).
 _ARCHIVE_TODAY_CODE_RE = re.compile(r"^/([A-Za-z0-9]{4,16})/?$")
 
 # The digit timestamp tells a capture from ``/newest/<url>``, a lookup that
-# resolves to whatever the service holds today. Mirrored by `lib/snapshots.ts`.
-_ARCHIVE_TODAY_CAPTURE_RE = re.compile(r"^/\d{4,14}/.+$")
+# resolves to whatever the service holds today. Exported to ``lib/api-constants.ts``.
+ARCHIVE_TODAY_CAPTURE_PATTERN = r"^/\d{4,14}/(.+)$"
+_ARCHIVE_TODAY_CAPTURE_RE = re.compile(ARCHIVE_TODAY_CAPTURE_PATTERN)
 
 # ``/archive/<id>`` (page) or ``/varchive/<id>`` (video, a YouTube id).
 # Bounded charset and length as an abuse bound, not the exact id grammar.

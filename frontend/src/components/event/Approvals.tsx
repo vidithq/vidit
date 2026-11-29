@@ -170,12 +170,10 @@ export function ApprovalStamps({
 export function ApproveButtons({
   event,
   approvals,
-  memberOf,
   onApproved,
 }: {
   event: EventDetail;
   approvals: ApprovalList;
-  memberOf: OrganizationRef[];
   onApproved: () => void;
 }) {
   const { user } = useAuth();
@@ -204,7 +202,7 @@ export function ApproveButtons({
     },
   );
 
-  const { eligible, organizations } = approveOptions(event, approvals, memberOf, user?.id);
+  const { eligible, organizations } = approveOptions(event, approvals, user?.id);
   if (!eligible && organizations.length === 0 && !approve.error) return null;
 
   const open = (organization: OrganizationRef | null) => {

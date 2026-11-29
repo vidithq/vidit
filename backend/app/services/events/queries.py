@@ -31,6 +31,7 @@ from app.schemas.event import (
     EventList,
     EventListSort,
     EventRead,
+    EventSnapshotRead,
     EventVersionRead,
     PaginatedEventDetails,
     PossibleDuplicateRead,
@@ -159,7 +160,7 @@ def build_version_read(row: EventVersion) -> EventVersionRead:
         edited_by=editor if editor is not None and editor.deleted_at is None else None,
         note=row.note,
         created_at=row.created_at,
-        snapshot=row.snapshot,
+        snapshot=EventSnapshotRead.model_validate(row.snapshot or {}),
         redacted=row.redacted_at is not None,
     )
 

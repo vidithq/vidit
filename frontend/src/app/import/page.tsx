@@ -286,7 +286,7 @@ export default function ImportGuidePage() {
               >
                 <MockPostLink>tiktok.com/@warfootage/video/7</MockPostLink>
                 {"\n"}
-                <MockPostLink>@viditbot</MockPostLink>
+                <MockPostLink>{MOCK_BOT.handle}</MockPostLink>
               </MockPost>
             </div>
           </div>
@@ -316,7 +316,7 @@ export default function ImportGuidePage() {
               {"Drone unit work near the river crossing\n"}
               <MockPostLink>t.me/example_channel/351</MockPostLink>
               {"\n"}
-              <MockPostLink>@viditbot</MockPostLink>
+              <MockPostLink>{MOCK_BOT.handle}</MockPostLink>
             </MockPost>
             <div className="pl-6">
               <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>

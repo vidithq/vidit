@@ -8,7 +8,7 @@ from app.dependencies import DB, CurrentUser, Cursor
 from app.ratelimit import authenticated_read_quota, limiter
 from app.routers._filters import Filters, FiltersWithStatus
 from app.routers._pagination import next_link
-from app.schemas.event import EventList, EventListSort, PaginatedEventDetails
+from app.schemas.event import EventList, EventListSort, MapPointItem, PaginatedEventDetails
 from app.services.event_filters import EventView
 from app.services.events import DetectionReadiness
 from app.services.events import queries as events_queries
@@ -17,7 +17,7 @@ from app.services.pagination import page_size
 router = APIRouter()
 
 
-@router.get("/points")
+@router.get("/points", responses={200: {"model": list[MapPointItem]}})
 @authenticated_read_quota
 @limiter.limit("60/minute")
 def list_points(

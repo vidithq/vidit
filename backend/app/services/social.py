@@ -12,6 +12,7 @@ from app.models.follow import Follow
 from app.models.user import User
 from app.schemas.organization import OrganizationMembershipRead
 from app.schemas.profile import UserProfile
+from app.schemas.user import ExternalLinksRead
 from app.services import notifications
 from app.services.event_filters import (
     EventFilters,
@@ -194,7 +195,7 @@ def build_profile(
         username=user.username,
         bio=user.bio,
         avatar_url=user.avatar_url,
-        external_links=user.external_links or {},
+        external_links=ExternalLinksRead.model_validate(user.external_links or {}),
         created_at=user.created_at,
         organizations=organizations,
         followers_count=followers_count,

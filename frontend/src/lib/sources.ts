@@ -7,6 +7,7 @@ import type { FieldName } from "./fieldHelp";
 import type { ArchivedLink, Media } from "@/types";
 import {
   EVIDENCE_ROLES,
+  IMPORTABLE_LINK_PATTERNS,
   MAX_LINKS_PER_SOURCE,
   MAX_SOURCES_PER_EVENT,
   SOURCE_TITLE_MAX_LEN,
@@ -410,17 +411,17 @@ export async function uploadProofImage(file: File): Promise<Upload[]> {
   return apiFetch<Upload[]>("/uploads", { method: "POST", body: fd });
 }
 
-const X_HOST_RE = /^(?:www\.)?(?:x|twitter)\.com$/i;
-const X_STATUS_PATH_RE = /^\/(?:\w+\/status|i\/web\/status)\/\d+/i;
-const TELEGRAM_HOST_RE = /^(?:www\.)?t\.me$/i;
-const TELEGRAM_POST_PATH_RE = /^\/[A-Za-z0-9_]{1,64}\/\d{1,19}$/;
-const TIKTOK_HOST_RE = /^(?:www\.|m\.)?tiktok\.com$/i;
-const TIKTOK_SHORT_HOST_RE = /^v[mt]\.tiktok\.com$/i;
-const TIKTOK_POST_PATH_RE = /^\/@[A-Za-z0-9_.]{1,64}\/(?:video|photo)\/\d{1,25}\/?$/;
-const TIKTOK_SHORT_PATH_RE = /^\/[A-Za-z0-9]{1,32}\/?$/;
-const TIKTOK_T_PATH_RE = /^\/t\/[A-Za-z0-9]{1,32}\/?$/;
+const X_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.x_host, "i");
+const X_STATUS_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.x_status_path, "i");
+const TELEGRAM_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.telegram_host, "i");
+const TELEGRAM_POST_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.telegram_post_path);
+const TIKTOK_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.tiktok_host, "i");
+const TIKTOK_SHORT_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.tiktok_short_host, "i");
+const TIKTOK_POST_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.tiktok_post_path);
+const TIKTOK_SHORT_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.tiktok_short_path);
+const TIKTOK_T_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.tiktok_t_path);
 
-/** Mirrors backend `tweet_ingest/urls.is_importable_link`; change both. */
+/** Matches backend `tweet_ingest/urls.is_importable_link`. */
 export function isImportableLink(url: string): boolean {
   let parsed: URL;
   try {
@@ -428,13 +429,11 @@ export function isImportableLink(url: string): boolean {
   } catch {
     return false;
   }
+  const isHttp = parsed.protocol === "http:" || parsed.protocol === "https:";
+  if (!isHttp) return false;
   const { hostname: host, pathname: path } = parsed;
   if (X_HOST_RE.test(host)) return X_STATUS_PATH_RE.test(path);
-  const plain =
-    (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-    !parsed.username &&
-    !parsed.password &&
-    !parsed.port;
+  const plain = !parsed.username && !parsed.password && !parsed.port;
   if (!plain) return false;
   if (TELEGRAM_HOST_RE.test(host)) return TELEGRAM_POST_PATH_RE.test(path);
   if (TIKTOK_SHORT_HOST_RE.test(host)) return TIKTOK_SHORT_PATH_RE.test(path);

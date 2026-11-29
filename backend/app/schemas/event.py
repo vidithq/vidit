@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime, time
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import (
     AfterValidator,
@@ -9,6 +9,8 @@ from pydantic import (
     Field,
     StringConstraints,
     field_validator,
+    model_serializer,
+    model_validator,
 )
 
 from app.core.constants import MAX_EVENT_GEOLOCATORS
@@ -20,6 +22,14 @@ from app.models.event import (
     EventStatus,
     VersionZero,
 )
+from app.models.media import MediaKind, MediaRole
+from app.models.source import (
+    CAPTURE_DEVICES,
+    ArchiveProvider,
+    CaptureDevice,
+    PostedAtPrecision,
+    SourceRole,
+)
 from app.schemas import UsernameRef, blank_is_none
 from app.schemas.conflict import ConflictRead
 from app.schemas.media import MediaRead
@@ -29,6 +39,12 @@ from app.schemas.user import AuthorRef
 
 # ``GET /events?sort=``: ``created_at`` then ``id``, descending or ascending.
 EventListSort = Literal["newest", "oldest", "occurred"]
+
+# Compact map marker tuple returned by ``GET /events/points``:
+# ``[id, lat, lng, occurred_date, added_date, detected_flag]``.
+MapPointItem = tuple[uuid.UUID, float, float, date | None, date, Literal[0, 1]]
+
+_SOURCE_ROLES = frozenset(get_args(SourceRole))
 
 
 class PresignedUploadRead(BaseModel):
@@ -93,6 +109,88 @@ VERSION_NOTE_MAX_LENGTH = 280
 CLOSE_REASON_MAX_LENGTH = 2000
 
 
+class EventSnapshotMediaRead(BaseModel):
+    """Stored media metadata inside a version snapshot."""
+
+    id: uuid.UUID
+    storage_url: str
+    role: MediaRole | None = None
+    kind: MediaKind | None = None
+    sha256: str | None = None
+    original_sha256: str | None = None
+    mime: str | None = None
+    original_filename: str | None = None
+
+
+class EventSnapshotConflictRead(BaseModel):
+    """Stored conflict reference inside a version snapshot."""
+
+    id: uuid.UUID
+    name: str
+
+
+class EventSnapshotSourceLinkRead(BaseModel):
+    """One link of a snapshotted source (``services/versions.source_entry``)."""
+
+    url: str
+    posted_at: datetime | None = None
+    posted_at_precision: PostedAtPrecision | None = None
+    snapshot_url: str | None = None
+    archive_provider: ArchiveProvider | None = None
+    archived_at: datetime | None = None
+
+
+class EventSnapshotSourceRead(BaseModel):
+    """One snapshotted source (``services/versions.source_entry``).
+
+    Historical rows filed before the shared-source migration may store ``level``
+    and ``kind`` instead of ``role`` and ``capture_device``; the pre-validator
+    promotes valid values into the current fields.
+    """
+
+    title: str | None = None
+    role: SourceRole | None = None
+    capture_device: CaptureDevice | None = None
+    captured_at: datetime | None = None
+    capture_position: CoordsRead | None = None
+    is_graphic: bool | None = None
+    links: list[EventSnapshotSourceLinkRead] = Field(default_factory=list)
+    tags: list[TagRead] = Field(default_factory=list)
+    media: EventSnapshotMediaRead | None = None
+    osa_extensions: dict[str, Any] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _promote_legacy_fields(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        data = dict(value)
+        if data.get("role") is None and data.get("level") in _SOURCE_ROLES:
+            data["role"] = data["level"]
+        if data.get("capture_device") is None and data.get("kind") in CAPTURE_DEVICES:
+            data["capture_device"] = data["kind"]
+        return data
+
+
+class EventSnapshotRead(BaseModel):
+    """Superseded event state stored on ``EventVersion.snapshot``.
+
+    Tolerant defaults accept historical snapshots and empty ``{}`` redacted
+    snapshots cleanly.
+    """
+
+    title: str | None = None
+    coords: CoordsRead | None = None
+    occurred_date: date | None = None
+    occurred_time: time | None = None
+    sources: list[EventSnapshotSourceRead] = Field(default_factory=list)
+    tags: list[TagRead] = Field(default_factory=list)
+    conflicts: list[EventSnapshotConflictRead] = Field(default_factory=list)
+    proof: str | None = None
+    proof_media: list[EventSnapshotMediaRead] = Field(default_factory=list)
+    osa_extensions: dict[str, Any] | None = None
+
+
 class EventVersionRead(BaseModel):
     """One superseded version of an event.
 
@@ -112,11 +210,19 @@ class EventVersionRead(BaseModel):
     note: str | None
     created_at: datetime
     # ``{}`` on a redacted version.
-    snapshot: dict[str, Any]
+    snapshot: EventSnapshotRead
     # Whether an admin blanked this version; the row and number stay.
     redacted: bool
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_serializer(mode="wrap")
+    def _serialize_snapshot(self, handler):
+        data = handler(self)
+        data["snapshot"] = (
+            {} if self.redacted else self.snapshot.model_dump(exclude_unset=True, mode="json")
+        )
+        return data
 
 
 class EventVersionList(BaseModel):

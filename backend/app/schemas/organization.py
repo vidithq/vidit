@@ -8,7 +8,7 @@ from app.models.organization import OrganizationRole
 from app.models.user_preferences import ApprovalRequestAudience
 from app.schemas import UsernameRef
 from app.schemas.admin import XHandle
-from app.schemas.user import AuthorRef, UserUpdate
+from app.schemas.user import AuthorRef, ExternalLinksRead, UserUpdate
 
 # Lowercase letters, digits and inner hyphens, 2 to 50 characters.
 ORGANIZATION_SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$")
@@ -45,7 +45,7 @@ class OrganizationRead(BaseModel):
     x_handle: str | None
     bio: str | None
     avatar_url: str | None
-    external_links: dict[str, str | None]
+    external_links: ExternalLinksRead
     created_at: datetime
     member_count: int
     approval_request_audience: ApprovalRequestAudience | None
@@ -89,6 +89,8 @@ class OrganizationMemberRead(BaseModel):
     user: AuthorRef
     role: OrganizationRole
     joined_at: datetime
+    can_leave: bool
+    can_demote: bool
 
     model_config = ConfigDict(from_attributes=True)
 

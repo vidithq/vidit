@@ -5,6 +5,11 @@ import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { TEXT_LINK } from "@/components/ui/styles";
+import {
+  CONFIRMATION_TOKEN_MINUTES,
+  PASSWORD_RESET_TOKEN_RETENTION_DAYS,
+} from "@/lib/api-constants";
+import { countLabel, formatMinutes } from "@/lib/format";
 import { staticPageMetadata } from "../_og/metadata";
 
 // Public privacy policy (see `PUBLIC_PREFIXES` in `proxy.ts`). Every claim is checked against the code that writes the data:
@@ -104,12 +109,14 @@ export default function PrivacyPage() {
               account exists.
             </li>
             <li>
-              An unconfirmed registration expires after 24 hours and its row is
+              An unconfirmed registration expires after{" "}
+              {formatMinutes(CONFIRMATION_TOKEN_MINUTES)} and its row is
               deleted.
             </li>
             <li>
               Expired confirmation and reset tokens are deleted as soon as they
-              expire; used tokens are deleted after 30 days.
+              expire; used tokens are deleted after{" "}
+              {countLabel(PASSWORD_RESET_TOKEN_RETENTION_DAYS, "day")}.
             </li>
             <li>
               The release email consent record is kept for as long as the

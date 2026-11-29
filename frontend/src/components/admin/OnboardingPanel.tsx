@@ -116,12 +116,7 @@ function InviteCodeRow({
     },
   );
 
-  // Revoking retires a live code: the item stands only where there is one to retire.
-  const canRevoke = invite.status === "active";
-  const redeemer = invite.redeemer;
-  // Deletion drops the row, which the backend allows only while no account was created from the
-  // code. Same predicate here, so the item stands exactly where it works.
-  const canDelete = redeemer == null;
+  const { can_revoke: canRevoke, can_delete: canDelete, redeemer } = invite;
 
   const onCopy = () => void copy(invite.code);
 

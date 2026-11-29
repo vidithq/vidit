@@ -76,12 +76,13 @@ function searchTargets(eventId: string, query: string) {
   );
 }
 
-/** The open approval requests on a published event, and `mine`: those addressed to the reader or
- *  to an organization in `memberOf`. `refreshKey` changes when an approval may have resolved one.
- *  Reads nothing while `event` is null. */
+/** The open approval requests on a published event, and `mine`: requests addressed to the
+ *  reader or their organizations. The server filters `/events/{id}/approval-requests` down to the
+ *  caller's own targets whenever the caller is not a geolocator (`viewerCanRequest === false`).
+ *  `refreshKey` changes when an approval may have resolved one. Reads nothing while `event` is null. */
 export function useApprovalRequests(
   event: EventDetail | null,
-  memberOf: OrganizationRef[],
+  viewerCanRequest: boolean | undefined,
   refreshKey: number,
 ) {
   const { user } = useAuth();
@@ -93,11 +94,7 @@ export function useApprovalRequests(
     if (refreshKey > 0) refetch();
   }, [refreshKey, refetch]);
   const rows = requests.data ?? [];
-  const mine = rows.filter((r) =>
-    r.target_organization
-      ? memberOf.some((o) => o.slug === r.target_organization?.slug)
-      : r.target?.id === user?.id,
-  );
+  const mine = viewerCanRequest === false ? rows : [];
   return { requests, rows, mine };
 }
 
@@ -261,7 +258,7 @@ function RequestApprovalDialog({
 /**
  * **Request approval** in the event's actions row: an icon that opens the dialog holding the open
  * requests and the picker that asks an analyst or an organization to approve the live version.
- * The caller renders it for a reader who may send a request (`canRequestApproval`).
+ * The caller renders it for a reader who may send a request (`viewer_can_request_approval`).
  */
 export function RequestApprovalAction({
   event,

@@ -14,7 +14,11 @@ import type {
 } from "@/types";
 import { withCursor } from "./pagination";
 import { userPath } from "./users";
-import { BULK_ADD_MAX_EVENTS, CASE_DESCRIPTION_MAX_LEN } from "./api-constants";
+import {
+  BULK_ADD_MAX_EVENTS,
+  CASE_DESCRIPTION_MAX_LEN,
+  COLLECTABLE_STATUSES as BACKEND_COLLECTABLE_STATUSES,
+} from "./api-constants";
 
 /** The cases surface: routes, the caps, and the meta line and item pins
  *  every case surface prints. */
@@ -116,10 +120,8 @@ export function readerStep(raw: string | null, total: number): number {
   return Math.min(Math.max(Number.parseInt(raw, 10), 1), total);
 }
 
-/** Statuses a case may hold. Mirrors `services/event_filters.collectable_events`, the
- *  one predicate the list, count, date range, mosaic and add verb read; a status it drops
- *  would invite a tick the add verb refuses with a 409. */
-export const COLLECTABLE_STATUSES: EventStatus[] = ["geolocated", "detected"];
+/** Statuses a case may hold, generated from `services/event_filters.COLLECTABLE_STATUSES`. */
+export const COLLECTABLE_STATUSES: EventStatus[] = [...BACKEND_COLLECTABLE_STATUSES];
 
 /** One row of the event picker: the slots a compact `<Item>` fills. */
 export type PickableEvent = Pick<

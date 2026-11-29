@@ -6,17 +6,14 @@ import { hhmm } from "./format";
 import { proofHasImage } from "./proofHtml";
 import { snapshotProvider } from "./snapshots";
 import {
-  CAPTURE_DEVICES,
   isEvidenceRole,
-  SOURCE_ROLES,
-  type CaptureDevice,
   type Source,
   type SourceCreate,
   type SourceFloorState,
-  type SourceRole,
 } from "./sources";
 import type {
   EventDetail,
+  EventSnapshot,
   EventStatus,
   EventVersion,
   Media,
@@ -34,7 +31,12 @@ import {
   type VersionEntryRows,
   type VersionReader,
 } from "./versions";
-import { CLOSE_REASON_MAX_LEN, EVENT_TITLE_MAX_LEN, VERSION_NOTE_MAX_LEN } from "./api-constants";
+import {
+  CLOSE_REASON_MAX_LEN,
+  COMPARED_VERSION_FIELDS,
+  EVENT_TITLE_MAX_LEN,
+  VERSION_NOTE_MAX_LEN,
+} from "./api-constants";
 
 /** A required field a create/edit form is still missing; `key` drives the in-form highlight. */
 export type MissingFieldKey =
@@ -290,9 +292,11 @@ export function versionLabel(
 }
 
 /** One label per versioned field, in changed-list order. Keyed by the fields
- *  `services/versions.build_snapshot` files; `archives` is the sources' archived copies, named
- *  apart since a copy is recorded without changing what a source says. */
-const VERSION_FIELD_LABELS = {
+ *  `services/versions.COMPARED_FIELDS` plus `sources` and `archives`. */
+const VERSION_FIELD_LABELS: Record<
+  (typeof COMPARED_VERSION_FIELDS)[number] | "sources" | "archives",
+  string
+> = {
   title: EVENT_FIELDS.title.label,
   sources: "Sources",
   coords: EVENT_FIELDS.coordinates.label,
@@ -302,81 +306,69 @@ const VERSION_FIELD_LABELS = {
   tags: EVENT_FIELDS.tags.label,
   archives: "Archived copies",
   proof: "Proof",
-} as const;
-
-const asString = (value: unknown, fallback: string): string =>
-  typeof value === "string" ? value : fallback;
-
-const asNullableString = (value: unknown): string | null =>
-  typeof value === "string" ? value : null;
-
-const asCoords = (value: unknown): EventDetail["coords"] => {
-  if (value === null || typeof value !== "object") return null;
-  const { lat, lng } = value as { lat?: unknown; lng?: unknown };
-  return typeof lat === "number" && typeof lng === "number" ? { lat, lng } : null;
 };
 
-const asList = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+type SnapshotMedia = components["schemas"]["EventSnapshotMediaRead"];
+type SnapshotSource = components["schemas"]["EventSnapshotSourceRead"];
 
-const asMedia = (value: unknown): Media | null =>
-  value !== null && typeof value === "object" && typeof (value as Media).storage_url === "string"
-    ? (value as Media)
-    : null;
+function snapshotMedia(
+  media: SnapshotMedia | null | undefined,
+  fallbackRole: Media["role"] = "source",
+): Media | null {
+  if (!media) return null;
+  return {
+    id: media.id,
+    storage_url: media.storage_url,
+    role: media.role ?? fallbackRole,
+    kind: media.kind ?? "image",
+    sha256: media.sha256 ?? "",
+    original_sha256: media.original_sha256 ?? null,
+    mime: media.mime ?? null,
+    original_filename: media.original_filename ?? null,
+  };
+}
 
 // A snapshot keeps its tags in the order the write stored them; a live read serves them by name.
-const byName = <T extends { name: string }>(tags: T[]): T[] =>
+const byName = <T extends { name: string }>(tags: readonly T[]): T[] =>
   [...tags].sort((a, b) => a.name.localeCompare(b.name));
 
 /** One snapshot source (`services/versions.source_entry`) in the read shape. The snapshot keeps
  *  no id, so the position stands in. Its graphic flag is ratcheted against the live source
  *  showing the same file, since the file shown is the live object. */
 function snapshotSource(
-  entry: Record<string, unknown>,
+  entry: SnapshotSource,
   index: number,
   versionNo: number,
   liveGraphicFiles: ReadonlySet<string>
 ): Source {
-  const media = asMedia(entry.media);
-  const rawRole = entry.role ?? entry.level;
-  const role: Source["role"] = SOURCE_ROLES.includes(rawRole as SourceRole)
-    ? (rawRole as SourceRole)
-    : null;
-  const rawDevice = asNullableString(entry.capture_device ?? entry.kind);
-  const captureDevice: Source["capture_device"] =
-    rawDevice !== null && CAPTURE_DEVICES.includes(rawDevice as CaptureDevice)
-      ? (rawDevice as CaptureDevice)
-      : null;
+  const media = snapshotMedia(entry.media);
   return {
     id: `v${versionNo}-${index}`,
-    title: asString(entry.title, ""),
-    role,
-    capture_device: captureDevice,
-    captured_at: asNullableString(entry.captured_at),
-    capture_position: asCoords(entry.capture_position),
+    title: entry.title ?? "",
+    role: entry.role ?? null,
+    capture_device: entry.capture_device ?? null,
+    captured_at: entry.captured_at ?? null,
+    capture_position: entry.capture_position ?? null,
     is_graphic:
       entry.is_graphic === true || (media !== null && liveGraphicFiles.has(media.storage_url)),
-    links: asList<Record<string, unknown>>(entry.links).map((link) => {
-      const snapshotUrl = asNullableString(link.snapshot_url);
-      const storedProvider = asNullableString(link.archive_provider) as
-        | NonNullable<Source["links"][number]["archived"]>["provider"]
-        | null;
-      const provider = storedProvider ?? (snapshotUrl ? snapshotProvider(snapshotUrl) : null);
-      const precision = link.posted_at_precision === "day" ? "day" : "instant";
+    links: (entry.links ?? []).map((link) => {
+      const snapshotUrl = link.snapshot_url ?? null;
+      const provider = link.archive_provider ?? (snapshotUrl ? snapshotProvider(snapshotUrl) : null);
       return {
-        url: asString(link.url, ""),
-        posted_at: asNullableString(link.posted_at),
-        posted_at_precision: precision,
+        url: link.url,
+        posted_at: link.posted_at ?? null,
+        posted_at_precision: link.posted_at_precision ?? "instant",
         archived:
           snapshotUrl && provider
             ? {
                 url: snapshotUrl,
                 provider,
-                archived_at: asNullableString(link.archived_at),
+                archived_at: link.archived_at ?? null,
               }
             : null,
       };
     }),
-    tags: byName(asList<Source["tags"][number]>(entry.tags)),
+    tags: byName(entry.tags ?? []),
     media,
     // A version shows what it said, not what the provider check says today.
     warnings: [],
@@ -386,38 +378,38 @@ function snapshotSource(
 /** One filed version as the event shape every surface renders.
  *  Sources are read from the snapshot alone, never the live row, so the changed-field list sees
  *  different values across an edit. Identity (id, owner, status, creation date) comes from the
- *  current row, except version 0, which reads as the open request or detection it was. A conflict resolves to the live row when its id still exists, else the stored
- *  name, so a version survives a rename or delete.
- *  The snapshot is untyped JSON, so every field is read defensively; a redacted `{}` snapshot
- *  maps to the current row's immutables and empty content. */
+ *  current row, except version 0, which reads as the open request or detection it was. A conflict
+ *  resolves to the live row when its id still exists, else the stored name, so a version survives
+ *  a rename or delete. A redacted `{}` snapshot maps to the current row's immutables and empty
+ *  content. */
 export function snapshotToEventView(
   current: EventDetail,
   version: EventVersion
 ): EventDetail {
-  const snapshot = version.snapshot;
+  const snapshot: EventSnapshot = version.snapshot;
   const conflictsById = new Map(current.conflicts.map((c) => [c.id, c]));
   const liveGraphicFiles = new Set(
     current.sources.flatMap((s) => (s.is_graphic && s.media ? [s.media.storage_url] : []))
   );
-  const sources = asList<Record<string, unknown>>(snapshot.sources).map((entry, index) =>
+  const sources = (snapshot.sources ?? []).map((entry, index) =>
     snapshotSource(entry, index, version.version_no, liveGraphicFiles)
   );
+  const firstProofMedia = (snapshot.proof_media ?? [])
+    .map((m) => snapshotMedia(m, "proof"))
+    .find((m) => m !== null);
   return {
     ...current,
     version_no: version.version_no,
     sources,
     is_graphic: sources.some((s) => s.is_graphic),
     // As the server picks it: the first source file, else the first proof image.
-    thumbnail:
-      sources.find((s) => s.media)?.media ??
-      asList<unknown>(snapshot.proof_media).map(asMedia).find((m) => m !== null) ??
-      null,
-    title: asString(snapshot.title, current.title),
-    coords: asCoords(snapshot.coords),
-    occurred_date: asNullableString(snapshot.occurred_date),
-    occurred_time: asNullableString(snapshot.occurred_time),
-    tags: byName(asList<EventDetail["tags"][number]>(snapshot.tags)),
-    conflicts: asList<{ id: string; name: string }>(snapshot.conflicts).map(
+    thumbnail: sources.find((s) => s.media)?.media ?? firstProofMedia ?? null,
+    title: snapshot.title ?? current.title,
+    coords: snapshot.coords ?? null,
+    occurred_date: snapshot.occurred_date ?? null,
+    occurred_time: snapshot.occurred_time ?? null,
+    tags: byName(snapshot.tags ?? []),
+    conflicts: (snapshot.conflicts ?? []).map(
       (stored) =>
         conflictsById.get(stored.id) ?? {
           id: stored.id,
@@ -429,7 +421,7 @@ export function snapshotToEventView(
           wikidata_id: null,
         }
     ),
-    proof: (snapshot.proof as string | null | undefined) ?? null,
+    proof: snapshot.proof ?? null,
     // Version 0 is the request or the detection as it stood before the publish.
     ...(version.version_no === 0 && current.version_zero
       ? {

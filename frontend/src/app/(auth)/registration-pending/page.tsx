@@ -9,6 +9,8 @@ import { AuthCard } from "@/components/auth/AuthCard";
 import { Button } from "@/components/ui/Button";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { PageLoading } from "@/components/ui/PageShell";
+import { CONFIRMATION_TOKEN_MINUTES } from "@/lib/api-constants";
+import { formatMinutes } from "@/lib/format";
 
 type ResendState = "idle" | "sending" | "sent" | "failed";
 
@@ -40,8 +42,9 @@ function PendingInner() {
         <>
           We sent a confirmation link to{" "}
           <span className="text-neutral-200">{email || "your address"}</span>.
-          The link is valid for the next 24 hours. Your account will be created
-          when you click it.
+          The link is valid for the next{" "}
+          {formatMinutes(CONFIRMATION_TOKEN_MINUTES)}. Your account will be
+          created when you click it.
         </>
       }
       footer={

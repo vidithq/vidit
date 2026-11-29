@@ -114,6 +114,12 @@ export function formatNumber(
   return value.toLocaleString("en-US", options);
 }
 
+/** Format a minute count in whole hours when exact, otherwise minutes. */
+export function formatMinutes(minutes: number): string {
+  if (minutes >= 60 && minutes % 60 === 0) return countLabel(minutes / 60, "hour");
+  return countLabel(minutes, "minute");
+}
+
 /** `count` with thousands grouped and its noun: *1 result*, *1,284 results*. */
 export function countLabel(count: number, noun: string): string {
   return `${formatNumber(count)} ${pluralNoun(count, noun)}`;

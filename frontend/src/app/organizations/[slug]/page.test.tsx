@@ -38,11 +38,15 @@ const MEMBERS: OrganizationMember[] = [
     user: { id: "u1", username: "lead", avatar_url: null },
     role: "manager",
     joined_at: "2026-01-01T00:00:00Z",
+    can_leave: false,
+    can_demote: false,
   },
   {
     user: { id: "u2", username: "ana", avatar_url: null },
     role: "member",
     joined_at: "2026-02-01T00:00:00Z",
+    can_leave: true,
+    can_demote: false,
   },
 ];
 
@@ -249,8 +253,9 @@ describe("OrganizationPage", () => {
 
   it("lets one of two org managers leave or be demoted", () => {
     signIn("lead");
-    const second = { ...MEMBERS[1], role: "manager" as const };
-    serve({ ...ORG, viewer_role: "manager", viewer_can_manage: true }, [MEMBERS[0], second]);
+    const first = { ...MEMBERS[0], can_leave: true, can_demote: true };
+    const second = { ...MEMBERS[1], role: "manager" as const, can_leave: true, can_demote: true };
+    serve({ ...ORG, viewer_role: "manager", viewer_can_manage: true }, [first, second]);
     render(<OrganizationPage />);
 
     expect(screen.getAllByRole("button", { name: "Make member" })).toHaveLength(2);

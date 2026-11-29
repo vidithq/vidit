@@ -1,15 +1,11 @@
 import { apiFetch } from "./api";
 import type { components } from "./api-types";
 import type { InviteAnswer } from "./geolocatorCredit";
-import type { AuthorRef, ExternalLinks } from "@/types";
+import type { AuthorRef } from "@/types";
 import { countLabel } from "./format";
-import { userPath } from "./users";
 
-/** `GET /organizations/{slug}`, with `external_links` kept as the narrow per-platform shape. */
-export type Organization = Omit<
-  components["schemas"]["OrganizationRead"],
-  "external_links"
-> & { external_links: ExternalLinks };
+/** `GET /organizations/{slug}`. */
+export type Organization = components["schemas"]["OrganizationRead"];
 export type OrganizationMember = components["schemas"]["OrganizationMemberRead"];
 export type OrganizationInvite = components["schemas"]["OrganizationInviteRead"];
 export type OrganizationMembership = components["schemas"]["OrganizationMembershipRead"];
@@ -39,10 +35,6 @@ export function memberCountLabel(count: number): string {
 /** An organization as an `AuthorByline` name: its picture, its name, and a link to its page. */
 export function organizationByline(org: OrganizationRef) {
   return { username: org.name, avatar_url: org.avatar_url, href: organizationPath(org.slug) };
-}
-
-export function userOrganizationsPath(username: string): string {
-  return `${userPath(username)}/organizations`;
 }
 
 export function createOrganization(body: OrganizationCreate): Promise<Organization> {

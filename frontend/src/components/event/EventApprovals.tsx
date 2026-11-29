@@ -3,9 +3,7 @@
 import { useState, type ReactNode } from "react";
 
 import { useAuth } from "@/contexts/AuthContext";
-import { useMemberOrganizations } from "@/hooks/useMemberOrganizations";
 import type { ApiResource } from "@/hooks/useApiResource";
-import { canRequestApproval } from "@/lib/approvalRequests";
 import { approvalBefore, approveOptions, type ApprovalList } from "@/lib/approvals";
 import type { EventDetail } from "@/types";
 import { FieldHelp } from "@/components/ui/FieldHelp";
@@ -45,9 +43,9 @@ export function useEventApprovals(
   approvals: ApiResource<ApprovalList>,
 ): { summary: ReactNode; answer: ReactNode; requestAction: ReactNode } {
   const { user } = useAuth();
-  const memberOf = useMemberOrganizations();
   const [approvedCount, setApprovedCount] = useState(0);
-  const incoming = useApprovalRequests(event, memberOf, approvedCount);
+  const viewerCanRequest = approvals.data?.viewer_can_request_approval;
+  const incoming = useApprovalRequests(event, viewerCanRequest, approvedCount);
   if (!event) return { summary: null, answer: null, requestAction: null };
 
   const rows = approvals.data?.items ?? [];
@@ -57,7 +55,7 @@ export function useEventApprovals(
     rows.filter((a) => !a.organization && a.reviewer?.id === user?.id),
     event.version_no,
   );
-  const options = approvals.data && approveOptions(event, approvals.data, memberOf, user?.id);
+  const options = approvals.data && approveOptions(event, approvals.data, user?.id);
   const mayApprove = !!options && (options.eligible || options.organizations.length > 0);
   const shows =
     standing.length > 0 ||
@@ -93,7 +91,6 @@ export function useEventApprovals(
       <ApproveButtons
         event={event}
         approvals={approvals.data}
-        memberOf={memberOf}
         onApproved={() => {
           approvals.refetch();
           setApprovedCount((n) => n + 1);
@@ -116,7 +113,7 @@ export function useEventApprovals(
       )}
     </>
   );
-  const requestAction = canRequestApproval(event, user?.id) && (
+  const requestAction = viewerCanRequest && (
     <RequestApprovalAction event={event} requests={incoming} />
   );
   return { summary, answer, requestAction };

@@ -1,6 +1,6 @@
 import type { Source } from "@/lib/sources";
 import { ANA } from "./auth";
-import type { EventDetail, EventVersion } from "@/types";
+import type { EventDetail, EventSnapshot, EventVersion } from "@/types";
 
 /** The default event's owner, and a second analyst, as a version's editor carries them. */
 export const OWNER = { id: "u1", username: "ana", avatar_url: null };
@@ -63,8 +63,10 @@ export const eventDetail = (
   ...overrides,
 });
 
+type SnapshotSource = NonNullable<EventSnapshot["sources"]>[number];
+
 /** One source as `services/versions.source_entry` files it in a snapshot. */
-export const snapshotSource = (s: Source): Record<string, unknown> => ({
+export const snapshotSource = (s: Source): SnapshotSource => ({
   title: s.title,
   role: s.role,
   capture_device: s.capture_device,
@@ -86,7 +88,7 @@ export const snapshotSource = (s: Source): Record<string, unknown> => ({
 /** A filed version row with explicit snapshot and optional metadata overrides. */
 export const eventVersion = (
   versionNo: number,
-  snapshot: Record<string, unknown>,
+  snapshot: EventSnapshot,
   extra: Partial<EventVersion> = {},
 ): EventVersion => ({
   id: `v${versionNo}`,
@@ -104,7 +106,7 @@ export const eventVersion = (
 export const filedVersion = (
   event: EventDetail,
   versionNo: number,
-  overrides: Record<string, unknown> = {},
+  overrides: Partial<EventSnapshot> = {},
   meta: Partial<Omit<EventVersion, "snapshot" | "version_no">> = {},
 ): EventVersion =>
   eventVersion(
@@ -114,7 +116,6 @@ export const filedVersion = (
       coords: event.coords,
       occurred_date: event.occurred_date,
       occurred_time: event.occurred_time,
-      is_graphic: event.is_graphic,
       sources: event.sources.map(snapshotSource),
       tags: event.tags,
       conflicts: event.conflicts,

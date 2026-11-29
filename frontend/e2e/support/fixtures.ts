@@ -382,6 +382,8 @@ export const ORGANIZATION_MEMBERS: OrganizationMember[] = [
     user: { id: SIGNED_IN_USER.id, username: SIGNED_IN_USER.username, avatar_url: null },
     role: "manager",
     joined_at: "2025-03-01T09:00:00Z",
+    can_leave: false,
+    can_demote: false,
   },
   {
     user: {
@@ -391,6 +393,8 @@ export const ORGANIZATION_MEMBERS: OrganizationMember[] = [
     },
     role: "member",
     joined_at: "2025-04-01T09:00:00Z",
+    can_leave: true,
+    can_demote: false,
   },
 ];
 

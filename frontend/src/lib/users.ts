@@ -68,12 +68,8 @@ export function unfollowUser(username: string): Promise<void> {
   return apiFetch(`${userPath(username)}/follow`, { method: "DELETE" });
 }
 
-/** Shape of `GET /users/{username}`. Aliased from the generated `UserProfile`, except
- *  `external_links`, kept as the narrow per-platform `ExternalLinks`. */
-export type PublicProfile = Omit<
-  components["schemas"]["UserProfile"],
-  "external_links"
-> & { external_links: ExternalLinks };
+/** Shape of `GET /users/{username}`. */
+export type PublicProfile = components["schemas"]["UserProfile"];
 
 /** Shape of `GET /users/{username}/stats`. Every field describes the analyst's live
  *  `geolocated` and `detected` events: `activity` is one zero-filled bucket per month, oldest

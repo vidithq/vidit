@@ -69,7 +69,7 @@ function NotificationsCard() {
   // Tolerates a missing or partial payload, and a kind this build has no wording for.
   const notifications = (saved ?? data)?.notifications;
   const rows = (Array.isArray(notifications) ? notifications : []).filter(
-    (row) => row.kind in NOTIFICATION_KIND_COPY
+    (row) => Object.hasOwn(NOTIFICATION_KIND_COPY, row.kind)
   );
 
   return (

@@ -4,7 +4,7 @@ import { formatDate } from "./format";
 import { organizationPath } from "./organizations";
 import { withCursor } from "./pagination";
 import { eventHref, profileHref } from "./routes";
-import { MAX_PAGE_SIZE } from "./api-constants";
+import { MAX_PAGE_SIZE, NOTIFICATION_KIND_LABELS } from "./api-constants";
 
 export type Notification = components["schemas"]["NotificationRead"];
 export type NotificationKind = Notification["kind"];
@@ -34,63 +34,62 @@ export function dismissNotification(id: string): Promise<void> {
 }
 
 /** Per-kind copy for the feed and the settings rows. Keyed by the generated kind, so a kind
- *  the backend registers fails the type-check until it gets its wording here. Each `label` is
- *  mirrored by the `setting` the backend's `services/email` notification builder names; change
- *  both. */
+ *  the backend registers fails the type-check until it gets its wording here. Labels come from
+ *  `NOTIFICATION_KIND_LABELS` generated from the backend. */
 export const NOTIFICATION_KIND_COPY: Record<
   NotificationKind,
   { label: string; setting: string }
 > = {
   request_fulfilled: {
-    label: "Request fulfilled",
+    label: NOTIFICATION_KIND_LABELS.request_fulfilled,
     setting: "Someone geolocates a request you opened.",
   },
   new_follower: {
-    label: "New follower",
+    label: NOTIFICATION_KIND_LABELS.new_follower,
     setting: "Someone follows you.",
   },
   co_geolocator_invite: {
-    label: "Geolocator invitation",
+    label: NOTIFICATION_KIND_LABELS.co_geolocator_invite,
     setting: "Someone invites you to share the credit of their geolocation.",
   },
   co_geolocator_removed: {
-    label: "Credit removed",
+    label: NOTIFICATION_KIND_LABELS.co_geolocator_removed,
     setting: "The owner of a geolocation removes you from its geolocators.",
   },
   ownership_transferred: {
-    label: "Ownership transferred",
+    label: NOTIFICATION_KIND_LABELS.ownership_transferred,
     setting: "A geolocation you share passes to you because its owner's account was removed.",
   },
   organization_invite: {
-    label: "Organization invite",
+    label: NOTIFICATION_KIND_LABELS.organization_invite,
     setting: "An org manager invites you to join an organization.",
   },
   organization_invite_accepted: {
-    label: "Invite accepted",
+    label: NOTIFICATION_KIND_LABELS.organization_invite_accepted,
     setting: "Someone accepts your invite to an organization.",
   },
   organization_manager_inherited: {
-    label: "Now org manager",
+    label: NOTIFICATION_KIND_LABELS.organization_manager_inherited,
     setting: "You become an org manager because the last one left Vidit.",
   },
   re_approve_requested: {
-    label: "New version to approve",
+    label: NOTIFICATION_KIND_LABELS.re_approve_requested,
     setting: "A geolocation you, or an organization you manage, approved gets a new version.",
   },
   approval_received: {
-    label: "Approval received",
+    label: NOTIFICATION_KIND_LABELS.approval_received,
     setting: "Someone approves your geolocation, as themselves or for an organization.",
   },
   approval_request_received: {
-    label: "Approval request",
+    label: NOTIFICATION_KIND_LABELS.approval_request_received,
     setting: "Someone asks you, or an organization you manage, to approve their geolocation.",
   },
   approval_request_declined: {
-    label: "Approval request declined",
+    label: NOTIFICATION_KIND_LABELS.approval_request_declined,
     setting: "An analyst or an organization you asked declines to approve your geolocation.",
   },
   organization_approval_removed: {
-    label: "Organization approval removed",
+    label: NOTIFICATION_KIND_LABELS.organization_approval_removed,
     setting: "An organization that approved your geolocation is removed from Vidit.",
   },
 };
@@ -217,5 +216,5 @@ export function unsubscribeFromNotificationEmail(token: string): Promise<void> {
 /** The kind a notification unsubscribe token names (`<user>.<kind>.<signature>`), or null. */
 export function unsubscribeTokenKind(token: string): NotificationKind | null {
   const kind = token.split(".")[1];
-  return kind && kind in NOTIFICATION_KIND_COPY ? (kind as NotificationKind) : null;
+  return kind && Object.hasOwn(NOTIFICATION_KIND_COPY, kind) ? (kind as NotificationKind) : null;
 }

@@ -361,7 +361,24 @@ def test_an_analyst_joins_several_organizations(db, org, site_admin, org_manager
 # Roles, removal, leaving
 
 
-def test_last_manager_cannot_leave_or_be_demoted(org, org_manager):
+def test_last_manager_cannot_leave_or_be_demoted(db, org, org_manager, make_user):
+    member = make_user()
+    _join(db, org_manager, org["slug"], member)
+    listed = {
+        row["user"]["username"]: row for row in client.get(f"{_org(org['slug'])}/members").json()
+    }
+    assert (
+        listed[org_manager.username]["can_leave"],
+        listed[org_manager.username]["can_demote"],
+    ) == (
+        False,
+        False,
+    )
+    assert (listed[member.username]["can_leave"], listed[member.username]["can_demote"]) == (
+        True,
+        False,
+    )
+
     headers = login_as(client, org_manager)
     members = f"{_org(org['slug'])}/members/{org_manager.username}"
     demote = client.patch(members, headers=headers, json={"role": "member"})
@@ -381,6 +398,17 @@ def test_promote_then_the_former_manager_may_leave(db, org, org_manager, make_us
     )
     assert promoted.status_code == 200
     assert promoted.json()["role"] == "manager"
+    assert (promoted.json()["can_leave"], promoted.json()["can_demote"]) == (True, True)
+    listed = {
+        row["user"]["username"]: row for row in client.get(f"{_org(org['slug'])}/members").json()
+    }
+    assert (
+        listed[org_manager.username]["can_leave"],
+        listed[org_manager.username]["can_demote"],
+    ) == (
+        True,
+        True,
+    )
     leave = client.delete(f"{_org(org['slug'])}/members/{org_manager.username}", headers=headers)
     assert leave.status_code == 204
 

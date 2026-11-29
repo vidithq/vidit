@@ -171,6 +171,7 @@ def test_list_invite_codes_includes_status(admin_user):
     matching = [r for r in rows if r["code"] == code]
     assert len(matching) == 1
     assert matching[0]["status"] == "active"
+    assert (matching[0]["can_revoke"], matching[0]["can_delete"]) == (True, True)
 
 
 def test_list_invite_codes_pages_on_a_cursor(admin_user):
@@ -217,6 +218,7 @@ def test_revoke_invite_code_marks_revoked(admin_user):
     assert revoke_response.status_code == 200
     body = revoke_response.json()
     assert body["status"] == "revoked"
+    assert (body["can_revoke"], body["can_delete"]) == (False, True)
 
 
 @pytest.mark.parametrize("revoked", [False, True], ids=["unused", "revoked-but-unused"])
@@ -257,6 +259,9 @@ def test_delete_invite_code_409_when_redeemed(admin_user, regular_user, db):
     assert response.json()["detail"]["code"] == "invite_code_used"
     db.expire_all()
     assert db.query(InviteCode).filter(InviteCode.id == invite_id).first() is not None
+    rows = client.get("/api/v1/admin/invite-codes", headers=login_as(client, admin_user)).json()
+    redeemed = next(r for r in rows if r["id"] == str(invite_id))
+    assert (redeemed["can_revoke"], redeemed["can_delete"]) == (False, False)
 
 
 def test_list_invite_codes_carries_redeemer_onboarding_stats(admin_user, regular_user, db):

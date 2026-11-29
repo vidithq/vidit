@@ -14,6 +14,8 @@ const INVITE_CODE = {
   expires_at: null,
   created_at: "2026-10-01T00:00:00Z",
   x_handle: null,
+  can_revoke: true,
+  can_delete: true,
 };
 
 const DETECTION_STATS = {

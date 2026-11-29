@@ -754,3 +754,33 @@ def test_approval_filters_keep_approvals_on_the_live_version(db, make_user, make
 def test_approval_filters_refuse_a_name_outside_the_handle_charset():
     assert client.get(_EVENTS, params={"approved_by": "a%b"}).status_code == 422
     assert client.get(_EVENTS, params={"approved_by_org": "a b"}).status_code == 422
+
+
+def test_approval_list_computes_eligible_organizations_and_request_capability(
+    db, author, make_user, make_org
+):
+    reviewer = make_user()
+    org_open = make_org(managers=[reviewer])
+    org_done = make_org(managers=[reviewer])
+    geo = published_geo(db, author)
+    assert _approve(geo, reviewer, org_done).status_code == 201
+
+    owner_body = client.get(
+        f"{_EVENTS}/{geo.id}/approvals", headers=login_as(client, author)
+    ).json()
+    assert owner_body["viewer_can_approve"] is False
+    assert owner_body["eligible_organizations"] == []
+    assert owner_body["viewer_can_request_approval"] is True
+
+    reviewer_body = client.get(
+        f"{_EVENTS}/{geo.id}/approvals", headers=login_as(client, reviewer)
+    ).json()
+    assert reviewer_body["viewer_can_approve"] is True
+    assert [o["slug"] for o in reviewer_body["eligible_organizations"]] == [org_open.slug]
+    assert reviewer_body["viewer_can_request_approval"] is False
+
+    client.cookies.clear()
+    anon_body = client.get(f"{_EVENTS}/{geo.id}/approvals").json()
+    assert anon_body["viewer_can_approve"] is False
+    assert anon_body["eligible_organizations"] == []
+    assert anon_body["viewer_can_request_approval"] is False

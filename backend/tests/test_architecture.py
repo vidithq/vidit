@@ -406,6 +406,33 @@ def test_the_spec_lists_every_error_code_family() -> None:
     }
 
 
+def test_event_snapshot_and_points_are_typed_in_openapi() -> None:
+    spec = app.openapi()
+    schemas = spec["components"]["schemas"]
+    snapshot_prop = schemas["EventVersionRead"]["properties"]["snapshot"]
+    assert "$ref" in snapshot_prop, snapshot_prop
+    snapshot_schema = schemas[snapshot_prop["$ref"].rsplit("/", 1)[1]]
+    assert snapshot_schema.get("type") == "object"
+    props = snapshot_schema.get("properties") or {}
+    assert {"title", "coords", "sources", "tags", "conflicts", "proof", "proof_media"} <= set(props)
+    assert snapshot_schema.get("additionalProperties") is not True
+
+    points_schema = spec["paths"]["/api/v1/events/points"]["get"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
+    assert points_schema["type"] == "array"
+    item_schema = points_schema["items"]
+    assert item_schema["minItems"] == 6
+    assert item_schema["maxItems"] == 6
+    assert len(item_schema["prefixItems"]) == 6
+
+    for schema_name in ("UserRead", "UserProfile", "OrganizationRead"):
+        links_prop = schemas[schema_name]["properties"]["external_links"]
+        assert links_prop == {"$ref": "#/components/schemas/ExternalLinksRead"}, (
+            f"{schema_name}.external_links is not typed as ExternalLinksRead: {links_prop}"
+        )
+
+
 def _is_fixture_decorator(decorator: ast.expr) -> bool:
     target = decorator.func if isinstance(decorator, ast.Call) else decorator
     if isinstance(target, ast.Name):

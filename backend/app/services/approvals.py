@@ -36,9 +36,9 @@ from app.models.event import (
     Event,
     EventGeolocator,
 )
-from app.models.organization import Organization
+from app.models.organization import Organization, OrganizationMember
 from app.models.user import User
-from app.schemas.approval import ApprovalRead, OrganizationApprovalRead
+from app.schemas.approval import ApprovalList, ApprovalRead, OrganizationApprovalRead
 from app.schemas.notification import NotificationEventRef
 from app.schemas.organization import OrganizationRef
 from app.schemas.user import AuthorRef
@@ -50,7 +50,10 @@ from app.services.event_filters import (
     visible_events,
 )
 from app.services.events.errors import VersionMismatchError
-from app.services.organizations import NotOrganizationMemberError, is_organization_member
+from app.services.organizations import (
+    NotOrganizationMemberError,
+    is_organization_member,
+)
 from app.services.pagination import keyset_before
 from app.services.row_locks import lock_event, lock_live_event
 
@@ -101,6 +104,49 @@ def may_approve(db: Session, *, geo: Event, user: User | None) -> bool:
         user is not None
         and geo.status == STATUS_GEOLOCATED
         and not ever_credited(db, geo=geo, user_id=user.id)
+    )
+
+
+def _eligible_organizations(db: Session, *, geo: Event, user: User) -> list[OrganizationRef]:
+    orgs = (
+        db.query(Organization)
+        .join(
+            OrganizationMember,
+            and_(
+                OrganizationMember.organization_id == Organization.id,
+                OrganizationMember.user_id == user.id,
+                OrganizationMember.state == "active",
+            ),
+        )
+        .filter(Organization.id.not_in(approved_organization_ids(geo)))
+        .order_by(Organization.name)
+        .all()
+    )
+    return [OrganizationRef.model_validate(org) for org in orgs]
+
+
+def may_request_approval(db: Session, *, geo: Event, user: User | None) -> bool:
+    """Whether ``user`` may request approval on ``geo``: active geolocator on a published event."""
+    return (
+        user is not None
+        and geo.status == STATUS_GEOLOCATED
+        and is_geolocator(db, geo=geo, user_id=user.id)
+    )
+
+
+def build_list(
+    db: Session, *, geo: Event, rows: list[EventApproval], user: User | None
+) -> ApprovalList:
+    """Serialize ``rows`` with server-computed viewer capabilities."""
+    can_approve = may_approve(db, geo=geo, user=user)
+    eligible = (
+        _eligible_organizations(db, geo=geo, user=user) if can_approve and user is not None else []
+    )
+    return ApprovalList(
+        items=[build_read(row) for row in rows],
+        viewer_can_approve=can_approve,
+        eligible_organizations=eligible,
+        viewer_can_request_approval=may_request_approval(db, geo=geo, user=user),
     )
 
 

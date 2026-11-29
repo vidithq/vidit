@@ -5,6 +5,8 @@ import { Mail } from "lucide-react";
 import { AuthCard } from "@/components/auth/AuthCard";
 import { SingleEmailFlow } from "@/components/auth/SingleEmailFlow";
 import { TEXT_LINK } from "@/components/ui/styles";
+import { CONFIRMATION_TOKEN_MINUTES } from "@/lib/api-constants";
+import { formatMinutes } from "@/lib/format";
 
 /** Resend surface for users who closed `/registration-pending`; same UX whether or not the address matched, so it cannot enumerate. */
 export default function ResendConfirmationPage() {
@@ -31,7 +33,7 @@ export default function ResendConfirmationPage() {
             <p className="text-xs text-neutral-300">
               Sent. Check your inbox at{" "}
               <span className="text-orange-300">{email}</span>. The link
-              expires in 24 hours.
+              expires in {formatMinutes(CONFIRMATION_TOKEN_MINUTES)}.
             </p>
             <p className="text-[11px] text-neutral-500">
               We don&apos;t say whether this address has an account waiting for

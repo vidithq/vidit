@@ -35,10 +35,7 @@ def list_approvals(
     if version_no is None and reviewer is None and not all_versions:
         version_no = geo.version_no
     rows = approvals.list_approvals(db, geo=geo, version_no=version_no, reviewer=reviewer)
-    return ApprovalList(
-        items=[approvals.build_read(row) for row in rows],
-        viewer_can_approve=approvals.may_approve(db, geo=geo, user=current_user),
-    )
+    return approvals.build_list(db, geo=geo, rows=rows, user=current_user)
 
 
 @router.post(

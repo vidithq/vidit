@@ -71,12 +71,12 @@ function holdsDetails(draft: SourceDraft): boolean {
 
 /**
  * One source block of an event form, in the order the event page's source block reads: the
- * file (uploaded on its own request as soon as it is picked), the title, the level and the
- * kind, then the links with their post time and archived copy (and the imagery provider check
- * on a satellite or aircraft source). **Capture details** holds the capture time, the capture
- * position (none on a document kind), the tags and the graphic flag. A `wide` editor (the lone
- * source) sets the file beside the title, level and kind once the card is wide enough, the rest
- * under both.
+ * file (uploaded on its own request as soon as it is picked), the title, the role and the
+ * capture device, then the links with their post time and archived copy (and the imagery provider
+ * check on a satellite or aircraft source). **Capture details** holds the capture time, the
+ * capture position, the tags and the graphic flag. A `wide` editor (the lone source) sets the
+ * file beside the title, role and capture device once the card is wide enough, the rest under
+ * both.
  *
  * The editor holds no draft state of its own: `update` patches the draft in the form's list,
  * `onPickFile` hands a picked file to the list, which uploads it, `onImportLink` hands it a
@@ -84,9 +84,9 @@ function holdsDetails(draft: SourceDraft): boolean {
  * images the slot may take a copy of while it is empty. `actions` is the header's slot for the list's controls
  * (remove).
  *
- * `variant="site-source"` is a site's satellite source: its kind and level are fixed (satellite,
- * context), so neither shows, the capture time is required and sits under the title, and
- * `extra` (the source's note) closes the card in place of **Capture details**.
+ * `variant="site-source"` is a site's satellite source: its capture device and role are fixed
+ * (satellite, context), so neither shows, the capture time is required and sits under the title,
+ * and `extra` (the source's note) closes the card in place of **Capture details**.
  */
 export function SourceEditor({
   draft,

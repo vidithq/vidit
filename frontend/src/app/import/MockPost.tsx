@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Bot, ImageIcon, Play } from "lucide-react";
+import { X_BOT_HANDLE } from "@/lib/api-constants";
 
 // A fake X post in X's dark card, so a guide can show a post's shape. Used by the
 // import guide (`/import`); the composition mirrors the bot beat of the promo
@@ -17,7 +18,7 @@ export const MOCK_ANALYST = {
 
 export const MOCK_BOT = {
   name: "Vidit",
-  handle: "@viditbot",
+  handle: `@${X_BOT_HANDLE}`,
   avatar: "bg-gradient-to-br from-orange-500 to-amber-500",
   bot: true,
 } as const;

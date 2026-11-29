@@ -44,6 +44,7 @@ from app.models.event import (
     STATUS_REQUESTED,
     Event,
     EventGeolocator,
+    EventStatus,
 )
 from app.models.media import Media
 from app.models.organization import Organization
@@ -62,10 +63,14 @@ def visible_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
     return Event.deleted_at.is_(None), Event.hidden_at.is_(None)
 
 
+COLLECTABLE_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED, STATUS_DETECTED)
+SITE_LINKABLE_STATUS: EventStatus = STATUS_GEOLOCATED
+
+
 def published_events() -> ColumnElement[bool]:
     """Work an analyst stands behind: ``geolocated`` alone. A retraction leaves every count and
     feed that filters on it at once."""
-    return Event.status == STATUS_GEOLOCATED
+    return Event.status == SITE_LINKABLE_STATUS
 
 
 def located_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
@@ -143,7 +148,7 @@ def collectable_events() -> ColumnElement[bool]:
     """
     return and_(
         *visible_events(),
-        Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)),
+        Event.status.in_(COLLECTABLE_STATUSES),
     )
 
 
@@ -154,7 +159,6 @@ def site_linkable_events() -> ColumnElement[bool]:
     effect), so an event that closes, is taken down or is soft-deleted drops out of all of them
     with no write to ``event_site_links``.
     """
-    # Mirrored by the frontend's lib/sites.isSiteLinkable; change both.
     return and_(*visible_events(), published_events())
 
 

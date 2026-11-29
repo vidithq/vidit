@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { EventDetail, EventVersion } from "@/types";
+import type { EventDetail, EventSnapshot, EventVersion } from "@/types";
 import { BOB, OWNER, eventDetail, eventVersion } from "@/test/eventDetail";
 import { navState, notFound, replace } from "@/test/navigationStub";
 
@@ -23,12 +23,11 @@ import EventVersionPage from "./page";
 
 const EVENT = eventDetail("e1", "v3 title", { version_no: 3, owner: OWNER, proof: "" });
 
-const snapshot = (title: string): Record<string, unknown> => ({
+const snapshot = (title: string): EventSnapshot => ({
   title,
   coords: { lat: 49.5, lng: 30.2 },
   occurred_date: "2026-06-01",
   occurred_time: null,
-  is_graphic: false,
   tags: [],
   conflicts: [],
   proof: "",
@@ -37,7 +36,7 @@ const snapshot = (title: string): Record<string, unknown> => ({
 
 const version = (
   versionNo: number,
-  snap: Record<string, unknown>,
+  snap: EventSnapshot,
   extra: Partial<EventVersion> = {},
 ) => eventVersion(versionNo, snap, { edited_by: BOB, ...extra });
 

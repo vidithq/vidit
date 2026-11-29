@@ -340,8 +340,7 @@ def registration_confirmation_email(*, to: str, link: str) -> Email:
 def notification_email(*, to: str, subject: str, text: str, action: Action, setting: str) -> Email:
     """A notification: what happened, a link to it, and the switch that sent it. The sender adds
     the one-click unsubscribe of the switch (:func:`one_click_unsubscribe`). ``setting`` is the
-    kind's label in Settings, mirrored by the frontend's lib/notifications
-    NOTIFICATION_KIND_COPY; change both."""
+    kind's label from :data:`app.models.notification.NOTIFICATION_KIND_LABELS`."""
     return _compose(
         to=to,
         subject=subject,

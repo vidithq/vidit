@@ -33,6 +33,9 @@ beforeEach(() => {
             // What the server says: signed in and outside the credit.
             viewer_can_approve:
               authState.user !== null && ![ANA.id, CO_GEOLOCATOR.id].includes(authState.user.id),
+            eligible_organizations: [],
+            viewer_can_request_approval:
+              authState.user !== null && [ANA.id, CO_GEOLOCATOR.id].includes(authState.user.id),
           }
         : [],
     ),
@@ -115,6 +118,7 @@ const rowControls = () =>
 describe("the event actions per reader", () => {
   it("gives the owner the version, Edit, Share, Export, Add to case, Link to a site and Request approval, and no report", async () => {
     renderAs(ANA, { status: "geolocated", surface: "event" });
+    await approvalsRead();
     expect(rowControls()).toEqual([
       "v1: choose a version",
       "Edit",
@@ -128,7 +132,6 @@ describe("the event actions per reader", () => {
       "href",
       "/events/e1/edit",
     );
-    await approvalsRead();
   });
 
   // Approving starts from the approvals under the row, after reading the record.

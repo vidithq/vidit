@@ -16,6 +16,8 @@ const code = {
   expires_at: null,
   created_at: "2026-10-01T00:00:00Z",
   x_handle: null,
+  can_revoke: true,
+  can_delete: true,
 };
 
 beforeEach(() => {
@@ -25,6 +27,8 @@ beforeEach(() => {
 const deletedCode = {
   ...code,
   status: "used",
+  can_revoke: false,
+  can_delete: false,
   used_at: "2026-10-02T00:00:00Z",
   redeemer: {
     user_id: "u1",

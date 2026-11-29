@@ -12,7 +12,12 @@ import {
   type VersionReader,
 } from "./versions";
 import type { EventStatus } from "@/types";
-import { SITE_MARGIN_M, SITE_NAME_MAX_LEN, SITE_SOURCE_NOTE_MAX_LEN } from "./api-constants";
+import {
+  SITE_LINKABLE_STATUS,
+  SITE_MARGIN_M,
+  SITE_NAME_MAX_LEN,
+  SITE_SOURCE_NOTE_MAX_LEN,
+} from "./api-constants";
 
 export type Site = components["schemas"]["SiteRead"];
 type SiteCreated = components["schemas"]["SiteCreatedRead"];
@@ -217,10 +222,9 @@ export function utcDay(iso: string): string {
 /** "640 m" under a kilometre, "2.4 km" from there. */
 export { formatDistance } from "./format";
 
-/** Whether a site may link the event: a published one only.
- *  Mirrors backend `event_filters.site_linkable_events`; change both. */
+/** Whether a site may link the event: a published one only. */
 export function isSiteLinkable(event: { status: EventStatus }): boolean {
-  return event.status === "geolocated";
+  return event.status === SITE_LINKABLE_STATUS;
 }
 
 /** Whether the viewer owns the site: the one reader who edits it. */

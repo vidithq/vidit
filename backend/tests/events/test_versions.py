@@ -1232,3 +1232,32 @@ def test_redact_404s_an_unknown_version_or_event(db, author, admin_user, conflic
     geo = _published(db, author, conflict)
     assert _redact(geo.id, 1, admin_user).status_code == 404
     assert _redact(uuid.uuid4(), 1, admin_user).status_code == 404
+
+
+def test_historical_snapshot_promotes_legacy_source_keys(db, author, conflict):
+    geo = _published(db, author, conflict)
+    db.add(
+        EventVersion(
+            event_id=geo.id,
+            version_no=1,
+            edited_by_id=author.id,
+            snapshot={
+                "title": "Legacy",
+                "sources": [
+                    {
+                        "title": "",
+                        "level": "direct",
+                        "kind": "drone",
+                        "links": [{"url": "https://t.me/chan/1"}],
+                    }
+                ],
+            },
+        )
+    )
+    db.commit()
+
+    response = client.get(f"/api/v1/events/{geo.id}/versions/1")
+    assert response.status_code == 200, response.text
+    [src] = response.json()["snapshot"]["sources"]
+    assert src["role"] == "direct"
+    assert src["capture_device"] == "drone"
