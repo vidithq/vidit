@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +15,7 @@ from starlette.types import ASGIApp
 
 from app.config import settings
 from app.database import bound_lock_waits
+from app.dependencies import enforce_api_token_allowlist
 from app.errors import CodedError, declared_codes
 from app.middleware.csrf import CSRFMiddleware
 from app.middleware.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
@@ -107,6 +108,7 @@ app = _ViditAPI(
     title="Vidit API",
     description="OSINT/GEOINT geolocation platform",
     version="0.1.0",
+    dependencies=[Depends(enforce_api_token_allowlist)],
 )
 app.state.limiter = limiter
 

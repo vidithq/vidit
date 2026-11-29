@@ -1,9 +1,9 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 
 from app.cache import points_cache
-from app.dependencies import DB, AdminUser, Cursor, refuse_token_on_admin
+from app.dependencies import DB, AdminUser, Cursor
 from app.models.case import Case
 from app.models.site import Site
 from app.models.user import User
@@ -50,7 +50,7 @@ from app.services.pagination import (
     paged,
 )
 
-router = APIRouter(dependencies=[Depends(refuse_token_on_admin)])
+router = APIRouter()
 
 
 @router.get("/detection-stats", response_model=AdminDetectionStatsRead)

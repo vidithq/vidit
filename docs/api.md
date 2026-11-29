@@ -61,7 +61,7 @@ flowchart LR
 
 Every request passes the middleware chain, then the guards its route declares, then the router and the service. Each rejection exits with the response shape [Errors](#errors) describes. The sections below cover the middleware and authentication first, then [rate limits](#rate-limits), then each router's endpoints.
 
-**Auth.** For endpoints marked 🔒, log in first. Send the `vidit_session` cookie (set by `POST /auth/login`, `HttpOnly; Secure; SameSite=Lax`). For state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) that carry the session cookie, also send the `X-CSRF-Token` header with the value of the JS-readable `vidit_csrf` cookie. An API client sends a personal [API token](#api-tokens) as `Authorization: Bearer` instead, with no CSRF header. A 🔒 endpoint returns 401 without a session or a token. A 🛡️ endpoint also requires `is_admin=true` on your account and returns 403 to a non-admin. The per-endpoint error tables below omit these two rows.
+**Auth.** For endpoints marked 🔒, log in first. Send the `vidit_session` cookie (set by `POST /auth/login`, `HttpOnly; Secure; SameSite=Lax`). For state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) that carry the session cookie, also send the `X-CSRF-Token` header with the value of the JS-readable `vidit_csrf` cookie. An API client sends a personal [API token](#api-tokens) as `Authorization: Bearer` instead, with no CSRF header, on the endpoints in the [API token allowlist](#allowed-endpoints). A 🔒 endpoint returns 401 without a session or a token. A 🛡️ endpoint also requires `is_admin=true` on your account and returns 403 to a non-admin. The per-endpoint error tables below omit these two rows.
 
 **Transport security.** Every response carries `Strict-Transport-Security: max-age=15768000`, except a 500 from an unhandled server error. The header carries no `includeSubDomains` or `preload` directives.
 
@@ -542,19 +542,32 @@ Rotates your password. Requires your current password, so a stolen cookie can't 
 
 ### API tokens
 
-An API client authenticates with a personal API token instead of the session cookie. Mint one from a signed-in session, then send it on every request as `Authorization: Bearer vdt_...`. A bearer request acts as the token's account and needs no `X-CSRF-Token` header. Use [`GET /auth/me`](#get-authme) to test a token.
+An API client authenticates with a personal API token instead of the session cookie. Mint a token from a signed-in session, then send it as `Authorization: Bearer vdt_...` with no `X-CSRF-Token` header. Use [`GET /auth/me`](#get-authme) to verify a token.
 
-- Vidit stores only the sha256 of each token and a display `prefix`, so the secret appears once, in the response that mints it.
+- Vidit stores only the sha256 digest of each token and a display `prefix`. The secret appears once, in the response that mints it.
 - An account holds at most 10 tokens.
-- A revoked token fails on its next request. A password change, a password reset and the deletion of the account revoke every token of the account.
-- The [rate limits](#rate-limits) apply to a bearer request as to a session request. The read quota counts every token of an account in that account's bucket.
+- A revoked token fails on its next request. A password change, a password reset, and account deletion revoke every token of the account.
+- Personal API tokens work only on the routes in [Allowed endpoints](#allowed-endpoints). Every other route rejects `Authorization: Bearer` with 403. No `DELETE` route accepts API tokens.
+- The [rate limits](#rate-limits) apply to bearer requests and session requests alike. The per-user read quota counts every token of an account in that account's bucket.
 
 | Status | Code | Case |
 |---|---|---|
 | 400 | `ambiguous_auth` | The request carries both the session cookie and a bearer token |
-| 401 | `invalid_token` | The token is malformed, unknown or revoked, or its account can no longer sign in. A public read answers it too, so a client with a bad token never reads as anonymous |
-| 403 | `token_cannot_manage_tokens` | A bearer request to `POST /auth/tokens`, `GET /auth/tokens` or `DELETE /auth/tokens/{id}` |
-| 403 | `token_not_allowed` | A bearer request to an `/admin` route |
+| 401 | `invalid_token` | The token is malformed, unknown, or revoked, or its account cannot sign in. Allowlisted public reads return 401 too, so a client with a bad token never reads as anonymous |
+| 403 | `token_cannot_manage_tokens` | A bearer request to `POST /auth/tokens`, `GET /auth/tokens`, or `DELETE /auth/tokens/{id}` |
+| 403 | `token_not_allowed` | A bearer request to any other endpoint outside the allowlist |
+
+#### Allowed endpoints
+
+CI verifies that this table matches `API_TOKEN_ALLOWED_ROUTES` in [`backend/app/dependencies.py`](../backend/app/dependencies.py).
+
+| Area | Endpoints |
+|---|---|
+| **Identity** | `GET /auth/me` |
+| **Events and uploads** | `GET /events`, `GET /events/points`, `GET /events/{event_id}`, `GET /events/{event_id}/versions`, `GET /events/{event_id}/versions/{version_no}`, `POST /events`, `POST /events/requests`, `PUT /events/{event_id}/request`, `POST /events/{event_id}/versions`, `POST /uploads` |
+| **Cases** | `GET /cases/{case_id}`, `GET /cases/{case_id}/events`, `GET /users/{username}/cases`, `POST /cases`, `PATCH /cases/{case_id}`, `POST /cases/{case_id}/events`, `PUT /cases/{case_id}/events/{event_id}`, `POST /cases/{case_id}/sources` |
+| **OSA exchange** | `GET /events/osa`, `GET /events/{event_id}/osa`, `GET /cases/{case_id}/osa`, `POST /osa/import` |
+| **Taxonomy and search** | `GET /conflicts`, `GET /conflicts/suggested`, `GET /tags`, `GET /tags/suggested`, `GET /search`, `GET /search/sections`, `GET /search/dates`, `GET /search/authors` |
 
 ---
 
