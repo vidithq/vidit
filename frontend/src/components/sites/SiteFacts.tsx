@@ -21,7 +21,7 @@ export function LatestEffectValue({ effect }: { effect: NonNullable<Site["latest
   return (
     <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
       <LinkEffectPill effect={effect.effect} />
-      <Link href={eventHref(effect.event_id)} className={`text-sm ${TEXT_LINK}`}>
+      <Link href={eventHref(effect.event_id)} className={`relative z-20 text-sm ${TEXT_LINK}`}>
         {effect.occurred_date ? formatDate(effect.occurred_date) : "Undated event"}
       </Link>
     </span>

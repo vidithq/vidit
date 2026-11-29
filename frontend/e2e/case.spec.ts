@@ -57,14 +57,6 @@ test.describe("case page", () => {
       page.getByRole("button", { name: "Drop this case" }),
     );
 
-    // Where the owner goes to put more of their work on it: their own
-    // catalogue, since an event joins a case from its own page. It sits
-    // in the Events header, the other row on this page that wraps.
-    await expectControlInsideViewport(
-      page,
-      page.getByRole("link", { name: "Your geolocations" }),
-    );
-
     await expect(page.getByRole("button", { name: "Report", exact: true })).toHaveCount(0);
   });
 
@@ -87,16 +79,10 @@ test.describe("case page", () => {
 });
 
 /**
- * The same page read by a visitor, for the Coverage section it steps the
- * case's work in.
- *
- * A visitor rather than the owner, because Coverage is what every reader of
- * the page gets and the owner's controls are covered above. Its last row holds
- * where the reader stands beside the two moves, so a phone is where that row
- * can push the column open or land a control off it.
+ * The same page read by a visitor, for the Events list and Coverage map.
  */
 test.describe("case coverage", () => {
-  test("steps through the case on a narrow column", async ({ page }) => {
+  test("lists direct event links alongside the coverage map on a narrow column", async ({ page }) => {
     await mockApi(page);
     await page.goto(`/cases/${CASE_ID}`);
 
@@ -104,23 +90,13 @@ test.describe("case coverage", () => {
       page.getByRole("heading", { name: CASE.title }),
     ).toBeVisible();
 
-    // Coverage opens on the first item, and the two moves are what a reader
-    // came to this page to press.
-    await expect(page.getByText("1 of 2")).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: COLLECTED_EVENT.title }),
-    ).toBeVisible();
-    const next = page.getByRole("button", { name: "Next" });
-    await expectNarrowViewportLayout(page, next);
-    await expectControlInsideViewport(
-      page,
-      page.getByRole("button", { name: "Previous" }),
-    );
-
-    // The step is the share unit, so it rides the page's own URL.
-    await next.click();
-    await expect(page.getByText("2 of 2")).toBeVisible();
-    await expect(page).toHaveURL(/\?step=2$/);
+    await expect(page.getByRole("heading", { name: "Events (2)" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Coverage" })).toBeVisible();
+    const firstEvent = page.getByRole("link", { name: COLLECTED_EVENT.title });
+    await expect(firstEvent).toBeVisible();
+    await expect(firstEvent).toHaveAttribute("href", `/events/${COLLECTED_EVENT.id}`);
+    await expect(page.getByRole("button", { name: "Next" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Previous" })).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
   });
 });
@@ -128,15 +104,11 @@ test.describe("case coverage", () => {
 /**
  * The create page, which is the same form before there is a case.
  *
- * It is the longest form on this surface: two text fields, then the picker's
- * two blocks: the add field, whose list rows carry a title, a date and a status
- * badge, then the held events as a vertical list of compact rows. A row is where a
- * phone column gets pushed open, so what this measures is the whole page
- * against the column, with the add block's own field under the same 16px rule
- * the two above it take.
+ * Two text fields, then the Events section with its Add event popover search
+ * and the held events list, then Coverage and Details in the side column.
  */
 test.describe("case create page", () => {
-  test("fits the form and its two blocks on a narrow column", async ({
+  test("fits the form and its add event popover on a narrow column", async ({
     context,
     page,
   }) => {
@@ -148,21 +120,16 @@ test.describe("case create page", () => {
       page.getByRole("heading", { name: "New case" }),
     ).toBeVisible();
 
-    // The case holds nothing yet, and the block that says so points at
-    // the one above it. The side column follows, below the fields on a phone.
     await expect(
-      page.getByRole("heading", { name: "Events in this case" }),
+      page.getByRole("heading", { name: "Events", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Nothing on this case yet.")).toBeVisible();
+    await expect(page.getByText("No events in this case yet.")).toBeVisible();
 
-    // The add block: its own search field, whose list opens on focus with a
-    // row that has to stay inside the column beside its date and badge.
+    // The Add event popover holds the search field, whose list opens with rows
+    // that must stay inside the column beside their date and badge.
+    await page.getByRole("button", { name: "Add event" }).click();
     const field = page.getByRole("combobox", { name: "Add events" });
-    await expect(field).toHaveAttribute(
-      "placeholder",
-      "Search your geolocations by title…",
-    );
-    await field.focus();
+    await expect(field).toHaveAttribute("placeholder", "Search your events");
     await expectControlInsideViewport(page, page.getByRole("option").first());
     await page.keyboard.press("Escape");
 

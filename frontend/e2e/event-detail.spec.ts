@@ -217,7 +217,7 @@ test.describe("event page on a phone", () => {
     const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
     const cardBox = (await card.boundingBox())!;
     const fileBox = (await file.boundingBox())!;
-    const firstRow = (await card.getByText("Title", { exact: true }).boundingBox())!;
+    const firstRow = (await card.getByText("Role", { exact: true }).boundingBox())!;
     expect(Math.abs(cardBox.x - title.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(cardBox.width - title.width)).toBeLessThanOrEqual(1);
     expect(fileBox.y + fileBox.height).toBeLessThanOrEqual(firstRow.y);

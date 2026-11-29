@@ -64,7 +64,11 @@ export function SectionEyebrow({
       ) : (
         title
       )}
-      {concept && <FieldHelp concept={concept} />}
+      {concept && (
+        <span className="relative z-20 inline-flex">
+          <FieldHelp concept={concept} />
+        </span>
+      )}
     </Tag>
   );
 }

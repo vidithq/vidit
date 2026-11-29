@@ -82,18 +82,13 @@ export function caseEventsPath(
   return withCursor(`/cases/${encodeURIComponent(id)}/events`, cursor);
 }
 
-/** The case's page opened on a 1-based `?step=`. */
-export function caseStepHref(id: string, step: number): string {
-  return `${caseHref(id)}?step=${step}`;
-}
-
 /** Ceiling on a runaway read, not a page size. Past it the page holds the earliest 500
  *  items by event date, and nothing on the page marks the cut. */
 export const READER_MAX_ITEMS = 500;
 
 /** Every page of a case's items in one read, following the `Link: rel="next"`
- *  cursor: the page needs the whole sequence for `N of M`, and one read keeps the pins,
- *  the panel and the list describing the same case. Bounded by `READER_MAX_ITEMS`. */
+ *  cursor: one read keeps the pins and the list describing the same case.
+ *  Bounded by `READER_MAX_ITEMS`. */
 export async function fetchCaseSequence(
   id: string,
   signal?: AbortSignal,
@@ -111,14 +106,6 @@ export async function fetchCaseSequence(
     if (page.nextCursor === null) return items;
     cursor = page.nextCursor;
   }
-}
-
-/** Step a reader link opens on, read off `?step=`: 1-based, clamped into the sequence;
- *  anything but a positive whole number is step 1. */
-export function readerStep(raw: string | null, total: number): number {
-  if (total <= 0) return 1;
-  if (!raw || !/^\d+$/.test(raw)) return 1;
-  return Math.min(Math.max(Number.parseInt(raw, 10), 1), total);
 }
 
 /** Statuses a case may hold, generated from `services/event_filters.COLLECTABLE_STATUSES`. */

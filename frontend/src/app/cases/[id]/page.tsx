@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useCallback } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
 import { SquarePen } from "lucide-react";
 
 import { CaseCoverage } from "@/components/cases/CaseCoverage";
@@ -24,23 +24,21 @@ import { useMutation } from "@/hooks/useMutation";
 import {
   caseEditHref,
   caseHref,
-  caseStepHref,
   deleteCase,
-  readerStep,
   type CaseDetail,
 } from "@/lib/cases";
 import { downloadCaseOsa } from "@/lib/osa";
 import { renderProof } from "@/components/records/ProofBody";
-import { profileHref } from "@/lib/routes";
+import { eventHref, profileHref } from "@/lib/routes";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
 /**
  * One case page, on `CaseShell`: the title, the owner byline with a `Case` pill,
  * and the actions pinned top right. The main column holds **Description**, the owner's text at
  * reading size through `renderProof` (the card clamps its plain-text projection instead), then
- * **Events**, the chronological list with the current row lit; a click moves the step. The side
- * column, pinned while the list scrolls, holds **Coverage**, the items on the map with the
- * current one lit and its row of moves, then **Details**.
+ * **Events**, the chronological list of clickable event links, and **Sources**. The side column,
+ * pinned while the list scrolls, holds **Coverage**, framing all case events on the map with the
+ * hovered or focused event lit, then **Details**.
  *
  * Both sections read one sequence, walked once, so pins and rows describe the same caseRecord.
  *
@@ -51,18 +49,8 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
  * only an admin reads, says so under the header.
  */
 export default function CasePage() {
-  // `useSearchParams` opts out of static prerender, so the body sits under Suspense.
-  return (
-    <Suspense fallback={<PageLoading />}>
-      <CasePageBody />
-    </Suspense>
-  );
-}
-
-function CasePageBody() {
   const params = useParams();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { user } = useAuth();
   const id = typeof params.id === "string" ? params.id : "";
 
@@ -70,8 +58,7 @@ function CasePageBody() {
     id ? `/cases/${id}` : null,
   );
 
-  // The whole sequence, read once for both sections: Coverage says `N of M` and the list picks a
-  // step from the same set.
+  // The whole sequence, read once for both sections so pins and rows describe the same set.
   const {
     items: sequence,
     error: sequenceError,
@@ -79,17 +66,12 @@ function CasePageBody() {
   } = useCaseSequence(id);
 
   const items = sequence ?? [];
-  // Clamped at read time, so a link to a step the case no longer holds opens on the
-  // nearest real one, with no URL write.
-  const step = readerStep(searchParams.get("step"), items.length);
-
-  const goToStep = useCallback(
-    (next: number) => {
-      // `replace`, not `push`: stepping is reading one page, so Back leaves it. `scroll: false`
-      // keeps the reader where they picked the step.
-      router.replace(caseStepHref(id, next), { scroll: false });
+  const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
+  const openEvent = useCallback(
+    (eventId: string) => {
+      router.push(eventHref(eventId));
     },
-    [id, router],
+    [router],
   );
 
   const isOwner = !!user && !!caseRecord && user.id === caseRecord.owner.id;
@@ -156,13 +138,10 @@ function CasePageBody() {
             </Card>
           </section>
           <CaseItems
-            ownerUsername={caseRecord.owner.username}
             items={items}
-            isOwner={isOwner}
             loading={sequenceLoading}
             error={sequenceError}
-            step={step}
-            onStep={goToStep}
+            onHover={setHoveredEventId}
           />
           <CaseSources
             caseId={caseRecord.id}
@@ -175,7 +154,11 @@ function CasePageBody() {
       }
       side={
         <>
-          <CaseCoverage items={items} step={step} onStep={goToStep} />
+          <CaseCoverage
+            events={items}
+            activeId={hoveredEventId}
+            onPointClick={openEvent}
+          />
           <CaseDetails
             count={caseRecord.event_count}
             first={caseRecord.first_date}

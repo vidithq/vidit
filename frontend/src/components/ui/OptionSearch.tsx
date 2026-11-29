@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 
 import { Combobox } from "./Combobox";
 import { Pill } from "./Pill";
+import { RemoveButton } from "./RemoveButton";
 import { ToggleRow } from "./ToggleRow";
 
 export interface Option {
@@ -19,8 +20,9 @@ const rowKey = (row: Row) => ("option" in row ? row.option.value : `create:${row
 /**
  * The one selector over a vocabulary (a kind, a level, a conflict, a tag): a `Combobox` whose list
  * holds the unpicked options whose label holds the typed text, every one of them on focus. A pick
- * empties the field and closes the list, and the picks show under the field as removable accent
- * pills. `single` keeps one pick, which a new pick replaces (and `clearable` lets it be removed).
+ * empties the field and closes the list. Multi-select shows picks under the field as removable
+ * accent pills. `single` displays the chosen label inside the input when closed, replaces it on a
+ * new pick, and with `clearable` renders a trailing clear control.
  */
 export function OptionSearch({
   options,
@@ -42,15 +44,16 @@ export function OptionSearch({
   selected: string[];
   onChange: (next: string[]) => void;
   single?: boolean;
+  /** In `single` mode, renders a trailing clear control inside the input when a value is selected. */
   clearable?: boolean;
   placeholder: string;
   /** Offers to create the typed name when no option bears it exactly. */
   creatable?: { onCreate: (name: string) => void; maxLength?: number };
-  /** One-click neutral pills under the field, as many as fit on two lines. */
+  /** One-click neutral pills under the field while nothing is selected, capped to two lines. */
   suggestions?: Option[];
-  /** A switch under the field that adds the options `isEnded` holds back. */
+  /** A switch in the open dropdown (and below the field while on) that adds held-back options. */
   includeEnded?: { isEnded: (value: string) => boolean; label: string };
-  /** Shows the picks under the field; off where the caller shows them. */
+  /** Shows the picks under the field in multi-select mode; off where the caller shows them. */
   picks?: boolean;
   invalid?: boolean;
   onQueryChange?: (query: string) => void;
@@ -64,6 +67,8 @@ export function OptionSearch({
   const name = query.trim();
   const needle = name.toLowerCase();
   const labelOf = (value: string) => options.find((o) => o.value === value)?.label ?? value;
+  const selectedValue = single ? selected[0] : undefined;
+  const selectedLabel = selectedValue !== undefined ? labelOf(selectedValue) : "";
   const matches = options.filter(
     (o) =>
       !selected.includes(o.value) &&
@@ -80,25 +85,40 @@ export function OptionSearch({
     setQuery(next);
     onQueryChange?.(next);
   };
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (single && !next && query !== "") {
+      changeQuery("");
+    }
+  };
   const add = (value: string) => onChange(single ? [value] : [...selected, value]);
-  const unpicked = suggestions.filter((o) => !selected.includes(o.value));
+  const visibleSuggestions = selected.length === 0 ? suggestions : [];
   const { ref: suggestedRef, cut, height } = useFirstLines<HTMLDivElement>(
     2,
-    unpicked.map((o) => o.value).join("\n"),
+    visibleSuggestions.map((o) => o.value).join("\n"),
   );
+
+  const endedToggle = includeEnded ? (
+    <ToggleRow
+      label={includeEnded.label}
+      on={ended}
+      onToggle={() => setEnded((on) => !on)}
+      className="py-0"
+    />
+  ) : null;
 
   return (
     <div className="space-y-2">
       <Combobox
         id={id}
         aria-label={ariaLabel}
-        placeholder={placeholder}
+        placeholder={single && open && selectedLabel ? selectedLabel : placeholder}
         maxLength={creatable?.maxLength}
         invalid={invalid}
-        query={query}
+        query={single && !open ? selectedLabel : query}
         onQueryChange={changeQuery}
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={handleOpenChange}
         options={rows}
         optionKey={rowKey}
         pillOption={(row) => "option" in row}
@@ -119,44 +139,47 @@ export function OptionSearch({
           setOpen(false);
         }}
         status={rows.length === 0 ? "No match." : null}
+        footer={endedToggle}
+        trailing={
+          single && clearable && selectedValue !== undefined ? (
+            <RemoveButton
+              label={`Remove ${selectedLabel}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onChange([]);
+                changeQuery("");
+                setOpen(false);
+              }}
+            />
+          ) : undefined
+        }
       />
-      {includeEnded && (
-        <ToggleRow
-          label={includeEnded.label}
-          on={ended}
-          onToggle={() => setEnded((on) => !on)}
-          className="py-0"
-        />
+      {!open && ended && endedToggle && (
+        <div onMouseDown={(e) => e.preventDefault()}>{endedToggle}</div>
       )}
-      {picks && selected.length > 0 && (
+      {!single && picks && selected.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          {selected.map((value) =>
-            single && !clearable ? (
-              <Pill key={value} tone="accent">
-                {labelOf(value)}
-              </Pill>
-            ) : (
-              <Pill
-                key={value}
-                tone="accent"
-                title={`Remove ${labelOf(value)}`}
-                onRemove={() => onChange(selected.filter((v) => v !== value))}
-              >
-                {labelOf(value)}
-              </Pill>
-            ),
-          )}
+          {selected.map((value) => (
+            <Pill
+              key={value}
+              tone="accent"
+              title={`Remove ${labelOf(value)}`}
+              onRemove={() => onChange(selected.filter((v) => v !== value))}
+            >
+              {labelOf(value)}
+            </Pill>
+          ))}
         </div>
       )}
-      {unpicked.length > 0 && (
+      {visibleSuggestions.length > 0 && (
         <div
           ref={suggestedRef}
           role="group"
           aria-label={`Suggested ${ariaLabel.toLowerCase()}`}
-          className="flex flex-wrap gap-1.5 overflow-hidden"
+          className="relative flex flex-wrap gap-1.5 overflow-hidden"
           style={{ maxHeight: height }}
         >
-          {unpicked.map((o, i) => {
+          {visibleSuggestions.map((o, i) => {
             const past = i >= cut;
             return (
               <Pill
@@ -191,11 +214,13 @@ function useFirstLines<T extends HTMLElement>(lines: number, key: string) {
     if (!row) return;
     const measure = () => {
       const kids = [...row.children] as HTMLElement[];
-      const tops = [...new Set(kids.map((k) => k.offsetTop))].sort((a, b) => a - b);
+      const topOf = (k: HTMLElement) =>
+        k.offsetParent === row ? k.offsetTop : k.offsetTop - row.offsetTop;
+      const tops = [...new Set(kids.map(topOf))].sort((a, b) => a - b);
       const last = tops[lines - 1] ?? Infinity;
-      const index = kids.findIndex((k) => k.offsetTop > last);
+      const index = kids.findIndex((k) => topOf(k) > last);
       const cut = index === -1 ? kids.length : index;
-      const height = Math.max(0, ...kids.slice(0, cut).map((k) => k.offsetTop + k.offsetHeight));
+      const height = Math.max(0, ...kids.slice(0, cut).map((k) => topOf(k) + k.offsetHeight));
       setFit((prev) => (prev?.cut === cut && prev.height === height ? prev : { cut, height }));
     };
     measure();

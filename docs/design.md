@@ -140,7 +140,7 @@ Carve-outs: navigation chrome stays neutral grey, destructive actions go red, `?
 ```
 
 - **Sidebar rail:** left nav (Submit, Requests, Feed visible when signed in). Below `sm` it collapses to a drawer ([Phone chrome](#phone-chrome)).
-- **Panels:** opaque `neutral-900` (`border-neutral-700`), never glass or blur. When a selected map event fails to load, the detail panel shows an error and Retry instead of a stale event.
+- **Panels:** opaque `neutral-900` (`border-neutral-700`), never glass or blur. When a selected map event fails to load, the detail panel shows an error and Retry instead of a stale event. Loaded [`MapSidePanel`](../frontend/src/components/map/MapSidePanel.tsx) cards act as clickable blocks (`TAPPABLE_HOVER`) with a neutral heading and trailing arrow while lifting interactive children (close button, byline, sources, origin/effect links, proof) to `z-20`.
 
 ## Typography
 
@@ -306,7 +306,7 @@ flowchart LR
 
 - Active controls carry the accent; disabled controls and inert links turn neutral grey `<Button>`.
 - Icon-only navigating links use `<IconLink>` rather than buttons nested inside anchors.
-- `<Switch>` handles boolean toggles; `<SegmentedControl>` switches modes/views; `<OptionSearch>` picks vocabulary terms; `<Select>` picks form-owned list positions.
+- `<Switch>` handles boolean toggles; `<SegmentedControl>` switches modes/views; `<OptionSearch>` picks vocabulary terms (hiding suggestions once a value is selected, placing `includeEnded` in the open dropdown footer and below while active, and showing `single` picks inline inside the input with optional trailing clear); `<Select>` picks form-owned list positions.
 - `<Overlay>` provides the shared portal backdrop and corner controls for `media` lightboxes, `dialog` modals, and `sheet` drawers. `<Dialog>` composes `<Overlay variant="dialog">` as a neutral modal shell; `<ConfirmDialog>` sets initial focus on **Cancel** and is reserved for confirmations needing input or triggered from a closing menu. In-place deletions use `<ConfirmButton>`.
 
 #### Outbound links
@@ -342,7 +342,7 @@ Render every absolute http(s) URL through [`<OutboundLink>`](../frontend/src/com
 
 #### Source blocks
 
-Reading views render `<SourceBlock>` and forms render `<SourceEditor>` inside `<SourcesRow>`. Persisted blocks with links or media offer a compact OSA export menu in the card header. Empty optional rows drop out, and `<ArchivedCopies>` shows an archive icon per link (accent when archived, muted when absent; never service logos). Editing and pasting snapshots happens only in forms (`LinkListInput` + archive field).
+Reading views render `<SourceBlock>` and forms render `<SourceEditor>` inside `<SourcesRow>`. `<SourceBlock>` renders the title (or position fallback) in a neutral `<SourceHeader>`, omits `Posted` when no link carries a post time, drops empty optional rows, and supports an optional stretched cover link with `z-20` interactive controls. Persisted blocks with links or media offer a compact OSA export menu in the card header, and `<ArchivedCopies>` shows an archive icon per link (accent when archived, muted when absent; never service logos). `<SourceEditor>` edits the title in `<SourceHeader>`, pairs Role and Capture device on one row, and uses `LinkListInput` to hide secondary columns and **Add a link** while a link row is blank.
 
 ### Page chrome
 
@@ -468,7 +468,7 @@ flowchart TB
 
 #### Event layout
 
-[`EventShell`](../frontend/src/components/event/EventShell.tsx) composes [`<RecordShell>`](../frontend/src/components/records/RecordShell.tsx) and [`EventLayout`](../frontend/src/components/event/EventLayout.tsx) (which mounts `<SectionHeader>` slots for proof, location, and details). Main column carries evidence (`Sources`, `Proof`); side column carries context (`LocationCard`, `Details`, `Linked sites`). Only the pinned top-right action bar stays sticky on scroll, preceding the title in tab order. On forms, **Title** (`TitleField`) replaces the heading at the same visual size, and the Details card omits an Author row because the header byline credits every geolocator.
+[`EventShell`](../frontend/src/components/event/EventShell.tsx) composes [`<RecordShell>`](../frontend/src/components/records/RecordShell.tsx) and [`EventLayout`](../frontend/src/components/event/EventLayout.tsx) (which mounts `<SectionHeader>` slots for proof, location, and details). Main column carries evidence (`Sources`, `Proof`); side column carries context (`LocationCard`, `Details`, `Linked sites`). Open `requested` events omit an empty `Proof` section, and `/submit?mode=single&intent=request` folds Location, Proof, and Linked sites behind **Add location and proof (optional)** until expanded or flagged. On forms, `LinkedSitesField` collapses behind `<SectionEyebrow toggle>` when empty and defers fetching nearby sites until opened. Only the pinned top-right action bar stays sticky on scroll, preceding the title in tab order. On forms, **Title** (`TitleField`) replaces the heading at the same visual size, and the Details card omits an Author row because the header byline credits every geolocator.
 
 #### Event actions and approvals
 
@@ -521,7 +521,7 @@ flowchart TB
 
 ### Cases
 
-A case groups one analyst's `geolocated` and `detected` events ordered by date. [`<CaseShell>`](../frontend/src/components/cases/CaseShell.tsx) composes `<RecordShell>` and `<PageColumns stickySide>`, and [`app/cases/[id]/page.tsx`](../frontend/src/app/cases/[id]/page.tsx) mounts [`<ShareControl>`](../frontend/src/components/share/ShareControl.tsx) alongside Export, Report, Edit, and Delete. `CaseCoverage` steps through items with URL-persisted state; `AddToCasePanel` and `BulkAddToCasePanel` reuse `CasePicker`.
+A case groups one analyst's `geolocated` and `detected` events ordered by date. [`<CaseShell>`](../frontend/src/components/cases/CaseShell.tsx) composes `<RecordShell>` and `<PageColumns stickySide>`, and [`app/cases/[id]/page.tsx`](../frontend/src/app/cases/[id]/page.tsx) mounts [`<ShareControl>`](../frontend/src/components/share/ShareControl.tsx) alongside Export, Report, Edit, and Delete. `CaseCoverage` frames all mappable events on one map, highlights the hovered or focused row from `CaseItems`, and opens the event on pin click; `CaseItems` links each row directly to its event page, `EventPicker` manages held events in one `Events` section with an **Add event** popover, and `AddToCasePanel` and `BulkAddToCasePanel` reuse `CasePicker`.
 
 ### Sites
 
@@ -558,7 +558,7 @@ The action's impact picks the control rather than the surface:
 
 #### Action icons
 
-ESLint enforces `action` or `icon` on every text `<Button>` and `<ActionIcon>` on `buttonClasses` links. Non-obvious label mappings in `ACTION_ICONS`: `accept` (Done, Close contour), `add` (Create organization/token), `delete` (Revoke, Purge detected, Remove, Close event), `geolocate` (Publish), `hide` (Withhold), `import` (Choose different file, Create the draft), `less`/`more` (Manage), `remove` (Clear, Start over, Decline, Withdraw), `review` (Drafts queue), `search` (Your geolocations), `show` (Restore, Graphic cover, Open request/event), `unsubscribe` (Turn off).
+ESLint enforces `action` or `icon` on every text `<Button>` and `<ActionIcon>` on `buttonClasses` links. Non-obvious label mappings in `ACTION_ICONS`: `accept` (Done, Close contour), `add` (Create organization/token), `delete` (Revoke, Purge detected, Remove, Close event), `geolocate` (Publish), `hide` (Withhold), `import` (Choose different file, Create the draft), `less`/`more` (Manage), `remove` (Clear, Start over, Decline, Withdraw), `review` (Drafts queue), `show` (Restore, Graphic cover, Open request/event), `unsubscribe` (Turn off).
 
 ### Forms
 

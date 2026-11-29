@@ -157,7 +157,7 @@ describe("NewCasePage", () => {
     // The event's own row, read off `/events/{id}`.
     expect(
       screen.getByRole("button", {
-        name: "Remove Strike on the rail junction from this case",
+        name: "Remove Strike on the rail junction",
       }),
     ).toBeInTheDocument();
     await fillForm();
@@ -179,18 +179,14 @@ describe("NewCasePage", () => {
 
     render(<NewCasePage />);
     await fillForm();
-    expect(
-      screen.getByText("0 events, ordered by event date, earliest first."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Events" })).toBeInTheDocument();
 
-    fireEvent.focus(screen.getByRole("combobox", { name: "Add events" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add event" }));
     fireEvent.click(
       await screen.findByRole("option", { name: /^Strike on the rail junction/ }),
     );
-    // The row moved onto the block above, which is what the create writes.
-    expect(
-      screen.getByText("1 event, ordered by event date, earliest first."),
-    ).toBeInTheDocument();
+    // The row moved onto the held list, which is what the create writes.
+    expect(screen.getByRole("heading", { name: "Events (1)" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Create case" }));
     expect(createCase).toHaveBeenCalledWith(
@@ -254,7 +250,7 @@ describe("NewCasePage with a search selection", () => {
     expect(screen.getByText("Bridge strike")).toBeInTheDocument();
     expect(await screen.findByText("2 events")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove Depot fire from this case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Depot fire" }));
     expect(screen.getByText("1 event")).toBeInTheDocument();
 
     await fillForm();
@@ -285,12 +281,12 @@ describe("NewCasePage with a search selection", () => {
 
     // No count card any more.
     expect(screen.getByText("Dam breach")).toBeInTheDocument();
-    expect(screen.getByText("44 events, ordered by event date, earliest first.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Events (44)" })).toBeInTheDocument();
     expect(screen.getByText("44 events")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(loadMore).toHaveBeenCalledOnce();
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove Dam breach from this case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Dam breach" }));
     expect(screen.queryByText("Dam breach")).not.toBeInTheDocument();
     expect(screen.getByText("43 events")).toBeInTheDocument();
 

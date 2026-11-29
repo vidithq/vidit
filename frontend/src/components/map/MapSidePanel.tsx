@@ -10,7 +10,7 @@ import { formatCoordinates } from "@/lib/coordinates";
 import { EVENT_FIELDS } from "@/lib/eventMeta";
 import type { Concept } from "@/lib/fieldHelp";
 import type { Source } from "@/lib/sources";
-import { TEXT_LINK } from "@/components/ui/styles";
+import { TAPPABLE_HOVER } from "@/components/ui/styles";
 import { Button } from "@/components/ui/Button";
 import { CARD_FRAME } from "@/components/ui/Card";
 import { DetailRow } from "@/components/ui/DetailRow";
@@ -63,7 +63,9 @@ export function MapPanelBody({
 }) {
   return (
     <>
-      <SourceBlocks sources={sources} alt={title} compact />
+      <div className="relative z-20">
+        <SourceBlocks sources={sources} alt={title} compact />
+      </div>
       <div className="space-y-2">
         <SectionEyebrow
           as="h3"
@@ -95,16 +97,17 @@ export function MapPanelBody({
         />
         <div className="space-y-2 text-sm">{details}</div>
       </div>
-      {footer}
+      {footer && <div className="relative z-20">{footer}</div>}
     </>
   );
 }
 
 /**
- * The map's side panel, for an event and a site alike: the record's name linked to its page, the
- * byline under it, then `MapPanelBody`. `max-h-[calc(100dvh-4.5rem)]`, not a pinned `bottom-14`, so
- * the panel shrinks to its content yet caps and scrolls when long (4.5rem = top-4 plus 3.5rem
- * clearance for the bottom pill). `dvh` so the cap follows the iOS URL bar.
+ * The map's side panel, for an event and a site alike: the whole loaded panel links to the
+ * record, with a neutral title and trailing arrow, the byline under it, then `MapPanelBody`.
+ * `max-h-[calc(100dvh-4.5rem)]`, not a pinned `bottom-14`, so the panel shrinks to its content
+ * yet caps and scrolls when long (4.5rem = top-4 plus 3.5rem clearance for the bottom pill).
+ * `dvh` so the cap follows the iOS URL bar.
  *
  * Below `sm` it is a bottom sheet: a 384px card pinned right runs off a 375px viewport. It spans
  * the width, caps at 60dvh, scrolls its own content, and covers the map's zoom control while open.
@@ -119,13 +122,14 @@ export function MapSidePanel<T>({
 }: MapSidePanelProps<T>) {
   const { data, error, loading, refetch } = resource;
 
-  const panel = data ? content(data) : null;
+  const panel = error === null && !loading && data ? content(data) : null;
 
   return (
     <div
       className={cn(
         CARD_FRAME,
-        "overflow-y-auto absolute top-4 right-4 sm:safe-mt sm:safe-mr max-h-[calc(100dvh-4.5rem)] z-1000 w-96 max-sm:top-auto max-sm:bottom-0 max-sm:inset-x-0 max-sm:w-auto max-sm:max-h-[60dvh] max-sm:rounded-b-none max-sm:border-x-0 max-sm:safe-pb max-sm:safe-pl max-sm:safe-pr max-sm:border-b-0",
+        "group overflow-y-auto absolute top-4 right-4 sm:safe-mt sm:safe-mr max-h-[calc(100dvh-4.5rem)] z-1000 w-96 max-sm:top-auto max-sm:bottom-0 max-sm:inset-x-0 max-sm:w-auto max-sm:max-h-[60dvh] max-sm:rounded-b-none max-sm:border-x-0 max-sm:safe-pb max-sm:safe-pl max-sm:safe-pr max-sm:border-b-0",
+        panel && TAPPABLE_HOVER,
       )}
     >
       {/* Sheet grab bar (phone): the sheet has no top edge against the map. Centred to clear the
@@ -140,7 +144,7 @@ export function MapSidePanel<T>({
         onClick={onClose}
         aria-label="Close detail panel"
         title="Close detail panel"
-        className="absolute top-3 right-3 z-10"
+        className="absolute top-3 right-3 z-20"
       >
         <X size={16} />
       </Button>
@@ -155,19 +159,26 @@ export function MapSidePanel<T>({
           <PageLoading variant="line" />
         </div>
       ) : panel ? (
-        <div className="p-4 space-y-4">
+        <div className="relative p-4 space-y-4">
+          <Link
+            href={panel.href}
+            aria-label={panel.title}
+            className="absolute inset-0 z-10 m-0 rounded-[inherit]"
+          />
           <div className="space-y-2">
             {/* `pr-6` on the heading alone: the absolute close button overlaps it, and the byline
-                stays flush. The title is an explicit TEXT_LINK permalink; no external glyph
+                stays flush. The whole panel links to the record; no external glyph
                 (ArchivedCopies marks external only). */}
-            <h2 className="text-lg font-medium pr-6">
-              <Link href={panel.href} className={`text-neutral-100 ${TEXT_LINK}`}>
-                {panel.title}
-                {/* ArrowRight, the in-app navigation glyph; inline so it rides the last line of a wrapped title. */}
-                <ArrowRight size={14} className="ml-1 inline align-[-2px]" />
-              </Link>
+            <h2 className="text-lg font-medium text-neutral-100 pr-6">
+              {panel.title}
+              {/* ArrowRight, the in-app navigation glyph; inline so it rides the last line of a wrapped title. */}
+              <ArrowRight
+                size={14}
+                aria-hidden="true"
+                className="ml-1 inline align-[-2px] text-neutral-400 transition-colors group-hover:text-orange-400"
+              />
             </h2>
-            <p className="text-xs text-neutral-400">{panel.byline}</p>
+            <div className="relative z-20 w-fit text-xs text-neutral-400">{panel.byline}</div>
           </div>
           <MapPanelBody content={panel} />
         </div>

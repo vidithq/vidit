@@ -153,13 +153,10 @@ describe("EditCasePage", () => {
   it("opens the picker on what the case holds", async () => {
     await renderPage();
 
-    // The first block is the current items, each with a remove cross.
-    expect(
-      screen.getByText("2 events, ordered by event date, earliest first."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Events (2)" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
-        name: "Remove Strike e1 from this case",
+        name: "Remove Strike e1",
       }),
     ).toBeInTheDocument();
   });
@@ -172,10 +169,10 @@ describe("EditCasePage", () => {
     await renderPage();
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Remove Strike e3 from this case",
+        name: "Remove Strike e3",
       }),
     );
-    fireEvent.focus(screen.getByRole("combobox", { name: "Add events" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add event" }));
     fireEvent.click(await screen.findByRole("option", { name: /^Strike on the depot/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save case" }));
 
@@ -194,7 +191,7 @@ describe("EditCasePage", () => {
     await renderPage();
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Remove Strike e1 from this case",
+        name: "Remove Strike e1",
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Save case" }));

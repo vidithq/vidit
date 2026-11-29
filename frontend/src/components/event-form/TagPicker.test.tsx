@@ -167,6 +167,7 @@ describe("TagPicker conflicts", () => {
 
   it("keeps an ended pick on show once the switch is off", () => {
     render(<Host />);
+    fireEvent.focus(conflictField());
     fireEvent.click(endedSwitch());
     fireEvent.change(conflictField(), { target: { value: "falklands" } });
     fireEvent.click(screen.getByRole("option", { name: "Falklands War (1982)" }));
@@ -284,13 +285,13 @@ describe("TagPicker tags", () => {
 describe("TagPicker suggested tags", () => {
   const suggestions = () => screen.queryByRole("group", { name: "Suggested tags" });
 
-  it("adds a suggestion in one click and drops it from the row", () => {
+  it("adds a suggestion in one click and hides the suggestion row", () => {
     render(<Host initialTags={TAGS} suggestedTags={[TAGS[2], TAGS[0]]} />);
     fireEvent.click(screen.getByRole("button", { name: "Add drone" }));
 
     expect(screen.getByRole("button", { name: "Remove drone" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add drone" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add armor" })).toBeInTheDocument();
+    expect(suggestions()).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add armor" })).not.toBeInTheDocument();
   });
 
   it("shows a picked suggestion again once it is removed", () => {
@@ -324,7 +325,7 @@ describe("TagPicker suggested tags", () => {
 describe("TagPicker suggested conflicts", () => {
   const suggestions = () => screen.queryByRole("group", { name: "Suggested conflict" });
 
-  it("adds a suggested conflict in one click and hides it once selected", () => {
+  it("adds a suggested conflict in one click and hides the suggestion row", () => {
     render(<Host suggestedConflicts={[CONFLICTS[0], CONFLICTS[1]]} />);
     const first = screen.getByRole("button", {
       name: "Add Russian invasion of Ukraine (2022-present)",
@@ -334,12 +335,10 @@ describe("TagPicker suggested conflicts", () => {
     expect(
       screen.getByRole("button", { name: "Remove Russian invasion of Ukraine (2022-present)" }),
     ).toBeInTheDocument();
+    expect(suggestions()).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Add Russian invasion of Ukraine (2022-present)" }),
+      screen.queryByRole("button", { name: "Add Sudanese civil war (2023-present)" }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Add Sudanese civil war (2023-present)" }),
-    ).toBeInTheDocument();
   });
 
   it("shows a picked suggested conflict again after removal", () => {

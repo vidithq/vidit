@@ -66,7 +66,7 @@ describe("useReportContent state per target", () => {
     expect(screen.queryByLabelText("Details")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Report" }));
     expect(screen.getByLabelText("Details")).toHaveValue("");
-    expect(screen.getByText("Illegal content")).toBeInTheDocument();
+    expect(screen.getByLabelText("Reason")).toHaveValue("Illegal content");
   });
 
   it("does not carry one event's receipt onto the next", async () => {

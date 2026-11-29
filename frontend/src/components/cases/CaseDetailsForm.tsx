@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useState, type ComponentProps } from "react";
 
-import { HeldCoverage } from "@/components/cases/CaseCoverage";
+import { CaseCoverage } from "@/components/cases/CaseCoverage";
 import { CaseDetails, CaseShell } from "@/components/cases/CaseShell";
 import { EventPicker } from "@/components/cases/EventPicker";
 import { LazyRichTextEditor } from "@/components/editor/LazyRichTextEditor";
@@ -58,9 +58,9 @@ function missingCaseFields(
  * the owner and the starting values, and is handed all three on submit.
  *
  * It fills `CaseShell`, the case page's columns: the Title field in the title's place,
- * **Cancel** and the submit pinned top right, the Description and `<EventPicker>`'s two cards in
- * the main column, and in the side column the held events on the map and the Details they add
- * up to. The submit and the Title field sit outside the `<form>` and join it through its `id`, so
+ * **Cancel** and the submit pinned top right, the Description and `<EventPicker>` in the main
+ * column, and in the side column the held events on the map and the Details they add up to.
+ * The submit and the Title field sit outside the `<form>` and join it through its `id`, so
  * Enter in the title still submits.
  *
  * Title and description are required. The submit stays clickable and carries a `<CountBadge>` of
@@ -273,7 +273,7 @@ export function CaseDetailsForm({
       }
       side={
         <>
-          <HeldCoverage events={held} />
+          <CaseCoverage events={held} emptyMessage="The map shows the events you add." />
           <CaseDetails
             count={heldCount}
             first={spanKnown ? (dates[0] ?? null) : null}

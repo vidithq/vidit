@@ -50,8 +50,9 @@ interface FieldProps {
 
 // Room for a `trailing` adornment: 6px inset plus two ghost icon buttons (32px
 // from `sm` up, 36px below) and a 2px gap. One figure for every adornment, so
-// text stops in the same place.
-const TRAILING_ROOM = "pr-20 sm:pr-18";
+// text stops in the same place. Exported for `<Combobox>`, which renders a
+// sibling adornment to keep its input mounted across clear/select toggles.
+export const TRAILING_ROOM = "pr-20 sm:pr-18";
 
 // Room for an adornment that stands down on a phone (`trailingFromSm`): one icon
 // button from `sm` up, none below. At 320px the field is about 248px and a
@@ -59,8 +60,8 @@ const TRAILING_ROOM = "pr-20 sm:pr-18";
 const TRAILING_ROOM_FROM_SM = "sm:pr-10";
 
 /** The adornment, positioned against a `relative` field box and centred on its
- *  height. Takes the pointer, since it holds controls. */
-function FieldAdornment({
+ *  height. Takes the pointer, since it holds controls. Shared with `<Combobox>`. */
+export function FieldAdornment({
   children,
   className = "",
 }: {

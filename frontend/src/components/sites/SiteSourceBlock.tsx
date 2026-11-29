@@ -114,7 +114,13 @@ export function siteSourceExtras({
         <DetailRow label="Filed" align="center">
           <span className="flex flex-wrap items-center justify-end gap-x-1.5 text-sm text-neutral-400">
             {source.author ? (
-              <AuthorByline author={source.author} prefix={false} avatar size="xs" />
+              <AuthorByline
+                author={source.author}
+                prefix={false}
+                avatar
+                size="xs"
+                className="relative z-20"
+              />
             ) : (
               <span>A deleted account</span>
             )}

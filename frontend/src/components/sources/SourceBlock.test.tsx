@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { TAPPABLE_HOVER } from "@/components/ui/styles";
 import { SourceBlock, SourceBlocks } from "./SourceBlock";
 import { source } from "@/test/eventDetail";
 import { SOURCE_FIELDS, type Source } from "@/lib/sources";
@@ -21,8 +22,8 @@ const ARCHIVED = {
   archived_at: "2026-06-02T00:00:00Z",
 };
 
-function renderBlock(overrides: Partial<Source> = {}) {
-  render(<SourceBlock source={source(overrides)} index={0} alt={ALT} />);
+function renderBlock(overrides: Partial<Source> = {}, props: { href?: string } = {}) {
+  render(<SourceBlock source={source(overrides)} index={0} alt={ALT} {...props} />);
   return screen.getByRole("region", { name: "Source 1" });
 }
 
@@ -69,7 +70,8 @@ describe("SourceBlock", () => {
     expect(within(block).queryByText("No file")).toBeNull();
     expect(rowLabels(block)[0]).toBe("Role");
     // Header is followed directly by the rows, with no file container between them.
-    expect(block.children[1]?.textContent).toContain("Role");
+    const sections = block.querySelectorAll(":scope > div");
+    expect(sections[1]?.textContent).toContain("Role");
   });
 
   it("shows the OSA export menu when the source has a persisted id and links or media", () => {
@@ -105,16 +107,76 @@ describe("SourceBlock", () => {
     expect(within(renderBlock()).queryByText("Capture device")).toBeNull();
   });
 
-  it("drops the Title row for an empty title, like every row without a value", () => {
-    expect(within(renderBlock()).queryByText("Title")).toBeNull();
+  it("uses the source position as the header fallback when untitled and renders no Title row", () => {
+    const block = renderBlock();
+    expect(within(block).getByRole("heading", { name: "Source 1" })).toBeInTheDocument();
+    expect(within(block).queryByText("Title")).toBeNull();
   });
 
-  it("shows the title when set", () => {
-    expect(
-      within(renderBlock({ title: "Drone footage of the strike" })).getByText(
-        "Drone footage of the strike"
-      )
-    ).toBeInTheDocument();
+  it("shows the source title directly in the neutral card header instead of a Title row", () => {
+    const block = renderBlock({ title: "Drone footage of the strike" });
+    const heading = within(block).getByRole("heading", { name: "Drone footage of the strike" });
+    expect(heading).toBeInTheDocument();
+    expect(heading).toHaveClass("text-neutral-200");
+    expect(heading).not.toHaveClass("text-orange-400");
+    expect(within(heading).queryByRole("link")).toBeNull();
+    expect(within(block).queryByRole("link", { name: "Drone footage of the strike" })).toBeNull();
+    expect(block).not.toHaveClass("hover:border-orange-500/40");
+    expect(within(block).queryByText("Title")).toBeNull();
+  });
+
+  it("renders a clickable block with stretched cover link and lifted controls when href is set", () => {
+    const block = renderBlock(
+      {
+        id: "s1",
+        title: "Drone footage",
+        media: IMAGE,
+        capture_position: { lat: 48.02, lng: 37.79 },
+      },
+      { href: "/sources/s1" },
+    );
+    const coverLink = within(block).getByRole("link", { name: "Drone footage" });
+    expect(coverLink).toHaveAttribute("href", "/sources/s1");
+    expect(coverLink).toHaveClass("absolute", "inset-0", "z-10");
+    for (const cls of TAPPABLE_HOVER.split(" ")) {
+      expect(block).toHaveClass(cls);
+    }
+    expect(within(block).getByRole("button", { name: "Export Source 1" }).closest(".z-20")).not.toBeNull();
+    expect(within(block).getByRole("img", { name: ALT }).closest(".z-20")).not.toBeNull();
+    expect(within(block).getByRole("list", { name: "Links of source 1" })).toHaveClass("relative", "z-20");
+    expect(within(block).getByRole("button", { name: "Copy coordinates" }).closest(".z-20")).not.toBeNull();
+    expect(within(block).getByRole("button", { name: "What is the source role?" }).closest(".z-20")).not.toBeNull();
+  });
+
+  it("renders a clickable compact block with neutral heading and lifted controls when href is set", () => {
+    render(
+      <SourceBlock
+        source={source({
+          id: "s1",
+          title: "Street footage",
+          media: IMAGE,
+          capture_position: { lat: 48.02, lng: 37.79 },
+        })}
+        index={0}
+        alt={ALT}
+        href="/sources/s1"
+        compact
+      />,
+    );
+    const block = screen.getByRole("region", { name: "Source 1" });
+    const heading = within(block).getByRole("heading", { name: "Street footage" });
+    expect(heading).toHaveClass("text-neutral-200");
+    expect(heading).not.toHaveClass("text-orange-400");
+    expect(within(heading).queryByRole("link")).toBeNull();
+    const coverLink = within(block).getByRole("link", { name: "Street footage" });
+    expect(coverLink).toHaveAttribute("href", "/sources/s1");
+    expect(coverLink).toHaveClass("absolute", "inset-0", "z-10");
+    for (const cls of TAPPABLE_HOVER.split(" ")) {
+      expect(block).toHaveClass(cls);
+    }
+    expect(within(block).getByRole("img", { name: ALT }).closest(".z-20")).not.toBeNull();
+    expect(within(block).getByRole("list", { name: "Links of source 1" })).toHaveClass("relative", "z-20");
+    expect(within(block).getByRole("button", { name: "Copy coordinates" }).closest(".z-20")).not.toBeNull();
   });
 
   it("hides every row without a value", () => {
@@ -127,12 +189,21 @@ describe("SourceBlock", () => {
       title: "Footage",
       media: IMAGE,
       capture_device: "drone",
+      links: [
+        {
+          url: "https://t.me/channel/12345",
+          posted_at: "2026-06-01T10:05:00Z",
+          posted_at_precision: "instant",
+          archived: null,
+        },
+      ],
       captured_at: "2026-06-01T09:30:00Z",
       capture_position: { lat: 48.02, lng: 37.79 },
       tags: [{ id: "t1", name: "armor" }],
     });
-    // The table's order, less the file (the lead slot) and the graphic flag (the gate).
-    const { file: _file, is_graphic: _graphic, ...rows } = SOURCE_FIELDS;
+    expect(within(block).getByRole("heading", { name: "Footage" })).toBeInTheDocument();
+    // The table's order, less the file (lead slot), title (card header) and graphic flag (gate).
+    const { file: _file, title: _title, is_graphic: _graphic, ...rows } = SOURCE_FIELDS;
     expect(rowLabels(block)).toEqual(
       Object.values(rows).map(({ label }) =>
         label === SOURCE_FIELDS.links.label ? `${label} (1)` : label
@@ -179,10 +250,11 @@ describe("SourceBlock", () => {
     expect(rowValue(block, "Posted")).toBe("13 Jan 2026");
   });
 
-  it("gives an unknown post time its own Posted row, apart from Captured", () => {
+  it("omits the Posted row when every link has no post time", () => {
     const block = renderBlock({ captured_at: "2026-05-22T09:00:00Z" });
-    expect(rowLabels(block)).toEqual(["Role", "Links (1)", "Posted", "Captured"]);
-    expect(rowValue(block, "Posted")).toBe("Unknown");
+    expect(rowLabels(block)).toEqual(["Role", "Links (1)", "Captured"]);
+    expect(within(block).queryByText("Posted")).toBeNull();
+    expect(within(block).queryByText("Unknown")).toBeNull();
     expect(rowValue(block, "Captured")).toBe("22 May 2026, 09:00 UTC");
   });
 
@@ -217,8 +289,35 @@ describe("SourceBlock", () => {
     expect(rowValue(block, "Posted")).toBe("t.me · 1 Jun 2026, 10:05 UTCyoutube.com · Unknown");
   });
 
-  it("reads links posted at the same time as one value", () => {
-    const block = renderBlock({
+  it("reads links posted at the same time as one value, and omits Posted when all are unknown", () => {
+    const { unmount } = render(
+      <SourceBlock
+        source={source({
+          links: [
+            {
+              url: "https://t.me/channel/12345",
+              posted_at: "2026-06-01T10:05:00Z",
+              posted_at_precision: "instant",
+              archived: null,
+            },
+            {
+              url: "https://www.youtube.com/watch?v=abc",
+              posted_at: "2026-06-01T10:05:00Z",
+              posted_at_precision: "instant",
+              archived: null,
+            },
+          ],
+        })}
+        index={0}
+        alt={ALT}
+      />,
+    );
+    expect(rowValue(screen.getByRole("region", { name: "Source 1" }), "Posted")).toBe(
+      "1 Jun 2026, 10:05 UTC",
+    );
+    unmount();
+
+    const unknownBlock = renderBlock({
       links: [
         {
           url: "https://t.me/channel/12345",
@@ -234,7 +333,7 @@ describe("SourceBlock", () => {
         },
       ],
     });
-    expect(rowValue(block, "Posted")).toBe("Unknown");
+    expect(within(unknownBlock).queryByText("Posted")).toBeNull();
   });
 });
 

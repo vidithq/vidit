@@ -142,7 +142,7 @@ export function SourcesField({
           {atCap && (
             <span className="text-xs text-neutral-500">{MAX_SOURCES_PER_EVENT} maximum.</span>
           )}
-          <Button action="add" variant="secondary" disabled={atCap} onClick={add}>
+          <Button action="add" variant="ghost" disabled={atCap} onClick={add}>
             Add a source
           </Button>
         </>

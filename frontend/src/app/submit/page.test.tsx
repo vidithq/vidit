@@ -184,6 +184,7 @@ describe("the submit form's Linked sites", () => {
     );
     render(<SubmitPage />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Linked sites" }));
     const search = screen.getByRole("combobox", { name: "Search a site by name" });
     fireEvent.focus(search);
     fireEvent.change(search, { target: { value: "Bravo" } });
@@ -197,6 +198,29 @@ describe("the submit form's Linked sites", () => {
   });
 });
 
+describe("the request intent on /submit?mode=single&intent=request", () => {
+  it("folds Location, Proof, and Linked sites until expanded or flagged by Publish geolocation", async () => {
+    navState.search = "mode=single&intent=request";
+    const { unmount } = render(<SubmitPage />);
+
+    expect(screen.queryByRole("heading", { name: "Location" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Proof" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Linked sites" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add location and proof (optional)" }));
+    expect(screen.getByRole("heading", { name: "Location" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Proof" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Linked sites" })).toBeInTheDocument();
+    unmount();
+
+    render(<SubmitPage />);
+    expect(screen.queryByRole("heading", { name: "Location" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    expect(screen.getByRole("heading", { name: "Location" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Proof" })).toBeInTheDocument();
+  });
+});
+
 describe("the submit chooser", () => {
   it("links the seven paths, Geolocation and Request to the one form", () => {
     navState.search = "";
@@ -205,7 +229,7 @@ describe("the submit chooser", () => {
     const tiles = within(screen.getByRole("group", { name: "Submission mode" })).getAllByRole("link");
     expect(tiles.map((tile) => [tile.querySelector("h3")?.textContent, tile.getAttribute("href")])).toEqual([
       ["Geolocation", submitHref("single")],
-      ["Request", submitHref("single")],
+      ["Request", submitHref("single", "request")],
       ["From an X post", submitHref("xpost")],
       ["Bulk import", submitHref("bulk")],
       ["OSA file", submitHref("osa")],

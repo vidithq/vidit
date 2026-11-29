@@ -1,11 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
-import { SectionHeader } from "@/components/records/SectionHeader";
+import { RECORD_SECTIONS } from "@/components/records/SectionHeader";
 import { Card } from "@/components/ui/Card";
 import { Item } from "@/components/ui/Item";
 import { RemoveButton } from "@/components/ui/RemoveButton";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { apiFetch } from "@/lib/api";
@@ -75,10 +76,11 @@ export function useSiteLinksDraft(row: EventDetail | null): SiteLinksDraft {
 }
 
 /**
- * The Linked sites block of an event form, last in the side column like the event page's: each
- * linked site as a compact `<Item>` with a remove control, over the effect the event shows there, then the
- * sites near the event's point as chips, the first few and one **Show more**, then the name
- * search. Nothing is written before the form's write.
+ * The Linked sites block of an event form, last in the side column like the event page's: starts
+ * collapsed under `<SectionEyebrow toggle>` when empty and defers the nearby sites fetch until
+ * opened. When open, lists each linked site as a compact `<Item>` with a remove control over its
+ * effect control, then nearby site suggestions and name search. Nothing is written before the
+ * form's write.
  */
 export function LinkedSitesField({
   draft,
@@ -93,10 +95,15 @@ export function LinkedSitesField({
   invalid: boolean;
 }) {
   const { links, setLinks } = draft;
+  const bodyId = useId();
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const open = (expanded ?? links.length > 0) || invalid || Boolean(draft.error);
   const [point, setPoint] = useState<CoordinatePair | null>(null);
   const typed = coordinatePair(lat, lng);
   useDebouncedEffect(() => setPoint(typed), [typed?.lat, typed?.lng], POINT_DEBOUNCE_MS);
-  const near = useApiResource<SiteSuggestion[]>(point ? siteSuggestionsPath(point, "") : null);
+  const near = useApiResource<SiteSuggestion[]>(
+    open && point ? siteSuggestionsPath(point, "") : null,
+  );
 
   const picked = new Set(links.map((link) => link.site.id));
   const unpicked = (rows: SiteSuggestion[]) => rows.filter((row) => !picked.has(row.id));
@@ -107,12 +114,20 @@ export function LinkedSitesField({
     if (site && !picked.has(id)) setLinks([...links, { site, effect: "" }]);
   };
 
+  const title =
+    links.length > 0 ? `${RECORD_SECTIONS.sites.title} (${links.length})` : RECORD_SECTIONS.sites.title;
+
   return (
-    <SectionHeader
-      name="sites"
-      slot={{
-        invalid,
-        content: (
+    <section>
+      <SectionEyebrow
+        title={title}
+        concept={RECORD_SECTIONS.sites.concept}
+        invalid={invalid}
+        margin={open ? "md" : "none"}
+        toggle={{ open, onToggle: () => setExpanded(!open), controls: open ? bodyId : undefined }}
+      />
+      {open && (
+        <div id={bodyId}>
           <Card dense>
             {draft.error && <ErrorNotice error={draft.error} />}
             {draft.loading ? (
@@ -168,8 +183,8 @@ export function LinkedSitesField({
               onPick={(row) => add(row.id)}
             />
           </Card>
-        ),
-      }}
-    />
+        </div>
+      )}
+    </section>
   );
 }

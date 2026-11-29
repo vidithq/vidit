@@ -78,15 +78,24 @@ describe("SourceEditor", () => {
     render(<Host initial={newSourceDraft()} />);
     expect(screen.getByRole("region", { name: "Source 1" })).toBeInTheDocument();
     expect(draftNow().role).toBe("direct");
-    expect(screen.getByText("Direct")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Source 1 role" })).toHaveValue("Direct");
     expect(screen.getByLabelText("Source 1 link 1")).toHaveValue("");
     expect(draftNow().captureDevice).toBeNull();
+    // Blank link rows hide Posted (UTC) and Archive until a URL is typed.
+    expect(screen.queryByLabelText(/^Posted \(UTC\)/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Archive / })).toBeNull();
   });
 
-  it("picks a capture device on a source without a file", () => {
+  it("picks and clears a capture device directly on a source without a file", () => {
     render(<Host initial={newSourceDraft()} />);
+    expect(deviceField()).toBeVisible();
     pickDevice("drone");
     expect(draftNow().captureDevice).toBe("drone");
+    expect(deviceField()).toHaveValue("Drone");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Drone" }));
+    expect(draftNow().captureDevice).toBeNull();
+    expect(deviceField()).toHaveValue("");
   });
 
   it("shows the provider's reopening help and credit as a satellite link is typed", async () => {
@@ -107,15 +116,19 @@ describe("SourceEditor", () => {
       ],
       warnings: [{ code: "permalink_shape", message: "No imagery date.", url: earth }],
     });
-    render(<Host initial={newSourceDraft()} />);
-    pickDevice("satellite");
-    fireEvent.change(screen.getByLabelText("Source 1 link 1"), { target: { value: earth } });
-    await act(async () => {
-      vi.advanceTimersByTime(500);
-    });
-    expect(apiFetch).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("Step to the capture day and copy the link.")).toBeInTheDocument();
-    expect(screen.getByText("Credit: Google")).toBeInTheDocument();
+    try {
+      render(<Host initial={newSourceDraft()} />);
+      pickDevice("satellite");
+      fireEvent.change(screen.getByLabelText("Source 1 link 1"), { target: { value: earth } });
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Step to the capture day and copy the link.")).toBeInTheDocument();
+      expect(screen.getByText("Credit: Google")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("hands a picked file to the list, which uploads it", () => {
@@ -214,24 +227,48 @@ describe("SourceEditor", () => {
     ).toHaveAttribute("href", "https://archive.ph/abcde");
   });
 
-  it("reads in the order of the event page's source block, the rest under Capture details", () => {
+  it("edits the title directly in the card header without a separate Title body field", () => {
     render(<Host initial={newSourceDraft()} />);
-    // The table's order up to the links; the rest sits under Capture details.
-    const labels = Object.values(SOURCE_FIELDS).map(({ label }) => label);
-    const essentials = labels.slice(0, labels.indexOf(SOURCE_FIELDS.links.label) + 1);
-    const order = [...essentials, "Capture details"].map(
-      (text) => screen.getByText(text, { exact: false, selector: "span, label, button" })
-    );
+    const titleInput = screen.getByRole("textbox", { name: "Source 1 title" });
+    expect(titleInput).toHaveAttribute("placeholder", "Source 1");
+    expect(screen.queryByText("Title", { selector: "label" })).toBeNull();
+    fireEvent.change(titleInput, { target: { value: "Drone footage" } });
+    expect(draftNow().title).toBe("Drone footage");
+  });
+
+  it("keeps File, Role and Capture device in one row, and Links above Capture details", () => {
+    render(<Host initial={newSourceDraft()} />);
+    openDetails();
+    const roleField = screen.getByRole("combobox", { name: "Source 1 role" });
+    const row = roleField.closest(".grid");
+    expect(row).not.toBeNull();
+    expect(row).toHaveClass("grid-cols-1", "@sm:grid-cols-2");
+    expect(row).toContainElement(deviceField());
+
+    const order = [
+      screen.getByRole("textbox", { name: "Source 1 title" }),
+      ...[
+        SOURCE_FIELDS.file.label,
+        SOURCE_FIELDS.role.label,
+        SOURCE_FIELDS.capture_device.label,
+        SOURCE_FIELDS.links.label,
+        "Capture details",
+        SOURCE_FIELDS.captured_at.label,
+      ].map((text) =>
+        screen.getByText(text, { exact: false, selector: "span, label, button" }),
+      ),
+    ];
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i])).toBe(
-        Node.DOCUMENT_POSITION_FOLLOWING
+        Node.DOCUMENT_POSITION_FOLLOWING,
       );
     }
   });
 
-  it("keeps the secondary fields under a closed Capture details on a new source", () => {
+  it("keeps Capture device visible while secondary fields sit under a closed Capture details on a new source", () => {
     render(<Host initial={newSourceDraft()} />);
     expect(details()).toHaveAttribute("aria-expanded", "false");
+    expect(deviceField()).toBeVisible();
     expect(screen.queryByRole("switch", { name: "Source 1 graphic content" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Source 1 tags" })).toBeNull();
     openDetails();
@@ -239,10 +276,33 @@ describe("SourceEditor", () => {
     expect(screen.getByRole("switch", { name: "Source 1 graphic content" })).toBeVisible();
   });
 
-  it("opens Capture details on a source that holds one of its fields", () => {
-    render(<Host initial={{ ...newSourceDraft(), capturedAt: "2026-01-01T10:00" }} />);
+  it("starts Capture details closed when only capture device is set, and opens it for its own fields", () => {
+    const { unmount } = render(<Host initial={{ ...newSourceDraft(), captureDevice: "drone" }} />);
+    expect(details()).toHaveAttribute("aria-expanded", "false");
+    expect(deviceField()).toHaveValue("Drone");
+    unmount();
+
+    const { unmount: unmountCaptured } = render(
+      <Host initial={{ ...newSourceDraft(), capturedAt: "2026-01-01T10:00" }} />,
+    );
     expect(details()).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByLabelText("Captured", { selector: "input" })).toHaveValue("2026-01-01T10:00");
+    unmountCaptured();
+
+    const { unmount: unmountPos } = render(
+      <Host initial={{ ...newSourceDraft(), captureLat: "48.1" }} />,
+    );
+    expect(details()).toHaveAttribute("aria-expanded", "true");
+    unmountPos();
+
+    const { unmount: unmountTags } = render(
+      <Host initial={{ ...newSourceDraft(), tagIds: ["t1"] }} />,
+    );
+    expect(details()).toHaveAttribute("aria-expanded", "true");
+    unmountTags();
+
+    render(<Host initial={{ ...newSourceDraft(), isGraphic: true }} />);
+    expect(details()).toHaveAttribute("aria-expanded", "true");
   });
 
   it("opens the copy a stored link carries, and still offers to replace it", () => {
@@ -276,8 +336,14 @@ describe("SourceEditor", () => {
 
   it("names each link by its position once the source holds several", () => {
     render(<Host initial={newSourceDraft()} />);
+    fireEvent.change(screen.getByLabelText("Source 1 link 1"), {
+      target: { value: "https://t.me/c/1" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Add a link to source 1" }));
-    expect(screen.getByRole("button", { name: "Archive source 1, link 2, this link" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Source 1 link 2"), {
+      target: { value: "https://t.me/c/2" },
+    });
+    expect(screen.getByRole("button", { name: "Archive source 1, link 2, t.me" })).toBeInTheDocument();
   });
 
   it("flags a source with no URL when flagged invalid", () => {

@@ -79,6 +79,7 @@ test.describe("site page", () => {
 
     await expect(page.getByRole("heading", { level: 1, name: "File a source" })).toBeVisible();
     await expectNarrowViewportLayout(page, page.getByRole("button", { name: "File the source" }));
+    await page.getByLabel("Source 4 link 1", { exact: true }).fill("https://browser.dataspace.copernicus.eu/?zoom=12");
     await expectControlInsideViewport(page, page.getByRole("button", { name: "Add a link to source 4" }));
   });
 

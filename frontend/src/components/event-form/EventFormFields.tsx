@@ -14,6 +14,7 @@ import { EventShell } from "@/components/event/EventShell";
 import { LazyRichTextEditor } from "@/components/editor/LazyRichTextEditor";
 import type { RecordSlot } from "@/components/records/SectionHeader";
 import { TitleField } from "@/components/records/TitleField";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
@@ -259,6 +260,9 @@ interface EventFormFieldsOptions {
   /** Shows the Linked sites field. An open request's form leaves it out: only a published
    *  event links to a site. */
   siteLinks?: boolean;
+  /** Starts with geolocation-only sections (Location, Proof, Linked sites) folded behind a
+   *  disclosure while they are empty and unflagged. */
+  collapseGeolocation?: boolean;
 }
 
 /**
@@ -295,7 +299,25 @@ export function EventFormShell({
   onSubmit?: () => void;
   fields?: EventFormFieldsOptions;
 }) {
-  const { titleField, body } = eventFormSlots(form, { ...fields, formId });
+  const [geoExpanded, setGeoExpanded] = useState(false);
+  const hasGeoContent =
+    form.fields.lat.trim() !== "" ||
+    form.fields.lng.trim() !== "" ||
+    Boolean(form.fields.proof?.trim()) ||
+    form.siteLinks.links.length > 0;
+  const geoFlagged =
+    form.invalidKeys.has("coordinates") ||
+    form.invalidKeys.has("proof") ||
+    form.invalidKeys.has("proof_image") ||
+    form.invalidKeys.has("site_effect");
+  const geoCollapsed =
+    Boolean(fields?.collapseGeolocation) && !geoExpanded && !hasGeoContent && !geoFlagged;
+  const { titleField, body } = eventFormSlots(form, {
+    ...fields,
+    formId,
+    geoCollapsed,
+    onExpandGeo: () => setGeoExpanded(true),
+  });
   return (
     <EventShell
       title={title}
@@ -345,9 +367,13 @@ function eventFormSlots(
     afterLocation,
     siteLinks = true,
     formId,
+    geoCollapsed = false,
+    onExpandGeo,
   }: EventFormFieldsOptions & {
     /** The body `<form>`'s id, which the Title field joins from the title section. */
     formId?: string;
+    geoCollapsed?: boolean;
+    onExpandGeo?: () => void;
   },
 ): { titleField: ReactNode; body: Omit<EventLayoutSlots, "form"> } {
   const { invalidKeys } = form;
@@ -364,42 +390,53 @@ function eventFormSlots(
     ),
     body: {
       sources: (
-        <SourcesField
-          key={row?.id ?? "new"}
-          sources={form.fields.sources}
-          setSources={form.set("sources")}
-          tags={form.taxonomy.tags}
-          setTags={form.taxonomy.setTags}
-          suggestedTags={form.taxonomy.suggestedTags}
-          invalidKeys={invalidKeys}
-          attempt={form.validationAttempt}
-          proofImages={
-            row ? { eventId: row.id, urls: storedProofImages(form.fields.proof, row.proof) } : undefined
-          }
-        />
+        <>
+          <SourcesField
+            key={row?.id ?? "new"}
+            sources={form.fields.sources}
+            setSources={form.set("sources")}
+            tags={form.taxonomy.tags}
+            setTags={form.taxonomy.setTags}
+            suggestedTags={form.taxonomy.suggestedTags}
+            invalidKeys={invalidKeys}
+            attempt={form.validationAttempt}
+            proofImages={
+              row ? { eventId: row.id, urls: storedProofImages(form.fields.proof, row.proof) } : undefined
+            }
+          />
+          {geoCollapsed && onExpandGeo && (
+            <div>
+              <Button action="add" variant="ghost" onClick={onExpandGeo}>
+                Add location and proof (optional)
+              </Button>
+            </div>
+          )}
+        </>
       ),
       // The image floor binds at the publish; a request may stay imageless.
-      proof: {
-        content: (
-          <Card
-            dense
-            className={cn(
-              "focus-within:border-orange-500",
-              proofInvalid && FORM_INVALID_FIELD,
-            )}
-          >
-            <LazyRichTextEditor
-              key={row?.id ?? "new"}
-              bare
-              initialContent={form.fields.proof}
-              onChange={form.set("proof")}
-              onUploadingChange={form.setProofUploading}
-            />
-          </Card>
-        ),
-        invalid: proofInvalid,
-        aside: PROOF_GUIDE_LINK,
-      } satisfies RecordSlot,
+      proof: geoCollapsed
+        ? null
+        : ({
+            content: (
+              <Card
+                dense
+                className={cn(
+                  "focus-within:border-orange-500",
+                  proofInvalid && FORM_INVALID_FIELD,
+                )}
+              >
+                <LazyRichTextEditor
+                  key={row?.id ?? "new"}
+                  bare
+                  initialContent={form.fields.proof}
+                  onChange={form.set("proof")}
+                  onUploadingChange={form.setProofUploading}
+                />
+              </Card>
+            ),
+            invalid: proofInvalid,
+            aside: PROOF_GUIDE_LINK,
+          } satisfies RecordSlot),
       details: {
         content: (
           <DetailsFields
@@ -420,22 +457,24 @@ function eventFormSlots(
         ),
         invalid: invalidKeys.has("conflict_tag"),
       },
-      location: {
-        content: (
-          <div className="space-y-6">
-            <LocationPicker
-              lat={form.fields.lat}
-              setLat={form.set("lat")}
-              lng={form.fields.lng}
-              setLng={form.set("lng")}
-              invalid={invalidKeys.has("coordinates")}
-            />
-            {afterLocation}
-          </div>
-        ),
-        invalid: invalidKeys.has("coordinates"),
-      },
-      sites: siteLinks && (
+      location: geoCollapsed
+        ? null
+        : {
+            content: (
+              <div className="space-y-6">
+                <LocationPicker
+                  lat={form.fields.lat}
+                  setLat={form.set("lat")}
+                  lng={form.fields.lng}
+                  setLng={form.set("lng")}
+                  invalid={invalidKeys.has("coordinates")}
+                />
+                {afterLocation}
+              </div>
+            ),
+            invalid: invalidKeys.has("coordinates"),
+          },
+      sites: siteLinks && !geoCollapsed && (
         <LinkedSitesField
           draft={form.siteLinks}
           lat={form.fields.lat}

@@ -22,6 +22,9 @@ import type { MapPanelContent } from "@/components/map/MapSidePanel";
 
 const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
 
+const omitEmptyRequestProof = (geo: EventDetail): boolean =>
+  !geo.proof && geo.status === "requested";
+
 /** The Location slot of the event and version pages, or null when no coordinates are set. */
 export function eventLocation(geo: EventDetail): RecordSlot | null {
   const coords = geo.coords;
@@ -53,7 +56,7 @@ export function eventPanelContent(geo: EventDetail): MapPanelContent {
     sources: geo.sources,
     coords: geo.coords,
     details: <DetailRows geo={geo} compact />,
-    footer: <ProofBlock geo={geo} compact />,
+    footer: omitEmptyRequestProof(geo) ? null : <ProofBlock geo={geo} compact />,
   };
 }
 
@@ -66,7 +69,7 @@ export function eventPanelContent(geo: EventDetail): MapPanelContent {
 export function eventPageSlots(geo: EventDetail, location?: RecordSlot | null): EventLayoutSlots {
   return {
     sources: <SourceBlocks sources={geo.sources} alt={geo.title} />,
-    proof: { content: <ProofBlock geo={geo} compact={false} /> },
+    proof: omitEmptyRequestProof(geo) ? null : { content: <ProofBlock geo={geo} compact={false} /> },
     details: { content: <DetailRows geo={geo} compact={false} /> },
     location,
   };
@@ -153,6 +156,7 @@ function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
 }
 
 function ProofBlock({ geo, compact }: { geo: EventDetail; compact: boolean }) {
+  if (omitEmptyRequestProof(geo)) return null;
   // A proof body carries pasted URLs; a full-URL link text is one unbreakable token that scrolled the
   // page sideways on a phone without an anywhere-break. One wrapper for both the page and the map
   // panel, so neither regresses alone.

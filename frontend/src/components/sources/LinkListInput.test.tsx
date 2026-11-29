@@ -187,4 +187,65 @@ describe("LinkListInput", () => {
     ).toBeDisabled();
     expect(screen.getByText("3 maximum.")).toBeInTheDocument();
   });
+
+  it("suppresses column headers and cells on blank rows until a row has content", () => {
+    function Host() {
+      const [rows, setRows] = useState(["", ""]);
+      return (
+        <LinkListInput
+          {...props}
+          rows={rows}
+          onChange={setRows}
+          isRowBlank={(row) => row.trim() === ""}
+          columns={[
+            {
+              header: "Posted",
+              width: "13rem",
+              cell: ({ index }) => <span data-testid={`posted-${index + 1}`}>cell</span>,
+            },
+          ]}
+        />
+      );
+    }
+    render(<Host />);
+    expect(screen.queryByText("Posted")).toBeNull();
+    expect(screen.queryByTestId("posted-1")).toBeNull();
+    expect(screen.queryByTestId("posted-2")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Link 1"), {
+      target: { value: "https://a.example/1" },
+    });
+    expect(screen.getByText("Posted")).toBeInTheDocument();
+    expect(screen.getByTestId("posted-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("posted-2")).toBeNull();
+  });
+
+  it("hides the add button while the trailing row is blank and reveals it once a URL is entered", () => {
+    function Host() {
+      const [rows, setRows] = useState([""]);
+      return <LinkListInput {...props} rows={rows} onChange={setRows} />;
+    }
+    render(<Host />);
+    expect(screen.queryByRole("button", { name: "Add link" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Link 1"), {
+      target: { value: "   " },
+    });
+    expect(screen.queryByRole("button", { name: "Add link" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Link 1"), {
+      target: { value: "https://a.example/1" },
+    });
+    expect(screen.getByRole("button", { name: "Add link" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    expect(screen.getByLabelText("Link 2")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Add link" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove link 2" }));
+    expect(screen.getByRole("button", { name: "Add link" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove link 1" }));
+    expect(screen.getByRole("button", { name: "Add link" })).toBeEnabled();
+  });
 });

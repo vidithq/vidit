@@ -36,12 +36,12 @@ function mockBrowse(items: PickableEvent[], { hasMore = false } = {}) {
   apiFetchPage.mockResolvedValue({ items, nextCursor: hasMore ? "next" : null });
 }
 
-/** The add block's field. */
+/** The popover's search field. */
 const field = () => screen.getByRole("combobox", { name: "Add events" });
 
-/** Focuses the empty field and lets the browse answer land. */
-async function openList() {
-  fireEvent.focus(field());
+/** Opens the Add event popover and lets the browse answer land. */
+async function openPicker() {
+  fireEvent.click(screen.getByRole("button", { name: "Add event" }));
   await act(() => vi.advanceTimersByTimeAsync(0));
 }
 
@@ -49,7 +49,7 @@ function renderPicker(props: Partial<ComponentProps<typeof EventPicker>> = {}) {
   return render(<EventPicker username="ana" events={[]} onAdd={vi.fn()} onRemove={vi.fn()} {...props} />);
 }
 
-/** Types into the add block's field and lets the debounced search answer land. */
+/** Types into the popover's search field and lets the debounced search answer land. */
 async function searchFor(words: string) {
   fireEvent.change(field(), { target: { value: words } });
   await act(async () => {
@@ -57,15 +57,15 @@ async function searchFor(words: string) {
   });
 }
 
-/** One row of the add block's open list, named by its title, date and status. */
+/** One row of the popover's open list, named by its title, date and status. */
 function addRow(title: string): HTMLElement {
   return screen.getByRole("option", { name: new RegExp(`^${title}`) });
 }
 
-/** The first block's control on one row. */
+/** The remove control on one held row. */
 function removeRow(title: string): HTMLElement {
   return screen.getByRole("button", {
-    name: `Remove ${title} from this case`,
+    name: `Remove ${title}`,
   });
 }
 
@@ -84,8 +84,12 @@ beforeEach(() => {
   mockBrowse([row({ id: "e1" })]);
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("EventPicker, the events the case holds", () => {
-  it("opens on what it was handed, earliest event first", () => {
+  it("opens on what it was handed, earliest event first, without helper prose", () => {
     renderPicker({
       events: [
         row({ id: "e9", title: "Later strike", occurred_date: "2026-03-16" }),
@@ -93,12 +97,14 @@ describe("EventPicker, the events the case holds", () => {
       ],
     });
 
-    expect(screen.getByText("2 events, ordered by event date, earliest first.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Events (2)" })).toBeInTheDocument();
+    expect(screen.queryByText(/ordered by event date/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/at a time/)).not.toBeInTheDocument();
     // Chronological, as the case page reads its items.
     const held = screen.getAllByRole("button", { name: /^Remove/ });
     expect(held.map((control) => control.getAttribute("aria-label"))).toEqual([
-      "Remove Earlier strike from this case",
-      "Remove Later strike from this case",
+      "Remove Earlier strike",
+      "Remove Later strike",
     ]);
   });
 
@@ -113,8 +119,8 @@ describe("EventPicker, the events the case holds", () => {
     // The id is the server's last sort key, so a shared date matches the saved order.
     const held = screen.getAllByRole("button", { name: /^Remove/ });
     expect(held.map((control) => control.getAttribute("aria-label"))).toEqual([
-      "Remove Picked second from this case",
-      "Remove Picked first from this case",
+      "Remove Picked second",
+      "Remove Picked first",
     ]);
   });
 
@@ -126,31 +132,40 @@ describe("EventPicker, the events the case holds", () => {
     expect(onRemove).toHaveBeenCalledWith("e9");
   });
 
-  it("points an empty case at the block above", () => {
+  it("shows a concise empty state when nothing is held", () => {
     renderPicker();
 
-    expect(screen.getByText("Nothing on this case yet.")).toBeInTheDocument();
-    expect(screen.getByText("Add your own geolocations from the search above.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Events" })).toBeInTheDocument();
+    expect(screen.getByText("No events in this case yet.")).toBeInTheDocument();
+  });
+
+  it("renders a compact loading indicator while a search match is loading", () => {
+    renderPicker({
+      matched: {
+        rows: [],
+        total: 0,
+        walk: { hasMore: false, loadingMore: false, loadMore: vi.fn(), error: null, loading: true },
+        onRemove: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
 });
 
 describe("EventPicker, the held list", () => {
-  it("puts the add block first, then lists the held events as compact rows that open the event", () => {
+  it("lists the held events as list items that open the event in a new tab", () => {
     renderPicker({
       events: [row({ id: "e9", title: "Later strike", occurred_date: "2026-03-16" })],
     });
 
-    const add = screen.getByRole("heading", { name: "Add events" });
-    const held = screen.getByRole("heading", { name: "Events in this case" });
-    expect(add.compareDocumentPosition(held)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     const list = screen.getByRole("list", { name: "Events in this case" });
     const [item] = within(list).getAllByRole("listitem");
-    expect(within(item).getByRole("link", { name: "Later strike" })).toHaveAttribute(
-      "href",
-      "/events/e9",
-    );
+    const link = within(item).getByRole("link", { name: "Later strike" });
+    expect(link).toHaveAttribute("href", "/events/e9");
+    expect(link).toHaveAttribute("target", "_blank");
     expect(
-      within(item).getByRole("button", { name: "Remove Later strike from this case" }),
+      within(item).getByRole("button", { name: "Remove Later strike" }),
     ).toBeInTheDocument();
   });
 
@@ -161,7 +176,7 @@ describe("EventPicker, the held list", () => {
     Element.prototype.scrollIntoView = scrollIntoView;
     const onAdd = vi.fn();
     const { rerender } = renderPicker({ onAdd });
-    await openList();
+    await openPicker();
     fireEvent.click(addRow("Picked strike"));
     expect(onAdd).toHaveBeenCalledWith(picked);
 
@@ -184,7 +199,7 @@ describe("EventPicker, the held list", () => {
       },
     });
 
-    expect(screen.getByText("30 events, ordered by event date, earliest first.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Events (30)" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(loadMore).toHaveBeenCalledOnce();
     fireEvent.click(removeRow("Dam breach"));
@@ -192,39 +207,48 @@ describe("EventPicker, the held list", () => {
   });
 });
 
-describe("EventPicker, the add block", () => {
-  it("lists the analyst's most recent on focus, with nothing typed", async () => {
+describe("EventPicker, the add popover", () => {
+  it("opens on Add event click and lists the analyst's most recent events", async () => {
     renderPicker();
-    expect(screen.queryByRole("listbox")).toBeNull();
-    await openList();
+    expect(screen.queryByRole("dialog", { name: "Add events" })).toBeNull();
+    await openPicker();
 
-    // Rows come off the browse walk; `/search` is asked nothing until something is
-    // typed (the walk's spec is `pickerBrowsePath`'s, in `lib/cases.test.ts`).
+    expect(screen.getByRole("dialog", { name: "Add events" })).toBeInTheDocument();
+    expect(field()).toHaveAttribute("placeholder", "Search your events");
     expect(addRow("Strike on the rail junction")).toBeInTheDocument();
     expect(searchPickableEvents).not.toHaveBeenCalled();
   });
 
-  it("hands the whole row back on a pick, and keeps the list open", async () => {
+  it("hands the whole row back on a pick and keeps the popover open for multiple picks", async () => {
     const onAdd = vi.fn();
     const only = row({ id: "e1" });
     mockBrowse([only, row({ id: "e2", title: "Second strike" })]);
 
     renderPicker({ onAdd });
-    await openList();
+    await openPicker();
     fireEvent.click(addRow("Strike on the rail junction"));
 
-    // The row itself: the first block also renders the catalogue card for held rows.
     expect(onAdd).toHaveBeenCalledWith(only);
+    expect(screen.getByRole("dialog", { name: "Add events" })).toBeInTheDocument();
     expect(screen.getByRole("listbox")).toBeInTheDocument();
   });
 
-  it("moves an added row up, out of the list", async () => {
+  it("closes the popover on Escape", async () => {
+    renderPicker();
+    await openPicker();
+    expect(screen.getByRole("dialog", { name: "Add events" })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Add events" })).toBeNull();
+  });
+
+  it("hides an already-held row from the popover list", async () => {
     const added = row({ id: "e1" });
     mockBrowse([added, row({ id: "e2", title: "Second strike" })]);
 
     const { rerender } = renderPicker();
     rerender(<EventPicker username="ana" events={[added]} onAdd={vi.fn()} onRemove={vi.fn()} />);
-    await openList();
+    await openPicker();
 
     expect(removeRow("Strike on the rail junction")).toBeInTheDocument();
     expect(
@@ -253,13 +277,13 @@ describe("EventPicker, the add block", () => {
       held: [],
       browse: [],
       hasMore: false,
-      note: /^No geolocations to put on a case yet\./,
+      note: /^No events to put on a case yet\./,
     },
   ])("says so when $name", async ({ held, browse, hasMore, note }) => {
     mockBrowse(browse, { hasMore });
 
     renderPicker({ events: held });
-    await openList();
+    await openPicker();
 
     expect(screen.getByText(note)).toBeInTheDocument();
   });
@@ -271,6 +295,7 @@ describe("EventPicker, the add block", () => {
     });
 
     renderPicker();
+    await openPicker();
     fireEvent.change(field(), { target: { value: "Kakhovka" } });
 
     // Debounced: the words go out once typing stops.
@@ -299,6 +324,7 @@ describe("EventPicker, the add block", () => {
     searchPickableEvents.mockResolvedValue({ items, total });
 
     renderPicker();
+    await openPicker();
     await searchFor("Kakhovka");
 
     expect(screen.getByText(note)).toBeInTheDocument();
@@ -313,7 +339,7 @@ describe("EventPicker, the add block", () => {
         <EventPicker username="ana" events={[]} onAdd={onAdd} onRemove={vi.fn()} />
       </form>,
     );
-    await openList();
+    await openPicker();
     const defaultPrevented = !fireEvent.keyDown(field(), {
       key: "Enter",
       code: "Enter",
@@ -329,9 +355,10 @@ describe("EventPicker, the add block", () => {
 
   it("keeps the case's own rows through a search that lists none of them", async () => {
     renderPicker({ events: [row({ id: "e9", title: "Later strike" })] });
+    await openPicker();
     await searchFor("Kakhovka");
 
     expect(removeRow("Later strike")).toBeInTheDocument();
-    expect(screen.getByText("1 event, ordered by event date, earliest first.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Events (1)" })).toBeInTheDocument();
   });
 });
