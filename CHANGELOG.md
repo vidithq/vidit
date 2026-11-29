@@ -15,7 +15,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 - `GET /conflicts/suggested` returns your most used conflicts, filled with the platform's, and the event forms offer the top three as one-click pills under the conflict search.
 - `/profile/{username}/detections` opens the active detection directly in the edit form beside a persistent queue rail on wide screens (with a compact bar and queue sheet on narrow screens) and syncs the selected detection in `?id=`; `/profile/{username}/detections/review` redirects there.
 - `GET /users/{username}/followers` and `GET /users/{username}/following` return cursor-paged lists of live accounts, and clicking the follower or following counts on a profile opens a dialog with both lists.
-- Settings mints personal API tokens, each shown once, and lists and revokes them; an API client sends one as `Authorization: Bearer` to act as your account without a browser session, everywhere but token management and the admin routes.
+- Settings mints personal API tokens, each shown once, and lists and revokes them; an API client sends one as `Authorization: Bearer` on the explicit API token allowlist (identity, event and case reads/writes, uploads, OSA exchange, taxonomy, and search, with no delete routes).
 - The admin console runs the maintenance jobs (reap reset tokens, reap pending registrations, send completion digests) and lists their counts, redacts one filed version of an event, and hides or restores a collection by ID or link.
 - `GET /events` takes `sort=occurred`: newest event date first, undated events last.
 - `GET /auth/me` carries `is_admin` and `x_handle`, and `GET /users/{username}` carries the analyst's `organizations`.

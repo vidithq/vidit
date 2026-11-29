@@ -2,10 +2,9 @@
 
 A token is ``vdt_`` plus 40 URL-safe random characters. Only its sha256 is stored
 (``services/auth.hash_token``), so authentication looks the row up by digest: the lookup
-compares digests, never the secret. A token acts as its account on every route except token
-management and the admin routes (``dependencies.refuse_token_management`` and
-``refuse_token_on_admin``), and it dies with the account and at a password change or reset
-(:func:`revoke_all`).
+compares digests, never the secret. A token acts as its account only on the routes listed in
+``dependencies.API_TOKEN_ALLOWED_ROUTES`` (enforced by ``dependencies.enforce_api_token_allowlist``),
+and it dies with the account and at a password change or reset (:func:`revoke_all`).
 """
 
 from __future__ import annotations

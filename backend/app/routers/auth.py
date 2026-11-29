@@ -7,7 +7,6 @@ from urllib.parse import urlencode
 from fastapi import (
     APIRouter,
     BackgroundTasks,
-    Depends,
     HTTPException,
     Request,
     Response,
@@ -16,7 +15,7 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.dependencies import DB, CurrentUser, refuse_token_management
+from app.dependencies import DB, CurrentUser
 from app.models.audit_log import (
     ACTION_FAILED_LOGIN,
     ACTION_LOGIN,
@@ -245,7 +244,8 @@ def me(current_user: CurrentUser):
 
 
 # ── Personal API tokens ──────────────────────────────────────────────────
-# Managed from a session only (``refuse_token_management``), so a leaked token cannot mint
+# Managed from a session only (``dependencies.enforce_api_token_allowlist`` refuses
+# Bearer requests with ``token_cannot_manage_tokens``), so a leaked token cannot mint
 # its own successor or revoke its owner's other tokens.
 
 
@@ -253,7 +253,6 @@ def me(current_user: CurrentUser):
     "/tokens",
     response_model=ApiTokenCreated,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(refuse_token_management)],
 )
 @limiter.limit("30/hour", key_func=_session_or_ip_key)
 def create_api_token(
@@ -267,7 +266,7 @@ def create_api_token(
     return ApiTokenCreated(**ApiTokenRead.model_validate(row).model_dump(), token=secret)
 
 
-@router.get("/tokens", response_model=ApiTokenList, dependencies=[Depends(refuse_token_management)])
+@router.get("/tokens", response_model=ApiTokenList)
 @limiter.limit("120/minute")
 def list_api_tokens(
     request: Request,
@@ -286,7 +285,6 @@ def list_api_tokens(
 @router.delete(
     "/tokens/{token_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(refuse_token_management)],
 )
 @limiter.limit("60/minute")
 def revoke_api_token(

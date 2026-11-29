@@ -173,12 +173,14 @@ def test_a_token_acts_as_its_account_without_csrf(user):
     assert me.status_code == 200
     assert me.json()["username"] == user.username
 
-    # A write with no cookie and no CSRF header.
-    patched = client.patch(
-        "/api/v1/users/me", json={"bio": "from a script"}, headers=_bearer(token)
+    # A write with no cookie and no CSRF header on an allowlisted route.
+    created = client.post(
+        "/api/v1/cases",
+        json={"title": "API case", "description": "<p>Created from a script.</p>"},
+        headers=_bearer(token),
     )
-    assert patched.status_code == 200, patched.text
-    assert patched.json()["bio"] == "from a script"
+    assert created.status_code == 201, created.text
+    assert created.json()["owner"]["username"] == user.username
 
 
 @pytest.mark.parametrize(
@@ -191,11 +193,20 @@ def test_an_unknown_or_malformed_token_is_a_401(value):
     assert _code(response) == "invalid_token"
 
 
-def test_a_bad_token_on_a_public_read_is_not_read_as_anonymous():
-    response = client.get("/api/v1/tags", headers=_bearer("vdt_" + "b" * 40))
-    assert response.status_code == 200
-    event = client.get(f"/api/v1/events/{uuid.uuid4()}", headers=_bearer("vdt_" + "b" * 40))
-    assert event.status_code == 401
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/tags",
+        "/api/v1/conflicts",
+        "/api/v1/events",
+        f"/api/v1/events/{uuid.UUID(int=0)}",
+        "/api/v1/search?q=test",
+    ],
+)
+def test_a_bad_token_on_a_public_read_is_not_read_as_anonymous(path):
+    response = client.get(path, headers=_bearer("vdt_" + "b" * 40))
+    assert response.status_code == 401
+    assert _code(response) == "invalid_token"
 
 
 def test_the_token_never_reaches_the_logs(user, caplog):
@@ -311,10 +322,11 @@ def live_limiter():
 def test_bearer_requests_meet_the_per_ip_limit(live_limiter, user):
     token = _mint(user)["token"]
     headers = {**_bearer(token), "X-Forwarded-For": "203.0.113.90"}
-    for index in range(30):  # update_my_profile is 30/minute
-        response = client.patch("/api/v1/users/me", json={"bio": f"n{index}"}, headers=headers)
-        assert response.status_code == 200, f"request {index}"
-    over = client.patch("/api/v1/users/me", json={"bio": "over"}, headers=headers)
+    body = {"title": "Rate limit case", "description": "<p>Probe.</p>"}
+    for index in range(30):  # create_case is 30/minute
+        response = client.post("/api/v1/cases", json=body, headers=headers)
+        assert response.status_code == 201, f"request {index}: {response.text}"
+    over = client.post("/api/v1/cases", json=body, headers=headers)
     assert over.status_code == 429
     assert _code(over) == RATE_LIMITED_CODE
 
