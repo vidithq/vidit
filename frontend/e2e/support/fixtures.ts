@@ -119,8 +119,8 @@ export const EVENT: EventDetail = {
   version_no: 1,
   close_reason: null,
   before_closed_status: null,
-  detected_from_url: null,
-  detected_via: null,
+  origin: "manual",
+  origin_url: null,
   owner: {
     id: SIGNED_IN_USER.id,
     username: SIGNED_IN_USER.username,

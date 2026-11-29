@@ -10,7 +10,7 @@ import { LocationCard } from "@/components/records/LocationCard";
 import { renderProof } from "@/components/records/ProofBody";
 import { RECORD_SECTIONS, type RecordSlot } from "@/components/records/SectionHeader";
 import { eventHref } from "@/lib/routes";
-import { SourceLabel } from "@/components/ui/SourceLabel";
+import { OriginBadge } from "@/components/event/OriginBadge";
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { SourceBlocks } from "@/components/sources/SourceBlock";
 import { AuthorByline } from "@/components/ui/AuthorByline";
@@ -74,6 +74,7 @@ export function eventPageSlots(geo: EventDetail, location?: RecordSlot | null): 
 
 function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
   const sourceClass = compact ? "" : "text-sm";
+  const showOrigin = geo.origin !== "manual" || geo.origin_url !== null;
 
   const rows = (
     <>
@@ -81,7 +82,7 @@ function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
         <StatusBadge status={geo.status} />
       </DetailRow>
       {/* The closer's free-text reason and closing day stay publicly visible on a closed row (why a
-          request was withdrawn, a detection rejected or a geolocation retracted), on every surface
+          request was withdrawn, a draft discarded or a geolocation retracted), on every surface
           that renders one. */}
       {geo.status === "closed" && geo.close_reason && (
         <DetailRow {...EVENT_FIELDS.close_reason} compact={compact} align="start">
@@ -94,6 +95,16 @@ function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
       )}
       {geo.closed_at && (
         <DetailRow {...EVENT_FIELDS.closed_at} compact={compact} value={formatDate(geo.closed_at)} />
+      )}
+      {showOrigin && (
+        <DetailRow
+          {...EVENT_FIELDS.origin}
+          label={provenanceLabel(Boolean(geo.requested_by && geo.origin_url))}
+          compact={compact}
+          align="center"
+        >
+          <OriginBadge origin={geo.origin} url={geo.origin_url} className={sourceClass} />
+        </DetailRow>
       )}
       <DetailRow
         {...EVENT_FIELDS.occurred_date}
@@ -115,22 +126,6 @@ function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
         compact={compact}
         value={formatDate(geo.created_at)}
       />
-      {/* The post a machine import read this row from, distinct from the sources (where the footage was posted). */}
-      {geo.detected_from_url && (
-        <DetailRow
-          {...EVENT_FIELDS.detected_from}
-          label={provenanceLabel(!!geo.requested_by)}
-          compact={compact}
-        >
-          <span className="flex min-w-0 items-baseline justify-end">
-            <SourceLabel
-              url={geo.detected_from_url}
-              variant="link"
-              className={sourceClass}
-            />
-          </span>
-        </DetailRow>
-      )}
       {geo.conflicts.length > 0 && (
         <DetailRow {...EVENT_FIELDS.conflicts} compact={compact} align="start">
           <DetailPills

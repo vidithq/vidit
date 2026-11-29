@@ -49,12 +49,12 @@ describe("Sidebar identity row", () => {
     expect(screen.getByTitle("analyst").querySelector("svg")).not.toBeNull();
   });
 
-  it("counts the detections to review on the identity row", () => {
+  it("counts the drafts to review on the identity row", () => {
     authState.user = userRow({ username: "analyst", avatar_url: "https://cdn.example.com/analyst.jpg" });
     viewer.detections = 3;
     render(<Sidebar />);
 
-    expect(screen.getByTitle("analyst · 3 to review")).toHaveTextContent("3 detections to review");
+    expect(screen.getByTitle("analyst · 3 drafts to review")).toHaveTextContent("3 drafts to review");
   });
 });
 

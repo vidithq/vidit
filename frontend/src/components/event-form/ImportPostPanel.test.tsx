@@ -62,7 +62,7 @@ function paste() {
   fireEvent.change(screen.getByPlaceholderText("https://x.com/handle/status/…"), {
     target: { value: POST_URL },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Create the detection" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create the draft" }));
 }
 
 describe("ImportPostPanel", () => {
@@ -71,12 +71,12 @@ describe("ImportPostPanel", () => {
     existingRow("gone");
   });
 
-  it("puts Create the detection in the page's actions, held until a URL is pasted", () => {
+  it("puts Create the draft in the page's actions, held until a URL is pasted", () => {
     renderPanel();
 
     const create = within(screen.getByRole("complementary", { name: "Actions" })).getByRole(
       "button",
-      { name: "Create the detection" }
+      { name: "Create the draft" }
     );
     expect(create.closest("form")).toBeNull();
     expect(create).toBeDisabled();
@@ -122,10 +122,10 @@ describe("ImportPostPanel", () => {
 
     paste();
 
-    expect(await screen.findByText("2 detections created")).toBeInTheDocument();
+    expect(await screen.findByText("2 drafts created")).toBeInTheDocument();
     expect(screen.getByText("Several coordinates, one detection each")).toBeInTheDocument();
     expect(screen.getByText("No footage link in the post. Add one at review")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Review the detection" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Review the draft" })).toHaveAttribute(
       "href",
       "/profile/ana/detections?id=d1"
     );
@@ -141,7 +141,7 @@ describe("ImportPostPanel", () => {
     paste();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No coordinate in the post");
-    expect(screen.queryByRole("link", { name: "Review the detection" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Review the draft" })).toBeNull();
   });
 
   it("reads a post nothing could be stored from as a failure too", async () => {
@@ -163,7 +163,7 @@ describe("ImportPostPanel", () => {
     await screen.findByText("Already imported");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(useApiResource).toHaveBeenLastCalledWith("/events/d9");
-    expect(screen.getByRole("link", { name: "Review the detection" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Review the draft" })).toHaveAttribute(
       "href",
       "/profile/ana/detections?id=d9"
     );
@@ -183,7 +183,7 @@ describe("ImportPostPanel", () => {
 
     await screen.findByText("Already imported");
     expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
-    expect(screen.queryByRole("link", { name: "Review the detection" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Review the draft" })).toBeNull();
   });
 
   it("says a post is already imported without a link when its row no longer opens", async () => {
@@ -211,7 +211,7 @@ describe("ImportPostPanel", () => {
     expect(await screen.findByText("1 updated · 1 already imported")).toBeInTheDocument();
     // The run wrote a row, so the link opens it and nothing reads the skipped one.
     expect(useApiResource).not.toHaveBeenCalledWith("/events/d9");
-    expect(screen.getByRole("link", { name: "Review the detection" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Review the draft" })).toHaveAttribute(
       "href",
       "/profile/ana/detections?id=d4"
     );
@@ -223,7 +223,7 @@ describe("ImportPostPanel", () => {
 
     paste();
 
-    expect(await screen.findByText(/produced no detection/)).toBeInTheDocument();
+    expect(await screen.findByText(/produced no draft/)).toBeInTheDocument();
   });
 
   it("renders a refused post's message as the API worded it", async () => {

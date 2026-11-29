@@ -410,7 +410,7 @@ export default function Sidebar() {
               title={
                 !showLabels
                   ? detectionCount > 0
-                    ? `${user.username} · ${detectionCount} to review`
+                    ? `${user.username} · ${countLabel(detectionCount, "draft")} to review`
                     : user.username
                   : undefined
               }
@@ -446,7 +446,7 @@ export default function Sidebar() {
               )}
               {detectionCount > 0 && (
                 <span className="sr-only">
-                  {countLabel(detectionCount, "detection")} to review
+                  {countLabel(detectionCount, "draft")} to review
                 </span>
               )}
             </Link>

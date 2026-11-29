@@ -33,6 +33,8 @@ from app.models.audit_log import AuditLog
 from app.models.conflict import Conflict
 from app.models.content_report import ContentReport
 from app.models.event import (
+    ORIGIN_MANUAL,
+    ORIGIN_X_BOT,
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
@@ -40,6 +42,7 @@ from app.models.event import (
     Event,
     EventDetection,
     EventGeolocator,
+    EventOrigin,
 )
 from app.models.invite_code import InviteCode
 from app.models.media import Media
@@ -127,6 +130,7 @@ def make_event(
     # Bare literal: the column is typed ``BeforeClosedStatus``, the constant ``EventStatus``.
     before_closed_status: str = "requested",
     detected_from_url: str | None = None,
+    origin: EventOrigin | None = None,
     # The URL of the one ``direct`` source; ``None`` (and no media) models a source-less row.
     source_url: str | None = "https://example.com/source",
     # Each its own ``direct`` source, as the migration and the imports write them.
@@ -158,6 +162,9 @@ def make_event(
             occurred_date=occurred_date,
             occurred_time=occurred_time,
             status=status,
+            origin=origin
+            if origin is not None
+            else (ORIGIN_X_BOT if detected_from_url is not None else ORIGIN_MANUAL),
         )
         if sources is None:
             event_sources: list[EventSource] = []

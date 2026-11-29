@@ -16,6 +16,21 @@ export function XGlyph({ size = 13 }: { size?: number }) {
   );
 }
 
+export function AzimutGlyph({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M12 1.8 5.8 21.4 12 16.4Z" opacity="0.5" />
+      <path d="M12 1.8 18.2 21.4 12 16.4Z" />
+    </svg>
+  );
+}
+
 export function GitHubGlyph({ size = 14 }: { size?: number }) {
   return (
     <svg

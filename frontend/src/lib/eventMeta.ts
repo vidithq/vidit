@@ -1,7 +1,15 @@
 import type { components, operations } from "@/lib/api-types";
 import { appendEventFilterParams, type EventFilterParams } from "./search";
-import type { EventDetail, EventStatus } from "@/types";
+import type { EventDetail, EventOrigin, EventStatus } from "@/types";
 import type { FieldName } from "./fieldHelp";
+
+export const EVENT_ORIGIN_LABELS: Record<EventOrigin, string> = {
+  manual: "Manual",
+  x_bot: "X bot",
+  x_archive: "X archive",
+  azimut: "Azimut",
+  osa: "OSA file",
+};
 
 /** A required field a create/edit form is still missing; `key` drives the in-form highlight. */
 export type MissingFieldKey =
@@ -27,10 +35,10 @@ export const EVENT_FIELDS = {
   status: { label: "Status", concept: "status" },
   close_reason: { label: "Reason" },
   closed_at: { label: "Closed" },
+  origin: { label: "Origin", concept: "origin" },
   occurred_date: { label: "Event date", concept: "occurred_date" },
   occurred_time: { label: "Event time", concept: "occurred_time" },
   created_at: { label: "Added", concept: "added" },
-  detected_from: { label: "Detected from", concept: "detected_from" },
   conflicts: { label: "Conflict", concept: "conflict" },
   tags: { label: "Tags" },
   requested_by: { label: "Requested by", concept: "requested_by" },
@@ -123,7 +131,7 @@ export const EVENT_STATUS_META: Record<
   { label: string; tone: "accent" | "neutral" }
 > = {
   requested: { label: "Requested", tone: "accent" },
-  detected: { label: "Detected", tone: "accent" },
+  detected: { label: "Draft", tone: "accent" },
   geolocated: { label: "Geolocated", tone: "neutral" },
   closed: { label: "Closed", tone: "neutral" },
 };
@@ -135,12 +143,12 @@ export const VERSION_ZERO_META: Record<
   { label: string; status: EventStatus; verb: string; credit: "requested_by" | "owner" }
 > = {
   request: { label: "Request", status: "requested", verb: "asked", credit: "requested_by" },
-  detection: { label: "Detection", status: "detected", verb: "imported", credit: "owner" },
+  detection: { label: "Draft", status: "detected", verb: "imported", credit: "owner" },
 };
 
-/** The label of the provenance link (`detected_from_url`). The bot writes that link on requests as
- *  well as detections; `requested_by` survives fulfilment, so a bot-opened request keeps its label
- *  once someone geolocates it. */
+/** The label of the origin provenance row. The bot writes a link on requests as well as
+ *  drafts; `requested_by` survives fulfilment, so a bot-opened request keeps its label once
+ *  someone geolocates it. */
 export function provenanceLabel(openedAsRequest: boolean): string {
-  return openedAsRequest ? "Requested from" : EVENT_FIELDS.detected_from.label;
+  return openedAsRequest ? "Requested from" : EVENT_FIELDS.origin.label;
 }

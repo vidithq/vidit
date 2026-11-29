@@ -55,7 +55,7 @@ export function ogProfileCounts(profile: PublicProfile, stats: UserStats | null)
     ...(stats
       ? [
           { label: "Geolocated", value: stats.geolocated_count },
-          { label: "Detected", value: stats.detected_count },
+          { label: "Draft", value: stats.detected_count },
         ]
       : []),
     { label: pluralNoun(profile.followers_count, "Follower"), value: profile.followers_count },

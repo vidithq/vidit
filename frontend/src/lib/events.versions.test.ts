@@ -88,8 +88,8 @@ const CURRENT: EventDetail = {
     },
   ],
   sources: [FOOTAGE, MIRRORS],
-  detected_from_url: null,
-  detected_via: null,
+  origin: "manual",
+  origin_url: null,
   proof: '<img src="https://m/c.jpg">',
   created_at: "2026-06-01T00:00:00Z",
   hidden_at: null,
@@ -451,7 +451,7 @@ describe("version 0", () => {
 
   it("names version 0 after what the event was published from", () => {
     expect(versionLabel(PUBLISHED, 0)).toBe("Request");
-    expect(versionLabel({ version_zero: "detection" }, 0)).toBe("Detection");
+    expect(versionLabel({ version_zero: "detection" }, 0)).toBe("Draft");
     expect(versionLabel(PUBLISHED, 2)).toBe("v2");
   });
 

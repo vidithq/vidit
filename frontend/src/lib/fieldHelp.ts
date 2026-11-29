@@ -89,12 +89,12 @@ export const FIELD_HELP = {
     label: "What is the added date?",
   },
   status: {
-    text: "Requested: an open call to geolocate this footage. Detected: machine output from a tweet, shown marked until its owner submits it. Geolocated: a person vouched for it (via the form, or by submitting a reviewed detection), not independently verified. Closed: the request was withdrawn, the detection was rejected, or the published geolocation was retracted by its author, whose page stays up with the reason.",
+    text: "Requested: an open call to geolocate this footage. Draft: an imported entry awaiting its owner's review before being vouched as Geolocated. Geolocated: a person vouched for it (via the form, or by publishing a reviewed draft), not independently verified. Closed: the request was withdrawn, the draft was discarded, or the published geolocation was retracted by its author, whose page stays up with the reason.",
     label: "What does the status mean?",
   },
-  detected_from: {
-    text: "The post this entry was read from: the detection was imported from it, or the request was opened from it. Its provenance, kept distinct from the sources (where the footage was posted).",
-    label: "Where was this read from?",
+  origin: {
+    text: "Where this entry entered Vidit: imported from an X bot mention, pasted X post or X archive, or pushed from Azimut or another OSA tool. Kept distinct from the sources (where the footage was posted).",
+    label: "What is the origin?",
   },
   requested_by: {
     text: "The analyst who opened this as a request. The row stays after fulfilment, as the trace of where the event came from.",
@@ -105,7 +105,7 @@ export const FIELD_HELP = {
     label: "What goes in Location?",
   },
   section_import: {
-    text: "Vidit reads one of your own X posts into a detection you review before publishing; the import guide states what it reads.",
+    text: "Vidit reads one of your own X posts into a draft you review before publishing; the import guide states what it reads.",
     label: "What does importing do?",
   },
   section_details: {
@@ -117,7 +117,7 @@ export const FIELD_HELP = {
     label: "What goes in Proof?",
   },
   detection_queue_filter: {
-    text: "Ready: the import left the detection with every piece of evidence a publish needs, so a review adds the conflict and publishes it. Incomplete: the import left a required piece missing (coordinates, a source file, a URL or file on a source, or a proof image), so it needs a manual pass on the form before it can be published.",
+    text: "Ready: the import left the draft with every piece of evidence a publish needs, so a review adds the conflict and publishes it. Incomplete: the import left a required piece missing (coordinates, a source file, a URL or file on a source, or a proof image), so it needs a manual pass on the form before it can be published.",
     label: "What does this filter select?",
   },
   version_note: {
@@ -133,7 +133,7 @@ export const FIELD_HELP = {
     label: "What does closing do?",
   },
   close_detection: {
-    text: "Closing takes this detection back. It stays readable, with your reason beside it.",
+    text: "Closing takes this draft back. It stays readable, with your reason beside it.",
     label: "What does closing do?",
   },
   close_request: {
@@ -145,7 +145,7 @@ export const FIELD_HELP = {
     label: "Who sees the close reason?",
   },
   action_publish: {
-    text: "Publishes this event with your edits: it becomes a geolocation (a person stands behind it), public, at version 1. The request or detection it was stays readable in its history as version 0, and every later change is kept as a new version. Publishing a request makes you its owner. Give it a full read first, then click Publish twice to confirm.",
+    text: "Publishes this event with your edits: it becomes a geolocation (a person stands behind it), public, at version 1. The request or draft it was stays readable in its history as version 0, and every later change is kept as a new version. Publishing a request makes you its owner. Give it a full read first, then click Publish twice to confirm.",
     label: "What does Publish do?",
   },
   action_submit: {

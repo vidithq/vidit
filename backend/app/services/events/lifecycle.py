@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session
 
 from app.cache import points_cache
 from app.models.event import (
+    ORIGIN_MANUAL,
+    ORIGIN_X_ARCHIVE,
+    ORIGIN_X_BOT,
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
@@ -23,6 +26,7 @@ from app.models.event import (
     Event,
     EventDetection,
     EventGeolocator,
+    EventOrigin,
 )
 from app.models.user import User
 from app.schemas.event import EventWriteBase
@@ -52,8 +56,14 @@ class ImportProvenance:
     post_at: datetime | None
 
 
+def origin_for_via(via: DetectedVia) -> EventOrigin:
+    """Map an X ingest entry to its ``Event.origin`` value."""
+    return ORIGIN_X_ARCHIVE if via == "archive" else ORIGIN_X_BOT
+
+
 def stamp_provenance(row: Event, provenance: ImportProvenance) -> None:
-    """Attach the ``event_detections`` row to a machine-written ``row`` once at creation."""
+    """Attach the ``event_detections`` row and origin to a machine-written ``row`` once at creation."""
+    row.origin = origin_for_via(provenance.via)
     row.detection = EventDetection(
         via=provenance.via,
         from_url=provenance.url,
@@ -93,7 +103,11 @@ def create_with_evidence(
     prepared = prepare_form(db, form, geo=None, uploader=current_user, publication=True)
 
     # ``proof`` lands via the intake below; the model default covers NOT NULL until then.
-    geo = Event(owner_id=current_user.id, geolocated_at=datetime.now(UTC))
+    geo = Event(
+        owner_id=current_user.id,
+        geolocated_at=datetime.now(UTC),
+        origin=ORIGIN_MANUAL,
+    )
     write_form(db, geo, form, prepared, from_shape(Point(lng, lat), srid=4326))
     db.add(geo)
     db.flush()
@@ -124,6 +138,7 @@ def submit_request(
         # Survives fulfilment, when ``owner_id`` transfers to the fulfiller.
         requested_by_id=current_user.id,
         status=STATUS_REQUESTED,
+        origin=ORIGIN_MANUAL,
         requested_at=datetime.now(UTC),
     )
     if provenance is not None:

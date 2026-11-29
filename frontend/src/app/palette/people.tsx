@@ -3,7 +3,7 @@
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Avatar } from "@/components/ui/Avatar";
 import { AvatarStack } from "@/components/ui/AvatarStack";
-import { DiscordGlyph, GitHubGlyph, XGlyph } from "@/components/ui/BrandGlyphs";
+import { AzimutGlyph, DiscordGlyph, GitHubGlyph, XGlyph } from "@/components/ui/BrandGlyphs";
 import { LegalLinks } from "@/components/ui/LegalLinks";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { SourceLabel } from "@/components/ui/SourceLabel";
@@ -188,6 +188,7 @@ export const PEOPLE: PaletteCategory = {
       demo: (
         <span className="inline-flex items-center gap-3 text-neutral-400">
           <XGlyph />
+          <AzimutGlyph />
           <GitHubGlyph />
           <DiscordGlyph />
         </span>

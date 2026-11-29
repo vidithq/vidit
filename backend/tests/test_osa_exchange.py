@@ -587,7 +587,13 @@ def test_import_json_without_media_lands_as_detected_and_invalid_returns_422(db,
         .one()
     )
     assert row.status == STATUS_DETECTED
+    assert row.origin == "azimut"
     assert row.version_no == 0
+
+    detail = client.get(f"/api/v1/events/{row.id}")
+    assert detail.status_code == 200
+    assert detail.json()["origin"] == "azimut"
+    assert detail.json()["origin_url"] is None
 
     # OSA 0.5.0 rejects withdrawn on events with 422 invalid_osa_document.
     withdrawn_doc = json.loads(json.dumps(doc))
@@ -1227,3 +1233,101 @@ def test_export_zip_streams_multi_media_via_disk_temp_file_and_unlinks(
     assert pkg_doc["events"][0]["id"] == event_id
     assert pkg_doc["sources"][0]["media"]["sha256"]
     assert pkg_doc["events"][0]["proof"]["media"][0]["sha256"]
+
+
+def test_import_sets_event_origin_from_event_origin_or_producer_and_keeps_it_immutable(
+    db, regular_user
+):
+    headers = login_as(client, regular_user)
+    src_id = str(uuid.uuid4())
+    ev_osa_id = str(uuid.uuid4())
+    ev_azimut_origin_id = str(uuid.uuid4())
+    ev_other_origin_id = str(uuid.uuid4())
+
+    doc_generic = {
+        "$schema": OSA_DOCUMENT_SCHEMA,
+        "producer": {"tool": "bellingcat", "version": "1.0.0"},
+        "created_at": "2026-05-01T12:00:00Z",
+        "events": [
+            {
+                "id": ev_osa_id,
+                "title": "Generic OSA import",
+                "location": {"lat": 48.5, "lng": 35.1},
+                "sources": [{"id": src_id, "role": "direct"}],
+                "authors": [{"name": "external_analyst"}],
+                "updated_at": "2026-05-01T12:00:00Z",
+            },
+            {
+                "id": ev_azimut_origin_id,
+                "title": "Event origin Azimut under generic producer",
+                "location": {"lat": 48.6, "lng": 35.2},
+                "sources": [{"id": src_id, "role": "direct"}],
+                "authors": [{"name": "external_analyst"}],
+                "updated_at": "2026-05-01T12:00:00Z",
+                "origin": {"tool": "azimut"},
+            },
+        ],
+        "sources": [
+            {
+                "id": src_id,
+                "links": [{"url": "https://example.com/post/origin-test"}],
+                "graphic": False,
+            }
+        ],
+    }
+
+    resp = client.post("/api/v1/osa/import", json=doc_generic, headers=headers)
+    assert resp.status_code == 200, resp.text
+
+    doc_azimut_producer_other_origin = {
+        "$schema": OSA_DOCUMENT_SCHEMA,
+        "producer": {"tool": "azimut", "version": "1.0.0"},
+        "created_at": "2026-05-02T12:00:00Z",
+        "events": [
+            {
+                "id": ev_other_origin_id,
+                "title": "Explicit non-Azimut event origin",
+                "location": {"lat": 48.7, "lng": 35.3},
+                "sources": [{"id": src_id, "role": "direct"}],
+                "authors": [{"name": "external_analyst"}],
+                "updated_at": "2026-05-02T12:00:00Z",
+                "origin": {"tool": "external_tool"},
+            },
+            {
+                "id": ev_osa_id,
+                "title": "Generic OSA import updated from Azimut",
+                "location": {"lat": 48.5, "lng": 35.1},
+                "sources": [{"id": src_id, "role": "direct"}],
+                "authors": [{"name": "external_analyst"}],
+                "updated_at": "2026-05-03T12:00:00Z",
+                "origin": {"tool": "azimut"},
+            },
+        ],
+        "sources": doc_generic["sources"],
+    }
+
+    resp2 = client.post(
+        "/api/v1/osa/import", json=doc_azimut_producer_other_origin, headers=headers
+    )
+    assert resp2.status_code == 200, resp2.text
+
+    rows = {
+        str(row.osa_id): row.origin
+        for row in db.query(Event)
+        .filter(
+            Event.owner_id == regular_user.id,
+            Event.osa_id.in_(
+                [
+                    uuid.UUID(ev_osa_id),
+                    uuid.UUID(ev_azimut_origin_id),
+                    uuid.UUID(ev_other_origin_id),
+                ]
+            ),
+        )
+        .all()
+    }
+    assert rows == {
+        ev_osa_id: "osa",
+        ev_azimut_origin_id: "azimut",
+        ev_other_origin_id: "osa",
+    }

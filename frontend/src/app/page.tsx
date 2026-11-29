@@ -84,12 +84,12 @@ const FEATURE_GROUPS: {
       {
         icon: Import,
         title: "Your history, imported in one step",
-        body: "Upload your official X archive and every geolocation you've already published is backfilled as detections you review and vouch for. No manual re-entry.",
+        body: "Upload your official X archive and every geolocation you've already published is backfilled as drafts you review and vouch for. No manual re-entry.",
       },
       {
         icon: AtSign,
         title: "Tag @ViditBot, it's archived",
-        body: "Tag @ViditBot under a geolocation post on X and it lands here as a structured detection, with an in-thread reply telling you what was captured. You never leave your workflow.",
+        body: "Tag @ViditBot under a geolocation post on X and it lands here as a structured draft, with an in-thread reply telling you what was captured. You never leave your workflow.",
       },
       {
         icon: Archive,

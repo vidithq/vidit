@@ -91,7 +91,8 @@ function detectionFixture(overrides: Partial<EventDetail> = {}): EventDetail {
   return eventDetail("d1", "Strike near Bakhmut", {
     status: "detected",
     version_no: 0,
-    detected_from_url: "https://x.com/analyst/status/1",
+    origin: "x_bot",
+    origin_url: "https://x.com/analyst/status/1",
     sources: [source({ capture_device: null })],
     proof: '<img src="https://cdn.test/p.jpg">',
     geolocated_at: null,
@@ -119,7 +120,8 @@ function requestFixture(overrides: Partial<EventDetail> = {}): EventDetail {
   return detectionFixture({
     status: "requested",
     coords: null,
-    detected_from_url: null,
+    origin: "manual",
+    origin_url: null,
     requested_by: ANA,
     proof: null,
     ...overrides,
@@ -192,9 +194,9 @@ function closeRow(label: string, reason: string) {
   fireEvent.click(within(dialog).getByRole("button", { name: label }));
 }
 
-/** Close the detection on screen. */
+/** Close the draft on screen. */
 function closeDetection(reason: string) {
-  closeRow("Close this detection", reason);
+  closeRow("Close this draft", reason);
 }
 
 beforeEach(() => {
@@ -210,18 +212,18 @@ beforeEach(() => {
 
 describe("the detection edit surface", () => {
   it.each([
-    ["a detection", () => detectionFixture(), "Detected from", "Requested from"],
+    ["a draft", () => detectionFixture(), "Origin", "Requested from"],
     [
       "a fulfilled bot-opened request",
       () => publishedFixture({ requested_by: { id: "u2", username: "bo" } }),
       "Requested from",
-      "Detected from",
+      "Origin",
     ],
     [
       "an open request",
-      () => requestFixture({ detected_from_url: "https://x.com/analyst/status/1" }),
+      () => requestFixture({ origin: "x_bot", origin_url: "https://x.com/analyst/status/1" }),
       "Requested from",
-      "Detected from",
+      "Origin",
     ],
   ])("labels the provenance link of %s", (_, make, label, other) => {
     row = make();
@@ -235,7 +237,7 @@ describe("the detection edit surface", () => {
     render(<EditEventPage />);
 
     expect(
-      screen.getByRole("heading", { name: "Publish detection" })
+      screen.getByRole("heading", { name: "Publish draft" })
     ).toBeInTheDocument();
     // The sticky actions come before the fields; no Cancel, and no bare Close.
     const rail = screen.getByRole("complementary", { name: "Actions" });
@@ -245,7 +247,7 @@ describe("the detection edit surface", () => {
     expect(follows(submit, document.getElementById("event-edit-form")!)).toBe(true);
 
     // The close shows as itself, a red icon button after Publish.
-    const close = within(rail).getByRole("button", { name: "Close this detection" });
+    const close = within(rail).getByRole("button", { name: "Close this draft" });
     expect(follows(submit, close)).toBe(true);
   });
 
@@ -317,7 +319,7 @@ describe("legacy ?queue=1 redirect", () => {
     await waitFor(() =>
       expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d1"),
     );
-    expect(screen.queryByRole("heading", { name: "Publish detection" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Publish draft" })).toBeNull();
   });
 
   it("keeps rendering a published geolocation even when ?queue=1 is set", () => {

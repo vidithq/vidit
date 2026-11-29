@@ -104,7 +104,7 @@ Orange is the default accent; Settings offers blue, emerald, violet, and rose by
 | Role | Color | Usage |
 |------|-------|-------|
 | Point default | accent `500` | Submitted points |
-| Point detected | accent `300` | Machine-detected points (distinguished by lightness) |
+| Point detected | accent `300` | Draft points (`detected`, distinguished by lightness) |
 | Point selected | accent `500` and halo | Selected point |
 
 ### Semantic
@@ -325,7 +325,7 @@ flowchart LR
     l1 ~~~ l2 ~~~ l3
   end
 
-  surfaces["`**ProofBody**, **ProfileHeader**, **SourceLabel**, **LockedHint**, **ArchivedCopies**, **LinkedAccounts**, **LinkRow**`"]:::spec
+  surfaces["`**ProofBody**, **ProfileHeader**, **SourceLabel**, **OriginBadge**, **LockedHint**, **ArchivedCopies**, **LinkedAccounts**, **LinkRow**`"]:::spec
   link["`**OutboundLink**`"]:::shared
   kind["`**linkKind** (lib/outbound.ts)`"]:::core
   internal["`next/link (same tab)`"]:::shared
@@ -513,7 +513,7 @@ flowchart TB
 
 ### Public profile
 
-[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner detections queue, coverage map, insights, cases, recent submissions). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `detected` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
+[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, recent submissions). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `detected` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
 
 ### Organization page
 
@@ -558,7 +558,7 @@ The action's impact picks the control rather than the surface:
 
 #### Action icons
 
-ESLint enforces `action` or `icon` on every text `<Button>` and `<ActionIcon>` on `buttonClasses` links. Non-obvious label mappings in `ACTION_ICONS`: `accept` (Done, Close contour), `add` (Create organization/token), `delete` (Revoke, Purge detected, Remove, Close event), `geolocate` (Publish), `hide` (Withhold), `import` (Choose different file, Create detection), `less`/`more` (Manage), `remove` (Clear, Start over, Decline, Withdraw), `review` (Detections queue), `search` (Your geolocations), `show` (Restore, Graphic cover, Open request/event), `unsubscribe` (Turn off).
+ESLint enforces `action` or `icon` on every text `<Button>` and `<ActionIcon>` on `buttonClasses` links. Non-obvious label mappings in `ACTION_ICONS`: `accept` (Done, Close contour), `add` (Create organization/token), `delete` (Revoke, Purge detected, Remove, Close event), `geolocate` (Publish), `hide` (Withhold), `import` (Choose different file, Create the draft), `less`/`more` (Manage), `remove` (Clear, Start over, Decline, Withdraw), `review` (Drafts queue), `search` (Your geolocations), `show` (Restore, Graphic cover, Open request/event), `unsubscribe` (Turn off).
 
 ### Forms
 
@@ -586,7 +586,7 @@ flowchart TB
   state --> write --> gate --> arm
 ```
 
-Forms never use required asterisks or disabled submit buttons; clicking reveals missing-field outlines via `<CountBadge>` and `<IncompleteFormAnnouncer>`, and publishing always arms in place. Detection review at `/profile/{username}/detections` mounts `ReviewQueueRail` (sticky right rail on desktop; compact bar + `<Overlay variant="sheet">` below `lg`) keyed by `?id=`, and conflict/tag pickers surface suggested top choices first.
+Forms never use required asterisks or disabled submit buttons; clicking reveals missing-field outlines via `<CountBadge>` and `<IncompleteFormAnnouncer>`, and publishing always arms in place. Draft review at `/profile/{username}/detections` mounts `ReviewQueueBar` (compact top queue bar opening a `PopoverPanel` on `sm+` and `<Overlay variant="sheet">` below `sm`) keyed by `?id=`, and conflict/tag pickers surface suggested top choices first.
 
 ### Rich text
 

@@ -43,6 +43,13 @@ VersionZero = Literal["request", "detection"]
 
 DetectedVia = Literal["bot", "paste", "archive"]
 
+EventOrigin = Literal["manual", "x_bot", "x_archive", "azimut", "osa"]
+ORIGIN_MANUAL: EventOrigin = "manual"
+ORIGIN_X_BOT: EventOrigin = "x_bot"
+ORIGIN_X_ARCHIVE: EventOrigin = "x_archive"
+ORIGIN_AZIMUT: EventOrigin = "azimut"
+ORIGIN_OSA: EventOrigin = "osa"
+
 
 def _initial_version(context: DefaultExecutionContext) -> int:
     params = context.get_current_parameters()
@@ -176,6 +183,9 @@ class Event(Base):
     status: Mapped[EventStatus] = mapped_column(
         String(20), default=STATUS_GEOLOCATED, server_default=text("'geolocated'")
     )
+    origin: Mapped[EventOrigin] = mapped_column(
+        String(20), default=ORIGIN_MANUAL, server_default=text("'manual'")
+    )
 
     @hybrid_property
     def is_machine_detection(self) -> bool:
@@ -265,6 +275,7 @@ class Event(Base):
             name="ck_events_version_published",
         ),
         literal_check("status", EventStatus, "ck_events_status_valid"),
+        literal_check("origin", EventOrigin, "ck_events_origin_valid"),
         Index("ix_events_status_created_at", "status", "created_at"),
         Index("ix_events_owner_created", "owner_id", text("created_at DESC")),
         Index("ix_events_created_at", "created_at"),

@@ -94,7 +94,7 @@ Every derived field is accurate or empty. A field fills only from an explicit si
 | Coordinate | Four extractors in [`extract.py`](../backend/app/services/tweet_ingest/extract.py) run in order with no position requirement or count cap. Multiple coordinates emit one detection each (`several_coordinates`). |
 | `source_url` | Every quote or external link is a footage candidate except own-status links, non-status X links, Google Maps links, and [context hosts](#context-hosts). A sole quote outranks links; else a sole candidate wins. Multiple candidates leave `source_url` empty (`source_ambiguous`) and land as mirrors; none raises `source_missing`. |
 | Link post date | X status links derive their UTC second from the snowflake ID (`urls.x_status_posted_at`, ignoring pre-snowflake/future IDs). Other links take dates only from [the chase](#the-chase). |
-| `from_url` (`detected_from_url`) | Thread provenance permalink on [`event_detections`](../backend/app/models/event.py), never the source. |
+| `from_url` (`origin_url`) | Thread provenance permalink on [`event_detections`](../backend/app/models/event.py), never the source. |
 | Source media | Media of the declared source only (`uq_media_source_id`). Without a quote, chased media fills the slot; else the thread's first own video fills it. Photos never auto-promote; leftover annotation videos drop because proof embeds images only. |
 | Title | First line beyond coordinates and links, cut at 120 chars on a word boundary without stripping inline tokens. Empty if none qualifies. |
 | Proof | Raw text with `t.co` expanded, stripping X media `t.co` wrappers and leading bot `@handle` tags. |
@@ -207,7 +207,7 @@ Pinned across all three entries with chasing enabled (fixtures in [`backend/test
 
 ## `detected`: a partial detection by definition
 
-Machine-produced events start as `status = 'detected'` and may lack a source, source file, source URL, or title. Their [`event_detections`](../backend/app/models/event.py) row records immutable `via` (`bot`, `paste`, `archive`; exposed as `detected_via`).
+Machine-produced events start as `status = 'detected'` (displayed as **Draft** in the UI) and may lack a source, source file, source URL, or title. Their [`events`](../backend/app/models/event.py) row records immutable `origin` (`x_bot` for bot and paste runs, `x_archive` for archive imports), and their `event_detections` row stores immutable `via` (`bot`, `paste`, `archive`) and `from_url` (exposed as `origin_url`).
 
 A `detected` row is **public immediately** on every read surface, badged as machine output and attributed to the owner. Review gates vouching, not visibility:
 

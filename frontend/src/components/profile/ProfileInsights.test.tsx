@@ -40,7 +40,7 @@ describe("ProfileInsights", () => {
       "href",
       "/search?type=event&status=geolocated&author=ana"
     );
-    expect(screen.getByRole("link", { name: /Detected/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Draft/ })).toHaveAttribute(
       "href",
       "/search?type=event&status=detected&author=ana"
     );

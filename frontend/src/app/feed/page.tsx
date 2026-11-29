@@ -33,7 +33,7 @@ type FeedItem = components["schemas"]["FeedItemRead"];
 
 const ENTERED_LABEL: Partial<Record<FeedItem["status"], string>> = {
   requested: "Requested",
-  detected: "Detected",
+  detected: "Draft",
 };
 
 /** The date the row entered the feed, named by how it entered. */
@@ -117,7 +117,7 @@ function FeedPageBody() {
   } else if (narrowed) {
     body = <EmptyState>Nothing in the feed matches the filters.</EmptyState>;
   } else if (!filters.following) {
-    body = <EmptyState>Nobody has published a geolocation, opened a request or imported a detection yet.</EmptyState>;
+    body = <EmptyState>Nobody has published a geolocation, opened a request or imported a draft yet.</EmptyState>;
   } else if (profile?.following_count === 0) {
     body = (
       <EmptyState
@@ -134,7 +134,7 @@ function FeedPageBody() {
           </>
         }
       >
-        Follow analysts to see their geolocations, requests and detections here.
+        Follow analysts to see their geolocations, requests and drafts here.
       </EmptyState>
     );
   } else {
@@ -144,7 +144,7 @@ function FeedPageBody() {
         lead="Nothing from analysts you follow yet"
         cta={showAll}
       >
-        Their geolocations, open requests and detections appear here as they post them.
+        Their geolocations, open requests and drafts appear here as they post them.
       </EmptyState>
     );
   }

@@ -25,7 +25,7 @@ function outcomeSummary(outcome: TweetImportOutcome): string {
   }
   const parts: string[] = [];
   if (outcome.created.length > 0) {
-    parts.push(`${countLabel(outcome.created.length, "detection")} created`);
+    parts.push(`${countLabel(outcome.created.length, "draft")} created`);
   }
   if (outcome.updated.length > 0) {
     parts.push(`${outcome.updated.length} updated`);
@@ -54,7 +54,7 @@ function existingRowLink(
   if (row.status === "detected") {
     return {
       href: detectionsQueueHref(username, row.id),
-      label: "Review the detection",
+      label: "Review the draft",
       action: "review",
     };
   }
@@ -77,7 +77,7 @@ function outcomeLine(outcome: TweetImportOutcome): string {
   if (outcome.failed > 0) {
     return "That post couldn't be stored. Try again in a minute.";
   }
-  return outcome.reason?.message ?? "That post produced no detection. Fill the form yourself instead.";
+  return outcome.reason?.message ?? "That post produced no draft. Fill the form yourself instead.";
 }
 
 /**
@@ -93,7 +93,7 @@ function outcomeLine(outcome: TweetImportOutcome): string {
  * Warning and refusal sentences come with their code from the backend table the
  * bot's reply and the archive email also read, so this page holds no copy.
  *
- * `shell` lays the page out: **Create the detection** for the page's actions,
+ * `shell` lays the page out: **Create the draft** for the page's actions,
  * the form for its body.
  */
 export function ImportPostPanel({
@@ -149,7 +149,7 @@ export function ImportPostPanel({
     >
       <div className="space-y-1.5">
         <p className="text-sm text-neutral-200">
-          Paste one of your own X posts. Its coordinates, source and media become a detection
+          Paste one of your own X posts. Its coordinates, source and media become a draft
           you review. <FieldHelp concept="section_import" />{" "}
           <Link href="/import#paste" className={TEXT_LINK}>
             Import guide
@@ -205,7 +205,7 @@ export function ImportPostPanel({
       disabled={loading || !url.trim()}
       className="whitespace-nowrap"
     >
-      {loading ? "Reading…" : "Create the detection"}
+      {loading ? "Reading…" : "Create the draft"}
     </Button>
   );
 

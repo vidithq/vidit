@@ -1,7 +1,7 @@
 "use client";
 
 import { CAPTURE_DEVICE_LABELS, type CaptureDevice } from "@/lib/sources";
-import { Bot, Camera, MapPin, Swords } from "lucide-react";
+import { Camera, FilePen, MapPin, Swords } from "lucide-react";
 
 import { profileSearchHref } from "@/lib/search";
 import { userPath, type UserStats } from "@/lib/users";
@@ -52,10 +52,10 @@ export function ProfileInsights({ username }: { username: string }) {
           value={stats.geolocated_count}
           href={profileSearchHref(username, { show: ["geolocated"] })}
         />
-        {/* Bot, the one detected marker across the app (StatusBadge, DetectionsEntry). */}
+        {/* FilePen, the one draft marker across the app (StatusBadge, DetectionsEntry). */}
         <StatTile
-          icon={Bot}
-          label="Detected"
+          icon={FilePen}
+          label="Draft"
           value={stats.detected_count}
           href={profileSearchHref(username, { show: ["detected"] })}
         />

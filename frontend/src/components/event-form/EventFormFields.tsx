@@ -3,7 +3,6 @@
 import {
   useMemo,
   useState,
-  type ComponentProps,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
@@ -278,9 +277,6 @@ export function EventFormShell({
   onBack,
   actions,
   panels,
-  rail,
-  railLabel,
-  narrowRail,
   formId,
   onSubmit,
   fields,
@@ -294,9 +290,6 @@ export function EventFormShell({
   /** The writes, pinned top right. */
   actions: ReactNode;
   panels?: ReactNode;
-  rail?: ReactNode;
-  railLabel?: string;
-  narrowRail?: ComponentProps<typeof EventShell>["narrowRail"];
   /** The `<form>`'s id, which the Title field and a submit button join from outside it. */
   formId?: string;
   onSubmit?: () => void;
@@ -311,9 +304,6 @@ export function EventFormShell({
       backFallback={backFallback}
       onBack={onBack}
       panels={panels}
-      rail={rail}
-      railLabel={railLabel}
-      narrowRail={narrowRail}
       actions={{
         pinned: actions,
         below: (
@@ -417,7 +407,8 @@ function eventFormSlots(
             setEventDate={form.set("eventDate")}
             eventTime={form.fields.eventTime}
             setEventTime={form.set("eventTime")}
-            detectedFromUrl={row?.detected_from_url}
+            origin={row?.origin}
+            originUrl={row?.origin_url}
             openedAsRequest={!!row?.requested_by}
             taxonomy={form.taxonomy}
             selectedTagIds={form.fields.tagIds}

@@ -198,6 +198,7 @@ erDiagram
         TIMESTAMPTZ geolocated_at "nullable, entered geolocated"
         TIMESTAMPTZ closed_at "nullable, entered closed"
         VARCHAR status "requested | detected | geolocated | closed"
+        VARCHAR origin "manual | x_bot | x_archive | azimut | osa"
         TEXT close_reason "nullable, free-text"
         VARCHAR before_closed_status "nullable, requested | detected | geolocated"
         TIMESTAMPTZ deleted_at "nullable, admin soft-delete"
@@ -615,7 +616,7 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 ### Cross-table constraints and non-obvious indexes
 
 - **Single-parent and single-target CHECKs:** `media` enforces `ck_media_one_parent` (`num_nonnulls(source_id, event_id) = 1`) so every stored file belongs either to a source or to an event proof body. `content_reports` enforces `ck_content_reports_one_target` (`num_nonnulls(event_id, case_id, site_id) <= 1`); allowing zero targets lets `ON DELETE SET NULL` preserve a report row after its target is hard-deleted, while API routes always set exactly one target on insert.
-- **Event lifecycle CHECKs:** `events` enforces status integrity at the database level: `ck_events_status_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, `ck_events_version_published` (`version_no = 0` iff `COALESCE(before_closed_status, status) IN ('requested', 'detected')`), and `ck_events_before_closed_status`.
+- **Event lifecycle CHECKs:** `events` enforces status and origin integrity at the database level: `ck_events_status_valid`, `ck_events_origin_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, `ck_events_version_published` (`version_no = 0` iff `COALESCE(before_closed_status, status) IN ('requested', 'detected')`), and `ck_events_before_closed_status`.
 - **Unique partial indexes:**
   - `uq_events_owner_osa_id` and `uq_cases_owner_osa_id` on `(owner_id, osa_id) WHERE osa_id IS NOT NULL` keep OSA identifiers unique per owner while allowing multiple analysts to import independent copies of the same OSA record.
   - `uq_event_approvals_analyst` on `(event_id, version_no, reviewer_id) WHERE organization_id IS NULL` and `uq_event_approvals_organization` on `(event_id, version_no, organization_id) WHERE organization_id IS NOT NULL` allow one personal approval and one organization approval per version.

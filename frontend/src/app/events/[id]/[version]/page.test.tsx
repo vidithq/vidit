@@ -94,18 +94,19 @@ describe("EventVersionPage", () => {
     expect(banner.textContent).toContain("ana");
   });
 
-  it("names version 0 after the detection the event was published from", () => {
+  it("names version 0 after the draft the event was published from", () => {
     current = { ...EVENT, version_zero: "detection" };
     rows[0] = version(0, snapshot("As imported"));
     navState.params = { id: "e1", version: "v0" };
     render(<EventVersionPage />);
     expect(screen.getByRole("heading", { name: "As imported" })).toBeTruthy();
-    const banner = screen.getByText(/The detection this event was published from/);
+    const banner = screen.getByText(/The draft this event was published from/);
     expect(banner.textContent).toContain("imported by");
     expect(banner.textContent).toContain("ana");
-    // It reads as the detection it was, and the selector names it so.
-    expect(screen.getByText("Detected")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Detection: choose a version" })).toBeTruthy();
+    // It reads as the draft it was, and the selector names it so.
+    const statusRow = screen.getByText("Status").parentElement!;
+    expect(statusRow.textContent).toContain("Draft");
+    expect(screen.getByRole("button", { name: "Draft: choose a version" })).toBeTruthy();
   });
 
   it("credits version 0 of a request to its asker, as the history does, not to the owner", () => {

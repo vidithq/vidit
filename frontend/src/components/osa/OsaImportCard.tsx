@@ -226,7 +226,7 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
               </ul>
               <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs">
                 <Link href={detectionsQueueHref(username)} className={TEXT_LINK}>
-                  Review detections
+                  Review drafts
                 </Link>
                 <Link href={profileSearchHref(username)} className={TEXT_LINK}>
                   Your events

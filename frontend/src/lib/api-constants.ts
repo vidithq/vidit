@@ -40,6 +40,13 @@ export const DISPLAY_DEFAULTS = {
   "theme": "dark",
   "help_tooltips": true
 } as const;
+export const EVENT_ORIGINS = [
+  "manual",
+  "x_bot",
+  "x_archive",
+  "azimut",
+  "osa"
+] as const;
 export const EVENT_STATUSES = [
   "requested",
   "detected",

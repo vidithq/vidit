@@ -75,7 +75,7 @@ describe("ogProfileCounts", () => {
   it("counts geolocated and detected off the profile stats, then followers", () => {
     expect(ogProfileCounts(profile, stats)).toEqual([
       { label: "Geolocated", value: 15 },
-      { label: "Detected", value: 2400 },
+      { label: "Draft", value: 2400 },
       { label: "Followers", value: 7 },
     ]);
   });

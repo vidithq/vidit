@@ -56,7 +56,7 @@ const KINDS: { name: string; bare: ItemData; pictured: ItemData; href: string; d
     pictured: eventItem({ ...EVENT, status: "detected", media: MEDIA }),
     href: "/events/e1",
     detail: /Event ?· ?6 Jun 2026 ?· ?A?ana/,
-    badge: "Detected",
+    badge: "Draft",
   },
   {
     name: "request",

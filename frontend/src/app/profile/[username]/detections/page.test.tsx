@@ -65,7 +65,8 @@ function detectionFixture(
   return eventDetail(id, title, {
     status: "detected",
     version_no: 0,
-    detected_from_url: "https://x.com/analyst/status/1",
+    origin: "x_bot",
+    origin_url: "https://x.com/analyst/status/1",
     sources: [urlSource({ capture_device: null, media: MEDIA })],
     proof: '<img src="https://cdn.test/p.jpg">',
     geolocated_at: null,
@@ -96,8 +97,14 @@ function resource(path: string) {
   return null;
 }
 
-function rail() {
-  return screen.getByRole("complementary", { name: "Detection queue" });
+function queueBar() {
+  return screen.getByRole("navigation", { name: "Draft queue" });
+}
+
+function openQueueDialog() {
+  const trigger = within(queueBar()).getByRole("button", { name: /Draft \d+ of \d+|Draft queue/ });
+  fireEvent.click(trigger);
+  return screen.getByRole("dialog", { name: "Draft queue" });
 }
 
 beforeEach(() => {
@@ -110,7 +117,7 @@ beforeEach(() => {
   closeMock.mockReset();
   queueItems = [
     detectionFixture("d1", "Strike near Bakhmut"),
-    detectionFixture("d2", "Convoy north of El Fasher"),
+    detectionFixture("d2", "Convoy north of El Fasher", { origin: "azimut", origin_url: null }),
     detectionFixture("d3", "Bridge span over Oskil", { proof: "<p></p>" }),
   ];
   readyTotal = 2;
@@ -118,17 +125,23 @@ beforeEach(() => {
 });
 
 describe("DetectionsPage review workspace", () => {
-  it("opens the first detection directly in the edit form and syncs ?id via replace", async () => {
+  it("opens the first draft directly in the edit form under the compact queue bar and syncs ?id", async () => {
     render(<DetectionsPage />);
 
     expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Strike near Bakhmut");
     expect(await screen.findByTestId("rich-text-editor")).toBeInTheDocument();
-    expect(within(rail()).getByText("Detection 1 of 3")).toBeInTheDocument();
-    expect(within(rail()).getByText("2 ready · 1 incomplete")).toBeInTheDocument();
-    expect(within(rail()).getByRole("button", { name: "Strike near Bakhmut" })).toHaveAttribute(
+    expect(screen.queryByRole("complementary", { name: "Draft queue" })).toBeNull();
+
+    const bar = queueBar();
+    expect(within(bar).getByText("Draft 1 of 3")).toBeInTheDocument();
+    expect(within(bar).getByText("2 ready · 1 incomplete")).toBeInTheDocument();
+
+    const dialog = openQueueDialog();
+    expect(within(dialog).getByRole("button", { name: "Strike near Bakhmut" })).toHaveAttribute(
       "aria-current",
       "true",
     );
+    expect(within(dialog).getByText("Azimut")).toBeInTheDocument();
     await waitFor(() =>
       expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d1", {
         scroll: false,
@@ -136,57 +149,61 @@ describe("DetectionsPage review workspace", () => {
     );
   });
 
-  it("opens the exact detection named by ?id", () => {
+  it("opens the exact draft named by ?id", () => {
     navState.search = "id=d2";
     render(<DetectionsPage />);
 
     expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Convoy north of El Fasher");
-    expect(within(rail()).getByText("Detection 2 of 3")).toBeInTheDocument();
+    expect(within(queueBar()).getByText("Draft 2 of 3")).toBeInTheDocument();
+
+    const dialog = openQueueDialog();
     expect(
-      within(rail()).getByRole("button", { name: "Convoy north of El Fasher" }),
+      within(dialog).getByRole("button", { name: "Convoy north of El Fasher" }),
     ).toHaveAttribute("aria-current", "true");
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it("keeps the rail mounted while switching detections by click or Previous and Next", () => {
+  it("switches drafts with Previous, Next, and the queue popover", () => {
     render(<DetectionsPage />);
-    const queue = rail();
+    const bar = queueBar();
 
-    expect(within(queue).getByRole("button", { name: "Previous" })).toBeDisabled();
-    fireEvent.click(within(queue).getByRole("button", { name: "Convoy north of El Fasher" }));
+    expect(within(bar).getByRole("button", { name: "Previous" })).toBeDisabled();
 
+    const dialog = openQueueDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Convoy north of El Fasher" }));
+    expect(screen.queryByRole("dialog", { name: "Draft queue" })).toBeNull();
     expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Convoy north of El Fasher");
     expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d2", {
       scroll: false,
     });
 
-    fireEvent.click(within(queue).getByRole("button", { name: "Next" }));
+    fireEvent.click(within(bar).getByRole("button", { name: "Next" }));
     expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Bridge span over Oskil");
-    expect(within(queue).getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(within(bar).getByRole("button", { name: "Next" })).toBeDisabled();
 
-    fireEvent.click(within(queue).getByRole("button", { name: "Previous" }));
+    fireEvent.click(within(bar).getByRole("button", { name: "Previous" }));
     expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Convoy north of El Fasher");
   });
 
   it("refetches the filtered queue on readiness change and explains Ready and Incomplete", () => {
     render(<DetectionsPage />);
-    const queue = rail();
+    const dialog = openQueueDialog();
 
-    const help = within(queue).getByRole("button", {
+    const help = within(dialog).getByRole("button", {
       name: FIELD_HELP.detection_queue_filter.label,
     });
     fireEvent.focus(help);
     const tooltip = screen.getByRole("tooltip");
     expect(tooltip).toHaveTextContent("adds the conflict and publishes it");
 
-    fireEvent.click(within(queue).getByRole("button", { name: "Ready" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ready" }));
     expect(lastPaths).toContain("/events/detections?page=1&per_page=100&readiness=ready");
 
-    fireEvent.click(within(queue).getByRole("button", { name: "Incomplete" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Incomplete" }));
     expect(lastPaths).toContain("/events/detections?page=1&per_page=100&readiness=incomplete");
   });
 
-  it("advances to the next detection after publishing and refreshes the queue", async () => {
+  it("advances to the next draft after publishing and refreshes the queue", async () => {
     saveVersionMock.mockResolvedValue(
       detectionFixture("d1", "Strike near Bakhmut", { status: "geolocated", version_no: 1 }),
     );
@@ -214,17 +231,17 @@ describe("DetectionsPage review workspace", () => {
     expect(refreshCount).toHaveBeenCalledTimes(1);
   });
 
-  it("advances to the next detection after closing", async () => {
+  it("advances to the next draft after closing", async () => {
     closeMock.mockResolvedValue(detectionFixture("d1", "Strike near Bakhmut", { status: "closed" }));
     render(<DetectionsPage />);
 
     const actions = screen.getByRole("complementary", { name: "Actions" });
-    fireEvent.click(within(actions).getByRole("button", { name: "Close this detection" }));
-    const dialog = screen.getByRole("dialog", { name: "Close this detection" });
+    fireEvent.click(within(actions).getByRole("button", { name: "Close this draft" }));
+    const dialog = screen.getByRole("dialog", { name: "Close this draft" });
     fireEvent.change(within(dialog).getByLabelText(/Close reason/), {
       target: { value: "Duplicate." },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close this detection" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close this draft" }));
 
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(
@@ -234,14 +251,14 @@ describe("DetectionsPage review workspace", () => {
     expect(refetchQueue).toHaveBeenCalledTimes(1);
   });
 
-  it("shows a clean empty state when the queue has no detections", () => {
+  it("shows a clean empty state when the queue has no drafts", () => {
     queueItems = [];
     readyTotal = 0;
     incompleteTotal = 0;
     render(<DetectionsPage />);
 
     expect(screen.getByText("Nothing left to review.")).toBeInTheDocument();
-    expect(screen.queryByRole("complementary", { name: "Detection queue" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Draft queue" })).toBeNull();
   });
 
   it("states a failed queue read in the error banner", () => {
@@ -249,16 +266,5 @@ describe("DetectionsPage review workspace", () => {
     render(<DetectionsPage />);
 
     expect(screen.getByRole("alert")).toHaveTextContent("Server error");
-  });
-
-  it("opens the phone queue sheet from the narrow bar and closes it on selection", () => {
-    render(<DetectionsPage />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Queue" }));
-    const sheet = screen.getByRole("dialog", { name: "Detection queue" });
-    fireEvent.click(within(sheet).getByRole("button", { name: "Bridge span over Oskil" }));
-
-    expect(screen.queryByRole("dialog", { name: "Detection queue" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Bridge span over Oskil");
   });
 });

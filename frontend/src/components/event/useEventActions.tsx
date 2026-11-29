@@ -135,7 +135,7 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
       key="share"
       path={eventHref(event.id)}
       title={event.title}
-      caveat={event.status === "detected" ? "Detected and may still change." : undefined}
+      caveat={event.status === "detected" ? "Draft and may still change." : undefined}
     />,
     canExport && (
       <OsaExportMenu

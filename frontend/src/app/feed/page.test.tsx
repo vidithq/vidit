@@ -258,7 +258,7 @@ describe("FeedPage", () => {
     expect(request).toHaveTextContent("Requested 4 Oct 2026");
   });
 
-  it("links a detection to its event page and dates its entry", () => {
+  it("links a draft to its event page and dates its entry", () => {
     walk.items = [
       item({ id: "d1", title: "Imported strike", status: "detected", feed_at: "2026-10-05T09:00:00Z" }),
     ];
@@ -268,22 +268,22 @@ describe("FeedPage", () => {
       "href",
       "/events/d1",
     );
-    expect(screen.getByText("Detected 5 Oct 2026")).toBeInTheDocument();
+    expect(screen.getByText("Draft 5 Oct 2026")).toBeInTheDocument();
   });
 
-  it("lists every kind with no Show pick, and narrows to the chosen statuses, Detected included", () => {
+  it("lists every kind with no Show pick, and narrows to the chosen statuses, Draft included", () => {
     walk.items = [item({})];
     render(<FeedPage />);
     expect(lastPath()).toBe("/feed?scope=following");
 
-    pick("Show", "Detected");
+    pick("Show", "Draft");
     expect(lastPath()).toBe("/feed?scope=following&status=detected");
-    expect(within(rail()).getByRole("button", { name: "Remove Detected" })).toBeInTheDocument();
+    expect(within(rail()).getByRole("button", { name: "Remove Draft" })).toBeInTheDocument();
 
     pick("Show", "Geolocated");
     expect(lastPath()).toBe("/feed?scope=following&status=detected&status=geolocated");
 
-    fireEvent.click(within(rail()).getByRole("button", { name: "Remove Detected" }));
+    fireEvent.click(within(rail()).getByRole("button", { name: "Remove Draft" }));
     expect(lastPath()).toBe("/feed?scope=following&status=geolocated");
   });
 

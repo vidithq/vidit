@@ -69,8 +69,8 @@ function geoFixture(overrides: Partial<EventDetail> = {}): EventDetail {
     version_no: 1,
     close_reason: null,
     before_closed_status: null,
-    detected_from_url: null,
-    detected_via: null,
+    origin: "manual",
+    origin_url: null,
     owner: {
       id: "u1",
       username: "ana",
@@ -266,30 +266,31 @@ describe("eventPanelContent", () => {
     expect(screen.getByText("night")).toBeInTheDocument();
   });
 
-  it("geolocated geo shows the Geolocated status, not detected markers", () => {
+  it("geolocated manual geo shows the Geolocated status and hides Origin", () => {
     render(<PageBody geo={geoFixture()} />);
     expect(screen.getByText("Status")).toBeInTheDocument();
     expect(screen.getByText("Geolocated")).toBeInTheDocument();
-    expect(screen.queryByText("Detected")).not.toBeInTheDocument();
-    expect(screen.queryByText("Detected from")).not.toBeInTheDocument();
+    expect(screen.queryByText("Draft")).not.toBeInTheDocument();
+    expect(screen.queryByText("Origin")).not.toBeInTheDocument();
   });
 
-  it("detected geo shows the badge, status row, and provenance link", () => {
+  it("draft geo shows the Draft badge, status row, and origin link", () => {
     render(
       <PageBody
         geo={geoFixture({
           status: "detected",
-          detected_from_url: "https://x.com/ana/status/123",
-          // A detection is nobody's request: the two provenance stamps never share a row outside a fixture.
+          origin: "x_bot",
+          origin_url: "https://x.com/ana/status/123",
+          // A draft is nobody's request: the two provenance stamps never share a row outside a fixture.
           requested_by: null,
         })}
       />
     );
     expect(screen.getByText("Status")).toBeInTheDocument();
-    expect(screen.getByText("Detected")).toBeInTheDocument();
-    expect(screen.getByText("Detected from")).toBeInTheDocument();
-    // Detected from renders via SourceLabel: host display, full URL as href, like the Source row.
-    expect(screen.getByRole("link", { name: "x.com" })).toHaveAttribute(
+    expect(screen.getByText("Draft")).toBeInTheDocument();
+    expect(screen.getByText("Origin")).toBeInTheDocument();
+    // OriginBadge links directly to origin_url with the tool label.
+    expect(screen.getByRole("link", { name: "X bot" })).toHaveAttribute(
       "href",
       "https://x.com/ana/status/123"
     );
@@ -297,8 +298,22 @@ describe("eventPanelContent", () => {
       screen.getByRole("button", { name: "What does the status mean?" })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Where was this read from?" })
+      screen.getByRole("button", { name: "What is the origin?" })
     ).toBeInTheDocument();
+  });
+
+  it("imported Azimut event shows Origin pill without a link when origin_url is null", () => {
+    render(
+      <PageBody
+        geo={geoFixture({
+          origin: "azimut",
+          origin_url: null,
+        })}
+      />
+    );
+    expect(screen.getByText("Origin")).toBeInTheDocument();
+    expect(screen.getByText("Azimut")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Azimut" })).toBeNull();
   });
 
   it("page without a requested-by trace omits the row", () => {
@@ -397,19 +412,19 @@ describe("eventPanelContent", () => {
     expect(screen.queryByText("Event time")).not.toBeInTheDocument();
   });
 
-  it("a request opened from a post reads Requested from, not Detected from", () => {
+  it("a request opened from a post reads Requested from, not Origin", () => {
     render(
       <PageBody
         geo={geoFixture({
           status: "requested",
           coords: null,
           geolocated_at: null,
-          detected_from_url: "https://x.com/ana/status/123",
-          detected_via: "bot",
+          origin: "x_bot",
+          origin_url: "https://x.com/ana/status/123",
         })}
       />
     );
     expect(screen.getByText("Requested from")).toBeInTheDocument();
-    expect(screen.queryByText("Detected from")).not.toBeInTheDocument();
+    expect(screen.queryByText("Origin")).not.toBeInTheDocument();
   });
 });

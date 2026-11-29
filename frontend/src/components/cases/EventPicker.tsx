@@ -147,7 +147,7 @@ export function EventPicker({
         <div className="space-y-1">
           <SectionEyebrow variant="heading" title="Add events" />
           <p className="text-xs text-neutral-500">
-            Your own geolocated and detected events, {PICKER_ROW_LIMIT} at a
+            Your own geolocated and draft events, {PICKER_ROW_LIMIT} at a
             time.
           </p>
         </div>
@@ -167,7 +167,7 @@ export function EventPicker({
           emptyText={
             typed
               ? "Nothing of yours matches those words. Try fewer words, or clear the field to see your most recent."
-              : "No geolocations to put on a case yet. A case holds your own geolocated and detected events."
+              : "No geolocations to put on a case yet. A case holds your own geolocated and draft events."
           }
           hiddenText="Every event on show is already in this case."
         />

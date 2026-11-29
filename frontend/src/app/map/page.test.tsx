@@ -342,7 +342,7 @@ describe("map sites layer", () => {
     fireEvent.click(header());
     fireEvent.focus(within(desktop()).getByRole("combobox", { name: "Show" }));
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
-      "Detected",
+      "Draft",
       "Geolocated",
       "Sites",
     ]);
@@ -378,11 +378,11 @@ describe("map sites layer", () => {
     await loadMap();
     fireEvent.click(header());
     show("Sites");
-    show("Detected");
+    show("Draft");
 
     expect(drawn()).toEqual({ events: 1, sites: 1 });
     fireEvent.click(header());
-    expect(collapsedPills()).toEqual(["Detected", "Sites"]);
+    expect(collapsedPills()).toEqual(["Draft", "Sites"]);
   });
 
   it("narrows the drawn points by the date windows, in memory", async () => {
@@ -398,7 +398,7 @@ describe("map sites layer", () => {
   it("shows every event and every site again on Clear all", async () => {
     await loadMap();
     fireEvent.click(header());
-    show("Detected");
+    show("Draft");
     show("Geolocated");
     expect(drawn()).toEqual({ events: 2, sites: 0 });
 
