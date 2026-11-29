@@ -135,3 +135,23 @@ export function createClientStore<T>(config: {
 
   return { get, saved, set, clear, event, useValue };
 }
+
+export function writeSessionJson(key: string, value: unknown): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore unavailable or full session storage.
+  }
+}
+
+export function consumeSessionJson(key: string): unknown {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    window.sessionStorage.removeItem(key);
+    return raw ? (JSON.parse(raw) as unknown) : null;
+  } catch {
+    return null;
+  }
+}

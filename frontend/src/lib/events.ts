@@ -8,8 +8,10 @@ import {
   isEvidenceRole,
   type Source,
   type SourceCreate,
+  type SourceDraft,
   type SourceFloorState,
 } from "./sources";
+import type { DraftSiteLink } from "./sites";
 import type {
   EventDetail,
   EventSnapshot,
@@ -44,6 +46,21 @@ export function parseGuessCoords(
   lngStr: string
 ): CoordinatePair | Record<string, never> {
   return parsePair(latStr, lngStr) ?? {};
+}
+
+/** The fields of an event form as one storable value. */
+export interface EventFormDraft {
+  title: string;
+  /** The subject point, as raw input strings parsed at post time. */
+  lat: string;
+  lng: string;
+  sources: SourceDraft[];
+  eventDate: string;
+  eventTime: string;
+  proof: string | null;
+  tagIds: string[];
+  conflictIds: string[];
+  siteLinks: DraftSiteLink[];
 }
 
 /** The fields every event write posts: the whole row state, its sources included. */

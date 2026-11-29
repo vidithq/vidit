@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { Card } from "@/components/ui/Card";
 
-/** Stacked file summary card shared by `ImportArchivePanel` and `OsaImportCard` inside `<FileManager layout="stack">`. */
+/** Stacked file summary card rendered inside `<FileManager layout="stack">`. */
 export function FilePreviewCard({
   icon,
   filename,

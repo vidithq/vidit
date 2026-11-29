@@ -301,6 +301,12 @@ An X "Download your data" `.zip` export provides full reply edges and local medi
 
 `POST /osa/import` ([`services/osa/importing.py`](../backend/app/services/osa/importing.py)) ingests validated OSA 0.5.0 JSON documents and `.osa.zip` packages for the signed-in analyst. Caller-owned live non-site sources (including standalone sources) match by `osa_id` or `id` for reuse without duplicating; sources not cited by any event or case in the document become standalone sources (`is_standalone = true`). Events meeting the publish floor land as `geolocated` (`created_event_ids`); incomplete events land as `detected` (`draft_event_ids`); imported cases return in `created_case_ids`, and imported standalone sources return in `created_source_ids`.
 
+On `/submit?mode=osa`, [`lib/osaParser.ts`](../frontend/src/lib/osaParser.ts) unpacks `.osa.json` and `.osa.zip` files client-side with `fflate` and routes by package shape:
+
+- **Single event (1 event, 0 cases):** [`lib/osaHandoff.ts`](../frontend/src/lib/osaHandoff.ts) stages bundled source files (`POST /uploads`) and proof images (`POST /uploads`, `purpose=proof`), converts proof Markdown to editor HTML, stores a time-limited handoff, and redirects to `/submit?mode=single` for review before publishing.
+- **Case or multi-event (at least 1 case or 2 events):** [`OsaImportCard`](../frontend/src/components/osa/OsaImportCard.tsx) previews cases, events (classified client-side as `Geolocated` or `Draft` against the publish floor), and collected case sources, offers a conditional default conflict selector that recalculates readiness live, and posts the file to `POST /osa/import` before redirecting to the case, drafts queue, or created event.
+- **Sources only (0 events, 0 cases):** previews standalone sources and offers **Open in Submit** (stages media into `/submit?mode=single`) or **Import as sources** (posts to `POST /osa/import` and opens the created source or the analyst profile).
+
 ## See also
 
 - [`api.md`](api.md#openapi-contract) for `import-from-tweet`, `import-archive`, and `uploads/from-link`.

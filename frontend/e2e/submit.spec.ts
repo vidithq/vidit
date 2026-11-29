@@ -301,11 +301,10 @@ test.describe("submit", () => {
       .click();
     await expect(page).toHaveURL(/\/submit\?mode=osa$/);
 
-    const importOsa = page
-      .getByRole("complementary", { name: "Actions" })
-      .getByRole("button", { name: "Import OSA file" });
-    await expect(importOsa).toBeDisabled();
-    await expectNarrowViewportLayout(page, importOsa);
+    const dropzone = page.getByText("Choose an OSA file (.osa.json or .osa.zip)");
+    await expect(dropzone).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Actions" })).toHaveCount(0);
+    await expectNarrowViewportLayout(page, dropzone);
   });
 
   test("fits the source editors into 320px", async ({ page }) => {

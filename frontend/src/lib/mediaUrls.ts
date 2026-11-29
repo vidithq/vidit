@@ -62,7 +62,12 @@ export function posterFrameUrl(src: string): string {
 export type DisplayMedia = Pick<Media, "storage_url" | "kind" | "role">;
 
 export function displayUrlsFor(media: DisplayMedia): MediaUrlBundle {
-  if (media.kind !== "image" || media.role === "proof") {
+  if (
+    media.kind !== "image" ||
+    media.role === "proof" ||
+    media.storage_url.startsWith("blob:") ||
+    media.storage_url.startsWith("data:")
+  ) {
     return {
       original: media.storage_url,
       hero: media.storage_url,

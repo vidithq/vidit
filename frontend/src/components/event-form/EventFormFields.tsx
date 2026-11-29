@@ -24,7 +24,6 @@ import { useTaxonomy, type TaxonomyState } from "@/hooks/useTaxonomy";
 import { DetailsFields } from "@/components/event-form/fields/DetailsFields";
 import { LocationPicker } from "@/components/event-form/fields/LocationPicker";
 import { LinkedSitesField, useSiteLinksDraft, type SiteLinksDraft } from "@/components/sites/LinkedSitesField";
-import type { DraftSiteLink } from "@/lib/sites";
 import { SourcesField } from "@/components/sources/SourcesField";
 import { useIncompleteForm } from "@/hooks/useIncompleteForm";
 import { cn } from "@/lib/cn";
@@ -39,6 +38,7 @@ import {
   missingEventFields,
   missingEventRequestFields,
   parseGuessCoords,
+  type EventFormDraft,
   type EventWriteInput,
 } from "@/lib/events";
 import {
@@ -50,21 +50,6 @@ import {
   type SourceDraft,
 } from "@/lib/sources";
 import type { EventDetail } from "@/types";
-
-/** The fields of an event form as one storable value. */
-export interface EventFormDraft {
-  title: string;
-  /** The subject point, as raw input strings parsed at post time. */
-  lat: string;
-  lng: string;
-  sources: SourceDraft[];
-  eventDate: string;
-  eventTime: string;
-  proof: string | null;
-  tagIds: string[];
-  conflictIds: string[];
-  siteLinks: DraftSiteLink[];
-}
 
 /** The fields `useEventForm` holds itself; the Linked sites live in their own draft. */
 type EventFormFields = Omit<EventFormDraft, "siteLinks">;
@@ -105,6 +90,8 @@ export interface EventFormState {
   setProofUploading: Dispatch<SetStateAction<boolean>>;
   /** Every field as it stands, memoised on them: what the submit form stores across a reload. */
   draft: EventFormDraft;
+  /** Increments on each `restoreDraft` so uncontrolled editors (BlockNote) re-seed from the restored proof. */
+  draftRevision: number;
   /** Puts a stored `draft` back into every field. */
   restoreDraft: (draft: EventFormDraft) => void;
 }
@@ -144,6 +131,7 @@ export function useEventForm(
   const [seededId, setSeededId] = useState<string | null>(seedId);
   const [fields, setFields] = useState<EventFormFields>(() => seedFields(seed));
   const [proofUploading, setProofUploading] = useState(false);
+  const [draftRevision, setDraftRevision] = useState(0);
   const seededEventTime = seedEventTime(seed);
   // Stable per key, as `useState` setters are: a child effect that depends on one must not rerun.
   const [set] = useState<FieldSetter>(() => {
@@ -207,6 +195,7 @@ export function useEventForm(
       sources: stored.sources.map((source) => restoredSourceDraft(source, now)),
     });
     siteLinks.setLinks(links);
+    setDraftRevision((rev) => rev + 1);
   };
 
   const shared = (): Omit<EventWriteInput, "lat" | "lng"> => ({
@@ -246,6 +235,7 @@ export function useEventForm(
     proofUploading,
     setProofUploading,
     draft,
+    draftRevision,
     restoreDraft,
   };
 }
@@ -426,7 +416,7 @@ function eventFormSlots(
                 )}
               >
                 <LazyRichTextEditor
-                  key={row?.id ?? "new"}
+                  key={`${row?.id ?? "new"}-${form.draftRevision}`}
                   bare
                   initialContent={form.fields.proof}
                   onChange={form.set("proof")}

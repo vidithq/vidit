@@ -592,6 +592,8 @@ flowchart TB
 
 Forms never use required asterisks or disabled submit buttons; clicking reveals missing-field outlines via `<CountBadge>` and `<IncompleteFormAnnouncer>`, and publishing always arms in place. Draft review at `/profile/{username}/detections` mounts `ReviewQueueBar` (compact top queue bar opening a `PopoverPanel` on `sm+` and `<Overlay variant="sheet">` below `sm`) keyed by `?id=`, and conflict/tag pickers surface suggested top choices first.
 
+`/submit?mode=osa` ([`OsaImportCard`](../frontend/src/components/osa/OsaImportCard.tsx)) renders a single `<FileManager>` dropzone at rest with no pinned actions or conflict picker. Picking a single-event file stages bundled media and hands off to `/submit?mode=single` with a dismissible status banner and `<Callout>` warnings above the form. Picking a case or multi-event file switches the shell to a wide 65:35 `<PageColumns stickySide>` preview showing case summaries, event rows (with a proof thumbnail only when bundled), collected case sources as `<Item variant="list" kind="source">`, a conditional **Default conflict** `<OptionSearch>` card above **Import summary** when any event lacks a conflict, and top-right **Choose another file** and **Import** actions. Picking a sources-only file stays in the reading column with **Choose another file**, **Open in Submit**, and **Import as sources**.
+
 ### Rich text
 
 ```mermaid

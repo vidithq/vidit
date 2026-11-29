@@ -1,12 +1,17 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useStoredDraft } from "@/hooks/useStoredDraft";
+import { cn } from "@/lib/cn";
 import { createEvent, createEventRequest } from "@/lib/events";
+import { consumeSubmitHandoff } from "@/lib/osaHandoff";
 import { draftUrls } from "@/lib/sources";
+import { Callout } from "@/components/ui/Callout";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
+import { RemoveButton } from "@/components/ui/RemoveButton";
+import { FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
 import { ImportArchivePanel } from "@/components/event-form/ImportArchivePanel";
 import { ImportPostPanel } from "@/components/event-form/ImportPostPanel";
 import type { ImportShell } from "@/components/event-form/importShell";
@@ -85,6 +90,26 @@ function SubmitForm() {
     geolocators.setPicks(restored.geolocators);
   });
 
+  const [handoffNotice, setHandoffNotice] = useState<{ label: string; warnings: string[] } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (mode !== "single" || !stored.ready) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      const handoff = consumeSubmitHandoff();
+      if (!handoff) return;
+      form.restoreDraft(handoff.draft);
+      setHandoffNotice({ label: handoff.label, warnings: handoff.warnings });
+    });
+    return () => {
+      active = false;
+    };
+    // Only consume a pending handoff when entering `single` once the stored draft settles.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, stored.ready]);
+
   // Both publishes are public, so each arms on a first click and writes on the second. They
   // share one error banner; each click clears the other's.
   const publication = useEventWrite(form, {
@@ -143,6 +168,25 @@ function SubmitForm() {
   // The draft lives in `form`, above both shells, so it survives a trip through the chooser: the
   // fields reseed from it when the form opens again.
   if (mode === "single") {
+    const handoffPanels = handoffNotice ? (
+      <div className="space-y-2">
+        <div
+          role="status"
+          className={cn(FORM_SUCCESS_BANNER, "flex items-center justify-between gap-3")}
+        >
+          <span>{handoffNotice.label}</span>
+          <RemoveButton label="Dismiss notice" onClick={() => setHandoffNotice(null)} />
+        </div>
+        {handoffNotice.warnings.length > 0 && (
+          <Callout as="ul" className="list-disc space-y-1 rounded-md py-2.5 pl-7 pr-3 text-xs">
+            {handoffNotice.warnings.map((warning, i) => (
+              <li key={i}>{warning}</li>
+            ))}
+          </Callout>
+        )}
+      </div>
+    ) : undefined;
+
     // No `onSubmit`: the publishes are explicit buttons, and one clicked while its floor is short
     // flags the missing fields red.
     return (
@@ -152,6 +196,7 @@ function SubmitForm() {
         byline={geolocators.byline}
         onBack={backToChooser}
         actions={actions}
+        panels={handoffPanels}
         fields={{
           collapseGeolocation: intent === "request",
           afterLocation: (
@@ -168,8 +213,8 @@ function SubmitForm() {
   }
 
   // All import entries take the chooser's shell, their submit pinned like the form's publishes.
-  const importShell: ImportShell = ({ actions, body }) => (
-    <PageShell title="Submit" back onBack={backToChooser} stickyActions={actions}>
+  const importShell: ImportShell = ({ actions, body, column }) => (
+    <PageShell title="Submit" column={column} back onBack={backToChooser} stickyActions={actions}>
       {body}
     </PageShell>
   );

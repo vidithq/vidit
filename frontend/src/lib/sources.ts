@@ -76,7 +76,7 @@ export const CAPTURE_DEVICE_LABELS: Record<CaptureDevice, string> = {
   body_cam: "Body / helmet cam",
 };
 
-const CAPTURE_DEVICES = Object.keys(CAPTURE_DEVICE_LABELS) as CaptureDevice[];
+export const CAPTURE_DEVICES = Object.keys(CAPTURE_DEVICE_LABELS) as CaptureDevice[];
 
 export const CAPTURE_DEVICE_OPTIONS = CAPTURE_DEVICES.map((value) => ({
   value,
@@ -100,7 +100,10 @@ const FILE_KIND_LABELS: Record<Media["kind"], string> = { image: "photo", video:
 /** A source's capture device as a reading surface prints it, with its file's kind when it has a
  *  file: `Drone · video`. When no capture device is set, prints the file's kind alone, or null
  *  without a file. */
-export function captureDeviceLabel(source: Pick<Source, "capture_device" | "media">): string | null {
+export function captureDeviceLabel(source: {
+  capture_device: CaptureDevice | null;
+  media: Pick<Media, "kind"> | null;
+}): string | null {
   const file = source.media ? FILE_KIND_LABELS[source.media.kind] : null;
   if (source.capture_device === null) return file ? file[0].toUpperCase() + file.slice(1) : null;
   const device = CAPTURE_DEVICE_LABELS[source.capture_device];
