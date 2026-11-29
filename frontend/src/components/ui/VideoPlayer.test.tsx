@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { mediaItem } from "@/test/media";
@@ -16,13 +16,16 @@ const VIDEO = mediaItem({
 // app's playback settings, the intended controls, and the context's big-view
 // control.
 describe("VideoPlayer", () => {
-  it("mounts a controller around a named native video", () => {
+  it("mounts a controller around a named native video", async () => {
     const { container } = render(
       <VideoPlayer src={VIDEO.storage_url} source={VIDEO} title="A dashcam clip" />,
     );
 
-    const controller = container.querySelector("media-controller");
-    expect(controller).not.toBeNull();
+    const controller = await waitFor(() => {
+      const el = container.querySelector("media-controller");
+      expect(el).not.toBeNull();
+      return el!;
+    });
     // Autohide delay (kept on the element, not reflected to an attribute).
     expect((controller as unknown as { autohide: string }).autohide).toBe("2");
 
@@ -36,11 +39,15 @@ describe("VideoPlayer", () => {
   });
 
   // The bar is stripped: no casting, PiP, playback speed or captions.
-  it("carries exactly play, scrub, time, volume, download and one big-view control", () => {
+  it("carries exactly play, scrub, time, volume, download and one big-view control", async () => {
     const { container } = render(<VideoPlayer src={VIDEO.storage_url} source={VIDEO} />);
 
-    const bar = container.querySelector("media-control-bar");
-    expect([...bar!.children].map((el) => el.localName)).toEqual([
+    const bar = await waitFor(() => {
+      const el = container.querySelector("media-control-bar");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect([...bar.children].map((el) => el.localName)).toEqual([
       "media-play-button",
       "media-time-range",
       "media-time-display",
@@ -52,18 +59,18 @@ describe("VideoPlayer", () => {
     expect(screen.getByRole("button", { name: "Download" })).toBeInTheDocument();
   });
 
-  it("swaps fullscreen for an expand control when the context can enlarge", () => {
+  it("swaps fullscreen for an expand control when the context can enlarge", async () => {
     const onExpand = vi.fn();
     const { container } = render(
       <VideoPlayer src={VIDEO.storage_url} source={VIDEO} onExpand={onExpand} />,
     );
 
+    fireEvent.click(await screen.findByRole("button", { name: "Expand video" }));
     expect(container.querySelector("media-fullscreen-button")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Expand video" }));
     expect(onExpand).toHaveBeenCalledTimes(1);
   });
 
-  it("says so when the clip fails to load, keeping the original saveable", () => {
+  it("says so when the clip fails to load, keeping the original saveable", async () => {
     const { container } = render(
       <VideoPlayer
         src="/media/broken.mp4"
@@ -72,7 +79,12 @@ describe("VideoPlayer", () => {
       />,
     );
 
-    fireEvent.error(container.querySelector("video")!);
+    const video = await waitFor(() => {
+      const el = container.querySelector("video");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    fireEvent.error(video);
     expect(screen.getByText("File unavailable")).toBeInTheDocument();
     expect(container.querySelector("media-controller")).toBeNull();
     // The download stays: the bar that carried it is gone.
@@ -81,12 +93,17 @@ describe("VideoPlayer", () => {
 
   // The verdict is keyed on the URL: the lightbox reuses one player across
   // sources.
-  it("gives a new src a fresh verdict after a failure", () => {
+  it("gives a new src a fresh verdict after a failure", async () => {
     const { container, rerender } = render(
       <VideoPlayer src="/media/broken.mp4" source={VIDEO} />,
     );
 
-    fireEvent.error(container.querySelector("video")!);
+    const video = await waitFor(() => {
+      const el = container.querySelector("video");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    fireEvent.error(video);
     expect(screen.getByText("File unavailable")).toBeInTheDocument();
 
     rerender(<VideoPlayer src="/media/good.mp4" source={VIDEO} />);

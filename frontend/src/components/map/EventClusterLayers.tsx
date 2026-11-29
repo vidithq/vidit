@@ -23,6 +23,7 @@ import {
   CLUSTER_COUNT_COLOR,
   CLUSTER_COUNT_LAYER,
   CLUSTER_LAYER,
+  CLUSTER_MAX_ZOOM,
   CLUSTER_OPACITY,
   CLUSTER_SOURCE,
   DIMMED_OPACITY,
@@ -43,8 +44,6 @@ import {
   SITE_RING_RADIUS_PX,
   SITE_RING_WIDTH_PX,
   SITE_ZONE_FILL_OPACITY,
-  STACK_COUNT_LAYER,
-  STACK_LAYER,
   clusterColor,
   clusterCountLayout,
   clusterRadius,
@@ -52,27 +51,13 @@ import {
   type MapSite,
 } from "./layers";
 import { MapPreviewCard } from "./MapPreviewCard";
-import {
-  CLUSTER_MAX_ZOOM,
-  SPIDER_MAX_DOTS,
-  TAP_SLOP_PX,
-  groupStacks,
-  isCoincidentStack,
-  nearestFeature,
-  ringOffsets,
-  ringRadius,
-} from "./stack";
 import { useMapHoverIntent } from "./useMapHoverIntent";
 
 const POINTS_SOURCE = "points";
-// A cluster circle and the ring around it: a click or a hover on either is the cluster's.
+// A cluster circle and the ring around it: a click on either belongs to the cluster.
 const CLUSTER_LAYERS = [CLUSTER_LAYER, SITE_RING_LAYER];
-
-// Hover ring: dot geometry and the grace margin (px) the pointer may roam before it collapses.
-const SPIDER_DOT_PX = 12;
-const SPIDER_GRACE_PX = 18;
-// The CSS transition runs 150 ms; 10 ms of slack so the ring unmounts after the dots land.
-const SPIDER_MERGE_MS = 160;
+// Hit slop (px) around a bare-canvas tap on coarse pointers so fingertips hit 6 to 12px circles.
+const TAP_SLOP_PX = 12;
 // The oldest entry is evicted past this size.
 const PREVIEW_CACHE_MAX = 50;
 
@@ -83,9 +68,23 @@ const FADE_OUT_START = CLUSTER_MAX_ZOOM + 0.5;
 const FADE_IN_END = CLUSTER_MAX_ZOOM + 1.25;
 // The opacity at which a cluster hands off to what replaces it.
 const HANDOFF_OPACITY = 0.35;
-const STACK_COUNT: ExpressionSpecification = ["get", "stack_count"];
 // A cluster click past the ceiling overshoots the band so revealed pins land at full opacity.
 const CLUSTER_OVERSHOOT_ZOOM = CLUSTER_MAX_ZOOM + 1.3;
+
+const SITE_RING_FILTER: FilterSpecification = ["all", ["has", "point_count"], [">", SITE_COUNT, 0]];
+const CLUSTER_FILTER: FilterSpecification = ["all", ["has", "point_count"], [">", POINT_COUNT, 0]];
+const SELECTED_POINT_FILTER: FilterSpecification = [
+  "all",
+  ["!", ["has", "point_count"]],
+  ["!", ["==", ["get", "kind"], "site"]],
+  ["==", ["get", "selected"], 1],
+];
+const UNSELECTED_POINT_FILTER: FilterSpecification = [
+  "all",
+  ["!", ["has", "point_count"]],
+  ["!", ["==", ["get", "kind"], "site"]],
+  ["==", ["get", "selected"], 0],
+];
 
 /** Named view over the compact MapPoint tuple from /events/points. */
 function mapPointFields(p: MapPoint): {
@@ -98,22 +97,6 @@ function mapPointFields(p: MapPoint): {
   return { id, lat, lng, detected };
 }
 
-interface SpiderPoint {
-  id: string;
-  detected: 0 | 1;
-  lng: number;
-  lat: number;
-}
-
-/** An open hover ring. `key` (sorted ids) keeps re-hovering the same stack from resetting it;
- * `clusterId` is set for an unexpandable cluster so its circle hides while the ring is out. */
-interface SpiderStack {
-  key: string;
-  center: { x: number; y: number };
-  points: SpiderPoint[];
-  clusterId: number | null;
-}
-
 /** A hovered pin: event id and pin center in map-container px. */
 interface PreviewTarget {
   id: string;
@@ -121,131 +104,51 @@ interface PreviewTarget {
   y: number;
 }
 
-function toSpiderPoints(features: Feature[]): SpiderPoint[] {
-  const points: SpiderPoint[] = [];
-  const seen = new Set<string>();
-  for (const feature of features) {
-    const id = feature.properties?.id;
-    if (typeof id !== "string" || seen.has(id)) continue;
-    if (feature.geometry?.type !== "Point") continue;
-    seen.add(id);
-    const [lng, lat] = feature.geometry.coordinates;
-    points.push({
-      id,
-      detected: feature.properties?.detected === 1 ? 1 : 0,
-      lng,
-      lat,
-    });
+/** Nearest projected Point feature to `point`; ties keep `queryRenderedFeatures` topmost order. */
+function nearestFeature(
+  features: readonly Feature[],
+  point: { x: number; y: number },
+  project: (coordinates: [number, number]) => { x: number; y: number },
+): Feature | null {
+  const points = features.filter((f) => f.geometry?.type === "Point");
+  if (points.length === 0) return null;
+  if (points.length === 1) return points[0];
+  let best: Feature | null = null;
+  let bestSquared = Infinity;
+  for (const feature of points) {
+    const [lng, lat] = (feature.geometry as GeoJSON.Point).coordinates;
+    const { x, y } = project([lng, lat]);
+    const squared = (x - point.x) ** 2 + (y - point.y) ** 2;
+    if (squared < bestSquared) {
+      bestSquared = squared;
+      best = feature;
+    }
   }
-  return points;
+  return best;
 }
 
-function stackKey(points: SpiderPoint[]): string {
-  return points
-    .map((p) => p.id)
-    .sort()
-    .join("|");
-}
-
-function StackInteractions({
+function ClusterInteractions({
   onPointClick,
-  onSpiderOpen,
-  onSpiderClose,
   onPinHover,
-  spider,
+  resetKey,
 }: {
   onPointClick?: (id: string) => void;
-  onSpiderOpen: (stack: SpiderStack) => void;
-  onSpiderClose: () => void;
   onPinHover: (target: PreviewTarget | null) => void;
-  spider: SpiderStack | null;
+  resetKey: unknown;
 }) {
   const { current: map } = useMap();
 
-  // Last pin the layer mousemove armed a preview for. A ref so the spider-open effect can reset it.
+  // Last pin the layer mousemove armed a preview for. Reset on points swap so re-hovering arms again.
   const hoveredPinIdRef = useRef<string | null>(null);
-
   // Set when a layer handler took this click; the canvas tap re-test runs only on bare canvas.
   const handledRef = useRef(false);
 
   useEffect(() => {
+    hoveredPinIdRef.current = null;
+  }, [resetKey]);
+
+  useEffect(() => {
     if (!map) return;
-
-    const openSpiderAt = (
-      points: SpiderPoint[],
-      coordinates: [number, number],
-      clusterId: number | null,
-    ) => {
-      const center = map.project(coordinates);
-      onSpiderOpen({ key: stackKey(points), center: { x: center.x, y: center.y }, points, clusterId });
-    };
-
-    // The unclustered stack badge carries its members inline (`stack_members` JSON); hover or tap opens the ring.
-    const openFromStackFeature = (feature: Feature | undefined): boolean => {
-      if (!feature || feature.geometry?.type !== "Point") return false;
-      const raw = feature.properties?.stack_members;
-      if (typeof raw !== "string") return false;
-      let members: { id: string; detected: 0 | 1 }[];
-      try {
-        members = JSON.parse(raw);
-      } catch {
-        return false;
-      }
-      if (!Array.isArray(members) || members.length < 2) return false;
-      const [lng, lat] = feature.geometry.coordinates;
-      const points: SpiderPoint[] = members.map((m) => ({
-        id: m.id,
-        detected: m.detected === 1 ? 1 : 0,
-        lng,
-        lat,
-      }));
-      openSpiderAt(points, [lng, lat], null);
-      return true;
-    };
-
-    // A cluster is a stack when it can never expand: supercluster reports an expansion zoom past
-    // the ceiling and its leaves share one coordinate. Returns that zoom so the click path can
-    // still ease into an ordinary cluster.
-    const coincidentLeaves = async (
-      clusterId: number,
-    ): Promise<{ zoom: number; points: SpiderPoint[] | null }> => {
-      const source = map.getSource(POINTS_SOURCE) as GeoJSONSource | undefined;
-      if (!source) throw new Error("points source missing");
-      const zoom = await source.getClusterExpansionZoom(clusterId);
-      if (zoom <= CLUSTER_MAX_ZOOM) return { zoom, points: null };
-      const leaves = await source.getClusterLeaves(clusterId, Infinity, 0);
-      // A site never joins the ring: the zoom past the ceiling draws it as a zone.
-      if (leaves.some((leaf) => leaf.properties?.kind === "site")) return { zoom, points: null };
-      if (!isCoincidentStack(leaves)) return { zoom, points: null };
-      const points = toSpiderPoints(leaves);
-      return { zoom, points: points.length > 1 ? points : null };
-    };
-
-    // coincidentLeaves resolves async: the camera may have moved or the pointer left by then, and
-    // the movestart close listener registers only after the ring opens. A generation counter,
-    // bumped on enter, cluster mouseleave and movestart, invalidates a pending open.
-    let clusterHoverGen = 0;
-    const invalidateClusterHover = () => {
-      clusterHoverGen++;
-    };
-
-    const handleClusterEnter = (e: MapLayerMouseEvent) => {
-      // A ring opened mid-move would anchor to a stale position.
-      if (map.isMoving()) return;
-      const feature = e.features?.[0];
-      if (!feature || feature.geometry.type !== "Point") return;
-      const clusterId = feature.properties?.cluster_id as number | undefined;
-      if (clusterId === undefined) return;
-      const coordinates = feature.geometry.coordinates as [number, number];
-      const gen = ++clusterHoverGen;
-      coincidentLeaves(clusterId)
-        .then(({ points }) => {
-          if (gen !== clusterHoverGen || map.isMoving()) return;
-          // Project only now: a move completed during resolution would misanchor the ring.
-          if (points) openSpiderAt(points, coordinates, clusterId);
-        })
-        .catch(() => {});
-    };
 
     // Shared by the layer click and the slop re-test, so it raises no flag: only a click a layer took may set it.
     const clickCluster = async (feature: Feature | undefined) => {
@@ -255,11 +158,9 @@ function StackInteractions({
       if (clusterId === undefined) return;
 
       try {
-        const { zoom, points } = await coincidentLeaves(clusterId);
-        if (points) {
-          openSpiderAt(points, coordinates, clusterId);
-          return;
-        }
+        const source = map.getSource(POINTS_SOURCE) as GeoJSONSource | undefined;
+        if (!source) throw new Error("points source missing");
+        const zoom = await source.getClusterExpansionZoom(clusterId);
         // A cluster splitting only at the ceiling lands on the crossfade low point: overshoot past the band.
         map.easeTo({
           center: coordinates,
@@ -272,17 +173,6 @@ function StackInteractions({
     const handleClusterClick = (e: MapLayerMouseEvent) => {
       handledRef.current = true;
       void clickCluster(e.features?.[0]);
-    };
-
-    const handleStackEnter = (e: MapLayerMouseEvent) => {
-      // A ring opened mid-move would anchor to a stale position.
-      if (map.isMoving()) return;
-      openFromStackFeature(e.features?.[0]);
-    };
-
-    const handleStackClick = (e: MapLayerMouseEvent) => {
-      handledRef.current = true;
-      openFromStackFeature(e.features?.[0]);
     };
 
     const clickPoint = (feature: Feature | undefined) => {
@@ -308,7 +198,7 @@ function StackInteractions({
     // Coarse pointers only, and only when no layer handler took the click.
     const handleCanvasTap = (e: MapMouseEvent) => {
       // Read and clear first so the flag is down on every exit path; a stale value would swallow the
-      // next canvas tap. Only the three layer click handlers raise it.
+      // next canvas tap. Only the two layer click handlers raise it.
       const handled = handledRef.current;
       handledRef.current = false;
       if (handled) return;
@@ -325,17 +215,13 @@ function StackInteractions({
         (coordinates) => map.project(coordinates),
       );
       if (!target) return;
-      // Same destinations as the layer handlers: a cluster zooms (or fans out), a stack fans out, a pin selects.
       if (target.properties?.cluster_id !== undefined) {
         void clickCluster(target);
         return;
       }
-      if (openFromStackFeature(target)) return;
       clickPoint(target);
     };
 
-    // Any single unclustered circle under the cursor anchors the preview; the id comparison keeps
-    // it a no-op until the hovered pin changes.
     const clearPinHover = () => {
       if (hoveredPinIdRef.current !== null) {
         hoveredPinIdRef.current = null;
@@ -348,17 +234,17 @@ function StackInteractions({
         clearPinHover();
         return;
       }
-      const points = toSpiderPoints(e.features ?? []);
-      if (points.length !== 1) {
-        // A stack under the cursor belongs to the ring, not the preview.
+      const feature = e.features?.[0];
+      const id = feature?.properties?.id;
+      if (typeof id !== "string" || feature?.geometry?.type !== "Point") {
         clearPinHover();
         return;
       }
-      const p = points[0];
-      if (p.id === hoveredPinIdRef.current) return;
-      hoveredPinIdRef.current = p.id;
-      const px = map.project([p.lng, p.lat]);
-      onPinHover({ id: p.id, x: px.x, y: px.y });
+      if (id === hoveredPinIdRef.current) return;
+      hoveredPinIdRef.current = id;
+      const [lng, lat] = feature.geometry.coordinates;
+      const px = map.project([lng, lat]);
+      onPinHover({ id, x: px.x, y: px.y });
     };
 
     const pointerOn = () => {
@@ -374,63 +260,30 @@ function StackInteractions({
       (e: MapLayerMouseEvent) => void,
     ][] = [
       ["click", CLUSTER_LAYERS, handleClusterClick],
-      ["mouseenter", CLUSTER_LAYERS, handleClusterEnter],
-      ["click", [STACK_LAYER], handleStackClick],
-      ["mouseenter", [STACK_LAYER], handleStackEnter],
       ["click", POINT_LAYERS, handlePointClick],
       ["mousemove", POINT_LAYERS, handlePointMove],
       ["mouseleave", POINT_LAYERS, clearPinHover],
-      ["mouseleave", CLUSTER_LAYERS, invalidateClusterHover],
       ["mouseenter", CLUSTER_LAYERS, pointerOn],
       ["mouseleave", CLUSTER_LAYERS, pointerOff],
-      ["mouseenter", [STACK_LAYER], pointerOn],
-      ["mouseleave", [STACK_LAYER], pointerOff],
       ["mouseenter", POINT_LAYERS, pointerOn],
       ["mouseleave", POINT_LAYERS, pointerOff],
     ];
     for (const [type, layers, handler] of layerHandlers) map.on(type, layers, handler);
     map.on("movestart", clearPinHover);
-    map.on("movestart", invalidateClusterHover);
     // Registered last so every layer click handler runs first and can report it took the tap.
     if (isCoarsePointer()) map.on("click", handleCanvasTap);
 
     return () => {
       for (const [type, layers, handler] of layerHandlers) map.off(type, layers, handler);
       map.off("movestart", clearPinHover);
-      map.off("movestart", invalidateClusterHover);
       map.off("click", handleCanvasTap);
     };
-  }, [map, onPointClick, onSpiderOpen, onPinHover]);
-
-  // Opening a ring clears the parent's preview: reset the hover latch with it.
-  useEffect(() => {
-    if (spider) hoveredPinIdRef.current = null;
-  }, [spider]);
-
-  // Collapse the open ring when the map moves or the pointer leaves the grace zone. The overlay
-  // swallows pointer events over its own square, so a canvas mousemove means outside it.
-  useEffect(() => {
-    if (!map || !spider) return;
-    const radius =
-      ringRadius(spider.points.length) + SPIDER_DOT_PX + SPIDER_GRACE_PX;
-    const handleMove = (e: MapMouseEvent) => {
-      const { x, y } = e.point;
-      if (Math.hypot(x - spider.center.x, y - spider.center.y) > radius) {
-        onSpiderClose();
-      }
-    };
-    map.on("movestart", onSpiderClose);
-    map.on("mousemove", handleMove);
-    return () => {
-      map.off("movestart", onSpiderClose);
-      map.off("mousemove", handleMove);
-    };
-  }, [map, spider, onSpiderClose]);
+  }, [map, onPointClick, onPinHover]);
 
   return null;
 }
 
-/** Hover preview for map pins (normal pins and ring dots), on `MapPreviewCard`. */
+/** Hover preview for map pins, on `MapPreviewCard`. */
 function PinPreviewCard({
   entry,
   error,
@@ -461,139 +314,7 @@ function PinPreviewCard({
   );
 }
 
-/** Fanned-out ring over a co-located stack: one hoverable, clickable DOM dot per event. The map
- * hides the stack while the ring is out; on close the dots return to the center (`collapsing`)
- * before the circle reappears. */
-function SpiderRing({
-  spider,
-  selectedId,
-  colors,
-  collapsing,
-  onSelect,
-  onClose,
-  onPinHover,
-}: {
-  spider: SpiderStack;
-  selectedId?: string | null;
-  colors: { base: string; detected: string; stroke: string };
-  collapsing: boolean;
-  onSelect: (id: string) => void;
-  onClose: () => void;
-  onPinHover: (target: PreviewTarget | null) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  // Two-frame mount so dots travel out instead of popping in; `collapsing` runs it back before
-  // unmount. Remounts per stack (keyed on `spider.key`).
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => setExpanded(true));
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  // A tap fires one compatibility `mousemove` and no pointer stays to travel, so none of the mouse
-  // close paths fire. On a coarse pointer a tap off the ring closes it, on `pointerdown` so the
-  // map handles the same tap underneath.
-  useEffect(() => {
-    if (!isCoarsePointer()) return;
-    const handleOutside = (e: PointerEvent) => {
-      const root = rootRef.current;
-      if (root && e.target instanceof Node && root.contains(e.target)) return;
-      onClose();
-    };
-    document.addEventListener("pointerdown", handleOutside);
-    return () => document.removeEventListener("pointerdown", handleOutside);
-  }, [onClose]);
-
-  const out = expanded && !collapsing;
-  const n = spider.points.length;
-  // Past SPIDER_MAX_DOTS the last slot is a "+N" marker (the count badge carries the true total).
-  const capped = n > SPIDER_MAX_DOTS;
-  const shown = capped ? spider.points.slice(0, SPIDER_MAX_DOTS - 1) : spider.points;
-  const slots = capped ? SPIDER_MAX_DOTS : n;
-  const offsets = ringOffsets(slots);
-  const half = ringRadius(slots) + SPIDER_DOT_PX + SPIDER_GRACE_PX;
-  const overflow = n - shown.length;
-
-  return (
-    <div
-      ref={rootRef}
-      className={`absolute z-20 ${collapsing ? "pointer-events-none" : ""}`}
-      style={{
-        left: spider.center.x - half,
-        top: spider.center.y - half,
-        width: 2 * half,
-        height: 2 * half,
-      }}
-      onMouseLeave={onClose}
-      // The overlay sits above the canvas and would eat the zoom gesture: collapse so the next wheel reaches the map.
-      onWheel={onClose}
-    >
-      {shown.map((p, i) => {
-        const colour = p.detected === 1 ? colors.detected : colors.base;
-        const selected = p.id === selectedId;
-        return (
-          <button
-            key={p.id}
-            type="button"
-            aria-label={`Co-located event ${i + 1} of ${n}`}
-            onMouseEnter={() => {
-              // At mount every dot sits under the pointer; only a fanned-out dot is a hover target.
-              if (!out) return;
-              onPinHover({
-                id: p.id,
-                x: spider.center.x + offsets[i].dx,
-                y: spider.center.y + offsets[i].dy,
-              });
-            }}
-            onMouseLeave={() => onPinHover(null)}
-            onClick={() => onSelect(p.id)}
-            // The dot stays SPIDER_DOT_PX wide; on a coarse pointer the pseudo-element grows the hit area to
-            // 32px (12px plus 10px each side) for a fingertip. Gated on `pointer-coarse:` so a mouse keeps
-            // its exact 12px target and no box steals a neighbour's hover.
-            className="absolute rounded-full cursor-pointer transition-transform duration-150 ease-out before:absolute pointer-coarse:before:-inset-2.5 before:content-['']"
-            style={{
-              left: half - SPIDER_DOT_PX / 2,
-              top: half - SPIDER_DOT_PX / 2,
-              width: SPIDER_DOT_PX,
-              height: SPIDER_DOT_PX,
-              backgroundColor: colour,
-              border: selected
-                ? `2px solid ${colors.stroke}`
-                : `1px solid ${colour}`,
-              transform: out
-                ? `translate(${offsets[i].dx}px, ${offsets[i].dy}px)`
-                : "translate(0, 0)",
-            }}
-          />
-        );
-      })}
-      {capped && (
-        <span
-          role="img"
-          aria-label={`${overflow} more co-located events`}
-          title={`${overflow} more co-located events`}
-          className="absolute flex items-center justify-center rounded-full text-[9px] font-medium text-white transition-transform duration-150 ease-out"
-          style={{
-            left: half - 9,
-            top: half - 9,
-            minWidth: 18,
-            height: 18,
-            padding: "0 3px",
-            backgroundColor: colors.base,
-            transform: out
-              ? `translate(${offsets[slots - 1].dx}px, ${offsets[slots - 1].dy}px)`
-              : "translate(0, 0)",
-          }}
-        >
-          +{overflow}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Clustered event and low-zoom site pins, stacked rings, and lazy pin hover previews. */
+/** Clustered event and low-zoom site pins, and lazy pin hover previews. */
 export function EventClusterLayers({
   points,
   sites,
@@ -619,10 +340,6 @@ export function EventClusterLayers({
   const marker = paletteMapColors(usePalette());
   const DETECTED = marker.detected;
   const selectedStroke = SELECTED_STROKE[brightness];
-
-  const [spider, setSpider] = useState<SpiderStack | null>(null);
-  const [spiderClosing, setSpiderClosing] = useState(false);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // The ceiling crossfade dip applies only while a zoom is in flight; a static ramp would dim
   // layers that come to rest inside the band.
@@ -656,6 +373,42 @@ export function EventClusterLayers({
     };
   }, [map]);
 
+  const geojson = useMemo<FeatureCollection>(() => {
+    const features: Feature[] = points.map((p) => {
+      const { id, lat, lng, detected } = mapPointFields(p);
+      return {
+        type: "Feature",
+        properties: {
+          id,
+          selected: id === selectedId ? 1 : 0,
+          // 1 for a step already walked past (paint takes it to `DIMMED_OPACITY`). Always written so the
+          // expression reads a property that exists on every feature.
+          dimmed: dimmedIds?.has(id) ? 1 : 0,
+          // 1 for a machine detection: painted amber.
+          detected,
+        },
+        geometry: {
+          type: "Point",
+          coordinates: [lng, lat],
+        },
+      };
+    });
+    if (sitePointsShown) {
+      for (const site of sites ?? []) {
+        features.push({
+          type: "Feature",
+          properties: {
+            id: site.id,
+            kind: "site",
+            selected: site.id === selectedSiteId ? 1 : 0,
+          },
+          geometry: { type: "Point", coordinates: [site.centroid.lng, site.centroid.lat] },
+        });
+      }
+    }
+    return { type: "FeatureCollection", features };
+  }, [points, selectedId, dimmedIds, sites, selectedSiteId, sitePointsShown]);
+
   const [previewEntry, setPreviewEntry] = useState<EventDetail | null>(null);
   const [previewError, setPreviewError] = useState(false);
   const previewIdRef = useRef<string | null>(null);
@@ -665,6 +418,7 @@ export function EventClusterLayers({
 
   const { hover: preview, setHover: hoverPin } = useMapHoverIntent<PreviewTarget>({
     enabled: pinPreview,
+    resetKey: geojson,
     onTargetChange: (target) => {
       previewIdRef.current = target?.id ?? null;
       setPreviewError(false);
@@ -709,35 +463,6 @@ export function EventClusterLayers({
     },
   });
 
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }, []);
-  useEffect(() => clearCloseTimer, [clearCloseTimer]);
-
-  const openSpider = useCallback(
-    (stack: SpiderStack) => {
-      clearCloseTimer();
-      setSpiderClosing(false);
-      // The ring replaces any plain pin preview under the cursor.
-      hoverPin(null);
-      // Re-hovering the same stack keeps the open ring and its animation.
-      setSpider((cur) => (cur && cur.key === stack.key ? cur : stack));
-    },
-    [clearCloseTimer, hoverPin],
-  );
-  const closeSpider = useCallback(() => {
-    hoverPin(null);
-    if (closeTimerRef.current) return;
-    setSpiderClosing(true);
-    closeTimerRef.current = setTimeout(() => {
-      closeTimerRef.current = null;
-      setSpider(null);
-      setSpiderClosing(false);
-    }, SPIDER_MERGE_MS);
-  }, [hoverPin]);
   const handlePinClick = useCallback(
     (id: string) => {
       // Opening the side panel likely precedes an edit: drop the cached preview so the next hover refetches.
@@ -747,106 +472,6 @@ export function EventClusterLayers({
     },
     [hoverPin, onPointClick],
   );
-  const selectFromSpider = useCallback(
-    (id: string) => {
-      clearCloseTimer();
-      setSpider(null);
-      setSpiderClosing(false);
-      handlePinClick(id);
-    },
-    [clearCloseTimer, handlePinClick],
-  );
-
-  // While a ring is out its stack is hidden underneath: the cluster circle by `cluster_id`,
-  // unclustered circles by event id. On close the filters relax so circles re-merge.
-  const clusterFilter = useCallback(
-    (count: ExpressionSpecification): FilterSpecification => {
-      const base: unknown[] = ["all", ["has", "point_count"], [">", count, 0]];
-      if (spider?.clusterId != null) base.push(["!=", ["get", "cluster_id"], spider.clusterId]);
-      return base as FilterSpecification;
-    },
-    [spider],
-  );
-  const spiderHiddenIds = useMemo<unknown | null>(() => {
-    if (!spider || spider.clusterId != null) return null;
-    return [
-      "!",
-      ["in", ["get", "id"], ["literal", spider.points.map((p) => p.id)]],
-    ];
-  }, [spider]);
-  const pointFilter = useCallback(
-    (selectedFlag: 0 | 1): FilterSpecification => {
-      const base: unknown[] = [
-        "all",
-        ["!", ["has", "point_count"]],
-        ["==", ["get", "stack_count"], 1],
-        ["==", ["get", "selected"], selectedFlag],
-      ];
-      if (spiderHiddenIds) base.push(spiderHiddenIds);
-      return base as FilterSpecification;
-    },
-    [spiderHiddenIds],
-  );
-  const stackFilter = useMemo<FilterSpecification>(() => {
-    const base: unknown[] = [
-      "all",
-      ["!", ["has", "point_count"]],
-      ["has", "stack_rep"],
-    ];
-    if (spiderHiddenIds) base.push(spiderHiddenIds);
-    return base as FilterSpecification;
-  }, [spiderHiddenIds]);
-
-  // Group co-located points (~1 m epsilon grid, `groupStacks`): all stay in the source so cluster
-  // counts stay true, but past the ceiling only the first renders, as the counted stack badge.
-  const geojson = useMemo<FeatureCollection>(() => {
-    const features: Feature[] = [];
-    for (const stack of groupStacks(points.map(mapPointFields), (p) => p)) {
-      const stackCount = stack.length;
-      const members = stack.map(({ id, detected }) => ({ id, detected }));
-      const anySelected = stack.some((p) => p.id === selectedId);
-      stack.forEach(({ id, lat, lng, detected }, i) => {
-        features.push({
-          type: "Feature",
-          properties: {
-            id,
-            selected: id === selectedId ? 1 : 0,
-            // 1 for a step already walked past (paint takes it to `DIMMED_OPACITY`). Always written so the
-            // expression reads a property that exists on every feature.
-            dimmed: dimmedIds?.has(id) ? 1 : 0,
-            // 1 for a machine detection: painted amber.
-            detected,
-            stack_count: stackCount,
-            ...(stackCount > 1 && i === 0
-              ? {
-                  stack_rep: 1,
-                  stack_members: JSON.stringify(members),
-                  stack_selected: anySelected ? 1 : 0,
-                }
-              : {}),
-          },
-          geometry: {
-            type: "Point",
-            coordinates: [lng, lat],
-          },
-        });
-      });
-    }
-    if (sitePointsShown) {
-      for (const site of sites ?? []) {
-        features.push({
-          type: "Feature",
-          properties: {
-            id: site.id,
-            kind: "site",
-            selected: site.id === selectedSiteId ? 1 : 0,
-          },
-          geometry: { type: "Point", coordinates: [site.centroid.lng, site.centroid.lat] },
-        });
-      }
-    }
-    return { type: "FeatureCollection", features };
-  }, [points, selectedId, dimmedIds, sites, selectedSiteId, sitePointsShown]);
 
   // A walked-past pin loses strength only. Applied per opacity value because a `zoom` expression is
   // legal only as input of a top-level `step`/`interpolate`: the crossfade stays outside and this
@@ -864,25 +489,13 @@ export function EventClusterLayers({
       ? (["interpolate", ["linear"], ["zoom"], ...stops] as unknown as ExpressionSpecification)
       : full;
   const fadeOut = (full: number) => crossfade(full, [FADE_OUT_START, full, POINTS_ZOOM, HANDOFF_OPACITY]);
-  const fadeIn = (full: number) => crossfade(full, [POINTS_ZOOM, HANDOFF_OPACITY, FADE_IN_END, full]);
-
-  // A points swap rebuilds the source and supercluster reassigns cluster ids: an open ring could
-  // hide the wrong cluster and reference filtered-out events. Reset the overlay and preview.
-  useEffect(() => {
-    clearCloseTimer();
-    setSpider(null);
-    setSpiderClosing(false);
-    hoverPin(null);
-  }, [geojson, clearCloseTimer, hoverPin]);
 
   return (
     <>
-      <StackInteractions
+      <ClusterInteractions
         onPointClick={handlePinClick}
-        onSpiderOpen={openSpider}
-        onSpiderClose={closeSpider}
         onPinHover={hoverPin}
-        spider={spider}
+        resetKey={geojson}
       />
 
       <Source
@@ -911,7 +524,7 @@ export function EventClusterLayers({
           id={SITE_RING_LAYER}
           type="circle"
           maxzoom={SITE_POINT_MAX_ZOOM}
-          filter={clusterFilter(SITE_COUNT)}
+          filter={SITE_RING_FILTER}
           paint={{
             "circle-radius": ["+", clusterRadius(POINT_COUNT), SITE_RING_GAP_PX],
             "circle-opacity": 0,
@@ -923,7 +536,7 @@ export function EventClusterLayers({
         <Layer
           id={CLUSTER_LAYER}
           type="circle"
-          filter={clusterFilter(POINT_COUNT)}
+          filter={CLUSTER_FILTER}
           paint={{
             "circle-color": clusterColor(marker, POINT_COUNT),
             "circle-opacity": fadeOut(CLUSTER_OPACITY),
@@ -934,7 +547,7 @@ export function EventClusterLayers({
         <Layer
           id={CLUSTER_COUNT_LAYER}
           type="symbol"
-          filter={clusterFilter(POINT_COUNT)}
+          filter={CLUSTER_FILTER}
           layout={clusterCountLayout(POINT_COUNT)}
           paint={{
             "text-color": CLUSTER_COUNT_COLOR,
@@ -943,22 +556,9 @@ export function EventClusterLayers({
         />
 
         <Layer
-          id={SELECTED_POINT_LAYER}
-          type="circle"
-          filter={pointFilter(1)}
-          paint={{
-            "circle-radius": SELECTED_POINT_RADIUS,
-            "circle-color": ["case", ["==", ["get", "detected"], 1], DETECTED, marker.base],
-            "circle-stroke-color": selectedStroke,
-            "circle-stroke-width": SELECTED_STROKE_WIDTH,
-            "circle-opacity": 1,
-          }}
-        />
-
-        <Layer
           id={POINT_LAYER}
           type="circle"
-          filter={pointFilter(0)}
+          filter={UNSELECTED_POINT_FILTER}
           paint={{
             "circle-radius": POINT_RADIUS,
             "circle-color": ["case", ["==", ["get", "detected"], 1], DETECTED, marker.base],
@@ -973,46 +573,18 @@ export function EventClusterLayers({
         />
 
         <Layer
-          id={STACK_LAYER}
+          id={SELECTED_POINT_LAYER}
           type="circle"
-          filter={stackFilter}
+          filter={SELECTED_POINT_FILTER}
           paint={{
-            "circle-radius": 12,
-            "circle-color": marker.base,
-            "circle-opacity": fadeIn(CLUSTER_OPACITY),
+            "circle-radius": SELECTED_POINT_RADIUS,
+            "circle-color": ["case", ["==", ["get", "detected"], 1], DETECTED, marker.base],
             "circle-stroke-color": selectedStroke,
-            "circle-stroke-width": ["case", ["==", ["get", "stack_selected"], 1], SELECTED_STROKE_WIDTH, 0],
-          }}
-        />
-
-        <Layer
-          id={STACK_COUNT_LAYER}
-          type="symbol"
-          filter={stackFilter}
-          layout={clusterCountLayout(STACK_COUNT)}
-          paint={{
-            "text-color": CLUSTER_COUNT_COLOR,
-            "text-opacity": fadeIn(1),
+            "circle-stroke-width": SELECTED_STROKE_WIDTH,
+            "circle-opacity": 1,
           }}
         />
       </Source>
-
-      {spider && (
-        <SpiderRing
-          key={spider.key}
-          spider={spider}
-          selectedId={selectedId}
-          colors={{
-            base: marker.base,
-            detected: DETECTED,
-            stroke: selectedStroke,
-          }}
-          collapsing={spiderClosing}
-          onSelect={selectFromSpider}
-          onClose={closeSpider}
-          onPinHover={hoverPin}
-        />
-      )}
 
       {preview && (
         <PinPreviewCard

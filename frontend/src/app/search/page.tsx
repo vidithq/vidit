@@ -152,16 +152,31 @@ function SearchPageBody() {
   usePageUrl(SEARCH_PAGE, query, committed, onReadPage);
 
   const [results, setResults] = useState<Results | null>(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ReadableError | null>(null);
   // Bumped by Retry, to run the same search again.
   const [attempt, setAttempt] = useState(0);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<ReadableError | null>(null);
 
+  const committedQuery = committed.q.trim();
+  const activeSearch = Boolean(committedQuery || filtersSearch(committed.filters));
+  const searchKey = activeSearch ? `${JSON.stringify(committed)}|${attempt}` : null;
+  const [wasActiveSearch, setWasActiveSearch] = useState(activeSearch);
+  if (activeSearch !== wasActiveSearch) {
+    setWasActiveSearch(activeSearch);
+    if (!activeSearch) {
+      setResults(null);
+      setError(null);
+      setSettledKey(null);
+    }
+  }
+  const loading = searchKey !== null && settledKey !== searchKey;
+  const activeError = searchKey !== null && settledKey === searchKey ? error : null;
+
   const { timelines } = useTimelines(
     datesOffered("search", committed.filters.show)
-      ? searchDatesPath({ q: committed.q.trim(), types: ["event"], ...committed.filters })
+      ? searchDatesPath({ q: committedQuery, types: ["event"], ...committed.filters })
       : null,
   );
   const panel: FilterPanelProps = { ...filterPanel, timelines };
@@ -188,17 +203,12 @@ function SearchPageBody() {
   // (browse mode, the profile's "See all" landing). The shown results stay until the next ones
   // land, so typing never blanks the page.
   useEffect(() => {
-    const q = committed.q.trim();
-    if (!q && !filtersSearch(committed.filters)) {
+    if (!searchKey) {
       latestRequestId.current++;
-      setResults(null);
-      setLoading(false);
-      setError(null);
       return;
     }
+    const q = committed.q.trim();
     const requestId = ++latestRequestId.current;
-    setLoading(true);
-    setError(null);
     const request: SearchRequest = {
       q,
       types: searchTypes(committed.filters.show),
@@ -223,15 +233,16 @@ function SearchPageBody() {
         // Stale response (a newer request started): drop it.
         if (requestId !== latestRequestId.current) return;
         setResults(next);
+        setError(null);
         setMoreError(null);
-        setLoading(false);
+        setSettledKey(searchKey);
       })
       .catch((err: unknown) => {
         if (requestId !== latestRequestId.current) return;
         setError(readError(err));
-        setLoading(false);
+        setSettledKey(searchKey);
       });
-  }, [committed, attempt]);
+  }, [committed, searchKey]);
 
   const { setViewState, setSelectedId } = useMapState();
   const point = parsePastedCoordinates(queryInput);
@@ -333,7 +344,7 @@ function SearchPageBody() {
 
       {searching && results?.mode === "list" && <SelectAllRow selection={selection} />}
 
-      <ErrorNotice error={error} onRetry={() => setAttempt((n) => n + 1)} />
+      <ErrorNotice error={activeError} onRetry={() => setAttempt((n) => n + 1)} />
 
       {!searching && <EmptyState variant="plain" icon={SearchIcon} />}
 

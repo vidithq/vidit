@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { eventPageSlots, eventPanelContent } from "./EventDetailBody";
@@ -221,7 +221,7 @@ describe("eventPanelContent", () => {
     expect(screen.getByText("No proof provided")).toBeInTheDocument();
   });
 
-  it("renders video media in the shared player, not as an image", () => {
+  it("renders video media in the shared player, not as an image", async () => {
     const { container } = render(
       <PanelBody
         geo={geoFixture({
@@ -232,7 +232,7 @@ describe("eventPanelContent", () => {
       />
     );
     // A clip plays in `VideoPlayer`, so the tile is the player's controller, not a bare native element.
-    expect(container.querySelector("media-controller")).not.toBeNull();
+    await waitFor(() => expect(container.querySelector("media-controller")).not.toBeNull());
     expect(container.querySelector("video[controls]")).toBeNull();
   });
 

@@ -15,7 +15,7 @@ export const isElement = (node: unknown): node is Element =>
 
 export const isText = (node: DOMNode): node is Text => node.type === "text";
 
-/** Mirrors backend `sanitize.safe_link_href`; change both. */
+/** Mirrors backend `core/urls.py::safe_link_href`; change both. */
 export function isSafeLinkHref(href: string): boolean {
   return parseHttp(href) !== null;
 }

@@ -228,3 +228,84 @@ describe("useAdmin", () => {
     expect(await screen.findByText("not admin")).toBeInTheDocument();
   });
 });
+
+describe("AuthProvider login and logout during boot probe", () => {
+  beforeEach(() => {
+    cookie.present = true;
+  });
+
+  it("clears loading when login finishes before the boot probe settles", async () => {
+    let rejectProbe!: (err: unknown) => void;
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/auth/me") {
+        return new Promise((_, reject) => {
+          rejectProbe = reject;
+        });
+      }
+      if (path === "/auth/login") return Promise.resolve(ANA);
+      return Promise.resolve(undefined);
+    });
+
+    function LoginTrigger() {
+      const { login } = useAuth();
+      return (
+        <button type="button" onClick={() => void login("ana@example.com", "secret")}>
+          Sign in
+        </button>
+      );
+    }
+
+    render(
+      <AuthProvider>
+        <State />
+        <LoginTrigger />
+      </AuthProvider>,
+    );
+    expect(screen.getByText("loading")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("ana")).toBeInTheDocument();
+
+    await act(async () => {
+      rejectProbe(new ApiError("Invalid token", 401));
+    });
+    expect(screen.getByText("ana")).toBeInTheDocument();
+  });
+
+  it("clears loading when logout finishes before the boot probe settles", async () => {
+    let resolveProbe!: (user: typeof ANA) => void;
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/auth/me") {
+        return new Promise((resolve) => {
+          resolveProbe = resolve;
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    function LogoutTrigger() {
+      const { logout } = useAuth();
+      return (
+        <button type="button" onClick={() => void logout()}>
+          Sign out
+        </button>
+      );
+    }
+
+    render(
+      <AuthProvider>
+        <State />
+        <LogoutTrigger />
+      </AuthProvider>,
+    );
+    expect(screen.getByText("loading")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText("signed out")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveProbe(ANA);
+    });
+    expect(screen.getByText("signed out")).toBeInTheDocument();
+  });
+});

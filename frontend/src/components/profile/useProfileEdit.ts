@@ -190,10 +190,12 @@ export function useProfileEdit({
   const resetSave = saveMutation.reset;
 
   // Drop edit mode when the profile switches usernames, so unsaved drafts don't leak.
-  useEffect(() => {
+  const [prevUsername, setPrevUsername] = useState(username);
+  if (username !== prevUsername) {
+    setPrevUsername(username);
     setEditing(false);
     resetSave();
-  }, [username, resetSave]);
+  }
 
   const startEditing = () => {
     // The edit affordance renders only once the profile loads; the guard keeps the seed read type-safe.

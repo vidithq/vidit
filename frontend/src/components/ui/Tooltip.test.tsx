@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Button } from "./Button";
 import { Tooltip } from "./Tooltip";
@@ -8,6 +8,10 @@ const bubble = (text: string) =>
   [...document.body.querySelectorAll('[aria-hidden="true"]')].find((el) => el.textContent === text);
 
 describe("icon button tooltip", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
   it("shows the label while a mouse rests on the button, and hides it on leave", () => {
     render(
       <Button icon variant="ghost" aria-label="Report">
@@ -66,6 +70,55 @@ describe("icon button tooltip", () => {
     );
     act(() => screen.getByRole("button", { name: "Versions" }).focus());
     expect(bubble("Versions")).toBeUndefined();
+  });
+
+  it("measures, clamps, and observes the bubble when unhiding a hovered button", () => {
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(400);
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(300);
+    vi.spyOn(HTMLButtonElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 360, y: 100, width: 30, height: 30 }),
+    );
+    vi.spyOn(HTMLSpanElement.prototype, "offsetWidth", "get").mockReturnValue(120);
+    vi.spyOn(HTMLSpanElement.prototype, "offsetHeight", "get").mockReturnValue(28);
+
+    const observed: Element[] = [];
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe(el: Element) {
+          observed.push(el);
+        }
+        unobserve() {}
+        disconnect() {
+          disconnect();
+        }
+      },
+    );
+
+    const { rerender, unmount } = render(
+      <Button icon variant="ghost" aria-label="Versions" aria-expanded={true}>
+        ▾
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "Versions" });
+    fireEvent.pointerEnter(button, { pointerType: "mouse" });
+    expect(bubble("Versions")).toBeUndefined();
+    expect(observed).toHaveLength(0);
+
+    rerender(
+      <Button icon variant="ghost" aria-label="Versions" aria-expanded={false}>
+        ▾
+      </Button>,
+    );
+    const mounted = bubble("Versions") as HTMLElement | undefined;
+    expect(mounted).toBeDefined();
+    expect(mounted?.style.left).toBe(`${400 - 8 - 120}px`);
+    expect(mounted?.style.top).toBe("134px");
+    expect(observed).toEqual([button, mounted]);
+
+    unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a text button alone", () => {

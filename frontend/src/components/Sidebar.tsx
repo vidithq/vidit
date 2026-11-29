@@ -147,12 +147,9 @@ export default function Sidebar() {
   const { unread } = useUnreadNotifications();
 
   useEffect(() => {
-    if (expanded) {
-      const t = setTimeout(() => setLabelsVisible(true), EXPAND_TRANSITION_MS);
-      return () => clearTimeout(t);
-    }
-    // Collapsing: hide labels in the render that starts the transition, so they're gone before the bar narrows.
-    setLabelsVisible(false);
+    if (!expanded) return;
+    const t = setTimeout(() => setLabelsVisible(true), EXPAND_TRANSITION_MS);
+    return () => clearTimeout(t);
   }, [expanded]);
 
   // Closing only: hold the labels for the slide out so the drawer leaves whole. The opener raises
@@ -202,11 +199,12 @@ export default function Sidebar() {
   }, [drawerOpen]);
 
   // A navigation closes the drawer, since the destination renders behind it. The aside's click
-  // handler covers taps inside; this catches redirects and the back button. Closing a closed drawer
-  // is a no-op.
-  useEffect(() => {
-    setDrawerOpen(false);
-  }, [pathname]);
+  // handler covers taps inside; this catches redirects and the back button.
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (pathname !== prevPathname) {
+    setPrevPathname(pathname);
+    if (drawerOpen) setDrawerOpen(false);
+  }
 
   // While the drawer is open: Escape closes it and the page under the scrim doesn't scroll.
   useEffect(() => {
@@ -478,7 +476,15 @@ export default function Sidebar() {
           {/* Icon tracks `expanded` (flips immediately on click); label tracks
               `labelsVisible` so it doesn't flicker mid-animation. */}
           <button
-            onClick={() => setExpanded((e) => !e)}
+            onClick={() => {
+              if (expanded) {
+                // Collapsing: hide labels in the same render that starts the transition, before the bar narrows.
+                setExpanded(false);
+                setLabelsVisible(false);
+              } else {
+                setExpanded(true);
+              }
+            }}
             aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
             aria-expanded={expanded}
             title={!labelsVisible ? "Expand sidebar" : undefined}

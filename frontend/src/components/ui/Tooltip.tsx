@@ -30,7 +30,10 @@ function focusVisible(el: Element): boolean {
  * pins, for a control whose label holds more than its name says (see `<Tooltip tapToShow>`).
  */
 function useTooltip(label: string, hidden: boolean, shown = false) {
-  const { open, wrapperProps, anchorProps, popoverProps } = usePinnedPopover<HTMLSpanElement>({ shown });
+  const { open, wrapperProps, anchorProps, popoverProps } = usePinnedPopover<HTMLSpanElement>({
+    shown,
+    hidden,
+  });
   const { ref: wrapperRef } = wrapperProps;
   const { ref: anchorRef } = anchorProps;
   // `placeOn` is the box the bubble hangs under, the control itself unless the caller names another.
@@ -74,7 +77,7 @@ function useTooltip(label: string, hidden: boolean, shown = false) {
       },
       onBlur: anchorProps.onBlur,
     },
-    bubble: open && !hidden && <Bubble label={label} popoverProps={popoverProps} />,
+    bubble: open && <Bubble label={label} popoverProps={popoverProps} />,
   };
 }
 

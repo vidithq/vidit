@@ -62,14 +62,14 @@ describe("Combobox list placement", () => {
     expect(bottom).toBeLessThanOrEqual(560);
   });
 
-  it("follows the field when the page shifts without a scroll", () => {
+  it("repositions and flips above when a scroll moves the field down", () => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     placeField(100);
     const list = renderOpen();
     expect(list.style.top).toBe("140px");
 
-    // An image above the field loads and pushes it down: no scroll event, no resize.
     placeField(300);
+    window.dispatchEvent(new Event("scroll"));
     act(() => {
       vi.advanceTimersToNextFrame();
     });

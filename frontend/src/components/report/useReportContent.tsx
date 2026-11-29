@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Flag } from "lucide-react";
 
 import {
@@ -61,12 +61,15 @@ export function useReportContent(
   // under a mounted component). Reset, or an open form, typed reason, details or the "report
   // received" receipt carry to the next row, and the receipt would hide the trigger for something
   // not reported.
-  useEffect(() => {
+  const targetKey = `${kind}:${targetId}`;
+  const [prevTarget, setPrevTarget] = useState(targetKey);
+  if (targetKey !== prevTarget) {
+    setPrevTarget(targetKey);
     setOpen(false);
     setReason("illegal_content");
     setDetails("");
     setSent(false);
-  }, [kind, targetId]);
+  }
 
   const reportMutation = useMutation(
     () =>

@@ -22,7 +22,7 @@ export default defineConfig({
       jsdom: { url: "http://localhost:3000" },
     },
     env: {
-      // Sentinel, same trick as frontend.yml's build step: lib/api.ts
+      // Sentinel, same trick as .github/workflows/ci.yml's build step: lib/api.ts
       // hard-fails on import when unset, but no test sends real traffic.
       NEXT_PUBLIC_API_URL: "https://api.invalid",
     },

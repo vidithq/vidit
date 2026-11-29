@@ -55,8 +55,8 @@ interface MapProps {
   goTo?: CoordinatePair | null;
   /** Adds the go-to-coordinates control beside the basemap control. */
   goToControl?: boolean;
-  /** Ids drawn at reduced strength (steps already walked past). A dimmed pin keeps its colour,
-   * stack and click; the selected pin is never dimmed. */
+  /** Ids drawn at reduced strength (steps already walked past). A dimmed pin keeps its colour
+   * and click; the selected pin is never dimmed. */
   dimmedIds?: ReadonlySet<string>;
   // Reports pan/zoom on every move-end so the parent can persist it; the map stays uncontrolled.
   onViewChange?: (view: { latitude: number; longitude: number; zoom: number }) => void;

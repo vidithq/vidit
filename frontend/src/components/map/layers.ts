@@ -6,14 +6,14 @@ import type { ExpressionSpecification, Map as MapLibreMap, SymbolLayerSpecificat
 import type { paletteMapColors } from "@/lib/palette";
 import type { Zone } from "@/lib/sites";
 import type { Brightness } from "./basemap";
-import { CLUSTER_MAX_ZOOM } from "./stack";
+
+/** Clustering stops past this zoom (`clusterMaxZoom` on the points source). */
+export const CLUSTER_MAX_ZOOM = 14;
 
 /** Layer ids of the event pins, shared with the site layers that must stay under them. The
  *  cluster layer is the lowest of them. */
 export const CLUSTER_LAYER = "clusters";
 export const CLUSTER_COUNT_LAYER = "cluster-count";
-export const STACK_LAYER = "stacks-circle";
-export const STACK_COUNT_LAYER = "stacks-count";
 export const SELECTED_POINT_LAYER = "points-selected";
 export const POINT_LAYER = "points-circle";
 export const POINT_LAYERS = [SELECTED_POINT_LAYER, POINT_LAYER];
@@ -86,7 +86,7 @@ export function useUnderEventPins(layerIds: readonly string[]) {
 }
 
 /** Every layer a tap can target (a query returns matches topmost first whatever the order here). */
-const TAP_TARGET_LAYERS = [CLUSTER_LAYER, SITE_RING_LAYER, STACK_LAYER, ...POINT_LAYERS];
+const TAP_TARGET_LAYERS = [CLUSTER_LAYER, SITE_RING_LAYER, ...POINT_LAYERS];
 
 /** Filter `layers` to those present in the style: `queryRenderedFeatures` throws on an unknown layer id. */
 export function presentLayers(

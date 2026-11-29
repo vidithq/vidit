@@ -22,13 +22,14 @@ import ZoneDrawMap from "./ZoneDrawMap";
 import { eventDetail } from "@/test/eventDetail";
 import {
   CLUSTER_LAYER,
+  POINT_LAYER,
   POINT_LAYERS,
+  SELECTED_POINT_LAYER,
   SITE_POINT_LAYER,
   SITE_RING_GAP_PX,
   SITE_RING_LAYER,
   SITE_POINT_MAX_ZOOM,
   SITE_RING_RADIUS_PX,
-  STACK_LAYER,
   clusterRadius,
   type MapSite,
 } from "./layers";
@@ -99,10 +100,17 @@ describe("<Map> sites", () => {
   it("stacks every site layer under the event pins", () => {
     renderMap();
     const order = mapStub.layers.map((l) => l.id);
-    const lowestPin = Math.min(...[CLUSTER_LAYER, STACK_LAYER, ...POINT_LAYERS].map((id) => order.indexOf(id)));
+    const lowestPin = Math.min(...[CLUSTER_LAYER, ...POINT_LAYERS].map((id) => order.indexOf(id)));
     const siteLayers = ["sites-zone-fill", "sites-zone-line", SITE_POINT_LAYER, SITE_RING_LAYER];
     for (const id of siteLayers) expect(order.indexOf(id)).toBeGreaterThanOrEqual(0);
     expect(Math.max(...siteLayers.map((id) => order.indexOf(id)))).toBeLessThan(lowestPin);
+  });
+
+  it("draws the selected event pin above unselected pins", () => {
+    renderMap();
+    const order = mapStub.layers.map((l) => l.id);
+    expect(order.indexOf(POINT_LAYER)).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf(SELECTED_POINT_LAYER)).toBeGreaterThan(order.indexOf(POINT_LAYER));
   });
 
   it("counts events and sites in one cluster number", () => {
@@ -135,6 +143,9 @@ describe("<Map> sites", () => {
     expect(shows(SITE_POINT_LAYER, sitePoint(DEPOT.id))).toBe(true);
     expect(shows(SITE_POINT_LAYER, sitePoint(AIRBASE.id))).toBe(true);
     expect(shows(SITE_POINT_LAYER, { id: EVENT_ID })).toBe(false);
+    expect(shows(POINT_LAYER, sitePoint(DEPOT.id))).toBe(false);
+    expect(shows(SELECTED_POINT_LAYER, { ...sitePoint(DEPOT.id), selected: 1 })).toBe(false);
+    expect(shows(POINT_LAYER, { id: EVENT_ID, selected: 0 })).toBe(true);
     expect(ring.minzoom).toBeUndefined();
     expect(ring.maxzoom).toBe(SITE_POINT_MAX_ZOOM);
 
