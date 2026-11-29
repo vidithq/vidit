@@ -1,14 +1,10 @@
+"use client";
+
 /**
  * Light / dark theme preference, independent of the accent palette ([`palette.ts`](./palette.ts)):
- * it flips the neutral base and the map basemap.
- *
- * Dark is the default and inert (no `data-theme`, or `dark`). `light` reflects
- * `data-theme="light"` onto `<html>`, remapping the `--color-neutral-*` scale (plus semantic
- * red / amber) in [`globals.css`](../app/globals.css). The map can't read CSS variables, so
- * `Map.tsx` swaps its basemap off `useTheme`.
+ * dark is the default, `light` reflects `data-theme="light"` onto `<html>`.
  */
-
-import { createAttributePreference } from "./attributePreference";
+import { createClientStore } from "./clientStorage";
 import type { components } from "./api-types";
 import { DISPLAY_DEFAULTS } from "./api-constants";
 
@@ -19,19 +15,24 @@ export const THEME_EVENT = "vidit:theme-changed";
 
 const THEME_IDS = { dark: null, light: null } satisfies Record<ThemeId, null>;
 
-function isThemeId(value: string | null): value is ThemeId {
-  return value !== null && Object.keys(THEME_IDS).includes(value);
+function parseThemeId(value: unknown): ThemeId | null {
+  return typeof value === "string" && Object.keys(THEME_IDS).includes(value)
+    ? (value as ThemeId)
+    : null;
 }
 
-const pref = createAttributePreference<ThemeId>({
+const store = createClientStore<ThemeId>({
   key: "vidit:theme",
   attribute: "theme",
   event: THEME_EVENT,
   fallback: DEFAULT_THEME,
-  isValid: isThemeId,
+  parse: parseThemeId,
 });
 
-export const getTheme = pref.get;
-export const getSavedTheme = pref.saved;
-export const setTheme = pref.set;
-export const clearTheme = pref.clear;
+export const getTheme = store.get;
+export const getSavedTheme = store.saved;
+export const setTheme = store.set;
+export const clearTheme = store.clear;
+export function useTheme(): ThemeId {
+  return store.useValue();
+}

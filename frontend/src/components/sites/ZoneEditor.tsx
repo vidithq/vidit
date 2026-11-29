@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { DetailRow } from "@/components/ui/DetailRow";
 import { FieldError } from "@/components/ui/ErrorNotice";
 import { GoToCoordinates } from "@/components/map/GoToCoordinates";
+import { LocationCard } from "@/components/records/LocationCard";
 import type { DrawChange } from "@/components/map/ZoneDrawMap";
 import { cn } from "@/lib/cn";
 import type { CoordinatePair } from "@/lib/coordinates";
@@ -89,58 +90,62 @@ export function ZoneEditor({
   const canRemove = selected !== null && (!closed || vertices.length > MIN_ZONE_VERTICES);
 
   return (
-    <section
-      aria-label={label}
-      className={cn(
-        "rounded-lg border",
-        invalid || refusal ? "border-red-500/60" : "border-neutral-700",
-      )}
-    >
-      <div
-        role="toolbar"
-        aria-label="Contour tools"
-        className="flex flex-wrap items-center gap-1 rounded-t-lg border-b border-neutral-800 bg-neutral-900 px-2 py-1.5"
-      >
-        <Button action="undo" variant="ghost" disabled={!canUndo} onClick={undo}>
-          Undo
-        </Button>
-        {closed ? (
-          <Button
-            action="remove"
-            variant="ghost"
-            disabled={!canRemove}
-            onClick={() => selected !== null && change(removeVertex(state, selected))}
+    <LocationCard
+      label={label}
+      invalid={invalid || !!refusal}
+      mapClassName="h-80 sm:h-96"
+      header={
+        <>
+          <div
+            role="toolbar"
+            aria-label="Contour tools"
+            className="flex flex-wrap items-center gap-1 border-b border-neutral-800 bg-neutral-900 px-2 py-1.5"
           >
-            Remove corner
-          </Button>
-        ) : (
-          <Button
-            action="accept"
-            variant="ghost"
-            disabled={vertices.length < MIN_ZONE_VERTICES}
-            onClick={() => change({ ...state, closed: true, selected: null })}
+            <Button action="undo" variant="ghost" disabled={!canUndo} onClick={undo}>
+              Undo
+            </Button>
+            {closed ? (
+              <Button
+                action="remove"
+                variant="ghost"
+                disabled={!canRemove}
+                onClick={() => selected !== null && change(removeVertex(state, selected))}
+              >
+                Remove corner
+              </Button>
+            ) : (
+              <Button
+                action="accept"
+                variant="ghost"
+                disabled={vertices.length < MIN_ZONE_VERTICES}
+                onClick={() => change({ ...state, closed: true, selected: null })}
+              >
+                Close
+              </Button>
+            )}
+            <Button
+              action="remove"
+              variant="ghost"
+              disabled={vertices.length === 0}
+              onClick={() => change(EMPTY_DRAW)}
+            >
+              Start over
+            </Button>
+            {onReset && (
+              <Button action="revert" variant="ghost" onClick={onReset}>
+                Back to the current contour
+              </Button>
+            )}
+          </div>
+          <p
+            className="border-b border-neutral-800 bg-neutral-900 px-4 py-2 text-xs text-neutral-400"
+            aria-live="polite"
           >
-            Close
-          </Button>
-        )}
-        <Button
-          action="remove"
-          variant="ghost"
-          disabled={vertices.length === 0}
-          onClick={() => change(EMPTY_DRAW)}
-        >
-          Start over
-        </Button>
-        {onReset && (
-          <Button action="revert" variant="ghost" onClick={onReset}>
-            Back to the current contour
-          </Button>
-        )}
-      </div>
-      <p className="border-b border-neutral-800 bg-neutral-900 px-4 py-2 text-xs text-neutral-400" aria-live="polite">
-        {hint(state)}
-      </p>
-      <div className="h-80 overflow-hidden sm:h-96">
+            {hint(state)}
+          </p>
+        </>
+      }
+      map={
         <ZoneDrawMap
           state={state}
           onChange={change}
@@ -149,33 +154,31 @@ export function ZoneEditor({
           center={center}
           goTo={goTo}
         />
-      </div>
-      {/* Under the map, where every form that picks a location puts its field. A new object per
-          Go, so the same pair typed twice centres the map twice. */}
-      <div className="border-t border-neutral-800 bg-neutral-900 px-4 py-2">
-        <GoToCoordinates onGo={(pair) => setGoTo({ ...pair })} />
-      </div>
-      <DetailRow
-        label="Contour"
-        concept="site_zone"
-        align="center"
-        className={cn("border-t border-neutral-800 bg-neutral-900", !refusal && "rounded-b-lg")}
-      >
-        <span
-          className={cn("text-right text-sm", refusal || invalid ? "text-red-400" : "text-neutral-200")}
-        >
-          {closed
-            ? `${formatAreaKm2(zoneAreaKm2(vertices))} · ${vertices.length} corners`
-            : vertices.length === 0
-              ? "Not drawn yet"
-              : `${vertices.length} corners, not closed`}
-        </span>
-      </DetailRow>
-      {refusal && (
-        <div className="rounded-b-lg bg-neutral-900 px-4 pb-2">
-          <FieldError alert>{refusal}</FieldError>
-        </div>
-      )}
-    </section>
+      }
+      field={<GoToCoordinates onGo={(pair) => setGoTo({ ...pair })} />}
+      rows={
+        <DetailRow label="Contour" concept="site_zone" align="center">
+          <span
+            className={cn(
+              "text-right text-sm",
+              refusal || invalid ? "text-red-400" : "text-neutral-200",
+            )}
+          >
+            {closed
+              ? `${formatAreaKm2(zoneAreaKm2(vertices))} · ${vertices.length} corners`
+              : vertices.length === 0
+                ? "Not drawn yet"
+                : `${vertices.length} corners, not closed`}
+          </span>
+        </DetailRow>
+      }
+      below={
+        refusal && (
+          <div className="px-4 py-2">
+            <FieldError alert>{refusal}</FieldError>
+          </div>
+        )
+      }
+    />
   );
 }

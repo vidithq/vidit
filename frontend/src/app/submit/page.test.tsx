@@ -20,7 +20,6 @@ vi.mock("@/hooks/useRequireAuth", () => import("@/test/requireAuthStub"));
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => signedInAs("ana", ANA),
-  useOptionalAuth: () => signedInAs("ana", ANA),
 }));
 
 /** Whether `/conflicts` has answered. */
@@ -59,6 +58,7 @@ vi.mock("@/lib/drafts", () => ({
 
 import { clearDraft, readDraft, writeDraft } from "@/lib/drafts";
 import { newSourceDraft } from "@/lib/sources";
+import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { newCaseHref } from "@/lib/cases";
 import { createEvent, createEventRequest } from "@/lib/events";
 import { submitHref } from "@/lib/routes";
@@ -85,13 +85,17 @@ describe("the submit form's gate", () => {
     expect(createEventRequest).not.toHaveBeenCalled();
   });
 
-  it("flags the geolocation floor as the request floor plus the rest, in page order", () => {
+  it("flags the geolocation floor as the request floor plus the rest, in page order", async () => {
     render(<SubmitPage />);
+
+    const proofCard = (await screen.findByTestId("proof-editor")).parentElement!;
+    expect(proofCard.className).not.toContain(FORM_INVALID_FIELD);
 
     fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
     expect(announced()).toHaveTextContent(
       "Title, Source file, Source URL, Proof, Coordinates, Conflict."
     );
+    expect(proofCard.className).toContain(FORM_INVALID_FIELD);
     expect(createEvent).not.toHaveBeenCalled();
   });
 

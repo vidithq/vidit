@@ -30,7 +30,7 @@ import {
   type CaseDetail,
 } from "@/lib/cases";
 import { downloadCaseOsa } from "@/lib/osa";
-import { renderProof } from "@/components/event/ProofBody";
+import { renderProof } from "@/components/records/ProofBody";
 import { profileHref } from "@/lib/routes";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 

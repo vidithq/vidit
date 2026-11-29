@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { AUTH_ROUTE_PREFIXES } from "@/lib/auth-routes";
 import { VIDIT_HOST as CANONICAL_HOST } from "@/lib/outbound";
 import { CSRF_COOKIE } from "@/lib/api-constants";
 
@@ -45,13 +46,7 @@ const PUBLIC_PREFIXES = [
   // An organization's page reads anonymously, like an analyst's profile.
   "/organizations",
   "/search",
-  "/login",
-  "/register",
-  "/registration-pending",
-  "/confirm-registration",
-  "/resend-confirmation",
-  "/forgot-password",
-  "/reset-password",
+  ...AUTH_ROUTE_PREFIXES,
   // The unsubscribe link of notification emails: the signed token stands in for a session.
   "/unsubscribe",
 ];

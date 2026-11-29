@@ -145,4 +145,21 @@ describe("useApiResource", () => {
     await act(async () => calls[0].reject("string reason"));
     expect(result.current.error?.message).toBe("Something went wrong.");
   });
+
+  it("supports a custom async loader with abort and refetch", async () => {
+    const customCalls: { key: string; signal: AbortSignal; resolve: (v: string) => void }[] = [];
+    const loader = (key: string, signal: AbortSignal) =>
+      new Promise<string>((resolve) => {
+        customCalls.push({ key, signal, resolve });
+      });
+    const { result } = renderHook(() => useApiResource<string>("custom:1", loader));
+    expect(customCalls).toHaveLength(1);
+    expect(calls).toHaveLength(0);
+
+    await act(async () => customCalls[0].resolve("loaded"));
+    expect(result.current.data).toBe("loaded");
+
+    act(() => result.current.refetch());
+    expect(customCalls).toHaveLength(2);
+  });
 });

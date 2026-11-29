@@ -3,7 +3,7 @@
 import { notFound } from "next/navigation";
 
 import { useRequireAuth } from "@/hooks/useRequireAuth";
-import { useAdmin } from "@/contexts/AdminContext";
+import { useAdmin } from "@/contexts/AuthContext";
 import { DetectionStatsPanel } from "@/components/admin/DetectionStatsPanel";
 import { ReportsPanel } from "@/components/admin/ReportsPanel";
 import { EventActionsPanel } from "@/components/admin/EventActionsPanel";

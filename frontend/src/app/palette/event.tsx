@@ -15,7 +15,7 @@ import {
   publishEventButton,
   requestWriteButton,
   usePublishAction,
-} from "@/components/event-form/PublishActions";
+} from "@/components/records/PublishActions";
 import { SourcesField } from "@/components/sources/SourcesField";
 import { eventPanelContent } from "@/components/event/EventDetailBody";
 import { MapPanelBody } from "@/components/map/MapSidePanel";

@@ -125,6 +125,14 @@ export function formatDistance(metres: number): string {
   return `${(metres / 1000).toFixed(1)} km`;
 }
 
+/** Bytes below 1 KB, then KB, then MB with one decimal below 100 MB. */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  const mb = bytes / (1024 * 1024);
+  return `${formatNumber(mb, { maximumFractionDigits: mb < 100 ? 1 : 0 })} MB`;
+}
+
 /** Split a sentinel-wrapped highlight string into alternating text and mark segments. The
  *  backend (`services/search.py`) wraps matches in STX / ETX (U+0002 / U+0003), control bytes
  *  absent from user text, and strips them from the source first, so a user can't plant

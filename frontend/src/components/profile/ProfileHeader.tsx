@@ -8,10 +8,15 @@ import { ARM_MS, useConfirmAction } from "@/hooks/useConfirmAction";
 import { newCaseHref } from "@/lib/cases";
 import { countLabel, formatDate } from "@/lib/format";
 import { splitLinks } from "@/lib/outbound";
-import type { OrganizationMembership } from "@/lib/organizations";
+import {
+  ROLE_LABEL,
+  organizationPath,
+  type OrganizationMembership,
+} from "@/lib/organizations";
 import type { FollowListKind, PublicProfile } from "@/lib/users";
 import type { ExternalLinks } from "@/types";
 import { Avatar } from "@/components/ui/Avatar";
+import { AvatarStack } from "@/components/ui/AvatarStack";
 import { Button } from "@/components/ui/Button";
 import { IconLink } from "@/components/ui/IconLink";
 import { FileManager } from "@/components/ui/FileManager";
@@ -21,7 +26,6 @@ import { ARMED_RING, TEXT_LINK } from "@/components/ui/styles";
 import { ACCEPTED_IMAGE_MIME } from "@/lib/mediaTypes";
 import { FollowListDialog } from "./FollowListDialog";
 import { LinkedAccountsLine } from "./LinkedAccounts";
-import { ProfileOrganizations } from "./ProfileOrganizations";
 import type { ProfileEditState } from "./useProfileEdit";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
@@ -100,7 +104,20 @@ export function ProfileIdentity({
           </button>,
           `Member since ${formatDate(profile.created_at)}`,
           ...(organizations?.length
-            ? [<ProfileOrganizations key="organizations" memberships={organizations} />]
+            ? [
+                <AvatarStack
+                  key="organizations"
+                  label="Organizations"
+                  items={organizations.map(({ organization, role }) => ({
+                    key: organization.slug,
+                    name: organization.name,
+                    avatarUrl: organization.avatar_url,
+                    variant: "organization",
+                    label: `${ROLE_LABEL[role]} of ${organization.name}`,
+                    href: organizationPath(organization.slug),
+                  }))}
+                />,
+              ]
             : []),
         ]}
       />
@@ -310,18 +327,16 @@ export function ProfileHeaderEditFields({
       <span className={FORM_LABEL}>Profile picture</span>
       <div className="mt-1">
         <FileManager
-          items={
+          item={
             item
-              ? [
-                  {
-                    ...item,
-                    onRemove: edit.removeShownAvatar,
-                    removeLabel: "Remove profile picture",
-                  },
-                ]
-              : []
+              ? {
+                  ...item,
+                  onRemove: edit.removeShownAvatar,
+                  removeLabel: "Remove profile picture",
+                }
+              : null
           }
-          onAddFiles={(files) => edit.setDraftAvatarFile(files[0] ?? null)}
+          onAddFile={(file) => edit.setDraftAvatarFile(file)}
           accept={ACCEPTED_IMAGE_MIME}
           addLabel="Add a picture"
           addHint="JPEG, PNG or WebP. Stored on Vidit and resized."

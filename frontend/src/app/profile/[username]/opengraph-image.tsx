@@ -1,5 +1,4 @@
 import { ogCount, ogProfileCounts, ogTruncate } from "@/lib/og";
-import { userPath, type PublicProfile, type UserStats } from "@/lib/users";
 
 import {
   OG_CONTENT_TYPE,
@@ -8,7 +7,7 @@ import {
   ogFailedReadResponse,
   ogImageResponse,
 } from "../../_og/card";
-import { ogImageDataUri, ogFetch } from "../../_og/data";
+import { fetchProfileOgData, ogImageDataUri } from "../../_og/data";
 import { PortfolioCard } from "../../_og/portfolio";
 
 export const runtime = "nodejs";
@@ -24,10 +23,7 @@ export default async function ProfileOpenGraphImage({
 }) {
   const { username } = await params;
 
-  const [profileRead, statsRead] = await Promise.all([
-    ogFetch<PublicProfile>(userPath(username)),
-    ogFetch<UserStats>(`${userPath(username)}/stats`),
-  ]);
+  const { profileRead, statsRead } = await fetchProfileOgData(username);
 
   if (profileRead.status === "missing") {
     return ogImageResponse(

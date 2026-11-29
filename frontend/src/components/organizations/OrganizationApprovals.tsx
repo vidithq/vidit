@@ -9,12 +9,18 @@ import {
   organizationApprovalsPath,
   type OrganizationApproval,
 } from "@/lib/approvals";
-import { ApprovalState } from "@/components/event/Approvals";
+import type { Approval } from "@/lib/approvals";
 import { Card } from "@/components/ui/Card";
 import { Item } from "@/components/ui/Item";
 import { LoadMoreRow } from "@/components/ui/LoadMoreRow";
+import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
+
+function ApprovalState({ approval }: { approval: Approval }) {
+  if (approval.current) return <Pill tone="accent">Current</Pill>;
+  return <Pill tone="neutral">Outdated</Pill>;
+}
 
 /** The approvals org managers placed in the organization's name, newest first. */
 export function OrganizationApprovals({ slug }: { slug: string }) {

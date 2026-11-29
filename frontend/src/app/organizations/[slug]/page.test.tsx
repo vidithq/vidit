@@ -11,7 +11,10 @@ vi.mock("next/navigation", () => ({
 }));
 
 const useAuth = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => useAuth() }));
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => useAuth(),
+  useAdmin: () => ({ isAdmin: false, loading: false }),
+}));
 
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));

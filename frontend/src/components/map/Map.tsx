@@ -5,7 +5,7 @@ import MapGL, { AttributionControl, NavigationControl, useMap } from "react-map-
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { StyleSpecification } from "maplibre-gl";
 
-import { useTheme } from "@/hooks/useTheme";
+import { useTheme } from "@/lib/theme";
 import type { CoordinatePair } from "@/lib/coordinates";
 import type { MapBounds } from "@/lib/viewport";
 import type { MapPoint } from "@/types";

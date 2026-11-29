@@ -27,17 +27,17 @@ const MAX_STACK = 50;
  * `useSearchParams()` is null during prerender, so the server pass returns `/map` before
  * touching `window`.
  */
-export function safeNext(raw: string | null): string {
-  if (!raw) return "/map";
-  if (!raw.startsWith("/")) return "/map";
-  if (typeof window === "undefined") return "/map";
+export function safeNext(raw: string | null, fallback = "/map"): string {
+  if (!raw) return fallback;
+  if (!raw.startsWith("/")) return fallback;
+  if (typeof window === "undefined") return fallback;
   let url: URL;
   try {
     url = new URL(raw, window.location.origin);
   } catch {
-    return "/map";
+    return fallback;
   }
-  if (url.origin !== window.location.origin) return "/map";
+  if (url.origin !== window.location.origin) return fallback;
   return url.pathname + url.search + url.hash;
 }
 

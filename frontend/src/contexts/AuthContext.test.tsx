@@ -12,7 +12,7 @@ vi.mock("@/lib/navigation", () => navigation);
 
 import { ApiError } from "@/lib/api";
 import { markSessionHeld, reportSessionRejected } from "@/lib/session";
-import { AuthProvider, useAuth } from "./AuthContext";
+import { AuthProvider, useAdmin, useAuth } from "./AuthContext";
 
 describe("AuthProvider logout", () => {
   it("clears the display cache, so the next account on this browser starts clean", async () => {
@@ -196,5 +196,37 @@ describe("AuthProvider and a session that ended between loads", () => {
     cookie.present = false;
     boot();
     expect(await screen.findByText("signed out")).toBeInTheDocument();
+  });
+});
+
+describe("useAdmin", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    cookie.present = true;
+  });
+
+  function AdminProbe() {
+    const { isAdmin, loading } = useAdmin();
+    return <p>{loading ? "loading" : isAdmin ? "admin" : "not admin"}</p>;
+  }
+
+  it("reads the role from the session and reports non-admins as not admin", async () => {
+    apiFetch.mockResolvedValue({ ...ANA, is_admin: true });
+    const adminView = render(
+      <AuthProvider>
+        <AdminProbe />
+      </AuthProvider>,
+    );
+    expect(screen.getByText("loading")).toBeInTheDocument();
+    expect(await screen.findByText("admin")).toBeInTheDocument();
+    adminView.unmount();
+
+    apiFetch.mockResolvedValue({ ...ANA, is_admin: false });
+    render(
+      <AuthProvider>
+        <AdminProbe />
+      </AuthProvider>,
+    );
+    expect(await screen.findByText("not admin")).toBeInTheDocument();
   });
 });

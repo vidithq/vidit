@@ -10,7 +10,7 @@ const KINDS = [
   { value: "article", label: "Article" },
 ];
 
-function Host({ single = false }: { single?: boolean }) {
+function Host({ single = false, clearable = false }: { single?: boolean; clearable?: boolean }) {
   const [selected, setSelected] = useState<string[]>([]);
   return (
     <OptionSearch
@@ -20,6 +20,7 @@ function Host({ single = false }: { single?: boolean }) {
       selected={selected}
       onChange={setSelected}
       single={single}
+      clearable={clearable}
     />
   );
 }
@@ -62,6 +63,13 @@ describe("<OptionSearch>", () => {
     expect(screen.queryByText("Drone")).not.toBeInTheDocument();
     expect(screen.getByText("Satellite")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove Satellite" })).not.toBeInTheDocument();
+  });
+
+  it("allows clearing the single pick when clearable is set", () => {
+    render(<Host single clearable />);
+    pick("Drone");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Drone" }));
+    expect(screen.queryByText("Drone")).not.toBeInTheDocument();
   });
 });
 

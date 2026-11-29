@@ -13,23 +13,16 @@ interface TitleFieldProps {
   invalid?: boolean;
   /** The id of the `<form>` the field joins from outside it. */
   form?: string;
-  /** What the field names, for assistive tech: *Title*, a site's *Name*. */
   label?: string;
   placeholder?: string;
   concept?: Concept;
   maxLength?: number;
 }
 
-/** The event forms' Title field, in the event title's place (`EventShell`'s `titleField`): the
- *  title's size, weight and line height, its label for assistive tech only, the `?` beside it.
- *  The site forms type the site's name in it, with their own `label`, `placeholder` and `?`.
- *
- *  The typed text starts where the event title's text starts: the box bleeds left by its border
- *  and padding (13px) and up and down by the same 5px, so the text sits on the title's line and
- *  the header keeps the title's height. It is a one-row textarea that grows a row per wrapped
- *  line (`field-sizing: content`), so a long title wraps on a phone like the event title. A title
- *  is one line: Enter adds none and submits the form the field joins, as a text input does.
- *  `maxLength` caps it, with no counter. */
+/**
+ * Editable record heading matching `PageShell` title alignment; Enter triggers `requestSubmit()` on
+ * the owning form without inserting a newline.
+ */
 export function TitleField({
   value,
   onChange,
@@ -61,8 +54,7 @@ export function TitleField({
         }}
         placeholder={placeholder}
         invalid={invalid}
-        // The bleed is the border plus the padding: `px-3` from `Input`'s `VARIANT.default`, `py-1`
-        // here. Mirrors Input.tsx VARIANT.default; change both.
+        // Negative bleed mirrors Input.tsx `VARIANT.default` (`px-3 py-1`) so text aligns with `PageShell` title.
         className={cn(
           PAGE_TITLE_TEXT,
           "-my-[5px] -ml-[13px] min-w-0 flex-1 resize-none py-1 field-sizing-content sm:text-xl",

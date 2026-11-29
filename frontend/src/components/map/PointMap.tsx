@@ -5,9 +5,8 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 
-import { usePalette } from "@/hooks/usePalette";
 import type { CoordinatePair } from "@/lib/coordinates";
-import { paletteMapColors } from "@/lib/palette";
+import { paletteMapColors, usePalette } from "@/lib/palette";
 import type { MapPoint } from "@/types";
 import { EMPTY_GEOJSON, POINT_LAYER, POINT_LAYERS, POINT_RADIUS, presentLayers } from "./layers";
 import Map from "./Map";

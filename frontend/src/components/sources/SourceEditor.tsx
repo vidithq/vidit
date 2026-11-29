@@ -3,9 +3,10 @@
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Download } from "lucide-react";
 
-import { CoordinateInputs } from "@/components/event-form/CoordinateInputs";
-import { MediaManager } from "@/components/event-form/MediaManager";
-import { LockedHint } from "@/components/event-form/fields/LockedHint";
+import { CoordinateInputs } from "@/components/records/CoordinateInputs";
+import { LockedHint } from "@/components/records/LockedHint";
+import { MediaManager } from "@/components/records/MediaManager";
+import { TagsField } from "@/components/records/TagsField";
 import {
   ArchiveBox,
   ArchiveSnapshotField,
@@ -23,7 +24,6 @@ import { LinkListInput } from "@/components/sources/LinkListInput";
 import { OptionSearch } from "@/components/ui/OptionSearch";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { Switch } from "@/components/ui/Switch";
-import { TagsField } from "@/components/event-form/TagPicker";
 import { cn } from "@/lib/cn";
 import { safeHostname } from "@/lib/format";
 import {
@@ -273,6 +273,7 @@ export function SourceEditor({
         <FieldLabel {...SOURCE_FIELDS.capture_device} htmlFor={id("capture_device")} />
         <OptionSearch
           single
+          clearable
           id={id("capture_device")}
           aria-label={`${name} capture device`}
           placeholder="Search capture devices"

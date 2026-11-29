@@ -55,6 +55,43 @@ export function OutboundLink({ href, children, ugc = false, ...rest }: OutboundL
   );
 }
 
+/** Dispatches internal app paths (`/`), external links (`<OutboundLink>`), and non-http schemes (`<a>`). */
+export function AppLink({
+  href,
+  external = false,
+  className,
+  onClick,
+  "aria-label": ariaLabel,
+  children,
+}: {
+  href: string;
+  external?: boolean;
+  className?: string;
+  onClick?: () => void;
+  "aria-label"?: string;
+  children: ReactNode;
+}) {
+  if (external) {
+    return (
+      <OutboundLink href={href} aria-label={ariaLabel} className={className}>
+        {children}
+      </OutboundLink>
+    );
+  }
+  if (href.startsWith("/")) {
+    return (
+      <Link href={href} aria-label={ariaLabel} className={className} onClick={onClick}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a href={href} aria-label={ariaLabel} className={className} onClick={onClick}>
+      {children}
+    </a>
+  );
+}
+
 function ConfirmedLink({
   href,
   rel,

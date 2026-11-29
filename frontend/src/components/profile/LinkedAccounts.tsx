@@ -11,7 +11,7 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { FieldError } from "@/components/ui/ErrorNotice";
 import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
-import { SectionHeading } from "@/components/ui/SectionHeading";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { FORM_LABEL } from "@/components/ui/form-styles";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import type { ProfileEditState } from "./useProfileEdit";
@@ -59,7 +59,7 @@ export function LinkedAccountsFields({ edit }: { edit: ProfileEditState }) {
 
   return (
     <Card as="section">
-      <SectionHeading title="Linked accounts" />
+      <SectionEyebrow variant="heading" title="Linked accounts" />
       <div className="space-y-3">
         {LINK_PLATFORMS.map((p) => {
           const Icon = p.Icon;

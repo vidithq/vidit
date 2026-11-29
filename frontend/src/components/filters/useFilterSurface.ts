@@ -10,7 +10,8 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 
-import { useFilterVocabulary } from "@/hooks/useFilterVocabulary";
+import { useApiResource } from "@/hooks/useApiResource";
+import type { Conflict, Tag } from "@/types";
 import {
   EMPTY_FILTERS,
   scopeState,
@@ -20,6 +21,16 @@ import {
   type Surface,
 } from "@/lib/filters";
 import type { FilterPanelProps } from "./FilterPanel";
+
+const NO_TAGS: Tag[] = [];
+const NO_CONFLICTS: Conflict[] = [];
+
+function useFilterVocabulary(): { tags: Tag[]; conflicts: Conflict[] } {
+  const { data: tags } = useApiResource<Tag[]>("/tags");
+  // Only conflicts carried by at least one live event, not the whole referential.
+  const { data: conflicts } = useApiResource<Conflict[]>("/conflicts?used=true");
+  return { tags: tags ?? NO_TAGS, conflicts: conflicts ?? NO_CONFLICTS };
+}
 
 /** Keeps a page's state and its URL in step, so a shared link, Back and Forward land on the same
  *  view. `query` is the URL's query string and `value` starts as `url.read` of it. A URL that

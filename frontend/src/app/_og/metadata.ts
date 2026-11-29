@@ -145,3 +145,11 @@ export function portfolioMetadata({
     },
   };
 }
+
+/** Keeps search engines from indexing superseded `/vN` copies while passing authority to canonical. */
+export function supersededVersionMetadata(canonicalHref: string): Metadata {
+  return {
+    robots: { index: false, follow: true },
+    alternates: { canonical: canonicalHref },
+  };
+}

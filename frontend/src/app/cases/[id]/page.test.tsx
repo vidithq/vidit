@@ -36,6 +36,9 @@ vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => useAuth() }));
 
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
+const actualApiResource = await vi.importActual<typeof import("@/hooks/useApiResource")>(
+  "@/hooks/useApiResource",
+);
 
 // The page walks the cursor once and hands that sequence to the map and the list.
 vi.mock("@/lib/cases", async (importOriginal) => ({
@@ -79,9 +82,12 @@ const ITEMS = [
   }),
 ];
 
-/** The one path the page reads: the case. */
-function mockReads(data: CaseDetail) {
-  useApiResource.mockImplementation(() => ({ data, error: null, loading: false, refetch: vi.fn() }));
+/** The one path the page reads: the case (while custom loader calls like useCaseSequence run real). */
+function mockReads(data: CaseDetail, refetch = vi.fn()) {
+  useApiResource.mockImplementation((path: string | null, loader?: never, fallback?: string) => {
+    if (loader) return actualApiResource.useApiResource(path, loader, fallback);
+    return { data, error: null, loading: false, refetch };
+  });
 }
 
 /** Render, then wait for the sequence walk: the map and the list draw from it. */
@@ -463,15 +469,13 @@ describe("CasePage", () => {
   it("lets the owner add and remove a collected source", async () => {
     useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
     const refetch = vi.fn();
-    useApiResource.mockImplementation(() => ({
-      data: {
+    mockReads(
+      {
         ...caseRow(),
         sources: [source({ id: "cs1", title: "Depot photo", role: null })],
       },
-      error: null,
-      loading: false,
       refetch,
-    }));
+    );
     vi.mocked(addCaseSource).mockResolvedValue(source({ id: "cs2", title: "New clip", role: null }));
     vi.mocked(removeCaseSource).mockResolvedValue(undefined);
 

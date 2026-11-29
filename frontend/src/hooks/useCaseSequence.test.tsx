@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchCaseSequence = vi.fn();
@@ -33,21 +33,36 @@ describe("useCaseSequence", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("reads nothing without an id, since the route params are not ready", () => {
-    const { result } = renderHook(() => useCaseSequence(""));
+  it("reads nothing without an id, and resets when id becomes empty", async () => {
+    const { result, rerender } = renderHook(
+      ({ id }: { id: string }) => useCaseSequence(id),
+      { initialProps: { id: "" } },
+    );
 
     expect(fetchCaseSequence).not.toHaveBeenCalled();
     expect(result.current.items).toBeNull();
+    expect(result.current.loading).toBe(true);
+
+    rerender({ id: "c1" });
+    await waitFor(() => expect(result.current.items).toEqual(ITEMS));
+
+    rerender({ id: "" });
+    expect(result.current.items).toBeNull();
+    expect(result.current.error).toBeNull();
   });
 
-  it("says what went wrong rather than waiting forever", async () => {
-    fetchCaseSequence.mockRejectedValue(new Error("Gone."));
+  it("says what went wrong rather than waiting forever and supports refetch", async () => {
+    fetchCaseSequence.mockRejectedValueOnce(new Error("Gone."));
 
     const { result } = renderHook(() => useCaseSequence("c1"));
 
-    await waitFor(() => expect(result.current.error).toBe("Gone."));
+    await waitFor(() => expect(result.current.error?.message).toBe("Gone."));
     expect(result.current.loading).toBe(false);
     expect(result.current.items).toBeNull();
+
+    fetchCaseSequence.mockResolvedValueOnce(ITEMS);
+    act(() => result.current.refetch());
+    await waitFor(() => expect(result.current.items).toEqual(ITEMS));
   });
 
   it("shows nothing of the case just left while the next one reads", async () => {
@@ -81,7 +96,7 @@ describe("useCaseSequence", () => {
       { initialProps: { id: "c1" } },
     );
 
-    await waitFor(() => expect(result.current.error).toBe("Gone."));
+    await waitFor(() => expect(result.current.error?.message).toBe("Gone."));
 
     fetchCaseSequence.mockResolvedValue(ITEMS);
     rerender({ id: "c2" });

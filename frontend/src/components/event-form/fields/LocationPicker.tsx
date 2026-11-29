@@ -3,8 +3,8 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 
-import { EventLocation } from "@/components/event/EventLocation";
-import { CoordinateInputs } from "@/components/event-form/CoordinateInputs";
+import { CoordinateInputs } from "@/components/records/CoordinateInputs";
+import { LocationCard } from "@/components/records/LocationCard";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { coordinatePair, pairInputs, type CoordinatePair } from "@/lib/coordinates";
 import { EVENT_FIELDS } from "@/lib/events";
@@ -56,7 +56,7 @@ export function LocationPicker({
   };
 
   return (
-    <EventLocation
+    <LocationCard
       field={
         <>
           <FieldLabel {...EVENT_FIELDS.coordinates} invalid={invalid} />

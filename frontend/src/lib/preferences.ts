@@ -13,6 +13,7 @@
 
 import { apiFetch } from "./api";
 import type { components } from "./api-types";
+import { createClientStore } from "./clientStorage";
 import { clearHelpHidden, getSavedHelpHidden, setHelpHidden } from "./helpPreference";
 import { clearPalette, getSavedPalette, setPalette } from "./palette";
 import { clearTheme, getSavedTheme, setTheme } from "./theme";
@@ -33,15 +34,12 @@ export function updatePreferences(body: UserPreferencesUpdate): Promise<UserPref
 // Bumped by every local change, so a pull that started before one cannot undo it.
 let localChanges = 0;
 
-const OWNER_KEY = "vidit:display-owner";
-
-function claimCache(userId: string): void {
-  try {
-    window.localStorage.setItem(OWNER_KEY, userId);
-  } catch {
-    // Storage unavailable (private window, blocked site data).
-  }
-}
+const ownerStore = createClientStore<string | null>({
+  key: "vidit:display-owner",
+  fallback: null,
+  parse: (value) => (typeof value === "string" && value !== "" ? value : null),
+  serialize: (value) => value ?? "",
+});
 
 /** Forget the cached display preferences and their owner: on sign-out and on account switch. */
 export function clearDisplay(): void {
@@ -49,11 +47,7 @@ export function clearDisplay(): void {
   clearPalette();
   clearTheme();
   clearHelpHidden();
-  try {
-    window.localStorage.removeItem(OWNER_KEY);
-  } catch {
-    // Storage unavailable.
-  }
+  ownerStore.clear();
 }
 
 /** Reconcile after sign-in, key by key. A value the account has saved wins and rewrites the
@@ -67,14 +61,9 @@ export async function syncDisplay(userId: string, signal: AbortSignal): Promise<
   if (!stored || signal.aborted || started !== localChanges) return;
 
   // A cache with no owner predates the tag; the first account to sync adopts it.
-  let owner: string | null = null;
-  try {
-    owner = window.localStorage.getItem(OWNER_KEY);
-  } catch {
-    owner = null;
-  }
+  const owner = ownerStore.saved();
   if (owner !== null && owner !== userId) clearDisplay();
-  claimCache(userId);
+  ownerStore.set(userId);
 
   const upload: DisplayPreferencesUpdate = {};
   const localPalette = getSavedPalette();
@@ -96,7 +85,7 @@ export function saveDisplay(
   change: DisplayPreferencesUpdate
 ): Promise<UserPreferences> {
   localChanges += 1;
-  claimCache(userId);
+  ownerStore.set(userId);
   if (change.palette) setPalette(change.palette);
   if (change.theme) setTheme(change.theme);
   if (typeof change.help_tooltips === "boolean") setHelpHidden(!change.help_tooltips);

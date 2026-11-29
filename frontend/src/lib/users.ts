@@ -60,6 +60,14 @@ export function deleteMyAvatar(): Promise<User> {
   return apiFetch<User>("/users/me/avatar", { method: "DELETE" });
 }
 
+export function followUser(username: string): Promise<void> {
+  return apiFetch(`${userPath(username)}/follow`, { method: "POST" });
+}
+
+export function unfollowUser(username: string): Promise<void> {
+  return apiFetch(`${userPath(username)}/follow`, { method: "DELETE" });
+}
+
 /** Shape of `GET /users/{username}`. Aliased from the generated `UserProfile`, except
  *  `external_links`, kept as the narrow per-platform `ExternalLinks`. */
 export type PublicProfile = Omit<

@@ -7,8 +7,7 @@ import { useApiResource } from "@/hooks/useApiResource";
 import { creditProps } from "@/lib/geolocatorCredit";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { PageError, PageLoading } from "@/components/ui/PageShell";
-import { eventPageSlots } from "@/components/event/EventDetailBody";
-import { eventLocation } from "@/components/event/EventLocation";
+import { eventLocation, eventPageSlots } from "@/components/event/EventDetailBody";
 import { EventShell } from "@/components/event/EventShell";
 import { useEventActions, type ActionSurface } from "@/components/event/useEventActions";
 

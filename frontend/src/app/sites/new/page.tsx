@@ -1,14 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 
-import { EventSection } from "@/components/event/EventLayout";
-import { EventShell } from "@/components/event/EventShell";
+import { usePublishAction } from "@/components/records/PublishActions";
+import { RecordShell } from "@/components/records/RecordShell";
+import { SectionHeader } from "@/components/records/SectionHeader";
 import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Callout } from "@/components/ui/Callout";
+import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { PageColumns, PageLoading } from "@/components/ui/PageShell";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { SiteKindCard, SiteNameField } from "@/components/sites/SiteFormFields";
@@ -82,6 +84,7 @@ function OverlapWarning({ overlaps }: { overlaps: SiteOverlap[] }) {
  * existing site raises a warning naming both shares. One `POST /sites` writes it all.
  */
 export default function NewSitePage() {
+  const formId = useId();
   const router = useRouter();
   const { user, loading } = useRequireAuth();
   const { viewState } = useMapState();
@@ -134,79 +137,87 @@ export default function NewSitePage() {
     },
   );
 
-  const submit = () => {
-    setAttempt((n) => n + 1);
-    if (missing.length > 0) return;
-    if (source.held) {
+  const write = usePublishAction({
+    check: () => {
+      setAttempt((n) => n + 1);
+      if (missing.length > 0) return false;
       create.setError(source.held);
-      return;
-    }
-    void create.run();
-  };
+      return source.held === null;
+    },
+    write: () => void create.run(),
+  });
 
   if (loading || !user) return <PageLoading />;
 
   return (
-    <EventShell
+    <RecordShell
       title="New site"
-      titleField={<SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} />}
+      titleField={
+        <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
+      }
       backFallback="/map"
       actions={{
         pinned: (
           <SiteWriteActions
+            action={write}
             label="Create the site"
             busyLabel="Creating…"
-            action="newSite"
+            icon="newSite"
             missing={missing}
-            attempt={attempt}
             busy={create.loading}
             error={create.error}
-            onWrite={submit}
+            form={formId}
           />
         ),
+        below: <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing : []} />,
       }}
-      panels={
-        <PageColumns
-          main={
-            <>
-              <SourcesRow count={1} invalid={flagged && source.missing.length > 0}>
-                <SiteSourceEditor state={source} flagged={flagged} name={sourceName(0)} />
-              </SourcesRow>
-            </>
-          }
-          side={
-            <>
-              <EventSection
-                name="location"
-                concept="site_location"
-                besideScroller
-                slot={{
-                  invalid: flagged && !zone,
-                  content: (
-                    <div className="space-y-3">
-                      <ZoneEditor
-                        label="Contour"
-                        history={history}
-                        center={{ lat: viewState.latitude, lng: viewState.longitude, zoom: viewState.zoom }}
-                        invalid={flagged && !zone}
-                      />
-                      <OverlapWarning overlaps={overlaps} />
-                    </div>
-                  ),
-                }}
-              />
-              <EventSection
-                name="details"
-                concept="site_details"
-                slot={{
-                  invalid: flagged && !kind,
-                  content: <SiteKindCard value={kind} onChange={setKind} invalid={flagged && !kind} />,
-                }}
-              />
-            </>
-          }
-        />
-      }
-    />
+      form={{
+        id: formId,
+        noValidate: true,
+        onSubmit: (e) => {
+          e.preventDefault();
+          if (!create.loading) write.attempt();
+        },
+      }}
+    >
+      <PageColumns
+        main={
+          <SourcesRow count={1} invalid={flagged && source.missing.length > 0}>
+            <SiteSourceEditor state={source} flagged={flagged} name={sourceName(0)} />
+          </SourcesRow>
+        }
+        side={
+          <>
+            <SectionHeader
+              name="location"
+              concept="site_location"
+              besideScroller
+              slot={{
+                invalid: flagged && !zone,
+                content: (
+                  <div className="space-y-3">
+                    <ZoneEditor
+                      label="Contour"
+                      history={history}
+                      center={{ lat: viewState.latitude, lng: viewState.longitude, zoom: viewState.zoom }}
+                      invalid={flagged && !zone}
+                    />
+                    <OverlapWarning overlaps={overlaps} />
+                  </div>
+                ),
+              }}
+            />
+            <SectionHeader
+              name="details"
+              concept="site_details"
+              slot={{
+                invalid: flagged && !kind,
+                content: <SiteKindCard value={kind} onChange={setKind} invalid={flagged && !kind} />,
+              }}
+            />
+          </>
+        }
+      />
+    </RecordShell>
   );
 }

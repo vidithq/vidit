@@ -6,14 +6,15 @@ import { useRouter } from "next/navigation";
 import { ApiError } from "@/lib/api";
 
 import { EventFormShell, useEventForm } from "@/components/event-form/EventFormFields";
-import type { TaxonomyState } from "@/components/event-form/TaxonomyFields";
+import type { TaxonomyState } from "@/hooks/useTaxonomy";
 import {
   PUBLISH_CONFIRM,
   PublishActions,
   SAVING_LABEL,
   publishEventButton,
   requestWriteButton,
-} from "@/components/event-form/PublishActions";
+} from "@/components/records/PublishActions";
+import { VersionNotePanel } from "@/components/records/VersionNotePanel";
 import { WRITE_FALLBACK, useEventWrite, writeGroup } from "@/components/event-form/useEventWrite";
 
 import { RemoveButton } from "@/components/ui/RemoveButton";
@@ -23,7 +24,6 @@ import {
   useDraftGeolocatorsByline,
 } from "@/components/event/useGeolocatorsByline";
 import { useDetectionsCount } from "@/contexts/DetectionsContext";
-import { VersionNotePanel } from "@/components/event/VersionNotePanel";
 import {
   hasVersionChanges,
   nothingChangedMessage,

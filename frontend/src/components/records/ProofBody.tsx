@@ -6,14 +6,12 @@ import parse, {
   type HTMLReactParserOptions,
 } from "html-react-parser";
 
-import { ProofImage } from "@/components/event/ProofImage";
+import { ProofImage } from "@/components/records/ProofImage";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { PROOF_TEXT_TAGS } from "@/lib/api-constants";
 import { isElement, isSafeImageSrc, isSafeLinkHref, isText } from "@/lib/proofHtml";
 
-/** The read view's class per tag the sanitizer keeps (`a` and `img` render as components), so
- *  a tag the backend adds fails the type-check. Any other tag renders its children only. */
 const TAG_CLASSES: Record<Exclude<(typeof PROOF_TEXT_TAGS)[number], "a">, string | undefined> = {
   p: undefined,
   h2: "text-xl font-bold mt-4 mb-2",
@@ -33,8 +31,6 @@ const TAG_CLASSES: Record<Exclude<(typeof PROOF_TEXT_TAGS)[number], "a">, string
 
 const VOID_TAGS = new Set(["hr", "br"]);
 
-/** Options passed down, never inspected per node. `gateImages` carries `is_graphic` to the
- *  leaf that paints pixels, so proof imagery gets the same age confirmation as source media. */
 interface ProofRenderOptions {
   gateImages?: boolean;
 }
@@ -49,7 +45,6 @@ function parserOptions({ gateImages }: ProofRenderOptions): HTMLReactParserOptio
   const options: HTMLReactParserOptions = {
     replace(node) {
       if (isText(node)) return undefined;
-      // A script or style node is typed apart from "tag", so it drops with its text.
       if (!isElement(node)) return <></>;
       const children = () => domToReact(node.children as DOMNode[], options);
       const { name, attribs } = node;
@@ -57,8 +52,6 @@ function parserOptions({ gateImages }: ProofRenderOptions): HTMLReactParserOptio
       if (name === "img") {
         const src = attribs.src;
         if (!src || !isSafeImageSrc(src)) return <></>;
-        // The one interactive leaf: a click opens the shared MediaLightbox (evidence is only
-        // auditable at full size). See ProofImage.
         return <ProofImage src={src} alt={attribs.alt ?? ""} isGraphic={gateImages} />;
       }
       if (name === "a") {
@@ -86,8 +79,6 @@ function parserOptions({ gateImages }: ProofRenderOptions): HTMLReactParserOptio
   return options;
 }
 
-/** A stored proof or case description (server-sanitized HTML) as React: allowlisted tags
- *  only, every attribute dropped but a safe link href and a safe image src. */
 export function renderProof(
   html: string | null,
   options: ProofRenderOptions = {},

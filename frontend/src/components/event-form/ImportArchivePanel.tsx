@@ -6,7 +6,7 @@ import { ExternalLink, FileArchive, ShieldCheck, Upload } from "lucide-react";
 
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { SectionHeading } from "@/components/ui/SectionHeading";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { FileManager } from "@/components/ui/FileManager";
@@ -27,22 +27,13 @@ import {
   enqueueArchiveImport,
   presignArchiveUpload,
   uploadArchive,
-} from "@/lib/events";
+} from "@/lib/archiveImport";
 import type { ArchiveImportJob } from "@/types";
-import type { ImportShell } from "./ImportPostPanel";
-import { countLabel, formatNumber, pluralNoun } from "@/lib/format";
+import type { ImportShell } from "./importShell";
+import { countLabel, formatFileSize, formatNumber, pluralNoun } from "@/lib/format";
 import { detectionsQueueHref } from "@/lib/routes";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
-
-/** Bytes below 1 KB, then KB, then MB with one decimal below 100 MB. */
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  const mb = n / (1024 * 1024);
-  return `${formatNumber(mb, {
-    maximumFractionDigits: mb < 100 ? 1 : 0,
-  })} MB`;
-}
+import { FilePreviewCard } from "@/components/records/FilePreviewCard";
 
 /** The finished run in one line; only non-zero counts appear. */
 function importSummary(job: ArchiveImportJob): string {
@@ -226,7 +217,7 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
   const body = (
     <div className="space-y-6">
       <section className="space-y-3">
-        <SectionHeading title="How to export from X" />
+        <SectionEyebrow variant="heading" title="How to export from X" />
         <NumberedSteps steps={STEPS} variant="boxed" />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
           <span className="inline-flex items-center gap-1.5 text-neutral-400">
@@ -256,40 +247,31 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
         noValidate
       >
         <FileManager
-          items={
+          item={
             file
-              ? [
-                  {
-                    key: file.name,
-                    content: (
-                      <Card className="w-60 max-w-full space-y-0 overflow-hidden p-0">
-                        <div className="flex aspect-video items-center justify-center bg-neutral-950">
-                          <FileArchive size={44} strokeWidth={1.3} className="text-orange-400" />
-                        </div>
-                        <div className="border-t border-neutral-800 px-3 py-2">
-                          <p className="truncate text-sm text-neutral-100">{file.name}</p>
-                          <p className="text-xs text-neutral-500">
-                            {formatBytes(file.size)} · ready to import
-                          </p>
-                        </div>
-                      </Card>
-                    ),
-                    onRemove: () => {
-                      setFile(null);
-                      setPhase("strip");
-                      setResult(null);
-                      setLiveJob(null);
-                      setUploadBytes(null);
-                    },
-                    removeLabel: "Remove file",
+              ? {
+                  key: file.name,
+                  content: (
+                    <FilePreviewCard
+                      icon={<FileArchive size={44} strokeWidth={1.3} className="text-orange-400" />}
+                      filename={file.name}
+                      detail={`${formatFileSize(file.size)} · ready to import`}
+                    />
+                  ),
+                  onRemove: () => {
+                    setFile(null);
+                    setPhase("strip");
+                    setResult(null);
+                    setLiveJob(null);
+                    setUploadBytes(null);
                   },
-                ]
-              : []
+                  removeLabel: "Remove file",
+                }
+              : null
           }
-          onAddFiles={(files) => {
-            const picked = files[0] ?? null;
-            const zip = picked !== null && isZipFile(picked);
-            setRefused(picked !== null && !zip);
+          onAddFile={(picked) => {
+            const zip = isZipFile(picked);
+            setRefused(!zip);
             setFile(zip ? picked : null);
             setPhase("strip");
             setResult(null);
@@ -321,7 +303,7 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
                     ? {
                         progress:
                           uploadBytes.total > 0 ? uploadBytes.loaded / uploadBytes.total : 0,
-                        detail: `${formatBytes(uploadBytes.loaded)} of ${formatBytes(uploadBytes.total)}`,
+                        detail: `${formatFileSize(uploadBytes.loaded)} of ${formatFileSize(uploadBytes.total)}`,
                       }
                     : {}),
                 },

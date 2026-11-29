@@ -8,7 +8,8 @@ import { createEvent, createEventRequest } from "@/lib/events";
 import { draftUrls } from "@/lib/sources";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { ImportArchivePanel } from "@/components/event-form/ImportArchivePanel";
-import { ImportPostPanel, type ImportShell } from "@/components/event-form/ImportPostPanel";
+import { ImportPostPanel } from "@/components/event-form/ImportPostPanel";
+import type { ImportShell } from "@/components/event-form/importShell";
 import { SubmitChooser } from "@/components/event-form/SubmitChooser";
 import { OsaImportCard } from "@/components/osa/OsaImportCard";
 import { EventFormShell, useEventForm } from "@/components/event-form/EventFormFields";
@@ -19,7 +20,7 @@ import {
   REQUEST_CONFIRM,
   publishEventButton,
   requestWriteButton,
-} from "@/components/event-form/PublishActions";
+} from "@/components/records/PublishActions";
 import { WRITE_FALLBACK, useEventWrite, writeGroup } from "@/components/event-form/useEventWrite";
 import { useDraftGeolocatorsByline } from "@/components/event/useGeolocatorsByline";
 import { DuplicateProbe } from "@/components/event-form/fields/DuplicateProbe";
@@ -171,7 +172,7 @@ function SubmitForm() {
   );
   if (mode === "xpost") return <ImportPostPanel username={user.username} shell={importShell} />;
   if (mode === "bulk") return <ImportArchivePanel username={user.username} shell={importShell} />;
-  if (mode === "osa") return <OsaImportCard shell={importShell} />;
+  if (mode === "osa") return <OsaImportCard username={user.username} shell={importShell} />;
 
   return (
     <PageShell title="Submit" column="wide">

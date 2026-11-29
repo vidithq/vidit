@@ -7,21 +7,33 @@ import { useApiResource } from "@/hooks/useApiResource";
 import type { Conflict, Tag } from "@/types";
 import type { ReadableError } from "@/lib/errors";
 
-/**
- * The taxonomy fetches the event forms read: `useTaxonomy` owns them and says whether the
- * taxonomy is usable (the forms need the conflicts before the floor can be judged). The Details
- * card (`DetailsFields`) renders them; the form keeps the selection state. The source editors
- * read the same tag lists.
- */
+/** Fetches the full conflict list and suggested conflicts for selectors. */
+export function useConflicts(enabled = true) {
+  const {
+    data: conflictsData,
+    error: conflictsError,
+    refetch: reloadConflicts,
+  } = useApiResource<Conflict[]>(enabled ? "/conflicts" : null);
+  const { data: suggestedConflictsData } = useApiResource<Conflict[]>(
+    enabled ? "/conflicts/suggested" : null,
+  );
+
+  // Stable references: `?? []` would mint a new array each render.
+  const conflicts = useMemo(() => conflictsData ?? [], [conflictsData]);
+  const suggestedConflicts = useMemo(
+    () => suggestedConflictsData ?? [],
+    [suggestedConflictsData],
+  );
+
+  return { conflicts, suggestedConflicts, conflictsError, reloadConflicts };
+}
 
 export interface TaxonomyState {
   /** Fetched whole once (~800 rows), filtered client-side. */
   conflicts: Conflict[];
   /** `GET /conflicts/suggested`, empty until loaded or when the load fails. */
   suggestedConflicts: Conflict[];
-  /** Null once the conflicts are loaded; otherwise the message to surface. A pending or failed
-   *  load is recoverable, not a missing field: judging the floor against an empty list would
-   *  report the conflict missing. */
+  /** Null once the conflicts are loaded; otherwise the message to surface. */
   blockedMessage: string | null;
   /** Live tags plus the pickers' local appends (a new tag lands without a refetch). */
   tags: Tag[];
@@ -32,26 +44,13 @@ export interface TaxonomyState {
   conflictsError: ReadableError | null;
 }
 
+/** Fetches conflict and tag vocabularies shared across event forms and review queues. */
 export function useTaxonomy(enabled = true): TaxonomyState {
   // useState, not useApiResource: the pickers append created tags via setTags.
   const [tags, setTags] = useState<Tag[]>([]);
-  const {
-    data: conflictsData,
-    error: conflictsError,
-    refetch: reloadConflicts,
-  } = useApiResource<Conflict[]>(enabled ? "/conflicts" : null);
-
-  const { data: suggestedConflictsData } = useApiResource<Conflict[]>(
-    enabled ? "/conflicts/suggested" : null,
-  );
+  const { conflicts, suggestedConflicts, conflictsError, reloadConflicts } =
+    useConflicts(enabled);
   const { data: suggestedData } = useApiResource<Tag[]>(enabled ? "/tags/suggested" : null);
-
-  // Stable references: `?? []` would mint a new array each render.
-  const conflicts = useMemo(() => conflictsData ?? [], [conflictsData]);
-  const suggestedConflicts = useMemo(
-    () => suggestedConflictsData ?? [],
-    [suggestedConflictsData],
-  );
   const suggestedTags = useMemo(() => suggestedData ?? [], [suggestedData]);
 
   useEffect(() => {

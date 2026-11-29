@@ -10,9 +10,9 @@ import {
   type Site,
   type SiteVersion,
 } from "@/lib/sites";
-import { VersionBanner } from "@/components/event/VersionBanner";
-import { VersionGate } from "@/components/event/VersionGate";
-import { VersionSelector } from "@/components/event/VersionSelector";
+import { VersionBanner } from "@/components/records/VersionBanner";
+import { VersionGate } from "@/components/records/VersionGate";
+import { VersionSelector } from "@/components/records/VersionSelector";
 import { SiteBody } from "@/components/sites/SiteBody";
 import { PageShell } from "@/components/ui/PageShell";
 

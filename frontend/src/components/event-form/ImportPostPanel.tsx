@@ -1,9 +1,10 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import type { ImportShell } from "@/components/event-form/importShell";
 import { ActionIcon, Button, buttonClasses, type ButtonAction } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { FieldHelp } from "@/components/ui/FieldHelp";
@@ -17,9 +18,6 @@ import { detectionsQueueHref, eventHref, requestHref } from "@/lib/routes";
 import type { EventDetail, TweetImportOutcome } from "@/types";
 import { countLabel } from "@/lib/format";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
-
-/** How an import entry fills its page: the submit button for the actions, the entry for the body. */
-export type ImportShell = (slots: { actions: ReactNode; body: ReactNode }) => ReactNode;
 
 function outcomeSummary(outcome: TweetImportOutcome): string {
   if (outcome.created.length === 0 && outcome.updated.length === 0 && outcome.skipped.length > 0) {

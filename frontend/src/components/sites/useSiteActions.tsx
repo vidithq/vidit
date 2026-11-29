@@ -3,8 +3,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { Eye, ImagePlus, Link2, SquarePen } from "lucide-react";
 
-import { useAuth } from "@/contexts/AuthContext";
-import { useAdmin } from "@/contexts/AdminContext";
+import { useAdmin, useAuth } from "@/contexts/AuthContext";
 import { useMutation } from "@/hooks/useMutation";
 import { setSiteModeration } from "@/lib/admin";
 import { apiFetch } from "@/lib/api";
@@ -25,7 +24,7 @@ import { searchPickableEvents } from "@/lib/cases";
 import { formatDate } from "@/lib/format";
 import { eventItem } from "@/components/items";
 import type { EventDetail } from "@/types";
-import { VersionSelector } from "@/components/event/VersionSelector";
+import { VersionSelector } from "@/components/records/VersionSelector";
 import { ShareControl } from "@/components/share/ShareControl";
 import { useReportContent } from "@/components/report/useReportContent";
 import { Button } from "@/components/ui/Button";

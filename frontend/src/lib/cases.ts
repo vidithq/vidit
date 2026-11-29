@@ -3,6 +3,7 @@ import type { components } from "./api-types";
 import { EVENT_TITLE_MAX_LEN, eventListPath } from "./events";
 import { countLabel, formatDate } from "./format";
 import { eventFilterFields, hitsOf, search, type EventFilterParams } from "./search";
+import { safeNext } from "./navigation";
 import type { Source } from "./sources";
 import type {
   EventDetail,
@@ -325,8 +326,7 @@ export function readSelectionHandoff(token: string): SelectionHandoff | null {
     );
     if (Date.now() - parsed.at > HANDOFF_TTL_MS) return null;
     // An in-app path only, so a planted entry cannot send Cancel off the site.
-    const from =
-      typeof parsed.from === "string" && /^\/(?!\/)/.test(parsed.from) ? parsed.from : "/search";
+    const from = typeof parsed.from === "string" ? safeNext(parsed.from, "/search") : "/search";
     return { target: parsed.target, count: parsed.count, from, rows };
   } catch {
     return null;

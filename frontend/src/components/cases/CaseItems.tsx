@@ -9,6 +9,7 @@ import { Item } from "@/components/ui/Item";
 import { LoadMoreRow } from "@/components/ui/LoadMoreRow";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { eventItem } from "@/components/items";
+import type { ReadableError } from "@/lib/errors";
 import { profileSearchHref } from "@/lib/search";
 import type { EventListItem } from "@/types";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -45,7 +46,7 @@ export function CaseItems({
   items: EventListItem[];
   isOwner: boolean;
   loading: boolean;
-  error: string | null;
+  error: ReadableError | string | null;
   /** The item the reader stands on, 1-based. */
   step: number;
   onStep: (step: number) => void;

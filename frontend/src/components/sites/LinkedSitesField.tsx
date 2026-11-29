@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 
-import { EventSection } from "@/components/event/EventLayout";
+import { SectionHeader } from "@/components/records/SectionHeader";
 import { Card } from "@/components/ui/Card";
 import { Item } from "@/components/ui/Item";
 import { RemoveButton } from "@/components/ui/RemoveButton";
@@ -108,7 +108,7 @@ export function LinkedSitesField({
   };
 
   return (
-    <EventSection
+    <SectionHeader
       name="sites"
       slot={{
         invalid,

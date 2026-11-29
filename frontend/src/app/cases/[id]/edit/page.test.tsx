@@ -20,6 +20,9 @@ vi.mock("@/components/editor/RichTextEditor", () => import("@/test/richTextEdito
 
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
+const actualApiResource = await vi.importActual<typeof import("@/hooks/useApiResource")>(
+  "@/hooks/useApiResource",
+);
 
 vi.mock("@/lib/cases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/cases")>()),
@@ -67,12 +70,15 @@ function mockBrowse(items: unknown[]) {
 
 /** The page's read: the case it edits, served at its own path only. */
 function mockRead(data: Case | null, error: string | null = null) {
-  useApiResource.mockImplementation((path: string | null) => ({
-    data: path === "/cases/c1" ? data : null,
-    error: path === "/cases/c1" ? error : null,
-    loading: false,
-    refetch: vi.fn(),
-  }));
+  useApiResource.mockImplementation((path: string | null, loader?: never, fallback?: string) => {
+    if (loader) return actualApiResource.useApiResource(path, loader, fallback);
+    return {
+      data: path === "/cases/c1" ? data : null,
+      error: path === "/cases/c1" ? error : null,
+      loading: false,
+      refetch: vi.fn(),
+    };
+  });
 }
 
 /** The case the page opens on, served for `c1` only: the picker's first-block rows and the

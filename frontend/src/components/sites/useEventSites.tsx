@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Link2 } from "lucide-react";
 
-import { EventSection } from "@/components/event/EventLayout";
+import { SectionHeader } from "@/components/records/SectionHeader";
 import { Button } from "@/components/ui/Button";
 import { DetailCard } from "@/components/ui/DetailRow";
 import { Item } from "@/components/ui/Item";
@@ -64,7 +64,7 @@ export function useEventSites(event: EventDetail | null): {
   const rows = links.data ?? [];
 
   const block = (rows.length > 0 || links.error) && (
-    <EventSection
+    <SectionHeader
       name="sites"
       slot={{
         content: (

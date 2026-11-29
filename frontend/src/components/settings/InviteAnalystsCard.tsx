@@ -28,39 +28,6 @@ import { LIST_TILE } from "@/components/ui/form-styles";
 import { blankFields, useIncompleteForm } from "@/hooks/useIncompleteForm";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 
-/** `copiedOnMint` holds while the mint's own copy of this link flashes. */
-function CopyLink({ code, copiedOnMint }: { code: SponsoredInviteCode; copiedOnMint: boolean }) {
-  const { copied, copy } = useCopyToClipboard();
-  return (
-    <CopyButton
-      label={`Copy the invite link for @${code.x_handle}`}
-      announce="Link copied"
-      icon={<Copy size={14} />}
-      copied={copied || copiedOnMint}
-      onClick={() => void copy(code.link)}
-    />
-  );
-}
-
-function RevokeCode({
-  code,
-  disabled,
-  onRevoke,
-}: {
-  code: SponsoredInviteCode;
-  disabled: boolean;
-  onRevoke: (id: string) => void;
-}) {
-  return (
-    <ConfirmButton
-      icon
-      label={`Revoke the invite code for @${code.x_handle}`}
-      disabled={disabled}
-      onConfirm={() => onRevoke(code.id)}
-    />
-  );
-}
-
 /** Invite an analyst: mint a single-use code bound to their X handle, which copies the register
  *  link, follow every code you minted, and revoke an active one. The mint form shows only while an
  *  admin leaves minting on. */
@@ -69,7 +36,9 @@ export function InviteAnalystsCard() {
   const [handle, setHandle] = useState("");
   // Shown at the top of the list until the refetch returns it, so its copy flash is visible.
   const [minted, setMinted] = useState<SponsoredInviteCode | null>(null);
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const mintCopy = useCopyToClipboard();
+  const rowCopy = useCopyToClipboard();
   const incomplete = useIncompleteForm<"handle">();
 
   const mint = useMutation(() => mintInviteCode(handle.trim()), {
@@ -168,16 +137,26 @@ export function InviteAnalystsCard() {
               </span>
               {code.status === "active" && (
                 <>
-                  <CopyLink
-                    code={code}
-                    copiedOnMint={mintCopy.copied && code.id === minted?.id}
+                  <CopyButton
+                    label={`Copy the invite link for @${code.x_handle}`}
+                    announce="Link copied"
+                    icon={<Copy size={14} />}
+                    copied={
+                      (rowCopy.copied && copiedCodeId === code.id) ||
+                      (mintCopy.copied && code.id === minted?.id)
+                    }
+                    onClick={() => {
+                      setCopiedCodeId(code.id);
+                      void rowCopy.copy(code.link);
+                    }}
                   />
-                  <RevokeCode
-                    code={code}
+                  <ConfirmButton
+                    icon
+                    label={`Revoke the invite code for @${code.x_handle}`}
                     disabled={revoke.loading}
-                    onRevoke={(id) => {
+                    onConfirm={() => {
                       mint.reset();
-                      void revoke.run(id);
+                      void revoke.run(code.id);
                     }}
                   />
                 </>

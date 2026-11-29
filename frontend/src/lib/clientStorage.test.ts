@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createAttributePreference } from "./attributePreference";
+import { createClientStore } from "./clientStorage";
 
 type Choice = "a" | "b";
 
 function makePref() {
-  return createAttributePreference<Choice>({
+  return createClientStore<Choice>({
     key: "vidit:test-pref",
     attribute: "testPref",
     event: "vidit:test-pref-changed",
     fallback: "a",
-    isValid: (v): v is Choice => v === "a" || v === "b",
+    parse: (v): Choice | null => (v === "a" || v === "b" ? v : null),
   });
 }
 
@@ -20,7 +20,7 @@ afterEach(() => {
   delete document.documentElement.dataset.testPref;
 });
 
-describe("createAttributePreference", () => {
+describe("createClientStore", () => {
   it("returns the in-memory value when localStorage.setItem throws QuotaExceededError", () => {
     window.localStorage.setItem("vidit:test-pref", "a");
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
@@ -50,5 +50,25 @@ describe("createAttributePreference", () => {
     pref.clear();
     expect(pref.saved()).toBeNull();
     expect(pref.get()).toBe("a");
+  });
+
+  it("caches parsed JSON snapshots until the underlying raw string changes", () => {
+    const store = createClientStore<{ count: number }>({
+      key: "vidit:test-json",
+      format: "json",
+      fallback: { count: 0 },
+      parse: (v) =>
+        v && typeof v === "object" && typeof (v as { count?: unknown }).count === "number"
+          ? { count: (v as { count: number }).count }
+          : null,
+    });
+
+    window.localStorage.setItem("vidit:test-json", JSON.stringify({ count: 3 }));
+    const first = store.get();
+    expect(first).toEqual({ count: 3 });
+    expect(store.get()).toBe(first);
+
+    window.localStorage.setItem("vidit:test-json", "not json");
+    expect(store.get()).toEqual({ count: 0 });
   });
 });

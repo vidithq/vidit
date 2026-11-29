@@ -20,8 +20,9 @@ import {
   toBboxParam,
   type MapBounds,
 } from "@/lib/viewport";
-import { DetailSidePanel } from "@/components/map/DetailSidePanel";
+import { eventPanelContent } from "@/components/event/EventDetailBody";
 import { MapFilters } from "@/components/map/MapFilters";
+import { MapSidePanel } from "@/components/map/MapSidePanel";
 import { inWindow, showScope, splitShow, type FilterState } from "@/lib/filters";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { SitePanel, SitePreview } from "@/components/map/SitePanel";
@@ -263,10 +264,11 @@ export default function HomePage() {
 
       {/* One side panel slot: the event or the site selected, both on `MapSidePanel`. */}
       {selectedId ? (
-        <DetailSidePanel
+        <MapSidePanel
           // Keyed by event so per-event state (report form, optimistic flags) starts clean.
           key={selectedId}
           resource={detail}
+          content={eventPanelContent}
           onClose={() => setSelectedId(null)}
         />
       ) : sitesShown && selectedSiteId ? (

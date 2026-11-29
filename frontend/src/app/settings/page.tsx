@@ -6,7 +6,6 @@ import { apiFetch } from "@/lib/api";
 import { PASSWORD_MAX_BYTES, validatePasswordChange } from "@/lib/auth";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
-import { AccountXHandle } from "@/components/settings/AccountXHandle";
 import { ApiTokensCard } from "@/components/settings/ApiTokensCard";
 import { InviteAnalystsCard } from "@/components/settings/InviteAnalystsCard";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
@@ -26,10 +25,9 @@ import { PreferenceText, ToggleRow } from "@/components/ui/ToggleRow";
 import type { Concept } from "@/lib/fieldHelp";
 import { useFlash } from "@/hooks/useFlash";
 import { blankFields, useIncompleteForm } from "@/hooks/useIncompleteForm";
-import { useHelpHidden } from "@/hooks/useHelpHidden";
-import { usePalette } from "@/hooks/usePalette";
-import { PALETTES } from "@/lib/palette";
-import { useTheme } from "@/hooks/useTheme";
+import { useHelpHidden } from "@/lib/helpPreference";
+import { PALETTES, usePalette } from "@/lib/palette";
+import { useTheme } from "@/lib/theme";
 import { useApiResource } from "@/hooks/useApiResource";
 import { NOTIFICATION_KIND_COPY, type NotificationKind } from "@/lib/notifications";
 import {
@@ -216,7 +214,14 @@ export default function SettingsPage() {
               </p>
             </div>
           </div>
-          <AccountXHandle xHandle={user.x_handle} />
+          <div className="space-y-3 border-t border-neutral-800 pt-4 text-sm">
+            <div>
+              <FieldLabel label="X handle" concept="x_handle" />
+              <p className={`mt-0.5 ${user.x_handle ? "text-neutral-100" : "text-neutral-500"}`}>
+                {user.x_handle ? `@${user.x_handle}` : "No X handle linked"}
+              </p>
+            </div>
+          </div>
         </Card>
 
         <InviteAnalystsCard />

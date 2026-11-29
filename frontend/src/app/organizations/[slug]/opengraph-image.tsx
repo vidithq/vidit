@@ -1,6 +1,5 @@
 import { pluralNoun } from "@/lib/format";
 import { ogCount, ogTruncate } from "@/lib/og";
-import { organizationPath, type Organization } from "@/lib/organizations";
 
 import {
   OG_CONTENT_TYPE,
@@ -9,7 +8,7 @@ import {
   ogFailedReadResponse,
   ogImageResponse,
 } from "../../_og/card";
-import { ogImageDataUri, ogFetch } from "../../_og/data";
+import { fetchOrganizationOgData, ogImageDataUri } from "../../_og/data";
 import { PortfolioCard } from "../../_og/portfolio";
 
 // `og:image` for `/organizations/{slug}`: the analyst profile's card with the organization's
@@ -26,7 +25,7 @@ export default async function OrganizationOpenGraphImage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const read = await ogFetch<Organization>(organizationPath(slug));
+  const read = await fetchOrganizationOgData(slug);
 
   if (read.status === "missing") {
     return ogImageResponse(

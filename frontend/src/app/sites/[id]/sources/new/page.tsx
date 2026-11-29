@@ -1,26 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
-import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
+import { usePublishAction } from "@/components/records/PublishActions";
+import { RecordShell } from "@/components/records/RecordShell";
+import { SiteLocation } from "@/components/sites/SiteLocation";
+import { SiteSourceEditor, SiteWriteActions, useSiteSourceDraft } from "@/components/sites/SiteSourceEditor";
+import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
+import { PageColumns, PageError, PageLoading } from "@/components/ui/PageShell";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { TEXT_LINK } from "@/components/ui/styles";
-import { SiteSourceEditor, SiteWriteActions, useSiteSourceDraft } from "@/components/sites/SiteSourceEditor";
-import { SiteLocation } from "@/components/sites/SiteLocation";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { fileSiteSource, latestSource, siteHref, sitePath, type Site } from "@/lib/sites";
 import { sourceName, sourceWriteError } from "@/lib/sources";
 
-/**
- * Files a dated satellite source on a site, open to any signed-in analyst. The main column holds
- * the source editor, the side column the site's current zone to match it against. Filing saves a
- * new version of the site, and returns to the site page, which lists the new source.
- */
 export default function FileSiteSourcePage() {
+  const formId = useId();
   const params = useParams();
   const router = useRouter();
   const { user, loading } = useRequireAuth();
@@ -34,18 +33,18 @@ export default function FileSiteSourcePage() {
     onSuccess: () => router.push(siteHref(siteId)),
   });
 
+  const action = usePublishAction({
+    check: () => {
+      setAttempt((n) => n + 1);
+      if (draft.missing.length > 0) return false;
+      write.setError(draft.held);
+      return draft.held === null;
+    },
+    write: () => void write.run(),
+  });
+
   if (error) return <PageError error={error} onRetry={refetch} backHref="/map" />;
   if (loading || !user || !site) return <PageLoading />;
-
-  const submit = () => {
-    setAttempt((n) => n + 1);
-    if (draft.missing.length > 0) return;
-    if (draft.held) {
-      write.setError(draft.held);
-      return;
-    }
-    void write.run();
-  };
 
   const subtitle = (
     <span className="text-sm text-neutral-400">
@@ -57,24 +56,33 @@ export default function FileSiteSourcePage() {
   );
 
   return (
-    <PageShell
-      back
+    <RecordShell
       backFallback={siteHref(site.id)}
       title="File a source"
       subtitle={subtitle}
-      headerSide={null}
-      stickyActions={
-        <SiteWriteActions
-          label="File the source"
-          busyLabel="Filing…"
-          action="fileSource"
-          missing={draft.missing}
-          attempt={attempt}
-          busy={write.loading}
-          error={write.error}
-          onWrite={submit}
-        />
-      }
+      actions={{
+        pinned: (
+          <SiteWriteActions
+            action={action}
+            label="File the source"
+            busyLabel="Filing…"
+            icon="fileSource"
+            missing={draft.missing}
+            busy={write.loading}
+            error={write.error}
+            form={formId}
+          />
+        ),
+        below: <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? draft.missing : []} />,
+      }}
+      form={{
+        id: formId,
+        noValidate: true,
+        onSubmit: (e) => {
+          e.preventDefault();
+          if (!write.loading) action.attempt();
+        },
+      }}
     >
       <PageColumns
         main={
@@ -90,6 +98,6 @@ export default function FileSiteSourcePage() {
           </section>
         }
       />
-    </PageShell>
+    </RecordShell>
   );
 }

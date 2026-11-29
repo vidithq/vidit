@@ -109,7 +109,6 @@ export function MapFilters({
           variant="ghost"
           align="start"
           disabled={!canExport}
-          panelClassName="z-1100"
           onExport={exportMap}
         />
       </div>
@@ -127,7 +126,6 @@ export function MapFilters({
             <OsaExportMenu
               iconOnly
               disabled={!canExport}
-              panelClassName="z-1100"
               onExport={exportMap}
             />
           }

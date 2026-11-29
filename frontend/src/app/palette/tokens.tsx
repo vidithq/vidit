@@ -9,6 +9,7 @@ import {
   ARMED_RING,
   CHART_NEUTRAL,
   META_LINE,
+  PORTAL_Z,
   TAPPABLE_HOVER,
   TEXT_LINK,
   TOOLTIP_SURFACE,
@@ -115,6 +116,14 @@ export const TOKENS: PaletteCategory = {
     {
       entry: "TOOLTIP_SURFACE", tier: "low",
       demo: <span className={`inline-block rounded-md px-2 py-1 text-xs ${TOOLTIP_SURFACE}`}>maya</span>,
+    },
+    {
+      entry: "PORTAL_Z", tier: "low",
+      demo: (
+        <span className="font-mono text-xs text-neutral-300">
+          overlay: {PORTAL_Z.overlay} / floating: {PORTAL_Z.floating}
+        </span>
+      ),
     },
   ],
 };

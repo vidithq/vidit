@@ -4,9 +4,6 @@ import { FieldLabel } from "@/components/ui/FieldLabel";
 import { Input } from "@/components/ui/Input";
 import { VERSION_NOTE_MAX_LEN } from "@/lib/events";
 
-/** The panel the first click on **Save version N** opens, on an event and on a site: the optional
- *  note the version keeps, then the save. Enter in the note saves; the panel's Escape or an
- *  outside click writes nothing. */
 export function VersionNotePanel({
   note,
   setNote,

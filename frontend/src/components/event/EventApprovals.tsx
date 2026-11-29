@@ -10,7 +10,7 @@ import { approvalBefore, approveOptions, type ApprovalList } from "@/lib/approva
 import type { EventDetail } from "@/types";
 import { FieldHelp } from "@/components/ui/FieldHelp";
 import {
-  ApprovedBy,
+  ApprovalStamps,
   ApproveButtons,
   YourOutdatedApproval,
 } from "@/components/event/Approvals";
@@ -69,7 +69,14 @@ export function useEventApprovals(
     <section aria-label="Approvals" className="space-y-3 lg:text-right">
       {approvals.data && (
         <>
-          <ApprovedBy approvals={standing} onDeleted={approvals.refetch} />
+          {standing.length > 0 && (
+            <ApprovalStamps
+              approvals={standing}
+              onDeleted={approvals.refetch}
+              trailing={<FieldHelp concept="approval" />}
+              className="lg:justify-end"
+            />
+          )}
           {outdatedOwn !== null && (
             <YourOutdatedApproval event={event} approvedVersion={outdatedOwn} />
           )}

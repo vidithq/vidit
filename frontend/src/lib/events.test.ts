@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  ArchiveUploadError,
   batchCompletionBlockers,
   missingEventFields,
   missingEventRequestFields,
-  uploadArchive,
   type EventFieldsState,
 } from "./events";
+import { ArchiveUploadError, uploadArchive } from "./archiveImport";
 
 const FULL_FLOOR = { hasEvidenceFile: true, missingLink: false };
 

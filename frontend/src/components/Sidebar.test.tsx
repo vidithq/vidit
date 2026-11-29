@@ -20,15 +20,13 @@ vi.mock("@/contexts/AuthContext", () => ({
       : { id: "u1", username: "analyst", avatar_url: viewer.avatar_url },
     loading: false,
   }),
+  useAdmin: () => ({ isAdmin: false, loading: false }),
 }));
 vi.mock("@/contexts/DetectionsContext", () => ({
   useDetectionsCount: () => ({ count: viewer.detections, refresh: () => {} }),
 }));
 vi.mock("@/contexts/NotificationsContext", () => ({
   useUnreadNotifications: () => ({ unread: viewer.unread, refresh: () => {} }),
-}));
-vi.mock("@/contexts/AdminContext", () => ({
-  useAdmin: () => ({ isAdmin: false, loading: false }),
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => viewer.pathname }));
 

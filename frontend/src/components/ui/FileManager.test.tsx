@@ -10,24 +10,23 @@ const baseProps = {
 
 describe("FileManager", () => {
   it("renders a non-viewable item's content directly, with no view button", () => {
-    const items: FileManagerItem[] = [
-      { key: "a", content: <img alt="plain" src="/a.jpg" /> },
-    ];
-    render(<FileManager {...baseProps} items={items} />);
+    const item: FileManagerItem = {
+      key: "a",
+      content: <img alt="plain" src="/a.jpg" />,
+    };
+    render(<FileManager {...baseProps} item={item} />);
     expect(screen.getByAltText("plain")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /view/i })).toBeNull();
   });
 
   it("opens the lightbox with the item's viewContent on tile click, and closes on the close button", () => {
-    const items: FileManagerItem[] = [
-      {
-        key: "a",
-        content: <img alt="thumb" src="/a-thumb.jpg" />,
-        viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
-        viewLabel: "View image",
-      },
-    ];
-    render(<FileManager {...baseProps} items={items} />);
+    const item: FileManagerItem = {
+      key: "a",
+      content: <img alt="thumb" src="/a-thumb.jpg" />,
+      viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
+      viewLabel: "View image",
+    };
+    render(<FileManager {...baseProps} item={item} />);
 
     expect(screen.queryByAltText("enlarged")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "View image" }));
@@ -41,14 +40,12 @@ describe("FileManager", () => {
   });
 
   it("closes the lightbox on Escape", () => {
-    const items: FileManagerItem[] = [
-      {
-        key: "a",
-        content: <img alt="thumb" src="/a-thumb.jpg" />,
-        viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
-      },
-    ];
-    render(<FileManager {...baseProps} items={items} />);
+    const item: FileManagerItem = {
+      key: "a",
+      content: <img alt="thumb" src="/a-thumb.jpg" />,
+      viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
+    };
+    render(<FileManager {...baseProps} item={item} />);
     fireEvent.click(screen.getByRole("button", { name: "View" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
@@ -58,16 +55,14 @@ describe("FileManager", () => {
 
   it("keeps remove and view as unambiguous, separate clicks: removing a viewable item never opens the lightbox", () => {
     const onRemove = vi.fn();
-    const items: FileManagerItem[] = [
-      {
-        key: "a",
-        content: <img alt="thumb" src="/a-thumb.jpg" />,
-        viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
-        onRemove,
-        removeLabel: "Remove media",
-      },
-    ];
-    render(<FileManager {...baseProps} items={items} />);
+    const item: FileManagerItem = {
+      key: "a",
+      content: <img alt="thumb" src="/a-thumb.jpg" />,
+      viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
+      onRemove,
+      removeLabel: "Remove media",
+    };
+    render(<FileManager {...baseProps} item={item} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Remove media" }));
     expect(onRemove).toHaveBeenCalledTimes(1);
@@ -78,19 +73,15 @@ describe("FileManager", () => {
   });
 
   it("covers a gated item and keeps its lightbox shut until the reader confirms", () => {
-    const items: FileManagerItem[] = [
-      {
-        key: "a",
-        content: <img alt="thumb" src="/a-thumb.jpg" />,
-        viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
-        viewLabel: "View image",
-        gated: true,
-      },
-    ];
-    render(<FileManager {...baseProps} items={items} />);
+    const item: FileManagerItem = {
+      key: "a",
+      content: <img alt="thumb" src="/a-thumb.jpg" />,
+      viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
+      viewLabel: "View image",
+      gated: true,
+    };
+    render(<FileManager {...baseProps} item={item} />);
 
-    // The gate wraps the trigger: inert drops it from the tab order and the reveal
-    // control takes the click.
     const reveal = screen.getByRole("button", {
       name: "Show graphic content (18 or older)",
     });

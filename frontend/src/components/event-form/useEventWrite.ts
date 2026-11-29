@@ -6,7 +6,7 @@ import type { MissingField } from "@/lib/events";
 import { sourceWriteError } from "@/lib/sources";
 
 import type { EventFormState } from "./EventFormFields";
-import { usePublishAction, type PublishAction } from "./PublishActions";
+import { usePublishAction, type PublishAction } from "@/components/records/PublishActions";
 
 /** What a failed write prints when the server names no reason, one sentence per write kind. */
 export const WRITE_FALLBACK = {

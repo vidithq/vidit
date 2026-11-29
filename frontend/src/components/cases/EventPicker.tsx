@@ -8,7 +8,7 @@ import { Item } from "@/components/ui/Item";
 import { ItemSearch } from "@/components/ui/ItemSearch";
 import { LoadMoreRow } from "@/components/ui/LoadMoreRow";
 import { RemoveButton } from "@/components/ui/RemoveButton";
-import { SectionHeading } from "@/components/ui/SectionHeading";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { apiFetchPage } from "@/lib/api";
 import {
   dedupeHeldEvents,
@@ -134,7 +134,7 @@ export function EventPicker({
 
   const heldHeading = (
     <div className="space-y-1">
-      <SectionHeading title="Events in this case" />
+      <SectionEyebrow variant="heading" title="Events in this case" />
       <p className="text-xs text-neutral-500">
         {eventCountLabel(heldCount)}, ordered by event date, earliest first.
       </p>
@@ -145,7 +145,7 @@ export function EventPicker({
     <>
       <Card as="section">
         <div className="space-y-1">
-          <SectionHeading title="Add events" />
+          <SectionEyebrow variant="heading" title="Add events" />
           <p className="text-xs text-neutral-500">
             Your own geolocated and detected events, {PICKER_ROW_LIMIT} at a
             time.

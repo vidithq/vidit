@@ -1,28 +1,20 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { searchUsers, type AdminUser } from "@/lib/admin";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { FORM_LABEL } from "@/components/ui/form-styles";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { accountKey, analystAccount } from "@/lib/accounts";
+import { analystAccount } from "@/lib/accounts";
 import { accountItem } from "@/components/items";
 import { Card } from "@/components/ui/Card";
 import { UserOutcomeReceipt, type UserOutcome } from "@/components/admin/ActionReceipt";
 import { UserActionsCard } from "@/components/admin/UserActionsCard";
 
 export function ManageAnalystsPanel() {
-  // The picker hands back an account; the action card needs the admin row it came from.
-  const found = useRef(new Map<string, AdminUser>());
   const [picked, setPicked] = useState<AdminUser | null>(null);
   const [outcome, setOutcome] = useState<UserOutcome | null>(null);
-
-  const search = async (query: string) => {
-    const users = await searchUsers(query);
-    for (const user of users) found.current.set(user.username, user);
-    return users.map(analystAccount);
-  };
 
   const onOutcome = (next: UserOutcome) => {
     // A deleted user is gone (hard) or out of this search (soft).
@@ -48,13 +40,12 @@ export function ManageAnalystsPanel() {
         <div className="mt-1">
           <ItemSearch
             id="user-search"
-            search={search}
-            toItem={accountItem}
-            rowKey={accountKey}
-            selected={picked ? analystAccount(picked) : null}
-            onPick={(account) => {
-              if (account.kind !== "analyst") return;
-              setPicked(found.current.get(account.username) ?? null);
+            search={searchUsers}
+            toItem={(user) => accountItem(analystAccount(user))}
+            rowKey={(user) => user.id}
+            selected={picked}
+            onPick={(user) => {
+              setPicked(user);
               setOutcome(null);
             }}
             onClear={() => setPicked(null)}

@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from "react";
 
-import { EVENT_SECTIONS } from "@/components/event/EventLayout";
+import { RECORD_SECTIONS } from "@/components/records/SectionHeader";
 import { HorizontalScroller, type HorizontalScrollerHandle } from "@/components/ui/HorizontalScroller";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 
@@ -28,7 +28,7 @@ export function SourcesRow({
   ref?: Ref<HorizontalScrollerHandle>;
   children: ReactNode;
 }) {
-  const { title, concept } = EVENT_SECTIONS.sources;
+  const { title, concept } = RECORD_SECTIONS.sources;
   return (
     <HorizontalScroller
       ref={ref}

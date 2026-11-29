@@ -1,4 +1,6 @@
 import { API_URL } from "@/lib/api";
+import { organizationPath, type Organization } from "@/lib/organizations";
+import { userPath, type PublicProfile, type UserStats } from "@/lib/users";
 
 // Server-side reads behind the share cards and `generateMetadata`. Unlike the browser
 // `apiFetch`, they send no session cookie (a card must never show more than a signed-out
@@ -56,6 +58,21 @@ export async function ogFetch<T>(path: string): Promise<OgRead<T>> {
   } catch {
     return { status: "failed" };
   }
+}
+
+export async function fetchProfileOgData(username: string): Promise<{
+  profileRead: OgRead<PublicProfile>;
+  statsRead: OgRead<UserStats>;
+}> {
+  const [profileRead, statsRead] = await Promise.all([
+    ogFetch<PublicProfile>(userPath(username)),
+    ogFetch<UserStats>(`${userPath(username)}/stats`),
+  ]);
+  return { profileRead, statsRead };
+}
+
+export function fetchOrganizationOgData(slug: string): Promise<OgRead<Organization>> {
+  return ogFetch<Organization>(organizationPath(slug));
 }
 
 /** A capped body read's answer; `over` and `empty` are kept apart so the warning names the

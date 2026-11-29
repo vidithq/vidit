@@ -10,10 +10,8 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { createPortal } from "react-dom";
-
 import { usePinnedPopover } from "@/hooks/usePinnedPopover";
-import { TOOLTIP_SURFACE } from "./styles";
+import { FloatingHint } from "./FloatingHint";
 
 /** Keyboard focus, not the focus a click or a tap leaves behind. */
 function focusVisible(el: Element): boolean {
@@ -89,15 +87,14 @@ function Bubble({
   label: string;
   popoverProps: ReturnType<typeof usePinnedPopover<HTMLSpanElement>>["popoverProps"];
 }) {
-  return createPortal(
-    <span
+  return (
+    <FloatingHint
       {...popoverProps}
       aria-hidden="true"
-      className={`pointer-events-none z-[2000] w-max max-w-[min(20rem,calc(100vw-16px))] rounded-md px-2 py-1 text-[11px] ${TOOLTIP_SURFACE}`}
+      className="pointer-events-none max-w-[min(20rem,calc(100vw-16px))] px-2 py-1 text-[11px]"
     >
       {label}
-    </span>,
-    document.body,
+    </FloatingHint>
   );
 }
 

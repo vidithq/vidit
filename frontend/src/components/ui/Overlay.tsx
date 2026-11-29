@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
-import { FLOATING_CONTROL } from "@/components/ui/styles";
+import { FLOATING_CONTROL, PORTAL_Z } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 
 // `[tabindex]` carries the media-chrome controls: each custom element puts the
@@ -100,7 +100,8 @@ export function Overlay({
       aria-modal="true"
       aria-label={label}
       className={cn(
-        "fixed inset-0 z-1500 outline-none safe-pt safe-pr safe-pb safe-pl",
+        "fixed inset-0 outline-none safe-pt safe-pr safe-pb safe-pl",
+        PORTAL_Z.overlay,
         variant === "media" ? "bg-black/85" : "bg-neutral-950/60 backdrop-blur-sm",
       )}
       onClick={onClose}

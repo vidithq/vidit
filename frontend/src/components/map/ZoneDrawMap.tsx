@@ -5,9 +5,8 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import type { Feature, FeatureCollection } from "geojson";
 
-import { usePalette } from "@/hooks/usePalette";
 import { useBasemapBrightness } from "./basemapSettings";
-import { SITE_MAP_COLORS, paletteMapColors } from "@/lib/palette";
+import { SITE_MAP_COLORS, paletteMapColors, usePalette } from "@/lib/palette";
 import {
   MIN_ZONE_VERTICES,
   edgeMidpoints,

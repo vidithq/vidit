@@ -120,6 +120,27 @@ const SITE_LAYERS_FORBIDDEN_PATHS = ["./SiteLayers", "@/components/map/SiteLayer
   message: "Import shared map layer helpers from ./layers instead of ./SiteLayers.",
 }));
 
+const NON_EVENT_RECORD_PATTERNS = [
+  {
+    group: [
+      "@/components/event/*",
+      "@/components/event/**",
+      "@/components/event-form/*",
+      "@/components/event-form/**",
+      "../event/*",
+      "../event/**",
+      "../event-form/*",
+      "../event-form/**",
+      "../../components/event/*",
+      "../../components/event/**",
+      "../../components/event-form/*",
+      "../../components/event-form/**",
+    ],
+    message:
+      "Import shared record UI primitives from @/components/records/ instead of event/ or event-form/.",
+  },
+];
+
 // A raw element that would bypass the one primitive of its job. Input.tsx owns the native
 // fields the primitives wrap.
 const RAW_FIELD_RULES = [
@@ -159,6 +180,32 @@ const USE_EFFECT_DEPS_RULES = [
   },
 ];
 
+const RAW_FETCH_RULES = [
+  {
+    selector:
+      "CallExpression[callee.name='fetch'], CallExpression[callee.object.name='window'][callee.property.name='fetch'], CallExpression[callee.object.name='globalThis'][callee.property.name='fetch']",
+    message: "Route network calls through src/lib/api.ts instead of raw fetch().",
+  },
+];
+
+const OBJECT_URL_RULES = [
+  {
+    selector: "CallExpression[callee.property.name='createObjectURL']",
+    message: "Use src/lib/files.ts (or MediaManager for staged previews) instead of URL.createObjectURL.",
+  },
+];
+
+const CLIENT_STORAGE_RULES = [
+  {
+    selector: "Identifier[name=/^(localStorage|sessionStorage)$/]",
+    message: "Use src/lib/clientStorage.ts instead of direct localStorage or sessionStorage access.",
+  },
+];
+
+const restrictSyntax = (...groups) => ({
+  "no-restricted-syntax": ["error", ...groups.flat()],
+});
+
 const REMOVAL_MESSAGE =
   "A removal takes ACTION_ICONS.remove (a cross that acts at once) or ACTION_ICONS.delete (a trash behind <ConfirmButton>). See docs/design.md, Destructive actions.";
 
@@ -192,15 +239,17 @@ const config = [
     },
   },
   {
-    rules: {
-      ...restrictImports(),
-      "no-restricted-syntax": [
-        "error",
-        ...RAW_FIELD_RULES,
-        ...LOCALE_FORMAT_RULES,
-        ...USE_EFFECT_DEPS_RULES,
-      ],
-    },
+    rules: restrictImports(),
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      OBJECT_URL_RULES,
+      CLIENT_STORAGE_RULES,
+    ),
   },
   {
     files: [
@@ -211,6 +260,18 @@ const config = [
       "src/app/**/opengraph-image.tsx",
     ],
     rules: restrictImports({ patterns: UPWARD_COMPONENT_PATTERNS }),
+  },
+  {
+    files: [
+      "src/components/sites/**/*.{ts,tsx}",
+      "src/components/cases/**/*.{ts,tsx}",
+      "src/components/sources/**/*.{ts,tsx}",
+      "src/components/organizations/**/*.{ts,tsx}",
+      "src/app/sites/**/*.{ts,tsx}",
+      "src/app/cases/**/*.{ts,tsx}",
+      "src/app/organizations/**/*.{ts,tsx}",
+    ],
+    rules: restrictImports({ patterns: NON_EVENT_RECORD_PATTERNS }),
   },
   {
     files: ["src/components/ui/**/*.{ts,tsx}"],
@@ -264,24 +325,105 @@ const config = [
     rules: restrictImports({ paths: SITE_LAYERS_FORBIDDEN_PATHS }),
   },
   {
-    // The one home of the native fields.
-    files: ["src/components/ui/Input.tsx"],
-    rules: { "no-restricted-syntax": ["error", ...LOCALE_FORMAT_RULES, ...USE_EFFECT_DEPS_RULES] },
+    files: ["src/lib/**/*.{ts,tsx}"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
+      OBJECT_URL_RULES,
+      CLIENT_STORAGE_RULES,
+    ),
+  },
+  {
+    // The one home of network transport in src/lib.
+    files: ["src/lib/api.ts"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      OBJECT_URL_RULES,
+      CLIENT_STORAGE_RULES,
+    ),
   },
   {
     // The one home of locale date, time and number formatting.
     files: ["src/lib/format.ts"],
-    rules: { "no-restricted-syntax": ["error", ...RAW_FIELD_RULES, ...USE_EFFECT_DEPS_RULES] },
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
+      OBJECT_URL_RULES,
+      CLIENT_STORAGE_RULES,
+    ),
   },
   {
-    // Tests may assert locale formatting while keeping native field and effect rules active.
+    // Blob downloads live in src/lib/files.ts.
+    files: ["src/lib/files.ts"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
+      CLIENT_STORAGE_RULES,
+    ),
+  },
+  {
+    // Dedicated client storage helpers.
+    files: [
+      "src/lib/clientStorage.ts",
+      "src/lib/session.ts",
+      "src/lib/cases.ts",
+      "src/lib/navigation.ts",
+    ],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
+      OBJECT_URL_RULES,
+    ),
+  },
+  {
+    // Staged file previews create and revoke object URLs per selected media file.
+    files: ["src/components/records/MediaManager.tsx"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      CLIENT_STORAGE_RULES,
+    ),
+  },
+  {
+    // The one home of the native fields.
+    files: ["src/components/ui/Input.tsx"],
+    rules: restrictSyntax(
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      OBJECT_URL_RULES,
+      CLIENT_STORAGE_RULES,
+    ),
+  },
+  {
+    // Remaining intentional sessionStorage and first-paint cache access sites.
+    files: ["src/components/ui/GraphicContentGate.tsx", "src/app/layout.tsx"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      OBJECT_URL_RULES,
+    ),
+  },
+  {
+    // Tests may assert locale formatting, client storage, object URLs, and raw fetch stubs while
+    // keeping native field and effect rules active.
     files: ["**/*.test.*"],
-    rules: { "no-restricted-syntax": ["error", ...RAW_FIELD_RULES, ...USE_EFFECT_DEPS_RULES] },
+    rules: restrictSyntax(RAW_FIELD_RULES, USE_EFFECT_DEPS_RULES),
   },
   {
-    // Test stubs that stand in for an editor.
+    // Test stubs that stand in for an editor or client storage fixtures.
     files: ["src/test/**"],
-    rules: { "no-restricted-syntax": ["error", ...USE_EFFECT_DEPS_RULES] },
+    rules: restrictSyntax(USE_EFFECT_DEPS_RULES),
   },
 ];
 

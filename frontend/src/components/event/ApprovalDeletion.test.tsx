@@ -14,8 +14,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: { id: "u9", username: "root" } }),
-}));
-vi.mock("@/contexts/AdminContext", () => ({
   useAdmin: () => ({ isAdmin: mocks.admin, loading: false }),
 }));
 

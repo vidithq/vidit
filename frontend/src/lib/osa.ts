@@ -1,16 +1,13 @@
-import { API_URL, ApiError } from "./api";
+import { ApiError, apiSend, type ParsedApiFailure } from "./api";
 import type { components } from "./api-types";
-import { CSRF_HEADER, readCsrfToken } from "./auth";
 import {
-  NO_ANSWER,
   errorText,
   plainError,
-  readResponse,
   type ErrorCode,
   type ReadableError,
 } from "./errors";
+import { triggerBlobDownload } from "./files";
 import { appendEventFilterParams, type EventFilterParams } from "./search";
-import { reportSessionRejected } from "./session";
 import type { EventDetail } from "@/types";
 
 export type OsaExportFormat = "json" | "zip";
@@ -58,11 +55,6 @@ const CODED_MESSAGES: Partial<Record<ErrorCode, string>> = {
   unsupported_osa_media_type: "Upload an OSA JSON (.osa.json) or package (.osa.zip) file.",
   conflict_not_found: "The selected conflict was not found.",
 };
-
-function retryAfterSeconds(res: Response): number | null {
-  const value = Number(res.headers.get("Retry-After"));
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
 
 function sanitizeFilename(raw: string): string | null {
   const cleaned = raw.trim().replace(/^["']|["']$/g, "");
@@ -161,50 +153,28 @@ function parseValidationIssues(body: unknown): OsaValidationIssue[] {
   return issues;
 }
 
-function parseOsaFailure(res: Response, body: unknown): ApiError {
-  const { error, code } = readResponse(res.status, body, retryAfterSeconds(res));
+function parseOsaFailure({ status, code, sessionRejected, error, body }: ParsedApiFailure): ApiError {
   const friendly = code ? CODED_MESSAGES[code] : undefined;
   const readable =
     friendly && (!error.message || error.message === "Something went wrong.")
       ? plainError(friendly)
       : error;
-  const sessionRejected = res.status === 401 && reportSessionRejected();
   const issues = parseValidationIssues(body);
   if (issues.length > 0) {
     return new OsaImportError(
       errorText(readable),
-      res.status,
+      status,
       code,
       sessionRejected,
       readable,
       issues,
     );
   }
-  return new ApiError(errorText(readable), res.status, code, sessionRejected, readable);
-}
-
-export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const blobUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = blobUrl;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
+  return new ApiError(errorText(readable), status, code, sessionRejected, readable);
 }
 
 export async function downloadOsa(path: string, fallbackFilename: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}${path}`, { credentials: "include" });
-  } catch {
-    throw new ApiError(errorText(NO_ANSWER), 0, null, false, NO_ANSWER);
-  }
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw parseOsaFailure(res, body);
-  }
+  const res = await apiSend(path, undefined, parseOsaFailure);
   const filename =
     parseContentDispositionFilename(res.headers.get("Content-Disposition")) ?? fallbackFilename;
   const blob = await res.blob();
@@ -240,26 +210,6 @@ export async function importOsaFile(
   if (options?.conflictId) {
     form.append("conflict_id", options.conflictId);
   }
-  const headers: Record<string, string> = {};
-  const csrf = readCsrfToken();
-  if (csrf) {
-    headers[CSRF_HEADER] = csrf;
-  }
-  const path = "/osa/import";
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}${path}`, {
-      method: "POST",
-      credentials: "include",
-      headers,
-      body: form,
-    });
-  } catch {
-    throw new ApiError(errorText(NO_ANSWER), 0, null, false, NO_ANSWER);
-  }
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw parseOsaFailure(res, body);
-  }
+  const res = await apiSend("/osa/import", { method: "POST", body: form }, parseOsaFailure);
   return (await res.json()) as OsaImportResult;
 }

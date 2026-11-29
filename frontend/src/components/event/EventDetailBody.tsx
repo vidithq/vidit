@@ -1,11 +1,14 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import type { EventDetail } from "@/types";
 import { formatDate, hhmm } from "@/lib/format";
 import { conflictLabel } from "@/lib/conflicts";
 import { EVENT_FIELDS, provenanceLabel } from "@/lib/events";
 import { creditProps } from "@/lib/geolocatorCredit";
-import { renderProof } from "@/components/event/ProofBody";
+import { LocationCard } from "@/components/records/LocationCard";
+import { renderProof } from "@/components/records/ProofBody";
+import { RECORD_SECTIONS, type RecordSlot } from "@/components/records/SectionHeader";
 import { eventHref } from "@/lib/routes";
 import { SourceLabel } from "@/components/ui/SourceLabel";
 import { StatusBadge } from "@/components/event/StatusBadge";
@@ -14,8 +17,30 @@ import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Card } from "@/components/ui/Card";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { EVENT_SECTIONS, type EventLayoutSlots, type EventSlot } from "@/components/event/EventLayout";
+import type { EventLayoutSlots } from "@/components/event/EventLayout";
 import type { MapPanelContent } from "@/components/map/MapSidePanel";
+
+const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
+
+/** The Location slot of the event and version pages, or null when no coordinates are set. */
+export function eventLocation(geo: EventDetail): RecordSlot | null {
+  const coords = geo.coords;
+  if (!coords) return null;
+  return {
+    content: (
+      <LocationCard
+        coords={coords}
+        map={
+          <PointMap
+            point={coords}
+            id={geo.id}
+            detected={geo.status === "detected"}
+          />
+        }
+      />
+    ),
+  };
+}
 
 /** The map panel's filling: the credited byline under the title, every source with `thumbnail`
  * media, bare rows with no request-trace row, the proof last. The author is in the panel's
@@ -38,7 +63,7 @@ export function eventPanelContent(geo: EventDetail): MapPanelContent {
  * `location`, then the Details card with the request-trace row, in the side column. One home for
  * the field set, so the panel and the pages can't drift.
  */
-export function eventPageSlots(geo: EventDetail, location?: EventSlot | null): EventLayoutSlots {
+export function eventPageSlots(geo: EventDetail, location?: RecordSlot | null): EventLayoutSlots {
   return {
     sources: <SourceBlocks sources={geo.sources} alt={geo.title} />,
     proof: { content: <ProofBlock geo={geo} compact={false} /> },
@@ -147,7 +172,7 @@ function ProofBlock({ geo, compact }: { geo: EventDetail; compact: boolean }) {
   if (compact) {
     return (
       <div className="pt-2 border-t border-neutral-800">
-        <SectionEyebrow as="h3" margin="sm" {...EVENT_SECTIONS.proof} />
+        <SectionEyebrow as="h3" margin="sm" {...RECORD_SECTIONS.proof} />
         {body}
       </div>
     );

@@ -1,7 +1,5 @@
 import { apiFetch } from "./api";
 import type { components, operations } from "@/lib/api-types";
-import { archiveTooLarge } from "./archive";
-import { readResponse } from "./errors";
 import { appendEventFilterParams, type EventFilterParams } from "./search";
 import { coordinatePair, parsePair, type CoordinatePair } from "./coordinates";
 import { hhmm } from "./format";
@@ -14,11 +12,10 @@ import {
   type CaptureDevice,
   type Source,
   type SourceCreate,
+  type SourceFloorState,
   type SourceRole,
 } from "./sources";
 import type {
-  ArchiveImportJob,
-  ArchiveImportPresign,
   EventDetail,
   EventStatus,
   EventVersion,
@@ -657,124 +654,6 @@ export function importFromPost(url: string): Promise<TweetImportOutcome> {
   });
 }
 
-/** Step 1: `POST /events/import-archive/presign` mints the staging key and a presigned upload target. */
-export function presignArchiveUpload(): Promise<ArchiveImportPresign> {
-  return apiFetch<ArchiveImportPresign>("/events/import-archive/presign", {
-    method: "POST",
-  });
-}
-
-/** The upload leg failed in transit; nothing is staged, so a retry is safe. Distinct from
- *  `archive_too_large`, which is terminal. */
-export class ArchiveUploadError extends Error {
-  constructor() {
-    super("The upload didn't complete. Check your connection and try again.");
-    this.name = "ArchiveUploadError";
-  }
-}
-
-/** Whether a 413 came from the dev upload endpoint rather than an intermediary. */
-function isDevUploadTooLarge(body: string): boolean {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return false;
-  }
-  return readResponse(413, parsed, null).code === "upload_too_large";
-}
-
-/** Classify a non-2xx from the storage POST. An over-cap body is terminal (S3: 400
- *  `EntityTooLarge`; dev endpoint: 413). The 413 is matched on that endpoint's body, since
- *  a proxy can 413 an under-cap body and a retry would work. Everything else is transit. */
-function uploadFailure(status: number, body: string): Error {
-  const tooLarge =
-    body.includes("<Code>EntityTooLarge</Code>") ||
-    (status === 413 && isDevUploadTooLarge(body));
-  return tooLarge ? archiveTooLarge() : new ArchiveUploadError();
-}
-
-/** Step 2: POST the stripped zip straight to storage. XHR for progress events; `fields`
- *  precede the file part (S3 ignores later ones); no credentials (the presigned policy
- *  authorizes). `onProgress` gets raw byte counts. */
-export function uploadArchive(
-  upload: ArchiveImportPresign["upload"],
-  file: File,
-  onProgress?: (loadedBytes: number, totalBytes: number) => void
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const fd = new FormData();
-    for (const [name, value] of Object.entries(upload.fields)) {
-      fd.append(name, value);
-    }
-    fd.append("file", file);
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", upload.url);
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && e.total > 0) onProgress?.(e.loaded, e.total);
-    };
-    xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300
-        ? resolve()
-        : reject(uploadFailure(xhr.status, xhr.responseText ?? ""));
-    xhr.onerror = () => reject(new ArchiveUploadError());
-    xhr.send(fd);
-  });
-}
-
-/** Step 3: `POST /events/import-archive` verifies the staged object and enqueues the
- *  backfill (202, `queued`). The worker lands rows as `detected` and emails the outcome.
- *  `postEstimate` is the strip's cosmetic volume hint. */
-export function enqueueArchiveImport(
-  uploadKey: string,
-  postEstimate: number
-): Promise<ArchiveImportJob> {
-  return apiFetch<ArchiveImportJob>("/events/import-archive", {
-    method: "POST",
-    body: JSON.stringify({ upload_key: uploadKey, estimated_post_count: postEstimate }),
-  });
-}
-
-function getImportJob(jobId: string): Promise<ArchiveImportJob> {
-  return apiFetch<ArchiveImportJob>(`/events/import-archive/${jobId}`);
-}
-
-/** The poll gave up while the job may still land: lost sight, not failure. The completion
- *  email is the durable signal. */
-export class ImportPollLost extends Error {}
-
-const IMPORT_POLL_INTERVAL_MS = 2500;
-const IMPORT_POLL_MAX_ERRORS = 8;
-const IMPORT_POLL_TIMEOUT_MS = 15 * 60_000;
-
-/** Poll until the job is `done` or `failed`. Transient errors retry; `IMPORT_POLL_MAX_ERRORS`
- *  consecutive misses or `IMPORT_POLL_TIMEOUT_MS` throw `ImportPollLost`. `onUpdate` fires on
- *  every successful poll, for live progress. */
-export async function awaitImportJob(
-  jobId: string,
-  onUpdate?: (job: ArchiveImportJob) => void,
-): Promise<ArchiveImportJob> {
-  const deadline = Date.now() + IMPORT_POLL_TIMEOUT_MS;
-  let consecutiveErrors = 0;
-  for (;;) {
-    try {
-      const job = await getImportJob(jobId);
-      consecutiveErrors = 0;
-      onUpdate?.(job);
-      if (job.status === "done" || job.status === "failed") return job;
-    } catch {
-      consecutiveErrors += 1;
-      if (consecutiveErrors >= IMPORT_POLL_MAX_ERRORS) {
-        throw new ImportPollLost("import job polling lost after repeated errors");
-      }
-    }
-    if (Date.now() >= deadline) {
-      throw new ImportPollLost("import job polling timed out");
-    }
-    await new Promise((resolve) => setTimeout(resolve, IMPORT_POLL_INTERVAL_MS));
-  }
-}
-
 /** Human labels of what stops a detection from publishing; empty means "ready" (only the
  *  conflict and source kind choices remain).
  *  Mirrors the publish floor a detection's stored row must clear on the server, and only that:
@@ -815,14 +694,6 @@ export function closeEvent(id: string, closeReason: string): Promise<EventDetail
     method: "POST",
     body: JSON.stringify({ close_reason: closeReason }),
   });
-}
-
-/** What a form's source editors hold against the floor (`sourceFloor`). */
-export interface SourceFloorState {
-  /** A direct or indirect source carries a file. */
-  hasEvidenceFile: boolean;
-  /** Some source has neither a URL nor a file. */
-  missingLink: boolean;
 }
 
 /** Raw input values a geolocation form validates before submit. */

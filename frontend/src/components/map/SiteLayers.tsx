@@ -5,8 +5,7 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import type { ExpressionSpecification, MapLayerMouseEvent } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 
-import { usePalette } from "@/hooks/usePalette";
-import { paletteMapColors } from "@/lib/palette";
+import { paletteMapColors, usePalette } from "@/lib/palette";
 import { isCoarsePointer } from "@/lib/pointer";
 import {
   SITE_POINT_LAYER,

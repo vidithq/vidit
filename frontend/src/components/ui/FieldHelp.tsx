@@ -1,14 +1,14 @@
 "use client";
 
 import { Fragment, useId } from "react";
-import { createPortal } from "react-dom";
 import { HelpCircle } from "lucide-react";
 
-import { useHelpHidden } from "@/hooks/useHelpHidden";
+import { useHelpHidden } from "@/lib/helpPreference";
 import { usePinnedPopover } from "@/hooks/usePinnedPopover";
 import { FIELD_HELP, type Concept, type HelpEntry } from "@/lib/fieldHelp";
+import { FloatingHint } from "./FloatingHint";
 import { OutboundLink } from "./OutboundLink";
-import { TEXT_LINK, TOOLTIP_SURFACE } from "./styles";
+import { TEXT_LINK } from "./styles";
 
 /**
  * A `?` help affordance next to a field or section: a one-line explanation on
@@ -52,31 +52,29 @@ export function FieldHelp({ concept }: { concept: Concept }) {
       >
         <HelpCircle size={13} strokeWidth={1.8} />
       </button>
-      {open &&
-        createPortal(
-          <span
-            {...popoverProps}
-            role="tooltip"
-            id={tooltipId}
-            className={`z-[2000] w-max max-w-xs px-3 py-2 rounded-md text-xs leading-relaxed font-normal normal-case tracking-normal ${TOOLTIP_SURFACE}`}
-          >
-            {text}
-            {sources && (
-              <span className="mt-1 block">
-                {sources.length > 1 ? "Sources" : "Source"}:{" "}
-                {sources.map((source, i) => (
-                  <Fragment key={source.href}>
-                    {i > 0 && ", "}
-                    <OutboundLink href={source.href} className={TEXT_LINK}>
-                      {source.name}
-                    </OutboundLink>
-                  </Fragment>
-                ))}
-              </span>
-            )}
-          </span>,
-          document.body
-        )}
+      {open && (
+        <FloatingHint
+          {...popoverProps}
+          role="tooltip"
+          id={tooltipId}
+          className="max-w-xs px-3 py-2 text-xs leading-relaxed font-normal normal-case tracking-normal"
+        >
+          {text}
+          {sources && (
+            <span className="mt-1 block">
+              {sources.length > 1 ? "Sources" : "Source"}:{" "}
+              {sources.map((source, i) => (
+                <Fragment key={source.href}>
+                  {i > 0 && ", "}
+                  <OutboundLink href={source.href} className={TEXT_LINK}>
+                    {source.name}
+                  </OutboundLink>
+                </Fragment>
+              ))}
+            </span>
+          )}
+        </FloatingHint>
+      )}
     </span>
   );
 }

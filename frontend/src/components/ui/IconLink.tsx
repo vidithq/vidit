@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
 
 import { buttonClasses } from "./Button";
-import { OutboundLink } from "./OutboundLink";
+import { AppLink } from "./OutboundLink";
 import { Tooltip } from "./Tooltip";
 
 /**
@@ -29,12 +28,11 @@ export function IconLink({
   className?: string;
 }) {
   const classes = buttonClasses(variant, { icon: true, className });
-  const Anchor = external ? OutboundLink : Link;
   return (
     <Tooltip label={title ?? label}>
-      <Anchor href={href} aria-label={label} className={classes}>
+      <AppLink href={href} external={external} aria-label={label} className={classes}>
         {icon}
-      </Anchor>
+      </AppLink>
     </Tooltip>
   );
 }
