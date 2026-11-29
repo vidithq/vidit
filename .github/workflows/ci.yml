@@ -70,7 +70,7 @@ jobs:
         run: uv run ruff format --check .
 
       - name: mypy
-        run: uv run mypy app
+        run: uv run mypy app scripts
 
       - name: vulture
         run: uv run vulture
@@ -162,8 +162,7 @@ jobs:
           test "$SHARDS_RESULT" = success
 
   # The frontend checks run as three parallel jobs, each with its own `npm ci`,
-  # and the `frontend` job below reports their combined result. One job running
-  # the four steps in sequence took about twice as long.
+  # and the `frontend` job below reports their combined result.
   frontend-lint:
     name: Frontend lint & type-check
     runs-on: ubuntu-latest
@@ -188,6 +187,12 @@ jobs:
 
       - name: Type-check
         run: npx tsc --noEmit
+
+      - name: Dead code (knip)
+        run: npm run knip
+
+      - name: Palette coverage
+        run: npm run palette:check
 
   frontend-test:
     name: Frontend unit tests
@@ -401,11 +406,9 @@ jobs:
       - name: Fail if the committed types or constants drifted from the backend
         run: git diff --exit-code frontend/src/lib/api-types.ts frontend/src/lib/api-constants.ts
 
-  # The audit-hygiene gates. jscpd caps total duplication at 1% — the current
-  # tree is ~0.5%, so it fails when a contributor adds a meaningful chunk of
-  # copy-paste (it's a ceiling, not a zero-new-clones ratchet). knip refuses
-  # dead frontend code (unused files / exports). Both pass the current tree
-  # (see `.jscpd.json` / `frontend/knip.json`).
+  # Cross-cutting hygiene checks matching Makefile targets (`knip` and
+  # `palette:check` run inside `frontend-lint` where `npm ci` already runs).
+  # jscpd caps total duplication at 1% (see `.jscpd.json`).
   hygiene:
     name: Hygiene — duplication & dead code
     runs-on: ubuntu-latest
@@ -416,26 +419,12 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
 
       - name: Duplication (jscpd)
-        run: npx --yes jscpd@4.2.5 backend/app backend/tests frontend/src frontend/e2e
-
-      - name: Install frontend dependencies
-        run: npm ci
-        working-directory: frontend
-
-      - name: Dead code (knip)
-        run: npm run knip
-        working-directory: frontend
-
-      - name: Palette coverage
-        run: npm run palette:check
-        working-directory: frontend
+        run: make check-dup
 
       - name: Changelog line length
-        run: python3 scripts/changelog.py check
+        run: make check-changelog
 
       - name: Design doc byte budget
         run: make check-design-size

@@ -656,7 +656,7 @@ Indexes:
 - `ix_password_reset_tokens_user_id` on `(user_id)`. Supports cascade delete and per-user revocation lookups.
 - `ix_password_reset_tokens_live_expires_at`: partial index on `(expires_at) WHERE consumed_at IS NULL`. Keeps the reaper scan cheap as consumed rows accumulate.
 
-Lifecycle: `mint` creates a token, `consume` redeems it, and `revoke_all_live_for_user` force-revokes the user's prior tokens on a fresh mint. Cleanup runs on demand through `POST /admin/maintenance/reap-password-reset-tokens` (`services/maintenance.py::reap_password_reset_tokens`), from the admin Maintenance panel. It deletes live-but-expired rows immediately and drops consumed rows older than 30 days.
+Lifecycle: `mint` creates a token, `consume` redeems it, and `revoke_all_live_for_user` force-revokes the user's prior tokens on a fresh mint. Cleanup (`services/maintenance.py::reap_password_reset_tokens`) runs automatically at startup and every hour on the `worker` role, and runs on demand through `POST /admin/maintenance/reap-password-reset-tokens` in the admin Maintenance panel. It deletes live-but-expired rows immediately and drops consumed rows older than 30 days.
 
 ---
 
@@ -729,7 +729,7 @@ Indexes:
 
 Why UNIQUE on `email` and `username` instead of a partial index? Partial-index predicates must be IMMUTABLE in Postgres, and `expires_at > now()` is STABLE. The plain UNIQUE constraint keeps race-window protection without a predicate. The `/auth/register` path deletes expired rows inline before its INSERT, and the admin Maintenance reaper sweeps the rest. As a result, a recently expired pending row does not permanently reserve its address.
 
-Lifecycle: `POST /auth/register` inserts a row through `services/registration.py::create_pending_registration`. `POST /auth/confirm-registration` consumes it through `confirm_pending_registration`, which creates the `users` row, copies a bound `invite_codes.x_handle` onto it if the handle is still free, stamps `invite_codes.used_at`, and deletes the pending row. `POST /auth/resend-confirmation` re-mints the token on the same row and invalidates the previous link. Cleanup runs through `services/registration.py::reap_pending_registrations`, exposed in the admin Maintenance panel.
+Lifecycle: `POST /auth/register` inserts a row through `services/registration.py::create_pending_registration`. `POST /auth/confirm-registration` consumes it through `confirm_pending_registration`, which creates the `users` row, copies a bound `invite_codes.x_handle` onto it if the handle is still free, stamps `invite_codes.used_at`, and deletes the pending row. `POST /auth/resend-confirmation` re-mints the token on the same row and invalidates the previous link. Cleanup runs through `services/registration.py::reap_pending_registrations`, both automatically at startup and every hour on the `worker` role and on demand in the admin Maintenance panel.
 
 ---
 
@@ -962,7 +962,7 @@ Redaction is that one write, and it is still not a delete: an admin blanks `snap
 | `version_no` | `INTEGER` | NOT NULL. The version this row **holds**, not the one that replaced it. |
 | `edited_by_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. The analyst whose edit superseded this version; on version 0, the analyst who published it. NULL once that account is erased: an event legitimately outlives an editor who is not its owner. |
 | `note` | `TEXT` | nullable. The editor's own words about the edit. Bounded to 280 characters by the schema, not the column, which stays unbounded `TEXT`. |
-| `snapshot` | `JSONB` | NOT NULL. The editable fields as they stood (`services/versions.build_snapshot`): `title`, `coords`, `occurred_date`, `occurred_time`, `sources`, `tags`, `conflicts`, `proof` (the HTML string, as `events.proof` stores it), and `proof_media`. `sources` lists each [source](#sources) in the event's source order (`services/versions.source_entry`): `title`, `role`, `capture_device`, `captured_at`, `capture_position`, `is_graphic`, `links` (each `url`, `posted_at`, `posted_at_precision`, `snapshot_url`, `archive_provider`, `archived_at`), `tags`, and `media`, its file or `null`. A source entry carries no id: a source is filed by its content, not its row. `media` and each `proof_media` entry carry the [media](#media) row whole (`id`, `role`, `storage_url`, `kind`, `sha256`, `original_sha256`, `mime`, `original_filename`); `proof_media` holds the images this version's own proof body referenced, not every proof image the event holds. Tags and conflicts carry their names alongside their ids, so a version stays readable after a referential row is renamed. `{}` on a redacted version. |
+| `snapshot` | `JSONB` | NOT NULL. The editable fields as they stood (`services/versions.build_snapshot`), serialized as typed OpenAPI `EventSnapshotRead` (which also promotes historical pre-migration `level` and `kind` snapshot keys into `role` and `capture_device`): `title`, `coords`, `occurred_date`, `occurred_time`, `sources`, `tags`, `conflicts`, `proof` (the HTML string, as `events.proof` stores it), and `proof_media`. `sources` lists each [source](#sources) in the event's source order (`services/versions.source_entry`): `title`, `role`, `capture_device`, `captured_at`, `capture_position`, `is_graphic`, `links` (each `url`, `posted_at`, `posted_at_precision`, `snapshot_url`, `archive_provider`, `archived_at`), `tags`, and `media`, its file or `null`. A source entry carries no id: a source is filed by its content, not its row. `media` and each `proof_media` entry carry the [media](#media) row whole (`id`, `role`, `storage_url`, `kind`, `sha256`, `original_sha256`, `mime`, `original_filename`); `proof_media` holds the images this version's own proof body referenced, not every proof image the event holds. Tags and conflicts carry their names alongside their ids, so a version stays readable after a referential row is renamed. `{}` on a redacted version. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL. When the edit that superseded this version happened. |
 | `redacted_at` | `TIMESTAMPTZ` | nullable. When an admin blanked this version's content. NULL on every ordinary row. |
 | `redacted_by_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. Which admin redacted it. NULL once that account is erased; the readable trail is the `audit_log` row the same write files. |
@@ -1412,7 +1412,7 @@ flowchart LR
 
 **A version names its rows, and no row it names is deleted.** A snapshot lists each source of the version by id, with the id of the contour it carried. A removed source keeps its `sources` row with `removed_at` set, and a redrawn or dropped contour keeps its `site_contours` row with `superseded_at` set. Only an erasure removes them, through the foreign key cascades.
 
-**A site source is a row of [`sources`](#sources)** with `site_id` set: a `satellite` source of level `context` with a capture time, its links, their archived copies and an optional file, plus its analyst (`author_id`) and an optional `note`. It states no effect and is never edited. `services/sites` files it through `services/events/sources.file_source` and refuses it when no link lets a reader reopen it (`services/imagery.can_reopen`): a link to a reopenable [imagery provider](imagery.md), or to an unlisted publication with an archived copy. It then carries the same imagery warnings as an event's satellite source. A source with the same provider (`services/imagery.image_provider`) and the same UTC capture day as a live source of the site is flagged on the write, not refused. Only the analyst who filed a source removes it, and only once it carries no contour.
+**A site source is a row of [`sources`](#sources)** with `site_id` set: `capture_device` set to `'satellite'` (and no `event_sources` row, so no `role`), with a capture time, its links, their archived copies and an optional file, plus its analyst (`author_id`) and an optional `note`. It states no effect and is never edited. `services/sites` files it through `services/events/sources.file_source` and refuses it when no link lets a reader reopen it (`services/imagery.can_reopen`): a link to a reopenable [imagery provider](imagery.md), or to an unlisted publication with an archived copy. It then carries the same imagery warnings as an event's satellite source. A source with the same provider (`services/imagery.image_provider`) and the same UTC capture day as a live source of the site is flagged on the write, not refused. Only the analyst who filed a source removes it, and only once it carries no contour.
 
 **Each source carries at most one contour.** The owner draws a contour on any live source of the site, whoever filed it, and the contour holds from that source's capture date. A redraw supersedes the source's live contour. The site keeps at least one source with a contour, so a contour moves to another source before its own source is removed.
 
@@ -1474,7 +1474,7 @@ One zone the site's owner drew on a site source.
 | `site_id` | `UUID` | FK → `sites.id` ON DELETE CASCADE, NOT NULL |
 | `source_id` | `UUID` | FK → `sources.id` ON DELETE CASCADE, NOT NULL. The site source it is drawn on, a live source of the same site when it is drawn; `services/sites.save_version` checks it. Its `captured_at` is the date the contour holds from. |
 | `author_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. The owner who drew it. |
-| `zone` | `GEOMETRY(POLYGON, 4326)` | NOT NULL. Every vertex passes the event coordinate bounds (`services/events.validate_coordinates`), and the polygon must be valid with a non-zero area. The API caps it at 1000 vertices. |
+| `zone` | `GEOMETRY(POLYGON, 4326)` | NOT NULL. Every vertex passes the event coordinate bounds (`services/events/coordinates.py::validate_coordinates`), and the polygon must be valid with a non-zero area. The API caps it at 1000 vertices. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL |
 | `superseded_at` | `TIMESTAMPTZ` | nullable. NULL while the contour is in the live state. Set by the write that redraws the source's contour or drops it. |
 
@@ -1628,9 +1628,9 @@ One catalogue of free tags, shared by events ([`event_tags`](#event_tags)) and t
 | `name` | `VARCHAR(100)` | UNIQUE, NOT NULL. Matching is case-sensitive, like the constraint. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL |
 
-Conflicts are not tags: they live in the dedicated [`conflicts`](#conflicts) table and link to events through [`event_conflicts`](#event_conflicts). Where a source comes from is not a tag either: it is the source's [`kind`](#sources).
+Conflicts are not tags: they live in the dedicated [`conflicts`](#conflicts) table and link to events through [`event_conflicts`](#event_conflicts). What captured a source and how it relates to an event are also separate columns rather than tags: [`sources.capture_device`](#sources) and [`event_sources.role`](#event_sources).
 
-No tag is required on any write. The publish floor asks for a conflict, and every source names its kind; see [`api.md`](api.md#evidence-floor).
+No tag is required on any write. The publish floor asks for a conflict and a source passing the evidence rules; see [`api.md`](api.md#evidence-floor).
 
 ---
 
@@ -1743,8 +1743,8 @@ The rich editor reads and writes HTML, so the column stores the sanitized HTML i
 ### Why `event_tags` and not an array column on `events`?
 This is a many-to-many relationship: a geolocation can carry several tags, and a tag can appear on many geolocations. The `event_tags` junction table is the standard solution. It supports efficient filtering (`WHERE tag_id = X`) and indexing on both sides. The alternative, a `tag_ids[]` array on `events`, would make filters more complex and less performant at scale.
 
-### Why is the source kind a column and not a tag?
-A kind is one closed value per source, required on every source, and filtered on as a domain of its own. A column with a CHECK holds all three, and the value domain generates into the frontend types. A tag holds none of them: tags are free, many per row, and shared by events and sources.
+### Why are source `capture_device` and `role` columns and not tags?
+`capture_device` is one closed nullable value per source (`CaptureDevice`) on [`sources`](#sources), and `role` is a closed per-event relationship (`SourceRole`) on [`event_sources`](#event_sources). Columns with CHECK constraints enforce both domains and generate directly into OpenAPI frontend types. Tags hold neither property: tags are free-form labels, many per row, shared by events and sources.
 
 ### Why do several `media` rows share one stored object?
 A source that takes the file of another source of its event gets its own row, so each source keeps a file it can drop on its own. Sharing the object and not the bytes keeps one file for one piece of footage, which keeps its `sha256` and its storage cost single. The price is the reference count: an object is deleted only when no row and no readable version names it.
