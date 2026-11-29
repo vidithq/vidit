@@ -1,8 +1,7 @@
 name: ci
 
-# The per-commit checks-and-tests gate, consolidated from the previous
-# backend.yml + frontend.yml + docs-pairing.yml trio. One workflow, one
-# place to read what a commit must pass.
+# Per-commit checks and tests gate. One workflow, one place to read what a
+# commit must pass.
 #
 # Deliberately NO path filters: every push to main and every PR runs
 # every job. Two reasons over the previous per-area `paths:` filters:
@@ -10,7 +9,7 @@ name: ci
 #   blocks the merge button forever on (e.g.) a docs-only PR once
 #   branch protection is on. Always-run jobs always report.
 # - The suites are small (backend ~1 min with the service container,
-#   frontend <1 min) — the simplicity is worth more than the minutes.
+#   frontend <1 min): the simplicity is worth more than the minutes.
 #
 # pr-title.yml stays a separate workflow on purpose: it triggers on
 # `edited` (title changes) and merging it here would re-run the full
@@ -26,15 +25,9 @@ on:
   push:
     branches: [main]
   pull_request:
-    # Default types + `labeled`/`unlabeled` so the docs-pairing
-    # `no-docs-needed` exemption (below) takes effect the moment the
-    # label is toggled, with no extra push. Re-running the suite on a
-    # label change is the same simplicity-over-minutes trade as the
-    # no-path-filters choice above; label toggles are rare.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
 
-# A force-push to a PR branch obsoletes the in-flight run — cancel it.
+# A force-push to a PR branch obsoletes the in-flight run: cancel it.
 # Pushes to main always run to completion so the post-merge signal on
 # every merged commit stays intact.
 concurrency:
@@ -77,13 +70,10 @@ jobs:
 
   # The suite runs as three shards, each on its own runner with its own
   # Postgres, so the pytest step costs about a third of a single job's.
-  # pytest-split assigns each test to a shard from the per-test durations in
-  # backend/.test_durations, which keeps the shards within seconds of each
-  # other. A test missing from that file counts as the average duration, so a
-  # new test never breaks the split, only shifts the balance;
-  # docs/engineering.md has the refresh command. Inside a shard, worksteal
-  # spreads the slow test_rate_limits.py cases over all four workers, where
-  # loadfile would pin the whole file to one.
+  # pytest-split distributes tests across shards with least_duration (even split
+  # with no committed durations file). Inside a shard, worksteal spreads the
+  # slow test_rate_limits.py cases over all four workers, where loadfile would
+  # pin the whole file to one.
   #
   # Runs in parallel with the lint job (no `needs:`), the norm on public
   # repos where runner minutes are free: one cycle surfaces lint AND test
@@ -161,63 +151,10 @@ jobs:
           echo "Backend test shards: $SHARDS_RESULT"
           test "$SHARDS_RESULT" = success
 
-  # The frontend checks run as three parallel jobs, each with its own `npm ci`,
-  # and the `frontend` job below reports their combined result.
-  frontend-lint:
-    name: Frontend lint & type-check
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: ESLint
-        run: npm run lint
-
-      - name: Type-check
-        run: npx tsc --noEmit
-
-      - name: Dead code (knip)
-        run: npm run knip
-
-      - name: Palette coverage
-        run: npm run palette:check
-
-  frontend-test:
-    name: Frontend unit tests
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Test
-        run: npm test
-
-  frontend-build:
-    name: Frontend build
+  # All frontend static checks, unit tests, and the Next.js build run in one job
+  # so `npm ci` runs once and branch protection tracks this check directly.
+  frontend:
+    name: Frontend lint, type-check, test, build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -247,32 +184,28 @@ jobs:
           key: next-build-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}-${{ hashFiles('frontend/src/**', 'frontend/public/**', 'frontend/*.mjs', 'frontend/*.ts', 'frontend/tsconfig.json') }}
           restore-keys: next-build-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}-
 
+      - name: ESLint
+        run: npm run lint
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Dead code (knip)
+        run: npm run knip
+
+      - name: Palette coverage
+        run: npm run palette:check
+
+      - name: Test
+        run: npm test
+
       - name: Build
         run: npm run build
         env:
-          # Sentinel value: api.ts hard-fails if unset, but CI doesn't deploy
-          # the bundle so the URL just needs to exist, not work. Real deploys
-          # set the production URL in their build environment.
+          # Sentinel value: api.ts fails if unset, but CI does not deploy the
+          # bundle so the URL only needs to exist. Real deploys set the
+          # production URL in their build environment.
           NEXT_PUBLIC_API_URL: https://api.invalid
-
-  # Branch protection requires this check name. `always()` makes it report
-  # when a part fails or is cancelled, and it passes only when all three did.
-  frontend:
-    name: Frontend lint, type-check, test, build
-    needs: [frontend-lint, frontend-test, frontend-build]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require every frontend job to pass
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then
-              echo "::error::A frontend job ended as $result."
-              exit 1
-            fi
-          done
 
   # The narrow-viewport smoke suite: the four golden paths (a shared event
   # link, the map, the submit form in both of its single-event modes, sign-in
@@ -338,7 +271,7 @@ jobs:
       - name: Install Chromium
         run: npx playwright install chromium
 
-      # The same Turbopack cache as `frontend-build`, under its own key: this
+      # The same Turbopack cache as `frontend`, under its own key: this
       # build bakes in the fake API origin from `e2e/support/environment.ts`,
       # and `next.config.mjs` adds an image pattern when that origin is local.
       - name: Cache the Next.js build
@@ -406,9 +339,9 @@ jobs:
       - name: Fail if the committed types or constants drifted from the backend
         run: git diff --exit-code frontend/src/lib/api-types.ts frontend/src/lib/api-constants.ts
 
-  # Cross-cutting hygiene checks matching Makefile targets (`knip` and
-  # `palette:check` run inside `frontend-lint` where `npm ci` already runs).
-  # jscpd caps total duplication at 1% (see `.jscpd.json`).
+  # Cross-cutting hygiene checks (`knip` and `palette:check` run inside
+  # `frontend` where `npm ci` already runs; `vulture` runs inside
+  # `backend-lint`). jscpd caps total duplication at 1%.
   hygiene:
     name: Hygiene — duplication & dead code
     runs-on: ubuntu-latest
@@ -421,68 +354,16 @@ jobs:
           node-version: "24"
 
       - name: Duplication (jscpd)
-        run: make check-dup
+        run: npx --yes jscpd@4.2.5 --threshold 1 --min-tokens 60 --gitignore --ignore "**/api-types.ts,**/alembic/versions/**" --reporters console backend/app backend/tests frontend/src frontend/e2e
 
-      - name: Changelog line length
-        run: make check-changelog
-
-      - name: Design doc byte budget
-        run: make check-design-size
-
-  # Lightweight, opinionated guardrail: every PR to `main` must touch
-  # at least one file under `docs/`, the reference surface (api /
-  # data-model / engineering / design / backups / ingestion). If a change
-  # is doc-worthy at all, *something* under here usually moves. The
-  # intent is friction, not granular pairing rules.
-  #
-  # If the rule fires for a PR that has no docs impact, justify it in
-  # the PR description and apply the `no-docs-needed` label: the job
-  # then passes (same mechanism as the Dependabot exemption).
-  #
-  # Exempt from the rule: Dependabot PRs and any PR carrying the
-  # `no-docs-needed` label. Routine version-bump PRs (security or
-  # version-update) carry no reference-doc impact, and every Dependabot
-  # bump that would gets its own human-authored CHANGELOG entry on merge.
-  docs-pairing:
-    name: PR touches docs/
-    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - name: Note Dependabot exemption
-        if: github.event.pull_request.user.login == 'dependabot[bot]'
+      - name: Reference docs byte budget
         run: |
-          echo "✓ Dependabot PR: docs-pairing check is exempt for routine version bumps."
-          echo "If this PR turns out to need a docs note (e.g., a breaking-change migration), the human handling the merge adds it via a follow-up commit on the branch."
-
-      - name: Note no-docs-needed exemption
-        if: contains(github.event.pull_request.labels.*.name, 'no-docs-needed')
-        run: |
-          echo "✓ PR labelled 'no-docs-needed': docs-pairing check is exempt."
-          echo "The author asserts this change has no docs/ impact (justify it in the PR description). Remove the label to re-enforce the check."
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event.pull_request.user.login != 'dependabot[bot]' && !contains(github.event.pull_request.labels.*.name, 'no-docs-needed')
-        with:
-          fetch-depth: 0
-
-      - name: Enumerate changed files
-        if: github.event.pull_request.user.login != 'dependabot[bot]' && !contains(github.event.pull_request.labels.*.name, 'no-docs-needed')
-        run: |
-          BASE="${{ github.event.pull_request.base.sha }}"
-          HEAD="${{ github.event.pull_request.head.sha }}"
-          MERGE_BASE=$(git merge-base "$BASE" "$HEAD")
-          git diff --name-only "$MERGE_BASE..$HEAD" > /tmp/changed.txt
-          echo "Changed files in this PR:"
-          cat /tmp/changed.txt
-
-      - name: Check docs/ touched
-        if: github.event.pull_request.user.login != 'dependabot[bot]' && !contains(github.event.pull_request.labels.*.name, 'no-docs-needed')
-        run: |
-          set -e
-          if ! grep -qE '^docs/' /tmp/changed.txt; then
-            echo "::error::No file under docs/ was touched. Every PR should update reference docs (api / data-model / engineering / design / backups / ingestion) when production behavior, API surface, schema, or operational config changes. If the PR has no docs/ impact, justify it in the description and apply the 'no-docs-needed' label."
-            exit 1
-          fi
-
-          echo "✓ docs/ touched."
+          for spec in docs/design.md:80000 docs/api.md:40000 docs/data-model.md:45000 docs/engineering.md:45000 docs/ingestion.md:30000; do
+            file=${spec%%:*}
+            limit=${spec##*:}
+            size=$(wc -c < "$file" | tr -d ' ')
+            if [ "$size" -gt "$limit" ]; then
+              echo "::error file=$file::$file is $size bytes, over its budget of $limit."
+              exit 1
+            fi
+          done

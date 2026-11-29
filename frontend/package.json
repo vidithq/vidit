@@ -69,5 +69,10 @@
     "openapi-typescript": {
       "typescript": "$typescript"
     }
+  },
+  "knip": {
+    "ignore": ["src/lib/api-types.ts", "scripts/build-og-landmass.mjs"],
+    "ignoreExportsUsedInFile": true,
+    "tags": ["-knipignore"]
   }
 }

@@ -22,7 +22,7 @@ node_modules/
 .vercel/
 *.tsbuildinfo
 
-# OpenAPI codegen intermediate — dumped from the backend spec, consumed by
+# OpenAPI codegen intermediate: dumped from the backend spec, consumed by
 # `make gen-api-types` to regenerate `frontend/src/lib/api-types.ts` (which IS
 # committed). Rebuilt each run, never hand-edited.
 frontend/openapi.json
@@ -34,11 +34,19 @@ Thumbs.db
 # Local media storage (LocalStorage backend)
 .local-storage/
 
-# MkDocs build output (docs.vidit.app deploy artifact)
-site/
-
 # Working scratch: local notes and backups. Never commit.
 tmp/
 
-# Raw X API timeline pulls / datasets — tweet content, large. Never commit.
+# Raw X API timeline pulls / datasets: tweet content, large. Never commit.
 backend/datasets/
+
+# Frontend
+# Playwright run artefacts: traces and the HTML report, rebuilt by every
+# `npm run test:e2e`.
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/playwright/.cache/
+
+# The maplibre-gl worker, copied from node_modules by next.config.mjs.
+frontend/public/maplibre-gl/

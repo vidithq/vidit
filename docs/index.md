@@ -1,21 +1,21 @@
 # Vidit documentation
 
-Technical reference for [Vidit](https://vidit.app), an OSINT/GEOINT geolocation archive for armed-conflict events. Source on [GitHub](https://github.com/vidithq/vidit) under AGPL-3.0.
+Technical reference for Vidit, an open-source OSINT/GEOINT geolocation archive for armed-conflict events. Source code is published on [GitHub](https://github.com/vidithq/vidit) under AGPL-3.0.
 
 ## Reference
 
-- [**API**](api.md): REST contracts, auth model, audit log.
-- [**Data model**](data-model.md): entities, relationships, lifecycle.
-- [**Ingestion**](ingestion.md): the tweet-to-event contract, recognized signals, bot and archive formats.
-- [**Archival**](archival.md): archived copies of an event's source links.
-- [**Imagery**](imagery.md): the imagery providers a satellite or aircraft source is checked against, and its warnings.
-- [**Conflicts**](conflicts.md): the conflict referential and its daily sync.
-- [**Engineering**](engineering.md): stack, repo layout, local environment, deployment, operational particularities.
-- [**Design**](design.md): UI principles, theme, design decisions.
-- [**Backups**](backups.md): backup pipeline, restore drill, recovery posture.
+- [**API**](api.md): cross-cutting HTTP conventions, authentication, API token allowlist, error envelope, rate limits, and OSA exchange.
+- [**Data model**](data-model.md): lifecycle diagram, ER diagram, cross-table invariants, and schema design decisions.
+- [**Ingestion**](ingestion.md): tweet-to-event extraction contract, recognized signals, bot pipeline, and X archive import.
+- [**Archival**](archival.md): archived snapshots of source links.
+- [**Imagery**](imagery.md): supported satellite and aircraft imagery providers and source warnings.
+- [**Conflicts**](conflicts.md): armed-conflict referential and daily sync.
+- [**Engineering**](engineering.md): architecture layering, hand-kept mirrors, local environment, CI test suites, deployment roles, and runtime particularities.
+- [**Design**](design.md): UI architecture, theme tokens, primitive catalog, and design decisions.
 
-## Elsewhere
+## Live API contract and releases
 
-- [Roadmap and work tracker](https://github.com/vidithq/vidit/issues): open issues, grouped under [epics](https://github.com/vidithq/vidit/issues?q=is%3Aissue%20state%3Aopen%20type%3AEpic) that each name one outcome
-- [CHANGELOG](https://github.com/vidithq/vidit/blob/main/CHANGELOG.md)
-- [Contributing](https://github.com/vidithq/vidit/blob/main/CONTRIBUTING.md)
+- **REST endpoints and schemas:** FastAPI serves the live OpenAPI contract at `/docs` (Swagger UI), `/redoc`, and `/openapi.json`. The frontend consumes generated types in [`frontend/src/lib/api-types.ts`](../frontend/src/lib/api-types.ts) and generated constants in [`frontend/src/lib/api-constants.ts`](../frontend/src/lib/api-constants.ts).
+- **Release history:** [GitHub Releases](https://github.com/vidithq/vidit/releases).
+- **Roadmap and issue tracker:** [GitHub Issues](https://github.com/vidithq/vidit/issues).
+- **Contributing guide:** [`CONTRIBUTING.md`](../CONTRIBUTING.md).

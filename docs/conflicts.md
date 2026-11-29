@@ -1,6 +1,6 @@
 # Conflict referential sync
 
-The conflicts an event can be tagged with are not user-created. They live in the [`conflicts`](data-model.md#conflicts) table, fed from two external sources by [`conflict_sync.py`](../backend/app/services/conflict_sync.py) and [`seed_conflicts.py`](../backend/scripts/seed_conflicts.py).
+The conflicts an event can be tagged with are not user-created. They live in the [`conflicts`](data-model.md#schema-overview) table, synced daily from Wikipedia by [`conflict_sync.py`](../backend/app/services/conflict_sync.py) via [`scripts/sync_conflicts.py`](../backend/scripts/sync_conflicts.py).
 
 ```mermaid
 flowchart LR
@@ -34,19 +34,16 @@ flowchart LR
   off["`**is_ongoing = false**
   no row is ever deleted, and a row the sync never saw is never touched`"]:::shared
   table[("`**conflicts**
-  origin = sync, seed or manual`")]:::store
-  seed["`**scripts/seed_conflicts.py**
-  once at setup: a Wikidata SPARQL pull of historical conflicts since 1914, origin = seed`"]:::spec
+  keyed by wikidata_id, never deleted`")]:::store
 
   cron --> page --> strict
   strict -- "no" --> abort
   strict -- "yes" --> qid --> fields --> table
   qid --> grace
   grace -- "yes" --> off --> table
-  seed --> table
 ```
 
-Each paragraph below takes one node of the diagram, and the two runners are named at the end.
+Each paragraph below covers one node of the diagram.
 
 **Source.** The daily sync parses Wikipedia's "List of ongoing armed conflicts" through the MediaWiki API. It reads the top-level rows of the three top tiers (major wars, minor wars, conflicts), and excludes skirmishes as high-churn editorial noise. The page's presence boundary (a conflict is listed only if editors judge it ongoing) matches the product's `ongoing` flag exactly, so syncing the page externalizes both the list and the "is it still ongoing" judgment.
 
@@ -54,21 +51,18 @@ Each paragraph below takes one node of the diagram, and the two runners are name
 
 **Tier capture.** Each row's tier table becomes `conflicts.tier`: `major`, `minor`, or `conflict`. These match the page's death-toll bands: 10,000+ combat deaths in the current or previous year, 1,000-9,999, or 100-999. A conflict that moves to another tier table gets `tier` updated on the next pass. Rows the sync has never seen keep `tier` as NULL.
 
-**start_year fill.** The sync parses each row's start-of-conflict year from the page and writes `start_year` only where it is NULL. It never overwrites an existing value, such as the Wikidata seed's years.
+**start_year fill.** The sync parses each row's start-of-conflict year from the page and writes `start_year` only where it is NULL. It never overwrites an existing value.
 
-**Grace period, never delete.** Disappearance from the page is ambiguous: a conflict may have ended, been renamed, or slid below a tier threshold. A row flips `is_ongoing=false` only after 14 consecutive days of absence (`last_seen_at`), and rows are never deleted. Rows the sync has never seen (`last_seen_at IS NULL`, such as the manual `Other` row and unseen seed rows) are never touched.
+**Grace period, never delete.** Disappearance from the page is ambiguous: a conflict may have ended, been renamed, or slid below a tier threshold. A row flips `is_ongoing=false` only after 14 consecutive days of absence (`last_seen_at`), and rows are never deleted. Rows the sync has never seen (`last_seen_at IS NULL`, such as the manual `Other` row) are never touched.
 
 **Strict-parse abort.** If the page structure stops matching (tier tables missing) or the row count falls outside [15, 80], the sync raises an error and writes nothing, leaving the referential table as it was. The runner exits non-zero.
 
-**The two scripts:**
-
-- `uv run python scripts/seed_conflicts.py [--dry-run]` runs **once at setup**. It performs a Wikidata SPARQL pull of historical conflicts since 1914, about 700 to 850 rows, using a P31 type allowlist: wars, civil wars, armed conflicts, rebellions, insurgencies, and the relevant margins. It excludes battles, operations, and coup attempts. Rows with missing QIDs insert as `origin='seed'`, `is_ongoing=false`. It never modifies existing rows, since the sync owns them. It is idempotent and safe to re-run.
-- `uv run python scripts/sync_conflicts.py` runs one pass of the Wikipedia sync described above, daily through the scheduler below or by hand.
+**Runner.** Run `uv run python scripts/sync_conflicts.py` to execute one pass of the Wikipedia sync by hand, or schedule the `sync-conflicts` role.
 
 **Scheduler config.** The sync runs as the `sync-conflicts` [role](engineering.md#backend-roles) of the backend image, once a day. The role takes the variables every scheduler service takes (see [`engineering.md`](engineering.md#scheduler-services)). The process makes one pass and exits. A strict-parse abort exits non-zero, and when `SENTRY_DSN` is set, it is captured to Sentry. A missed run is harmless: the sync is idempotent, and the 14-day grace period absorbs multi-day gaps.
 
 ## See also
 
-- [`data-model.md`](data-model.md#conflicts) for the `conflicts` / `event_conflicts` columns.
-- [`api.md`](api.md#get-conflicts) for the referential on the wire.
+- [`data-model.md`](data-model.md#schema-overview) and [`models/conflict.py`](../backend/app/models/conflict.py) for the `conflicts` and `event_conflicts` tables.
+- [`api.md`](api.md#openapi-contract) for the OpenAPI reference of `GET /conflicts`.
 - [`engineering.md`](engineering.md#backend-roles) for the other backend roles and their schedules.
