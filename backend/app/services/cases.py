@@ -12,16 +12,14 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, time
 from typing import Any, NamedTuple
 
-from sqlalchemy import ColumnElement, func, or_, select, union
+from sqlalchemy import ColumnElement, and_, func, or_, select, union
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.errors import CodedError
-from app.models.case import Case, CaseEvent, CaseSource, case_conflicts, case_tags
-from app.models.conflict import Conflict
+from app.models.case import Case, CaseEvent, CaseSource
 from app.models.content_report import ContentReport
-from app.models.event import Event
+from app.models.event import STATUS_GEOLOCATED, Event
 from app.models.media import Media
 from app.models.site import Site
 from app.models.source import EventSource, Source, source_tags
@@ -34,10 +32,9 @@ from app.schemas.case import (
     CaseMembershipRead,
     CaseRead,
 )
-from app.schemas.conflict import ConflictRead
-from app.schemas.osa import OsaOrigin, OsaWithdrawn
 from app.schemas.source import SourceCreate
 from app.schemas.tag import TagRead
+from app.services import sites as sites_service
 from app.services.event_filters import collectable_events, credited_to, visible_events
 from app.services.events.errors import EventNotFoundError, SourceNotFoundError
 from app.services.events.sources import (
@@ -77,11 +74,6 @@ class InvalidDescriptionError(CodedError):
 class TooManyEventsError(CodedError):
     code = "too_many_events"
     status_code = 422
-
-
-class DuplicateCaseOsaIdError(CodedError):
-    code = "duplicate_case_osa_id"
-    status_code = 409
 
 
 # Stand-ins for a missing date and hour: they make the order NULLS LAST and
@@ -136,18 +128,13 @@ class CaseStats(NamedTuple):
 _EMPTY_STATS = CaseStats(event_count=0, first_date=None, last_date=None)
 
 
-def _live_cases() -> tuple[ColumnElement[bool], ...]:
+def visible_cases() -> tuple[ColumnElement[bool], ...]:
     """Not withheld, not deleted by its owner pending a report, and owned by a live account."""
     return (
         Case.hidden_at.is_(None),
         Case.deleted_at.is_(None),
         Case.owner.has(User.deleted_at.is_(None)),
     )
-
-
-def visible_cases() -> tuple[ColumnElement[bool], ...]:
-    """Publicly visible cases: live and not withdrawn by their owner."""
-    return (*_live_cases(), Case.withdrawn_at.is_(None))
 
 
 def has_showable_item(*criteria: ColumnElement[bool]) -> ColumnElement[bool]:
@@ -271,13 +258,10 @@ def cover_tiles_for(
 
 
 def tags_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[TagRead]]:
-    """The union of each case's own tags, its collected sources' tags, and the tags of its
-    collectable events and their sources, ordered by name. A case with nothing tagged is absent."""
+    """The union of each case's collected sources' tags and the tags of its collectable events and
+    their sources, ordered by name. A case with nothing tagged is absent."""
     if not case_ids:
         return {}
-    direct_tags = select(case_tags.c.case_id, case_tags.c.tag_id).where(
-        case_tags.c.case_id.in_(case_ids)
-    )
     collected_source_tags = (
         select(CaseSource.case_id, source_tags.c.tag_id)
         .join(source_tags, source_tags.c.source_id == CaseSource.source_id)
@@ -296,9 +280,7 @@ def tags_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, list
         .join(source_tags, source_tags.c.source_id == EventSource.source_id)
         .where(CaseEvent.case_id.in_(case_ids), collectable_events())
     )
-    all_case_tags = union(
-        direct_tags, collected_source_tags, event_item_tags, event_source_tags
-    ).subquery()
+    all_case_tags = union(collected_source_tags, event_item_tags, event_source_tags).subquery()
     rows = (
         db.query(all_case_tags.c.case_id, Tag)
         .join(Tag, Tag.id == all_case_tags.c.tag_id)
@@ -311,62 +293,24 @@ def tags_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, list
     return tags
 
 
-def conflicts_for(
-    db: Session, case_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, list[ConflictRead]]:
-    """Conflicts directly attached to each case, ordered by name."""
-    if not case_ids:
-        return {}
-    rows = (
-        db.query(case_conflicts.c.case_id, Conflict)
-        .join(Conflict, Conflict.id == case_conflicts.c.conflict_id)
-        .filter(case_conflicts.c.case_id.in_(case_ids))
-        .order_by(case_conflicts.c.case_id, Conflict.name)
-        .all()
-    )
-    conflicts: dict[uuid.UUID, list[ConflictRead]] = {}
-    for case_id, conflict in rows:
-        conflicts.setdefault(case_id, []).append(
-            ConflictRead.model_validate(conflict, from_attributes=True)
-        )
-    return conflicts
-
-
 def build_case_reads(db: Session, cases: Sequence[Case]) -> list[CaseRead]:
     case_ids = [case.id for case in cases]
     stats = stats_for(db, case_ids)
     source_counts = source_counts_for(db, case_ids)
     tiles = cover_tiles_for(db, case_ids)
     tags = tags_for(db, case_ids)
-    conflicts = conflicts_for(db, case_ids)
     reads: list[CaseRead] = []
     for case in cases:
         row_stats = stats.get(case.id, _EMPTY_STATS)
-        origin = (
-            OsaOrigin(tool=case.origin_tool, url=case.origin_url)
-            if case.origin_tool is not None
-            else None
-        )
-        withdrawn = (
-            OsaWithdrawn(at=case.withdrawn_at, reason=case.withdrawn_reason)
-            if case.withdrawn_at is not None and case.withdrawn_reason is not None
-            else None
-        )
         reads.append(
             CaseRead(
                 id=case.id,
-                osa_id=case.osa_id,
                 owner=case.owner,
                 title=case.title,
                 description=case.description,
                 description_text=case.description_text,
                 cover=tiles.get(case.id, []),
-                topics=list(case.topics),
                 tags=tags.get(case.id, []),
-                conflicts=conflicts.get(case.id, []),
-                license=case.license,
-                origin=origin,
-                withdrawn=withdrawn,
                 event_count=row_stats.event_count,
                 source_count=source_counts.get(case.id, 0),
                 first_date=row_stats.first_date,
@@ -387,16 +331,10 @@ def build_case_detail(db: Session, case: Case) -> CaseDetail:
 
 
 def resolve_case(db: Session, *, case_id: uuid.UUID, viewer: User | None) -> Case:
-    """A publicly visible case, an owner's own withdrawn case, or any case for an admin."""
+    """A publicly visible case, or any case for an admin."""
     query = db.query(Case).options(*_CASE_DETAIL_LOADS).filter(Case.id == case_id)
     if viewer is None or not viewer.is_admin:
-        if viewer is not None:
-            query = query.filter(
-                *_live_cases(),
-                or_(Case.withdrawn_at.is_(None), Case.owner_id == viewer.id),
-            )
-        else:
-            query = query.filter(*visible_cases())
+        query = query.filter(*visible_cases())
     case = query.first()
     if case is None:
         raise CaseNotFoundError("Case not found")
@@ -486,74 +424,73 @@ def _checked_description(description: str) -> _CheckedDescription:
     return _CheckedDescription(html=html, text=text)
 
 
-def _ensure_unique_osa_id(
+def source_visible_to(
     db: Session,
+    source: Source,
+    viewer: User | None,
     *,
-    owner_id: uuid.UUID,
-    osa_id: uuid.UUID | None,
-    exclude_case_id: uuid.UUID | None = None,
-) -> None:
-    if osa_id is None:
-        return
-    query = db.query(Case.id).filter(Case.owner_id == owner_id, Case.osa_id == osa_id)
-    if exclude_case_id is not None:
-        query = query.filter(Case.id != exclude_case_id)
-    if query.first() is not None:
-        raise DuplicateCaseOsaIdError("A case with this osa_id already exists")
+    allow_removed_for_owner: bool = False,
+) -> bool:
+    """Whether ``viewer`` can read ``source`` through a visible event, case, or site."""
+    if viewer is not None and viewer.is_admin:
+        return True
 
+    event_public = and_(*visible_events(), Event.status == STATUS_GEOLOCATED)
+    event_cond = (
+        or_(event_public, and_(*visible_events(), credited_to([viewer.id])))
+        if viewer is not None
+        else event_public
+    )
+    if (
+        db.query(EventSource.event_id)
+        .join(Event, Event.id == EventSource.event_id)
+        .filter(EventSource.source_id == source.id, event_cond)
+        .first()
+        is not None
+    ):
+        return True
 
-def _resolve_tags(db: Session, tag_ids: Sequence[uuid.UUID]) -> list[Tag]:
-    if not tag_ids:
-        return []
-    return db.query(Tag).filter(Tag.id.in_(tag_ids)).order_by(Tag.name).all()
+    case_public = and_(*visible_cases())
+    case_cond = (
+        or_(
+            case_public,
+            and_(
+                Case.hidden_at.is_(None),
+                Case.deleted_at.is_(None),
+                Case.owner_id == viewer.id,
+            ),
+        )
+        if viewer is not None
+        else case_public
+    )
+    if (
+        db.query(CaseSource.case_id)
+        .join(Case, Case.id == CaseSource.case_id)
+        .filter(CaseSource.source_id == source.id, case_cond)
+        .first()
+        is not None
+    ):
+        return True
 
-
-def _resolve_conflicts(db: Session, conflict_ids: Sequence[uuid.UUID]) -> list[Conflict]:
-    if not conflict_ids:
-        return []
-    return db.query(Conflict).filter(Conflict.id.in_(conflict_ids)).order_by(Conflict.name).all()
-
-
-def _source_visible_to(db: Session, source: Source, user: User) -> bool:
-    if source.removed_at is not None:
-        return False
     if source.site_id is not None:
-        return (
-            db.query(Site.id)
-            .filter(
-                Site.id == source.site_id,
-                Site.hidden_at.is_(None),
-                Site.owner.has(User.deleted_at.is_(None)),
-            )
-            .first()
-            is not None
+        site_q = db.query(Site.id).filter(Site.id == source.site_id)
+        site_owner = (
+            and_(Site.hidden_at.is_(None), Site.owner_id == viewer.id)
+            if viewer is not None
+            else None
         )
-    has_events = db.query(EventSource.event_id).filter(EventSource.source_id == source.id).first()
-    if has_events is not None:
-        readable_event = (
-            db.query(Event.id)
-            .join(EventSource, EventSource.event_id == Event.id)
-            .filter(
-                EventSource.source_id == source.id,
-                or_(*visible_events(), credited_to([user.id])),
+        if source.removed_at is None:
+            site_public = and_(*sites_service.visible_sites())
+            site_q = site_q.filter(
+                or_(site_public, site_owner) if site_owner is not None else site_public
             )
-            .first()
-        )
-        if readable_event is not None:
-            return True
-    has_cases = db.query(CaseSource.case_id).filter(CaseSource.source_id == source.id).first()
-    if has_cases is not None:
-        readable_case = (
-            db.query(Case.id)
-            .join(CaseSource, CaseSource.case_id == Case.id)
-            .filter(
-                CaseSource.source_id == source.id,
-                or_(Case.owner_id == user.id, *visible_cases()),
-            )
-            .first()
-        )
-        return readable_case is not None
-    return has_events is None
+        elif allow_removed_for_owner and site_owner is not None:
+            site_q = site_q.filter(site_owner)
+        else:
+            return False
+        return site_q.first() is not None
+
+    return False
 
 
 def _resolve_attachable_sources(
@@ -570,56 +507,9 @@ def _resolve_attachable_sources(
     by_id = {row.id: row for row in rows}
     for source_id in source_ids:
         source = by_id.get(source_id)
-        if source is None or not _source_visible_to(db, source, user):
+        if source is None or not source_visible_to(db, source, user):
             raise SourceNotFoundError(f"Source {source_id} not found")
     return by_id
-
-
-def _apply_osa_fields(
-    db: Session,
-    case: Case,
-    *,
-    owner_id: uuid.UUID,
-    fields: set[str],
-    topics: Sequence[str],
-    tag_ids: Sequence[uuid.UUID],
-    conflict_ids: Sequence[uuid.UUID],
-    license: str | None,
-    origin: OsaOrigin | None,
-    withdrawn: OsaWithdrawn | None,
-    osa_id: uuid.UUID | None,
-    creating: bool,
-) -> None:
-    if creating or "osa_id" in fields:
-        _ensure_unique_osa_id(
-            db,
-            owner_id=owner_id,
-            osa_id=osa_id,
-            exclude_case_id=None if creating else case.id,
-        )
-        case.osa_id = osa_id
-    if creating or "topics" in fields:
-        case.topics = list(topics)
-    if creating or "tag_ids" in fields:
-        case.tags = _resolve_tags(db, tag_ids)
-    if creating or "conflict_ids" in fields:
-        case.conflicts = _resolve_conflicts(db, conflict_ids)
-    if creating or "license" in fields:
-        case.license = license
-    if creating or "origin" in fields:
-        if origin is None:
-            case.origin_tool = None
-            case.origin_url = None
-        else:
-            case.origin_tool = origin.tool
-            case.origin_url = origin.url
-    if creating or "withdrawn" in fields:
-        if withdrawn is None:
-            case.withdrawn_at = None
-            case.withdrawn_reason = None
-        else:
-            case.withdrawn_at = withdrawn.at
-            case.withdrawn_reason = withdrawn.reason
 
 
 def _sync_case_sources(
@@ -654,16 +544,6 @@ def _sync_case_sources(
     return removed
 
 
-def _commit_with_osa_id_guard(db: Session) -> None:
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        if "uq_cases_owner_osa_id" in str(exc.orig):
-            raise DuplicateCaseOsaIdError("A case with this osa_id already exists") from exc
-        raise
-
-
 def create_case(
     db: Session,
     *,
@@ -671,14 +551,7 @@ def create_case(
     title: str,
     description: str,
     event_ids: Sequence[uuid.UUID] = (),
-    topics: Sequence[str] = (),
-    tag_ids: Sequence[uuid.UUID] = (),
-    conflict_ids: Sequence[uuid.UUID] = (),
     source_ids: Sequence[uuid.UUID] = (),
-    license: str | None = None,
-    origin: OsaOrigin | None = None,
-    withdrawn: OsaWithdrawn | None = None,
-    osa_id: uuid.UUID | None = None,
 ) -> Case:
     """``event_ids`` and ``source_ids`` join in the same transaction, so one refusal takes the
     whole create with it. The caller de-duplicates and caps them (``schemas/case.CaseCreate``)."""
@@ -688,20 +561,6 @@ def create_case(
         title=title,
         description=checked.html,
         description_text=checked.text,
-    )
-    _apply_osa_fields(
-        db,
-        case,
-        owner_id=owner.id,
-        fields=set(),
-        topics=topics,
-        tag_ids=tag_ids,
-        conflict_ids=conflict_ids,
-        license=license,
-        origin=origin,
-        withdrawn=withdrawn,
-        osa_id=osa_id,
-        creating=True,
     )
     db.add(case)
     db.flush()
@@ -713,7 +572,7 @@ def create_case(
             CaseSource(case_id=case.id, source_id=source_id, position=position)
             for position, source_id in enumerate(dict.fromkeys(source_ids))
         )
-    _commit_with_osa_id_guard(db)
+    db.commit()
     return case
 
 
@@ -725,14 +584,7 @@ def update_case_details(
     title: str,
     description: str,
     fields_set: set[str] | None = None,
-    topics: Sequence[str] = (),
-    tag_ids: Sequence[uuid.UUID] = (),
-    conflict_ids: Sequence[uuid.UUID] = (),
     source_ids: Sequence[uuid.UUID] = (),
-    license: str | None = None,
-    origin: OsaOrigin | None = None,
-    withdrawn: OsaWithdrawn | None = None,
-    osa_id: uuid.UUID | None = None,
 ) -> Case:
     """Ownership is settled first: a stranger gets a 403 whatever the body."""
     ensure_owned_live(case, user)
@@ -741,24 +593,10 @@ def update_case_details(
     case.title = title
     case.description = checked.html
     case.description_text = checked.text
-    _apply_osa_fields(
-        db,
-        case,
-        owner_id=case.owner_id,
-        fields=fields,
-        topics=topics,
-        tag_ids=tag_ids,
-        conflict_ids=conflict_ids,
-        license=license,
-        origin=origin,
-        withdrawn=withdrawn,
-        osa_id=osa_id,
-        creating=False,
-    )
     removed: list[StoredObject] = []
     if "source_ids" in fields:
         removed = _sync_case_sources(db, case=case, source_ids=source_ids, user=user)
-    _commit_with_osa_id_guard(db)
+    db.commit()
     if removed:
         sweep_unreferenced(db, removed, context=f"case {case.id} update sources")
     return case
@@ -991,8 +829,7 @@ def list_owned_cases(
     cursor: tuple[datetime, uuid.UUID] | None,
 ) -> list[Case]:
     """One window, newest first, over-fetched by one row for ``pagination.paged``.
-    ``include_empty`` is the owner's view. Withheld and withdrawn cases stay out of default
-    listings."""
+    ``include_empty`` is the owner's view. Withheld cases stay out of default listings."""
     query = db.query(Case).options(*_CASE_READ_LOADS)
     query = query.filter(Case.owner_id == owner_id, *visible_cases())
     if not include_empty:

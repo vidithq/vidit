@@ -1,4 +1,4 @@
-"""Unit tests for OSA 0.4.0 source schemas, model constraints, and archive/precision rules."""
+"""Unit tests for OSA 0.5.0 source schemas, model constraints, and archive/precision rules."""
 
 from __future__ import annotations
 
@@ -8,17 +8,11 @@ import pytest
 from pydantic import ValidationError
 
 from app.models.source import CAPTURE_DEVICES, EVIDENCE_ROLES, EventSource, Source, SourceLink
-from app.schemas.source import (
-    SourceCheck,
-    SourceCreate,
-    SourceLinkCreate,
-    SourceOrigin,
-    SourcePublisher,
-)
+from app.schemas.source import SourceCheck, SourceCreate, SourceLinkCreate
 from app.services.source_archive import provider_of, validate_snapshot
 
 
-def test_capture_devices_match_osa_0_3_0_enum():
+def test_capture_devices_match_osa_enum():
     assert CAPTURE_DEVICES == (
         "smartphone",
         "camera",
@@ -44,43 +38,15 @@ def test_source_create_rejects_legacy_and_unknown_capture_devices(legacy):
         SourceCreate(capture_device=legacy, links=[SourceLinkCreate(url="https://x.com/1")])
 
 
-def test_source_create_accepts_media_only_and_osa_metadata():
-    osa_id = uuid.uuid4()
+def test_source_create_accepts_media_only():
     created = SourceCreate(
         role="context",
         capture_device=None,
         upload_id=uuid.uuid4(),
         links=[],
-        osa_id=osa_id,
-        publisher=SourcePublisher(
-            name="  Witness  ", platform="  telegram  ", url="https://t.me/witness"
-        ),
-        license="  CC-BY-4.0  ",
-        origin=SourceOrigin(tool="azimut", url="https://example.org/case/1"),
     )
     assert created.role == "context"
     assert created.links == []
-    assert created.osa_id == osa_id
-    assert created.publisher is not None
-    assert (created.publisher.name, created.publisher.platform, created.publisher.url) == (
-        "Witness",
-        "telegram",
-        "https://t.me/witness",
-    )
-    assert created.license == "CC-BY-4.0"
-    assert created.origin is not None
-    assert (created.origin.tool, created.origin.url) == ("azimut", "https://example.org/case/1")
-
-
-def test_publisher_and_origin_validation():
-    with pytest.raises(ValidationError):
-        SourcePublisher(name="   ")
-    with pytest.raises(ValidationError):
-        SourcePublisher(name="Witness", url="javascript:alert(1)")
-    with pytest.raises(ValidationError):
-        SourceOrigin(tool="Bad Tool!")
-    with pytest.raises(ValidationError):
-        SourceOrigin(tool="azimut", url="ftp://example.org/case/1")
 
 
 def test_source_link_precision_and_archive_provider():
@@ -118,10 +84,11 @@ def test_model_constraints_exist_for_shared_sources_and_osa_columns():
     assert {
         "ck_sources_capture_device_valid",
         "ck_sources_site_capture",
-        "ck_sources_publisher_name",
-        "ck_sources_origin_tool",
+        "ck_sources_site_fields",
     } <= source_checks
     assert "ck_sources_one_owner" not in source_checks
+    assert "ck_sources_publisher_name" not in source_checks
+    assert "ck_sources_origin_tool" not in source_checks
     assert {
         "ck_source_links_posted_at_precision_valid",
         "ck_source_links_archive_provider_valid",

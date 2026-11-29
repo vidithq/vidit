@@ -693,20 +693,11 @@ def test_a_shared_source_carries_independent_roles_across_two_events(db, author,
     assert still_direct["sources"][0]["id"] == str(shared.id)
 
 
-def test_osa_source_metadata_and_link_precision_round_trip(author, conflict):
-    osa_id = str(uuid.uuid4())
+def test_osa_source_capture_device_and_link_precision_round_trip(author, conflict):
     spec = source_spec(
         None,
         capture_device="body_cam",
         upload_id=stage_file(author),
-        osa_id=osa_id,
-        publisher={
-            "name": "Local Witness",
-            "platform": "telegram",
-            "url": "https://t.me/localwitness",
-        },
-        license="CC-BY-4.0",
-        origin={"tool": "azimut", "url": "https://example.org/case/1"},
         links=[
             {
                 "url": "https://t.me/localwitness/42",
@@ -719,14 +710,7 @@ def test_osa_source_metadata_and_link_precision_round_trip(author, conflict):
     created = _create(author, conflict, sources_field(spec))
     assert created.status_code == 201, created.text
     [src] = created.json()["sources"]
-    assert src["osa_id"] == osa_id
-    assert src["publisher"] == {
-        "name": "Local Witness",
-        "platform": "telegram",
-        "url": "https://t.me/localwitness",
-    }
-    assert src["license"] == "CC-BY-4.0"
-    assert src["origin"] == {"tool": "azimut", "url": "https://example.org/case/1"}
+    assert src["capture_device"] == "body_cam"
     [link] = src["links"]
     assert link["posted_at_precision"] == "day"
     assert link["archived"]["provider"] == "wayback"

@@ -110,32 +110,4 @@ describe("<PointMap>", () => {
     fire("touchend");
     expect(onPick).toHaveBeenCalledWith({ lat: 48.53, lng: 37.83 });
   });
-
-  it("renders footprint and proof point overlays and fits bounds around them", () => {
-    const { getByTestId } = render(
-      <PointMap
-        point={{ lat: 48.0, lng: 37.0 }}
-        footprint={{
-          type: "Polygon",
-          coordinates: [[[37.0, 48.0], [37.2, 48.0], [37.2, 48.2], [37.0, 48.0]]],
-        }}
-        proofPoints={[
-          {
-            id: "pp1",
-            role: "landmark",
-            label: "Tower",
-            lat: 48.3,
-            lng: 37.3,
-            confidence: null,
-            source_id: null,
-          },
-        ]}
-      />,
-    );
-    expect(getByTestId("source-event-footprint")).toBeInTheDocument();
-    expect(getByTestId("source-event-proof-points")).toBeInTheDocument();
-    expect(mapProps.mock.lastCall![0]).toMatchObject({
-      fitBounds: { south: 48.0, north: 48.3, west: 37.0, east: 37.3 },
-    });
-  });
 });

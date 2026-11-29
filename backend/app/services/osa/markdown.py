@@ -1,6 +1,6 @@
-"""Bidirectional conversion between Vidit sanitized HTML and OSA 0.3.0 Markdown.
+"""Bidirectional conversion between Vidit sanitized HTML and OSA 0.5.0 Markdown.
 
-OSA 0.3.0 defines Markdown fields (``event.proof.text`` and ``case.description``) as
+OSA 0.5.0 defines Markdown fields (``event.proof.text`` and ``case.description``) as
 CommonMark with GFM strikethrough and no raw HTML.
 """
 
@@ -60,7 +60,7 @@ def html_to_osa_markdown(html: str | None) -> str:
 
 
 def osa_markdown_to_html(markdown: str | None, *, allow_images: bool = False) -> str:
-    """Render OSA 0.3.0 Markdown to Vidit's canonical sanitized HTML."""
+    """Render OSA 0.5.0 Markdown to Vidit's canonical sanitized HTML."""
     if not markdown or not markdown.strip():
         return ""
     rendered = _MD_PARSER.render(markdown)

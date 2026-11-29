@@ -15,20 +15,19 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from geoalchemy2.shape import to_shape
-from shapely.geometry import Point, mapping
+from shapely.geometry import Point
 from sqlalchemy import exists
 from sqlalchemy.orm import Session, joinedload
 
 from app.errors import CodedError
 from app.models.conflict import Conflict
-from app.models.event import Event, EventProofPoint, EventTime, EventVersion, VersionZero
+from app.models.event import Event, EventVersion, VersionZero
 from app.models.media import Media
 from app.models.site import SiteVersion
 from app.models.source import EventSource
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.media import MediaRead
-from app.schemas.osa import coords_as_lists
 from app.services import notifications
 from app.services.sanitize import extract_image_srcs
 
@@ -48,18 +47,8 @@ HISTORY_PAGE_SIZE = 50
 COMPARED_FIELDS: tuple[str, ...] = (
     "title",
     "coords",
-    "location_confidence",
-    "location_radius_m",
-    "location_footprint",
     "occurred_date",
     "occurred_time",
-    "times",
-    "proof_points",
-    "topics",
-    "license",
-    "origin",
-    "withdrawn",
-    "osa_id",
     "tags",
     "conflicts",
     "proof",
@@ -79,46 +68,6 @@ def point_shape(value: Any) -> dict[str, float] | None:
         return None
     point = cast(Point, to_shape(value))
     return {"lat": point.y, "lng": point.x}
-
-
-def footprint_geojson(value: Any) -> dict[str, Any] | None:
-    """Serialise a stored PostGIS Polygon or MultiPolygon as a plain GeoJSON dict."""
-    if value is None:
-        return None
-    raw = mapping(to_shape(value))
-    return {"type": raw["type"], "coordinates": coords_as_lists(raw["coordinates"])}
-
-
-def time_entries(times: Iterable[EventTime]) -> list[dict[str, Any]]:
-    """Dated statements as a snapshot stores them."""
-    return [
-        {
-            "value": entry.value,
-            "role": entry.role,
-            "source_id": str(entry.source_id) if entry.source_id is not None else None,
-            "confidence": entry.confidence,
-        }
-        for entry in times
-    ]
-
-
-def proof_point_entries(points: Iterable[EventProofPoint]) -> list[dict[str, Any]]:
-    """Proof points as a snapshot stores them."""
-    entries: list[dict[str, Any]] = []
-    for entry in points:
-        shape = point_shape(entry.coords)
-        assert shape is not None
-        entries.append(
-            {
-                "lat": shape["lat"],
-                "lng": shape["lng"],
-                "role": entry.role,
-                "label": entry.label,
-                "source_id": str(entry.source_id) if entry.source_id is not None else None,
-                "confidence": entry.confidence,
-            }
-        )
-    return entries
 
 
 def tag_entries(tags: Iterable[Tag]) -> list[dict[str, str]]:
@@ -144,31 +93,13 @@ def source_entry(link: EventSource) -> dict[str, Any]:
     """One source as a snapshot stores it: the shape ``schemas/source.SourceRead`` serves,
     minus the id (a source is re-filed by its content, not its row)."""
     source = link.source
-    publisher = (
-        {
-            "name": source.publisher_name,
-            "platform": source.publisher_platform,
-            "url": source.publisher_url,
-        }
-        if source.publisher_name is not None
-        else None
-    )
-    origin = (
-        {"tool": source.origin_tool, "url": source.origin_url}
-        if source.origin_tool is not None
-        else None
-    )
     return {
-        "osa_id": str(source.osa_id) if source.osa_id is not None else None,
         "title": source.title,
         "role": link.role,
         "capture_device": source.capture_device,
         "captured_at": source.captured_at.isoformat() if source.captured_at else None,
         "capture_position": point_shape(source.capture_position),
         "is_graphic": source.is_graphic,
-        "publisher": publisher,
-        "license": source.license,
-        "origin": origin,
         "links": [
             {
                 "url": source_link.url,
@@ -195,32 +126,11 @@ def build_snapshot(geo: Event) -> dict[str, Any]:
     body references, otherwise it would misreport the version and pin images forever.
     """
     displayed = set(extract_image_srcs(geo.proof))
-    origin = (
-        {"tool": geo.origin_tool, "url": geo.origin_url} if geo.origin_tool is not None else None
-    )
-    withdrawn = (
-        {
-            "at": geo.withdrawn_at.astimezone(UTC).isoformat(),
-            "reason": geo.withdrawn_reason,
-        }
-        if geo.withdrawn_at is not None
-        else None
-    )
     return {
         "title": geo.title,
         "coords": point_shape(geo.coords),
-        "location_confidence": geo.location_confidence,
-        "location_radius_m": geo.location_radius_m,
-        "location_footprint": footprint_geojson(geo.location_footprint),
         "occurred_date": geo.occurred_date.isoformat() if geo.occurred_date is not None else None,
         "occurred_time": geo.occurred_time.isoformat() if geo.occurred_time is not None else None,
-        "times": time_entries(geo.times),
-        "proof_points": proof_point_entries(geo.proof_points),
-        "topics": list(geo.topics),
-        "license": geo.license,
-        "origin": origin,
-        "withdrawn": withdrawn,
-        "osa_id": str(geo.osa_id) if geo.osa_id is not None else None,
         "sources": [source_entry(link) for link in geo.event_sources],
         "tags": tag_entries(geo.tags),
         "conflicts": conflict_entries(geo.conflicts),

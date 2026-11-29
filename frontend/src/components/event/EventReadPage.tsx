@@ -11,7 +11,6 @@ import { eventPageSlots } from "@/components/event/EventDetailBody";
 import { eventLocation } from "@/components/event/EventLocation";
 import { EventShell } from "@/components/event/EventShell";
 import { useEventActions, type ActionSurface } from "@/components/event/useEventActions";
-import { OsaWithdrawnBanner } from "@/components/osa/OsaMetadata";
 
 /** An event's page byline, from the row: the owner, then every co-geolocator as a picture. */
 export function EventByline({ event }: { event: Pick<EventDetail, "owner" | "geolocators"> }) {
@@ -39,12 +38,7 @@ export function EventReadPage({ surface }: { surface: ActionSurface }) {
       title={geo.title}
       byline={<EventByline event={geo} />}
       actions={actions}
-      panels={
-        <>
-          {geo.withdrawn && <OsaWithdrawnBanner withdrawn={geo.withdrawn} />}
-          {panels}
-        </>
-      }
+      panels={panels}
       body={
         surface === "event"
           ? { ...eventPageSlots(geo, eventLocation(geo)), sites }

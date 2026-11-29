@@ -444,25 +444,9 @@ describe("CasePage", () => {
     });
   });
 
-  it("displays OSA metadata, withdrawn notice, and collected sources when populated", async () => {
+  it("displays collected sources when populated", async () => {
     mockReads({
-      ...caseRow({
-        conflicts: [
-          {
-            id: "cf1",
-            name: "Russian invasion of Ukraine",
-            wikidata_id: "Q110999040",
-            start_year: 2022,
-            end_year: null,
-            is_ongoing: true,
-            tier: "major",
-          },
-        ],
-        topics: ["Q110999040"],
-        license: "CC-BY-4.0",
-        origin: { tool: "azimut", url: "https://example.org/case/1" },
-        withdrawn: { at: "2026-04-01T00:00:00Z", reason: "Merged into another dossier." },
-      }),
+      ...caseRow(),
       sources: [
         source({
           id: "cs1",
@@ -482,19 +466,6 @@ describe("CasePage", () => {
     });
     await renderPage();
 
-    expect(screen.getByText("Russian invasion of Ukraine (2022-present)")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Q110999040" })).toHaveAttribute(
-      "href",
-      "https://www.wikidata.org/wiki/Q110999040",
-    );
-    expect(screen.getByText("CC-BY-4.0")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "azimut" })).toHaveAttribute(
-      "href",
-      "https://example.org/case/1",
-    );
-    expect(
-      screen.getByText("Withdrawn on 1 Apr 2026: Merged into another dossier."),
-    ).toBeInTheDocument();
     expect(screen.getByText("Sources (1)")).toBeInTheDocument();
     expect(screen.getByText("Railway depot clip")).toBeInTheDocument();
   });

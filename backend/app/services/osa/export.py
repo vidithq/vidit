@@ -1,11 +1,13 @@
-"""OSA 0.4.0 document and ``.osa.zip`` export for events, cases, sources, and filtered queries."""
+"""OSA 0.5.0 document and ``.osa.zip`` export for events, cases, sources, and filtered queries."""
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import importlib.metadata
 import json
 import logging
+import math
 import mimetypes
 import uuid
 from collections.abc import Mapping, Sequence
@@ -16,34 +18,35 @@ from urllib.parse import quote
 
 import osa
 from botocore.exceptions import ClientError
-from sqlalchemy import and_, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.config import settings
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict
-from app.models.event import STATUS_GEOLOCATED, Event
+from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, STATUS_GEOLOCATED, Event
 from app.models.media import Media
-from app.models.site import Site
-from app.models.source import EventSource, Source
+from app.models.source import Source
 from app.models.tag import Tag
 from app.models.user import User
 from app.routers.events._common import DETAIL_LOADS, readable_events
 from app.schemas.osa import (
-    OSA_EXT_KEY_PATTERN,
+    OSA_CONFIDENCES,
     OSA_LICENSE_PATTERN,
     OSA_MIME_PATTERN,
     OSA_SHA256_PATTERN,
     OSA_TOOL_RE,
     OSA_TOPIC_RE,
     OSA_URL_PATTERN,
+    PROOF_POINT_ROLES,
+    TIME_ROLES,
     as_utc,
+    extract_occurred_date_time,
     time_value_from_occurred,
 )
 from app.services import cases as cases_service
 from app.services import search as search_service
-from app.services import sites as sites_service
 from app.services import versions
 from app.services.event_filters import (
     EventFilters,
@@ -59,6 +62,7 @@ from app.services.source_archive import provider_of as snapshot_provider
 from app.services.storage import content_type_of_key, get_storage, read_stored_bytes
 
 from .errors import EventNotExportableError, NoExportableEventsError, SourceNotExportableError
+from .extensions import merge_extensions, split_osa_extensions
 from .markdown import html_to_osa_markdown
 from .package import build_osa_zip
 
@@ -95,12 +99,14 @@ class ExportPayload:
 
 
 def format_instant(value: datetime) -> str:
-    """Format a datetime as an OSA 0.4.0 UTC RFC 3339 instant ending in ``Z``."""
+    """Format a datetime as an OSA 0.5.0 UTC RFC 3339 instant ending in ``Z``."""
     return as_utc(value).astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-def _valid_osa_url(value: str | None) -> str | None:
-    cleaned = (value or "").strip()
+def _valid_osa_url(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
     if not cleaned:
         return None
     if not OSA_URL_PATTERN.fullmatch(cleaned) or safe_link_href(cleaned) is None:
@@ -108,8 +114,10 @@ def _valid_osa_url(value: str | None) -> str | None:
     return cleaned
 
 
-def _valid_osa_license(value: str | None) -> str | None:
-    cleaned = (value or "").strip()
+def _valid_osa_license(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
     return cleaned if cleaned and OSA_LICENSE_PATTERN.fullmatch(cleaned) else None
 
 
@@ -117,24 +125,27 @@ def _export_tags(tags: Sequence[Tag]) -> list[str]:
     return list(dict.fromkeys(t.name.strip() for t in tags if t.name.strip()))
 
 
-def _export_topics(topics: Sequence[str]) -> list[str]:
-    return list(dict.fromkeys(t for t in topics if OSA_TOPIC_RE.fullmatch(t)))
+def _export_string_tags(raw: Any) -> list[str]:
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        return []
+    return list(
+        dict.fromkeys(item.strip() for item in raw if isinstance(item, str) and item.strip())
+    )
+
+
+def _export_topics(raw: Any) -> list[str]:
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        return []
+    return list(
+        dict.fromkeys(
+            item for item in raw if isinstance(item, str) and OSA_TOPIC_RE.fullmatch(item)
+        )
+    )
 
 
 def _public_frontend_base() -> str | None:
     base = (settings.frontend_url or "").strip().rstrip("/")
     return _valid_osa_url(base)
-
-
-def _merge_extensions(
-    extensions: Mapping[str, Any] | None, target: dict[str, Any]
-) -> dict[str, Any]:
-    if not isinstance(extensions, Mapping):
-        return target
-    for key, value in extensions.items():
-        if isinstance(key, str) and OSA_EXT_KEY_PATTERN.match(key) and key not in target:
-            target[key] = value
-    return target
 
 
 def _export_id(record_id: uuid.UUID, osa_id: uuid.UUID | None) -> str:
@@ -165,6 +176,7 @@ def _serialize_media(
     media: Media,
     *,
     media_index: dict[str, tuple[Media, str]],
+    passive_media: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     sha256 = (media.sha256 or "").strip().lower()
     if not OSA_SHA256_PATTERN.fullmatch(sha256):
@@ -180,28 +192,44 @@ def _serialize_media(
     media_url = _valid_osa_url(media.storage_url)
     if media_url is not None:
         entry["url"] = media_url
-    if media.credit and media.credit.strip():
-        entry["credit"] = media.credit.strip()
-    if lic := _valid_osa_license(media.license):
-        entry["license"] = lic
+    if isinstance(passive_media, Mapping):
+        credit = passive_media.get("credit")
+        if isinstance(credit, str) and credit.strip():
+            entry["credit"] = credit.strip()
+        if lic := _valid_osa_license(passive_media.get("license")):
+            entry["license"] = lic
+        merge_extensions(passive_media, entry)
     media_index.setdefault(sha256, (media, mime))
     return entry
 
 
-def _serialize_origin(tool: str | None, url: str | None) -> dict[str, Any] | None:
-    if not tool or not OSA_TOOL_RE.fullmatch(tool):
+def _serialize_origin(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, Mapping):
+        return None
+    tool = raw.get("tool")
+    if not isinstance(tool, str) or not OSA_TOOL_RE.fullmatch(tool):
         return None
     entry: dict[str, Any] = {"tool": tool}
-    valid_url = _valid_osa_url(url)
+    valid_url = _valid_osa_url(raw.get("url"))
     if valid_url is not None:
         entry["url"] = valid_url
-    return entry
+    return merge_extensions(raw, entry)
 
 
-def _serialize_withdrawn(at: datetime | None, reason: str | None) -> dict[str, Any] | None:
-    if at is None or not reason or not reason.strip():
+def _serialize_publisher(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, Mapping):
         return None
-    return {"at": format_instant(at), "reason": reason.strip()}
+    name = raw.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    entry: dict[str, Any] = {"name": name.strip()}
+    platform = raw.get("platform")
+    if isinstance(platform, str) and platform.strip():
+        entry["platform"] = platform.strip()
+    pub_url = _valid_osa_url(raw.get("url"))
+    if pub_url is not None:
+        entry["url"] = pub_url
+    return merge_extensions(raw, entry)
 
 
 def _serialize_source(
@@ -209,6 +237,8 @@ def _serialize_source(
     *,
     media_index: dict[str, tuple[Media, str]],
 ) -> dict[str, Any] | None:
+    passive, third_party = split_osa_extensions(source.osa_extensions)
+
     links: list[dict[str, Any]] = []
     for link in source.links:
         link_url = _valid_osa_url(link.url)
@@ -229,8 +259,9 @@ def _serialize_source(
             link_entry["archive"] = archive_entry
         links.append(link_entry)
 
+    passive_media = passive.get("media") if isinstance(passive.get("media"), Mapping) else None
     media_obj = (
-        _serialize_media(source.media, media_index=media_index)
+        _serialize_media(source.media, media_index=media_index, passive_media=passive_media)
         if source.media is not None
         else None
     )
@@ -245,24 +276,17 @@ def _serialize_source(
     entry["graphic"] = bool(source.is_graphic)
     if source.capture_device is not None:
         entry["capture_device"] = source.capture_device
-    if source.publisher_name and source.publisher_name.strip():
-        publisher: dict[str, Any] = {"name": source.publisher_name.strip()}
-        if source.publisher_platform and source.publisher_platform.strip():
-            publisher["platform"] = source.publisher_platform.strip()
-        pub_url = _valid_osa_url(source.publisher_url)
-        if pub_url is not None:
-            publisher["url"] = pub_url
+    if publisher := _serialize_publisher(passive.get("publisher")):
         entry["publisher"] = publisher
     if source.title and source.title.strip():
         entry["title"] = source.title.strip()[:255]
     if tag_names := _export_tags(source.tags):
         entry["tags"] = tag_names
-    if lic := _valid_osa_license(source.license):
+    if lic := _valid_osa_license(passive.get("license")):
         entry["license"] = lic
-    origin = _serialize_origin(source.origin_tool, source.origin_url)
-    if origin is not None:
+    if origin := _serialize_origin(passive.get("origin")):
         entry["origin"] = origin
-    return _merge_extensions(source.osa_extensions, entry)
+    return merge_extensions(third_party, entry)
 
 
 def _event_authors(event: Event, *, frontend_base: str | None) -> list[dict[str, Any]]:
@@ -280,8 +304,25 @@ def _event_authors(event: Event, *, frontend_base: str | None) -> list[dict[str,
     return authors
 
 
+def _lookup_proof_media_passive(
+    media: Media, passive_proof_media: Mapping[str, Any] | None
+) -> Mapping[str, Any] | None:
+    if not isinstance(passive_proof_media, Mapping):
+        return None
+    for digest in (media.sha256, media.original_sha256):
+        if not digest:
+            continue
+        candidate = passive_proof_media.get(digest.strip().lower())
+        if isinstance(candidate, Mapping):
+            return candidate
+    return None
+
+
 def _event_proof_media(
-    event: Event, *, media_index: dict[str, tuple[Media, str]]
+    event: Event,
+    *,
+    media_index: dict[str, tuple[Media, str]],
+    passive_proof_media: Mapping[str, Any] | None,
 ) -> list[dict[str, Any]]:
     displayed = extract_image_srcs(event.proof or "")
     by_url = {m.storage_url: m for m in event.media}
@@ -291,10 +332,142 @@ def _event_proof_media(
         ordered = sorted(event.media, key=lambda m: (m.created_at, m.id))
     entries: list[dict[str, Any]] = []
     for media in ordered:
-        serialized = _serialize_media(media, media_index=media_index)
+        serialized = _serialize_media(
+            media,
+            media_index=media_index,
+            passive_media=_lookup_proof_media_passive(media, passive_proof_media),
+        )
         if serialized is not None:
             entries.append(serialized)
     return entries
+
+
+def _reconcile_event_times(
+    event: Event,
+    *,
+    passive_times: Any,
+    source_ref_map: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    times: list[dict[str, Any]] = []
+    if isinstance(passive_times, Sequence) and not isinstance(passive_times, (str, bytes)):
+        for raw in passive_times:
+            if not isinstance(raw, Mapping):
+                continue
+            value = raw.get("value")
+            if not isinstance(value, str) or not osa.is_time_value(value):
+                continue
+            role = raw.get("role", "occurred")
+            if not isinstance(role, str) or role not in TIME_ROLES:
+                continue
+            time_entry: dict[str, Any] = {"value": value, "role": role}
+            raw_source = raw.get("source")
+            if isinstance(raw_source, str):
+                mapped = source_ref_map.get(raw_source.strip().lower())
+                if mapped is None:
+                    if role == "observed":
+                        continue
+                else:
+                    time_entry["source"] = mapped
+            elif role == "observed":
+                continue
+            confidence = raw.get("confidence")
+            if isinstance(confidence, str) and confidence in OSA_CONFIDENCES:
+                time_entry["confidence"] = confidence
+            times.append(merge_extensions(raw, time_entry))
+
+    synthesized = time_value_from_occurred(event.occurred_date, event.occurred_time)
+    first_occ_idx = next(
+        (idx for idx, entry in enumerate(times) if entry.get("role", "occurred") == "occurred"),
+        None,
+    )
+    if first_occ_idx is not None:
+        proj_date, proj_time = extract_occurred_date_time(times[first_occ_idx]["value"])
+        if (proj_date, proj_time) != (event.occurred_date, event.occurred_time):
+            if synthesized is not None:
+                times[first_occ_idx]["value"] = synthesized
+            else:
+                times.pop(first_occ_idx)
+    elif synthesized is not None:
+        times.insert(0, {"value": synthesized, "role": "occurred"})
+    return times
+
+
+def _valid_coord(value: Any, *, lo: float, hi: float) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    val = float(value)
+    if not math.isfinite(val) or not (lo <= val <= hi):
+        return None
+    return val
+
+
+def _reconcile_proof_points(
+    event: Event,
+    *,
+    passive_points: Any,
+    source_id_to_export: Mapping[uuid.UUID, str],
+    source_ref_map: Mapping[str, str],
+    source_by_export_id: Mapping[str, Source],
+) -> list[dict[str, Any]]:
+    points: list[dict[str, Any]] = []
+    covered_camera_sources: set[str] = set()
+
+    if isinstance(passive_points, Sequence) and not isinstance(passive_points, (str, bytes)):
+        for raw in passive_points:
+            if not isinstance(raw, Mapping):
+                continue
+            role = raw.get("role")
+            if not isinstance(role, str) or role not in PROOF_POINT_ROLES:
+                continue
+            lat = _valid_coord(raw.get("lat"), lo=LAT_MIN, hi=LAT_MAX)
+            lng = _valid_coord(raw.get("lng"), lo=LNG_MIN, hi=LNG_MAX)
+            if lat is None or lng is None:
+                continue
+
+            mapped_source: str | None = None
+            raw_source = raw.get("source")
+            if isinstance(raw_source, str):
+                mapped_source = source_ref_map.get(raw_source.strip().lower())
+
+            if role == "camera":
+                if mapped_source is None:
+                    continue
+                src_obj = source_by_export_id.get(mapped_source)
+                if src_obj is not None:
+                    live_pos = versions.point_shape(getattr(src_obj, "capture_position", None))
+                    if live_pos is not None:
+                        lat, lng = live_pos["lat"], live_pos["lng"]
+                covered_camera_sources.add(mapped_source)
+
+            point_entry: dict[str, Any] = {"lat": lat, "lng": lng, "role": role}
+            label = raw.get("label")
+            if isinstance(label, str) and label.strip():
+                point_entry["label"] = label.strip()
+            if mapped_source is not None:
+                point_entry["source"] = mapped_source
+            confidence = raw.get("confidence")
+            if isinstance(confidence, str) and confidence in OSA_CONFIDENCES:
+                point_entry["confidence"] = confidence
+            points.append(merge_extensions(raw, point_entry))
+
+    for es in event.event_sources:
+        src = es.source
+        src_export_id = source_id_to_export.get(src.id)
+        if src_export_id is None or src_export_id in covered_camera_sources:
+            continue
+        cap_pos = versions.point_shape(getattr(src, "capture_position", None))
+        if cap_pos is not None:
+            points.append(
+                {
+                    "lat": cap_pos["lat"],
+                    "lng": cap_pos["lng"],
+                    "role": "camera",
+                    "source": src_export_id,
+                }
+            )
+            covered_camera_sources.add(src_export_id)
+
+    return points
 
 
 def _serialize_event(
@@ -308,8 +481,12 @@ def _serialize_event(
     if coords is None:
         return None
 
+    passive, third_party = split_osa_extensions(event.osa_extensions)
+
     cited_sources: list[dict[str, Any]] = []
     source_id_to_export: dict[uuid.UUID, str] = {}
+    source_ref_map: dict[str, str] = {}
+    source_by_export_id: dict[str, Source] = {}
     seen_cited: set[str] = set()
     local_sources: dict[str, dict[str, Any]] = {}
 
@@ -320,6 +497,9 @@ def _serialize_event(
             continue
         src_export_id = src_doc["id"]
         source_id_to_export[src.id] = src_export_id
+        source_ref_map[src_export_id] = src_export_id
+        source_ref_map[str(src.id).lower()] = src_export_id
+        source_by_export_id.setdefault(src_export_id, src)
         local_sources.setdefault(src_export_id, src_doc)
         if src_export_id in seen_cited:
             continue
@@ -340,68 +520,51 @@ def _serialize_event(
         sources_by_export_id.setdefault(src_export_id, src_doc)
 
     location: dict[str, Any] = {"lat": coords["lat"], "lng": coords["lng"]}
-    if event.location_confidence is not None:
-        location["confidence"] = event.location_confidence
-    if event.location_radius_m is not None and event.location_radius_m > 0:
-        location["radius_m"] = event.location_radius_m
-    footprint = versions.footprint_geojson(event.location_footprint)
-    if footprint is not None:
-        location["footprint"] = footprint
+    loc_passive = passive.get("location")
+    if isinstance(loc_passive, Mapping):
+        confidence = loc_passive.get("confidence")
+        if isinstance(confidence, str) and confidence in OSA_CONFIDENCES:
+            location["confidence"] = confidence
+        radius = loc_passive.get("radius_m")
+        if (
+            not isinstance(radius, bool)
+            and isinstance(radius, (int, float))
+            and math.isfinite(radius)
+            and radius > 0
+        ):
+            location["radius_m"] = radius
+        footprint = loc_passive.get("footprint")
+        if isinstance(footprint, Mapping) and footprint.get("type") in ("Polygon", "MultiPolygon"):
+            location["footprint"] = copy.deepcopy(dict(footprint))
+        merge_extensions(loc_passive, location)
 
-    times: list[dict[str, Any]] = []
-    if event.times:
-        for et in sorted(event.times, key=lambda item: item.position):
-            if not osa.is_time_value(et.value):
-                continue
-            time_entry: dict[str, Any] = {"value": et.value, "role": et.role}
-            if et.source_id is not None:
-                mapped = source_id_to_export.get(et.source_id)
-                if mapped is None:
-                    if et.role == "observed":
-                        continue
-                else:
-                    time_entry["source"] = mapped
-            elif et.role == "observed":
-                continue
-            if et.confidence is not None:
-                time_entry["confidence"] = et.confidence
-            times.append(_merge_extensions(et.osa_extensions, time_entry))
-    elif event.occurred_date is not None:
-        synthesized = time_value_from_occurred(event.occurred_date, event.occurred_time)
-        if synthesized is not None:
-            times.append({"value": synthesized, "role": "occurred"})
+    times = _reconcile_event_times(
+        event,
+        passive_times=passive.get("time"),
+        source_ref_map=source_ref_map,
+    )
 
     proof: dict[str, Any] = {}
     proof_text = html_to_osa_markdown(event.proof)
     if proof_text:
         proof["text"] = proof_text
-    proof_media = _event_proof_media(event, media_index=media_index)
+    passive_proof_media = (
+        passive.get("proof_media") if isinstance(passive.get("proof_media"), Mapping) else None
+    )
+    proof_media = _event_proof_media(
+        event,
+        media_index=media_index,
+        passive_proof_media=passive_proof_media,
+    )
     if proof_media:
         proof["media"] = proof_media
-    proof_points: list[dict[str, Any]] = []
-    for pt in sorted(event.proof_points, key=lambda item: item.position):
-        pt_coords = versions.point_shape(pt.coords)
-        if pt_coords is None:
-            continue
-        point_entry: dict[str, Any] = {
-            "lat": pt_coords["lat"],
-            "lng": pt_coords["lng"],
-            "role": pt.role,
-        }
-        if pt.label and pt.label.strip():
-            point_entry["label"] = pt.label.strip()
-        if pt.source_id is not None:
-            mapped = source_id_to_export.get(pt.source_id)
-            if mapped is None:
-                if pt.role == "camera":
-                    continue
-            else:
-                point_entry["source"] = mapped
-        elif pt.role == "camera":
-            continue
-        if pt.confidence is not None:
-            point_entry["confidence"] = pt.confidence
-        proof_points.append(_merge_extensions(pt.osa_extensions, point_entry))
+    proof_points = _reconcile_proof_points(
+        event,
+        passive_points=passive.get("proof_points"),
+        source_id_to_export=source_id_to_export,
+        source_ref_map=source_ref_map,
+        source_by_export_id=source_by_export_id,
+    )
     if proof_points:
         proof["points"] = proof_points
 
@@ -415,21 +578,17 @@ def _serialize_event(
     }
     if times:
         entry["time"] = times
-    withdrawn = _serialize_withdrawn(event.withdrawn_at, event.withdrawn_reason)
-    if withdrawn is not None:
-        entry["withdrawn"] = withdrawn
     if proof:
         entry["proof"] = proof
-    if topics := _export_topics(event.topics):
+    if topics := _export_topics(passive.get("topics")):
         entry["topics"] = topics
     if tags := _export_tags(event.tags):
         entry["tags"] = tags
-    if lic := _valid_osa_license(event.license):
+    if lic := _valid_osa_license(passive.get("license")):
         entry["license"] = lic
-    origin = _serialize_origin(event.origin_tool, event.origin_url)
-    if origin is not None:
+    if origin := _serialize_origin(passive.get("origin")):
         entry["origin"] = origin
-    return _merge_extensions(event.osa_extensions, entry)
+    return merge_extensions(third_party, entry)
 
 
 def build_osa_document(
@@ -439,7 +598,7 @@ def build_osa_document(
     sources: Sequence[Source] = (),
     created_at: datetime | None = None,
 ) -> tuple[dict[str, Any], dict[str, tuple[Media, str]]]:
-    """Assemble and validate an OSA 0.4.0 document from loaded ORM records."""
+    """Assemble and validate an OSA 0.5.0 document from loaded ORM records."""
     frontend_base = _public_frontend_base()
     media_index: dict[str, tuple[Media, str]] = {}
     sources_by_id: dict[str, dict[str, Any]] = {}
@@ -470,13 +629,21 @@ def build_osa_document(
             sources_by_id.setdefault(src_doc["id"], src_doc)
 
     for case, case_events in cases:
+        passive, third_party = split_osa_extensions(case.osa_extensions)
+        raw_event_refs = passive.get("event_refs")
+        event_ref_exts: Mapping[str, Any] = (
+            raw_event_refs if isinstance(raw_event_refs, Mapping) else {}
+        )
+
         case_event_refs: list[dict[str, Any]] = []
         seen_case_events: set[str] = set()
         for event in case_events:
             exported_event_id = _add_event(event)
             if exported_event_id is not None and exported_event_id not in seen_case_events:
                 seen_case_events.add(exported_event_id)
-                case_event_refs.append({"id": exported_event_id})
+                ref: dict[str, Any] = {"id": exported_event_id}
+                merge_extensions(event_ref_exts.get(exported_event_id), ref)
+                case_event_refs.append(ref)
 
         case_source_refs: list[dict[str, Any]] = []
         seen_case_sources: set[str] = set()
@@ -489,7 +656,7 @@ def build_osa_document(
             if src_export_id in seen_case_sources:
                 continue
             seen_case_sources.add(src_export_id)
-            case_source_refs.append(_merge_extensions(cs.osa_extensions, {"id": src_export_id}))
+            case_source_refs.append(merge_extensions(cs.osa_extensions, {"id": src_export_id}))
 
         case_entry: dict[str, Any] = {
             "id": _export_id(case.id, case.osa_id),
@@ -507,19 +674,15 @@ def build_osa_document(
             case_entry["authors"] = [_author_entry(case.owner, frontend_base=frontend_base)]
         if case.created_at is not None:
             case_entry["created_at"] = format_instant(case.created_at)
-        if topics := _export_topics(case.topics):
+        if topics := _export_topics(passive.get("topics")):
             case_entry["topics"] = topics
-        if tags := _export_tags(case.tags):
+        if tags := _export_string_tags(passive.get("tags")):
             case_entry["tags"] = tags
-        if lic := _valid_osa_license(case.license):
+        if lic := _valid_osa_license(passive.get("license")):
             case_entry["license"] = lic
-        origin = _serialize_origin(case.origin_tool, case.origin_url)
-        if origin is not None:
+        if origin := _serialize_origin(passive.get("origin")):
             case_entry["origin"] = origin
-        withdrawn = _serialize_withdrawn(case.withdrawn_at, case.withdrawn_reason)
-        if withdrawn is not None:
-            case_entry["withdrawn"] = withdrawn
-        exported_cases.append(_merge_extensions(case.osa_extensions, case_entry))
+        exported_cases.append(merge_extensions(third_party, case_entry))
 
     document: dict[str, Any] = {
         "$schema": OSA_DOCUMENT_SCHEMA,
@@ -588,75 +751,7 @@ def _can_export_event(event: Event, viewer: User | None) -> bool:
     is_owner = viewer is not None and (
         event.owner_id == viewer.id or any(g.user_id == viewer.id for g in event.geolocators)
     )
-    if event.withdrawn_at is not None and not (is_owner or is_admin):
-        return False
     return event.status == STATUS_GEOLOCATED or is_owner or is_admin
-
-
-def _can_export_source(db: Session, source: Source, viewer: User | None) -> bool:
-    if viewer is not None and viewer.is_admin:
-        return True
-
-    event_public = and_(
-        *visible_events(),
-        Event.status == STATUS_GEOLOCATED,
-        Event.withdrawn_at.is_(None),
-    )
-    event_cond = (
-        or_(event_public, and_(*visible_events(), credited_to([viewer.id])))
-        if viewer is not None
-        else event_public
-    )
-    if (
-        db.query(EventSource.event_id)
-        .join(Event, Event.id == EventSource.event_id)
-        .filter(EventSource.source_id == source.id, event_cond)
-        .first()
-        is not None
-    ):
-        return True
-
-    case_public = and_(*cases_service.visible_cases())
-    case_cond = (
-        or_(
-            case_public,
-            and_(
-                Case.hidden_at.is_(None),
-                Case.deleted_at.is_(None),
-                Case.owner_id == viewer.id,
-            ),
-        )
-        if viewer is not None
-        else case_public
-    )
-    if (
-        db.query(CaseSource.case_id)
-        .join(Case, Case.id == CaseSource.case_id)
-        .filter(CaseSource.source_id == source.id, case_cond)
-        .first()
-        is not None
-    ):
-        return True
-
-    if source.site_id is not None:
-        site_q = db.query(Site.id).filter(Site.id == source.site_id)
-        site_owner = (
-            and_(Site.hidden_at.is_(None), Site.owner_id == viewer.id)
-            if viewer is not None
-            else None
-        )
-        if source.removed_at is None:
-            site_public = and_(*sites_service.visible_sites())
-            site_q = site_q.filter(
-                or_(site_public, site_owner) if site_owner is not None else site_public
-            )
-        elif site_owner is not None:
-            site_q = site_q.filter(site_owner)
-        else:
-            return False
-        return site_q.first() is not None
-
-    return False
 
 
 def export_source_osa(
@@ -666,14 +761,16 @@ def export_source_osa(
     viewer: User | None,
     fmt: OsaExportFormat,
 ) -> ExportPayload | None:
-    """Export one source as OSA 0.4.0 JSON or ZIP. Returns ``None`` when not found or hidden."""
+    """Export one source as OSA 0.5.0 JSON or ZIP. Returns ``None`` when not found or hidden."""
     source = (
         db.query(Source)
         .options(selectinload(Source.links), selectinload(Source.tags), selectinload(Source.media))
         .filter(Source.id == source_id)
         .first()
     )
-    if source is None or not _can_export_source(db, source, viewer):
+    if source is None or not cases_service.source_visible_to(
+        db, source, viewer, allow_removed_for_owner=True
+    ):
         return None
     if not source.links and source.media is None:
         raise SourceNotExportableError(
@@ -695,7 +792,7 @@ def export_single_event(
     viewer: User | None,
     fmt: OsaExportFormat,
 ) -> ExportPayload | None:
-    """Export one event as OSA 0.4.0 JSON or ZIP. Returns ``None`` when not found or hidden."""
+    """Export one event as OSA 0.5.0 JSON or ZIP. Returns ``None`` when not found or hidden."""
     event = (
         db.query(Event)
         .options(*DETAIL_LOADS)
@@ -724,13 +821,12 @@ def export_single_case(
     viewer: User | None,
     fmt: OsaExportFormat,
 ) -> ExportPayload:
-    """Export one case, its exportable events, and its collected sources as OSA 0.4.0."""
+    """Export one case, its exportable events, and its collected sources as OSA 0.5.0."""
     resolved = cases_service.resolve_case(db, case_id=case_id, viewer=viewer)
     case = (
         db.query(Case)
         .options(
             joinedload(Case.owner),
-            selectinload(Case.tags),
             selectinload(Case.case_sources)
             .joinedload(CaseSource.source)
             .options(
@@ -750,10 +846,7 @@ def export_single_case(
         .filter(CaseEvent.case_id == case.id, collectable_events())
     )
     if not is_owner_or_admin:
-        event_query = event_query.filter(
-            Event.status == STATUS_GEOLOCATED,
-            Event.withdrawn_at.is_(None),
-        )
+        event_query = event_query.filter(Event.status == STATUS_GEOLOCATED)
     case_events = event_query.order_by(*cases_service.chronological_key()).all()
     document, media_index = build_osa_document(cases=[(case, case_events)])
     return _encode_export(document, media_index, fmt=fmt, stem=f"case-{case.id}")
@@ -761,15 +854,10 @@ def export_single_case(
 
 def _filter_viewer_exportable(query: SAQuery[Event], viewer: User | None) -> SAQuery[Event]:
     if viewer is None:
-        return query.filter(Event.status == STATUS_GEOLOCATED, Event.withdrawn_at.is_(None))
+        return query.filter(Event.status == STATUS_GEOLOCATED)
     if viewer.is_admin:
         return query
-    return query.filter(
-        or_(
-            (Event.status == STATUS_GEOLOCATED) & Event.withdrawn_at.is_(None),
-            credited_to([viewer.id]),
-        )
-    )
+    return query.filter(or_(Event.status == STATUS_GEOLOCATED, credited_to([viewer.id])))
 
 
 def export_filtered_events(
@@ -784,7 +872,7 @@ def export_filtered_events(
     viewer: User | None,
     fmt: OsaExportFormat,
 ) -> ExportPayload:
-    """Export a filtered or id-selected set of events as OSA 0.4.0 JSON or ZIP."""
+    """Export a filtered or id-selected set of events as OSA 0.5.0 JSON or ZIP."""
     validate_status_filter(status)
     cap = MAX_EXPORT_EVENTS_ZIP if fmt == "zip" else MAX_EXPORT_EVENTS_JSON
 
@@ -824,7 +912,7 @@ def export_filtered_events(
         else:
             raise NoExportableEventsError("No exportable events match the query.")
 
-    # Only pull events that can produce an OSA 0.4.0 event (coordinates + at least one source).
+    # Only pull events that can produce an OSA 0.5.0 event (coordinates + at least one source).
     query = query.filter(
         *visible_events()
         if viewer is None or not viewer.is_admin

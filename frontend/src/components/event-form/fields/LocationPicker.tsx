@@ -8,7 +8,6 @@ import { CoordinateInputs } from "@/components/event-form/CoordinateInputs";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { coordinatePair, pairInputs, type CoordinatePair } from "@/lib/coordinates";
 import { EVENT_FIELDS } from "@/lib/events";
-import type { EventProofPoint, LocationFootprint } from "@/lib/osaFields";
 
 const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
 
@@ -19,8 +18,6 @@ interface LocationPickerProps {
   setLat: (v: string) => void;
   lng: string;
   setLng: (v: string) => void;
-  footprint?: LocationFootprint | null;
-  proofPoints?: readonly EventProofPoint[];
   invalid?: boolean;
 }
 
@@ -34,8 +31,6 @@ export function LocationPicker({
   setLat,
   lng,
   setLng,
-  footprint = null,
-  proofPoints = [],
   invalid = false,
 }: LocationPickerProps) {
   const pair = coordinatePair(lat, lng);
@@ -65,15 +60,7 @@ export function LocationPicker({
           <CoordinateInputs lat={lat} setLat={setLat} lng={lng} setLng={setLng} invalid={invalid} />
         </>
       }
-      map={
-        <PointMap
-          point={pair}
-          footprint={footprint}
-          proofPoints={proofPoints}
-          onPick={pick}
-          goTo={goTo}
-        />
-      }
+      map={<PointMap point={pair} onPick={pick} goTo={goTo} />}
     />
   );
 }

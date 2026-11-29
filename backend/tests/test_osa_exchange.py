@@ -1,4 +1,4 @@
-"""Integration tests for OSA 0.4.0 export/import endpoints and Bearer token exchange."""
+"""Integration tests for OSA 0.5.0 export/import endpoints and Bearer token exchange."""
 
 from __future__ import annotations
 
@@ -21,9 +21,17 @@ from app.models.event import (
 from app.models.source import Source, SourceLink
 from app.models.user import User
 from app.services.osa.export import OSA_DOCUMENT_SCHEMA
+from app.services.osa.extensions import INTERNAL_OSA_KEY, build_osa_extensions
 from tests._fixtures import case_description, client
 from tests.conftest import login_as
 from tests.events._helpers import filed_source, published_geo, staged_proof
+
+_POLYGON = {
+    "type": "Polygon",
+    "coordinates": [
+        [[35.04, 48.46], [35.05, 48.46], [35.05, 48.47], [35.04, 48.47], [35.04, 48.46]]
+    ],
+}
 
 
 def _mint_bearer(user: User, name: str = "osa-client") -> dict[str, str]:
@@ -43,84 +51,90 @@ def _create_full_published_event(
     conflict: Conflict,
     *,
     title: str = "Bridge strike",
-    osa_id: uuid.UUID | None = None,
-    topics: list[str] | None = None,
 ) -> dict:
     sources = filed_source(user, "https://example.com/footage/1")
     sources[0]["title"] = "Dashcam footage"
     sources[0]["capture_device"] = "dashcam"
-    sources[0]["publisher"] = {
-        "name": "Local Reporter",
-        "platform": "telegram",
-        "url": "https://t.me/localreporter",
-    }
-    sources[0]["license"] = "CC-BY-4.0"
-    sources[0]["origin"] = {"tool": "azimut", "url": "https://azimut.example/src/1"}
-    sources[0]["media_credit"] = "Reporter"
-    sources[0]["media_license"] = "CC-BY-4.0"
+    sources[0]["capture_position"] = {"lat": 48.465, "lng": 35.047}
 
     proof = staged_proof(user)
     payload = {
         "title": title,
         "lat": 48.4647,
         "lng": 35.0462,
-        "location_confidence": "certain",
-        "location_radius_m": 30.0,
-        "location_footprint": {
-            "type": "Polygon",
-            "coordinates": [
-                [[35.04, 48.46], [35.05, 48.46], [35.05, 48.47], [35.04, 48.47], [35.04, 48.46]]
-            ],
-        },
+        "occurred_date": "2026-05-01",
+        "occurred_time": "10:00:00",
         "sources": sources,
-        "times": [
-            {"value": "2026-05-01T10:00:00Z", "role": "occurred", "confidence": "probable"},
-            {"value": "2026-05-01", "role": "observed", "source_index": 0},
-        ],
         "proof": proof,
-        "proof_points": [
-            {
-                "lat": 48.465,
-                "lng": 35.047,
-                "role": "camera",
-                "label": "Bridge approach",
-                "source_index": 0,
-                "confidence": "certain",
-            },
-            {
-                "lat": 48.466,
-                "lng": 35.048,
-                "role": "landmark",
-                "label": "Water tower",
-            },
-        ],
-        "topics": topics if topics is not None else ["Q110999040"],
-        "license": "CC-BY-4.0",
-        "origin": {"tool": "azimut", "url": "https://azimut.example/events/1"},
         "conflict_ids": [str(conflict.id)],
     }
-    if osa_id is not None:
-        payload["osa_id"] = str(osa_id)
     resp = client.post("/api/v1/events", json=payload, headers=login_as(client, user))
     assert resp.status_code == 201, resp.text
     client.cookies.clear()
     return resp.json()
 
 
-# ── Single-event export ──────────────────────────────────────────────────────
+# Single-event export
 
 
 def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, conflict):
     created = _create_full_published_event(db, regular_user, conflict)
     event_id = uuid.UUID(created["id"])
 
-    # Attach OSA extensions directly to verify round-trip preservation.
+    # Attach passive OSA 0.5.0 fields and third-party extensions directly to verify export.
     event = db.get(Event, event_id)
     assert event is not None
-    event.osa_extensions = {"azimut:case_ref": "alpha"}
-    event.event_sources[0].source.osa_extensions = {"azimut:verified": True}
-    event.times[0].osa_extensions = {"azimut:sun": "low"}
-    event.proof_points[0].osa_extensions = {"azimut:fov": 65}
+    src = event.event_sources[0].source
+    src_export_id = str(src.id)
+    proof_sha = event.media[0].sha256
+    event.osa_extensions = build_osa_extensions(
+        {"azimut:case_ref": "alpha"},
+        {
+            "location": {
+                "confidence": "certain",
+                "radius_m": 30.0,
+                "footprint": _POLYGON,
+            },
+            "time": [
+                {
+                    "value": "2026-05-01T10:00:00Z",
+                    "role": "occurred",
+                    "confidence": "probable",
+                    "azimut:sun": "low",
+                },
+                {"value": "2026-05-01", "role": "observed", "source": src_export_id},
+            ],
+            "proof_points": [
+                {
+                    "lat": 48.465,
+                    "lng": 35.047,
+                    "role": "camera",
+                    "label": "Bridge approach",
+                    "source": src_export_id,
+                    "confidence": "certain",
+                    "azimut:fov": 65,
+                },
+                {"lat": 48.466, "lng": 35.048, "role": "landmark", "label": "Water tower"},
+            ],
+            "proof_media": {proof_sha: {"credit": "analyst_a", "license": "CC-BY-4.0"}},
+            "topics": ["Q110999040"],
+            "license": "CC-BY-4.0",
+            "origin": {"tool": "azimut", "url": "https://azimut.example/events/1"},
+        },
+    )
+    src.osa_extensions = build_osa_extensions(
+        {"azimut:verified": True},
+        {
+            "publisher": {
+                "name": "Local Reporter",
+                "platform": "telegram",
+                "url": "https://t.me/localreporter",
+            },
+            "license": "CC-BY-4.0",
+            "origin": {"tool": "azimut", "url": "https://azimut.example/src/1"},
+            "media": {"credit": "Reporter", "license": "CC-BY-4.0"},
+        },
+    )
     db.commit()
 
     # Public anonymous JSON export.
@@ -130,6 +144,7 @@ def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, c
     assert f"event-{event_id}.osa.json" in json_resp.headers["content-disposition"]
     doc = json_resp.json()
     osa.validate(doc)
+    assert INTERNAL_OSA_KEY not in json.dumps(doc)
 
     ev = doc["events"][0]
     assert ev["title"] == "Bridge strike"
@@ -140,9 +155,12 @@ def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, c
     assert len(ev["time"]) == 2
     assert ev["time"][0]["azimut:sun"] == "low"
     assert ev["proof"]["points"][0]["azimut:fov"] == 65
+    assert ev["proof"]["media"][0]["credit"] == "analyst_a"
     assert doc["sources"][0]["azimut:verified"] is True
+    assert doc["sources"][0]["publisher"]["name"] == "Local Reporter"
+    assert doc["sources"][0]["media"]["credit"] == "Reporter"
 
-    # ZIP export validates with osa.read_package and bundles both source & proof images.
+    # ZIP export validates with osa.read_package and bundles both source and proof images.
     zip_resp = client.get(f"/api/v1/events/{event_id}/osa?format=zip")
     assert zip_resp.status_code == 200, zip_resp.text
     assert zip_resp.headers["content-type"].startswith("application/zip")
@@ -197,7 +215,7 @@ def test_export_single_event_visibility_and_exportability(
     assert unexportable.json()["detail"]["code"] == "event_not_exportable"
 
 
-# ── Case export ──────────────────────────────────────────────────────────────
+# Case export
 
 
 def test_export_case_with_events_and_uncited_sources_and_empty_case(db, regular_user, conflict):
@@ -217,9 +235,10 @@ def test_export_case_with_events_and_uncited_sources_and_empty_case(db, regular_
         owner_id=regular_user.id,
         title="Northern sector",
         **case_description("Scope of the northern sector."),
-        topics=["Q110999040"],
-        license="CC-BY-4.0",
-        osa_extensions={"azimut:folder": "north"},
+        osa_extensions=build_osa_extensions(
+            {"azimut:folder": "north"},
+            {"topics": ["Q110999040"], "tags": ["north-sector"], "license": "CC-BY-4.0"},
+        ),
     )
     db.add(case)
     db.flush()
@@ -242,13 +261,16 @@ def test_export_case_with_events_and_uncited_sources_and_empty_case(db, regular_
     assert len(doc["events"]) == 1
     assert len(doc["sources"]) == 2
     assert doc["cases"][0]["azimut:folder"] == "north"
+    assert doc["cases"][0]["topics"] == ["Q110999040"]
+    assert doc["cases"][0]["tags"] == ["north-sector"]
+    assert doc["cases"][0]["license"] == "CC-BY-4.0"
     assert doc["cases"][0]["sources"] == [{"id": str(uncited_src.id), "azimut:role": "background"}]
 
     zip_resp = client.get(f"/api/v1/cases/{case.id}/osa?format=zip")
     assert zip_resp.status_code == 200
     osa.read_package(io.BytesIO(zip_resp.content))
 
-    # Empty case exports cleanly under OSA 0.4.0.
+    # Empty case exports cleanly under OSA 0.5.0.
     empty_case = Case(
         owner_id=regular_user.id,
         title="Empty dossier",
@@ -265,7 +287,7 @@ def test_export_case_with_events_and_uncited_sources_and_empty_case(db, regular_
     assert len(empty_doc["cases"]) == 1
 
 
-# ── Bulk filtered export ─────────────────────────────────────────────────────
+# Bulk filtered export
 
 
 def test_export_filtered_events_and_ids(db, regular_user, conflict):
@@ -289,7 +311,7 @@ def test_export_filtered_events_and_ids(db, regular_user, conflict):
     assert none_match.json()["detail"]["code"] == "no_exportable_events"
 
 
-# ── Import, Round-trip, Conflict Resolution & Bearer Auth ────────────────────
+# Import, round-trip, conflict resolution, and Bearer auth
 
 
 def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(db, regular_user, second_user):
@@ -303,14 +325,49 @@ def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(db, regular_us
     db.add(conflict)
     db.commit()
     try:
-        created = _create_full_published_event(
-            db, regular_user, conflict, topics=[conflict.wikidata_id]
-        )
+        created = _create_full_published_event(db, regular_user, conflict)
         event_id = uuid.UUID(created["id"])
         ev_row = db.get(Event, event_id)
         assert ev_row is not None
-        ev_row.osa_extensions = {"azimut:tag": "v1"}
-        ev_row.event_sources[0].source.osa_extensions = {"azimut:src": "orig"}
+        src_row = ev_row.event_sources[0].source
+        proof_sha = ev_row.media[0].sha256
+        ev_row.osa_extensions = build_osa_extensions(
+            {"azimut:tag": "v1"},
+            {
+                "location": {
+                    "confidence": "certain",
+                    "radius_m": 30.0,
+                    "footprint": _POLYGON,
+                },
+                "time": [
+                    {"value": "2026-05-01T10:00:00Z", "role": "occurred", "confidence": "probable"},
+                    {"value": "2026-05-01", "role": "observed", "source": str(src_row.id)},
+                ],
+                "proof_points": [
+                    {
+                        "lat": 48.465,
+                        "lng": 35.047,
+                        "role": "camera",
+                        "label": "Bridge approach",
+                        "source": str(src_row.id),
+                        "confidence": "certain",
+                    },
+                    {"lat": 48.466, "lng": 35.048, "role": "landmark", "label": "Water tower"},
+                ],
+                "proof_media": {proof_sha: {"credit": "Analyst A", "license": "CC-BY-4.0"}},
+                "topics": [conflict.wikidata_id],
+                "license": "CC-BY-4.0",
+                "origin": {"tool": "azimut", "url": "https://azimut.example/events/1"},
+            },
+        )
+        src_row.osa_extensions = build_osa_extensions(
+            {"azimut:src": "orig"},
+            {
+                "publisher": {"name": "Local Reporter", "platform": "telegram"},
+                "license": "CC-BY-4.0",
+                "media": {"credit": "Reporter", "license": "CC-BY-4.0"},
+            },
+        )
 
         uncited = Source(title="Extra lead", osa_extensions={"azimut:extra": 1})
         uncited.links = [SourceLink(url="https://example.com/extra-lead")]
@@ -321,8 +378,15 @@ def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(db, regular_us
             owner_id=regular_user.id,
             title="Round-trip dossier",
             **case_description("Case notes for exchange."),
-            topics=[conflict.wikidata_id],
-            osa_extensions={"azimut:case_meta": "keep"},
+            osa_extensions=build_osa_extensions(
+                {"azimut:case_meta": "keep"},
+                {
+                    "topics": [conflict.wikidata_id],
+                    "tags": ["corridor"],
+                    "license": "CC-BY-4.0",
+                    "event_refs": {str(event_id): {"azimut:folder": "verified"}},
+                },
+            ),
         )
         db.add(case)
         db.flush()
@@ -366,34 +430,52 @@ def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(db, regular_us
         assert result["cases"] == {"created": 1, "updated": 0, "skipped": 0}
         assert result["sources"] == {"created": 2, "reused": 0}
 
-        # Verify imported event is published (geolocated), carries extensions, media, times, proof_points.
+        # Verify imported event is published (geolocated), carries extensions, media, and _osa passive fields.
         imported_event = (
             db.query(Event).filter(Event.owner_id == second_user.id, Event.osa_id == event_id).one()
         )
         assert imported_event.status == STATUS_GEOLOCATED
         assert imported_event.version_no == 1
-        assert imported_event.osa_extensions == {"azimut:tag": "v1"}
-        assert len(imported_event.times) == 2
-        assert len(imported_event.proof_points) == 2
+        assert imported_event.osa_extensions["azimut:tag"] == "v1"
+        assert len(imported_event.osa_extensions[INTERNAL_OSA_KEY]["time"]) == 2
+        assert len(imported_event.osa_extensions[INTERNAL_OSA_KEY]["proof_points"]) == 2
         assert len(imported_event.media) == 1
         assert imported_event.event_sources[0].source.media is not None
 
         imported_case = (
             db.query(Case).filter(Case.owner_id == second_user.id, Case.osa_id == case.id).one()
         )
-        assert imported_case.osa_extensions == {"azimut:case_meta": "keep"}
+        assert imported_case.osa_extensions["azimut:case_meta"] == "keep"
+        assert imported_case.osa_extensions[INTERNAL_OSA_KEY]["tags"] == ["corridor"]
         assert len(imported_case.case_sources) == 1
         assert imported_case.case_sources[0].osa_extensions == {"azimut:ref": "pinned"}
 
-        # Re-export the imported case and confirm OSA IDs and extensions round-trip cleanly.
+        # Re-export the imported case and confirm 100% lossless round-trip.
         re_export = client.get(f"/api/v1/cases/{imported_case.id}/osa", headers=bearer)
         assert re_export.status_code == 200, re_export.text
         re_doc = re_export.json()
         osa.validate(re_doc)
+        assert INTERNAL_OSA_KEY not in json.dumps(re_doc)
         assert re_doc["cases"][0]["id"] == exported_doc["cases"][0]["id"]
-        assert re_doc["events"][0]["id"] == exported_doc["events"][0]["id"]
-        assert re_doc["events"][0]["azimut:tag"] == "v1"
+        assert re_doc["cases"][0]["events"] == [{"id": str(event_id), "azimut:folder": "verified"}]
+        assert re_doc["cases"][0]["topics"] == [conflict.wikidata_id]
+        assert re_doc["cases"][0]["tags"] == ["corridor"]
         assert re_doc["cases"][0]["sources"][0]["azimut:ref"] == "pinned"
+        assert re_doc["events"][0]["id"] == exported_doc["events"][0]["id"]
+        assert re_doc["events"][0]["location"] == exported_doc["events"][0]["location"]
+        assert re_doc["events"][0]["time"] == exported_doc["events"][0]["time"]
+        assert (
+            re_doc["events"][0]["proof"]["points"] == exported_doc["events"][0]["proof"]["points"]
+        )
+        assert re_doc["events"][0]["proof"]["media"][0]["credit"] == "Analyst A"
+        assert re_doc["events"][0]["azimut:tag"] == "v1"
+
+        re_sources = {s["id"]: s for s in re_doc["sources"]}
+        assert re_sources[str(src_row.id)]["publisher"] == {
+            "name": "Local Reporter",
+            "platform": "telegram",
+        }
+        assert re_sources[str(src_row.id)]["media"]["credit"] == "Reporter"
 
         # Re-importing the exact same document (tie on updated_at) skips both event and case.
         tie = client.post("/api/v1/osa/import", json=exported_doc, headers=bearer)
@@ -471,6 +553,20 @@ def test_import_json_without_media_lands_as_detected_and_invalid_returns_422(db,
     assert row.status == STATUS_DETECTED
     assert row.version_no == 0
 
+    # OSA 0.5.0 rejects withdrawn on events with 422 invalid_osa_document.
+    withdrawn_doc = json.loads(json.dumps(doc))
+    withdrawn_doc["events"][0]["withdrawn"] = {
+        "at": "2026-05-02T00:00:00Z",
+        "reason": "Retracted",
+    }
+    rejected_withdrawn = client.post(
+        "/api/v1/osa/import",
+        json=withdrawn_doc,
+        headers=login_as(client, regular_user),
+    )
+    assert rejected_withdrawn.status_code == 422
+    assert rejected_withdrawn.json()["detail"]["code"] == "invalid_osa_document"
+
     # Invalid OSA document returns 422 with structured OSA errors.
     bad = client.post(
         "/api/v1/osa/import",
@@ -501,7 +597,7 @@ def test_export_standalone_source_json_zip_visibility_and_unexportable(
     created = _create_full_published_event(db, regular_user, conflict)
     source_id = created["sources"][0]["id"]
 
-    # Public source on a visible published event exports as valid OSA 0.4.0 JSON and ZIP.
+    # Public source on a visible published event exports as valid OSA 0.5.0 JSON and ZIP.
     json_resp = client.get(f"/api/v1/sources/{source_id}/osa")
     assert json_resp.status_code == 200, json_resp.text
     assert json_resp.headers["content-type"].startswith("application/json")
@@ -603,6 +699,7 @@ def test_import_standalone_source_document_creates_and_reuses(db, regular_user):
                 "title": "Standalone lead",
                 "links": [{"url": "https://example.com/standalone/1"}],
                 "graphic": False,
+                "publisher": {"name": "@leadchannel", "platform": "telegram"},
             }
         ],
     }
@@ -616,6 +713,10 @@ def test_import_standalone_source_document_creates_and_reuses(db, regular_user):
 
     created_row = db.query(Source).filter(Source.osa_id == uuid.UUID(standalone_id)).one()
     assert created_row.title == "Standalone lead"
+    assert created_row.osa_extensions[INTERNAL_OSA_KEY]["publisher"] == {
+        "name": "@leadchannel",
+        "platform": "telegram",
+    }
 
     # Attach the source to a case owned by regular_user and re-import to verify reuse.
     case = Case(

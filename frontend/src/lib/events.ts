@@ -287,19 +287,12 @@ const VERSION_FIELD_LABELS = {
   title: EVENT_FIELDS.title.label,
   sources: "Sources",
   coords: EVENT_FIELDS.coordinates.label,
-  location_confidence: "Confidence",
-  location_radius_m: "Radius",
-  location_footprint: "Footprint",
   occurred_date: EVENT_FIELDS.occurred_date.label,
   occurred_time: EVENT_FIELDS.occurred_time.label,
-  times: "Times",
   conflicts: EVENT_FIELDS.conflicts.label,
   tags: EVENT_FIELDS.tags.label,
-  topics: "Topics",
-  license: "License",
   archives: "Archived copies",
   proof: "Proof",
-  proof_points: "Proof points",
 } as const;
 
 const asString = (value: unknown, fallback: string): string =>
@@ -346,7 +339,6 @@ function snapshotSource(
       : null;
   return {
     id: `v${versionNo}-${index}`,
-    osa_id: asNullableString(entry.osa_id),
     title: asString(entry.title, ""),
     role,
     capture_device: captureDevice,
@@ -354,9 +346,6 @@ function snapshotSource(
     capture_position: asCoords(entry.capture_position),
     is_graphic:
       entry.is_graphic === true || (media !== null && liveGraphicFiles.has(media.storage_url)),
-    publisher: (entry.publisher as Source["publisher"] | undefined) ?? null,
-    license: asNullableString(entry.license),
-    origin: (entry.origin as Source["origin"] | undefined) ?? null,
     links: asList<Record<string, unknown>>(entry.links).map((link) => {
       const snapshotUrl = asNullableString(link.snapshot_url);
       const storedProvider = asNullableString(link.archive_provider) as
@@ -416,18 +405,8 @@ export function snapshotToEventView(
       null,
     title: asString(snapshot.title, current.title),
     coords: asCoords(snapshot.coords),
-    location_confidence: (snapshot.location_confidence as EventDetail["location_confidence"]) ?? null,
-    location_radius_m: typeof snapshot.location_radius_m === "number" ? snapshot.location_radius_m : null,
-    location_footprint: (snapshot.location_footprint as EventDetail["location_footprint"]) ?? null,
     occurred_date: asNullableString(snapshot.occurred_date),
     occurred_time: asNullableString(snapshot.occurred_time),
-    times: asList<NonNullable<EventDetail["times"]>[number]>(snapshot.times),
-    proof_points: asList<NonNullable<EventDetail["proof_points"]>[number]>(snapshot.proof_points),
-    topics: asList<string>(snapshot.topics),
-    license: asNullableString(snapshot.license),
-    origin: (snapshot.origin as EventDetail["origin"]) ?? null,
-    withdrawn: (snapshot.withdrawn as EventDetail["withdrawn"]) ?? null,
-    osa_id: asNullableString(snapshot.osa_id),
     tags: byName(asList<EventDetail["tags"][number]>(snapshot.tags)),
     conflicts: asList<{ id: string; name: string }>(snapshot.conflicts).map(
       (stored) =>
@@ -481,13 +460,9 @@ const sourceKeys = (view: EventDetail): string[] =>
       instantKey(s.captured_at),
       s.capture_position ? [s.capture_position.lat, s.capture_position.lng] : null,
       s.is_graphic,
-      s.publisher ? [s.publisher.name, s.publisher.platform ?? null, s.publisher.url ?? null] : null,
-      s.license ?? null,
       s.links.map((l) => `${l.url} ${instantKey(l.posted_at)} ${l.posted_at_precision}`).sort(),
       s.tags.map((t) => t.id).sort(),
       s.media?.storage_url ?? null,
-      s.media?.credit ?? null,
-      s.media?.license ?? null,
     ])
   );
 
@@ -496,16 +471,6 @@ const sourceKeys = (view: EventDetail): string[] =>
 const archivedPairs = (view: EventDetail): string[] =>
   view.sources.flatMap((s) =>
     s.links.flatMap((l) => (l.archived ? [`${l.url} ${l.archived.url}`] : []))
-  );
-
-const timeKeys = (view: EventDetail): string[] =>
-  (view.times ?? []).map((t) =>
-    JSON.stringify([t.role, t.value, t.confidence ?? null, t.source_id ?? null]),
-  );
-
-const proofPointKeys = (view: EventDetail): string[] =>
-  (view.proof_points ?? []).map((p) =>
-    JSON.stringify([p.role, p.lat, p.lng, p.label ?? null, p.confidence ?? null, p.source_id ?? null]),
   );
 
 /** Labels of the versioned fields that differ between a version and the one before it,
@@ -521,35 +486,16 @@ export function changedFields(version: EventDetail, previous: EventDetail): stri
   flag(VERSION_FIELD_LABELS.title, version.title !== previous.title);
   flag(VERSION_FIELD_LABELS.sources, !sameSet(sourceKeys(version), sourceKeys(previous)));
   flag(VERSION_FIELD_LABELS.coords, !sameCoords(version.coords, previous.coords));
-  flag(
-    VERSION_FIELD_LABELS.location_confidence,
-    (version.location_confidence ?? null) !== (previous.location_confidence ?? null),
-  );
-  flag(
-    VERSION_FIELD_LABELS.location_radius_m,
-    (version.location_radius_m ?? null) !== (previous.location_radius_m ?? null),
-  );
-  flag(
-    VERSION_FIELD_LABELS.location_footprint,
-    JSON.stringify(version.location_footprint ?? null) !==
-      JSON.stringify(previous.location_footprint ?? null),
-  );
   flag(VERSION_FIELD_LABELS.occurred_date, version.occurred_date !== previous.occurred_date);
   flag(
     VERSION_FIELD_LABELS.occurred_time,
     !sameTime(version.occurred_time, previous.occurred_time)
   );
-  flag(VERSION_FIELD_LABELS.times, !sameSet(timeKeys(version), timeKeys(previous)));
   flag(
     VERSION_FIELD_LABELS.conflicts,
     !sameSet(ids(version.conflicts), ids(previous.conflicts))
   );
   flag(VERSION_FIELD_LABELS.tags, !sameSet(ids(version.tags), ids(previous.tags)));
-  flag(
-    VERSION_FIELD_LABELS.topics,
-    !sameSet(version.topics ?? [], previous.topics ?? []),
-  );
-  flag(VERSION_FIELD_LABELS.license, (version.license ?? null) !== (previous.license ?? null));
   flag(
     VERSION_FIELD_LABELS.archives,
     !sameSet(archivedPairs(version), archivedPairs(previous))
@@ -557,10 +503,6 @@ export function changedFields(version: EventDetail, previous: EventDetail): stri
   flag(
     VERSION_FIELD_LABELS.proof,
     (version.proof ?? null) !== (previous.proof ?? null)
-  );
-  flag(
-    VERSION_FIELD_LABELS.proof_points,
-    !sameSet(proofPointKeys(version), proofPointKeys(previous)),
   );
   return changed;
 }

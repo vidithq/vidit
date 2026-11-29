@@ -1,4 +1,4 @@
-"""Typed errors for OSA 0.4.0 export and import."""
+"""Typed errors for OSA 0.5.0 export and import."""
 
 from __future__ import annotations
 

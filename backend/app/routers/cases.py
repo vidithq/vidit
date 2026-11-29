@@ -45,21 +45,14 @@ router = APIRouter()
 def create_case(
     request: Request, body: CaseCreate, db: DB, current_user: CurrentUser
 ) -> CaseDetail:
-    """Open a case under a title, description, optional OSA metadata, and opening events."""
+    """Open a case under a title, description, optional collected sources, and opening events."""
     case = cases_service.create_case(
         db,
         owner=current_user,
         title=body.title,
         description=body.description,
         event_ids=body.event_ids,
-        topics=body.topics,
-        tag_ids=body.tag_ids,
-        conflict_ids=body.conflict_ids,
         source_ids=body.source_ids,
-        license=body.license,
-        origin=body.origin,
-        withdrawn=body.withdrawn,
-        osa_id=body.osa_id,
     )
     return cases_service.build_case_detail(db, case)
 
@@ -119,7 +112,7 @@ def update_case(
     db: DB,
     current_user: CurrentUser,
 ) -> CaseDetail:
-    """Write your case's title, description, and optional OSA metadata (owner only, else 403)."""
+    """Write your case's title, description, and optional collected sources (owner only, else 403)."""
     case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
     updated = cases_service.update_case_details(
         db,
@@ -128,14 +121,7 @@ def update_case(
         title=body.title,
         description=body.description,
         fields_set=set(body.model_fields_set),
-        topics=body.topics,
-        tag_ids=body.tag_ids,
-        conflict_ids=body.conflict_ids,
         source_ids=body.source_ids,
-        license=body.license,
-        origin=body.origin,
-        withdrawn=body.withdrawn,
-        osa_id=body.osa_id,
     )
     return cases_service.build_case_detail(db, updated)
 

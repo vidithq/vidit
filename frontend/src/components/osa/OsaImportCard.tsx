@@ -146,7 +146,7 @@ export function OsaImportCard({ shell }: { shell?: ImportShell } = {}) {
         Import an OSA file
       </h2>
       <p className="text-sm leading-relaxed text-neutral-300">
-        Upload an OSA 0.4.0 document (.osa.json) or package (.osa.zip) to import events, sources,
+        Upload an OSA 0.5.0 document (.osa.json) or package (.osa.zip) to import events, sources,
         and cases into your account.
       </p>
 

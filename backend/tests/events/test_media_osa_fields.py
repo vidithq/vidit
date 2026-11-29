@@ -1,5 +1,5 @@
-"""OSA media fields: ``original_sha256``, ``mime``, ``credit``, and ``license`` across uploads,
-events, versions, proof images, sites, and detection imports."""
+"""OSA media fields: ``original_sha256`` and ``mime`` across uploads, events, proof images,
+sites, and detection imports."""
 
 from __future__ import annotations
 
@@ -12,8 +12,7 @@ import pytest
 from PIL import Image
 
 from app.models.event import STATUS_DETECTED, Event
-from app.models.media import MEDIA_LICENSE_MAX_LENGTH, Media
-from app.schemas.media import MEDIA_CREDIT_MAX_LENGTH
+from app.models.media import Media
 from app.services.detection import persist_detections
 from app.services.evidence_processing import strip_metadata
 from app.services.storage import content_sha256, get_storage
@@ -31,7 +30,6 @@ from tests.events._helpers import (
     source_spec,
     sources_field,
     stage_file,
-    staged_proof,
 )
 
 
@@ -124,20 +122,11 @@ def test_event_create_populates_osa_fields_on_source_and_proof_media(db, author,
             "lng": 34.5,
             "occurred_date": "2026-05-01",
             "proof": proof_html(prf_up["storage_url"]),
-            "proof_media": [
-                {
-                    "storage_url": prf_up["storage_url"],
-                    "credit": "  © Proof Holder  ",
-                    "license": " CC-BY-4.0 ",
-                }
-            ],
             "conflict_ids": [str(conflict.id)],
             "sources": sources_field(
                 source_spec(
                     "https://example.com/1",
                     upload_id=src_up["id"],
-                    media_credit="© Orbital Imagery",
-                    media_license="https://rightsstatements.org/vocab/InC/1.0/",
                 )
             ),
         },
@@ -148,8 +137,6 @@ def test_event_create_populates_osa_fields_on_source_and_proof_media(db, author,
     assert src_media["sha256"] == src_up["sha256"]
     assert src_media["original_sha256"] == hashlib.sha256(raw_source).hexdigest()
     assert src_media["mime"] == "image/jpeg"
-    assert src_media["credit"] == "© Orbital Imagery"
-    assert src_media["license"] == "https://rightsstatements.org/vocab/InC/1.0/"
 
     geo = db.get(Event, uuid.UUID(body["id"]))
     assert geo is not None
@@ -157,8 +144,6 @@ def test_event_create_populates_osa_fields_on_source_and_proof_media(db, author,
     assert proof_row.sha256 == prf_up["sha256"]
     assert proof_row.original_sha256 == hashlib.sha256(raw_proof).hexdigest()
     assert proof_row.mime == "image/jpeg"
-    assert proof_row.credit == "© Proof Holder"
-    assert proof_row.license == "CC-BY-4.0"
 
 
 def test_from_proof_carries_original_sha256_and_mime_to_staged_source_upload(db, author):
@@ -190,186 +175,7 @@ def test_from_proof_carries_original_sha256_and_mime_to_staged_source_upload(db,
     assert staged["sha256"] == prf_up["sha256"]
 
 
-def test_version_edit_preserves_updates_clears_and_copies_credit_and_license(db, author, conflict):
-    [src_up] = _upload(author, _exif_jpeg(), "src.jpg", "image/jpeg").json()
-    [prf_up] = _upload(author, _exif_jpeg(), "prf.jpg", "image/jpeg", purpose="proof").json()
-    prf_url = prf_up["storage_url"]
-    created = client.post(
-        "/api/v1/events",
-        headers=login_as(client, author),
-        json={
-            "title": "Strike",
-            "lat": 48.5,
-            "lng": 34.5,
-            "occurred_date": "2026-05-01",
-            "proof": proof_html(prf_url),
-            "proof_media": [
-                {"storage_url": prf_url, "credit": "Initial Proof", "license": "CC0-1.0"}
-            ],
-            "conflict_ids": [str(conflict.id)],
-            "sources": sources_field(
-                source_spec(
-                    "https://example.com/1",
-                    upload_id=src_up["id"],
-                    media_credit="Initial Source",
-                    media_license="CC-BY-4.0",
-                )
-            ),
-        },
-    ).json()
-    event_id = created["id"]
-    src_id = created["sources"][0]["id"]
-    media_id = created["sources"][0]["media"]["id"]
-
-    # Omitting media_credit/media_license and proof_media preserves existing values and adds no change.
-    unchanged = client.post(
-        f"/api/v1/events/{event_id}/versions",
-        headers=login_as(client, author),
-        json={
-            "title": "Strike",
-            "lat": 48.5,
-            "lng": 34.5,
-            "occurred_date": "2026-05-01",
-            "proof": proof_html(prf_url),
-            "conflict_ids": [str(conflict.id)],
-            "sources": sources_field(
-                source_spec("https://example.com/1", id=src_id, media_id=media_id)
-            ),
-            "version_no": 1,
-        },
-    )
-    assert unchanged.status_code == 409, unchanged.text
-    assert unchanged.json()["detail"]["code"] == "nothing_changed"
-
-    # Changing only source media credit/license files a version and updates the row.
-    v2 = client.post(
-        f"/api/v1/events/{event_id}/versions",
-        headers=login_as(client, author),
-        json={
-            "title": "Strike",
-            "lat": 48.5,
-            "lng": 34.5,
-            "occurred_date": "2026-05-01",
-            "proof": proof_html(prf_url),
-            "conflict_ids": [str(conflict.id)],
-            "sources": sources_field(
-                source_spec(
-                    "https://example.com/1",
-                    id=src_id,
-                    media_id=media_id,
-                    media_credit="Updated Source",
-                    media_license="   ",
-                )
-            ),
-            "version_no": 1,
-        },
-    )
-    assert v2.status_code == 200, v2.text
-    v2_body = v2.json()
-    assert v2_body["version_no"] == 2
-    assert v2_body["sources"][0]["media"]["credit"] == "Updated Source"
-    assert v2_body["sources"][0]["media"]["license"] is None
-
-    # Proof credit/license update only, plus copying source media onto a second source.
-    v3 = client.post(
-        f"/api/v1/events/{event_id}/versions",
-        headers=login_as(client, author),
-        json={
-            "title": "Strike",
-            "lat": 48.5,
-            "lng": 34.5,
-            "occurred_date": "2026-05-01",
-            "proof": proof_html(prf_url),
-            "proof_media": [{"storage_url": prf_url, "credit": "Updated Proof", "license": None}],
-            "conflict_ids": [str(conflict.id)],
-            "sources": sources_field(
-                source_spec("https://example.com/1", id=src_id, media_id=media_id),
-                source_spec("https://example.com/2", media_id=media_id),
-            ),
-            "version_no": 2,
-        },
-    )
-    assert v3.status_code == 200, v3.text
-    v3_body = v3.json()
-    assert v3_body["sources"][0]["media"]["credit"] == "Updated Source"
-    assert v3_body["sources"][1]["media"]["credit"] == "Updated Source"
-    assert v3_body["sources"][1]["media"]["original_sha256"] == src_up["original_sha256"]
-    assert v3_body["sources"][1]["media"]["mime"] == "image/jpeg"
-
-    db.expire_all()
-    geo = db.get(Event, uuid.UUID(event_id))
-    assert geo is not None
-    [proof_row] = geo.media
-    assert proof_row.credit == "Updated Proof"
-    assert proof_row.license is None
-
-    # Version 1 snapshot retained the initial proof and source attribution.
-    history = client.get(f"/api/v1/events/{event_id}/versions", headers=login_as(client, author))
-    assert history.status_code == 200
-    by_no = {item["version_no"]: item["snapshot"] for item in history.json()["items"]}
-    assert by_no[1]["sources"][0]["media"]["credit"] == "Initial Source"
-    assert by_no[1]["sources"][0]["media"]["license"] == "CC-BY-4.0"
-    assert by_no[1]["proof_media"][0]["credit"] == "Initial Proof"
-    assert by_no[1]["proof_media"][0]["license"] == "CC0-1.0"
-
-
-def test_media_credit_and_license_validation_rejects_oversized_or_duplicate_proof(author, conflict):
-    prf_url = staged_proof(author)
-    base_payload = {
-        "title": "Strike",
-        "lat": 48.5,
-        "lng": 34.5,
-        "occurred_date": "2026-05-01",
-        "proof": proof_html(prf_url),
-        "conflict_ids": [str(conflict.id)],
-        "sources": sources_field(
-            source_spec("https://example.com/1", upload_id=stage_file(author))
-        ),
-    }
-
-    bad_license = client.post(
-        "/api/v1/events",
-        headers=login_as(client, author),
-        json={
-            **base_payload,
-            "sources": sources_field(
-                source_spec(
-                    "https://example.com/1",
-                    upload_id=stage_file(author),
-                    media_license="x" * (MEDIA_LICENSE_MAX_LENGTH + 1),
-                )
-            ),
-        },
-    )
-    assert bad_license.status_code == 422
-
-    bad_credit = client.post(
-        "/api/v1/events",
-        headers=login_as(client, author),
-        json={
-            **base_payload,
-            "proof_media": [
-                {"storage_url": prf_url, "credit": "c" * (MEDIA_CREDIT_MAX_LENGTH + 1)}
-            ],
-        },
-    )
-    assert bad_credit.status_code == 422
-
-    dup_proof = client.post(
-        "/api/v1/events",
-        headers=login_as(client, author),
-        json={
-            **base_payload,
-            "proof_media": [
-                {"storage_url": prf_url, "credit": "A"},
-                {"storage_url": prf_url, "credit": "B"},
-            ],
-        },
-    )
-    assert dup_proof.status_code == 422
-
-
-def test_site_create_carries_media_credit_license_mime_and_original_sha256(author):
+def test_site_create_carries_mime_and_original_sha256(author):
     raw = _exif_jpeg()
     [up] = _upload(author, raw, "sat.jpg", "image/jpeg").json()
     copernicus = (
@@ -389,8 +195,6 @@ def test_site_create_carries_media_credit_license_mime_and_original_sha256(autho
                 "captured_at": "2025-01-01T10:00:00Z",
                 "links": [{"url": copernicus}],
                 "upload_id": up["id"],
-                "media_credit": "© Copernicus Sentinel",
-                "media_license": "CC-BY-4.0",
             },
         },
     )
@@ -398,8 +202,6 @@ def test_site_create_carries_media_credit_license_mime_and_original_sha256(autho
     media = response.json()["sources"][0]["media"]
     assert media["mime"] == "image/jpeg"
     assert media["original_sha256"] == hashlib.sha256(raw).hexdigest()
-    assert media["credit"] == "© Copernicus Sentinel"
-    assert media["license"] == "CC-BY-4.0"
 
 
 @pytest.mark.asyncio
@@ -448,11 +250,6 @@ async def test_detection_import_populates_and_preserves_original_sha256_and_mime
     assert prf_media.mime == "image/jpeg"
     assert prf_media.original_sha256 == hashlib.sha256(prf_raw).hexdigest()
 
-    # Re-import with a changed source URL reuses and copies the source media row, keeping metadata.
-    src_media.credit = "© Detection Credit"
-    src_media.license = "CC-BY-4.0"
-    db.commit()
-
     updated_detection = Detection(
         detected_from_post_id=1001,
         detected_from_url="https://x.com/a/status/1001",
@@ -482,8 +279,6 @@ async def test_detection_import_populates_and_preserves_original_sha256_and_mime
     assert copied is not None
     assert copied.mime == "image/jpeg"
     assert copied.original_sha256 == hashlib.sha256(src_raw).hexdigest()
-    assert copied.credit == "© Detection Credit"
-    assert copied.license == "CC-BY-4.0"
 
 
 def test_proof_media_fallback_to_storage_key_when_mime_null(db, author):

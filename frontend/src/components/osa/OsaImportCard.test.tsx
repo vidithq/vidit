@@ -76,7 +76,7 @@ describe("OsaImportCard", () => {
     const { container } = render(<OsaImportCard />);
 
     const file = new File(
-      ['{"$schema":"https://open-geolocation.org/osa/schemas/0.4.0/document.schema.json"}'],
+      ['{"$schema":"https://open-geolocation.org/osa/schemas/0.5.0/document.schema.json"}'],
       "sample.osa.json",
       { type: "application/json" },
     );

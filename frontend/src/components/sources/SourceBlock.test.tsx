@@ -125,13 +125,11 @@ describe("SourceBlock", () => {
   it("lists the rows in order when every field is set", () => {
     const block = renderBlock({
       title: "Footage",
-      media: { ...IMAGE, credit: "Agency", license: "CC-BY-4.0" },
+      media: IMAGE,
       capture_device: "drone",
       captured_at: "2026-06-01T09:30:00Z",
       capture_position: { lat: 48.02, lng: 37.79 },
       tags: [{ id: "t1", name: "armor" }],
-      publisher: { name: "Channel One", platform: "Telegram", url: "https://t.me/channelone" },
-      license: "CC-BY-SA-4.0",
     });
     // The table's order, less the file (the lead slot) and the graphic flag (the gate).
     const { file: _file, is_graphic: _graphic, ...rows } = SOURCE_FIELDS;
@@ -144,27 +142,6 @@ describe("SourceBlock", () => {
     expect(within(block).getByText("48.0200, 37.7900")).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Copy coordinates" })).toBeInTheDocument();
     expect(within(block).getByText("armor")).toBeInTheDocument();
-    expect(within(block).getByRole("link", { name: "Channel One" })).toHaveAttribute(
-      "href",
-      "https://t.me/channelone"
-    );
-    expect(within(block).getByText(/Telegram/)).toBeInTheDocument();
-    expect(within(block).getByText("CC-BY-SA-4.0")).toBeInTheDocument();
-    expect(within(block).getByText("Agency")).toBeInTheDocument();
-    expect(within(block).getByText("CC-BY-4.0")).toBeInTheDocument();
-  });
-
-  it("renders a plain publisher name without a URL and omits unset OSA rows", () => {
-    const block = renderBlock({
-      links: [],
-      publisher: { name: "Local wire", platform: null, url: null },
-    });
-    expect(rowLabels(block)).toEqual(["Role", "Publisher"]);
-    expect(within(block).getByText("Local wire")).toBeInTheDocument();
-    expect(within(block).queryByRole("link")).toBeNull();
-    expect(within(block).queryByText("License")).toBeNull();
-    expect(within(block).queryByText("Media credit")).toBeNull();
-    expect(within(block).queryByText("Media license")).toBeNull();
   });
 
   it("shows one link by its host, with its archived copy and post time", () => {

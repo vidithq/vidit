@@ -3,42 +3,19 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
-    CheckConstraint,
-    Column,
     ForeignKey,
     Index,
     Integer,
     String,
-    Table,
     Text,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, CreatedAt, UpdatedAt
 from app.models.event import TITLE_MAX_LENGTH
-
-CASE_TOPIC_MAX_LENGTH = 32
-CASE_LICENSE_MAX_LENGTH = 512
-CASE_ORIGIN_TOOL_MAX_LENGTH = 64
-
-case_tags = Table(
-    "case_tags",
-    Base.metadata,
-    Column("case_id", ForeignKey("cases.id", ondelete="CASCADE"), primary_key=True),
-    Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
-    Index("ix_case_tags_tag_id", "tag_id"),
-)
-
-case_conflicts = Table(
-    "case_conflicts",
-    Base.metadata,
-    Column("case_id", ForeignKey("cases.id", ondelete="CASCADE"), primary_key=True),
-    Column("conflict_id", ForeignKey("conflicts.id", ondelete="CASCADE"), primary_key=True),
-    Index("ix_case_conflicts_conflict_id", "conflict_id"),
-)
 
 
 class Case(Base):
@@ -49,14 +26,6 @@ class Case(Base):
     title: Mapped[str] = mapped_column(String(TITLE_MAX_LENGTH))
     description: Mapped[str] = mapped_column(Text, default="")
     description_text: Mapped[str] = mapped_column(Text)
-    topics: Mapped[list[str]] = mapped_column(
-        ARRAY(String(CASE_TOPIC_MAX_LENGTH)), default=list, server_default=text("'{}'")
-    )
-    license: Mapped[str | None] = mapped_column(String(CASE_LICENSE_MAX_LENGTH))
-    origin_tool: Mapped[str | None] = mapped_column(String(CASE_ORIGIN_TOOL_MAX_LENGTH))
-    origin_url: Mapped[str | None] = mapped_column(Text)
-    withdrawn_at: Mapped[datetime | None]
-    withdrawn_reason: Mapped[str | None] = mapped_column(Text)
     osa_id: Mapped[uuid.UUID | None]
     osa_extensions: Mapped[dict[str, Any]] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'::jsonb")
@@ -85,21 +54,8 @@ class Case(Base):
         viewonly=True,
         order_by=lambda: (CaseSource.position, CaseSource.source_id),
     )
-    tags = relationship("Tag", secondary=case_tags, back_populates="cases", order_by="Tag.name")
-    conflicts = relationship(
-        "Conflict", secondary=case_conflicts, back_populates="cases", order_by="Conflict.name"
-    )
 
     __table_args__ = (
-        CheckConstraint(
-            "origin_url IS NULL OR origin_tool IS NOT NULL",
-            name="ck_cases_origin_tool",
-        ),
-        CheckConstraint(
-            "(withdrawn_at IS NULL) = (withdrawn_reason IS NULL)"
-            " AND (withdrawn_reason IS NULL OR btrim(withdrawn_reason) <> '')",
-            name="ck_cases_withdrawn_pair",
-        ),
         Index("ix_cases_owner_created_at", "owner_id", "created_at"),
         Index("ix_cases_osa_id", "osa_id"),
         Index(

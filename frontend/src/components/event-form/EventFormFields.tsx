@@ -415,8 +415,6 @@ function eventFormSlots(
               setLat={form.set("lat")}
               lng={form.fields.lng}
               setLng={form.set("lng")}
-              footprint={row?.location_footprint ?? null}
-              proofPoints={row?.proof_points ?? []}
               invalid={invalidKeys.has("coordinates")}
             />
             {afterLocation}

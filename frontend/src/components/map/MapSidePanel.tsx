@@ -31,8 +31,6 @@ export interface MapPanelContent {
   sources: Source[];
   /** The Location block's Coordinates row; null reads Unknown. */
   coords: { lat: number; lng: number } | null;
-  /** Optional rows under Coordinates in the Location block (confidence, radius). */
-  locationRows?: ReactNode;
   /** The `?` of the Location and Details eyebrows and of the Coordinates row, the event's when
    *  absent. */
   concepts?: { location: Concept; details: Concept; coordinates: Concept };
@@ -59,7 +57,7 @@ export interface MapSidePanelProps<T> {
 /** The panel's blocks under its heading: the sources, the event page's Location and Details
  *  sections, only denser, then the footer. */
 export function MapPanelBody({
-  content: { title, sources, coords, locationRows, concepts = EVENT_CONCEPTS, details, footer },
+  content: { title, sources, coords, concepts = EVENT_CONCEPTS, details, footer },
 }: {
   content: MapPanelContent;
 }) {
@@ -87,7 +85,6 @@ export function MapPanelBody({
             <span className="text-neutral-200">Unknown</span>
           )}
         </DetailRow>
-        {locationRows}
       </div>
       <div className="space-y-2">
         <SectionEyebrow
