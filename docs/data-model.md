@@ -186,20 +186,11 @@ erDiagram
         UUID requested_by_id FK "nullable, who opened the request"
         VARCHAR title
         GEOMETRY coords "nullable, the subject; required at geolocated"
-        VARCHAR location_confidence "nullable, certain | probable | possible | refuted"
-        FLOAT location_radius_m "nullable, positive radius in metres"
-        GEOMETRY location_footprint "nullable, Polygon or MultiPolygon"
         TEXT proof "sanitized HTML"
         DATE occurred_date "nullable"
         TIME occurred_time "nullable, optional UTC hour"
-        VARCHAR_ARRAY topics "Wikidata QIDs"
-        VARCHAR license "nullable, SPDX identifier or URL"
-        VARCHAR origin_tool "nullable, originating OSA tool"
-        TEXT origin_url "nullable, originating record URL"
-        TIMESTAMPTZ withdrawn_at "nullable, OSA withdrawal timestamp"
-        TEXT withdrawn_reason "nullable, OSA withdrawal reason"
         UUID osa_id "nullable, external OSA UUID"
-        JSONB osa_extensions "default {}, preserved OSA extensions"
+        JSONB osa_extensions "default {}, passive OSA fields and extensions"
         TIMESTAMPTZ requested_at "nullable, entered requested"
         TIMESTAMPTZ detected_at "nullable, entered detected"
         TIMESTAMPTZ geolocated_at "nullable, entered geolocated"
@@ -212,29 +203,6 @@ erDiagram
         INTEGER version_no "which version the live row is: 0 until published"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
-    }
-
-    event_times {
-        UUID id PK
-        UUID event_id FK
-        TEXT value "OSA date, instant with offset, or interval"
-        VARCHAR role "occurred | observed | valid"
-        UUID source_id FK "nullable, required when role is observed"
-        VARCHAR confidence "nullable, certain | probable | possible | refuted"
-        INTEGER position "statement order"
-        JSONB osa_extensions "default {}, preserved OSA extensions"
-    }
-
-    event_proof_points {
-        UUID id PK
-        UUID event_id FK
-        GEOMETRY coords "POINT in WGS84"
-        VARCHAR role "landmark | candidate | camera"
-        TEXT label "nullable, short point label"
-        UUID source_id FK "nullable, required when role is camera"
-        VARCHAR confidence "nullable, certain | probable | possible | refuted"
-        INTEGER position "point order"
-        JSONB osa_extensions "default {}, preserved OSA extensions"
     }
 
     event_versions {
@@ -321,13 +289,7 @@ erDiagram
         GEOMETRY capture_position "nullable, where a capture was shot from"
         BOOLEAN is_graphic "death, injury or human remains"
         UUID osa_id "nullable, external OSA UUID"
-        VARCHAR publisher_name "nullable, publisher display name"
-        VARCHAR publisher_platform "nullable, publisher platform"
-        TEXT publisher_url "nullable, publisher URL"
-        VARCHAR license "nullable, source licence"
-        VARCHAR origin_tool "nullable, originating OSA tool"
-        TEXT origin_url "nullable, originating record URL"
-        JSONB osa_extensions "nullable, preserved OSA extensions"
+        JSONB osa_extensions "nullable, passive OSA fields and extensions"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
@@ -372,8 +334,6 @@ erDiagram
         VARCHAR sha256 "hex-encoded SHA-256 of uploaded bytes"
         VARCHAR original_sha256 "nullable, digest before re-encode"
         VARCHAR mime "nullable, stored MIME type"
-        TEXT credit "nullable, rights holder attribution"
-        VARCHAR license "nullable, SPDX identifier or URL"
         TEXT original_filename "nullable, client-supplied filename"
         TIMESTAMPTZ created_at
     }
@@ -413,14 +373,8 @@ erDiagram
         VARCHAR title
         TEXT description "what the case holds, sanitized HTML"
         TEXT description_text "its plain-text projection"
-        TEXT_ARRAY topics "Wikidata QIDs"
-        VARCHAR license "nullable, SPDX identifier or http(s) URL"
-        VARCHAR origin_tool "nullable, originating OSA tool"
-        TEXT origin_url "nullable, originating record URL"
-        TIMESTAMPTZ withdrawn_at "nullable, owner withdrawal timestamp"
-        TEXT withdrawn_reason "nullable, owner withdrawal reason"
         UUID osa_id "nullable, external OSA UUID, unique per owner"
-        JSONB osa_extensions "default {}, preserved OSA extensions"
+        JSONB osa_extensions "default {}, passive OSA fields and extensions"
         TIMESTAMPTZ hidden_at "nullable, admin takedown"
         TIMESTAMPTZ deleted_at "nullable, pending erasure"
         TIMESTAMPTZ created_at
@@ -439,16 +393,6 @@ erDiagram
         INTEGER position "source order in the case"
         TIMESTAMPTZ added_at
         JSONB osa_extensions "default {}"
-    }
-
-    case_tags {
-        UUID case_id PK,FK
-        UUID tag_id PK,FK
-    }
-
-    case_conflicts {
-        UUID case_id PK,FK
-        UUID conflict_id PK,FK
     }
 
     sites {
@@ -620,10 +564,6 @@ erDiagram
     users ||--o{ approval_requests : "requester_id"
     users |o--o{ approval_requests : "target_user_id"
     events ||--o{ event_versions : "event_id"
-    events ||--o{ event_times : "event_id"
-    sources |o--o{ event_times : "source_id"
-    events ||--o{ event_proof_points : "event_id"
-    sources |o--o{ event_proof_points : "source_id"
     users |o--o{ event_versions : "edited_by_id"
     users |o--o{ event_versions : "redacted_by_id"
     events |o--o{ content_reports : "event_id"
@@ -636,10 +576,6 @@ erDiagram
     events ||--o{ case_events : "event_id"
     cases ||--o{ case_sources : "case_id"
     sources ||--o{ case_sources : "source_id"
-    cases ||--o{ case_tags : "case_id"
-    tags ||--o{ case_tags : "tag_id"
-    cases ||--o{ case_conflicts : "case_id"
-    conflicts ||--o{ case_conflicts : "conflict_id"
     users ||--o{ sites : "owner_id"
     sites ||--o{ site_versions : "site_id"
     users |o--o{ site_versions : "edited_by_id"
@@ -829,20 +765,11 @@ One row represents one event across its whole lifecycle. `status` tracks the lif
 | `requested_by_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. Records who opened the request. This is preserved across fulfilment so the identity of the requester is not erased. NULL for a directly submitted geolocation. |
 | `title` | `VARCHAR(255)` | NOT NULL |
 | `coords` | `GEOMETRY(Point, 4326)` | nullable. The subject: what the footage shows. Tied to `status` by `ck_events_coords_status`: required for `geolocated`, optional otherwise. A `requested` request may carry an approximate guess. Each event has one subject point. |
-| `location_confidence` | `VARCHAR(16)` | nullable. OSA location confidence: `certain`, `probable`, `possible` or `refuted`. |
-| `location_radius_m` | `DOUBLE PRECISION` | nullable. Radius in metres of the smallest circle around `coords` that contains the place; strictly positive when set. |
-| `location_footprint` | `GEOMETRY(Geometry, 4326)` | nullable. Outline of a place as a GeoJSON `Polygon` or `MultiPolygon` in WGS84. |
 | `proof` | `TEXT` | NOT NULL. Sanitized HTML, on the [rich text](api.md#rich-text) rules. A human submit carries the analyst's write-up, and a machine detection carries the tweet or thread text, one `p` per line, followed by its proof images as `img`. A submission with no proof body, or a body with no text and no image, stores `''`, not NULL. |
-| `occurred_date` | `DATE` | nullable in every status. Fast projection of the primary `occurred` entry in [`event_times`](#event_times). NULL when unknown or when only a year or month is known. For a machine detection, this is provisionally the originating post's date; the owner corrects it at submit. |
-| `occurred_time` | `TIME` | nullable. Optional UTC time of day projected from the primary `occurred` entry in [`event_times`](#event_times). NULL when the hour is unknown. |
-| `topics` | `VARCHAR(32)[]` | NOT NULL, `server_default '{}'`. Unique Wikidata item identifiers matching `^Q[1-9][0-9]*$`. |
-| `license` | `VARCHAR(512)` | nullable. SPDX licence identifier or `http(s)` URL for the event data. |
-| `origin_tool` | `VARCHAR(64)` | nullable. Lowercase OSA tool identifier matching `^[a-z][a-z0-9_]{0,63}$`. |
-| `origin_url` | `TEXT` | nullable. Event URL in the originating OSA tool. Requires `origin_tool`. |
-| `withdrawn_at` | `TIMESTAMPTZ` | nullable. Timestamp when the authors withdrew the event in OSA. Paired with `withdrawn_reason`. |
-| `withdrawn_reason` | `TEXT` | nullable. Non-blank explanation for an OSA withdrawal. Paired with `withdrawn_at`. |
-| `osa_id` | `UUID` | nullable. External OSA 0.3.0 UUID for exchange round-trips; unique per `owner_id` when set. |
-| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Namespaced OSA extension fields preserved across round-trips. |
+| `occurred_date` | `DATE` | nullable in every status. Date when the depicted event occurred. NULL when unknown or when only a year or month is known. For a machine detection, this is provisionally the originating post's date; the owner corrects it at submit. |
+| `occurred_time` | `TIME` | nullable. Optional UTC time of day. NULL when the hour is unknown. |
+| `osa_id` | `UUID` | nullable. External OSA 0.5.0 UUID for exchange round-trips; unique per `owner_id` when set. |
+| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Stores top-level third-party `tool:*` OSA extensions alongside an internal `_osa` object holding passive OSA 0.5.0 fields (`location`, `time`, `proof_points`, `proof_media`, `topics`, `license`, `origin`). Export strips `_osa` and emits those fields in their standard OSA 0.5.0 positions. |
 | `requested_at` | `TIMESTAMPTZ` | nullable. Stamped when the event entered `requested`. |
 | `detected_at` | `TIMESTAMPTZ` | nullable. Stamped when a machine produced it, entering `detected`. The provenance of an imported row is its [`event_detections`](#event_detections) row. |
 | `geolocated_at` | `TIMESTAMPTZ` | nullable. Stamped when a person vouched for it and published it, entering `geolocated`. |
@@ -864,11 +791,6 @@ The evidence is not on this row. An event's footage, its URLs and the capture po
 - `ck_events_closed_stamp` (`status <> 'closed' OR closed_at IS NOT NULL`) and `ck_events_geolocated_stamp` (`status <> 'geolocated' OR geolocated_at IS NOT NULL`). These tie the terminal stamps to status. An app path that forgets to stamp is rejected at write time, not stored as silent bad data.
 - `ck_events_version_published`: `(version_no = 0) = (COALESCE(before_closed_status, status) IN ('requested', 'detected'))`. A row that was never published is version 0, and a published row, retracted or not, is version 1 or more.
 - `ck_events_before_closed_status`: `(status = 'closed' AND before_closed_status IS NOT NULL AND before_closed_status IN ('requested', 'detected', 'geolocated')) OR (status <> 'closed' AND before_closed_status IS NULL)`. The field is non-NULL and in-domain exactly when `closed`, and NULL otherwise. The explicit `IS NOT NULL` clause is required: `NULL IN (...)` evaluates to unknown, not false, so without it a `closed` row could keep a NULL discriminator and slip through.
-- `ck_events_location_confidence_valid`: `location_confidence IS NULL OR location_confidence IN ('certain', 'probable', 'possible', 'refuted')`.
-- `ck_events_location_radius_positive`: `location_radius_m IS NULL OR location_radius_m > 0`.
-- `ck_events_location_footprint_type`: `location_footprint IS NULL OR GeometryType(location_footprint) IN ('POLYGON', 'MULTIPOLYGON')`.
-- `ck_events_origin_tool`: `origin_url IS NULL OR origin_tool IS NOT NULL`.
-- `ck_events_withdrawn_pair`: `(withdrawn_at IS NULL) = (withdrawn_reason IS NULL) AND (withdrawn_reason IS NULL OR btrim(withdrawn_reason) <> '')`.
 
 **Temporal fields: five kinds of time.** A geolocation carries several timestamps. Each marks a different point on the path from an event to a Vidit row. They are distinct by design:
 
@@ -896,54 +818,10 @@ event happens ──▶ media captured ──▶ media posted at a URL ──▶
 - `ix_events_status_created_at` on `(status, created_at)`. The requested view, the map, and the detections queue all filter on `status`, newest first.
 - `ix_events_created_at_id` on `(created_at, id)`. Backs the keyset that the capped list endpoints page on. `GET /events` and `GET /events/detections` order by `created_at DESC, id DESC` and cut each page with a row comparison over that pair; see [`api.md`](api.md#pagination).
 - `ix_events_timeline_at_id` on `(feed_at, id)`, where `feed_at` is `coalesce(CASE WHEN status = 'requested' THEN requested_at WHEN status = 'detected' THEN detected_at ELSE geolocated_at END, created_at)`. Partial: visible (`deleted_at` and `hidden_at` NULL) `geolocated`, `requested` and `detected` rows. Backs the keyset of [`GET /feed`](api.md#get-feed), which orders by `feed_at DESC, id DESC`, so a page reads the index in order instead of sorting. The expression matches `models/event.feed_at` exactly; the planner ignores the index on any difference.
-- `ix_events_location_footprint`: GIST index on `(location_footprint)`. Supports spatial queries on event footprints.
 - `uq_events_owner_osa_id`: unique partial index on `(owner_id, osa_id) WHERE osa_id IS NOT NULL`. Keeps each OSA event identifier unique per owner.
 - `ix_events_osa_id`: B-tree index on `(osa_id)`. Supports lookups by OSA event identifier.
 
-> `coords`, `location_footprint`, `event_proof_points.coords`, and `sources.capture_position` are PostGIS geometries in WGS84 (SRID 4326, standard GPS coordinates). GeoAlchemy2 exposes points as `.lat` and `.lng` through `WKBElement`, or as `ST_X` and `ST_Y` in raw SQL.
-
----
-
-### `event_times`
-
-Dated OSA 0.3.0 time statements attached to an event. `events.occurred_date` and `events.occurred_time` project the first `occurred` row for fast filtering and sorting.
-
-| Column | Type | Constraints |
-|--------|------|-------------|
-| `id` | `UUID` | PK, default `uuid4()` |
-| `event_id` | `UUID` | FK → `events.id` ON DELETE CASCADE, NOT NULL |
-| `value` | `TEXT` | NOT NULL. OSA date (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`, optional `~`/`?`/`%`), RFC 3339 instant with offset, or interval of two dates or two instants (`..` for an open bound). |
-| `role` | `VARCHAR(16)` | NOT NULL, `server_default 'occurred'`, `ck_event_times_role_valid`: `'occurred'`, `'observed'` or `'valid'`. |
-| `source_id` | `UUID` | FK → `sources.id` ON DELETE CASCADE, nullable. Required when `role = 'observed'` (`ck_event_times_observed_source`). |
-| `confidence` | `VARCHAR(16)` | nullable, `ck_event_times_confidence_valid`: `'certain'`, `'probable'`, `'possible'` or `'refuted'`. |
-| `position` | `INTEGER` | NOT NULL, `server_default 0`. Statement order on the event. |
-| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Preserved OSA extension fields. |
-
-**Indexes:**
-- `ix_event_times_event_id` on `(event_id)`.
-- `ix_event_times_source_id` on `(source_id)`.
-
----
-
-### `event_proof_points`
-
-Places shown in an event's proof besides the concluded `events.coords`. Rows with `role = 'camera'` stay synced with `sources.capture_position` on event writes.
-
-| Column | Type | Constraints |
-|--------|------|-------------|
-| `id` | `UUID` | PK, default `uuid4()` |
-| `event_id` | `UUID` | FK → `events.id` ON DELETE CASCADE, NOT NULL |
-| `coords` | `GEOMETRY(Point, 4326)` | NOT NULL. WGS84 point. |
-| `role` | `VARCHAR(16)` | NOT NULL, `ck_event_proof_points_role_valid`: `'landmark'`, `'candidate'` or `'camera'`. |
-| `label` | `TEXT` | nullable. Short name for the point. |
-| `source_id` | `UUID` | FK → `sources.id` ON DELETE CASCADE, nullable. Required when `role = 'camera'` (`ck_event_proof_points_camera_source`). |
-| `confidence` | `VARCHAR(16)` | nullable, `ck_event_proof_points_confidence_valid`: `'certain'`, `'probable'`, `'possible'` or `'refuted'`. |
-| `position` | `INTEGER` | NOT NULL, `server_default 0`. Point order on the event. |
-| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Preserved OSA extension fields. |
-
-**Indexes:**
-- `ix_event_proof_points_event_id` on `(event_id)`.
-- `ix_event_proof_points_source_id` on `(source_id)`.
+> `coords` and `sources.capture_position` are PostGIS geometries in WGS84 (SRID 4326, standard GPS coordinates). GeoAlchemy2 exposes points as `.lat` and `.lng` through `WKBElement`, or as `ST_X` and `ST_Y` in raw SQL.
 
 ---
 
@@ -1084,7 +962,7 @@ Redaction is that one write, and it is still not a delete: an admin blanks `snap
 | `version_no` | `INTEGER` | NOT NULL. The version this row **holds**, not the one that replaced it. |
 | `edited_by_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. The analyst whose edit superseded this version; on version 0, the analyst who published it. NULL once that account is erased: an event legitimately outlives an editor who is not its owner. |
 | `note` | `TEXT` | nullable. The editor's own words about the edit. Bounded to 280 characters by the schema, not the column, which stays unbounded `TEXT`. |
-| `snapshot` | `JSONB` | NOT NULL. The editable fields as they stood (`services/versions.build_snapshot`): `title`, `coords`, `occurred_date`, `occurred_time`, `sources`, `tags`, `conflicts`, `proof` (the HTML string, as `events.proof` stores it), and `proof_media`. `sources` lists each [source](#sources) in the event's source order (`services/versions.source_entry`): `title`, `level`, `kind`, `captured_at`, `capture_position`, `is_graphic`, `links` (each `url`, `posted_at`, `snapshot_url`, `archived_at`), `tags`, and `media`, its file or `null`. A source entry carries no id: a source is filed by its content, not its row. `media` and each `proof_media` entry carry the [media](#media) row whole (`id`, `role`, `storage_url`, `kind`, `sha256`, `original_sha256`, `mime`, `credit`, `license`, `original_filename`); `proof_media` holds the images this version's own proof body referenced, not every proof image the event holds. Tags and conflicts carry their names alongside their ids, so a version stays readable after a referential row is renamed. `{}` on a redacted version. |
+| `snapshot` | `JSONB` | NOT NULL. The editable fields as they stood (`services/versions.build_snapshot`): `title`, `coords`, `occurred_date`, `occurred_time`, `sources`, `tags`, `conflicts`, `proof` (the HTML string, as `events.proof` stores it), and `proof_media`. `sources` lists each [source](#sources) in the event's source order (`services/versions.source_entry`): `title`, `role`, `capture_device`, `captured_at`, `capture_position`, `is_graphic`, `links` (each `url`, `posted_at`, `posted_at_precision`, `snapshot_url`, `archive_provider`, `archived_at`), `tags`, and `media`, its file or `null`. A source entry carries no id: a source is filed by its content, not its row. `media` and each `proof_media` entry carry the [media](#media) row whole (`id`, `role`, `storage_url`, `kind`, `sha256`, `original_sha256`, `mime`, `original_filename`); `proof_media` holds the images this version's own proof body referenced, not every proof image the event holds. Tags and conflicts carry their names alongside their ids, so a version stays readable after a referential row is renamed. `{}` on a redacted version. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL. When the edit that superseded this version happened. |
 | `redacted_at` | `TIMESTAMPTZ` | nullable. When an admin blanked this version's content. NULL on every ordinary row. |
 | `redacted_by_id` | `UUID` | FK → `users.id` ON DELETE SET NULL, nullable. Which admin redacted it. NULL once that account is erased; the readable trail is the `audit_log` row the same write files. |
@@ -1116,13 +994,7 @@ One piece of evidence: at most one file, the URLs that file was posted at, and w
 | `capture_position` | `GEOMETRY(Point, 4326)` | nullable. Where a capture was shot from. Not indexed, because no spatial read consumes it. |
 | `is_graphic` | `BOOLEAN` | NOT NULL, default `false`. `TRUE` when the media shows death, injury or human remains. An event is graphic when any of its sources is (`Event.is_graphic`). |
 | `osa_id` | `UUID` | nullable, indexed (`ix_sources_osa_id`). External OSA source UUID preserved across import and export. |
-| `publisher_name` | `VARCHAR(255)` | nullable. Display name or handle of the source publisher. Required whenever `publisher_platform` or `publisher_url` is set. |
-| `publisher_platform` | `VARCHAR(64)` | nullable. Platform identifier for the publisher (for example `telegram`, `x`, `youtube`). |
-| `publisher_url` | `TEXT` | nullable. HTTP or HTTPS URL of the publisher account or channel. |
-| `license` | `VARCHAR(255)` | nullable. SPDX licence identifier or URL for the source metadata and content. |
-| `origin_tool` | `VARCHAR(64)` | nullable. Identifier of the originating OSA tool (`^[a-z0-9][a-z0-9._-]{0,63}$`). Required whenever `origin_url` is set. |
-| `origin_url` | `TEXT` | nullable. HTTP or HTTPS URL of the originating record in that tool. |
-| `osa_extensions` | `JSONB` | nullable. Vendor extension bag preserved on OSA import and export. |
+| `osa_extensions` | `JSONB` | nullable. Stores top-level third-party `tool:*` OSA extensions alongside an internal `_osa` object holding passive OSA 0.5.0 fields (`publisher`, `license`, `origin`, `media`). |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, default `now()`, moved on every update |
 
@@ -1132,8 +1004,6 @@ The `capture_device` and `role` value domains have one home, the `CaptureDevice`
 - `ck_sources_capture_device_valid`: `capture_device IS NULL OR capture_device IN (...)`.
 - `ck_sources_site_capture`: a site source has `capture_device = 'satellite'` and a non-NULL `captured_at`. It shows a state of the site, not an act.
 - `ck_sources_site_fields`: `author_id`, `note` and `removed_at` stay NULL when `site_id IS NULL`.
-- `ck_sources_publisher_name`: `(publisher_platform IS NULL AND publisher_url IS NULL) OR publisher_name IS NOT NULL`.
-- `ck_sources_origin_tool`: `origin_url IS NULL OR origin_tool IS NOT NULL`.
 
 **Indexes:**
 - `ix_sources_site_id` on `(site_id)`. Serves a site's sources and the cascade.
@@ -1395,22 +1265,12 @@ An investigation dossier that groups events one analyst is credited on and colle
 | `title` | `VARCHAR(255)` | NOT NULL. The same width as `events.title`, from `TITLE_MAX_LENGTH` in [`models/event.py`](../backend/app/models/event.py). The API floor is 1 character. |
 | `description` | `TEXT` | NOT NULL. Sanitized HTML, using the same allowlist as [`events.proof`](#events), without images. |
 | `description_text` | `TEXT` | NOT NULL. Plain-text projection of `description`, computed from `services/sanitize.html_text` on every write. Backs the GIN full-text index and the 500-character API cap. |
-| `topics` | `VARCHAR(32)[]` | NOT NULL, `server_default '{}'`. Unique Wikidata QIDs matching `^Q[1-9][0-9]*$`. |
-| `license` | `VARCHAR(512)` | nullable. SPDX license identifier (such as `CC-BY-4.0`) or an `http(s)://` URL for the case data. |
-| `origin_tool` | `VARCHAR(64)` | nullable. Lowercase OSA tool name (`^[a-z][a-z0-9_]{0,63}$`) that created the case. |
-| `origin_url` | `TEXT` | nullable. Source record URL in the originating tool. |
-| `withdrawn_at` | `TIMESTAMPTZ` | nullable. When the owner withdrew the case. Withdrawn cases leave public reads and default listings, while remaining readable by the owner and site admins. |
-| `withdrawn_reason` | `TEXT` | nullable. Non-blank explanation for withdrawal. |
 | `osa_id` | `UUID` | nullable. External OSA record UUID, unique per owner when set. |
-| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Unread OSA extension fields preserved across exchanges. |
+| `osa_extensions` | `JSONB` | NOT NULL, `server_default '{}'::jsonb`. Stores top-level third-party `tool:*` OSA extensions alongside an internal `_osa` object holding passive OSA 0.5.0 fields (`topics`, `tags`, `license`, `origin`, `event_refs`). |
 | `hidden_at` | `TIMESTAMPTZ` | nullable. Admin takedown timestamp. NULL = visible; non-NULL = withheld from every read except an admin's, including the owner's. Set by `PATCH /admin/cases/{id}/moderation` or by resolving a [content report](#content_reports) as `hidden`. |
 | `deleted_at` | `TIMESTAMPTZ` | nullable. Pending erasure timestamp set when the owner deletes a case that an open [content report](#content_reports) names. Withheld from every read except an admin's, and erased once the last open report resolves. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, SQLAlchemy `onupdate` stamp |
-
-**Check constraints:**
-- `ck_cases_origin_tool`: `origin_url IS NULL OR origin_tool IS NOT NULL`.
-- `ck_cases_withdrawn_pair`: `(withdrawn_at IS NULL) = (withdrawn_reason IS NULL) AND (withdrawn_reason IS NULL OR btrim(withdrawn_reason) <> '')`.
 
 **Indexes:**
 - `ix_cases_owner_created_at` on `(owner_id, created_at)`. Backs the profile list of an analyst's cases, newest first.
@@ -1467,34 +1327,6 @@ Collected sources linked to a case, including sources not yet cited by any event
 - `ix_case_sources_source_id` on `(source_id)`. Supports reverse lookups and orphan checks.
 
 **Orphan source safety.** `services/events/sources.delete_orphan_sources` deletes a non-site `sources` row only when no `event_sources` row and no `case_sources` row references it. Detaching a shared source from an event leaves the source intact while a case holds it; detaching it from the case or deleting the case removes the source and sweeps its unreferenced media once no event, site, or case links remain.
-
----
-
-### `case_tags`
-
-Many-to-many join table between `cases` and `tags` for tags directly assigned to a case.
-
-| Column | Type | Constraints |
-|--------|------|-------------|
-| `case_id` | `UUID` | PK, FK → `cases.id` ON DELETE CASCADE |
-| `tag_id` | `UUID` | PK, FK → `tags.id` ON DELETE CASCADE |
-
-**Indexes:**
-- `ix_case_tags_tag_id` on `(tag_id)`.
-
----
-
-### `case_conflicts`
-
-Many-to-many join table between `cases` and `conflicts` for conflicts directly assigned to a case.
-
-| Column | Type | Constraints |
-|--------|------|-------------|
-| `case_id` | `UUID` | PK, FK → `cases.id` ON DELETE CASCADE |
-| `conflict_id` | `UUID` | PK, FK → `conflicts.id` ON DELETE CASCADE |
-
-**Indexes:**
-- `ix_case_conflicts_conflict_id` on `(conflict_id)`.
 
 ---
 
@@ -1738,8 +1570,6 @@ flowchart LR
 | `sha256` | `VARCHAR(64)` | NOT NULL. Hex-encoded SHA-256 of the uploaded bytes, captured at upload time. A stable content fingerprint that survives storage-class changes and copies, unlike the S3 ETag, which is an MD5 for non-multipart uploads and is not stable across copies. **The hash is computed on the bytes that land on S3, for images after the EXIF strip, so an auditor downloading the public URL can independently verify it.** |
 | `original_sha256` | `VARCHAR(64)` | nullable, indexed. Hex-encoded SHA-256 of the file as received, before the metadata strip re-encoded it. Set only when the strip changed the bytes, so a video, a split GIF frame, or a file stored as sent holds `NULL`. |
 | `mime` | `VARCHAR(100)` | nullable. Stored MIME type of the object, such as `image/jpeg`, `image/png`, or `video/mp4`. Split GIF frames record `image/png`. |
-| `credit` | `TEXT` | nullable. Attribution line requested by the rights holder, such as `© Orbital Imagery`. |
-| `license` | `VARCHAR(255)` | nullable. SPDX licence identifier or URL of the licence or rights statement for the file itself. |
 | `original_filename` | `TEXT` | nullable. The client-supplied filename, for example `IMG_1234.jpg`. Surfaced on the public read API so investigators can trace evidence back to a source post by filename. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` |
 

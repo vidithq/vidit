@@ -8,7 +8,6 @@ from sqlalchemy import (
     CheckConstraint,
     ColumnElement,
     Date,
-    Float,
     ForeignKey,
     Index,
     Integer,
@@ -43,14 +42,6 @@ BeforeClosedStatus = Literal["requested", "detected", "geolocated"]
 VersionZero = Literal["request", "detection"]
 
 DetectedVia = Literal["bot", "paste", "archive"]
-
-OsaConfidence = Literal["certain", "probable", "possible", "refuted"]
-TimeRole = Literal["occurred", "observed", "valid"]
-ProofPointRole = Literal["landmark", "candidate", "camera"]
-
-EVENT_LICENSE_MAX_LENGTH = 512
-EVENT_ORIGIN_TOOL_MAX_LENGTH = 64
-TOPIC_QID_MAX_LENGTH = 32
 
 
 def _initial_version(context: DefaultExecutionContext) -> int:
@@ -162,75 +153,6 @@ class EventDetection(Base):
     )
 
 
-class EventTime(Base):
-    __tablename__ = "event_times"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
-    value: Mapped[str] = mapped_column(Text)
-    role: Mapped[TimeRole] = mapped_column(
-        String(16), default="occurred", server_default=text("'occurred'")
-    )
-    source_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("sources.id", ondelete="CASCADE")
-    )
-    confidence: Mapped[OsaConfidence | None] = mapped_column(String(16))
-    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    osa_extensions: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, default=dict, server_default="{}", nullable=False
-    )
-
-    event = relationship("Event", back_populates="times")
-    source = relationship("Source")
-
-    __table_args__ = (
-        literal_check("role", TimeRole, "ck_event_times_role_valid"),
-        literal_check(
-            "confidence", OsaConfidence, "ck_event_times_confidence_valid", nullable=True
-        ),
-        CheckConstraint(
-            "role <> 'observed' OR source_id IS NOT NULL",
-            name="ck_event_times_observed_source",
-        ),
-        Index("ix_event_times_event_id", "event_id"),
-        Index("ix_event_times_source_id", "source_id"),
-    )
-
-
-class EventProofPoint(Base):
-    __tablename__ = "event_proof_points"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
-    coords = mapped_column(Geometry("POINT", srid=4326, spatial_index=False), nullable=False)
-    role: Mapped[ProofPointRole] = mapped_column(String(16))
-    label: Mapped[str | None] = mapped_column(Text)
-    source_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("sources.id", ondelete="CASCADE")
-    )
-    confidence: Mapped[OsaConfidence | None] = mapped_column(String(16))
-    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    osa_extensions: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, default=dict, server_default="{}", nullable=False
-    )
-
-    event = relationship("Event", back_populates="proof_points")
-    source = relationship("Source")
-
-    __table_args__ = (
-        literal_check("role", ProofPointRole, "ck_event_proof_points_role_valid"),
-        literal_check(
-            "confidence", OsaConfidence, "ck_event_proof_points_confidence_valid", nullable=True
-        ),
-        CheckConstraint(
-            "role <> 'camera' OR source_id IS NOT NULL",
-            name="ck_event_proof_points_camera_source",
-        ),
-        Index("ix_event_proof_points_event_id", "event_id"),
-        Index("ix_event_proof_points_source_id", "source_id"),
-    )
-
-
 class Event(Base):
     __tablename__ = "events"
 
@@ -241,25 +163,9 @@ class Event(Base):
     )
     title: Mapped[str] = mapped_column(String(TITLE_MAX_LENGTH))
     coords = mapped_column(Geometry("POINT", srid=4326, spatial_index=True), nullable=True)
-    location_confidence: Mapped[OsaConfidence | None] = mapped_column(String(16))
-    location_radius_m: Mapped[float | None] = mapped_column(Float)
-    location_footprint = mapped_column(
-        Geometry("GEOMETRY", srid=4326, spatial_index=False), nullable=True
-    )
     proof: Mapped[str] = mapped_column(Text, default="")
     occurred_date: Mapped[date | None] = mapped_column(Date)
     occurred_time: Mapped[time | None] = mapped_column(Time)
-    topics: Mapped[list[str]] = mapped_column(
-        ARRAY(String(TOPIC_QID_MAX_LENGTH)),
-        default=list,
-        server_default=text("'{}'"),
-        nullable=False,
-    )
-    license: Mapped[str | None] = mapped_column(String(EVENT_LICENSE_MAX_LENGTH))
-    origin_tool: Mapped[str | None] = mapped_column(String(EVENT_ORIGIN_TOOL_MAX_LENGTH))
-    origin_url: Mapped[str | None] = mapped_column(Text)
-    withdrawn_at: Mapped[datetime | None]
-    withdrawn_reason: Mapped[str | None] = mapped_column(Text)
     osa_id: Mapped[uuid.UUID | None]
     osa_extensions: Mapped[dict[str, Any]] = mapped_column(
         JSONB, default=dict, server_default="{}", nullable=False
@@ -331,18 +237,6 @@ class Event(Base):
     detection = relationship(
         "EventDetection", uselist=False, back_populates="event", cascade="all, delete-orphan"
     )
-    times = relationship(
-        "EventTime",
-        back_populates="event",
-        cascade="all, delete-orphan",
-        order_by="EventTime.position",
-    )
-    proof_points = relationship(
-        "EventProofPoint",
-        back_populates="event",
-        cascade="all, delete-orphan",
-        order_by="EventProofPoint.position",
-    )
 
     __table_args__ = (
         CheckConstraint(
@@ -371,37 +265,12 @@ class Event(Base):
             name="ck_events_version_published",
         ),
         literal_check("status", EventStatus, "ck_events_status_valid"),
-        literal_check(
-            "location_confidence",
-            OsaConfidence,
-            "ck_events_location_confidence_valid",
-            nullable=True,
-        ),
-        CheckConstraint(
-            "location_radius_m IS NULL OR location_radius_m > 0",
-            name="ck_events_location_radius_positive",
-        ),
-        CheckConstraint(
-            "location_footprint IS NULL"
-            " OR GeometryType(location_footprint) IN ('POLYGON', 'MULTIPOLYGON')",
-            name="ck_events_location_footprint_type",
-        ),
-        CheckConstraint(
-            "origin_url IS NULL OR origin_tool IS NOT NULL",
-            name="ck_events_origin_tool",
-        ),
-        CheckConstraint(
-            "(withdrawn_at IS NULL) = (withdrawn_reason IS NULL)"
-            " AND (withdrawn_reason IS NULL OR btrim(withdrawn_reason) <> '')",
-            name="ck_events_withdrawn_pair",
-        ),
         Index("ix_events_status_created_at", "status", "created_at"),
         Index("ix_events_owner_created", "owner_id", text("created_at DESC")),
         Index("ix_events_created_at", "created_at"),
         Index("ix_events_created_at_id", "created_at", "id"),
         Index("ix_events_live", "created_at", postgresql_where=text("deleted_at IS NULL")),
         Index("ix_events_occurred_date", "occurred_date"),
-        Index("ix_events_location_footprint", "location_footprint", postgresql_using="gist"),
         Index(
             "uq_events_owner_osa_id",
             "owner_id",

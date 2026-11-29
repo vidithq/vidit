@@ -49,10 +49,6 @@ MAX_LINKS_PER_SOURCE = 10
 # Input caps: the columns are unbounded ``Text``.
 SOURCE_URL_MAX_LENGTH = 2000
 SOURCE_TITLE_MAX_LENGTH = 255
-SOURCE_PUBLISHER_NAME_MAX_LENGTH = 255
-SOURCE_PUBLISHER_PLATFORM_MAX_LENGTH = 64
-SOURCE_LICENSE_MAX_LENGTH = 255
-SOURCE_ORIGIN_TOOL_MAX_LENGTH = 64
 
 source_tags = Table(
     "source_tags",
@@ -104,14 +100,6 @@ class Source(Base):
         Geometry("POINT", srid=4326, spatial_index=False), nullable=True
     )
     is_graphic: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
-    publisher_name: Mapped[str | None] = mapped_column(String(SOURCE_PUBLISHER_NAME_MAX_LENGTH))
-    publisher_platform: Mapped[str | None] = mapped_column(
-        String(SOURCE_PUBLISHER_PLATFORM_MAX_LENGTH)
-    )
-    publisher_url: Mapped[str | None] = mapped_column(Text)
-    license: Mapped[str | None] = mapped_column(String(SOURCE_LICENSE_MAX_LENGTH))
-    origin_tool: Mapped[str | None] = mapped_column(String(SOURCE_ORIGIN_TOOL_MAX_LENGTH))
-    origin_url: Mapped[str | None] = mapped_column(Text)
     osa_extensions: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
@@ -151,14 +139,6 @@ class Source(Base):
         CheckConstraint(
             "site_id IS NOT NULL OR (author_id IS NULL AND note IS NULL AND removed_at IS NULL)",
             name="ck_sources_site_fields",
-        ),
-        CheckConstraint(
-            "(publisher_platform IS NULL AND publisher_url IS NULL) OR publisher_name IS NOT NULL",
-            name="ck_sources_publisher_name",
-        ),
-        CheckConstraint(
-            "origin_url IS NULL OR origin_tool IS NOT NULL",
-            name="ck_sources_origin_tool",
         ),
         Index("ix_sources_author_id", "author_id", postgresql_where=text("author_id IS NOT NULL")),
     )

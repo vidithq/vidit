@@ -2,13 +2,10 @@ import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CoordinatePair } from "@/lib/coordinates";
-import type { EventProofPoint, LocationFootprint } from "@/lib/osaFields";
 
 // MapLibre cannot load under jsdom: the stub records what the form hands its map.
 interface MapStubProps {
   point: CoordinatePair | null;
-  footprint?: LocationFootprint | null;
-  proofPoints?: readonly EventProofPoint[];
   onPick?: (pair: CoordinatePair) => void;
   goTo?: CoordinatePair | null;
 }
@@ -87,18 +84,5 @@ describe("LocationPicker", () => {
       point: { lat: 48.7, lng: 38 },
       goTo: { lat: 48.6, lng: 37.9 },
     });
-  });
-
-  it("passes stored footprint and proof points to the map", () => {
-    const footprint: LocationFootprint = {
-      type: "Polygon",
-      coordinates: [[[37.8, 48.0], [37.9, 48.0], [37.9, 48.1], [37.8, 48.0]]],
-    };
-    const proofPoints: EventProofPoint[] = [
-      { id: "pp1", role: "landmark", label: "Bridge", lat: 48.05, lng: 37.85, confidence: null, source_id: null },
-    ];
-    render(<LocationPicker {...baseProps} footprint={footprint} proofPoints={proofPoints} />);
-    expect(lastMap().footprint).toEqual(footprint);
-    expect(lastMap().proofPoints).toEqual(proofPoints);
   });
 });

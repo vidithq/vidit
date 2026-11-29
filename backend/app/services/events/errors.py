@@ -13,15 +13,6 @@ class InvalidCoordinatesError(EventError):
     code = "invalid_coordinates"
 
 
-class InvalidFootprintError(EventError):
-    code = "invalid_footprint"
-
-
-class DuplicateOsaIdError(EventError):
-    code = "duplicate_osa_id"
-    status_code = 409
-
-
 class InvalidProofError(EventError):
     code = "invalid_proof"
 

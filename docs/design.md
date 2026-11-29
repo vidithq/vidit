@@ -411,7 +411,7 @@ flowchart LR
 
 An event's evidence is its list of [sources](data-model.md#sources). A reading surface renders one [`<SourceBlock>`](../frontend/src/components/sources/SourceBlock.tsx) per source, and a form renders one [`<SourceEditor>`](../frontend/src/components/sources/SourceEditor.tsx) per source. Every reading surface, a [site page](#sites) included, uses that block.
 
-- A block's rows follow the order of the editor's fields. A row with no value drops out, including optional OSA attribution (publisher, source license, media credit and media license). Persisted blocks with a link or file carry a compact OSA export icon in the card header.
+- A block's rows follow the order of the editor's fields. A row with no value drops out. Persisted blocks with a link or file carry a compact OSA export icon in the card header.
 - The event page and every form lay the sources out in one [`<SourcesRow>`](../frontend/src/components/sources/SourcesRow.tsx) (see [Event layout](#event-layout)).
 - A publish attempt checks the source floor (`sourceFloor` in [`lib/sources.ts`](../frontend/src/lib/sources.ts)) and shows the first editor with a gap.
 
@@ -1127,7 +1127,7 @@ flowchart LR
 | Main | Description, Events, collected Sources | Description, picker |
 | Side | Coverage, Details | Same, for the save |
 
-Coverage steps through items; no line joins the pins, since the events share no route. The step lives in the URL, so a shared link opens where the sender stood. Event and case pages display populated OSA metadata (confidence, radius, footprint, additional dates, proof points, Wikidata topics, license, origin and withdrawal banners) and omit unset rows.
+Coverage steps through items; no line joins the pins, since the events share no route. The step lives in the URL, so a shared link opens where the sender stood.
 
 #### The item and the meta line
 

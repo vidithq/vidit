@@ -23,6 +23,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ### Changed
 
+- OSA exchange upgrades to OSA 0.5.0 (removing `withdrawn`) and moves passive OSA metadata out of dedicated SQL tables and REST payloads into `osa_extensions` JSONB while preserving lossless OSA round-trips.
 - Profile Cases sections place **See all** in the top-right header row beside the heading whenever at least one case is listed, matching Recent submissions, and modal dialogs share a neutral `<Dialog>` shell with a standard header and icon close button.
 - Event, source, and case forms omit manual OSA metadata editors while keeping read-only display of populated OSA fields and preserving server-stored OSA values on edit.
 - Breaking: sources link to events via `event_sources` with `role` and nullable OSA `capture_device` (replacing `level` and `kind`), accept media-only evidence and OSA metadata, store `posted_at_precision` and `archive_provider` on links, and rename filters and stats.

@@ -61,7 +61,6 @@ from app.models.event import (
 from app.models.organization import Organization
 from app.models.site import Site
 from app.models.source import EventSource, Source, SourceLink
-from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.search import SearchResponse, SearchSection, SearchType
 from app.services import organizations
@@ -422,12 +421,7 @@ def _case_candidates(parsed: _Query | None, filters: EventFilters) -> Select[Any
     prints (``services/cases.tags_for``)."""
     criteria: list[ColumnElement[bool]] = [*visible_cases(), has_showable_item()]
     if filters.tag:
-        criteria.append(
-            or_(
-                Case.tags.any(Tag.name.in_(filters.tag)),
-                has_showable_item(*taxonomy_predicates(tag=filters.tag)),
-            )
-        )
+        criteria.append(has_showable_item(*taxonomy_predicates(tag=filters.tag)))
     if filters.author:
         criteria.append(Case.owner.has(owner_username_matches(filters.author)))
     rank: ColumnElement[Any] = _NO_RANK

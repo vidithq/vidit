@@ -1,4 +1,4 @@
-"""Vocabulary parity tests between Vidit enums and OSA 0.4.0 JSON schemas."""
+"""Vocabulary parity tests between Vidit enums and OSA 0.5.0 JSON schemas."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from importlib.resources import files
 from app.models.source import CAPTURE_DEVICES
 from app.schemas.osa import (
     ARCHIVE_PROVIDERS,
-    LOCATION_CONFIDENCES,
     OSA_CONFIDENCES,
     PROOF_POINT_ROLES,
     SOURCE_ROLES,
@@ -30,11 +29,9 @@ def test_source_roles_match_osa_schema():
     assert list(SOURCE_ROLES) == schema["$defs"]["cited_source"]["properties"]["role"]["enum"]
 
 
-def test_location_confidences_match_osa_schema():
+def test_confidences_match_osa_schema():
     schema = _load_schema("common.schema.json")
-    expected = schema["$defs"]["confidence"]["enum"]
-    assert list(LOCATION_CONFIDENCES) == expected
-    assert list(OSA_CONFIDENCES) == expected
+    assert list(OSA_CONFIDENCES) == schema["$defs"]["confidence"]["enum"]
 
 
 def test_time_roles_match_osa_schema():

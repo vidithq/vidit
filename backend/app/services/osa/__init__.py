@@ -1,4 +1,4 @@
-"""OSA 0.4.0 export, import, Markdown conversion, and package handling."""
+"""OSA 0.5.0 export, import, Markdown conversion, and package handling."""
 
 from .errors import (
     EventNotExportableError,

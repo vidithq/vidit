@@ -9,7 +9,6 @@ import { CaseItems } from "@/components/cases/CaseItems";
 import { CaseDetails, CaseShell } from "@/components/cases/CaseShell";
 import { CaseSources } from "@/components/cases/CaseSources";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
-import { OsaWithdrawnBanner } from "@/components/osa/OsaMetadata";
 import { useReportContent } from "@/components/report/useReportContent";
 import ShareOnX from "@/components/share/ShareOnX";
 import { WithheldBanner } from "@/components/ui/WithheldBanner";
@@ -147,7 +146,6 @@ function CasePageBody() {
       panels={
         <>
           {caseRecord.hidden_at && <WithheldBanner since={caseRecord.hidden_at} noun="case" />}
-          {caseRecord.withdrawn && <OsaWithdrawnBanner withdrawn={caseRecord.withdrawn} />}
           {/* Under the header, where the trigger is. */}
           {!isOwner && report.panel}
           {drop.error && (
@@ -189,11 +187,7 @@ function CasePageBody() {
             count={caseRecord.event_count}
             first={caseRecord.first_date}
             last={caseRecord.last_date}
-            conflicts={caseRecord.conflicts}
             tags={caseRecord.tags}
-            topics={caseRecord.topics}
-            license={caseRecord.license}
-            origin={caseRecord.origin}
             created={caseRecord.created_at}
           />
         </>

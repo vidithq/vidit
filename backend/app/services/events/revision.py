@@ -13,39 +13,19 @@ from sqlalchemy.orm import Session
 from app.cache import points_cache
 from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, STATUS_REQUESTED, Event
 from app.models.user import User
-from app.schemas.media import ProofMediaCreate
 from app.services import geolocator_credit, notifications, versions
 from app.services.event_filters import lock_event
 from app.services.permissions import ensure_owner
-from app.services.sanitize import extract_image_srcs
 
 from .coordinates import validate_coordinates
 from .errors import EventStateError, NothingChangedError, VersionMismatchError
 from .form import EventForm, commit_form, prepare_form, write_form
-from .osa import planned_proof_point_entries, planned_time_entries
 from .rules import _credit_geolocator
 from .sources import comparable
 
 # The states this write accepts. The first two are version 0 and leave it published.
 _UNPUBLISHED = (STATUS_REQUESTED, STATUS_DETECTED)
 _WRITABLE = (*_UNPUBLISHED, STATUS_GEOLOCATED)
-
-
-def _proof_media_moves(geo: Event, proof_html: str, entries: list[ProofMediaCreate]) -> bool:
-    """True when ``entries`` changes ``credit`` or ``license`` on a kept proof image."""
-    if not entries:
-        return False
-    displayed = set(extract_image_srcs(proof_html))
-    by_url = {m.storage_url: m for m in geo.media if m.storage_url in displayed}
-    for entry in entries:
-        row = by_url.get(entry.storage_url)
-        if row is None:
-            continue
-        if "credit" in entry.model_fields_set and row.credit != entry.credit:
-            return True
-        if "license" in entry.model_fields_set and row.license != entry.license:
-            return True
-    return False
 
 
 def save_version(
@@ -93,33 +73,12 @@ def save_version(
     proposed = {
         "title": form.title,
         "coords": {"lat": lat, "lng": lng},
-        "location_confidence": prepared.location_confidence,
-        "location_radius_m": prepared.location_radius_m,
-        "location_footprint": prepared.location_footprint_geojson,
         "occurred_date": (
-            prepared.occurred_date.isoformat() if prepared.occurred_date is not None else None
+            form.occurred_date.isoformat() if form.occurred_date is not None else None
         ),
         "occurred_time": (
-            prepared.occurred_time.isoformat() if prepared.occurred_time is not None else None
+            form.occurred_time.isoformat() if form.occurred_time is not None else None
         ),
-        "times": planned_time_entries(prepared.times, prepared.sources),
-        "proof_points": planned_proof_point_entries(prepared.proof_points, prepared.sources),
-        "topics": prepared.topics,
-        "license": prepared.license,
-        "origin": (
-            {"tool": prepared.origin_tool, "url": prepared.origin_url}
-            if prepared.origin_tool is not None
-            else None
-        ),
-        "withdrawn": (
-            {
-                "at": prepared.withdrawn_at.astimezone(UTC).isoformat(),
-                "reason": prepared.withdrawn_reason,
-            }
-            if prepared.withdrawn_at is not None
-            else None
-        ),
-        "osa_id": str(prepared.osa_id) if prepared.osa_id is not None else None,
         "tags": versions.tag_entries(prepared.tags),
         "conflicts": versions.conflict_entries(prepared.conflicts),
         "proof": proof,
@@ -131,7 +90,6 @@ def save_version(
         publishing
         or not versions.matches_current(current_snapshot, proposed)
         or comparable(geo.event_sources, archives=False) != comparable(planned, archives=False)
-        or _proof_media_moves(geo, proof, prepared.proof_media)
     )
     # Archived copies are their own leg: only a pasted copy moves.
     copies_move = comparable(geo.event_sources, archives=True) != comparable(planned, archives=True)

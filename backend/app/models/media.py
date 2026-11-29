@@ -10,8 +10,6 @@ MediaKind = Literal["image", "video"]
 
 MediaRole = Literal["source", "proof"]
 
-MEDIA_LICENSE_MAX_LENGTH = 255
-
 
 class Media(Base):
     __tablename__ = "media"
@@ -29,8 +27,6 @@ class Media(Base):
     # Hex SHA-256 of the file as received, set only when intake re-encoded it to other bytes.
     original_sha256: Mapped[str | None] = mapped_column(String(64))
     mime: Mapped[str | None] = mapped_column(String(100))
-    credit: Mapped[str | None] = mapped_column(Text)
-    license: Mapped[str | None] = mapped_column(String(MEDIA_LICENSE_MAX_LENGTH))
     original_filename: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[CreatedAt]
 

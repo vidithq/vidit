@@ -6,8 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.models.event import TITLE_MAX_LENGTH
 from app.models.media import MediaKind, MediaRole
-from app.schemas.conflict import ConflictRead
-from app.schemas.osa import OsaLicense, OsaOrigin, OsaTopic, OsaWithdrawn
 from app.schemas.source import LIST_PARSE_CEILING, SourceCreate, SourceRead
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
@@ -29,14 +27,7 @@ class CaseWrite(BaseModel):
 
     title: str = Field(min_length=1, max_length=TITLE_MAX_LENGTH)
     description: str
-    topics: list[OsaTopic] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
-    tag_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
-    conflict_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     source_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
-    license: OsaLicense = None
-    origin: OsaOrigin | None = None
-    withdrawn: OsaWithdrawn | None = None
-    osa_id: uuid.UUID | None = None
 
     @field_validator("title")
     @classmethod
@@ -46,21 +37,14 @@ class CaseWrite(BaseModel):
             raise ValueError("must not be empty")
         return cleaned
 
-    @field_validator("topics")
-    @classmethod
-    def _distinct_topics(cls, values: list[str]) -> list[str]:
-        if len(set(values)) != len(values):
-            raise ValueError("topics must not contain duplicates")
-        return values
-
-    @field_validator("tag_ids", "conflict_ids", "source_ids")
+    @field_validator("source_ids")
     @classmethod
     def _unique_uuids(cls, values: list[uuid.UUID]) -> list[uuid.UUID]:
         return list(dict.fromkeys(values))
 
 
 class CaseCreate(CaseWrite):
-    """Body of ``POST /cases``: title, description, optional OSA metadata, and opening events."""
+    """Body of ``POST /cases``: title, description, optional collected sources, and opening events."""
 
     event_ids: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_CREATE_EVENTS)
 
@@ -71,7 +55,7 @@ class CaseCreate(CaseWrite):
 
 
 class CaseUpdate(CaseWrite):
-    """Body of ``PATCH /cases/{id}``: title and description together, plus optional OSA fields.
+    """Body of ``PATCH /cases/{id}``: title and description together, plus optional collected sources.
     Omitted optional fields keep their stored values."""
 
 
@@ -108,18 +92,12 @@ class CaseRead(BaseModel):
     tags are computed at read time over the events the case may show."""
 
     id: uuid.UUID
-    osa_id: uuid.UUID | None = None
     owner: AuthorRef
     title: str
     description: str
     description_text: str
     cover: list[CaseCoverTile]
-    topics: list[str] = Field(default_factory=list)
     tags: list[TagRead]
-    conflicts: list[ConflictRead] = Field(default_factory=list)
-    license: str | None = None
-    origin: OsaOrigin | None = None
-    withdrawn: OsaWithdrawn | None = None
     event_count: int
     source_count: int = 0
     first_date: date | None

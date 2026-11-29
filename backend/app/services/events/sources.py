@@ -40,8 +40,6 @@ from app.schemas.source import (
     SourceCreate,
     SourceLinkCreate,
     SourceLinkRead,
-    SourceOrigin,
-    SourcePublisher,
     SourceRead,
     SourceWarning,
 )
@@ -304,30 +302,6 @@ def delete_orphan_sources(db: Session, source_ids: Iterable[uuid.UUID]) -> None:
     )
 
 
-def _apply_osa_metadata(source: Source, spec: SourceCreate, *, creating: bool) -> None:
-    fields = spec.model_fields_set
-    if creating or "osa_id" in fields:
-        source.osa_id = spec.osa_id
-    if creating or "publisher" in fields:
-        if spec.publisher is None:
-            source.publisher_name = None
-            source.publisher_platform = None
-            source.publisher_url = None
-        else:
-            source.publisher_name = spec.publisher.name
-            source.publisher_platform = spec.publisher.platform
-            source.publisher_url = spec.publisher.url
-    if creating or "license" in fields:
-        source.license = spec.license
-    if creating or "origin" in fields:
-        if spec.origin is None:
-            source.origin_tool = None
-            source.origin_url = None
-        else:
-            source.origin_tool = spec.origin.tool
-            source.origin_url = spec.origin.url
-
-
 def apply_sources(
     db: Session, geo: Event, planned: list[PlannedSource]
 ) -> tuple[list[StoredObject], list[Source]]:
@@ -369,7 +343,6 @@ def apply_sources(
     with db.no_autoflush:
         for index, p in enumerate(planned):
             es = p.stored_link
-            creating = es is None
             if es is None:
                 source = Source()
                 db.add(source)
@@ -386,24 +359,14 @@ def apply_sources(
             source.captured_at = p.spec.captured_at
             source.capture_position = p.capture_position
             source.is_graphic = p.is_graphic
-            _apply_osa_metadata(source, p.spec, creating=creating)
             source.links = links_by_source[index]
             source.tags = p.tags
-            if p.keeps_media and source.media is not None:
-                if "media_credit" in p.spec.model_fields_set:
-                    source.media.credit = p.spec.media_credit
-                if "media_license" in p.spec.model_fields_set:
-                    source.media.license = p.spec.media_license
-            else:
+            if not p.keeps_media:
                 _attach_file(
                     db,
                     source,
                     upload=p.upload,
                     copy_of=p.copy_of,
-                    credit=p.spec.media_credit,
-                    license=p.spec.media_license,
-                    credit_set="media_credit" in p.spec.model_fields_set,
-                    license_set="media_license" in p.spec.model_fields_set,
                 )
     db.flush()
     db.expire(geo, ["event_sources", "sources"])
@@ -416,22 +379,14 @@ def _attach_file(
     *,
     upload: Upload | None,
     copy_of: Media | None,
-    credit: str | None = None,
-    license: str | None = None,
-    credit_set: bool = False,
-    license_set: bool = False,
 ) -> None:
     """Give ``source`` its file: a taken upload, whose staged row goes, or a new row on the
     stored object of ``copy_of``."""
     origin: Upload | Media
     if upload is not None:
         origin, storage_url = upload, uploads.storage_url_of(upload)
-        credit_value = credit if credit_set else None
-        license_value = license if license_set else None
     elif copy_of is not None:
         origin, storage_url = copy_of, copy_of.storage_url
-        credit_value = credit if credit_set else copy_of.credit
-        license_value = license if license_set else copy_of.license
     else:
         return
     source.media = Media(
@@ -440,8 +395,6 @@ def _attach_file(
         sha256=origin.sha256,
         original_sha256=origin.original_sha256,
         mime=origin.mime,
-        credit=credit_value,
-        license=license_value,
         original_filename=origin.original_filename,
     )
     if upload is not None:
@@ -456,10 +409,6 @@ def file_source(
     uploader: User,
     upload_id: uuid.UUID | None,
     copy_of: Media | None,
-    credit: str | None = None,
-    license: str | None = None,
-    credit_set: bool = False,
-    license_set: bool = False,
 ) -> Source:
     """Stage a new source outside an event write, such as a site source: its links and its file.
     Not committed."""
@@ -473,10 +422,6 @@ def file_source(
         source,
         upload=staged.get(upload_id) if upload_id else None,
         copy_of=copy_of,
-        credit=credit,
-        license=license,
-        credit_set=credit_set,
-        license_set=license_set,
     )
     db.add(source)
     return source
@@ -511,7 +456,6 @@ def create_standalone_source(db: Session, *, spec: SourceCreate, uploader: User)
         ),
         is_graphic=spec.is_graphic,
     )
-    _apply_osa_metadata(source, spec, creating=True)
     source.links = _link_rows(source, cleaned_links)
     source.tags = tags
     _attach_file(
@@ -519,10 +463,6 @@ def create_standalone_source(db: Session, *, spec: SourceCreate, uploader: User)
         source,
         upload=upload,
         copy_of=None,
-        credit=spec.media_credit,
-        license=spec.media_license,
-        credit_set="media_credit" in spec.model_fields_set,
-        license_set="media_license" in spec.model_fields_set,
     )
     db.add(source)
     db.flush()
@@ -547,18 +487,6 @@ def _comparable_link(
     return entry
 
 
-def _publisher_tuple(source: Source) -> list[str | None] | None:
-    if source.publisher_name is None:
-        return None
-    return [source.publisher_name, source.publisher_platform, source.publisher_url]
-
-
-def _origin_tuple(source: Source) -> list[str | None] | None:
-    if source.origin_tool is None:
-        return None
-    return [source.origin_tool, source.origin_url]
-
-
 def comparable(
     sources: Iterable[EventSource] | Iterable[PlannedSource], *, archives: bool
 ) -> list[str]:
@@ -573,72 +501,23 @@ def comparable(
         if isinstance(item, PlannedSource):
             spec = item.spec
             stored = item.stored
-            fields_set = spec.model_fields_set
             position = spec.capture_position
             point = [position.lat, position.lng] if position else None
-            osa_id = (
-                str(spec.osa_id)
-                if "osa_id" in fields_set and spec.osa_id is not None
-                else (
-                    None
-                    if "osa_id" in fields_set
-                    else (str(stored.osa_id) if stored and stored.osa_id else None)
-                )
-            )
-            publisher = (
-                (
-                    [spec.publisher.name, spec.publisher.platform, spec.publisher.url]
-                    if spec.publisher is not None
-                    else None
-                )
-                if "publisher" in fields_set
-                else (_publisher_tuple(stored) if stored is not None else None)
-            )
-            source_license = (
-                spec.license
-                if "license" in fields_set
-                else (stored.license if stored is not None else None)
-            )
-            origin = (
-                ([spec.origin.tool, spec.origin.url] if spec.origin is not None else None)
-                if "origin" in fields_set
-                else (_origin_tuple(stored) if stored is not None else None)
-            )
             if item.keeps_media and stored is not None and stored.media is not None:
                 file: str | None = stored.media.storage_url
-                media_credit = (
-                    spec.media_credit if "media_credit" in fields_set else stored.media.credit
-                )
-                media_license = (
-                    spec.media_license if "media_license" in fields_set else stored.media.license
-                )
             elif item.copy_of is not None:
                 file = item.copy_of.storage_url
-                media_credit = (
-                    spec.media_credit if "media_credit" in fields_set else item.copy_of.credit
-                )
-                media_license = (
-                    spec.media_license if "media_license" in fields_set else item.copy_of.license
-                )
             elif item.upload is not None:
                 file = f"upload:{item.upload.id}"
-                media_credit = spec.media_credit
-                media_license = spec.media_license
             else:
                 file = None
-                media_credit = None
-                media_license = None
             value = {
-                "osa_id": osa_id,
                 "title": spec.title,
                 "role": spec.role,
                 "capture_device": spec.capture_device,
                 "captured_at": _instant(spec.captured_at),
                 "capture_position": point,
                 "is_graphic": item.is_graphic,
-                "publisher": publisher,
-                "license": source_license,
-                "origin": origin,
                 "links": sorted(
                     _comparable_link(
                         link.url,
@@ -651,27 +530,19 @@ def comparable(
                 ),
                 "tags": sorted(str(tag.id) for tag in item.tags),
                 "file": file,
-                "media_credit": media_credit,
-                "media_license": media_license,
             }
         else:
             source = item.source
             shape = versions.point_shape(source.capture_position)
             point = [shape["lat"], shape["lng"]] if shape else None
             file = source.media.storage_url if source.media is not None else None
-            media_credit = source.media.credit if source.media is not None else None
-            media_license = source.media.license if source.media is not None else None
             value = {
-                "osa_id": str(source.osa_id) if source.osa_id is not None else None,
                 "title": source.title,
                 "role": item.role,
                 "capture_device": source.capture_device,
                 "captured_at": _instant(source.captured_at),
                 "capture_position": point,
                 "is_graphic": source.is_graphic,
-                "publisher": _publisher_tuple(source),
-                "license": source.license,
-                "origin": _origin_tuple(source),
                 "links": sorted(
                     _comparable_link(
                         link.url,
@@ -684,8 +555,6 @@ def comparable(
                 ),
                 "tags": sorted(str(tag.id) for tag in source.tags),
                 "file": file,
-                "media_credit": media_credit,
-                "media_license": media_license,
             }
         entries.append(json.dumps(value, sort_keys=True, default=str))
     return entries
@@ -712,32 +581,14 @@ def build_source_read(source: Source, *, role: SourceRole | None = None) -> Sour
                 archived=archived,
             )
         )
-    publisher = (
-        SourcePublisher(
-            name=source.publisher_name,
-            platform=source.publisher_platform,
-            url=source.publisher_url,
-        )
-        if source.publisher_name is not None
-        else None
-    )
-    origin = (
-        SourceOrigin(tool=source.origin_tool, url=source.origin_url)
-        if source.origin_tool is not None
-        else None
-    )
     return SourceRead(
         id=source.id,
-        osa_id=source.osa_id,
         title=source.title,
         role=role,
         capture_device=source.capture_device,
         captured_at=source.captured_at,
         capture_position=CoordsRead(**point) if point is not None else None,
         is_graphic=source.is_graphic,
-        publisher=publisher,
-        license=source.license,
-        origin=origin,
         links=links,
         tags=source.tags,
         media=source.media,

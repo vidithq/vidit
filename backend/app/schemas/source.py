@@ -7,33 +7,23 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
-    field_validator,
     model_validator,
 )
 
 from app.models.media import MediaKind, MediaRole
 from app.models.source import (
-    SOURCE_PUBLISHER_NAME_MAX_LENGTH,
-    SOURCE_PUBLISHER_PLATFORM_MAX_LENGTH,
     SOURCE_TITLE_MAX_LENGTH,
     ArchiveProvider,
     CaptureDevice,
     PostedAtPrecision,
     SourceRole,
 )
-from app.schemas.media import MediaCredit, MediaLicense, MediaRead
-from app.schemas.osa import (
-    OsaOrigin,
-    OsaUrl,
-    UtcDatetime,
-    blank_is_none,
-    http_url_or_none,
-)
+from app.schemas.media import MediaRead
+from app.schemas.osa import OsaUrl, UtcDatetime
 from app.schemas.tag import TagRead
 from app.services.imagery import ImageryKind, ProviderGroup, SourceWarningCode
 
 SourceUrl = OsaUrl
-SourceOrigin = OsaOrigin
 
 # Bound on the lists a request may carry before the service counts them. The service owns the
 # product caps (``models/source.MAX_SOURCES_PER_EVENT``, ``MAX_LINKS_PER_SOURCE``) and answers
@@ -53,32 +43,6 @@ class CoordsCreate(BaseModel):
 
     lat: float
     lng: float
-
-
-class SourcePublisher(BaseModel):
-    """The account, channel, outlet or agency that published a source."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True, min_length=1, max_length=SOURCE_PUBLISHER_NAME_MAX_LENGTH
-        ),
-    ]
-    platform: (
-        Annotated[
-            str,
-            StringConstraints(
-                strip_whitespace=True, max_length=SOURCE_PUBLISHER_PLATFORM_MAX_LENGTH
-            ),
-        ]
-        | None
-    ) = None
-    url: SourceUrl | None = None
-
-    _blank_platform_is_none = field_validator("platform")(blank_is_none)
-    _clean_url = field_validator("url")(http_url_or_none)
 
 
 class SourceLinkCreate(BaseModel):
@@ -121,7 +85,6 @@ class SourceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: uuid.UUID | None = None
-    osa_id: uuid.UUID | None = None
     title: Annotated[
         str, StringConstraints(strip_whitespace=True, max_length=SOURCE_TITLE_MAX_LENGTH)
     ] = ""
@@ -131,15 +94,10 @@ class SourceCreate(BaseModel):
     capture_position: CoordsCreate | None = None
     # Ratchets on a stored source: a posted false keeps a flagged source flagged.
     is_graphic: bool = False
-    publisher: SourcePublisher | None = None
-    license: MediaLicense | None = None
-    origin: SourceOrigin | None = None
     links: list[SourceLinkCreate] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     tag_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     upload_id: uuid.UUID | None = None
     media_id: uuid.UUID | None = None
-    media_credit: MediaCredit | None = None
-    media_license: MediaLicense | None = None
 
     @model_validator(mode="after")
     def _one_file(self) -> "SourceCreate":
@@ -180,16 +138,12 @@ class SourceRead(BaseModel):
     """One source of an event, in the event's source order."""
 
     id: uuid.UUID
-    osa_id: uuid.UUID | None = None
     title: str
     role: SourceRole | None
     capture_device: CaptureDevice | None
     captured_at: datetime | None
     capture_position: CoordsRead | None
     is_graphic: bool
-    publisher: SourcePublisher | None = None
-    license: str | None = None
-    origin: SourceOrigin | None = None
     # Ordered by ``posted_at``.
     links: list[SourceLinkRead]
     tags: list[TagRead]

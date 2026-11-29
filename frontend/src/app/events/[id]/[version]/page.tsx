@@ -10,7 +10,6 @@ import { EventByline } from "@/components/event/EventReadPage";
 import { EventShell } from "@/components/event/EventShell";
 import { EventVersionBanner } from "@/components/event/EventVersionBanner";
 import { VersionSelector } from "@/components/event/VersionSelector";
-import { OsaWithdrawnBanner } from "@/components/osa/OsaMetadata";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { eventHref } from "@/lib/routes";
 
@@ -50,7 +49,6 @@ export default function EventVersionPage() {
       panels={
         <>
           <EventVersionBanner event={geo} version={version} />
-          {version.view?.withdrawn && <OsaWithdrawnBanner withdrawn={version.view.withdrawn} />}
           {!version.view && (
             <EmptyState>
               An administrator redacted this version, so its content is no longer

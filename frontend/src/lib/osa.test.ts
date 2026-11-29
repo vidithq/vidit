@@ -120,7 +120,7 @@ describe("OSA download helpers", () => {
   it("downloads with credentials and uses the Content-Disposition filename", async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     fetchMock.mockResolvedValue(
-      new Response('{"$schema":"https://open-geolocation.org/osa/schemas/0.4.0/document.schema.json"}', {
+      new Response('{"$schema":"https://open-geolocation.org/osa/schemas/0.5.0/document.schema.json"}', {
         status: 200,
         headers: {
           "Content-Type": "application/json",
@@ -194,7 +194,7 @@ describe("importOsaFile", () => {
     );
 
     const file = new File(
-      ['{"$schema":"https://open-geolocation.org/osa/schemas/0.4.0/document.schema.json"}'],
+      ['{"$schema":"https://open-geolocation.org/osa/schemas/0.5.0/document.schema.json"}'],
       "sample.osa.json",
       { type: "application/json" },
     );

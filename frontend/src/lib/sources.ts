@@ -41,10 +41,6 @@ export const SOURCE_FIELDS = {
   captured_at: { label: "Captured", concept: "captured_at" },
   capture_position: { label: "Capture position", concept: "capture_position" },
   tags: { label: "Tags" },
-  publisher: { label: "Publisher" },
-  license: { label: "License" },
-  media_credit: { label: "Media credit" },
-  media_license: { label: "Media license" },
   is_graphic: { label: "Graphic content", concept: "graphic_content" },
 } as const satisfies Record<string, FieldName>;
 
@@ -105,14 +101,8 @@ export function captureDeviceLabel(source: Pick<Source, "capture_device" | "medi
   return file ? `${device} · ${file}` : device;
 }
 
-/** One entry of an event write's `sources` JSON field. Optional OSA provenance fields are omitted
- *  so edits preserve server-stored values. */
-export type SourceCreate = Required<
-  Omit<
-    components["schemas"]["SourceCreate"],
-    "media_credit" | "media_license" | "osa_id" | "publisher" | "license" | "origin"
-  >
->;
+/** One entry of an event write's `sources` JSON field. */
+export type SourceCreate = Required<components["schemas"]["SourceCreate"]>;
 
 /** `kinds` stays empty until the post answers. */
 export interface LinkPost {

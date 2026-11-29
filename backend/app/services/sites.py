@@ -675,10 +675,6 @@ def _stage_site_source(
         uploader=author,
         upload_id=body.upload_id,
         copy_of=_event_file(db, body.media_id) if body.media_id else None,
-        credit=body.media_credit,
-        license=body.media_license,
-        credit_set="media_credit" in body.model_fields_set,
-        license_set="media_license" in body.model_fields_set,
     )
     checks = [LinkCheck(link.url, archived=link.snapshot_url is not None) for link in source.links]
     if not can_reopen(checks):

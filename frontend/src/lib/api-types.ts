@@ -685,7 +685,7 @@ export interface paths {
         put?: never;
         /**
          * Create Case
-         * @description Open a case under a title, description, optional OSA metadata, and opening events.
+         * @description Open a case under a title, description, optional collected sources, and opening events.
          */
         post: operations["create_case_api_v1_cases_post"];
         delete?: never;
@@ -757,7 +757,7 @@ export interface paths {
         head?: never;
         /**
          * Update Case
-         * @description Write your case's title, description, and optional OSA metadata (owner only, else 403).
+         * @description Write your case's title, description, and optional collected sources (owner only, else 403).
          */
         patch: operations["update_case_api_v1_cases__case_id__patch"];
         trace?: never;
@@ -819,7 +819,7 @@ export interface paths {
         };
         /**
          * Export Case Osa
-         * @description Export one case, its events, and its collected sources as OSA 0.4.0 JSON or ZIP.
+         * @description Export one case, its events, and its collected sources as OSA 0.5.0 JSON or ZIP.
          */
         get: operations["export_case_osa_api_v1_cases__case_id__osa_get"];
         put?: never;
@@ -1064,7 +1064,7 @@ export interface paths {
         };
         /**
          * Export Events Osa
-         * @description Export matching events as an OSA 0.4.0 JSON document or ``.osa.zip`` package.
+         * @description Export matching events as an OSA 0.5.0 JSON document or ``.osa.zip`` package.
          */
         get: operations["export_events_osa_api_v1_events_osa_get"];
         put?: never;
@@ -1418,7 +1418,7 @@ export interface paths {
         };
         /**
          * Export Event Osa
-         * @description Export one event as an OSA 0.4.0 JSON document or ``.osa.zip`` package.
+         * @description Export one event as an OSA 0.5.0 JSON document or ``.osa.zip`` package.
          */
         get: operations["export_event_osa_api_v1_events__event_id__osa_get"];
         put?: never;
@@ -1936,7 +1936,7 @@ export interface paths {
         put?: never;
         /**
          * Import Osa
-         * @description Import an OSA 0.4.0 JSON document or ``.osa.zip`` package into your account.
+         * @description Import an OSA 0.5.0 JSON document or ``.osa.zip`` package into your account.
          */
         post: operations["import_osa_api_v1_osa_import_post"];
         delete?: never;
@@ -2244,7 +2244,7 @@ export interface paths {
         };
         /**
          * Export Source Osa
-         * @description Export one source as an OSA 0.4.0 JSON document or ``.osa.zip`` package.
+         * @description Export one source as an OSA 0.5.0 JSON document or ``.osa.zip`` package.
          */
         get: operations["export_source_osa_api_v1_sources__source_id__osa_get"];
         put?: never;
@@ -3412,37 +3412,23 @@ export interface components {
         };
         /**
          * CaseCreate
-         * @description Body of ``POST /cases``: title, description, optional OSA metadata, and opening events.
+         * @description Body of ``POST /cases``: title, description, optional collected sources, and opening events.
          */
         CaseCreate: {
-            /** Conflict Ids */
-            conflict_ids?: string[];
             /** Description */
             description: string;
             /** Event Ids */
             event_ids?: string[];
-            /** License */
-            license?: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             /** Source Ids */
             source_ids?: string[];
-            /** Tag Ids */
-            tag_ids?: string[];
             /** Title */
             title: string;
-            /** Topics */
-            topics?: string[];
-            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * CaseDetail
          * @description Full case read including collected sources in position order.
          */
         CaseDetail: {
-            /** Conflicts */
-            conflicts?: components["schemas"]["ConflictRead"][];
             /** Cover */
             cover: components["schemas"]["CaseCoverTile"][];
             /**
@@ -3467,11 +3453,6 @@ export interface components {
             id: string;
             /** Last Date */
             last_date: string | null;
-            /** License */
-            license?: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             owner: components["schemas"]["AuthorRef"];
             /**
              * Source Count
@@ -3484,11 +3465,8 @@ export interface components {
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
-            /** Topics */
-            topics?: string[];
             /** Updated At */
             updated_at?: string | null;
-            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * CaseMembershipRead
@@ -3515,8 +3493,6 @@ export interface components {
          *     tags are computed at read time over the events the case may show.
          */
         CaseRead: {
-            /** Conflicts */
-            conflicts?: components["schemas"]["ConflictRead"][];
             /** Cover */
             cover: components["schemas"]["CaseCoverTile"][];
             /**
@@ -3541,11 +3517,6 @@ export interface components {
             id: string;
             /** Last Date */
             last_date: string | null;
-            /** License */
-            license?: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             owner: components["schemas"]["AuthorRef"];
             /**
              * Source Count
@@ -3556,11 +3527,8 @@ export interface components {
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
-            /** Topics */
-            topics?: string[];
             /** Updated At */
             updated_at?: string | null;
-            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * CaseSourceAdd
@@ -3576,28 +3544,16 @@ export interface components {
         };
         /**
          * CaseUpdate
-         * @description Body of ``PATCH /cases/{id}``: title and description together, plus optional OSA fields.
+         * @description Body of ``PATCH /cases/{id}``: title and description together, plus optional collected sources.
          *     Omitted optional fields keep their stored values.
          */
         CaseUpdate: {
-            /** Conflict Ids */
-            conflict_ids?: string[];
             /** Description */
             description: string;
-            /** License */
-            license?: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             /** Source Ids */
             source_ids?: string[];
-            /** Tag Ids */
-            tag_ids?: string[];
             /** Title */
             title: string;
-            /** Topics */
-            topics?: string[];
-            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * ChangePasswordRequest
@@ -3820,7 +3776,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "duplicate_case_osa_id" | "duplicate_osa_id" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_footprint" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseRequest
          * @description Body for ``POST /events/{id}/close``. The reason is required because a
@@ -3844,40 +3800,20 @@ export interface components {
             geolocator_invites?: components["schemas"]["GeolocatorInviteCreate"][];
             /** Lat */
             lat: number;
-            /** License */
-            license?: string | null;
             /** Lng */
             lng: number;
-            /** Location Confidence */
-            location_confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
-            /** Location Footprint */
-            location_footprint?: (components["schemas"]["FootprintPolygon"] | components["schemas"]["FootprintMultiPolygon"]) | null;
-            /** Location Radius M */
-            location_radius_m?: number | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
             occurred_time?: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             /** Proof */
             proof?: string | null;
-            /** Proof Media */
-            proof_media?: components["schemas"]["ProofMediaCreate"][];
-            /** Proof Points */
-            proof_points?: components["schemas"]["EventProofPointCreate"][] | null;
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
             /** Tag Ids */
             tag_ids?: string[];
-            /** Times */
-            times?: components["schemas"]["EventTimeCreate"][] | null;
             /** Title */
             title: string;
-            /** Topics */
-            topics?: string[];
-            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * EventFilters
@@ -3953,55 +3889,6 @@ export interface components {
             /** Title */
             title: string;
         };
-        /**
-         * EventProofPointCreate
-         * @description One place shown in an event's proof besides the concluded location (OSA proof.points).
-         */
-        EventProofPointCreate: {
-            /** Confidence */
-            confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
-            /** Label */
-            label?: string | null;
-            /** Lat */
-            lat: number;
-            /** Lng */
-            lng: number;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "landmark" | "candidate" | "camera";
-            /** Source Id */
-            source_id?: string | null;
-            /** Source Index */
-            source_index?: number | null;
-        };
-        /**
-         * EventProofPointRead
-         * @description One proof point stored on an event.
-         */
-        EventProofPointRead: {
-            /** Confidence */
-            confidence: ("certain" | "probable" | "possible" | "refuted") | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Label */
-            label: string | null;
-            /** Lat */
-            lat: number;
-            /** Lng */
-            lng: number;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "landmark" | "candidate" | "camera";
-            /** Source Id */
-            source_id: string | null;
-        };
         /** EventRead */
         EventRead: {
             /** Before Closed Status */
@@ -4035,26 +3922,13 @@ export interface components {
             id: string;
             /** Is Graphic */
             is_graphic: boolean;
-            /** License */
-            license?: string | null;
-            /** Location Confidence */
-            location_confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
-            /** Location Footprint */
-            location_footprint?: (components["schemas"]["FootprintPolygon"] | components["schemas"]["FootprintMultiPolygon"]) | null;
-            /** Location Radius M */
-            location_radius_m?: number | null;
             /** Occurred Date */
             occurred_date: string | null;
             /** Occurred Time */
             occurred_time: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             owner: components["schemas"]["AuthorRef"];
             /** Proof */
             proof: string | null;
-            /** Proof Points */
-            proof_points?: components["schemas"]["EventProofPointRead"][];
             requested_by: components["schemas"]["AuthorRef"] | null;
             /** Sources */
             sources: components["schemas"]["SourceRead"][];
@@ -4066,12 +3940,8 @@ export interface components {
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             thumbnail: components["schemas"]["MediaRead"] | null;
-            /** Times */
-            times?: components["schemas"]["EventTimeRead"][];
             /** Title */
             title: string;
-            /** Topics */
-            topics?: string[];
             /** Version No */
             version_no: number;
             /** Version Zero */
@@ -4081,7 +3951,6 @@ export interface components {
              * @default false
              */
             viewer_invite_pending: boolean;
-            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * EventRequestWrite
@@ -4092,40 +3961,20 @@ export interface components {
             conflict_ids?: string[];
             /** Lat */
             lat?: number | null;
-            /** License */
-            license?: string | null;
             /** Lng */
             lng?: number | null;
-            /** Location Confidence */
-            location_confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
-            /** Location Footprint */
-            location_footprint?: (components["schemas"]["FootprintPolygon"] | components["schemas"]["FootprintMultiPolygon"]) | null;
-            /** Location Radius M */
-            location_radius_m?: number | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
             occurred_time?: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             /** Proof */
             proof?: string | null;
-            /** Proof Media */
-            proof_media?: components["schemas"]["ProofMediaCreate"][];
-            /** Proof Points */
-            proof_points?: components["schemas"]["EventProofPointCreate"][] | null;
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
             /** Tag Ids */
             tag_ids?: string[];
-            /** Times */
-            times?: components["schemas"]["EventTimeCreate"][] | null;
             /** Title */
             title: string;
-            /** Topics */
-            topics?: string[];
-            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /** EventSiteLinkCreate */
         EventSiteLinkCreate: {
@@ -4158,48 +4007,6 @@ export interface components {
             site: components["schemas"]["SiteItem"];
         };
         /**
-         * EventTimeCreate
-         * @description One dated statement about an event (OSA time).
-         */
-        EventTimeCreate: {
-            /** Confidence */
-            confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
-            /**
-             * Role
-             * @default occurred
-             * @enum {string}
-             */
-            role: "occurred" | "observed" | "valid";
-            /** Source Id */
-            source_id?: string | null;
-            /** Source Index */
-            source_index?: number | null;
-            /** Value */
-            value: string;
-        };
-        /**
-         * EventTimeRead
-         * @description One dated statement stored on an event.
-         */
-        EventTimeRead: {
-            /** Confidence */
-            confidence: ("certain" | "probable" | "possible" | "refuted") | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "occurred" | "observed" | "valid";
-            /** Source Id */
-            source_id: string | null;
-            /** Value */
-            value: string;
-        };
-        /**
          * EventVersionCreate
          * @description Body of ``POST /events/{id}/versions``: publish a request or a detection, or edit a
          *     published event.
@@ -4214,47 +4021,27 @@ export interface components {
             geolocator_invites?: components["schemas"]["GeolocatorInviteCreate"][];
             /** Lat */
             lat: number;
-            /** License */
-            license?: string | null;
             /** Lng */
             lng: number;
-            /** Location Confidence */
-            location_confidence?: ("certain" | "probable" | "possible" | "refuted") | null;
-            /** Location Footprint */
-            location_footprint?: (components["schemas"]["FootprintPolygon"] | components["schemas"]["FootprintMultiPolygon"]) | null;
-            /** Location Radius M */
-            location_radius_m?: number | null;
             /** Note */
             note?: string | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
             occurred_time?: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             /** Proof */
             proof?: string | null;
-            /** Proof Media */
-            proof_media?: components["schemas"]["ProofMediaCreate"][];
-            /** Proof Points */
-            proof_points?: components["schemas"]["EventProofPointCreate"][] | null;
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
             /** Tag Ids */
             tag_ids?: string[];
-            /** Times */
-            times?: components["schemas"]["EventTimeCreate"][] | null;
             /** Title */
             title: string;
-            /** Topics */
-            topics?: string[];
             /**
              * Version No
              * @description The version the form was loaded at; a row that moved past it answers 409.
              */
             version_no?: number | null;
-            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * EventVersionList
@@ -4363,38 +4150,6 @@ export interface components {
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
-        };
-        /**
-         * FootprintMultiPolygon
-         * @description A GeoJSON MultiPolygon (RFC 7946) in WGS84 ``[lng, lat]`` positions.
-         */
-        FootprintMultiPolygon: {
-            /** Coordinates */
-            coordinates: [
-                number,
-                number
-            ][][][];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "MultiPolygon";
-        };
-        /**
-         * FootprintPolygon
-         * @description A GeoJSON Polygon (RFC 7946) in WGS84 ``[lng, lat]`` positions.
-         */
-        FootprintPolygon: {
-            /** Coordinates */
-            coordinates: [
-                number,
-                number
-            ][][];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "Polygon";
         };
         /** ForgotPasswordRequest */
         ForgotPasswordRequest: {
@@ -4543,8 +4298,6 @@ export interface components {
         };
         /** MediaRead */
         MediaRead: {
-            /** Credit */
-            credit?: string | null;
             /**
              * Id
              * Format: uuid
@@ -4555,8 +4308,6 @@ export interface components {
              * @enum {string}
              */
             kind: "image" | "video";
-            /** License */
-            license?: string | null;
             /** Mime */
             mime?: string | null;
             /** Original Filename */
@@ -4870,16 +4621,6 @@ export interface components {
             warnings?: string[];
         };
         /**
-         * OsaOrigin
-         * @description Where a record was created (OSA origin).
-         */
-        OsaOrigin: {
-            /** Tool */
-            tool: string;
-            /** Url */
-            url?: string | null;
-        };
-        /**
          * OsaSourceImportCounts
          * @description Source counters returned by ``POST /osa/import``.
          */
@@ -4894,19 +4635,6 @@ export interface components {
              * @default 0
              */
             reused: number;
-        };
-        /**
-         * OsaWithdrawn
-         * @description When and why the authors withdrew a record (OSA withdrawn).
-         */
-        OsaWithdrawn: {
-            /**
-             * At
-             * Format: date-time
-             */
-            at: string;
-            /** Reason */
-            reason: string;
         };
         /**
          * PaginatedEventDetails
@@ -4965,18 +4693,6 @@ export interface components {
             };
             /** Url */
             url: string;
-        };
-        /**
-         * ProofMediaCreate
-         * @description Optional attribution metadata attached to one proof image URL during an event write.
-         */
-        ProofMediaCreate: {
-            /** Credit */
-            credit?: string | null;
-            /** License */
-            license?: string | null;
-            /** Storage Url */
-            storage_url: string;
         };
         /** RegisterRequest */
         RegisterRequest: {
@@ -5080,8 +4796,6 @@ export interface components {
          * @description The ``CaseRead`` every surface renders. No ``*_highlight``.
          */
         SearchCaseHit: {
-            /** Conflicts */
-            conflicts?: components["schemas"]["ConflictRead"][];
             /** Cover */
             cover: components["schemas"]["CaseCoverTile"][];
             /**
@@ -5106,11 +4820,6 @@ export interface components {
             id: string;
             /** Last Date */
             last_date: string | null;
-            /** License */
-            license?: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             owner: components["schemas"]["AuthorRef"];
             /**
              * Source Count
@@ -5121,8 +4830,6 @@ export interface components {
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
-            /** Topics */
-            topics?: string[];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -5130,7 +4837,6 @@ export interface components {
             type: "case";
             /** Updated At */
             updated_at?: string | null;
-            withdrawn?: components["schemas"]["OsaWithdrawn"] | null;
         };
         /**
          * SearchEventHit
@@ -5655,12 +5361,8 @@ export interface components {
             captured_at: string;
             /** Links */
             links?: components["schemas"]["SourceLinkCreate"][];
-            /** Media Credit */
-            media_credit?: string | null;
             /** Media Id */
             media_id?: string | null;
-            /** Media License */
-            media_license?: string | null;
             /** Note */
             note?: string | null;
             /**
@@ -5697,18 +5399,12 @@ export interface components {
             id: string;
             /** Is Graphic */
             is_graphic: boolean;
-            /** License */
-            license?: string | null;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
             /** Note */
             note: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             provider: components["schemas"]["ImageryProviderRead"] | null;
-            publisher?: components["schemas"]["SourcePublisher"] | null;
             /** Role */
             role: ("direct" | "indirect" | "context") | null;
             /** Tags */
@@ -5741,18 +5437,12 @@ export interface components {
             id: string;
             /** Is Graphic */
             is_graphic: boolean;
-            /** License */
-            license?: string | null;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
             /** Note */
             note: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
             provider: components["schemas"]["ImageryProviderRead"] | null;
-            publisher?: components["schemas"]["SourcePublisher"] | null;
             /** Role */
             role: ("direct" | "indirect" | "context") | null;
             /** Tags */
@@ -5922,20 +5612,10 @@ export interface components {
              * @default false
              */
             is_graphic: boolean;
-            /** License */
-            license?: string | null;
             /** Links */
             links?: components["schemas"]["SourceLinkCreate"][];
-            /** Media Credit */
-            media_credit?: string | null;
             /** Media Id */
             media_id?: string | null;
-            /** Media License */
-            media_license?: string | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
-            publisher?: components["schemas"]["SourcePublisher"] | null;
             /** Role */
             role?: ("direct" | "indirect" | "context") | null;
             /** Tag Ids */
@@ -5990,18 +5670,6 @@ export interface components {
             url: string;
         };
         /**
-         * SourcePublisher
-         * @description The account, channel, outlet or agency that published a source.
-         */
-        SourcePublisher: {
-            /** Name */
-            name: string;
-            /** Platform */
-            platform?: string | null;
-            /** Url */
-            url?: string | null;
-        };
-        /**
          * SourceRead
          * @description One source of an event, in the event's source order.
          */
@@ -6018,15 +5686,9 @@ export interface components {
             id: string;
             /** Is Graphic */
             is_graphic: boolean;
-            /** License */
-            license?: string | null;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
-            origin?: components["schemas"]["OsaOrigin"] | null;
-            /** Osa Id */
-            osa_id?: string | null;
-            publisher?: components["schemas"]["SourcePublisher"] | null;
             /** Role */
             role: ("direct" | "indirect" | "context") | null;
             /** Tags */

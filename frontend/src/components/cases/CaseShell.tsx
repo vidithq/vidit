@@ -2,17 +2,13 @@
 
 import type { ComponentProps, ReactNode } from "react";
 
-import { OsaLicenseValue, OsaOriginValue, OsaTopicsValue } from "@/components/osa/OsaMetadata";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
 import { PageColumns, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { CaseIcon, caseSpanLabel, eventCountLabel } from "@/lib/cases";
-import { conflictLabel } from "@/lib/conflicts";
 import { formatDate } from "@/lib/format";
-import type { OsaOrigin } from "@/lib/osaFields";
-import type { Conflict } from "@/types";
 
 /**
  * The one shell of a case: the case page and both case forms render it and only
@@ -95,21 +91,13 @@ export function CaseDetails({
   count,
   first,
   last,
-  conflicts = [],
   tags = [],
-  topics = [],
-  license = null,
-  origin = null,
   created,
 }: {
   count: number;
   first: string | null;
   last: string | null;
-  conflicts?: Conflict[];
   tags?: { id: string; name: string }[];
-  topics?: string[];
-  license?: string | null;
-  origin?: OsaOrigin | null;
   created?: string;
 }) {
   const span = caseSpanLabel(first, last);
@@ -119,29 +107,9 @@ export function CaseDetails({
       <DetailCard>
         <DetailRow label="Events" value={eventCountLabel(count)} />
         {span && <DetailRow label="Span" value={span} />}
-        {conflicts.length > 0 && (
-          <DetailRow label="Conflict" align="start">
-            <DetailPills items={conflicts.map((c) => ({ id: c.id, name: conflictLabel(c) }))} />
-          </DetailRow>
-        )}
         {tags.length > 0 && (
           <DetailRow label="Tags" align="start">
             <DetailPills items={tags} />
-          </DetailRow>
-        )}
-        {topics.length > 0 && (
-          <DetailRow label="Topics" align="start">
-            <OsaTopicsValue topics={topics} />
-          </DetailRow>
-        )}
-        {license && (
-          <DetailRow label="License">
-            <OsaLicenseValue license={license} />
-          </DetailRow>
-        )}
-        {origin && (
-          <DetailRow label="Origin">
-            <OsaOriginValue origin={origin} />
           </DetailRow>
         )}
         {created && <DetailRow label="Created" value={formatDate(created)} />}

@@ -1,7 +1,8 @@
-"""OSA 0.4.0 document and ``.osa.zip`` import into Vidit."""
+"""OSA 0.5.0 document and ``.osa.zip`` import into Vidit."""
 
 from __future__ import annotations
 
+import copy
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
@@ -9,7 +10,6 @@ from html import escape as html_escape
 from typing import Any
 
 from geoalchemy2.shape import from_shape
-from pydantic import TypeAdapter, ValidationError
 from shapely.geometry import Point
 from sqlalchemy import exists, or_
 from sqlalchemy.exc import IntegrityError
@@ -17,27 +17,12 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.cache import points_cache
 from app.config import settings
-from app.models.case import (
-    CASE_LICENSE_MAX_LENGTH,
-    Case,
-    CaseEvent,
-    CaseSource,
-)
+from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict
-from app.models.event import (
-    EVENT_LICENSE_MAX_LENGTH,
-    STATUS_DETECTED,
-    STATUS_GEOLOCATED,
-    Event,
-    EventProofPoint,
-    EventTime,
-)
-from app.models.media import MEDIA_LICENSE_MAX_LENGTH, Media
+from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, Event
+from app.models.media import Media
 from app.models.source import (
     EVIDENCE_ROLES,
-    SOURCE_LICENSE_MAX_LENGTH,
-    SOURCE_PUBLISHER_NAME_MAX_LENGTH,
-    SOURCE_PUBLISHER_PLATFORM_MAX_LENGTH,
     SOURCE_TITLE_MAX_LENGTH,
     EventSource,
     PostedAtPrecision,
@@ -48,9 +33,7 @@ from app.models.tag import NAME_MAX_LENGTH as TAG_NAME_MAX_LENGTH
 from app.models.tag import Tag
 from app.models.user import User
 from app.routers.events._common import DETAIL_LOADS
-from app.schemas.media import MEDIA_CREDIT_MAX_LENGTH
 from app.schemas.osa import (
-    LocationFootprint,
     OsaImportCounts,
     OsaImportResult,
     OsaSourceImportCounts,
@@ -58,8 +41,6 @@ from app.schemas.osa import (
     extract_occurred_date_time,
 )
 from app.services import versions
-from app.services.events.coordinates import footprint_shape
-from app.services.events.errors import InvalidFootprintError
 from app.services.events.rules import _credit_geolocator
 from app.services.events.sources import delete_orphan_sources
 from app.services.evidence_processing import EvidenceProcessingError
@@ -76,16 +57,10 @@ from app.services.storage import (
     upload_source_bytes,
 )
 
-from .errors import InvalidOsaDocumentError, OsaConflictNotFoundError
+from .errors import OsaConflictNotFoundError
+from .extensions import build_osa_extensions, extract_extensions
 from .markdown import osa_markdown_to_html
 from .package import ParsedOsaInput
-
-_FOOTPRINT_ADAPTER: TypeAdapter[LocationFootprint] = TypeAdapter(LocationFootprint)
-
-
-def extract_extensions(obj: Mapping[str, Any]) -> dict[str, Any]:
-    """Return every OSA extension field (``prefix:key``) carried by ``obj``."""
-    return {key: value for key, value in obj.items() if ":" in key}
 
 
 def _parse_instant(value: str) -> datetime:
@@ -108,21 +83,87 @@ def _trimmed(value: str | None, max_len: int | None = None) -> str | None:
     return cleaned[:max_len] if max_len is not None else cleaned
 
 
-def _parse_origin(doc: Mapping[str, Any]) -> tuple[str | None, str | None]:
-    origin = doc.get("origin")
-    if isinstance(origin, Mapping):
-        return str(origin["tool"]), _trimmed(origin.get("url"))
-    return None, None
+def _passive_media_fields(media_doc: Mapping[str, Any]) -> dict[str, Any]:
+    passive: dict[str, Any] = {}
+    if isinstance(credit := media_doc.get("credit"), str) and credit.strip():
+        passive["credit"] = credit.strip()
+    if isinstance(lic := media_doc.get("license"), str) and lic.strip():
+        passive["license"] = lic.strip()
+    passive.update(extract_extensions(media_doc))
+    return passive
 
 
-def _parse_withdrawn(doc: Mapping[str, Any]) -> tuple[datetime | None, str | None]:
-    withdrawn = doc.get("withdrawn")
-    if isinstance(withdrawn, Mapping):
-        return (
-            _parse_instant(str(withdrawn["at"])),
-            _trimmed(str(withdrawn["reason"])) or "Withdrawn",
-        )
-    return None, None
+def _build_source_passive(src_doc: Mapping[str, Any]) -> dict[str, Any]:
+    passive: dict[str, Any] = {}
+    if isinstance(publisher := src_doc.get("publisher"), Mapping):
+        passive["publisher"] = copy.deepcopy(dict(publisher))
+    if isinstance(lic := src_doc.get("license"), str) and lic.strip():
+        passive["license"] = lic.strip()
+    if isinstance(origin := src_doc.get("origin"), Mapping):
+        passive["origin"] = copy.deepcopy(dict(origin))
+    media_doc = src_doc.get("media")
+    if isinstance(media_doc, Mapping):
+        media_passive = _passive_media_fields(media_doc)
+        if media_passive:
+            passive["media"] = media_passive
+    return passive
+
+
+def _build_event_passive(
+    ev_doc: Mapping[str, Any],
+    *,
+    proof_media_passive: Mapping[str, dict[str, Any]],
+) -> dict[str, Any]:
+    passive: dict[str, Any] = {}
+
+    loc = ev_doc.get("location")
+    if isinstance(loc, Mapping):
+        loc_passive: dict[str, Any] = {}
+        for key in ("confidence", "radius_m", "footprint"):
+            if key in loc and loc[key] is not None:
+                loc_passive[key] = copy.deepcopy(loc[key])
+        loc_passive.update(extract_extensions(loc))
+        if loc_passive:
+            passive["location"] = loc_passive
+
+    if ev_doc.get("time"):
+        passive["time"] = copy.deepcopy(list(ev_doc["time"]))
+
+    proof_doc = ev_doc.get("proof") or {}
+    if proof_doc.get("points"):
+        passive["proof_points"] = copy.deepcopy(list(proof_doc["points"]))
+    if proof_media_passive:
+        passive["proof_media"] = copy.deepcopy(dict(proof_media_passive))
+
+    if ev_doc.get("topics"):
+        passive["topics"] = list(ev_doc["topics"])
+    if isinstance(lic := ev_doc.get("license"), str) and lic.strip():
+        passive["license"] = lic.strip()
+    if isinstance(origin := ev_doc.get("origin"), Mapping):
+        passive["origin"] = copy.deepcopy(dict(origin))
+
+    return passive
+
+
+def _build_case_passive(case_doc: Mapping[str, Any]) -> dict[str, Any]:
+    passive: dict[str, Any] = {}
+    if case_doc.get("topics"):
+        passive["topics"] = list(case_doc["topics"])
+    if case_doc.get("tags"):
+        passive["tags"] = list(case_doc["tags"])
+    if isinstance(lic := case_doc.get("license"), str) and lic.strip():
+        passive["license"] = lic.strip()
+    if isinstance(origin := case_doc.get("origin"), Mapping):
+        passive["origin"] = copy.deepcopy(dict(origin))
+    event_refs: dict[str, dict[str, Any]] = {}
+    for ref in case_doc.get("events", []):
+        if isinstance(ref, Mapping) and isinstance(ref.get("id"), str):
+            ref_exts = extract_extensions(ref)
+            if ref_exts:
+                event_refs[ref["id"]] = ref_exts
+    if event_refs:
+        passive["event_refs"] = event_refs
+    return passive
 
 
 def _event_source_refs(ev_doc: Mapping[str, Any]) -> set[str]:
@@ -223,8 +264,6 @@ def _find_existing_case(db: Session, *, case_uuid: uuid.UUID, owner_id: uuid.UUI
         .options(
             joinedload(Case.owner),
             selectinload(Case.items),
-            selectinload(Case.tags),
-            selectinload(Case.conflicts),
             selectinload(Case.case_sources)
             .joinedload(CaseSource.source)
             .options(selectinload(Source.media)),
@@ -343,25 +382,6 @@ def _build_source_links(links_doc: Sequence[Mapping[str, Any]]) -> list[SourceLi
     return rows
 
 
-def _parse_footprint(raw: Any, event_index: int) -> Any:
-    if raw is None:
-        return None
-    try:
-        parsed = _FOOTPRINT_ADAPTER.validate_python(raw)
-        return footprint_shape(parsed)
-    except (ValidationError, InvalidFootprintError) as exc:
-        raise InvalidOsaDocumentError(
-            f"Invalid location footprint on event {event_index}: {exc}",
-            errors=[
-                {
-                    "code": "invalid_footprint",
-                    "path": ["events", str(event_index), "location", "footprint"],
-                    "message": str(exc),
-                }
-            ],
-        ) from exc
-
-
 def _resolve_conflicts_for_topics(
     topics: Sequence[str],
     *,
@@ -385,7 +405,7 @@ async def import_osa_payload(
     current_user: User,
     conflict_id: uuid.UUID | None = None,
 ) -> OsaImportResult:
-    """Import a validated OSA 0.4.0 document (and optional package media) for ``current_user``."""
+    """Import a validated OSA 0.5.0 document (and optional package media) for ``current_user``."""
     document = parsed.document
     package_files = parsed.files
     warnings: list[str] = []
@@ -397,11 +417,7 @@ async def import_osa_payload(
         if extra_conflict is None:
             raise OsaConflictNotFoundError(f"Conflict {conflict_id} not found")
 
-    all_topics = {
-        qid
-        for record in [*document.get("events", []), *document.get("cases", [])]
-        for qid in record.get("topics", [])
-    }
+    all_topics = {qid for record in document.get("events", []) for qid in record.get("topics", [])}
     conflicts_by_qid = (
         {
             row.wikidata_id: row
@@ -414,10 +430,10 @@ async def import_osa_payload(
 
     # Decide create vs update vs skip up front so skipped records never mutate their sources,
     # while standalone sources (referenced by no event or case) still import cleanly.
-    event_plans: list[tuple[int, dict[str, Any], Event | None, bool]] = []
+    event_plans: list[tuple[dict[str, Any], Event | None, bool]] = []
     active_source_ids: set[str] = set()
     skipped_source_ids: set[str] = set()
-    for index, ev_doc in enumerate(document.get("events", [])):
+    for ev_doc in document.get("events", []):
         event_uuid = uuid.UUID(ev_doc["id"])
         incoming_updated_at = _parse_instant(ev_doc["updated_at"])
         existing = _find_existing_event(db, event_uuid=event_uuid, owner_id=current_user.id)
@@ -426,7 +442,7 @@ async def import_osa_payload(
             existing_updated_at = as_utc(existing.updated_at or existing.created_at)
             if incoming_updated_at <= existing_updated_at:
                 skip = True
-        event_plans.append((index, ev_doc, existing, skip))
+        event_plans.append((ev_doc, existing, skip))
         refs = _event_source_refs(ev_doc)
         (skipped_source_ids if skip else active_source_ids).update(refs)
 
@@ -478,22 +494,10 @@ async def import_osa_payload(
             source.title = _trimmed(src_doc.get("title"), SOURCE_TITLE_MAX_LENGTH) or ""
             source.capture_device = src_doc.get("capture_device")
             source.is_graphic = source.is_graphic or bool(src_doc.get("graphic", False))
-            publisher = src_doc.get("publisher")
-            if isinstance(publisher, Mapping):
-                source.publisher_name = _trimmed(
-                    publisher.get("name"), SOURCE_PUBLISHER_NAME_MAX_LENGTH
-                )
-                source.publisher_platform = _trimmed(
-                    publisher.get("platform"), SOURCE_PUBLISHER_PLATFORM_MAX_LENGTH
-                )
-                source.publisher_url = _trimmed(publisher.get("url"))
-            else:
-                source.publisher_name = None
-                source.publisher_platform = None
-                source.publisher_url = None
-            source.license = _trimmed(src_doc.get("license"), SOURCE_LICENSE_MAX_LENGTH)
-            source.origin_tool, source.origin_url = _parse_origin(src_doc)
-            source.osa_extensions = extract_extensions(src_doc)
+            source.osa_extensions = build_osa_extensions(
+                extract_extensions(src_doc),
+                _build_source_passive(src_doc),
+            )
             source.tags = _get_or_create_tags(db, src_doc.get("tags", []), cache=tag_cache)
 
             with db.no_autoflush:
@@ -523,20 +527,10 @@ async def import_osa_payload(
                         sha256=result.sha256,
                         original_sha256=original_sha256,
                         mime=result.mime or str(media_doc["mime"]).lower(),
-                        credit=_trimmed(media_doc.get("credit"), MEDIA_CREDIT_MAX_LENGTH),
-                        license=_trimmed(media_doc.get("license"), MEDIA_LICENSE_MAX_LENGTH),
                         original_filename=safe_original_filename(media_doc.get("filename")),
                     )
                 elif _media_matches_digest(source.media, media_doc):
                     assert source.media is not None
-                    if "credit" in media_doc:
-                        source.media.credit = _trimmed(
-                            media_doc.get("credit"), MEDIA_CREDIT_MAX_LENGTH
-                        )
-                    if "license" in media_doc:
-                        source.media.license = _trimmed(
-                            media_doc.get("license"), MEDIA_LICENSE_MAX_LENGTH
-                        )
                     if "filename" in media_doc:
                         source.media.original_filename = safe_original_filename(
                             media_doc.get("filename")
@@ -552,7 +546,7 @@ async def import_osa_payload(
 
         # 2. Events
         now = datetime.now(UTC)
-        for index, ev_doc, existing, skip in event_plans:
+        for ev_doc, existing, skip in event_plans:
             ev_id_str = ev_doc["id"]
             if skip and existing is not None:
                 event_counts.skipped += 1
@@ -563,7 +557,6 @@ async def import_osa_payload(
             incoming_updated_at = _parse_instant(ev_doc["updated_at"])
             loc = ev_doc["location"]
             coords_wkb = from_shape(Point(float(loc["lng"]), float(loc["lat"])), srid=4326)
-            footprint_wkb = _parse_footprint(loc.get("footprint"), index)
             topics = list(ev_doc.get("topics", []))
             tags = _get_or_create_tags(db, ev_doc.get("tags", []), cache=tag_cache)
             conflicts = _resolve_conflicts_for_topics(
@@ -574,6 +567,7 @@ async def import_osa_payload(
             proof_html = osa_markdown_to_html(proof_doc.get("text"), allow_images=False)
             new_proof_media_rows: list[Media] = []
             proof_img_srcs: list[str] = []
+            proof_media_passive: dict[str, dict[str, Any]] = {}
 
             existing_media_list = list(existing.media) if existing is not None else []
             proof_media_docs = list(proof_doc.get("media", []))
@@ -585,6 +579,8 @@ async def import_osa_payload(
                 proof_media_docs = proof_media_docs[: settings.max_proof_images_per_event]
 
             for m_doc in proof_media_docs:
+                m_passive = _passive_media_fields(m_doc)
+                declared_sha = str(m_doc["sha256"]).lower()
                 stored = await _store_package_media(
                     m_doc,
                     package_files=package_files,
@@ -597,6 +593,8 @@ async def import_osa_payload(
                 if stored is not None:
                     result, _kind, original_sha256 = stored
                     proof_img_srcs.append(result.url)
+                    if m_passive:
+                        proof_media_passive[result.sha256.lower()] = m_passive
                     new_proof_media_rows.append(
                         Media(
                             storage_url=result.url,
@@ -604,8 +602,6 @@ async def import_osa_payload(
                             sha256=result.sha256,
                             original_sha256=original_sha256,
                             mime=result.mime or str(m_doc["mime"]).lower(),
-                            credit=_trimmed(m_doc.get("credit"), MEDIA_CREDIT_MAX_LENGTH),
-                            license=_trimmed(m_doc.get("license"), MEDIA_LICENSE_MAX_LENGTH),
                             original_filename=safe_original_filename(m_doc.get("filename")),
                         )
                     )
@@ -615,19 +611,15 @@ async def import_osa_payload(
                         None,
                     )
                     if matched_existing is not None:
-                        if "credit" in m_doc:
-                            matched_existing.credit = _trimmed(
-                                m_doc.get("credit"), MEDIA_CREDIT_MAX_LENGTH
-                            )
-                        if "license" in m_doc:
-                            matched_existing.license = _trimmed(
-                                m_doc.get("license"), MEDIA_LICENSE_MAX_LENGTH
-                            )
+                        if m_passive:
+                            proof_media_passive[matched_existing.sha256.lower()] = m_passive
                         proof_img_srcs.append(matched_existing.storage_url)
                     else:
+                        if m_passive:
+                            proof_media_passive[declared_sha] = m_passive
                         warnings.append(
                             f"Event {ev_id_str} references proof image "
-                            f"{str(m_doc['sha256'])[:12]} not included in the import."
+                            f"{declared_sha[:12]} not included in the import."
                         )
 
             if proof_img_srcs:
@@ -635,9 +627,6 @@ async def import_osa_payload(
                     f'<img src="{html_escape(src, quote=True)}">' for src in proof_img_srcs
                 )
                 proof_html = f"{proof_html}{img_tags}"
-
-            origin_tool, origin_url = _parse_origin(ev_doc)
-            withdrawn_at, withdrawn_reason = _parse_withdrawn(ev_doc)
 
             times_doc = list(ev_doc.get("time", []))
             first_occurred = next(
@@ -704,19 +693,13 @@ async def import_osa_payload(
                 geo.osa_id = event_uuid
                 geo.title = _trimmed(ev_doc["title"], 255) or "Untitled event"
                 geo.coords = coords_wkb
-                geo.location_confidence = loc.get("confidence")
-                geo.location_radius_m = loc.get("radius_m")
-                geo.location_footprint = footprint_wkb
                 geo.occurred_date = occurred_date
                 geo.occurred_time = occurred_time
                 geo.proof = proof_html
-                geo.topics = topics
-                geo.license = _trimmed(ev_doc.get("license"), EVENT_LICENSE_MAX_LENGTH)
-                geo.origin_tool = origin_tool
-                geo.origin_url = origin_url
-                geo.withdrawn_at = withdrawn_at
-                geo.withdrawn_reason = withdrawn_reason
-                geo.osa_extensions = extract_extensions(ev_doc)
+                geo.osa_extensions = build_osa_extensions(
+                    extract_extensions(ev_doc),
+                    _build_event_passive(ev_doc, proof_media_passive=proof_media_passive),
+                )
                 geo.tags = tags
                 if conflicts or existing is None:
                     geo.conflicts = conflicts
@@ -758,54 +741,17 @@ async def import_osa_payload(
                     )
                 )
 
-            # Sync EventTime rows
-            with db.no_autoflush:
-                geo.times.clear()
-            db.flush()
-            for position, time_doc in enumerate(times_doc):
-                src_ref = time_doc.get("source")
-                src_obj = source_map.get(src_ref) if isinstance(src_ref, str) else None
-                role = time_doc.get("role", "occurred")
-                if role == "observed" and src_obj is None:
-                    continue
-                geo.times.append(
-                    EventTime(
-                        event_id=geo.id,
-                        value=str(time_doc["value"]),
-                        role=role,
-                        source_id=src_obj.id if src_obj is not None else None,
-                        confidence=time_doc.get("confidence"),
-                        position=position,
-                        osa_extensions=extract_extensions(time_doc),
-                    )
-                )
-
-            # Sync EventProofPoint rows and source.capture_position
-            with db.no_autoflush:
-                geo.proof_points.clear()
-            db.flush()
+            # Sync source.capture_position from camera proof points.
             camera_by_source_id: dict[uuid.UUID, Any] = {}
-            for position, pt_doc in enumerate(proof_doc.get("points", [])):
+            for pt_doc in proof_doc.get("points", []):
+                if pt_doc.get("role") != "camera":
+                    continue
                 src_ref = pt_doc.get("source")
                 src_obj = source_map.get(src_ref) if isinstance(src_ref, str) else None
-                role = pt_doc["role"]
-                if role == "camera" and src_obj is None:
+                if src_obj is None:
                     continue
                 pt_wkb = from_shape(Point(float(pt_doc["lng"]), float(pt_doc["lat"])), srid=4326)
-                if role == "camera" and src_obj is not None:
-                    camera_by_source_id.setdefault(src_obj.id, pt_wkb)
-                geo.proof_points.append(
-                    EventProofPoint(
-                        event_id=geo.id,
-                        coords=pt_wkb,
-                        role=role,
-                        label=_trimmed(pt_doc.get("label")),
-                        source_id=src_obj.id if src_obj is not None else None,
-                        confidence=pt_doc.get("confidence"),
-                        position=position,
-                        osa_extensions=extract_extensions(pt_doc),
-                    )
-                )
+                camera_by_source_id.setdefault(src_obj.id, pt_wkb)
             for ref in cited_refs:
                 src = source_map.get(ref["id"])
                 if src is not None:
@@ -825,14 +771,6 @@ async def import_osa_payload(
             incoming_updated_at = _parse_instant(case_doc["updated_at"])
             desc_html = osa_markdown_to_html(case_doc.get("description"), allow_images=False)
             desc_text = html_text(desc_html)
-            topics = list(case_doc.get("topics", []))
-            tags = _get_or_create_tags(db, case_doc.get("tags", []), cache=tag_cache)
-            conflicts = _resolve_conflicts_for_topics(
-                topics, by_qid=conflicts_by_qid, extra_conflict=None
-            )
-
-            origin_tool, origin_url = _parse_origin(case_doc)
-            withdrawn_at, withdrawn_reason = _parse_withdrawn(case_doc)
 
             if existing_case is not None:
                 case = existing_case
@@ -849,16 +787,10 @@ async def import_osa_payload(
                 case.title = _trimmed(case_doc["title"], 255) or "Untitled case"
                 case.description = desc_html
                 case.description_text = desc_text
-                case.topics = topics
-                case.license = _trimmed(case_doc.get("license"), CASE_LICENSE_MAX_LENGTH)
-                case.origin_tool = origin_tool
-                case.origin_url = origin_url
-                case.withdrawn_at = withdrawn_at
-                case.withdrawn_reason = withdrawn_reason
-                case.osa_extensions = extract_extensions(case_doc)
-                case.tags = tags
-                if conflicts or existing_case is None:
-                    case.conflicts = conflicts
+                case.osa_extensions = build_osa_extensions(
+                    extract_extensions(case_doc),
+                    _build_case_passive(case_doc),
+                )
                 case.updated_at = incoming_updated_at
 
             db.flush()

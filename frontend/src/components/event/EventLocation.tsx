@@ -9,42 +9,10 @@ import { EVENT_FIELDS } from "@/lib/events";
 import { CoordinateValue } from "@/components/event/CoordinateActions";
 import type { EventSlot } from "@/components/event/EventLayout";
 import { DetailRow } from "@/components/ui/DetailRow";
-import { Pill } from "@/components/ui/Pill";
 import { META_LINE } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
-import { CONFIDENCE_LABELS, CONFIDENCE_TONES, formatRadius } from "@/lib/osaFields";
 
 const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
-
-/** Optional Location rows (confidence pill, radius) rendered on the event page and map panel. */
-export function EventLocationMetaRows({
-  geo,
-  compact = false,
-}: {
-  geo: Pick<EventDetail, "location_confidence" | "location_radius_m">;
-  compact?: boolean;
-}) {
-  const confidence = geo.location_confidence ?? null;
-  const radius = geo.location_radius_m ?? null;
-  if (confidence === null && radius === null) return null;
-  return (
-    <>
-      {confidence !== null && (
-        <DetailRow label="Confidence" compact={compact} align="center" className={compact ? "text-sm" : ""}>
-          <Pill tone={CONFIDENCE_TONES[confidence]}>{CONFIDENCE_LABELS[confidence]}</Pill>
-        </DetailRow>
-      )}
-      {radius !== null && (
-        <DetailRow
-          label="Radius"
-          compact={compact}
-          value={formatRadius(radius)}
-          className={compact ? "text-sm" : ""}
-        />
-      )}
-    </>
-  );
-}
 
 /**
  * The Location slot of the event and version pages: the map with its coordinates row, or null
@@ -54,20 +22,15 @@ export function EventLocationMetaRows({
 export function eventLocation(geo: EventDetail): EventSlot | null {
   const coords = geo.coords;
   if (!coords) return null;
-  const hasMeta =
-    (geo.location_confidence ?? null) !== null || (geo.location_radius_m ?? null) !== null;
   return {
     content: (
       <EventLocation
         coords={coords}
-        rows={hasMeta ? <EventLocationMetaRows geo={geo} /> : undefined}
         map={
           <PointMap
             point={coords}
             id={geo.id}
             detected={geo.status === "detected"}
-            footprint={geo.location_footprint ?? null}
-            proofPoints={geo.proof_points ?? []}
           />
         }
       />

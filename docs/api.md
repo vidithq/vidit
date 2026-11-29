@@ -124,10 +124,10 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | POST | `/events/{id}/approval-requests` | 🔒 | Ask an analyst or an organization to approve a published event you geolocated |
 | POST | `/events/{id}/approval-requests/{request_id}/decline` | 🔒 | Decline an approval request addressed to you or to an organization you manage |
 | **Cases** | | | |
-| POST | `/cases` | 🔒 | Open a case with title, description, optional OSA metadata, opening events, and collected sources |
-| GET | `/cases/{id}` | 🌐 | One case with OSA metadata, counts, date range, and collected sources |
-| GET | `/cases/{id}/osa` | 🌐 | Export one case, its events, and its collected sources as OSA 0.4.0 JSON or ZIP |
-| PATCH | `/cases/{id}` | 🔒 | Update your case's title, description, and optional OSA metadata |
+| POST | `/cases` | 🔒 | Open a case with title, description, opening events, and collected sources |
+| GET | `/cases/{id}` | 🌐 | One case with counts, date range, derived tags, and collected sources |
+| GET | `/cases/{id}/osa` | 🌐 | Export one case, its events, and its collected sources as OSA 0.5.0 JSON or ZIP |
+| PATCH | `/cases/{id}` | 🔒 | Update your case's title, description, and collected sources |
 | DELETE | `/cases/{id}` | 🔒 | Drop your case and clean up orphaned collected sources; events stay |
 | POST | `/cases/{id}/sources` | 🔒 | Attach an existing source or create a collected source on your case |
 | DELETE | `/cases/{id}/sources/{source_id}` | 🔒 | Detach a collected source from your case (idempotent) |
@@ -138,10 +138,10 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | PUT | `/cases/{id}/events/{event_id}` | 🔒 | Put one of your events on it (idempotent) |
 | DELETE | `/cases/{id}/events/{event_id}` | 🔒 | Take one event off it (idempotent) |
 | **OSA exchange** | | | |
-| GET | `/events/osa` | 🌐 | Export filtered or selected events as OSA 0.4.0 JSON or ZIP |
-| GET | `/events/{id}/osa` | 🌐 | Export one event as OSA 0.4.0 JSON or ZIP |
-| GET | `/sources/{id}/osa` | 🌐 | Export one source as OSA 0.4.0 JSON or ZIP |
-| POST | `/osa/import` | 🔒 | Import an OSA 0.4.0 JSON document or `.osa.zip` package into your account |
+| GET | `/events/osa` | 🌐 | Export filtered or selected events as OSA 0.5.0 JSON or ZIP |
+| GET | `/events/{id}/osa` | 🌐 | Export one event as OSA 0.5.0 JSON or ZIP |
+| GET | `/sources/{id}/osa` | 🌐 | Export one source as OSA 0.5.0 JSON or ZIP |
+| POST | `/osa/import` | 🔒 | Import an OSA 0.5.0 JSON document or `.osa.zip` package into your account |
 | **Sites** | | | |
 | GET | `/sites` | 🌐 | The sites whose zone valid on a date meets a bounding box |
 | POST | `/sites` | 🔒 | Create a site with its first source, its contour and your linked events; answers with the sites its zone overlaps |
@@ -675,21 +675,10 @@ Columns: **create** [`POST /events`](#post-events), **requests** [`POST /events/
 |---|---|---|---|---|---|
 | `title` | 1 to 255 characters after stripping whitespace | req | req | req | req |
 | `lat`, `lng` | Subject point. Latitude in [-90, 90], longitude in [-180, 180]. Both or neither; on request, omitting both clears the guess | req | opt | opt | req |
-| `location_confidence` | OSA confidence on the concluded place: `certain`, `probable`, `possible` or `refuted`. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
-| `location_radius_m` | Positive uncertainty radius in metres around `coords`. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
-| `location_footprint` | GeoJSON `Polygon` or `MultiPolygon` in `[lng, lat]` with valid non-zero area. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
 | `sources` | Array of [`SourceCreate`](#sources): the event's whole source list, which replaces the stored one. Required on the wire; the floor decides what it must hold | req | req | req | req |
-| `occurred_date` | `YYYY-MM-DD`. Omitted or `null` stores NULL and syncs the primary `occurred` entry in `times` when `times` is omitted | opt | opt | opt | opt |
-| `occurred_time` | `HH:MM` (or `HH:MM:SS`), naive UTC with no offset. Omitted or `null` stores NULL. Synced into `times` when `times` is omitted | opt | opt | opt | opt |
-| `times` | Array of `{value, role, source_id, source_index, confidence}` matching the OSA 0.3.0 time grammar (`role` defaults to `occurred`; `observed` requires `source_id` or `source_index`). When sent, replaces `event_times` and projects `occurred_date` and `occurred_time` from the first `occurred` entry | opt | opt | opt | opt |
+| `occurred_date` | `YYYY-MM-DD`. Omitted or `null` stores NULL | opt | opt | opt | opt |
+| `occurred_time` | `HH:MM` (or `HH:MM:SS`), naive UTC with no offset. Omitted or `null` stores NULL | opt | opt | opt | opt |
 | `proof` | An HTML string, sanitized on the [rich text](#rich-text) rules. Inline images reference staged proof upload `storage_url` values from [`POST /uploads`](#post-uploads) (`purpose=proof`) or this event's already-stored images | opt | opt | opt | opt |
-| `proof_media` | Array of `{storage_url, credit, license}` attaching optional attribution (`credit`, up to 500 characters) and file licence (`license`, up to 255 characters) to proof images cited by `proof`. Omitting an existing proof image preserves its metadata | opt | opt | opt | opt |
-| `proof_points` | Array of `{lat, lng, role, label, source_id, source_index, confidence}` with `role` in `landmark`, `candidate`, `camera` (`camera` requires `source_id` or `source_index` and syncs with `sources[].capture_position`). Omitting on an edit preserves non-camera points and syncs camera points from `sources[].capture_position` | opt | opt | opt | opt |
-| `topics` | Array of unique Wikidata QIDs matching `^Q[1-9][0-9]*$`. Omitting on an edit preserves the stored list | opt | opt | opt | opt |
-| `license` | SPDX identifier or `http(s)` URL (up to 512 characters) for the event data. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
-| `origin` | `{tool, url}` naming the originating OSA tool (`^[a-z][a-z0-9_]{0,63}$`) and optional `http(s)` record URL. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
-| `withdrawn` | `{at, reason}` recording an OSA withdrawal timestamp and non-blank reason (up to 2000 characters). Omitting on an edit preserves the stored value | opt | opt | opt | opt |
-| `osa_id` | External OSA 0.3.0 UUID, unique per event owner. Omitting on an edit preserves the stored value | opt | opt | opt | opt |
 | `tag_ids` | Array of tag ids. Replaces the event's tag set. A source's tags travel in its `tag_ids` | opt | opt | opt | opt |
 | `conflict_ids` | Array of [conflict](#conflicts) ids. Replaces the conflict set | floor | opt | opt | floor |
 | `note` | At most 280 characters, stored on the version this edit supersedes | no | no | no | opt |
@@ -792,19 +781,13 @@ flowchart LR
   "captured_at": "2026-03-15T14:20",
   "capture_position": { "lat": 48.12, "lng": 37.45 },
   "is_graphic": false,
-  "osa_id": null,
-  "publisher": { "name": "Frontline Channel", "platform": "telegram", "url": "https://t.me/channel" },
-  "license": null,
-  "origin": null,
   "links": [
     { "url": "https://t.me/channel/12345", "posted_at": "2026-03-15T18:05", "posted_at_precision": "instant", "snapshot_url": null },
     { "url": "https://x.com/mirror_handle/status/1234567890" }
   ],
   "tag_ids": ["uuid"],
   "upload_id": "uuid",
-  "media_id": null,
-  "media_credit": null,
-  "media_license": null
+  "media_id": null
 }
 ```
 
@@ -813,20 +796,14 @@ flowchart LR
 | `id` | A stored source of this event, to update in place. Omit it, or send `null`, to create a source. An id that is not one of the event's sources, or that repeats, is `source_not_found` |
 | `title` | Optional, at most 255 characters, stripped. `""` is no title |
 | `role` | Per-event evidence role: `direct` (the act while it happens), `indirect` (its direct consequences, after the fact), `context` (anything else), or `null` (not assessed). Defaults to `direct`. See [`data-model.md`](data-model.md#event_sources) |
-| `capture_device` | Optional capture device from OSA 0.3.0: `smartphone`, `camera` (a handheld or press camera), `static_camera` (CCTV or a webcam), `drone`, `aircraft` (a plane or a helicopter, historical aerial photos included), `satellite`, `dashcam`, `body_cam`, or `null` when unknown or not a capture (such as an article or official statement). Whether its file is a photo or a video is the file's own `kind` (`media.kind`) |
+| `capture_device` | Optional capture device from OSA 0.5.0: `smartphone`, `camera` (a handheld or press camera), `static_camera` (CCTV or a webcam), `drone`, `aircraft` (a plane or a helicopter, historical aerial photos included), `satellite`, `dashcam`, `body_cam`, or `null` when unknown or not a capture (such as an article or official statement). Whether its file is a photo or a video is the file's own `kind` (`media.kind`) |
 | `captured_at` | `YYYY-MM-DDTHH:MM`, read as UTC: when the media was captured. Optional |
 | `capture_position` | `{lat, lng}`: where a capture was shot from. Optional; a value out of range is `invalid_coordinates` |
 | `is_graphic` | `true` when the media shows death, injury or human remains. Defaults to `false`. On a stored source it only rises: `false` keeps a set flag, and only [`PATCH /admin/events/{id}/moderation`](#patch-admineventsidmoderation) clears it |
-| `osa_id` | Optional external OSA source UUID. Omitting it on an existing source preserves the stored value |
-| `publisher` | Optional `{name, platform?, url?}` object identifying the source publisher (`name` required, non-blank, up to 255 chars; `platform` up to 64 chars; `url` http or https). Omitting it on an existing source preserves the stored value |
-| `license` | Optional SPDX licence identifier or URL for the source, up to 255 characters. Omitting it on an existing source preserves the stored value |
-| `origin` | Optional `{tool, url?}` object identifying the originating OSA tool (`tool` matches `^[a-z0-9][a-z0-9._-]{0,63}$`; `url` http or https). Omitting it on an existing source preserves the stored value |
 | `links` | 0 to 10 URLs, each `{url, posted_at, posted_at_precision, snapshot_url}`. `url` is at most 2000 characters; `posted_at` (`YYYY-MM-DDTHH:MM` or full ISO instant, UTC) is when the media was posted there; `posted_at_precision` is `instant` (default) or `day`; `snapshot_url` is the link's [archived copy](#archived-copies). Each URL is stripped, and blanks and repeats are dropped before the count |
 | `tag_ids` | The source's tags, from the catalogue events use. An unknown id is ignored |
 | `upload_id` | A file you staged through [`POST /uploads`](#post-uploads). The write consumes it: the staged row becomes the source's file |
 | `media_id` | A stored file of one of this event's sources. The source's own file keeps it; another source's file is copied: a new file row on the same stored object, and the source takes that source's `is_graphic`. A file of another event is `source_media_not_found` |
-| `media_credit` | Optional rights-holder attribution line on the attached file, up to 500 characters. Blank strings store `null`. Omitting it on an existing or copied file keeps the stored value |
-| `media_license` | Optional SPDX licence identifier or URL for the attached file, up to 255 characters. Blank strings store `null`. Omitting it on an existing or copied file keeps the stored value |
 
 A source names one file, through `upload_id` or `media_id`, or none; both is a 422. Every other field outside this table is a 422 too. `/openapi.json` lists `SourceCreate` and `SourceLinkCreate` among its component schemas.
 
@@ -855,7 +832,6 @@ The error table every event form endpoint shares. Each endpoint section names wh
 | Status | Code | Case |
 |---|---|---|
 | 400 | `invalid_coordinates` | A coordinate out of range, or half of a pair, on the event or a source's `capture_position` |
-| 400 | `invalid_footprint` | A `location_footprint` geometry that is self-intersecting or has zero area |
 | 400 | `invalid_proof` | `proof` exceeds a [rich text](#rich-text) cap |
 | 400 | `proof_image_required` | No image in the final proof body |
 | 400 | `conflict_required` | No conflict |
@@ -873,12 +849,11 @@ The error table every event form endpoint shares. Each endpoint section names wh
 | 400 | `snapshot_url_invalid`, `snapshot_url_too_long`, `snapshot_url_not_https`, `snapshot_provider_not_allowed`, `snapshot_not_a_replay_url`, `snapshot_not_a_snapshot_code` | A rejected [archived copy](#archived-copies) |
 | 403 | | You are not the owner (where the endpoint is owner-only) |
 | 404 | `event_not_found` | Unknown or soft-deleted event |
-| 409 | `duplicate_osa_id` | Another event owned by you already carries that `osa_id` |
 | 409 | `invalid_state` | The row is not in a state this endpoint accepts |
 | 409 | `version_mismatch` | `POST /events/{id}/versions` only: the posted `version_no` is not the live version. Reload the event |
 | 413 | `upload_too_large` | The body exceeds the platform cap (`max_video_size + 10 MB`). The middleware checks it before the body is read, and the 413 carries CORS headers |
 | 422 | `too_many_files` | Over the [proof-image ceiling](#proof-image-ceiling) |
-| 422 | | A missing required field, an unknown field, a blank or over-255-character `title`, a malformed `occurred_date` or `occurred_time` (including an offset on `occurred_time`), or a `sources` entry that fails its schema: an unknown field, a value outside `role`, `capture_device` or `posted_at_precision`, an invalid `publisher` or `origin`, a URL over 2000 characters, a malformed instant, or both `upload_id` and `media_id` |
+| 422 | | A missing required field, an unknown field, a blank or over-255-character `title`, a malformed `occurred_date` or `occurred_time` (including an offset on `occurred_time`), or a `sources` entry that fails its schema: an unknown field, a value outside `role`, `capture_device` or `posted_at_precision`, a URL over 2000 characters, a malformed instant, or both `upload_id` and `media_id` |
 
 ### `POST /uploads` 🔒
 
@@ -1240,9 +1215,6 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
   "id": "uuid",
   "title": "Strike on depot, Donetsk",
   "coords": { "lat": 48.123, "lng": 37.456 },
-  "location_confidence": null,
-  "location_radius_m": null,
-  "location_footprint": null,
   "sources": [
     {
       "id": "uuid",
@@ -1252,10 +1224,6 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
       "captured_at": null,
       "capture_position": null,
       "is_graphic": false,
-      "osa_id": null,
-      "publisher": null,
-      "license": null,
-      "origin": null,
       "links": [
         {
           "url": "https://t.me/channel/12345",
@@ -1283,8 +1251,6 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
         "sha256": "f7c3bcd13f00e8a4b2d4e9b3f1a2c5d6e7f8901234567890abcdef1234567890",
         "original_sha256": null,
         "mime": "video/mp4",
-        "credit": null,
-        "license": null,
         "original_filename": "IMG_2034.MOV"
       },
       "warnings": []
@@ -1293,15 +1259,6 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
   "proof": "<p>Matched the ridgeline and the pylon.</p><img src=\"https://media.example/proof/…jpg\">",
   "occurred_date": "2026-03-15",
   "occurred_time": "14:30:00",
-  "times": [
-    { "id": "uuid", "value": "2026-03-15T14:30:00Z", "role": "occurred", "source_id": null, "confidence": null }
-  ],
-  "proof_points": [],
-  "topics": [],
-  "license": null,
-  "origin": null,
-  "withdrawn": null,
-  "osa_id": null,
   "created_at": "2026-03-16T09:42:00Z",
   "geolocated_at": "2026-03-16T09:42:00Z",
   "closed_at": null,
@@ -1330,10 +1287,6 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
 | Field | Meaning |
 |---|---|
 | `coords` | The subject point. `null` on a coordinate-less `requested` event; every `geolocated` row carries it |
-| `location_confidence`, `location_radius_m`, `location_footprint` | Optional OSA 0.3.0 location certainty (`certain`, `probable`, `possible` or `refuted`), positive radius in metres, and GeoJSON `Polygon` or `MultiPolygon` outline, each `null` when unset |
-| `times` | Ordered OSA 0.3.0 time statements (`occurred`, `observed` or `valid`) stored in [`event_times`](data-model.md#event_times); `occurred_date` and `occurred_time` project the first `occurred` entry |
-| `proof_points` | Ordered OSA 0.3.0 proof points (`landmark`, `candidate` or `camera`) stored in [`event_proof_points`](data-model.md#event_proof_points); `camera` rows stay synced with `sources[].capture_position` |
-| `topics`, `license`, `origin`, `withdrawn`, `osa_id` | Optional OSA 0.3.0 event metadata: Wikidata QID list, SPDX or URL licence, originating `{tool, url}`, `{at, reason}` withdrawal pair, and per-owner external OSA UUID |
 | `sources` | Every source, as `SourceRead`, in the order the last write posted. Empty on a detection that declared none. A published row always carries a `direct` or `indirect` source with a file |
 | `sources[].links` | The source's URLs, ordered by `posted_at` with unknown last. Each link carries `posted_at_precision` (`instant` or `day`) and `archived`: `url` is the snapshot, `provider` is `wayback`, `archive_today`, `ghostarchive` or `other`, and `archived_at` is when it was recorded (nullable). `null` until an analyst records one (see [`archival.md`](archival.md)) |
 | `tags`, `sources[].tags` | The event's tags and each source's, ordered by `name`, on every read that carries them |
@@ -1341,11 +1294,8 @@ A withheld event (`hidden_at` set by an admin, directly or by resolving a [conte
 | `sources[].media.role` | `source` for a source's file, `proof` for a proof image, derived from the row's parent. Every `MediaRead` carries it, `thumbnail` and snapshot `proof_media` included. Only a `source` image has `_hero` / `_thumb` derivatives, so read a `proof` `storage_url` as is |
 | `sources[].media.original_sha256` | Digest of the uploaded bytes before the metadata strip re-encoded them, or `null` when stored as received (videos, split GIF frames, or unchanged images) |
 | `sources[].media.mime` | Stored MIME type of the file, or `null` when unknown on legacy rows |
-| `sources[].media.credit` | Optional rights-holder credit line, or `null` |
-| `sources[].media.license` | Optional SPDX licence identifier or URL for the file itself, or `null` |
 | `sources[].role` | Per-event evidence role (`direct`, `indirect`, `context` or `null`) |
 | `sources[].capture_device` | One of the 8 OSA capture devices, or `null` when unknown or not a capture |
-| `sources[].osa_id`, `publisher`, `license`, `origin` | Optional OSA 0.3.0 provenance metadata on the source, each `null` when unset |
 | `sources[].warnings` | On a `satellite` or `aircraft` source, what keeps a reader from reopening its image. See [Imagery warnings](#imagery-warnings). Every write answers them too |
 | `detected_from_url` | The post an imported row came from; `null` for a human submit. Read from the event's [`event_detections`](data-model.md#event_detections) row. Not a source |
 | `detected_via` | The ingest entry that produced a machine detection: `bot`, `paste` or `archive`. Stamped once at creation; `null` for a human submit and for a machine row that names no entry. Read from the `event_detections` row |
@@ -2356,11 +2306,10 @@ A case groups events one analyst is credited on (as owner or [co-geolocator](#sh
 - **`invalid_description` (400):** the body exceeds a rich text cap, its projection is empty, or its projection exceeds 500 characters. A non-string `description` returns 422.
 - **What a case shows:** visible events (neither soft-deleted nor withheld) in `geolocated` or `detected`. The same predicate governs the item list, count, date range, mosaic, derived tag union, and add check.
 - **Order:** events order themselves by when they happened; collected sources keep an explicit `position`.
-- **OSA metadata:** cases accept optional `topics` (unique Wikidata QIDs `^Q[1-9][0-9]*$`), `tag_ids`, `conflict_ids`, `source_ids`, `license` (SPDX identifier or `http(s)://` URL), `origin` (`{"tool", "url"}`), `withdrawn` (`{"at", "reason"}`), and `osa_id` (UUID unique per owner).
 
 ### `POST /cases` 🔒
 
-Open a case, optionally carrying opening events, collected sources, and OSA metadata.
+Open a case, optionally carrying opening events and collected sources.
 
 **Body:**
 ```json
@@ -2368,14 +2317,7 @@ Open a case, optionally carrying opening events, collected sources, and OSA meta
   "title": "Zaporizhzhia plant",
   "description": "<p>Strikes and their aftermath at the plant, <strong>2025 to 2026</strong>.</p>",
   "event_ids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
-  "topics": ["Q110999040"],
-  "tag_ids": [],
-  "conflict_ids": [],
-  "source_ids": [],
-  "license": "CC-BY-4.0",
-  "origin": { "tool": "azimut", "url": "https://example.org/cases/1" },
-  "withdrawn": null,
-  "osa_id": null
+  "source_ids": []
 }
 ```
 
@@ -2384,14 +2326,7 @@ Open a case, optionally carrying opening events, collected sources, and OSA meta
 | `title` | string | yes | 1 to 255 characters after surrounding whitespace is stripped. |
 | `description` | string | yes | HTML, sanitized on the [rich text](#rich-text) rules. Its plain-text projection holds 1 to 500 characters. |
 | `event_ids` | array of UUIDs | no | Defaults to empty. At most 500 ids. |
-| `topics` | array of strings | no | Unique Wikidata QIDs matching `^Q[1-9][0-9]*$`. Defaults to empty. |
-| `tag_ids` | array of UUIDs | no | Tags attached directly to the case. Defaults to empty. |
-| `conflict_ids` | array of UUIDs | no | Conflicts attached directly to the case. Defaults to empty. |
 | `source_ids` | array of UUIDs | no | Existing sources to link in list order. Defaults to empty. |
-| `license` | string \| null | no | SPDX license identifier or `http(s)://` URL, up to 512 characters. |
-| `origin` | object \| null | no | `{"tool": "^[a-z][a-z0-9_]{0,63}$", "url": "http(s)://..."}` (`url` optional). |
-| `withdrawn` | object \| null | no | `{"at": "RFC3339", "reason": "non-empty string"}`. |
-| `osa_id` | UUID \| null | no | External OSA UUID, unique per owner when set. |
 
 A body without `title` or without `description` returns 422. Repeated ids collapse to one membership, and more than 500 `event_ids` returns 422. Each event id runs the checks of [`PUT /cases/{id}/events/{event_id}`](#put-casesideventsevent_id) in the same transaction: a refusal on any id fails the whole create.
 
@@ -2403,20 +2338,19 @@ A body without `title` or without `description` returns 422. Repeated ids collap
 | 400 | `invalid_description` |
 | 403 | One of `event_ids` does not credit you |
 | 404 | `event_not_found` or `source_not_found` |
-| 409 | `event_not_collectable`, or `duplicate_case_osa_id` |
-| 422 | `title` or `description` missing or invalid; invalid `topics`, `license`, `origin`, or `withdrawn`; or more than 500 `event_ids` |
+| 409 | `event_not_collectable` |
+| 422 | `title` or `description` missing or invalid, or more than 500 `event_ids` |
 
 ---
 
 ### `GET /cases/{id}` 🌐
 
-One case's full detail: owner, title, description, OSA metadata, tags, conflicts, counts, date range, and collected sources.
+One case's full detail: owner, title, description, derived tags, counts, date range, and collected sources.
 
 **Response 200:** a `CaseDetail` (extends `CaseRead` with `sources`).
 ```json
 {
   "id": "uuid",
-  "osa_id": null,
   "owner": { "id": "uuid", "username": "analyst", "avatar_url": "https://…/avatars/…jpg" },
   "title": "Zaporizhzhia plant",
   "description": "<p>Strikes and their aftermath at the plant, 2025 to 2026.</p>",
@@ -2425,15 +2359,10 @@ One case's full detail: owner, title, description, OSA metadata, tags, conflicts
     { "url": "https://…/uploads/…jpg", "kind": "image", "role": "source" },
     { "url": "https://…/uploads/…mp4", "kind": "video", "role": "source" }
   ],
-  "topics": ["Q110999040"],
   "tags": [
     { "id": "uuid", "name": "nuclear plant" },
     { "id": "uuid", "name": "power grid" }
   ],
-  "conflicts": [],
-  "license": "CC-BY-4.0",
-  "origin": { "tool": "azimut", "url": "https://example.org/cases/1" },
-  "withdrawn": null,
   "event_count": 12,
   "source_count": 1,
   "first_date": "2026-03-01",
@@ -2450,13 +2379,7 @@ Computed fields are calculated per read over the case's showable events and coll
 | Field | Meaning |
 |---|---|
 | `description_text` | Plain-text projection of `description` |
-| `topics` | Unique Wikidata QIDs attached to the case |
-| `tags` | Union of the case's own tags, its collected sources' tags, and the tags of its showable events and their sources (`TagRead`), ordered by `name` |
-| `conflicts` | Conflicts directly attached to the case (`ConflictRead`), ordered by `name` |
-| `license` | SPDX identifier or `http(s)://` URL for the case data, or `null` |
-| `origin` | Originating tool metadata (`{"tool", "url"}`), or `null` |
-| `withdrawn` | Withdrawal record (`{"at", "reason"}`), or `null` |
-| `osa_id` | External OSA UUID, or `null` |
+| `tags` | Union of the tags of the case's collected sources, its showable events, and their sources (`TagRead`), ordered by `name` |
 | `event_count` | Number of showable events in the case |
 | `source_count` | Number of collected sources linked to the case |
 | `sources` | Collected sources (`SourceRead`) ordered by `position` (`CaseDetail` only) |
@@ -2464,18 +2387,18 @@ Computed fields are calculated per read over the case's showable events and coll
 | `cover` | Zero to four tiles in item order, skipping graphic items, each using the item's card media (preferring an image over a video) |
 | `hidden_at` | Admin takedown timestamp; non-null only for admins reading a withheld case |
 
-A withheld case (`hidden_at`, see [`PATCH /admin/cases/{id}/moderation`](#patch-admincasesidmoderation)), a case [pending erasure](#delete-casesid), and a case whose owner is soft-deleted return 404 for everyone except admins. A withdrawn case (`withdrawn` non-null) leaves public listings and search and returns 404 for anonymous viewers and non-owners, while remaining readable by its owner and site admins.
+A withheld case (`hidden_at`, see [`PATCH /admin/cases/{id}/moderation`](#patch-admincasesidmoderation)), a case [pending erasure](#delete-casesid), and a case whose owner is soft-deleted return 404 for everyone except admins.
 
 **Errors:**
 | Code | Case |
 |------|------|
-| 404 | `case_not_found`: unknown, withheld, withdrawn (to non-owner), pending erasure, or owner soft-deleted |
+| 404 | `case_not_found`: unknown, withheld, pending erasure, or owner soft-deleted |
 
 ---
 
 ### `PATCH /cases/{id}` 🔒
 
-Update your case's title, description, and optional OSA metadata. Owner only. `title` and `description` are required on every edit; omitted optional fields (`topics`, `tag_ids`, `conflict_ids`, `source_ids`, `license`, `origin`, `withdrawn`, `osa_id`) keep their stored values.
+Update your case's title, description, and optional collected source list. Owner only. `title` and `description` are required on every edit; omitting `source_ids` keeps the stored collected sources.
 
 **Body:** `CaseUpdate` (the fields of [`POST /cases`](#post-cases) without `event_ids`).
 
@@ -2487,8 +2410,7 @@ Update your case's title, description, and optional OSA metadata. Owner only. `t
 | 400 | `invalid_description` |
 | 403 | Not your case |
 | 404 | `case_not_found` or `source_not_found` |
-| 409 | `duplicate_case_osa_id` |
-| 422 | `title` or `description` missing or invalid; or invalid OSA metadata |
+| 422 | `title` or `description` missing or invalid |
 
 ---
 
@@ -2708,8 +2630,6 @@ A site is a named area of interest that analysts monitor through dated satellite
   ],
   "upload_id": null,
   "media_id": null,
-  "media_credit": null,
-  "media_license": null,
   "note": "Revetments along the north apron."
 }
 ```
@@ -2721,8 +2641,6 @@ A site is a named area of interest that analysts monitor through dated satellite
 | `links` | 1 to 10 links, each `{url, posted_at, snapshot_url}`, on the rules of a source's [`links`](#sources) |
 | `upload_id` | A file you staged through [`POST /uploads`](#post-uploads), consumed by the write |
 | `media_id` | The file of a `satellite` source of a published, visible event, not flagged graphic. The source takes a new file row on the same stored object. Any other id is `source_media_not_found` |
-| `media_credit` | Optional rights-holder attribution line on the attached file, up to 500 characters |
-| `media_license` | Optional SPDX licence identifier or URL for the attached file, up to 255 characters |
 | `note` | Optional plain text of up to 500 characters on what the source shows. A blank string reads as absent |
 
 A site source names one file, through `upload_id` or `media_id`, or none; both is a 422, and so is any other field. The source must let a reader reopen it at its date: at least one link on a reopenable [imagery provider](imagery.md), or on an unlisted host with an archived copy. Otherwise the write is refused with `imagery_not_reopenable`. A filed source carries the [imagery warnings](#imagery-warnings) of an event's satellite source.
@@ -4600,11 +4518,11 @@ One Account Activity delivery.
 
 ## OSA exchange
 
-Export events, cases, and standalone sources as OSA 0.4.0 documents (`.osa.json`) or self-contained packages (`.osa.zip`), and import OSA 0.4.0 documents or packages into your account. Every exported document passes the OSA 0.4.0 schema and cross-reference validator before the API sends it. Every `.osa.zip` package contains `document.osa.json` and each stored source or proof file under `files/<sha256><ext>` whose digest matches the document.
+Export events, cases, and standalone sources as OSA 0.5.0 documents (`.osa.json`) or self-contained packages (`.osa.zip`), and import OSA 0.5.0 documents or packages into your account. Every exported document passes the OSA 0.5.0 schema and cross-reference validator before the API sends it. Every `.osa.zip` package contains `document.osa.json` and each stored source or proof file under `files/<sha256><ext>` whose digest matches the document.
 
 ### `GET /events/{id}/osa`
 
-Export one event as an OSA 0.4.0 document or package. Public for published visible events; private, unpublished, or withdrawn events require the owner, a credited geolocator, or an admin.
+Export one event as an OSA 0.5.0 document or package. Public for published visible events; private or unpublished events require the owner, a credited geolocator, or an admin.
 
 **Query:** `format` (`json`, default, or `zip`).
 
@@ -4617,7 +4535,7 @@ Export one event as an OSA 0.4.0 document or package. Public for published visib
 
 ### `GET /events/osa`
 
-Export matching events as an OSA 0.4.0 document or package. Accepts the standard event filters (`conflict`, `capture_device`, `role`, `tag`, `occurred_date_from`, `occurred_date_to`, `submitted_from`, `submitted_to`, `author`, `media`, `approved`, `approved_by`, `approved_by_org`, `has_coords`), plus `status`, `bbox`, `q`, `conflict_id`, `ids` (repeated UUIDs), and `format` (`json` or `zip`). Caps output at 500 events for JSON and 100 events for ZIP, skipping non-exportable rows.
+Export matching events as an OSA 0.5.0 document or package. Accepts the standard event filters (`conflict`, `capture_device`, `role`, `tag`, `occurred_date_from`, `occurred_date_to`, `submitted_from`, `submitted_to`, `author`, `media`, `approved`, `approved_by`, `approved_by_org`, `has_coords`), plus `status`, `bbox`, `q`, `conflict_id`, `ids` (repeated UUIDs), and `format` (`json` or `zip`). Caps output at 500 events for JSON and 100 events for ZIP, skipping non-exportable rows.
 
 **Response 200:** `application/json` (`vidit-events.osa.json`) or `application/zip` (`vidit-events.osa.zip`).
 
@@ -4627,7 +4545,7 @@ Export matching events as an OSA 0.4.0 document or package. Accepts the standard
 
 ### `GET /cases/{id}/osa`
 
-Export one case, its exportable events, and its collected sources as an OSA 0.4.0 document or package. Public for visible cases; withdrawn cases require the owner or an admin. Empty cases and cases with uncited collected sources export as valid OSA 0.4.0 documents.
+Export one case, its exportable events, and its collected sources as an OSA 0.5.0 document or package. Public for visible cases. Empty cases and cases with uncited collected sources export as valid OSA 0.5.0 documents.
 
 **Query:** `format` (`json`, default, or `zip`).
 
@@ -4639,7 +4557,7 @@ Export one case, its exportable events, and its collected sources as an OSA 0.4.
 
 ### `GET /sources/{id}/osa`
 
-Export one standalone source as an OSA 0.4.0 document (`events: []`, `sources: [...]`) or package. Public when the source is attached to at least one visible event, visible case, or visible site; otherwise requires the owner of an attached event, case, or site, or an admin.
+Export one standalone source as an OSA 0.5.0 document (`events: []`, `sources: [...]`) or package. Public when the source is attached to at least one visible event, visible case, or visible site; otherwise requires the owner of an attached event, case, or site, or an admin.
 
 **Query:** `format` (`json`, default, or `zip`).
 
@@ -4652,11 +4570,11 @@ Export one standalone source as an OSA 0.4.0 document (`events: []`, `sources: [
 
 ### `POST /osa/import` 🔒
 
-Import an OSA 0.4.0 document or `.osa.zip` package into your account, including standalone-source documents (`events: []`, `sources: [...]`). Authenticate with a session cookie plus `X-CSRF-Token`, or with `Authorization: Bearer vdt_...` (no CSRF header required).
+Import an OSA 0.5.0 document or `.osa.zip` package into your account, including standalone-source documents (`events: []`, `sources: [...]`). Authenticate with a session cookie plus `X-CSRF-Token`, or with `Authorization: Bearer vdt_...` (no CSRF header required).
 
 **Accepted content types:**
 
-- `application/json`: raw OSA 0.4.0 JSON body (up to 10 MiB).
+- `application/json`: raw OSA 0.5.0 JSON body (up to 10 MiB).
 - `application/zip`: raw `.osa.zip` archive body (up to 100 MiB).
 - `multipart/form-data`: a `file` upload containing `.osa.json` or `.osa.zip`, plus an optional `conflict_id` form field.
 
@@ -4667,7 +4585,7 @@ Import an OSA 0.4.0 document or `.osa.zip` package into your account, including 
 - Existing events and cases of your account match by `osa_id` (or record `id`). An incoming `updated_at` newer than the stored timestamp updates the record (filing a new version snapshot on published events); an equal or older timestamp skips it.
 - Bundled image files under `files/` have metadata stripped on storage and record `original_sha256` when re-encoded.
 - New events that meet the publish floor (coordinates, a matched conflict, a direct or indirect source file, and a proof image) land as `geolocated`. All other new events land as `detected` with a warning describing what is missing.
-- Unknown `prefix:key` OSA extension fields persist on events, sources, times, proof points, cases, and case source references for round-trip export.
+- Passive OSA 0.5.0 fields that Vidit does not query or edit (`location.confidence`, `location.radius_m`, `location.footprint`, `time` statements, `proof.points`, `topics`, `license`, `origin`, `publisher`, and file `credit`/`license`) and unknown `prefix:key` extensions persist in `osa_extensions` JSONB for lossless round-trip export.
 
 **Response 200:**
 
@@ -4686,7 +4604,7 @@ Import an OSA 0.4.0 document or `.osa.zip` package into your account, including 
 | 413 | `osa_archive_too_large` | JSON body, ZIP archive, or uncompressed contents exceed the size limit |
 | 415 | `unsupported_osa_media_type` | Unsupported `Content-Type` header |
 | 422 | `invalid_osa_archive` | Corrupt ZIP, path traversal, symbolic link, or compression ratio guard triggered |
-| 422 | `invalid_osa_document` | Invalid JSON or OSA 0.4.0 schema/rule failure (`detail.errors` lists each `code`, `path`, and `message`) |
+| 422 | `invalid_osa_document` | Invalid JSON or OSA 0.5.0 schema/rule failure (`detail.errors` lists each `code`, `path`, and `message`) |
 
 ---
 

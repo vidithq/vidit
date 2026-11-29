@@ -110,8 +110,7 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
   const canExport =
     onEventPage &&
     isEventOsaExportable(event) &&
-    (event.status === "geolocated" || canSeePrivateExport) &&
-    (!event.withdrawn || canSeePrivateExport);
+    (event.status === "geolocated" || canSeePrivateExport);
   // The asker's Edit opens the same form, so the asker gets Edit alone.
   const canGeolocate = !onEventPage && isOpenRequest && !canEdit;
 
