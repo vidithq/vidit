@@ -102,7 +102,7 @@ make test        # backend pytest
 
 ### Prerequisites
 
-- Docker (for PostgreSQL + PostGIS; local dev runs `postgis/postgis:16-3.4`, see [`docs/backups.md`](docs/backups.md))
+- Docker (for PostgreSQL + PostGIS; local dev runs `postgis/postgis:16-3.4`, see [`docs/engineering.md`](docs/engineering.md#local-environment))
 - Python 3.12+ and [uv](https://github.com/astral-sh/uv)
 - Node.js 20+ and npm
 
@@ -112,7 +112,7 @@ make test        # backend pytest
 
 ### Bootstrap an account
 
-`make seed` creates `admin@vidit.app` / `admin` directly and loads synthetic archive detections. To exercise the real invite + registration flow:
+`make seed` runs `backend/scripts/seed_dev.py` to create `admin@vidit.app` / `admin` directly and load synthetic archive detections. To exercise the real invite + registration flow:
 
 1. Set `ADMIN_EMAILS=<your-email>` in `backend/.env` so your account auto-promotes to admin on first login.
 2. Get an invite code: sign in as the mock admin created by `make seed` and mint one from the `/admin` panel.

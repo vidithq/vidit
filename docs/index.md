@@ -12,7 +12,6 @@ Technical reference for Vidit, an open-source OSINT/GEOINT geolocation archive f
 - [**Conflicts**](conflicts.md): armed-conflict referential and daily sync.
 - [**Engineering**](engineering.md): architecture layering, hand-kept mirrors, local environment, CI test suites, deployment roles, and runtime particularities.
 - [**Design**](design.md): UI architecture, theme tokens, primitive catalog, and design decisions.
-- [**Backups**](backups.md): backup pipeline, restore drill, and recovery posture.
 
 ## Live API contract and releases
 

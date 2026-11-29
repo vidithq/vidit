@@ -37,7 +37,7 @@ flowchart TB
 
 ### Backend layering
 
-Backend dependencies flow strictly upward through a five-layer acyclic DAG: `core` -> `models` -> `schemas` -> `services` -> `routers`. [`backend/tests/test_architecture.py`](../backend/tests/test_architecture.py) enforces this DAG via AST Tarjan SCC analysis (every SCC has size 1), blocks private `app.*` imports from `backend/scripts/`, forbids cross-imports between `test_*.py` modules, and requires shared fixtures (`make_user`, `db`, `client`, `fresh_invite`, `live_limiter`) to live in [`backend/tests/conftest.py`](../backend/tests/conftest.py).
+Backend dependencies flow strictly upward through a five-layer acyclic DAG: `core` -> `models` -> `schemas` -> `services` -> `routers`. [`backend/tests/test_architecture.py`](../backend/tests/test_architecture.py) enforces structural checks via AST and OpenAPI inspection: Tarjan SCC cycle detection (every SCC has size 1), the unidirectional layer DAG, no `asyncio.run` or `asyncio.to_thread` in `app/`, no `SessionLocal` or `points_cache` in `routers/`, and complete `ErrorCode` plus typed OpenAPI schemas (`EventSnapshotRead`, `MapPointItem`, `ExternalLinksRead`).
 
 | Layer | Responsibility | Invariant |
 |---|---|---|
@@ -156,7 +156,8 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 
 ## Local environment
 
-- **PostGIS and dump restore:** `docker-compose.yml` runs `postgis/postgis:16-3.4` (`vidit-db`, port `5432`), matching production PostgreSQL 16 + PostGIS 3 so dumps restore locally without extension or archive mismatches ([`backups.md`](backups.md#restoring-from-a-backup)).
+- **PostGIS and dump compatibility:** `docker-compose.yml` runs `postgis/postgis:16-3.4` (`vidit-db`, port `5432`), matching production PostgreSQL 16 + PostGIS 3 and the six extensions Vidit uses (`postgis`, `postgis_topology`, `postgis_tiger_geocoder`, `fuzzystrmatch`, `unaccent`, `pg_trgm`).
+- **Dev seed:** `make seed` runs `backend/scripts/seed_dev.py` to create a local admin account (`admin@vidit.app`) and load synthetic archive detections.
 - **Environment files:** Copy `backend/.env.example` to `backend/.env` and `frontend/.env.local.example` to `frontend/.env.local`. Optional `REPORT_NOTIFY_EMAIL` sends an email per filed content report.
 - **Test database isolation:** `backend/tests/conftest.py` migrates a template database `<db>_test_tpl` to Alembic head and clones `<db>_test_<worker>` per xdist worker (or `<db>_test_serial` serially), never touching the dev database `DATABASE_URL` names. Each test process writes media to an isolated temporary directory cleaned up at exit.
 - **Multiple frontends against one backend:** Local CORS allows `localhost:<port>` (`http` or `https`) via `cors_origin_regex` ([`backend/app/config.py`](../backend/app/config.py)), so multiple worktrees or ports can share one `:8000` backend (`NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1 npx next dev -p 3030`). `effective_cors_origin_regex` automatically drops this localhost regex whenever `DATABASE_URL` points to a non-local host so production relies strictly on `CORS_ORIGINS`.
@@ -169,7 +170,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 
 Workflow definitions live in [`.github/workflows/`](../.github/workflows/):
 
-- [`ci.yml`](../.github/workflows/ci.yml): runs on every PR and push to `main` with no path filters so required checks always report. Covers backend lint/type-check/vulture, sharded backend pytest + `alembic check`, frontend lint/tsc/knip/palette-check/vitest/next-build, narrow-viewport Playwright e2e, OpenAPI type/constant drift (`make gen-api-types`), and `jscpd` + design-doc size hygiene.
+- [`ci.yml`](../.github/workflows/ci.yml): runs on every PR and push to `main` with no path filters so required checks always report. Covers `backend-lint` (ruff, mypy, vulture), sharded backend pytest plus `alembic check` (`backend-test-shard` -> `backend-test`), one `frontend` job (ESLint, `tsc --noEmit`, `knip`, `palette:check`, Vitest, `next build`), parallel narrow-viewport Playwright smoke tests (`frontend-e2e`), OpenAPI type and constant drift (`api-types` via `make gen-api-types`), and `hygiene` (`jscpd` plus reference-doc byte budgets for `design.md`, `api.md`, `data-model.md`, `engineering.md`, and `ingestion.md`).
 - [`codeql.yml`](../.github/workflows/codeql.yml): Python and TypeScript `security-extended` scanning on PRs, pushes to `main`, and weekly schedule (skipped automatically on private forks).
 - [`pr-title.yml`](../.github/workflows/pr-title.yml): Conventional Commits title check (separate workflow so title edits do not re-run tests).
 
@@ -177,14 +178,7 @@ Dependabot ([`.github/dependabot.yml`](../.github/dependabot.yml)) opens grouped
 
 ## Backend test shards
 
-The backend suite runs across three parallel CI runners (`backend-test-shard` matrix with `fail-fast: false`) aggregated by the required `Backend tests` check (`backend-test`, `if: always()`). `pytest-split` distributes tests across shards using `least_duration` and [`backend/.test_durations`](../backend/.test_durations); missing tests default to the average duration. Inside each shard, `pytest -n 4 --dist worksteal` spreads slow parameterized tests (such as `test_rate_limits.py`) across all workers.
-
-Refresh `backend/.test_durations` when shard runtimes drift apart (run the full suite against local PostGIS because `--clean-durations` drops tests not executed):
-
-```bash
-cd backend
-uv run pytest -n auto --dist worksteal --store-durations --clean-durations
-```
+The backend suite runs across three parallel CI runners (`backend-test-shard` matrix with `fail-fast: false`) aggregated by the required `Backend tests` check (`backend-test`, `if: always()`). `pytest-split` distributes tests across the three shards using `least_duration` without a committed durations file. Inside each shard, `pytest -n 4 --dist worksteal` spreads slow parameterized tests (such as `test_rate_limits.py`) across all four workers.
 
 ## Narrow-viewport smoke tests
 
@@ -212,15 +206,15 @@ Releases use annotated tags on `main` and GitHub Releases (no separate changelog
 
 Nothing deploys automatically on merge to `main`; operators deploy a specific release tag:
 
-1. Snapshot the database if the tag includes a migration ([`backups.md`](backups.md#manual-snapshot-and-rollback)).
+1. Take a database dump before deploying if the tag includes a migration.
 2. Build the backend image from `backend/` at the tag (`backend/.dockerignore` excludes local `.env`, `.venv`, and local media).
 3. Run the `migrate` role once. Abort if it exits non-zero.
 4. Roll `api` (healthcheck `GET /health`), `worker`, and scheduled jobs (`sync-conflicts`, optional `update-map`) to the new image.
 5. Build and deploy `frontend/` at the same tag with build-time `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_MEDIA_HOST`, optional `NEXT_PUBLIC_MAP_ASSETS_URL`, `NEXT_PUBLIC_DEMO_VIDEO_URL`, `NEXT_PUBLIC_BUILD_VERSION`, `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_VERCEL_ANALYTICS`).
 
-Roll back code by redeploying the previous tag without running `migrate`; roll back migrations per [`backups.md`](backups.md#manual-snapshot-and-rollback).
+**Database dumps and rollback:** Pin `pg_dump` to PostgreSQL 16 to match the server major version (newer `pg_dump` versions write archive formats PostgreSQL 16 `pg_restore` cannot read). Dump with `pg_dump --format=custom --no-owner --no-acl` and restore with `pg_restore --clean --if-exists --no-owner --no-acl` into a target database carrying the six stock `postgis/postgis:16-3.4` extensions (`postgis`, `postgis_topology`, `postgis_tiger_geocoder`, `fuzzystrmatch`, `unaccent`, `pg_trgm`); avoid adding extensions outside that image. Roll back code by redeploying the previous tag without running `migrate`. Undo a single migration above the baseline with `alembic downgrade -1` from the backend image, or restore from the pre-migration dump.
 
-**Media bucket requirements:** Enable S3 versioning and Object Lock, front with a CDN (`CLOUDFRONT_DOMAIN`), allow CORS `GET`/`HEAD` plus presigned `POST` (`Content-Type`, expose `ETag`) from the frontend origin, configure lifecycle expiry on `archive-imports/`, and grant IAM object permissions plus cross-region replication ([`backups.md`](backups.md#media-replication)) across prefixes `uploads/`, `proof/`, `archive-imports/`, `detected/`, and `avatars/`.
+**Media bucket requirements:** Enable S3 versioning and Object Lock, front with a CDN (`CLOUDFRONT_DOMAIN`), allow CORS `GET`/`HEAD` plus presigned `POST` (`Content-Type`, expose `ETag`) from the frontend origin, abort incomplete multipart uploads after 7 days bucket-wide, and expire both current objects and noncurrent versions under `archive-imports/` after 7 days. Grant IAM object permissions across prefixes `uploads/`, `proof/`, `archive-imports/`, `detected/`, and `avatars/`. Replicate `uploads/`, `proof/`, `detected/`, and `avatars/` to a replica bucket in another region with delete-marker replication off; exclude `archive-imports/`. Any new content prefix added in code requires matching IAM permissions and replication rules.
 
 **Reverse proxy:** Set `TRUSTED_PROXY_HOPS` to match the proxies appending to `X-Forwarded-For`, and disable bot challenges on the API host so frontend SSR share-card fetches (`frontend/src/app/_og/data.ts`) do not fail.
 

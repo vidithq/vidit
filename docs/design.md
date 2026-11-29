@@ -257,7 +257,7 @@ Each UI job has one primitive. Use it everywhere; lint fails on raw HTML control
 - imports of retired primitives (`AccountPicker`, `OptionPicker`, `ChipBucket`, `Disclosure`);
 - layer violations (`types` -> `lib` -> `hooks` / `contexts` -> `components/ui` -> `components/records` -> features -> `app`), domain imports in `components/ui/`, non-event record imports from `event/` or `event-form/` instead of `components/records/`, missing explicit `useEffect` dependency arrays, and calls to raw `fetch`, formatting, `localStorage`, or object URL helpers outside `lib/api.ts`, `lib/format.ts`, `lib/clientStorage.ts`, and `lib/files.ts`.
 
-`frontend-lint` runs `npm run knip` and [`scripts/check-palette-coverage.mjs`](../frontend/scripts/check-palette-coverage.mjs) (`npm run palette:check`). The coverage script parses TypeScript AST imports (`import type` excluded) across `src/` so every `components/ui/` component and `styles.ts`/`form-styles.ts` constant heads a `/palette` entry in its computed tier (`low` vs `high`) with no single-consumer primitive.
+The `frontend` CI job runs `npm run knip` and [`scripts/check-palette-coverage.mjs`](../frontend/scripts/check-palette-coverage.mjs) (`npm run palette:check`). The coverage script parses TypeScript AST imports (`import type` excluded) across `src/` so every `components/ui/` component and `styles.ts`/`form-styles.ts` constant heads a `/palette` entry in its computed tier (`low` vs `high`) with no single-consumer primitive.
 
 ### Build on shared primitives
 
