@@ -243,7 +243,7 @@ test.describe("submit", () => {
     await expect(page).toHaveURL(/\/submit\?mode=bulk$/);
     await page.getByRole("button", { name: "Back" }).click();
     await expect(page).toHaveURL(/\/submit$/);
-    await expect(cards).toHaveCount(7);
+    await expect(cards).toHaveCount(8);
     await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
     // That Back was a step through the history, so Forward reopens the path.
     await page.goForward();
@@ -252,7 +252,7 @@ test.describe("submit", () => {
     await page.goto("/submit?mode=bulk");
     await page.getByRole("button", { name: "Back" }).click();
     await expect(page).toHaveURL(/\/submit$/);
-    await expect(cards).toHaveCount(7);
+    await expect(cards).toHaveCount(8);
   });
 
   test("keeps the form's draft through a trip to the chooser", async ({ page }) => {
