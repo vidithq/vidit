@@ -192,7 +192,7 @@ export const SUBMIT_PATHS = [
     preview: SINGLE_PREVIEW,
   },
   {
-    href: submitHref("single"),
+    href: submitHref("single", "request"),
     icon: <Megaphone {...GLYPH} />,
     title: "Request",
     note: "You have the footage, not the place.",

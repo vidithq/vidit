@@ -65,6 +65,8 @@ interface LinkListInputProps<R> {
   columns?: LinkListColumn<R>[];
   /** Under the row while it is expanded (`toggle`), across the whole row. */
   expansion?: (row: LinkListRow<R>) => ReactNode;
+  /** Suppresses trailing columns and expansion on blank rows (and column headers when all rows are blank). */
+  isRowBlank?: (row: R) => boolean;
 }
 
 export function LinkListInput<R>({
@@ -83,9 +85,11 @@ export function LinkListInput<R>({
   heading = "Links",
   columns = [],
   expansion,
+  isRowBlank,
 }: LinkListInputProps<R>) {
   const atCap = rows.length >= max;
   const lower = itemLabel.toLowerCase();
+  const trailingBlank = rows.length > 0 && urlOf(rows[rows.length - 1]).trim() === "";
 
   // Every row starts closed; the flags move with the rows on a removal.
   const [expanded, setExpanded] = useState<boolean[]>([]);
@@ -101,10 +105,13 @@ export function LinkListInput<R>({
     toggle: () => setExpanded(expandedNow.map((on, idx) => (idx === i ? !on : on))),
   });
 
+  const rowBlank = (row: R) => isRowBlank?.(row) ?? false;
+  const activeColumns = columns.length > 0 && rows.some((row) => !rowBlank(row)) ? columns : [];
+
   // One track list for the header and every row: each row is a subgrid of the list, so
   // a column keeps one width down the list whatever its cells hold.
   const tracks = {
-    "--link-tracks": ["minmax(0,1fr)", ...columns.map((c) => c.width), "auto"].join(" "),
+    "--link-tracks": ["minmax(0,1fr)", ...activeColumns.map((c) => c.width), "auto"].join(" "),
   } as CSSProperties;
 
   return (
@@ -119,80 +126,87 @@ export function LinkListInput<R>({
           <div className="@xl:col-span-full @xl:grid @xl:grid-cols-subgrid">
             <span className={cn(LABEL_TEXT, invalid && FORM_INVALID_LABEL)}>{heading}</span>
             {rows.length > 0 &&
-              columns.map((column) => (
+              activeColumns.map((column) => (
                 <span key={column.header} aria-hidden className={cn(LABEL_TEXT, "hidden @xl:block")}>
                   {column.header}
                 </span>
               ))}
           </div>
-          {rows.map((row, i) => (
-            // Index key: rows have no identity (a URL is edited per character and may
-            // repeat while typing), and every field is controlled.
-            <div
-              key={i}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-neutral-800 p-2 @xl:col-span-full @xl:grid-cols-subgrid @xl:border-0 @xl:p-0"
-            >
-              <Input
-                ref={(el) => {
-                  if (el && focusRow.current === i) {
-                    focusRow.current = null;
-                    el.focus();
-                  }
-                }}
-                type="url"
-                maxLength={maxLength}
-                value={urlOf(row)}
-                onChange={(e) => slot(i).update(withUrl(row, e.target.value))}
-                placeholder={placeholder}
-                aria-label={`${itemLabel} ${i + 1}`}
-                invalid={invalid && urlOf(row).trim() === ""}
-              />
-              {columns.length > 0 && (
-                // A card's second line; on a wide list the cells sit in the row's own tracks.
-                <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-2 @xl:contents">
-                  {columns.map((column) => (
-                    <div
-                      key={column.header}
-                      className="min-w-0"
-                      style={column.width === "auto" ? undefined : { flex: `1 0 min(${column.width}, 100%)` }}
-                    >
-                      {column.cell(slot(i))}
-                    </div>
-                  ))}
-                </div>
-              )}
-              <RemoveButton
-                label={`Remove ${lower} ${i + 1}`}
-                className="col-start-2 row-start-1 @xl:col-start-auto @xl:row-start-auto"
-                onClick={() => {
-                  onChange(rows.filter((_, idx) => idx !== i));
-                  setExpanded(expandedNow.filter((_, idx) => idx !== i));
-                }}
-              />
-              {expandedNow[i] && expansion && (
-                <div className="col-span-full">{expansion(slot(i))}</div>
-              )}
-            </div>
-          ))}
+          {rows.map((row, i) => {
+            const isBlank = rowBlank(row);
+            const showColumns = !isBlank && activeColumns.length > 0;
+            return (
+              // Index key: rows have no identity (a URL is edited per character and may
+              // repeat while typing), and every field is controlled.
+              <div
+                key={i}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-neutral-800 p-2 @xl:col-span-full @xl:grid-cols-subgrid @xl:border-0 @xl:p-0"
+              >
+                <Input
+                  ref={(el) => {
+                    if (el && focusRow.current === i) {
+                      focusRow.current = null;
+                      el.focus();
+                    }
+                  }}
+                  type="url"
+                  maxLength={maxLength}
+                  value={urlOf(row)}
+                  onChange={(e) => slot(i).update(withUrl(row, e.target.value))}
+                  placeholder={placeholder}
+                  aria-label={`${itemLabel} ${i + 1}`}
+                  invalid={invalid && urlOf(row).trim() === ""}
+                  className={cn(isBlank && activeColumns.length > 0 && "@xl:col-[1/-2]")}
+                />
+                {showColumns && (
+                  // A card's second line; on a wide list the cells sit in the row's own tracks.
+                  <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-2 @xl:contents">
+                    {activeColumns.map((column) => (
+                      <div
+                        key={column.header}
+                        className="min-w-0"
+                        style={column.width === "auto" ? undefined : { flex: `1 0 min(${column.width}, 100%)` }}
+                      >
+                        {column.cell(slot(i))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <RemoveButton
+                  label={`Remove ${lower} ${i + 1}`}
+                  className="col-start-2 row-start-1 @xl:col-start-auto @xl:row-start-auto"
+                  onClick={() => {
+                    onChange(rows.filter((_, idx) => idx !== i));
+                    setExpanded(expandedNow.filter((_, idx) => idx !== i));
+                  }}
+                />
+                {!isBlank && expandedNow[i] && expansion && (
+                  <div className="col-span-full">{expansion(slot(i))}</div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        <Button
-          action="add"
-          variant="secondary"
-          disabled={atCap}
-          aria-label={addName}
-          onClick={() => {
-            focusRow.current = rows.length;
-            onChange([...rows, blank()]);
-            setExpanded([...expandedNow, false]);
-          }}
-        >
-          {addText ?? `Add ${lower}`}
-        </Button>
-        {atCap && <span className="text-xs text-neutral-500">{max} maximum.</span>}
-      </div>
+      {!trailingBlank && (
+        <div className="flex items-center gap-2">
+          <Button
+            action="add"
+            variant="ghost"
+            disabled={atCap}
+            aria-label={addName}
+            onClick={() => {
+              focusRow.current = rows.length;
+              onChange([...rows, blank()]);
+              setExpanded([...expandedNow, false]);
+            }}
+          >
+            {addText ?? `Add ${lower}`}
+          </Button>
+          {atCap && <span className="text-xs text-neutral-500">{max} maximum.</span>}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import type { ReactNode } from "react";
+
 import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { RECORD_SECTIONS } from "@/components/records/SectionHeader";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
@@ -10,7 +13,7 @@ import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { SourceLabel } from "@/components/ui/SourceLabel";
 import { LIST_TILE } from "@/components/ui/form-styles";
-import type { ReactNode } from "react";
+import { TAPPABLE_HOVER } from "@/components/ui/styles";
 
 import { cn } from "@/lib/cn";
 import { formatInstant, formatInstantOrDate, safeHostname } from "@/lib/format";
@@ -30,16 +33,19 @@ import { SourcesRow } from "./SourcesRow";
 const SNAPSHOT_SOURCE_ID_RE = /^v\d+-\d+$/;
 
 /**
- * One source of an event on a reading surface, read like the event's Details card: its file
- * (behind its own graphic gate when this source is flagged) or a *No file* box, then one row
- * each for the title, level, kind (with the file's kind), links, post time, capture time, capture
- * position and tags, the order of the editor's fields. A row with no value drops out. A context source
- * without a file has no file area at all: a URL alone (an article, a statement) is no gap.
+ * One source of an event on a reading surface, read like the event's Details card: its title (or
+ * position name when untitled) in the header, its file (behind its own graphic gate when this
+ * source is flagged) or a *No file* box, then one row each for role, capture device (with the
+ * file's kind), links, post time, capture time, capture position and tags, in the order of the
+ * editor's fields. A row with no value drops out. A context source without a file has no file area
+ * at all: a URL alone (an article, a statement) is no gap.
  *
  * `compact` is the map panel's density: `thumbnail` media and bare rows in a `LIST_TILE`.
  * `wide` is for a block that owns the whole sources area: the file grows and sits left of the
- * rows once the card is wide enough. A site's source adds its own rows as `children` and its map
- * control as `actions`, which head the card under its name like a source editor's.
+ * rows once the card is wide enough. Passing `href` makes the card clickable with a stretched
+ * cover link while interactive children stay lifted at `z-20`. A site's source adds its own rows
+ * as `children` and its map control as `actions`, which head the card under its name like a source
+ * editor's.
  */
 export function SourceBlock({
   source,
@@ -48,6 +54,7 @@ export function SourceBlock({
   compact = false,
   wide = false,
   name = sourceName(index),
+  href,
   actions,
   className,
   children,
@@ -59,23 +66,40 @@ export function SourceBlock({
   alt: string;
   compact?: boolean;
   wide?: boolean;
-  /** The card's accessible name, and its visible title when `actions` head the card. */
+  /** The card's accessible name, and its fallback heading when the source has no title. */
   name?: string;
+  /** Optional link target covering the card with a stretched link. */
+  href?: string;
   /** Controls on the card, in a header with its name (`SourceHeader`). */
   actions?: ReactNode;
   className?: string;
   /** More rows, after the source's own. */
   children?: ReactNode;
 }) {
-  const file = source.media === null && !isEvidenceRole(source.role) ? null : (
-    <MediaGallery
-      media={source.media}
-      alt={alt}
-      compact={compact}
-      isGraphic={source.is_graphic}
-      grow={wide}
+  const heading = source.title?.trim() || name;
+  const cover = href ? (
+    <Link
+      href={href}
+      aria-label={heading}
+      className="absolute inset-0 z-10 m-0 rounded-[inherit] border-0"
     />
-  );
+  ) : null;
+  const mediaGallery =
+    source.media === null && !isEvidenceRole(source.role) ? null : (
+      <MediaGallery
+        media={source.media}
+        alt={alt}
+        compact={compact}
+        isGraphic={source.is_graphic}
+        grow={wide}
+      />
+    );
+  const file =
+    mediaGallery && source.media ? (
+      <div className="relative z-20">{mediaGallery}</div>
+    ) : (
+      mediaGallery
+    );
   const rows = (
     <>
       <SourceRows source={source} name={name} compact={compact} />
@@ -84,7 +108,12 @@ export function SourceBlock({
   );
   if (compact) {
     return (
-      <section aria-label={name} className={cn(LIST_TILE, "space-y-2 text-sm")}>
+      <section
+        aria-label={name}
+        className={cn(LIST_TILE, "relative space-y-2 text-sm", href && TAPPABLE_HOVER)}
+      >
+        {cover}
+        <SourceHeader as="h4" name={heading} />
         {file}
         {rows}
       </section>
@@ -111,23 +140,42 @@ export function SourceBlock({
   return (
     <DetailCard
       label={name}
-      header={headerActions && <SourceHeader name={name} actions={headerActions} />}
+      cover={cover}
+      header={<SourceHeader name={heading} actions={headerActions} />}
       lead={file}
       leadBeside={wide}
-      className={className}
+      className={cn(href && "relative", href && TAPPABLE_HOVER, className)}
     >
       {rows}
     </DetailCard>
   );
 }
 
-/** A source card's header: its name, then its controls at the right end. A source editor and a
- *  site's source block share it. */
-export function SourceHeader({ name, actions }: { name: string; actions?: ReactNode }) {
+/** A source card's header: its title (or editable title field), then its controls at the right
+ *  end. A source block and a source editor share it. */
+export function SourceHeader({
+  as: Heading = "h3",
+  name,
+  titleField,
+  actions,
+}: {
+  as?: "h3" | "h4";
+  name?: string;
+  titleField?: ReactNode;
+  actions?: ReactNode;
+}) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-sm font-medium text-neutral-200">{name}</h3>
-      <div className="flex flex-wrap items-center gap-1">{actions}</div>
+      {titleField ? (
+        <div className="min-w-0 flex-1 basis-44">{titleField}</div>
+      ) : (
+        <Heading className="min-w-0 text-sm font-medium text-neutral-200 [overflow-wrap:anywhere]">
+          {name}
+        </Heading>
+      )}
+      {actions && (
+        <div className="relative z-20 flex shrink-0 flex-wrap items-center gap-1">{actions}</div>
+      )}
     </header>
   );
 }
@@ -145,7 +193,6 @@ function SourceRows({
   const position = source.capture_position;
   return (
     <>
-      {source.title && <DetailRow {...SOURCE_FIELDS.title} value={source.title} compact={compact} />}
       {source.role && (
         <DetailRow {...SOURCE_FIELDS.role} compact={compact} align="center">
           <Pill tone="neutral">{ROLE_LABELS[source.role]}</Pill>
@@ -164,7 +211,9 @@ function SourceRows({
           align="center"
           wrapLabel
         >
-          <CoordinateValue lat={position.lat} lng={position.lng} compact />
+          <div className="relative z-20 ml-auto shrink-0">
+            <CoordinateValue lat={position.lat} lng={position.lng} compact />
+          </div>
         </DetailRow>
       )}
       {source.tags.length > 0 && (
@@ -195,7 +244,7 @@ function LinksRow({
       compact={compact}
       align="start"
     >
-      <ul className="space-y-1.5 text-right" aria-label={`Links of ${name}`}>
+      <ul className="relative z-20 space-y-1.5 text-right" aria-label={`Links of ${name}`}>
         {links.map((link, i) => (
           <li key={link.url} className="flex items-center justify-end">
             <SourceLabel url={link.url} variant="link" className="text-sm" />
@@ -213,11 +262,12 @@ function LinksRow({
 const postedText = (postedAt: string | null): string =>
   postedAt ? formatInstantOrDate(postedAt) : "Unknown";
 
-/** When the file went up at each link, apart from the capture time under it. Links posted at the
- *  same time read as one value; otherwise each line names its link's host. */
+/** When the file went up at each link, apart from the capture time under it. Omitted when no link
+ *  has a post time. Links posted at the same time read as one value; otherwise each line names its
+ *  link's host. */
 function PostedRow({ source, compact }: { source: Source; compact: boolean }) {
   const links = source.links;
-  if (links.length === 0) return null;
+  if (links.length === 0 || links.every((link) => link.posted_at === null)) return null;
   const times = new Set(links.map((link) => link.posted_at));
   if (times.size === 1) {
     return <DetailRow {...SOURCE_FIELDS.posted} compact={compact} value={postedText(links[0].posted_at)} />;
@@ -249,7 +299,7 @@ function CapturedRow({ source, compact }: { source: Source; compact: boolean }) 
 /** What a caller adds to one block of `SourceBlocks`: a site source's name, rows and map control. */
 export type SourceBlockExtras = Pick<
   Parameters<typeof SourceBlock>[0],
-  "name" | "actions" | "className" | "children"
+  "name" | "href" | "actions" | "className" | "children"
 >;
 
 /**

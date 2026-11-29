@@ -2,27 +2,32 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useAuth } from "@/test/authStub";
-import { navState, push, replace } from "@/test/navigationStub";
+import { navState, push } from "@/test/navigationStub";
 
-const searchParams = new URLSearchParams();
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
-// MapLibre touches `window` at module scope; the stub reports the pins and which is lit.
+// MapLibre touches `window` at module scope; the stub reports the pins, which is lit, and offers a pin click.
 vi.mock("next/dynamic", () => ({
   default: () =>
     function MapStub({
       points,
       selectedId,
+      onPointClick,
     }: {
       points: unknown[];
       selectedId?: string | null;
+      onPointClick?: (id: string) => void;
     }) {
       return (
         <div
           data-testid="map"
           data-points={points.length}
           data-selected={selectedId ?? ""}
-        />
+        >
+          <button type="button" onClick={() => onPointClick?.("e2")}>
+            pin e2
+          </button>
+        </div>
       );
     },
 }));
@@ -95,8 +100,6 @@ async function renderPage() {
 beforeEach(() => {
   navState.params = { id: "c1" };
   navState.pathname = "/cases/c1";
-  searchParams.delete("step");
-  navState.search = searchParams;
   useAuth.mockReturnValue(signedOut());
   mockReads(caseRow());
   vi.mocked(fetchCaseSequence).mockResolvedValue(ITEMS);
@@ -170,71 +173,50 @@ describe("CasePage", () => {
     expect(screen.getByText("rail")).toBeInTheDocument();
   });
 
-  it("maps the items' pins and lists them in order", async () => {
+  it("maps the items' pins and lists them as direct event links under Events (N)", async () => {
     await renderPage();
 
-    expect(await screen.findByTestId("map")).toHaveAttribute("data-points", "2");
+    const map = await screen.findByTestId("map");
+    expect(map).toHaveAttribute("data-points", "2");
+    expect(map).toHaveAttribute("data-selected", "");
+    expect(screen.getByRole("heading", { name: "Events (2)" })).toBeInTheDocument();
+    expect(screen.queryByText(/Ordered by event date/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Previous" })).not.toBeInTheDocument();
+
     const rows = screen.getAllByRole("heading", { level: 3 });
     expect(rows.map((row) => row.textContent)).toEqual([
       "Strike on the rail junction",
       "Damaged locomotive shed",
     ]);
-  });
-
-  it("opens on the first item and lights it on the map and in the list", async () => {
-    await renderPage();
-
-    expect(await screen.findByText("1 of 2")).toBeInTheDocument();
-    expect(screen.getByTestId("map")).toHaveAttribute("data-selected", "e1");
-    // The event the reader stands on opens from Coverage.
     expect(screen.getByRole("link", { name: "Strike on the rail junction" })).toHaveAttribute(
       "href",
       "/events/e1",
     );
-    expect(
-      screen.getByRole("button", {
-        name: "Read this case from Strike on the rail junction",
-      }),
-    ).toHaveAttribute("aria-current", "true");
-  });
-
-  it("opens on the step a shared link carries", async () => {
-    searchParams.set("step", "2");
-
-    await renderPage();
-
-    expect(await screen.findByText("2 of 2")).toBeInTheDocument();
-    expect(screen.getByTestId("map")).toHaveAttribute("data-selected", "e2");
-  });
-
-  it("moves to the row a reader picks, and says so in the URL", async () => {
-    await renderPage();
-
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Read this case from Damaged locomotive shed",
-      }),
+    expect(screen.getByRole("link", { name: "Damaged locomotive shed" })).toHaveAttribute(
+      "href",
+      "/events/e2",
     );
-
-    // `replace`, so Back leaves the page instead of walking every step.
-    expect(replace).toHaveBeenCalledWith("/cases/c1?step=2", {
-      scroll: false,
-    });
   });
 
-  it("carries one gesture per row: the title is plain text, not a second link", async () => {
+  it("lights an event pin on hover or focus, and navigates on pin click", async () => {
     await renderPage();
 
-    // The one link is the Coverage section's Event row, for the step the reader stands on.
-    expect(
-      screen.queryByRole("link", { name: "Damaged locomotive shed" }),
-    ).not.toBeInTheDocument();
-    // The stretched button keeps the row's accessible name and still moves the player.
-    expect(
-      screen.getByRole("button", {
-        name: "Read this case from Strike on the rail junction",
-      }),
-    ).toBeInTheDocument();
+    const map = await screen.findByTestId("map");
+    const firstLink = screen.getByRole("link", { name: "Strike on the rail junction" });
+
+    fireEvent.mouseEnter(firstLink);
+    expect(map).toHaveAttribute("data-selected", "e1");
+    fireEvent.mouseLeave(firstLink);
+    expect(map).toHaveAttribute("data-selected", "");
+
+    fireEvent.focus(firstLink);
+    expect(map).toHaveAttribute("data-selected", "e1");
+    fireEvent.blur(firstLink);
+    expect(map).toHaveAttribute("data-selected", "");
+
+    fireEvent.click(screen.getByRole("button", { name: "pin e2" }));
+    expect(push).toHaveBeenCalledWith("/events/e2");
   });
 
   it("offers no map for a case with nothing on it", async () => {
@@ -244,7 +226,7 @@ describe("CasePage", () => {
     await renderPage();
 
     await waitFor(() =>
-      expect(screen.getByText(/^Nothing on this case yet\./)).toBeInTheDocument(),
+      expect(screen.getByText("No events in this case yet.")).toBeInTheDocument(),
     );
     expect(screen.queryByTestId("map")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Coverage" })).not.toBeInTheDocument();
@@ -298,11 +280,6 @@ describe("CasePage", () => {
     // Reporting works signed out.
     expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", {
-        name: "Remove Strike on the rail junction from this case",
-      }),
-    ).not.toBeInTheDocument();
-    expect(
       screen.queryByRole("button", { name: "Drop this case" }),
     ).not.toBeInTheDocument();
     for (const name of ["Edit this case", "Your geolocations"]) {
@@ -310,24 +287,7 @@ describe("CasePage", () => {
     }
   });
 
-  it("sends the owner to their own catalogue, where an event is shelved from", async () => {
-    useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
-
-    await renderPage();
-
-    // The owner's own events, detections included; no picker (an event joins from its own page).
-    expect(
-      screen.getByRole("link", { name: "Your geolocations" }),
-    ).toHaveAttribute("href", "/search?type=event&author=ana");
-    expect(
-      screen.getByText(/An event joins a case from its own page/),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: /add events/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("gives the owner Edit and Drop, and no per-item control", async () => {
+  it("gives the owner Edit and Drop, with no extra catalogue button or per-item control", async () => {
     useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
 
     await renderPage();
@@ -339,10 +299,9 @@ describe("CasePage", () => {
     expect(
       screen.getByRole("button", { name: "Drop this case" }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Your geolocations" })).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", {
-        name: "Remove Strike on the rail junction from this case",
-      }),
+      screen.queryByRole("button", { name: "Remove Strike on the rail junction" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
   });
@@ -351,7 +310,7 @@ describe("CasePage", () => {
     await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Report" }));
-    // The panel names its subject so the flag is not mistaken for a report on the player's item.
+    // The panel names its subject so the flag is not mistaken for a report on an event.
     expect(screen.getByText("Report this case")).toBeInTheDocument();
     pickOption("Reason", "Copyright");
     fireEvent.click(screen.getByRole("button", { name: "Send report" }));
@@ -410,7 +369,7 @@ describe("CasePage", () => {
       id: `e${i + 1}`,
       title: `Strike ${i + 1}`,
     }));
-    const rows = () => screen.getAllByRole("button", { name: /^Read this case from/ });
+    const rows = () => screen.getAllByRole("link", { name: /^Strike \d+$/ });
 
     it("lists the events 20 at a time behind Show more", async () => {
       vi.mocked(fetchCaseSequence).mockResolvedValue(many);
@@ -423,18 +382,6 @@ describe("CasePage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Show more" }));
       expect(rows()).toHaveLength(45);
       expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
-    });
-
-    it("opens the pages down to the step a link carries", async () => {
-      vi.mocked(fetchCaseSequence).mockResolvedValue(many);
-      searchParams.set("step", "23");
-
-      await renderPage();
-
-      await waitFor(() => expect(rows()).toHaveLength(40));
-      expect(
-        screen.getByRole("button", { name: "Read this case from Strike 23" }),
-      ).toHaveAttribute("aria-current", "true");
     });
   });
 

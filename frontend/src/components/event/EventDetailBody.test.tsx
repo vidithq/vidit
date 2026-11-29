@@ -221,6 +221,38 @@ describe("eventPanelContent", () => {
     expect(screen.getByText("No proof provided")).toBeInTheDocument();
   });
 
+  it("omits an empty Proof section on open requests, on both page and panel", () => {
+    const openRequest = geoFixture({
+      status: "requested",
+      coords: null,
+      geolocated_at: null,
+      proof: null,
+    });
+    const { unmount } = render(<PageBody geo={openRequest} />);
+    expect(screen.queryByRole("heading", { name: "Proof" })).not.toBeInTheDocument();
+    expect(screen.queryByText("No proof provided")).not.toBeInTheDocument();
+    unmount();
+
+    render(<PanelBody geo={openRequest} />);
+    expect(screen.queryByRole("heading", { name: "Proof" })).not.toBeInTheDocument();
+    expect(screen.queryByText("No proof provided")).not.toBeInTheDocument();
+  });
+
+  it("keeps the Proof section on an open request that already carries proof text", () => {
+    render(
+      <PageBody
+        geo={geoFixture({
+          status: "requested",
+          coords: null,
+          geolocated_at: null,
+          proof: "<p>Initial landmark notes.</p>",
+        })}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Proof" })).toBeInTheDocument();
+    expect(screen.getByText("Initial landmark notes.")).toBeInTheDocument();
+  });
+
   it("renders video media in the shared player, not as an image", async () => {
     const { container } = render(
       <PanelBody

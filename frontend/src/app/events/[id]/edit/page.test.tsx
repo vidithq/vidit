@@ -544,6 +544,7 @@ describe("editing a published geolocation", () => {
   it("links a site near the event once its effect is picked", async () => {
     render(<EditEventPage />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Linked sites" }));
     fireEvent.click(await screen.findByRole("button", { name: /Bravo/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(linkWrites()).toEqual([]);

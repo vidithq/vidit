@@ -448,8 +448,9 @@ test.describe("submit", () => {
     await page.goto("/submit?mode=single");
 
     const first = page.getByRole("region", { name: "Source 1" });
-    await first.getByRole("button", { name: "Add a link to source 1" }).click();
     await first.getByLabel("Source 1 link 1", { exact: true }).fill("https://t.me/channel/12345");
+    await first.getByRole("button", { name: "Add a link to source 1" }).click();
+    await first.getByLabel("Source 1 link 2", { exact: true }).fill("https://t.me/channel/67890");
 
     // URL, post time, archive box, remove: one line, in that order, under their headers.
     const row = [
@@ -465,14 +466,14 @@ test.describe("submit", () => {
       expect(Math.abs(boxes[i].y + boxes[i].height / 2 - (boxes[0].y + boxes[0].height / 2))).toBeLessThanOrEqual(1);
     }
     // The Links header counts the typed URLs.
-    const headers = [/^Links \(1\)/, "Posted (UTC)", "Archive"];
+    const headers = [/^Links \(2\)/, "Posted (UTC)", "Archive"];
     for (const [i, text] of headers.entries()) {
       const header = (await first.getByText(text, { exact: true }).first().boundingBox())!;
       expect(Math.abs(header.x - boxes[i].x), `${String(text)} heads its column`).toBeLessThanOrEqual(1);
       expect(header.y + header.height).toBeLessThanOrEqual(boxes[0].y);
     }
     // The second row keeps the first row's columns.
-    const secondPosted = first.getByLabel("Posted (UTC), source 1, link 2, this link");
+    const secondPosted = first.getByLabel("Posted (UTC), source 1, link 2, t.me");
     const second = (await secondPosted.boundingBox())!;
     expect(Math.abs(second.x - boxes[1].x)).toBeLessThanOrEqual(1);
     expect(Math.abs(second.width - boxes[1].width)).toBeLessThanOrEqual(1);
@@ -514,6 +515,9 @@ test.describe("submit", () => {
 
       const source = page.getByRole("region", { name: "Source 1" });
       await source.getByRole("button", { name: "Capture details" }).click();
+      if (name === "link's post time") {
+        await source.getByLabel("Source 1 link 1", { exact: true }).fill("https://t.me/channel/12345");
+      }
       const field = source.getByLabel(label).and(page.locator("input"));
       await expect(field).toBeVisible();
       await field.fill("2025-01-03T14:20");
@@ -558,7 +562,7 @@ test.describe("submit", () => {
 
   test("the legacy route redirects here", async ({ page }) => {
     await page.goto("/requests/new");
-    await expect(page).toHaveURL(/\/submit\?mode=single$/);
+    await expect(page).toHaveURL(/\/submit\?mode=single&intent=request$/);
   });
 });
 

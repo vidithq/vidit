@@ -96,7 +96,7 @@ function RequestsPageBody() {
       narrowRail="hidden"
       actions={
         <Link
-          href={submitHref("single")}
+          href={submitHref("single", "request")}
           className={buttonClasses("primary", { className: "whitespace-nowrap" })}
         >
           <ActionIcon action="request" />
@@ -129,7 +129,7 @@ function RequestsPageBody() {
           ) : (
             <>
               No open requests yet.{" "}
-              <Link href={submitHref("single")} className={TEXT_LINK}>
+              <Link href={submitHref("single", "request")} className={TEXT_LINK}>
                 Post the first one
               </Link>
               .

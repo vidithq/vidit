@@ -45,12 +45,19 @@ function renderPanel(site: Site) {
 }
 
 describe("SitePanel", () => {
-  it("links the name to the site page and offers no separate link to it", () => {
+  it("links the panel to the site page with a neutral heading and offers no separate link to it", () => {
     renderPanel(SITE);
-    const heading = screen.getByRole("heading", { level: 2 });
-    expect(within(heading).getByRole("link", { name: "Depot" })).toHaveAttribute("href", "/sites/site-1");
+    const heading = screen.getByRole("heading", { level: 2, name: "Depot" });
+    expect(heading).toHaveClass("text-neutral-100");
+    expect(heading).not.toHaveClass("text-orange-400");
+    expect(within(heading).queryByRole("link")).toBeNull();
+    const coverLink = screen.getByRole("link", { name: "Depot" });
+    expect(coverLink).toHaveAttribute("href", "/sites/site-1");
+    expect(coverLink).toHaveClass("absolute", "inset-0", "z-10");
     expect(screen.queryByText("Open the site page")).toBeNull();
-    expect(screen.getByRole("link", { name: "ana" })).toHaveAttribute("href", "/profile/ana");
+    const authorLink = screen.getByRole("link", { name: "ana" });
+    expect(authorLink).toHaveAttribute("href", "/profile/ana");
+    expect(authorLink.closest(".z-20")).not.toBeNull();
   });
 
   it("shows the latest source alone, in the event panel's blocks", () => {

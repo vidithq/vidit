@@ -1,27 +1,25 @@
 "use client";
 
-import { useMemo, useRef, useState, type ComponentProps } from "react";
+import { useId, useMemo, useRef, useState, type ComponentProps } from "react";
 
-import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Item } from "@/components/ui/Item";
-import { ItemSearch } from "@/components/ui/ItemSearch";
+import { ItemSearch, type Found } from "@/components/ui/ItemSearch";
 import { LoadMoreRow } from "@/components/ui/LoadMoreRow";
+import { PageLoading } from "@/components/ui/PageShell";
+import { PopoverPanel } from "@/components/ui/Popover";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { eventItem } from "@/components/items";
 import { apiFetchPage } from "@/lib/api";
 import {
   dedupeHeldEvents,
-  eventCountLabel,
-  PICKER_ROW_LIMIT,
   pickerBrowsePath,
   searchPickableEvents,
   type PickableEvent,
 } from "@/lib/cases";
-import { eventItem } from "@/components/items";
-import type { Found } from "@/components/ui/ItemSearch";
 import type { EventListItem } from "@/types";
-import { PageLoading } from "@/components/ui/PageShell";
 
 /** The rows in the order the case's page reads them: event date, earliest
  *  first, undated last, then id. Mirrors `services/case_reads.py::chronological_key`,
@@ -36,28 +34,14 @@ function chronological(events: PickableEvent[]): PickableEvent[] {
 }
 
 /**
- * The events a case is being written to hold, and the search that adds to
- * them. Both the create and the edit page use it.
+ * The events a case is being written to hold, and the popover search that adds to
+ * them. Both the create and the edit page use it, mirroring `CaseItems` on `/cases/[id]`.
  *
- * **Two cards.** *Add events* comes first, the way in: an `<ItemSearch>` that
- * lists at most `PICKER_ROW_LIMIT` rows, the analyst's most recent eligible
- * events, or the first matches once something is typed. *Events in this
- * case* follows: what the case holds if saved now (the rows the
- * page opened on, a `?event=` arrival, and everything added since), in the
- * case page's order, as compact `<Item>` rows, each with a `<RemoveButton>`
- * at its right edge. Each add option is a compact `<Item>` too. A held row leaves the
- * add list, a pick scrolls its new row into view, and the add list stays open
- * for the next pick. Neither card writes anything; the page's submit does.
- *
- * **Two sources, one row.** With nothing typed, the add card reads the
- * analyst's catalogue through `GET /events` (`view=located`, `author=`, the two
- * collectable statuses), whose cursor tells it more exists. A typed query goes
- * to `GET /search` (`type=event`, `author=`), which answers the pre-cap count.
- * Either way a row is a `PickableEvent` (`lib/cases.ts`).
- *
- * Search answers out of its located group, which requires coordinates, while
- * browse serves every collectable event, so browse is the only way to an event
- * without coordinates. No single endpoint serves both halves.
+ * Clicking **Add event** opens a `PopoverPanel` holding `<ItemSearch>`. With nothing
+ * typed, it browses the analyst's collectable events through `GET /events`; a typed query
+ * searches through `GET /search` (`type=event`, `author=`). Picking adds to the held list
+ * and keeps the popover open for further picks; Escape or an outside click closes it.
+ * Neither the popover nor remove writes anything; the page's submit does.
  */
 export function EventPicker({
   username,
@@ -66,13 +50,13 @@ export function EventPicker({
   onRemove,
   matched,
 }: {
-  /** Whose events the add card lists: the signed-in analyst (a case
+  /** Whose events the popover lists: the signed-in analyst (a case
    *  holds its owner's own work only). */
   username: string;
   events: PickableEvent[];
   onAdd: (event: PickableEvent) => void;
   onRemove: (eventId: string) => void;
-  /** A search match the save adds besides `events`, loaded a page at a time into the held card:
+  /** A search match the save adds besides `events`, loaded a page at a time into the held list:
    *  the rows so far, how many the match holds (less the removed), the walk behind **Show more**,
    *  and the removal of one matched row. */
   matched?: {
@@ -82,7 +66,16 @@ export function EventPicker({
     onRemove: (eventId: string) => void;
   };
 }) {
+  const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(false);
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+
+  const close = (restoreFocus: boolean) => {
+    setOpen(false);
+    setTyped(false);
+    if (restoreFocus) anchorRef.current?.focus();
+  };
 
   const browse = async (signal: AbortSignal): Promise<Found<PickableEvent>> => {
     const page = await apiFetchPage<EventListItem[]>(pickerBrowsePath(username, null), { signal });
@@ -132,75 +125,87 @@ export function EventPicker({
     else matched?.onRemove(id);
   };
 
-  const heldHeading = (
-    <div className="space-y-1">
-      <SectionEyebrow variant="heading" title="Events in this case" />
-      <p className="text-xs text-neutral-500">
-        {eventCountLabel(heldCount)}, ordered by event date, earliest first.
-      </p>
-    </div>
-  );
-
   return (
-    <>
-      <Card as="section">
-        <div className="space-y-1">
-          <SectionEyebrow variant="heading" title="Add events" />
-          <p className="text-xs text-neutral-500">
-            Your own geolocated and draft events, {PICKER_ROW_LIMIT} at a
-            time.
-          </p>
-        </div>
-
-        <ItemSearch
-          aria-label="Add events"
-          placeholder="Search your geolocations by title…"
-          search={searchOwn}
-          browse={browse}
-          toItem={eventItem}
-          rowKey={(row) => row.id}
-          hide={(row) => heldIds.has(row.id)}
-          onPick={add}
-          onQueryChange={(q) => setTyped(q.trim() !== "")}
-          keepOpen
-          loadingText="Loading your geolocations…"
-          emptyText={
-            typed
-              ? "Nothing of yours matches those words. Try fewer words, or clear the field to see your most recent."
-              : "No geolocations to put on a case yet. A case holds your own geolocated and draft events."
-          }
-          hiddenText="Every event on show is already in this case."
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SectionEyebrow
+          title={heldCount > 0 ? `Events (${heldCount})` : "Events"}
+          margin="none"
         />
-      </Card>
+        <div className="inline-flex">
+          <Button
+            ref={anchorRef}
+            action="add"
+            variant="ghost"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-controls={open ? panelId : undefined}
+            onClick={() => {
+              setTyped(false);
+              setOpen((prev) => !prev);
+            }}
+          >
+            Add event
+          </Button>
+          {open && (
+            <PopoverPanel
+              id={panelId}
+              label="Add events"
+              anchorRef={anchorRef}
+              onClose={close}
+              align="end"
+              className="w-[min(24rem,calc(100vw-2rem))]"
+            >
+              <ItemSearch
+                aria-label="Add events"
+                placeholder="Search your events"
+                autoFocus
+                search={searchOwn}
+                browse={browse}
+                toItem={eventItem}
+                rowKey={(row) => row.id}
+                hide={(row) => heldIds.has(row.id)}
+                onPick={add}
+                onQueryChange={(q) => setTyped(q.trim() !== "")}
+                keepOpen
+                loadingText="Loading your events…"
+                emptyText={
+                  typed
+                    ? "Nothing of yours matches those words. Try fewer words, or clear the field to see your most recent."
+                    : "No events to put on a case yet. A case holds your own geolocated and draft events."
+                }
+                hiddenText="Every event on show is already in this case."
+              />
+            </PopoverPanel>
+          )}
+        </div>
+      </div>
 
-      <Card as="section">
-        {heldHeading}
-        {held.length > 0 ? (
-          <ul className="space-y-2" aria-label="Events in this case">
-            {held.map((row) => (
-              <li key={row.id} ref={revealAdded(row.id)}>
-                <Item
-                  variant="compact"
-                  {...eventItem(row)}
-                  actions={
-                    <RemoveButton
-                      label={`Remove ${row.title} from this case`}
-                      onClick={() => remove(row)}
-                    />
-                  }
-                />
-              </li>
-            ))}
-          </ul>
-        ) : matchedLoading ? (
-          <PageLoading variant="line" />
-        ) : (
-          <EmptyState variant="plain" lead="Nothing on this case yet.">
-            Add your own geolocations from the search above.
-          </EmptyState>
-        )}
-        {matched && <LoadMoreRow walk={matched.walk} />}
-      </Card>
-    </>
+      {matchedLoading ? (
+        <PageLoading variant="compact" />
+      ) : held.length > 0 ? (
+        <ul className="space-y-2" aria-label="Events in this case">
+          {held.map((row) => (
+            <li key={row.id} ref={revealAdded(row.id)}>
+              <Item
+                variant="list"
+                {...eventItem(row)}
+                analyst={null}
+                newTab
+                actions={
+                  <RemoveButton
+                    label={`Remove ${row.title}`}
+                    onClick={() => remove(row)}
+                  />
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState>No events in this case yet.</EmptyState>
+      )}
+      {matched && <LoadMoreRow walk={matched.walk} />}
+    </section>
   );
 }

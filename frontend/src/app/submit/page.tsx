@@ -24,7 +24,7 @@ import {
 import { WRITE_FALLBACK, useEventWrite, writeGroup } from "@/components/event-form/useEventWrite";
 import { useDraftGeolocatorsByline } from "@/components/event/useGeolocatorsByline";
 import { DuplicateProbe } from "@/components/event-form/fields/DuplicateProbe";
-import { eventHref, requestHref, submitHref, type SubmitMode } from "@/lib/routes";
+import { eventHref, requestHref, submitHref, type SubmitIntent, type SubmitMode } from "@/lib/routes";
 
 // The page's paths, differing only in where the work starts: `single` is one event by hand,
 // `xpost` reads one of your own X posts into a detection you review, `bulk` backfills an
@@ -56,6 +56,8 @@ function SubmitForm() {
   const searchParams = useSearchParams();
 
   const mode = modeFrom(searchParams);
+  const intent: SubmitIntent | undefined =
+    searchParams.get("intent") === "request" ? "request" : undefined;
   // Whether the entry under this one in the history is the chooser: the path was opened from it
   // on this page. Back then walks back to it, and otherwise opens it.
   const fromChooser = useRef(false);
@@ -151,6 +153,7 @@ function SubmitForm() {
         onBack={backToChooser}
         actions={actions}
         fields={{
+          collapseGeolocation: intent === "request",
           afterLocation: (
             <DuplicateProbe
               lat={form.fields.lat}

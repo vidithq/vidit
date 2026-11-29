@@ -15,6 +15,7 @@ import type { Concept } from "@/lib/fieldHelp";
 export const LEAD_BESIDE_SPLIT = "@2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]";
 
 export function DetailCard({
+  cover,
   header,
   lead,
   leadBeside = false,
@@ -22,6 +23,8 @@ export function DetailCard({
   children,
   className = "",
 }: {
+  /** A stretched link or button covering the card, rendered first inside the root. */
+  cover?: ReactNode;
   /** A full-width row heading the card, above `lead` (a site source's date and its map toggle). */
   header?: ReactNode;
   /** A full-width slot above the rows, such as a source's file. */
@@ -39,6 +42,7 @@ export function DetailCard({
     // The card is the container, so the split follows the column it sits in, not the viewport.
     return (
       <Root aria-label={label} className={cn(CARD_FRAME, "@container", className)}>
+        {cover}
         {head}
         <div className={cn("grid grid-cols-1", LEAD_BESIDE_SPLIT)}>
           <div className="border-b border-neutral-800 px-4 py-3 @2xl:border-r @2xl:border-b-0">
@@ -51,6 +55,7 @@ export function DetailCard({
   }
   return (
     <Root aria-label={label} className={cn(CARD_FRAME, "divide-y divide-neutral-800", className)}>
+      {cover}
       {header && <div className="px-4 py-3">{header}</div>}
       {lead && <div className="px-4 py-3">{lead}</div>}
       {children}
@@ -109,7 +114,11 @@ export function DetailRow({
         )}
       >
         {label}
-        {concept && <FieldHelp concept={concept} />}
+        {concept && (
+          <span className="relative z-20 inline-flex">
+            <FieldHelp concept={concept} />
+          </span>
+        )}
       </span>
       {children ?? (
         <span className={cn(text, "text-right text-neutral-200 [overflow-wrap:anywhere]")}>

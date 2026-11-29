@@ -55,6 +55,7 @@ test.describe("event edit", () => {
     ]);
     await page.goto(`/events/${EVENT_ID}/edit`);
 
+    await page.getByRole("button", { name: "Linked sites" }).click();
     await page.getByRole("button", { name: /Northern fuel depot/ }).click();
     const effect = page.getByRole("combobox", { name: "Effect at Northern fuel depot with a long name" });
     await expect(effect).toBeVisible();

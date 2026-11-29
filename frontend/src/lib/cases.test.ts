@@ -13,7 +13,6 @@ import {
   caseHref,
   caseMetaSegments,
   casePoints,
-  caseStepHref,
   clearSelectionHandoff,
   createCase,
   dedupeHeldEvents,
@@ -24,7 +23,6 @@ import {
   PICKER_ROW_LIMIT,
   pickerBrowsePath,
   READER_MAX_ITEMS,
-  readerStep,
   readSelectionHandoff,
   removeCaseSource,
   removeEventFromCase,
@@ -142,40 +140,6 @@ describe("case writes", () => {
 
     await removeCaseSource("c1", "s1");
     expect(lastCall()).toEqual(["/cases/c1/sources/s1", { method: "DELETE" }]);
-  });
-});
-
-describe("the step link", () => {
-  it("is the case's own page, carrying the step, 1-based", () => {
-    expect(caseStepHref("c1", 1)).toBe("/cases/c1?step=1");
-    expect(caseStepHref("c 1", 3)).toBe("/cases/c%201?step=3");
-  });
-});
-
-describe("readerStep", () => {
-  it("reads the step out of the query", () => {
-    expect(readerStep("3", 12)).toBe(3);
-  });
-
-  it("opens on the first item when the link carries no step", () => {
-    expect(readerStep(null, 12)).toBe(1);
-  });
-
-  it("clamps a step the case does not hold", () => {
-    expect(readerStep("99", 12)).toBe(12);
-    expect(readerStep("0", 12)).toBe(1);
-    expect(readerStep("-4", 12)).toBe(1);
-  });
-
-  it("answers 1 for a value that is not a whole number of steps", () => {
-    // A hand-edited or truncated link reads as step 1.
-    expect(readerStep("two", 12)).toBe(1);
-    expect(readerStep("2.5", 12)).toBe(1);
-    expect(readerStep("", 12)).toBe(1);
-  });
-
-  it("answers 1 with nothing to step through", () => {
-    expect(readerStep("3", 0)).toBe(1);
   });
 });
 

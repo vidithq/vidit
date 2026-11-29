@@ -9,7 +9,7 @@ export type EventSlot = RecordSlot;
 /** The body of `EventShell`, filled the same way by the event page and the forms. */
 export interface EventLayoutSlots {
   sources: ReactNode;
-  proof: RecordSlot;
+  proof?: RecordSlot | null;
   details: RecordSlot;
   location?: RecordSlot | null;
   sites?: ReactNode;
@@ -30,7 +30,7 @@ export function EventLayout({
       main={
         <>
           {sources}
-          <SectionHeader name="proof" slot={proof} />
+          {proof && <SectionHeader name="proof" slot={proof} />}
         </>
       }
       side={

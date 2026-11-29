@@ -64,24 +64,32 @@ function holdsDetails(draft: SourceDraft): boolean {
   return draft.capturedAt !== "" || position || draft.tagIds.length > 0 || draft.isGraphic;
 }
 
+function isBlankLink(link: LinkDraft): boolean {
+  return (
+    link.url.trim() === "" &&
+    link.postedAt === "" &&
+    link.snapshotUrl.trim() === "" &&
+    link.stored === null
+  );
+}
+
 /**
- * One source block of an event form, in the order the event page's source block reads: the
- * file (uploaded on its own request as soon as it is picked), the title, the role and the
- * capture device, then the links with their post time and archived copy (and the imagery provider
- * check on a satellite or aircraft source). **Capture details** holds the capture time, the
- * capture position, the tags and the graphic flag. A `wide` editor (the lone source) sets the
- * file beside the title, role and capture device once the card is wide enough, the rest under
- * both.
+ * One source block of an event form: the header (title and `actions`), the file (uploaded on its
+ * own request as soon as it is picked), a row holding Role and Capture device side by side on
+ * `@sm` and wider containers, then the links with their post time and archived copy (and the
+ * imagery provider check on a satellite or aircraft source). **Capture details** holds the capture
+ * time, capture position, tags and graphic flag.
  *
  * The editor holds no draft state of its own: `update` patches the draft in the form's list,
  * `onPickFile` hands a picked file to the list, which uploads it, `onImportLink` hands it a
  * link whose post's file it imports, and `onCopyProofImage` one of `proofImages`, the stored proof
- * images the slot may take a copy of while it is empty. `actions` is the header's slot for the list's controls
- * (remove).
+ * images the slot may take a copy of while it is empty. `actions` is the header's slot for the
+ * list's controls (remove).
  *
  * `variant="site-source"` is a site's satellite source: its capture device and role are fixed
- * (satellite, context), so neither shows, the capture time is required and sits under the title,
- * and `extra` (the source's note) closes the card in place of **Capture details**.
+ * (satellite, context), so neither shows, the capture time is required right under the file (or
+ * beside it when `wide` and the card is at least 42rem wide), and `extra` (the source's note)
+ * closes the card in place of **Capture details**.
  */
 export function SourceEditor({
   draft,
@@ -116,11 +124,10 @@ export function SourceEditor({
   suggestedTags?: Tag[];
   invalid?: SourceEditorInvalid;
   actions?: ReactNode;
-  /** The editor owns the whole section (a lone source): the file sits left of the fields once
-   *  the card is wide enough. */
+  /** Sets the file beside the capture time on a site source once the card is wide enough. */
   wide?: boolean;
   variant?: "event" | "site-source";
-  /** The card's heading, and the root of its fields' accessible names. */
+  /** The card's accessible name, placeholder fallback, and root of its fields' accessible names. */
   name?: string;
   /** What a site source adds after its links: the note. */
   extra?: ReactNode;
@@ -248,61 +255,46 @@ export function SourceEditor({
     </div>
   );
 
-  const classification = (
-    <>
-      <div className="space-y-1.5">
-        <FieldLabel {...SOURCE_FIELDS.role} />
-        <OptionSearch
-          single
-          aria-label={`${name} role`}
-          placeholder="Search roles"
-          options={ROLE_OPTIONS}
-          selected={draft.role ? [draft.role] : []}
-          onChange={(next) => {
-            if (next[0]) update({ role: next[0] as SourceRole });
-          }}
-        />
-      </div>
-
-      <div className="space-y-1.5">
-        <FieldLabel {...SOURCE_FIELDS.capture_device} htmlFor={id("capture_device")} />
-        <OptionSearch
-          single
-          clearable
-          id={id("capture_device")}
-          aria-label={`${name} capture device`}
-          placeholder="Search capture devices"
-          options={CAPTURE_DEVICE_OPTIONS}
-          selected={draft.captureDevice ? [draft.captureDevice] : []}
-          onChange={(next) =>
-            update({ captureDevice: (next[0] ?? null) as CaptureDevice | null })
-          }
-        />
-      </div>
-    </>
+  const roleField = (
+    <div className="space-y-1.5">
+      <FieldLabel {...SOURCE_FIELDS.role} />
+      <OptionSearch
+        single
+        aria-label={`${name} role`}
+        placeholder="Search roles"
+        options={ROLE_OPTIONS}
+        selected={draft.role ? [draft.role] : []}
+        onChange={(next) => {
+          if (next[0]) update({ role: next[0] as SourceRole });
+        }}
+      />
+    </div>
   );
 
-  const essentials = (
-    <div className="space-y-4">
-      <div className="space-y-1.5">
-        <FieldLabel
-          {...SOURCE_FIELDS.title}
-          htmlFor={id("title")}
-        />
-        <Input
-          id={id("title")}
-          // Named apart from the event's Title field and the other editors' titles.
-          aria-label={`${name} title`}
-          value={draft.title}
-          maxLength={SOURCE_TITLE_MAX_LEN}
-          onChange={(e) => update({ title: e.target.value })}
-          placeholder={
-            siteSource ? "For example Sentinel-2 true colour" : "For example Drone footage of the strike"
-          }
-        />
-      </div>
+  const captureDeviceField = (
+    <div className="space-y-1.5">
+      <FieldLabel {...SOURCE_FIELDS.capture_device} htmlFor={id("capture_device")} />
+      <OptionSearch
+        single
+        clearable
+        id={id("capture_device")}
+        aria-label={`${name} capture device`}
+        placeholder="Search capture devices"
+        options={CAPTURE_DEVICE_OPTIONS}
+        selected={draft.captureDevice ? [draft.captureDevice] : []}
+        onChange={(next) =>
+          update({ captureDevice: (next[0] ?? null) as CaptureDevice | null })
+        }
+      />
+    </div>
+  );
 
-      {siteSource ? captured : classification}
+  const essentials = siteSource ? (
+    <div className="space-y-4">{captured}</div>
+  ) : (
+    <div className="grid grid-cols-1 gap-4 @sm:grid-cols-2">
+      {roleField}
+      {captureDeviceField}
     </div>
   );
 
@@ -389,6 +381,7 @@ export function SourceEditor({
                 invalid={invalid.link}
               />
             }
+            isRowBlank={isBlankLink}
             columns={[
               {
                 header: `${SOURCE_FIELDS.posted.label} (UTC)`,
@@ -454,17 +447,32 @@ export function SourceEditor({
     </div>
   );
 
+  const titleInput = (
+    <Input
+      id={id("title")}
+      // Named apart from the event's Title field and the other editors' titles.
+      aria-label={`${name} title`}
+      value={draft.title}
+      maxLength={SOURCE_TITLE_MAX_LEN}
+      onChange={(e) => update({ title: e.target.value })}
+      placeholder={name}
+      className="font-medium"
+    />
+  );
+
+  const split = wide && siteSource;
+
   return (
     <Card as="section" aria-label={name} dense className="@container">
-      <SourceHeader name={name} actions={actions} />
-      {/* A lone editor reads like the event page's lone source: once the card is 42rem wide the
-          file sits left of the title, level and kind, 3:2 (`DetailCard leadBeside`), and the links
-          and Capture details take the card's width under both, so a link keeps its one-row layout;
-          narrower, everything stacks. */}
-      <div className={cn("grid gap-4", wide && cn(LEAD_BESIDE_SPLIT, "@2xl:gap-x-5"))}>
+      <SourceHeader titleField={titleInput} actions={actions} />
+      {/* A wide site source sets the file left of the required capture time (3:2, `DetailCard
+          leadBeside`) once the card is 42rem wide, with links and note spanning both columns
+          below; event sources stack the file, the Role and Capture device row, and the rest
+          across the card width. */}
+      <div className={cn("grid gap-4", split && cn(LEAD_BESIDE_SPLIT, "@2xl:gap-x-5"))}>
         {fileSlot}
         {essentials}
-        <div className={cn(wide && "@2xl:col-span-2")}>{rest}</div>
+        <div className={cn(split && "@2xl:col-span-2")}>{rest}</div>
       </div>
     </Card>
   );
