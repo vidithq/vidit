@@ -1,6 +1,5 @@
 """``import-from-tweet``: paste your own X post, get the detections it produced."""
 
-import asyncio
 import logging
 from typing import Literal, NoReturn, get_args
 
@@ -48,8 +47,7 @@ def _refuse(status_code: int, code: TweetImportRefusalCode, message: str) -> NoR
 
 # ``def``, so FastAPI runs the handler in its threadpool: the import is one long
 # blocking stretch that would hold every other request on the event loop.
-# ``asyncio.run`` gives it its own loop, as the bot's cron and the archive
-# worker do. Not in the docstring (that is the OpenAPI description).
+# Not in the docstring (that is the OpenAPI description).
 @router.post("/import-from-tweet", response_model=TweetImportRead)
 @limiter.limit("30/minute")
 def import_from_tweet(
@@ -62,7 +60,7 @@ def import_from_tweet(
     30/minute bounds the shared syndication budget.
     """
     try:
-        outcome = asyncio.run(import_pasted_post(db, owner=current_user, url=body.url))
+        outcome = import_pasted_post(db, owner=current_user, url=body.url)
     except InvalidTweetUrl as exc:
         _refuse(400, "invalid_tweet_url", str(exc))
     except TweetNotAccessible:

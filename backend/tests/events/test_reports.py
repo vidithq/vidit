@@ -283,6 +283,18 @@ def test_hidden_event_is_frozen_for_its_owner(db, author):
         {"kind": "user", "target_id": str(uuid.uuid4()), "reason": "other"},
         {"kind": "event", "reason": "other"},
         {"kind": "event", "target_id": "not-a-uuid", "reason": "other"},
+        {
+            "kind": "event",
+            "target_id": str(uuid.uuid4()),
+            "reason": "other",
+            "details": "   \t\n  ",
+        },
+        {
+            "kind": "event",
+            "target_id": str(uuid.uuid4()),
+            "reason": "other",
+            "unexpected_field": 1,
+        },
     ],
 )
 def test_report_rejects_an_unknown_kind_or_a_missing_target(body):

@@ -238,7 +238,7 @@ Auth column: 🌐 anonymous, 🔒 logged-in, 🛡️ admin-only.
 | POST | `/admin/maintenance/reap-*` | 🛡️ | Drop expired password reset tokens or pending registrations |
 | POST | `/admin/maintenance/send-completion-digests` | 🛡️ | Email each analyst the count of detections awaiting completion |
 
-Nothing schedules the `/admin/maintenance/*` routes. An admin runs each one from the Maintenance panel of the admin console, which lists the counts the job returns.
+`/admin/maintenance/reap-password-reset-tokens` and `/admin/maintenance/reap-pending-registrations` run automatically at startup and every hour on the `worker` role. An admin runs all `/admin/maintenance/*` routes on demand from the Maintenance panel of the admin console, which lists the counts each job returns.
 
 ---
 
@@ -484,6 +484,7 @@ This shape only ever describes you, so it carries your role and your bound X han
 
 - `is_admin` is `true` when your account holds the site admin role.
 - `x_handle` is the X handle the Vidit bot and the archive import use to credit posts to you, or `null` when none is bound. Only an admin writes it, through [`PATCH /admin/users/{id}`](#patch-adminusersid).
+- `external_links` returns `ExternalLinksRead`, omitting unset (`null`) keys (`{}` when none are set). [`GET /users/{username}`](#get-usersusername) and [`GET /organizations/{slug}`](#get-organizationsslug) use the same type.
 
 ---
 
@@ -695,7 +696,7 @@ Columns: **create** [`POST /events`](#post-events), **requests** [`POST /events/
 2. At least one [conflict](#conflicts): `conflict_required`. The `"Other"` conflict keeps the rule satisfiable. No tag is required.
 3. At least one image in the `proof` body: `proof_image_required`.
 
-A `geolocated` row also always carries coordinates. The two request writes check only the first rule: a direct or indirect source with a file. Every write, requests included, needs a `kind` on every source. `unknown` is a valid kind, and a missing one is a 422.
+A `geolocated` row also always carries coordinates. The two request writes check only the first rule: a direct or indirect source with a file. Both `role` and `capture_device` are optional on `SourceCreate`; every source needs at least one URL or an attached file (`source_link_required`).
 
 #### Invitations on the publish
 
@@ -795,7 +796,7 @@ flowchart LR
 |---|---|
 | `id` | A stored source of this event, to update in place. Omit it, or send `null`, to create a source. An id that is not one of the event's sources, or that repeats, is `source_not_found` |
 | `title` | Optional, at most 255 characters, stripped. `""` is no title |
-| `role` | Per-event evidence role: `direct` (the act while it happens), `indirect` (its direct consequences, after the fact), `context` (anything else), or `null` (not assessed). Defaults to `direct`. See [`data-model.md`](data-model.md#event_sources) |
+| `role` | Per-event evidence role: `direct` (the act while it happens), `indirect` (its direct consequences, after the fact), `context` (anything else), or `null` (not assessed; default when omitted). See [`data-model.md`](data-model.md#event_sources) |
 | `capture_device` | Optional capture device from OSA 0.5.0: `smartphone`, `camera` (a handheld or press camera), `static_camera` (CCTV or a webcam), `drone`, `aircraft` (a plane or a helicopter, historical aerial photos included), `satellite`, `dashcam`, `body_cam`, or `null` when unknown or not a capture (such as an article or official statement). Whether its file is a photo or a video is the file's own `kind` (`media.kind`) |
 | `captured_at` | `YYYY-MM-DDTHH:MM`, read as UTC: when the media was captured. Optional |
 | `capture_position` | `{lat, lng}`: where a capture was shot from. Optional; a value out of range is `invalid_coordinates` |
@@ -1034,7 +1035,7 @@ List one lifecycle view, newest or oldest added first, or newest event date firs
 
 ### `GET /events/points`
 
-Compact `[id, lat, lng, occurred_date, added_date, detected]` tuples for client-side clustering, with no joins and no pagination. `occurred_date` and `added_date` are ISO `YYYY-MM-DD` (`added_date` is the `created_at` calendar day); `occurred_date` is `null` when unknown. `detected` is `1` for a machine-detected row and `0` for a `geolocated` one. Located rows only, so `requested` events never appear.
+Compact `MapPointItem` 6-element tuples (`[id, lat, lng, occurred_date, added_date, detected]`) for client-side clustering, with no joins and no pagination. `occurred_date` and `added_date` are ISO `YYYY-MM-DD` (`added_date` is the `created_at` calendar day); `occurred_date` is `null` when unknown. `detected` is `1` for a machine-detected row and `0` for a `geolocated` one. Located rows only, so `requested` events never appear.
 
 `bbox` is **required**, and nothing caps its area. Unlike on `GET /events`, an empty `?bbox=` is a rejection here, not an omitted filter. The server snaps `bbox` outward onto a fixed 0.05° grid before keying and querying, so two viewports inside one cell share a cache entry and get the payload of the snapped box, which contains the box requested. Results are cached in memory for 60 s per snapped `bbox` and filter combination; the response carries `X-Cache: HIT|MISS` and `Cache-Control: public, max-age=30`.
 
@@ -1339,7 +1340,7 @@ Your queue of machine-`detected` events awaiting a publish, newest first. Scoped
 |-------|------|-------------|
 | `readiness` | string | `all` (default), `ready`, or `incomplete`. Any other value returns 422. |
 
-**Readiness.** A detection is `ready` when it carries coordinates, a `direct` or `indirect` source with a file, no source without a URL, and a proof body with at least one image, so only a conflict and a source kind stand between it and a publish. `incomplete` is the exact complement. The filter runs in SQL over the whole queue, not over the loaded page.
+**Readiness.** A detection is `ready` when it carries coordinates, a `direct` or `indirect` source with a file, no source missing both a URL and a file, and a proof body with at least one image, so only a conflict stands between it and a publish (optional `capture_device` can also be named during review). `incomplete` is the exact complement. The filter runs in SQL over the whole queue, not over the loaded page.
 
 **Response 200:**
 ```json
@@ -1364,7 +1365,7 @@ Your queue of machine-`detected` events awaiting a publish, newest first. Scoped
 
 ### `POST /events/requests` 🔒
 
-Open a request: create a `requested` event. A `direct` or `indirect` source with a file is required, and every source needs a URL and a kind. Coordinates, tags, conflicts and the event date are optional, and the proof body may carry images or none. You are recorded as both `owner` and `requested_by`; `requested_by` survives the later publish. The request is version 0 until it is published.
+Open a request: create a `requested` event. A `direct` or `indirect` source with a file is required, and every source needs at least one URL or a file. Coordinates, tags, conflicts and the event date are optional, and the proof body may carry images or none. You are recorded as both `owner` and `requested_by`; `requested_by` survives the later publish. The request is version 0 until it is published.
 
 **Request body (`application/json`):** the [event form](#event-form-fields), **requests** column.
 
@@ -1393,7 +1394,7 @@ Correct an open request in place. Owner only, and only while `requested`. **No v
 
 Publish a request or a detection, or correct a published event. The write files the pre-edit state as a version, applies your form, and moves the event to the next `version_no`, in one transaction under a row lock, so two concurrent writes take their numbers in order.
 
-**Publish.** A `requested` or `detected` event is version 0. Writing to it files it as version 0, the request or the detection as it stood, and the event becomes `geolocated` at version 1, stamped `geolocated_at`, with you added to `geolocators`. A detection is owner-only. A request is anyone's to publish: you become its `owner`, `requested_by` keeps the original poster, and when you publish someone else's request the same transaction writes a `request_fulfilled` [notification](#notifications) for them. A publish always changes the status, so `nothing_changed` does not apply to it. A publish also invites the analysts in `geolocator_invites` (see [Invitations on the publish](#invitations-on-the-publish)). A detection's sources come from the import with kind `unknown`; name each source's kind, and give every source a URL. The requester's own edit of an open request stays in place at version 0 through [`PUT /events/{id}/request`](#put-eventsidrequest).
+**Publish.** A `requested` or `detected` event is version 0. Writing to it files it as version 0, the request or the detection as it stood, and the event becomes `geolocated` at version 1, stamped `geolocated_at`, with you added to `geolocators`. A detection is owner-only. A request is anyone's to publish: you become its `owner`, `requested_by` keeps the original poster, and when you publish someone else's request the same transaction writes a `request_fulfilled` [notification](#notifications) for them. A publish always changes the status, so `nothing_changed` does not apply to it. A publish also invites the analysts in `geolocator_invites` (see [Invitations on the publish](#invitations-on-the-publish)). A detection's declared footage source starts with `role` `"direct"` and `capture_device` `null`; name `capture_device` during review when known, and make sure every source carries a URL or a file. The requester's own edit of an open request stays in place at version 0 through [`PUT /events/{id}/request`](#put-eventsidrequest).
 
 **Correction.** A `geolocated` event is owner-only.
 
@@ -1401,7 +1402,7 @@ Publish a request or a detection, or correct a published event. The write files 
 
 **Request body (`application/json`):** the [event form](#event-form-fields), **versions** column. The [evidence floor](#evidence-floor) is re-checked against the post-edit state.
 
-**Editability.** Every field the publish form wrote is editable and versioned, the sources included: the title, the coordinates, the event date and time, the tags, the conflicts, the proof body, and every source with its links, tags, kind, capture time, capture position, graphic flag and file. The version records each source as it stood, its file included. `detected_from_url` is the one field no write moves.
+**Editability.** Every field the publish form wrote is editable and versioned, the sources included: the title, the coordinates, the event date and time, the tags, the conflicts, the proof body, and every source with its links, tags, `role`, `capture_device`, capture time, capture position, graphic flag and file. The version records each source as it stood, its file included. `detected_from_url` is the one field no write moves.
 
 **Archived copies.** A link's `snapshot_url` archives that link without changing it. The copy lands in the version this call produces, and a save whose only change is a copy files a version like any other. See [`archival.md`](archival.md).
 
@@ -1450,8 +1451,8 @@ The event's superseded versions, newest first. Public, like the event. The live 
         "sources": [
           {
             "title": "",
-            "level": "direct",
-            "kind": "drone",
+            "role": "direct",
+            "capture_device": "drone",
             "captured_at": null,
             "capture_position": null,
             "is_graphic": false,
@@ -1459,7 +1460,9 @@ The event's superseded versions, newest first. Public, like the event. The live 
               {
                 "url": "https://t.me/channel/12345",
                 "posted_at": "2026-03-14T18:05:00+00:00",
+                "posted_at_precision": "instant",
                 "snapshot_url": "https://web.archive.org/web/20260316094500/https://t.me/channel/12345",
+                "archive_provider": "wayback",
                 "archived_at": "2026-03-16T09:45:00+00:00"
               }
             ],
@@ -1481,7 +1484,7 @@ The event's superseded versions, newest first. Public, like the event. The live 
 - `version_no` is the version the row **holds**. An event at `version_no` 3 answers with snapshots 2 and 1, and with snapshot 0 too when it was published from a request or a detection.
 - `edited_by` is the analyst whose edit superseded that version, `null` once their account is erased. `note` is their optional line, `null` when they left none. `created_at` is when the edit happened.
 - `redacted` is `true` on a version an admin [blanked](#post-admineventsidversionsversion_noredact). It keeps its number, `created_at` and `edited_by`, and serves `{}` as `snapshot` with `note` `null`.
-- `snapshot` carries the editable fields as they stood. Tags and conflicts carry their names beside their ids. `sources` holds each source in the order the event then read, with its links, their archived copies, its tags and its file; a source entry carries no `id`, and the snapshot stores `snapshot_url` where the live read serves `archived`. Each `media` and `proof_media` entry is carried whole, because the row may be gone.
+- `snapshot` conforms to the typed `EventSnapshotRead` schema and carries the editable fields as they stood (promoting historical pre-migration `level` and `kind` source entries into `role` and `capture_device`). Tags and conflicts carry their names beside their ids. `sources` holds each source in the order the event then read, with its links, their archived copies, its tags and its file; a source entry carries no `id`, and the snapshot stores `snapshot_url` and `archive_provider` where the live read serves `archived`. Each `media` and `proof_media` entry is carried whole, because the row may be gone.
 
 **Errors:**
 | Code | Case |
@@ -1793,13 +1796,20 @@ The approvals of the event, ordered by version and then oldest first. At most 50
 
 **Response 200 (`ApprovalList`):**
 ```json
-{ "items": [ { "id": "uuid", "version_no": 2, "...": "an approval shape" } ], "viewer_can_approve": true }
+{
+  "items": [ { "id": "uuid", "version_no": 2, "...": "an approval shape" } ],
+  "viewer_can_approve": true,
+  "eligible_organizations": [ { "slug": "open-source-watch", "name": "Open Source Watch", "avatar_url": null } ],
+  "viewer_can_request_approval": false
+}
 ```
 
 | Field | Meaning |
 |---|---|
 | `items` | The approval shapes |
 | `viewer_can_approve` | `true` when you are signed in, the event is published, and you never held credit on it, so you may approve it as yourself or for an organization you are a member of. `false` for an anonymous caller, an unpublished event, and a current or former geolocator. Whether you already reviewed the live version reads from `items`. |
+| `eligible_organizations` | List of `OrganizationRef` values for your active organizations that have not approved the live version when `viewer_can_approve` is `true`, and `[]` otherwise. |
+| `viewer_can_request_approval` | `true` when you are an active geolocator of a published event, and `false` otherwise. |
 
 **Errors:**
 | Code | Case |
@@ -2201,7 +2211,7 @@ Username typeahead for the `author` filter, which is an exact match. Case-insens
 
 ## Tags
 
-One catalogue of free tags, shared by events and their sources. Conflicts are not tags: see [`GET /conflicts`](#get-conflicts). Where a source comes from is its `kind`, not a tag.
+One catalogue of free tags, shared by events and their sources. Conflicts are not tags: see [`GET /conflicts`](#get-conflicts). A source's evidence relationship and capture medium are its `role` and `capture_device`, not tags.
 
 ### `GET /tags`
 
@@ -2619,7 +2629,7 @@ A site is a named area of interest that analysts monitor through dated satellite
 - **Size (400 `zone_too_wide`, `zone_too_large`):** a zone spans less than 180 degrees of longitude and covers at most 1,000 km², measured on the spheroid. The longitude span is checked first, and keeps a zone from wrapping the antimeridian.
 - **Area cap:** a site is a depot, a port, a base, an airfield, a position or a training ground. Depots, ports and airfields cover a few km² to a few tens of km², and the largest training grounds a few hundred km². The 1,000 km² cap holds the largest of them with margin and refuses a region drawn by mistake. The site forms apply the same cap while you draw.
 
-**Site source fields.** A site source is a [source](#sources) of kind `satellite` and level `context` that states no effect. Every write that files one takes `SiteSourceCreate`:
+**Site source fields.** A site source is a [source](#sources) with `capture_device` `"satellite"` (with `role` `null`, since site sources carry no `event_sources` row) that states no effect. Every write that files one takes `SiteSourceCreate`:
 
 ```json
 {
@@ -2824,8 +2834,8 @@ One site: its current state, its live sources and contours, and the events linke
     {
       "id": "uuid",
       "title": "",
-      "level": "context",
-      "kind": "satellite",
+      "role": null,
+      "capture_device": "satellite",
       "captured_at": "2026-06-01T09:30:00Z",
       "capture_position": null,
       "is_graphic": false,
@@ -3012,7 +3022,7 @@ File a dated satellite source on a site. Any signed-in analyst may, not only the
 **Response 201:** a `SiteSourceFiledRead`: the new source, in the shape of a `sources` entry of [`GET /sites/{id}`](#get-sitesid), plus `duplicate_source_ids`.
 
 ```json
-{ "id": "uuid", "kind": "satellite", "captured_at": "2026-06-01T09:30:00Z", "duplicate_source_ids": ["uuid"] }
+{ "id": "uuid", "role": null, "capture_device": "satellite", "captured_at": "2026-06-01T09:30:00Z", "duplicate_source_ids": ["uuid"] }
 ```
 
 `duplicate_source_ids` lists the live sources of the site with the same provider and the same capture day (UTC). The write goes through either way. A source whose links open no listed provider is never flagged.
@@ -3125,9 +3135,7 @@ Public profile of an analyst.
   "avatar_url": "https://<cloudfront-domain>/avatars/<user_id>/<uuid>.jpg",
   "external_links": {
     "x": "kalush",
-    "discord": null,
-    "website": "https://kalush.example.com",
-    "github": null
+    "website": "https://kalush.example.com"
   },
   "created_at": "2026-03-28T10:00:00Z",
   "followers_count": 17,
@@ -3143,7 +3151,7 @@ Public profile of an analyst.
 }
 ```
 
-`bio` and `external_links` are set through [`PATCH /users/me`](#patch-usersme); `avatar_url` through `PUT` / `DELETE /users/me/avatar`. Defaults are `null` / `null` / `{}`. `is_following` is `true` only when you are signed in and follow this user. Email is never on this shape.
+`bio` and `external_links` (`ExternalLinksRead`, omitting unset `null` keys) are set through [`PATCH /users/me`](#patch-usersme); `avatar_url` through `PUT` / `DELETE /users/me/avatar`. Defaults are `null` / `{}` / `null`. `is_following` is `true` only when you are signed in and follow this user. Email is never on this shape.
 
 `organizations` lists the organizations the analyst belongs to, as [`GET /users/{username}/organizations`](#get-usersusernameorganizations) does. Read the analyst's counts on [`GET /users/{username}/stats`](#get-usersusernamestats): `geolocated_count` counts their published work.
 
@@ -3786,7 +3794,7 @@ An organization's public profile. Anonymous callers are allowed.
 
 The members, org managers first, then by join date. Anonymous callers are allowed.
 
-**Response 200:** a list of `{ "user": AuthorRef, "role": "manager" | "member", "joined_at": "…" }`.
+**Response 200:** a list of `OrganizationMemberRead` objects (`{ "user": AuthorRef, "role": "manager" | "member", "joined_at": "…", "can_leave": true, "can_demote": false }`). `can_leave` is `false` for the organization's last active org manager and `true` otherwise; `can_demote` is `true` for an org manager when at least one other active org manager remains.
 
 ---
 
@@ -4039,6 +4047,7 @@ List invite codes, newest first, including exhausted, revoked and expired ones. 
   {
     "id": "…", "code": "…", "status": "exhausted",
     "expires_at": null, "created_at": "…", "used_at": "…", "x_handle": "osint_hawk",
+    "can_revoke": false, "can_delete": false,
     "sponsor": { "id": "…", "username": "geo_owl", "avatar_url": null },
     "redeemer": {
       "user_id": "…",
@@ -4059,6 +4068,7 @@ List invite codes, newest first, including exhausted, revoked and expired ones. 
 ```
 
 - `status` is one of `active`, `exhausted`, `revoked`, `expired`, computed at read time. `redeemer` is `null` until the code is used.
+- `can_revoke` is `true` while `status` is `active`. `can_delete` is `true` when the code has never been redeemed (`redeemer` is `null`).
 - `sponsor` is the analyst who minted the code from Settings through [`POST /users/me/invite-codes`](#post-usersmeinvite-codes). It is `null` for an admin-minted code, and once the sponsor's account is erased.
 - `archives_imported` counts `done` archive-import jobs.
 - `bot_detection_count` sums `bot_mentions.created_event_count` for the account's X handle (case-insensitive), a total that later deletes do not reduce.
@@ -4391,7 +4401,7 @@ Idempotent: redacting an already-redacted version returns it unchanged and appen
 
 ### `POST /admin/maintenance/reap-password-reset-tokens` 🛡️
 
-Drop expired and old consumed `password_reset_tokens` rows. Audited as `maintenance_reap_password_reset_tokens`.
+Drop expired and old consumed `password_reset_tokens` rows on demand (also runs automatically at startup and every hour on the `worker` role). Audited as `maintenance_reap_password_reset_tokens`.
 
 **Response 200:**
 ```json
@@ -4400,7 +4410,7 @@ Drop expired and old consumed `password_reset_tokens` rows. Audited as `maintena
 
 ### `POST /admin/maintenance/reap-pending-registrations` 🛡️
 
-Drop expired `pending_registrations` rows that the inline cleanup on `/auth/register` did not reach. Audited as `maintenance_reap_pending_registrations`.
+Drop expired `pending_registrations` rows that the inline cleanup on `/auth/register` did not reach on demand (also runs automatically at startup and every hour on the `worker` role). Audited as `maintenance_reap_pending_registrations`.
 
 **Response 200:**
 ```json
@@ -4666,7 +4676,7 @@ A non-2xx response carries one of three shapes on its `detail` field. The fronte
 | Validation array | `{"detail": [{"loc": [...], "msg": "...", "type": "..."}]}` | A request-body or query-string validation failure (422). The entries never echo the submitted value |
 | Typed envelope | `{"detail": {"code": "<stable_id>", "message": "<human prose>"}}` | A business-rule error from the service layer, with the status its error class declares |
 
-Branch on `code`, not on `message`: `code` is the stable contract, and each endpoint section lists its codes. The OpenAPI spec at `/openapi.json` lists every code in the `ErrorCode` schema and the typed envelope as `CodedErrorResponse`. The `429` responses of the [rate limiter](#rate-limits) use the typed envelope (`rate_limited`, `read_quota_exceeded`). Any endpoint that touches the database answers `409` with code `lock_timeout` when a statement waits longer than the [lock timeout](engineering.md#request-concurrency) for a lock another transaction holds; retry the request.
+Branch on `code`, not on `message`: `code` is the stable contract, and each endpoint section lists its codes. The OpenAPI spec at `/openapi.json` lists every code in the `ErrorCode` schema and the typed envelope as `CodedErrorResponse`. Authentication and throttling infrastructure answers with typed codes from the same vocabulary (`ambiguous_auth`, `invalid_token`, `token_cannot_manage_tokens`, `token_not_allowed`, `rate_limited`, `read_quota_exceeded`). Any endpoint that touches the database answers `409` with code `lock_timeout` when a statement waits longer than the [lock timeout](engineering.md#request-concurrency) for a lock another transaction holds; retry the request.
 
 ### File limits
 

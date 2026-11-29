@@ -47,6 +47,23 @@ NOTIFICATION_KINDS: dict[NotificationKind, bool] = {
 }
 assert set(NOTIFICATION_KINDS) == set(get_args(NotificationKind))
 
+NOTIFICATION_KIND_LABELS: dict[NotificationKind, str] = {
+    "request_fulfilled": "Request fulfilled",
+    "new_follower": "New follower",
+    "co_geolocator_invite": "Geolocator invitation",
+    "co_geolocator_removed": "Credit removed",
+    "ownership_transferred": "Ownership transferred",
+    "organization_invite": "Organization invite",
+    "organization_invite_accepted": "Invite accepted",
+    "organization_manager_inherited": "Now org manager",
+    "re_approve_requested": "New version to approve",
+    "approval_received": "Approval received",
+    "approval_request_received": "Approval request",
+    "approval_request_declined": "Approval request declined",
+    "organization_approval_removed": "Organization approval removed",
+}
+assert set(NOTIFICATION_KIND_LABELS) == set(get_args(NotificationKind))
+
 
 class Notification(Base):
     __tablename__ = "notifications"

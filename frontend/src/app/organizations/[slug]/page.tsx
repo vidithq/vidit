@@ -29,7 +29,7 @@ import { OrganizationApprovals } from "@/components/organizations/OrganizationAp
 import { OrganizationInvites } from "@/components/organizations/OrganizationInvites";
 import { OrganizationMembers } from "@/components/organizations/OrganizationMembers";
 import { OrganizationApprovalRequests } from "@/components/organizations/OrganizationApprovalRequests";
-import { InviteAnswerButtons } from "@/components/event/GeolocatorCredit";
+import { InviteAnswerButtons } from "@/components/records/InviteAnswerButtons";
 import { Card } from "@/components/ui/Card";
 import { PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 

@@ -1,11 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-const redirect = vi.fn();
-vi.mock("next/navigation", () => ({
-  redirect: (url: string) => redirect(url),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
-}));
+import { redirect } from "@/test/navigationStub";
+
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import ImportGuidePage from "./page";
 import BotGuideRedirect from "../bot/page";

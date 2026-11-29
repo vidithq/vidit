@@ -1,6 +1,10 @@
 import { parseHttp } from "./format";
 import type { ArchivedLink } from "@/types";
-import { SNAPSHOT_PROVIDER_HOSTS } from "./api-constants";
+import {
+  SNAPSHOT_ARCHIVE_TODAY_CAPTURE_PATTERN,
+  SNAPSHOT_PROVIDER_HOSTS,
+  SNAPSHOT_WAYBACK_REPLAY_PATTERN,
+} from "./api-constants";
 
 /**
  * Reads the original out of a replay URL so the paste field can warn about an obvious
@@ -42,15 +46,12 @@ export function snapshotProvider(snapshot: string): SnapshotProvider | null {
   return snapshotProviderOfHost(host);
 }
 
-/** Wayback replay path `/web/<timestamp>/<original url>`, optional replay modifier included.
- *  Mirrors `source_archive._WAYBACK_REPLAY_RE`; change both. The server only checks the
- *  shape, this side reads the link out. */
-const REPLAY_PATH_RE = /^\/web\/\d{4,14}(?:[a-z]{2}_)?\/(.+)$/i;
+/** Wayback replay path `/web/<timestamp>/<original url>`, optional replay modifier included. */
+const REPLAY_PATH_RE = new RegExp(SNAPSHOT_WAYBACK_REPLAY_PATTERN, "i");
 
-/** archive.today's long capture path `/<timestamp>/<original url>`. Mirrors
- *  `source_archive._ARCHIVE_TODAY_CAPTURE_RE`; change both. The short code form embeds
+/** archive.today's long capture path `/<timestamp>/<original url>`. The short code form embeds
  *  nothing and matches nothing. */
-const CAPTURE_PATH_RE = /^\/\d{4,14}\/(.+)$/;
+const CAPTURE_PATH_RE = new RegExp(SNAPSHOT_ARCHIVE_TODAY_CAPTURE_PATTERN);
 
 /** The link a snapshot URL says it captured, or null when it embeds none (short codes,
  *  Ghostarchive ids). The captured link's own query and fragment were parsed off the

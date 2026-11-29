@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const register = vi.fn();
-vi.mock("@/lib/users", () => ({ register: (body: unknown) => register(body) }));
+vi.mock("@/lib/users", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/users")>()),
+  register: (body: unknown) => register(body),
+}));
 
 import RegisterForm from "./RegisterForm";
 

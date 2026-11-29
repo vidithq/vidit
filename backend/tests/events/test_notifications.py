@@ -12,10 +12,20 @@ from app.models.event import Event
 from app.models.notification import Notification, NotificationDelivery
 from app.models.user import User
 from app.services import notification_delivery
-from app.services.auth import hash_password
 from tests.conftest import login_as
-from tests.events._helpers import client, notifications_of
-from tests.events.test_requests import _geolocate_fulfilment, _kept, _make_request
+from tests.events._helpers import (
+    client,
+    notifications_of,
+)
+from tests.events._helpers import (
+    geolocate_fulfilment as _geolocate_fulfilment,
+)
+from tests.events._helpers import (
+    kept_sources as _kept,
+)
+from tests.events._helpers import (
+    make_request as _make_request,
+)
 
 _FEED = "/api/v1/notifications"
 _UNREAD = "/api/v1/notifications/unread-count"
@@ -49,17 +59,8 @@ def _notify(db, *, recipient: User, actor: User, event: Event | None = None, **k
 
 
 @pytest.fixture
-def third_user(db):
-    user = User(
-        username=f"thd{uuid.uuid4().hex[:8]}",
-        email=f"third-{uuid.uuid4().hex}@example.com",
-        password_hash=hash_password("password123"),
-    )
-    db.add(user)
-    db.commit()
-    yield user
-    db.query(User).filter(User.id == user.id).delete(synchronize_session=False)
-    db.commit()
+def third_user(make_user):
+    return make_user("thd")
 
 
 def test_fulfilment_by_another_analyst_notifies_the_requester(db, author, second_user, conflict):
@@ -247,3 +248,98 @@ def test_feed_is_private_to_the_recipient(db, author, second_user):
     client.cookies.clear()
     assert client.get(_FEED).status_code == 401
     assert client.get(_UNREAD).status_code == 401
+
+
+def test_emit_many_stages_notifications_and_skips_actor(db, author, second_user, third_user):
+    from app.services import notifications
+
+    notifications.emit_many(
+        db,
+        kind="new_follower",
+        targets=[
+            notifications.NotificationTarget(recipient_id=author.id),
+            notifications.NotificationTarget(recipient_id=second_user.id),
+            notifications.NotificationTarget(recipient_id=third_user.id),
+        ],
+        actor_id=author.id,
+    )
+    db.commit()
+
+    assert _rows(db, author) == []
+    assert len(_rows(db, second_user)) == 1
+    assert len(_rows(db, third_user)) == 1
+
+
+def test_emit_many_skips_non_live_recipients_without_burning_actor_cap(
+    db, author, second_user, third_user, make_user, monkeypatch
+):
+    from app.config import settings
+    from app.models.approval import EventApproval
+    from app.models.organization import Organization, OrganizationMember
+    from app.services import notifications
+
+    monkeypatch.setattr(settings, "notification_email_daily_cap_per_actor", 1)
+    deactivated = make_user("deact", is_active=False)
+    soft_deleted = make_user("softdel", deleted_at=datetime.now(UTC))
+    geo = _make_request(db, author=author)
+
+    # Deactivated and soft-deleted targets appear ahead of third_user; cap is 1.
+    notifications.emit_many(
+        db,
+        kind="approval_request_received",
+        targets=[
+            notifications.NotificationTarget(recipient_id=deactivated.id, event_id=geo.id),
+            notifications.NotificationTarget(recipient_id=soft_deleted.id, event_id=geo.id),
+            notifications.NotificationTarget(recipient_id=third_user.id, event_id=geo.id),
+        ],
+        actor_id=second_user.id,
+    )
+    db.commit()
+
+    assert _rows(db, deactivated) == []
+    assert _rows(db, soft_deleted) == []
+    assert len(_rows(db, third_user)) == 1
+    deliveries = (
+        db.query(NotificationDelivery)
+        .join(Notification)
+        .filter(Notification.user_id == third_user.id)
+        .all()
+    )
+    assert len(deliveries) == 1
+
+    # notify_re_approve_requested also skips deactivated organization members.
+    org = Organization(slug=f"norg-{uuid.uuid4().hex[:8]}", name="N Org")
+    db.add(org)
+    db.flush()
+    db.add_all(
+        [
+            OrganizationMember(
+                organization_id=org.id,
+                user_id=deactivated.id,
+                state="active",
+                role="member",
+                joined_at=datetime.now(UTC),
+            ),
+            OrganizationMember(
+                organization_id=org.id,
+                user_id=third_user.id,
+                state="active",
+                role="manager",
+                joined_at=datetime.now(UTC),
+            ),
+        ]
+    )
+    approval = EventApproval(
+        event_id=geo.id, version_no=1, reviewer_id=third_user.id, organization_id=org.id
+    )
+    db.add(approval)
+    db.commit()
+
+    notifications.notify_re_approve_requested(
+        db, event=geo, editor_id=author.id, superseded_version=1
+    )
+    db.commit()
+    assert _rows(db, deactivated) == []
+    assert any(r.kind == "re_approve_requested" for r in _rows(db, third_user))
+    db.query(Organization).filter(Organization.id == org.id).delete()
+    db.commit()

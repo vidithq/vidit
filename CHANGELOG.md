@@ -23,6 +23,9 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ### Changed
 
+- Case pages expose the shared Share copy control in the top-right action bar.
+- Approval lists, organization member lists, and admin invite code listings carry server-computed action eligibility flags, and OpenAPI specifies typed schemas for event snapshots, map points, and external links.
+- CI checks static types on operator scripts alongside backend app code, enforces acyclic backend layering and frontend import boundaries, and runs dead-code and palette coverage checks inside the frontend lint job.
 - OSA exchange upgrades to OSA 0.5.0 (removing `withdrawn`) and moves passive OSA metadata out of dedicated SQL tables and REST payloads into `osa_extensions` JSONB while preserving lossless OSA round-trips.
 - Profile Cases sections place **See all** in the top-right header row beside the heading whenever at least one case is listed, matching Recent submissions, and modal dialogs share a neutral `<Dialog>` shell with a standard header and icon close button.
 - Event, source, and case forms omit manual OSA metadata editors while keeping read-only display of populated OSA fields and preserving server-stored OSA values on edit.
@@ -52,6 +55,9 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ### Fixed
 
+- Multi-minute archive import jobs run on an isolated worker thread so notification deliveries and bot mentions never stall behind large archive backfills.
+- The background worker automatically reaps expired password reset tokens and unconfirmed pending registrations at startup and every hour.
+- OSA updates and imports clean up unreferenced media reliably and share unified row locking and error handling across endpoints.
 - The models declare every database index, so a generated migration no longer proposes dropping the search, map and partial indexes, and CI fails when the models and the migrated schema differ ([#884](https://github.com/vidithq/vidit/pull/884)).
 - `docs/design.md` holds only the design decisions the code does not state, at under a quarter of its former size, and CI fails a pull request that takes it past its byte budget ([#886](https://github.com/vidithq/vidit/pull/886)).
 

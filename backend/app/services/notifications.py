@@ -13,7 +13,8 @@ deactivated, whenever that happened.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
@@ -32,6 +33,7 @@ from app.models.notification import (
 )
 from app.models.organization import OrganizationMember
 from app.models.user import User
+from app.models.user_preferences import UserPreferences
 from app.schemas.notification import (
     ApprovalRequestOutcome,
     NotificationEventRef,
@@ -41,7 +43,8 @@ from app.schemas.organization import OrganizationRef
 from app.schemas.user import AuthorRef
 from app.services.event_filters import ever_credited_ids, visible_events
 from app.services.pagination import keyset_before
-from app.services.preferences import email_enabled
+from app.services.preferences import effective_email
+from app.services.row_locks import lock_row
 
 _Actor = aliased(User)
 
@@ -59,7 +62,14 @@ ACTOR_CAPPED_KINDS: frozenset[NotificationKind] = frozenset(
 )
 
 
-def _actor_email_capped(db: Session, actor_id: uuid.UUID) -> bool:
+@dataclass(frozen=True)
+class NotificationTarget:
+    recipient_id: uuid.UUID
+    event_id: uuid.UUID | None = None
+    organization_id: uuid.UUID | None = None
+
+
+def _actor_email_queued_count(db: Session, actor_id: uuid.UUID) -> int:
     queued = (
         db.query(func.count(NotificationDelivery.id))
         .join(Notification, NotificationDelivery.notification_id == Notification.id)
@@ -70,7 +80,63 @@ def _actor_email_capped(db: Session, actor_id: uuid.UUID) -> bool:
         )
         .scalar()
     )
-    return (queued or 0) >= settings.notification_email_daily_cap_per_actor
+    return int(queued or 0)
+
+
+def emit_many(
+    db: Session,
+    *,
+    kind: NotificationKind,
+    targets: Sequence[NotificationTarget],
+    actor_id: uuid.UUID | None = None,
+    organization_name: str | None = None,
+    approval: EventApproval | None = None,
+) -> None:
+    """Stage ``Notification`` and eligible ``NotificationDelivery`` rows in batched queries."""
+    kept = [t for t in targets if t.recipient_id != actor_id]
+    if not kept:
+        return
+    recipient_ids = sorted({t.recipient_id for t in kept})
+    live_ids = set(db.scalars(select(User.id).where(User.id.in_(recipient_ids), User.is_live)))
+    live_targets = [t for t in kept if t.recipient_id in live_ids]
+    if not live_targets:
+        return
+    rows = [
+        Notification(
+            user_id=target.recipient_id,
+            kind=kind,
+            actor_id=actor_id,
+            event_id=target.event_id,
+            organization_id=target.organization_id,
+            organization_name=organization_name,
+            approval=approval,
+        )
+        for target in live_targets
+    ]
+    db.add_all(rows)
+
+    prefs_by_user = {
+        pref.user_id: pref
+        for pref in db.scalars(
+            select(UserPreferences).where(UserPreferences.user_id.in_(sorted(live_ids)))
+        )
+    }
+    remaining: int | None = None
+    if actor_id is not None and kind in ACTOR_CAPPED_KINDS:
+        queued = _actor_email_queued_count(db, actor_id)
+        remaining = max(0, settings.notification_email_daily_cap_per_actor - queued)
+
+    deliveries: list[NotificationDelivery] = []
+    for target, row in zip(live_targets, rows, strict=True):
+        if not effective_email(prefs_by_user.get(target.recipient_id), kind):
+            continue
+        if remaining is not None:
+            if remaining <= 0:
+                continue
+            remaining -= 1
+        deliveries.append(NotificationDelivery(notification=row))
+    if deliveries:
+        db.add_all(deliveries)
 
 
 def emit(
@@ -84,25 +150,20 @@ def emit(
     organization_name: str | None = None,
     approval: EventApproval | None = None,
 ) -> None:
-    if actor_id == recipient_id:
-        return
-    row = Notification(
-        user_id=recipient_id,
+    emit_many(
+        db,
         kind=kind,
+        targets=[
+            NotificationTarget(
+                recipient_id=recipient_id,
+                event_id=event_id,
+                organization_id=organization_id,
+            )
+        ],
         actor_id=actor_id,
-        event_id=event_id,
-        organization_id=organization_id,
         organization_name=organization_name,
         approval=approval,
     )
-    db.add(row)
-    recipient = db.get(User, recipient_id)
-    if recipient is None:
-        return
-    if (
-        actor_id is None or kind not in ACTOR_CAPPED_KINDS or not _actor_email_capped(db, actor_id)
-    ) and email_enabled(db, user_id=recipient_id, kind=kind):
-        db.add(NotificationDelivery(notification=row))
 
 
 def notify_request_fulfilled(db: Session, *, event: Event, fulfiller: User) -> None:
@@ -212,14 +273,15 @@ def notify_organization_approval_removed(
     Names no actor: a site admin deleted the organization, and the row keeps its name, since
     the organization row is gone.
     """
-    for event_id, owner_id in events:
-        emit(
-            db,
-            recipient_id=owner_id,
-            kind="organization_approval_removed",
-            event_id=event_id,
-            organization_name=organization_name,
-        )
+    emit_many(
+        db,
+        kind="organization_approval_removed",
+        targets=[
+            NotificationTarget(recipient_id=owner_id, event_id=event_id)
+            for event_id, owner_id in events
+        ],
+        organization_name=organization_name,
+    )
 
 
 def notify_approval_received(
@@ -232,16 +294,20 @@ def notify_approval_received(
     """Tell the owner of ``event``, and every geolocator whose approval request the approval
     resolved (``requester_ids``), that ``approval``'s reviewer approved its live version, for its
     organization when set. Each row points at ``approval`` and goes when it is deleted."""
-    for recipient_id in {event.owner_id, *requester_ids}:
-        emit(
-            db,
-            recipient_id=recipient_id,
-            kind="approval_received",
-            actor_id=approval.reviewer_id,
-            event_id=event.id,
-            organization_id=approval.organization_id,
-            approval=approval,
-        )
+    emit_many(
+        db,
+        kind="approval_received",
+        targets=[
+            NotificationTarget(
+                recipient_id=recipient_id,
+                event_id=event.id,
+                organization_id=approval.organization_id,
+            )
+            for recipient_id in {event.owner_id, *requester_ids}
+        ],
+        actor_id=approval.reviewer_id,
+        approval=approval,
+    )
 
 
 def notify_approval_request_received(
@@ -257,15 +323,19 @@ def notify_approval_request_received(
     credited = (
         set(db.scalars(ever_credited_ids(event.id))) if organization_id is not None else set()
     )
-    for recipient_id in set(recipient_ids) - credited:
-        emit(
-            db,
-            recipient_id=recipient_id,
-            kind="approval_request_received",
-            actor_id=requester_id,
-            event_id=event.id,
-            organization_id=organization_id,
-        )
+    emit_many(
+        db,
+        kind="approval_request_received",
+        targets=[
+            NotificationTarget(
+                recipient_id=recipient_id,
+                event_id=event.id,
+                organization_id=organization_id,
+            )
+            for recipient_id in set(recipient_ids) - credited
+        ],
+        actor_id=requester_id,
+    )
 
 
 def notify_approval_request_declined(
@@ -295,35 +365,48 @@ def notify_re_approve_requested(
     one, and every live member outside the event's current and former geolocators of an
     organization whose approval of it stood.
     """
-    # Imported here: services/organizations imports this module.
-    from app.services.organizations import live_member_ids
-
-    recipients: list[tuple[uuid.UUID, uuid.UUID | None]] = []
-    for reviewer_id, organization_id in db.execute(
-        select(EventApproval.reviewer_id, EventApproval.organization_id).where(
-            EventApproval.event_id == event.id,
-            EventApproval.version_no == superseded_version,
+    approvals = (
+        db.execute(
+            select(EventApproval.reviewer_id, EventApproval.organization_id).where(
+                EventApproval.event_id == event.id,
+                EventApproval.version_no == superseded_version,
+            )
         )
-    ).tuples():
+        .tuples()
+        .all()
+    )
+    if not approvals:
+        return
+    org_ids = {org_id for _reviewer_id, org_id in approvals if org_id is not None}
+    members_by_org: dict[uuid.UUID, list[uuid.UUID]] = {}
+    if org_ids:
+        for member_id, org_id in db.execute(
+            select(OrganizationMember.user_id, OrganizationMember.organization_id)
+            .join(User, User.id == OrganizationMember.user_id)
+            .where(
+                OrganizationMember.organization_id.in_(org_ids),
+                OrganizationMember.state == "active",
+                User.is_live,
+            )
+        ).tuples():
+            members_by_org.setdefault(org_id, []).append(member_id)
+    credited = set(db.scalars(ever_credited_ids(event.id)))
+    targets: list[NotificationTarget] = []
+    for reviewer_id, organization_id in approvals:
         if organization_id is None:
             assert reviewer_id is not None  # ck_event_approvals_reviewer
-            recipients.append((reviewer_id, None))
+            targets.append(NotificationTarget(recipient_id=reviewer_id, event_id=event.id))
         else:
-            recipients.extend(
-                (member_id, organization_id)
-                for member_id in db.scalars(live_member_ids(organization_id))
-            )
-    credited = set(db.scalars(ever_credited_ids(event.id)))
-    recipients = [(r, org) for r, org in recipients if org is None or r not in credited]
-    for recipient_id, organization_id in recipients:
-        emit(
-            db,
-            recipient_id=recipient_id,
-            kind="re_approve_requested",
-            actor_id=editor_id,
-            event_id=event.id,
-            organization_id=organization_id,
-        )
+            for member_id in members_by_org.get(organization_id, ()):
+                if member_id not in credited:
+                    targets.append(
+                        NotificationTarget(
+                            recipient_id=member_id,
+                            event_id=event.id,
+                            organization_id=organization_id,
+                        )
+                    )
+    emit_many(db, kind="re_approve_requested", targets=targets, actor_id=editor_id)
 
 
 def _visible_rows(db: Session, user: User) -> Query[Notification]:
@@ -364,7 +447,7 @@ def list_feed(
         joinedload(Notification.organization),
     )
     if cursor is not None:
-        query = query.filter(keyset_before(Notification.created_at, Notification.id, cursor))
+        query = query.filter(keyset_before((Notification.created_at, Notification.id), cursor))
     return (
         query.order_by(Notification.created_at.desc(), Notification.id.desc())
         .limit(limit + 1)
@@ -480,12 +563,12 @@ def delete(db: Session, *, user: User, notification_id: uuid.UUID) -> bool:
     """Delete one row ``user`` owns; False when no such row is theirs. Its deliveries that never
     left go with it; a row that may have reached the provider stays, its ``notification_id``
     set NULL, so the daily email cap keeps counting it."""
-    owned = (
-        db.query(Notification.id)
-        .filter(Notification.id == notification_id, Notification.user_id == user.id)
-        .with_for_update()
-        .first()
-    )
+    owned = lock_row(
+        db,
+        Notification,
+        Notification.id == notification_id,
+        Notification.user_id == user.id,
+    ).first()
     if owned is None:
         return False
     db.query(NotificationDelivery).filter(

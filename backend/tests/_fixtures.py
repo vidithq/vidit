@@ -308,6 +308,23 @@ def single_detection(thread: list[TweetRecord]) -> Detection:
     return detection
 
 
+def mock_http_client(
+    handler: Callable[[httpx.Request], httpx.Response], **kwargs: Any
+) -> httpx.Client:
+    """An ``httpx.Client`` wired to ``MockTransport(handler)``, safe when ``httpx.Client`` is patched."""
+    return _HTTPX_CLIENT(transport=httpx.MockTransport(handler), **kwargs)
+
+
+def mock_http_client_factory(
+    handler: Callable[[httpx.Request], httpx.Response],
+) -> Callable[..., httpx.Client]:
+    """A factory suitable for ``monkeypatch.setattr(httpx, 'Client', ...)``."""
+    return lambda **kwargs: mock_http_client(handler, **kwargs)
+
+
+_HTTPX_CLIENT = httpx.Client
+
+
 def syndication_client(
     bodies: dict[str, dict[str, Any]],
     route: Callable[[httpx.Request], httpx.Response | None] | None = None,
@@ -321,7 +338,7 @@ def syndication_client(
         body = bodies.get(req.url.params.get("id", ""))
         return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
 
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return mock_http_client(handler)
 
 
 def write_client(
@@ -337,7 +354,7 @@ def write_client(
         posted.append(json.loads(req.content))
         return httpx.Response(201, json={"data": {"id": reply_id}})
 
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return mock_http_client(handler)
 
 
 def fake_sha256() -> str:

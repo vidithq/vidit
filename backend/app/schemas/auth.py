@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_core import PydanticCustomError
 
 from app.models.api_token import LABEL_MAX_LENGTH
@@ -37,6 +37,8 @@ NewPassword = Annotated[
 
 
 class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     username: Username
     email: NormalizedEmail
     password: NewPassword
@@ -52,11 +54,15 @@ class RegisterResponse(BaseModel):
 
 
 class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     email: NormalizedEmail
     password: str
 
 
 class ApiTokenCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: Annotated[
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=LABEL_MAX_LENGTH),

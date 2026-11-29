@@ -1,4 +1,4 @@
-import { safeHostname } from "@/lib/format";
+import { parseHttp } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { TEXT_LINK } from "@/components/ui/styles";
@@ -14,14 +14,14 @@ type SourceLabelProps = {
 };
 
 /**
- * Source-URL display that reduces a stored URL to its host (no leading `www.`), the full URL in
- * the link's `title`, with one italic fallback, "no source", for a null `url` or a value with no
- * host.
+ * Source-URL display that reduces a stored http(s) URL to its host (no leading `www.`), the full URL
+ * in the link's `title`, with one italic fallback, "no source", for a null `url`, malformed URL, or
+ * non-http(s) scheme.
  */
 export function SourceLabel(props: SourceLabelProps) {
   const { url, className } = props;
-  // Corrupt data can still fail to parse: show a label, not an empty anchor.
-  const hostname = url === null ? null : safeHostname(url);
+  const parsed = url === null ? null : parseHttp(url);
+  const hostname = parsed ? parsed.hostname.replace(/^www\./, "") : null;
   if (url === null || !hostname) {
     return <span className={cn("italic text-neutral-500", className)}>no source</span>;
   }

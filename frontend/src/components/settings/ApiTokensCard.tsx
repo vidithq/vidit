@@ -90,7 +90,8 @@ export function ApiTokensCard() {
     <Card>
       <SectionEyebrow title="API tokens" concept="api_tokens" margin="none" />
 
-      <ErrorNotice error={create.error ?? revoke.error ?? error} onRetry={refetch} />
+      <ErrorNotice error={error} onRetry={refetch} />
+      <ErrorNotice error={create.error ?? revoke.error} />
 
       <form onSubmit={onSubmit} noValidate className="flex flex-wrap items-center gap-3">
         <IncompleteFormAnnouncer

@@ -117,6 +117,44 @@ def test_analysts_and_organizations_share_one_x_handle_namespace(
     assert (refused.status_code, error_code(refused)) == (409, "x_handle_conflict")
 
 
+@pytest.mark.parametrize(
+    ("constraint", "expected_code"),
+    [
+        ("organizations_x_handle_key", "x_handle_conflict"),
+        ("organizations_slug_key", "slug_taken"),
+    ],
+)
+def test_create_organization_concurrent_collision_maps_constraint(
+    db, site_admin, org_manager, monkeypatch, constraint, expected_code
+):
+    from types import SimpleNamespace
+
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models.organization import Organization
+    from app.schemas.organization import OrganizationCreate
+    from app.services import organizations as org_service
+
+    real_flush = db.flush
+
+    def race_flush():
+        if any(isinstance(obj, Organization) for obj in db.new):
+            orig = SimpleNamespace(diag=SimpleNamespace(constraint_name=constraint))
+            raise IntegrityError("INSERT INTO organizations ...", {}, orig)
+        return real_flush()
+
+    monkeypatch.setattr(db, "flush", race_flush)
+    body = OrganizationCreate(
+        name="Race Org",
+        slug=f"race-{uuid.uuid4().hex[:6]}",
+        x_handle=f"race_{uuid.uuid4().hex[:6]}",
+        manager_username=org_manager.username,
+    )
+    with pytest.raises(org_service.CodedError) as excinfo:
+        org_service.create_organization(db, actor=site_admin, body=body)
+    assert excinfo.value.code == expected_code
+
+
 def test_create_is_site_admin_only(make_user, org_manager):
     headers = login_as(client, make_user())
     response = client.post(
@@ -323,7 +361,24 @@ def test_an_analyst_joins_several_organizations(db, org, site_admin, org_manager
 # Roles, removal, leaving
 
 
-def test_last_manager_cannot_leave_or_be_demoted(org, org_manager):
+def test_last_manager_cannot_leave_or_be_demoted(db, org, org_manager, make_user):
+    member = make_user()
+    _join(db, org_manager, org["slug"], member)
+    listed = {
+        row["user"]["username"]: row for row in client.get(f"{_org(org['slug'])}/members").json()
+    }
+    assert (
+        listed[org_manager.username]["can_leave"],
+        listed[org_manager.username]["can_demote"],
+    ) == (
+        False,
+        False,
+    )
+    assert (listed[member.username]["can_leave"], listed[member.username]["can_demote"]) == (
+        True,
+        False,
+    )
+
     headers = login_as(client, org_manager)
     members = f"{_org(org['slug'])}/members/{org_manager.username}"
     demote = client.patch(members, headers=headers, json={"role": "member"})
@@ -343,6 +398,17 @@ def test_promote_then_the_former_manager_may_leave(db, org, org_manager, make_us
     )
     assert promoted.status_code == 200
     assert promoted.json()["role"] == "manager"
+    assert (promoted.json()["can_leave"], promoted.json()["can_demote"]) == (True, True)
+    listed = {
+        row["user"]["username"]: row for row in client.get(f"{_org(org['slug'])}/members").json()
+    }
+    assert (
+        listed[org_manager.username]["can_leave"],
+        listed[org_manager.username]["can_demote"],
+    ) == (
+        True,
+        True,
+    )
     leave = client.delete(f"{_org(org['slug'])}/members/{org_manager.username}", headers=headers)
     assert leave.status_code == 204
 
@@ -485,7 +551,12 @@ def test_a_site_admin_names_an_org_manager_for_an_organization_left_without_one(
     db, org, site_admin, org_manager, make_user
 ):
     headers = login_as(client, site_admin)
-    assert client.delete(f"/api/v1/admin/users/{org_manager.id}?hard=true", headers=headers)
+    assert (
+        client.delete(
+            f"/api/v1/admin/users/{org_manager.id}?hard=true", headers=headers
+        ).status_code
+        == 200
+    )
     heir = make_user()
     path = f"{_ADMIN_CREATE}/{org['slug']}/managers"
 
@@ -501,8 +572,10 @@ def test_a_site_admin_names_an_org_manager_for_an_organization_left_without_one(
     audit = db.query(AuditLog).filter_by(action="organization_manager_appointed").all()
     assert [a.target["user_id"] for a in audit] == [str(heir.id)]
 
-    login_as(client, heir)
-    assert client.post(path, json={"username": heir.username}).status_code == 403
+    headers = login_as(client, heir)
+    forbidden = client.post(path, json={"username": heir.username}, headers=headers)
+    assert forbidden.status_code == 403
+    assert forbidden.json()["detail"] == "Admin access required"
 
 
 def test_the_approval_request_audience_shows_to_managers_only(org, org_manager, make_user):
@@ -512,3 +585,127 @@ def test_the_approval_request_audience_shows_to_managers_only(org, org_manager, 
     assert client.get(_org(org["slug"])).json()["approval_request_audience"] is None
     login_as(client, org_manager)
     assert client.get(_org(org["slug"])).json()["approval_request_audience"] == "following"
+
+
+def test_deactivated_members_and_managers_are_excluded_from_liveness_and_handover(
+    db, org, site_admin, org_manager, make_user
+):
+    from app.models.organization import Organization
+    from app.services import organizations as org_service
+    from app.services import users as users_service
+
+    deactivated_mgr = make_user()
+    deactivated_member = make_user()
+    live_member = make_user()
+    deactivated_candidate = make_user()
+    deactivated_invited = make_user()
+
+    _join(db, org_manager, org["slug"], deactivated_mgr)
+    _join(db, org_manager, org["slug"], deactivated_member)
+    _join(db, org_manager, org["slug"], live_member)
+    _follow_both(db, org_manager, deactivated_candidate)
+    _follow_both(db, org_manager, deactivated_invited)
+    assert _invite(org_manager, org["slug"], deactivated_invited).status_code == 201
+
+    headers = login_as(client, org_manager)
+    assert (
+        client.patch(
+            f"{_org(org['slug'])}/members/{deactivated_mgr.username}",
+            headers=headers,
+            json={"role": "manager"},
+        ).status_code
+        == 200
+    )
+
+    deactivated_mgr.is_active = False
+    deactivated_member.is_active = False
+    deactivated_candidate.is_active = False
+    deactivated_invited.is_active = False
+    db.commit()
+
+    # Deactivated users disappear from member lists, invite lists, and candidates.
+    client.cookies.clear()
+    members = client.get(f"{_org(org['slug'])}/members").json()
+    assert [m["user"]["username"] for m in members] == [
+        org_manager.username,
+        live_member.username,
+    ]
+    assert members[0]["can_leave"] is False
+    assert members[0]["can_demote"] is False
+    assert client.get(_org(org["slug"])).json()["member_count"] == 2
+
+    login_as(client, org_manager)
+    assert client.get(f"{_org(org['slug'])}/invite-candidates").json() == []
+    assert client.get(f"{_org(org['slug'])}/invites").json() == []
+
+    # A deactivated manager does not satisfy _guard_last_manager.
+    demote = client.patch(
+        f"{_org(org['slug'])}/members/{org_manager.username}",
+        headers=headers,
+        json={"role": "member"},
+    )
+    assert demote.status_code == 409
+    assert error_code(demote) == "last_manager"
+    leave = client.delete(f"{_org(org['slug'])}/members/{org_manager.username}", headers=headers)
+    assert leave.status_code == 409
+    assert error_code(leave) == "last_manager"
+
+    # When the sole live manager leaves, handover ignores deactivated managers and promotes
+    # the earliest live member instead of deactivated_member.
+    erased = client.delete(
+        f"/api/v1/admin/users/{org_manager.id}", headers=login_as(client, site_admin)
+    )
+    assert erased.status_code == 200, erased.text
+    db.expire_all()
+    org_id = uuid.UUID(org["id"])
+    assert db.get(OrganizationMember, (org_id, live_member.id)).role == "manager"
+    assert db.get(OrganizationMember, (org_id, deactivated_member.id)).role == "member"
+    assert org_service.live_member_ids(org_id) is not None
+    org_row = db.get(Organization, org_id)
+    assert users_service is not None and org_row is not None
+
+
+def test_concurrent_org_avatar_updates_leave_zero_orphaned_objects(db, org, make_user, monkeypatch):
+    import threading
+
+    from app.database import SessionLocal
+    from app.models.organization import Organization
+    from app.services import users as users_service
+    from tests._fixtures import storage_key, stored_keys
+
+    org_id = uuid.UUID(org["id"])
+    # Seed initial avatar.
+    s0 = SessionLocal()
+    try:
+        o0 = s0.get(Organization, org_id)
+        users_service.set_avatar(s0, owner=o0, data=TINY_JPEG, content_type="image/jpeg")
+    finally:
+        s0.close()
+
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def worker():
+        s = SessionLocal()
+        try:
+            o = s.get(Organization, org_id)
+            barrier.wait(timeout=2)
+            users_service.set_avatar(s, owner=o, data=TINY_JPEG, content_type="image/jpeg")
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+        finally:
+            s.close()
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+
+    assert errors == []
+    db.expire_all()
+    refreshed = db.get(Organization, org_id)
+    assert refreshed is not None and refreshed.avatar_url is not None
+    org_keys = {k for k in stored_keys() if k.startswith(f"avatars/{org_id}/")}
+    assert org_keys == {storage_key(refreshed.avatar_url)}

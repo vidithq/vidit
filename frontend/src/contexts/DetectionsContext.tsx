@@ -7,7 +7,7 @@ import { useApiResource } from "@/hooks/useApiResource";
 import {
   detectionsPath,
   type PaginatedEventDetails,
-} from "@/lib/events";
+} from "@/lib/eventMeta";
 
 interface DetectionsValue {
   /** Count of the signed-in user's detections to review (`detected` events); 0 when logged out or none. */

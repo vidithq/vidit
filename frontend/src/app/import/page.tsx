@@ -18,9 +18,8 @@ import {
   MockPost,
   MockPostLink,
 } from "./MockPost";
-import { MAX_UPLOAD_LABEL } from "@/lib/archive";
-import { ARCHIVE_EXPORT_STEPS, X_ARCHIVE_HELP } from "@/lib/archiveExport";
-import { IMPORT_ENTRIES, IMPORT_GLYPH } from "@/lib/importEntries";
+import { ARCHIVE_EXPORT_STEPS, MAX_UPLOAD_LABEL, X_ARCHIVE_HELP } from "@/lib/archiveExport";
+import { IMPORT_ENTRIES, IMPORT_GLYPH } from "@/components/event-form/importEntries";
 import { staticPageMetadata } from "../_og/metadata";
 import { Shot } from "../_shots/Shot";
 
@@ -286,7 +285,7 @@ export default function ImportGuidePage() {
               >
                 <MockPostLink>tiktok.com/@warfootage/video/7</MockPostLink>
                 {"\n"}
-                <MockPostLink>@viditbot</MockPostLink>
+                <MockPostLink>{MOCK_BOT.handle}</MockPostLink>
               </MockPost>
             </div>
           </div>
@@ -316,7 +315,7 @@ export default function ImportGuidePage() {
               {"Drone unit work near the river crossing\n"}
               <MockPostLink>t.me/example_channel/351</MockPostLink>
               {"\n"}
-              <MockPostLink>@viditbot</MockPostLink>
+              <MockPostLink>{MOCK_BOT.handle}</MockPostLink>
             </MockPost>
             <div className="pl-6">
               <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>

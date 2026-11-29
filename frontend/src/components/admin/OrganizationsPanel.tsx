@@ -18,7 +18,7 @@ import {
 } from "@/lib/organizations";
 import { searchUsers } from "@/lib/admin";
 import { accountKey, accountName, analystAccount, type Account } from "@/lib/accounts";
-import { accountItem } from "@/lib/items";
+import { accountItem } from "@/components/items";
 import { ItemSearch } from "@/components/ui/ItemSearch";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";

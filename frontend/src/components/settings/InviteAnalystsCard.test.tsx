@@ -215,4 +215,21 @@ describe("InviteAnalystsCard", () => {
     expect(screen.queryByLabelText("Invitee's X handle")).toBeNull();
     expect(screen.queryByRole("button", { name: "Mint invite code" })).toBeNull();
   });
+
+  it("offers Retry on a failed list fetch, and omits Retry on a failed write", async () => {
+    const fault = Object.assign(new Error("Server error"), {
+      readable: { title: "Something went wrong", message: "Server error", fields: {} },
+    });
+    apiFetch.mockRejectedValueOnce(fault).mockResolvedValueOnce(list());
+    render(<InviteAnalystsCard />);
+
+    expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("@osint_hawk")).toBeInTheDocument();
+
+    apiFetch.mockRejectedValueOnce(fault);
+    await mintThroughTheForm("new_hawk");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Server error");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
 });

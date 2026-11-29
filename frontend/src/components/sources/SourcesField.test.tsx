@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { MissingFieldKey } from "@/lib/events";
+import type { MissingFieldKey } from "@/lib/eventMeta";
 import type { ProofImages, SourceDraft } from "@/lib/sources";
 
 const upload = vi.hoisted(() => vi.fn());
@@ -38,7 +38,7 @@ function Host({
   const [tags, setTags] = useState([{ id: "t1", name: "armor" }]);
   useEffect(() => {
     seen.current = sources;
-  });
+  }, [sources]);
   return (
     <SourcesField
       sources={sources}

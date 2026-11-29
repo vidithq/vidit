@@ -9,7 +9,8 @@ since removed) reads as its default.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, cast
 
 from pydantic import ValidationError
 from sqlalchemy.dialects.postgresql import insert
@@ -27,6 +28,7 @@ from app.schemas.preferences import (
     UserPreferencesUpdate,
 )
 from app.services import unsubscribe_tokens
+from app.services.row_locks import lock_row
 from app.services.unsubscribe_tokens import InvalidUnsubscribeTokenError
 
 _EMAIL_UNSUBSCRIBE_PURPOSE = b"vidit:notification-email-unsubscribe:"
@@ -46,19 +48,19 @@ def _valid_stored_display(stored: dict[str, Any]) -> dict[str, Any]:
     return valid
 
 
-def _effective_email(row: UserPreferences | None, kind: NotificationKind) -> bool:
+def effective_email(row: UserPreferences | None, kind: NotificationKind) -> bool:
     stored = (row.notification_overrides if row is not None else {}).get(kind)
     return stored if isinstance(stored, bool) else NOTIFICATION_KINDS[kind]
 
 
 def email_enabled(db: Session, *, user_id: uuid.UUID, kind: NotificationKind) -> bool:
     """Whether ``user_id`` gets ``kind`` by email: their override, else the default."""
-    return _effective_email(db.get(UserPreferences, user_id), kind)
+    return effective_email(db.get(UserPreferences, user_id), kind)
 
 
 def _build_read(row: UserPreferences | None) -> UserPreferencesRead:
     notifications = [
-        NotificationPreferenceRead(kind=kind, email=_effective_email(row, kind), default=default)
+        NotificationPreferenceRead(kind=kind, email=effective_email(row, kind), default=default)
         for kind, default in NOTIFICATION_KINDS.items()
     ]
     stored_display = _valid_stored_display(row.display if row is not None else {})
@@ -82,13 +84,20 @@ def get_preferences(db: Session, *, user: User) -> UserPreferencesRead:
 def _locked_row(db: Session, user: User) -> UserPreferences:
     """The analyst's row, created if absent, locked for this transaction."""
     db.execute(insert(UserPreferences).values(user_id=user.id).on_conflict_do_nothing())
-    return (
-        db.query(UserPreferences)
-        .filter(UserPreferences.user_id == user.id)
-        .populate_existing()
-        .with_for_update()
-        .one()
-    )
+    return lock_row(db, UserPreferences, UserPreferences.user_id == user.id).one()
+
+
+def _apply_notification_overrides(
+    row: UserPreferences, updates: Mapping[NotificationKind, bool]
+) -> None:
+    """Apply email overrides, dropping entries that match the kind's default."""
+    overrides = dict(row.notification_overrides)
+    for kind, value in updates.items():
+        if value == NOTIFICATION_KINDS[kind]:
+            overrides.pop(kind, None)
+        else:
+            overrides[kind] = value
+    row.notification_overrides = overrides
 
 
 def update_preferences(
@@ -111,13 +120,7 @@ def update_preferences(
         row.display = display
 
     if body.notifications is not None:
-        overrides = dict(row.notification_overrides)
-        for kind, value in body.notifications.items():
-            if value == NOTIFICATION_KINDS[kind]:
-                overrides.pop(kind, None)
-            else:
-                overrides[kind] = value
-        row.notification_overrides = overrides
+        _apply_notification_overrides(row, body.notifications)
 
     if body.approval_request_audience is not None:
         row.approval_request_audience = body.approval_request_audience
@@ -140,8 +143,5 @@ def unsubscribe_email(db: Session, token: str) -> None:
     user = db.get(User, user_id)
     if user is None:
         return
-    update_preferences(
-        db,
-        user=user,
-        body=UserPreferencesUpdate.model_validate({"notifications": {kind: False}}),
-    )
+    row = _locked_row(db, user)
+    _apply_notification_overrides(row, {cast(NotificationKind, kind): False})

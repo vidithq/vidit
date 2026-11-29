@@ -4,18 +4,20 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 
-import type { useCursorList } from "@/hooks/useCursorList";
 import { cn } from "@/lib/cn";
+import type { ReadableError } from "@/lib/errors";
 import { ActionIcon, Button, buttonClasses } from "./Button";
 import { ErrorNotice } from "./ErrorNotice";
 
 /** The label of the control that grows a list in place. */
 const SHOW_MORE = "Show more";
 
-type CursorWalk = Pick<
-  ReturnType<typeof useCursorList>,
-  "hasMore" | "loadingMore" | "loadMore" | "error"
->;
+interface CursorWalk {
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMore: () => void;
+  error: ReadableError | null;
+}
 
 /**
  * The foot of a `useCursorList` list: **Show more** while a next page exists, a spinner while it
@@ -45,7 +47,7 @@ export function LoadMoreRow({
       <ErrorNotice error={error} />
       <div ref={sentinel} className="flex justify-center">
         <Button
-          action={loadingMore ? undefined : error ? "retry" : "more"}
+          action={loadingMore ? undefined : "more"}
           variant="secondary"
           onClick={loadMore}
           disabled={loadingMore}

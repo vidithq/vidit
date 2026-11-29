@@ -73,12 +73,12 @@ def _proof_image_count(event: Event) -> int:
     return len(extract_image_srcs(event.proof))
 
 
-async def test_consolidated_backfill_matches_contract(db, owner, tmp_path):
+def test_consolidated_backfill_matches_contract(db, owner, tmp_path):
     # Every typology not declared out of reach (``loader.typologies_for_path``).
     archive = tmp_path / "consolidated"
     loader.build_consolidated_archive(loader.typologies_for_path("archive"), archive)
 
-    outcome = await backfill_from_archive(db, owner=owner, archive_dir=archive)
+    outcome = backfill_from_archive(db, owner=owner, archive_dir=archive)
 
     # One row per coordinate-bearing typology, two for multi_coord, none for
     # no_coord: 11 single + 2 (multi) + 0 = 13.
@@ -200,14 +200,14 @@ async def test_consolidated_backfill_matches_contract(db, owner, tmp_path):
         assert _proof_image_count(row) == 1
 
     # Re-running the same archive is a no-op (idempotent on permalink + coord).
-    again = await backfill_from_archive(db, owner=owner, archive_dir=archive)
+    again = backfill_from_archive(db, owner=owner, archive_dir=archive)
     assert again.created == [] and len(again.skipped) == 13
 
 
-async def test_x_status_link_chase_persists_source_media(db, owner, tmp_path, monkeypatch):
+def test_x_status_link_chase_persists_source_media(db, owner, tmp_path, monkeypatch):
     """The chase branch end to end: the chased X status's video lands as source media while the OP photo stays proof."""
     import app.services.tweet_ingest.archive as archive_mod
-    import app.services.tweet_ingest.chase.x as x_chase_mod
+    import app.services.tweet_ingest.chase as chase_mod
 
     typology = "x_status_link"
     body = loader.load_body(typology)
@@ -224,18 +224,18 @@ async def test_x_status_link_chase_persists_source_media(db, owner, tmp_path, mo
     def fake_fetch(tweet_id: str, *, client: Any = None) -> dict[str, Any]:
         return chased_body
 
-    async def fake_cdn(parsed: ParsedMedia) -> tuple[bytes, str] | None:
+    def fake_cdn(parsed: ParsedMedia, **_kwargs: Any) -> tuple[bytes, str] | None:
         # Stand in for the X CDN GET; photos still read from tweets_media/.
         return TINY_MP4, parsed.content_type
 
-    monkeypatch.setattr(x_chase_mod, "fetch_syndication", fake_fetch)
+    monkeypatch.setattr(chase_mod, "fetch_syndication", fake_fetch)
     monkeypatch.setattr(archive_mod, "fetch_cdn_media", fake_cdn)
 
     records = chase_thread(read_tweets(archive, handle=owner.x_handle))
     resolution = resolve_threads(stitch(records))
     assert len(resolution.detections) == 1
 
-    outcome = await persist_detections(
+    outcome = persist_detections(
         db,
         owner=owner,
         resolution=resolution,
@@ -251,7 +251,7 @@ async def test_x_status_link_chase_persists_source_media(db, owner, tmp_path, mo
     assert [m.kind for m in row.media] == ["image"]
 
 
-async def _run_telegram_chase(db, owner: User, tmp_path, monkeypatch, *, embed: Any) -> Event:
+def _run_telegram_chase(db, owner: User, tmp_path, monkeypatch, *, embed: Any) -> Event:
     """Backfill the ``telegram_link`` fixture as a one-tweet archive with the Telegram chaser stubbed to ``embed``; return the created row."""
     import app.services.tweet_ingest.archive as archive_mod
     import app.services.tweet_ingest.chase.telegram as telegram_mod
@@ -265,11 +265,11 @@ async def _run_telegram_chase(db, owner: User, tmp_path, monkeypatch, *, embed: 
     for media_file in files:
         (archive / media_file.relative_path).write_bytes(media_file.data)
 
-    def fake_chase(target: str, *, client: Any = None) -> Any:
+    def fake_chase(target: str, *, client: Any = None, **_kwargs: Any) -> Any:
         assert target == "https://t.me/somechannel/12345"
         return ChaseResult(outcome="chased", post=embed)
 
-    async def fake_cdn(parsed: ParsedMedia) -> tuple[bytes, str]:
+    def fake_cdn(parsed: ParsedMedia, **_kwargs: Any) -> tuple[bytes, str]:
         return TINY_MP4, parsed.content_type
 
     monkeypatch.setattr(telegram_mod, "chase", fake_chase)
@@ -279,7 +279,7 @@ async def _run_telegram_chase(db, owner: User, tmp_path, monkeypatch, *, embed: 
     resolution = resolve_threads(stitch(records))
     assert len(resolution.detections) == 1
 
-    outcome = await persist_detections(
+    outcome = persist_detections(
         db,
         owner=owner,
         resolution=resolution,
@@ -291,7 +291,7 @@ async def _run_telegram_chase(db, owner: User, tmp_path, monkeypatch, *, embed: 
     return row
 
 
-async def test_telegram_chase_fills_date_and_source_media(db, owner, tmp_path, monkeypatch):
+def test_telegram_chase_fills_date_and_source_media(db, owner, tmp_path, monkeypatch):
     """A chased t.me link: the embed's date fills the link's post time and its video becomes the source's file; OP photos stay proof."""
     from app.services.tweet_ingest.records import SourcePost
 
@@ -306,7 +306,7 @@ async def test_telegram_chase_fills_date_and_source_media(db, owner, tmp_path, m
             )
         ],
     )
-    row = await _run_telegram_chase(db, owner, tmp_path, monkeypatch, embed=embed)
+    row = _run_telegram_chase(db, owner, tmp_path, monkeypatch, embed=embed)
 
     assert _source_links(row) == [[(_TG_URL, _TG_POSTED_AT)]]
     source = _source_files(db, row)
@@ -314,21 +314,19 @@ async def test_telegram_chase_fills_date_and_source_media(db, owner, tmp_path, m
     assert [m.kind for m in row.media] == ["image", "image"]
 
 
-async def test_telegram_chase_sensitive_degrades_to_date_only(db, owner, tmp_path, monkeypatch):
+def test_telegram_chase_sensitive_degrades_to_date_only(db, owner, tmp_path, monkeypatch):
     """A sensitive t.me post: the date fills, the source has no file, the backfill does not fail."""
     from app.services.tweet_ingest.records import SourcePost
 
     embed = SourcePost(url="https://t.me/somechannel/12345", posted_at="2026-03-04T09:00:00+00:00")
-    row = await _run_telegram_chase(db, owner, tmp_path, monkeypatch, embed=embed)
+    row = _run_telegram_chase(db, owner, tmp_path, monkeypatch, embed=embed)
 
     assert _source_links(row) == [[(_TG_URL, _TG_POSTED_AT)]]
     assert _source_files(db, row) == []
     assert [m.kind for m in row.media] == ["image", "image"]
 
 
-async def test_reimport_fills_a_detection_an_earlier_run_left_bare(
-    db, owner, tmp_path, monkeypatch
-):
+def test_reimport_fills_a_detection_an_earlier_run_left_bare(db, owner, tmp_path, monkeypatch):
     """A re-import with the chase on fills the source, its post time and its file on the same row a chase-less pass left bare."""
     import app.services.tweet_ingest.archive as archive_mod
     import app.services.tweet_ingest.chase.telegram as telegram_mod
@@ -339,7 +337,7 @@ async def test_reimport_fills_a_detection_an_earlier_run_left_bare(
     permalink = f"https://x.com/{handle}/status/{tweet_id}"
     archive = _telegram_source_archive(tmp_path, tweet_id)
 
-    def fake_chase(target: str, *, client: Any = None) -> Any:
+    def fake_chase(target: str, *, client: Any = None, **_kwargs: Any) -> Any:
         assert target == "https://t.me/somechannel/12345"
         return ChaseResult(
             outcome="chased",
@@ -356,14 +354,14 @@ async def test_reimport_fills_a_detection_an_earlier_run_left_bare(
             ),
         )
 
-    async def fake_cdn(parsed: ParsedMedia) -> tuple[bytes, str]:
+    def fake_cdn(parsed: ParsedMedia, **_kwargs: Any) -> tuple[bytes, str]:
         return TINY_MP4, parsed.content_type
 
     monkeypatch.setattr(telegram_mod, "chase", fake_chase)
     monkeypatch.setattr(archive_mod, "fetch_cdn_media", fake_cdn)
 
     # The row the chase-less import left behind.
-    stale = await persist_detections(
+    stale = persist_detections(
         db,
         owner=owner,
         resolution=Resolution(detections=[_bare_detection(tweet_id, permalink)]),
@@ -376,7 +374,7 @@ async def test_reimport_fills_a_detection_an_earlier_run_left_bare(
     assert stale_row.sources == []
 
     # The same export with the chase on.
-    outcome = await backfill_from_archive(db, owner=owner, archive_dir=archive, chase=True)
+    outcome = backfill_from_archive(db, owner=owner, archive_dir=archive, chase=True)
     assert outcome.created == [] and len(outcome.updated) == 1 and outcome.failed == 0
 
     db.expire_all()

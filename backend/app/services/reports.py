@@ -1,14 +1,8 @@
-"""Content reports and the takedown they resolve into.
-
-The report verdicts and the direct event moderation share a home because they perform the same
-mutations and must leave the same audit trail.
-"""
+"""Content report creation and queue listing."""
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
 from fastapi import BackgroundTasks
@@ -16,28 +10,19 @@ from sqlalchemy import ColumnElement, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
-from app.errors import CodedError
+from app.errors import CodedError, EventNotFoundError
 from app.models.case import Case
-from app.models.content_report import (
-    ContentReport,
-    ContentReportResolution,
-)
+from app.models.content_report import ContentReport
 from app.models.event import Event
 from app.models.site import Site
 from app.models.user import User
 from app.schemas.report import ContentReportCreate
 from app.services import email
-from app.services.admin import log_admin_event, move_takedown
-from app.services.cases import (
-    CaseNotFoundError,
-    erase_if_released,
-    visible_cases,
-)
+from app.services.case_reads import visible_cases
+from app.services.cases import CaseNotFoundError
 from app.services.event_filters import visible_events
-from app.services.events.errors import EventNotFoundError
-from app.services.evidence_intake import StoredObject, sweep_unreferenced
-from app.services.row_locks import lock_row
-from app.services.sites import SiteNotFoundError, visible_sites
+from app.services.sites.errors import SiteNotFoundError
+from app.services.sites.reads import visible_sites
 
 
 class ReportError(CodedError):
@@ -73,10 +58,8 @@ class _Target(NamedTuple):
     not_found_message: str
 
 
-# Each kind files against ``ContentReport.<kind>_id`` (``ck_content_reports_one_target``). The
-# visibility read is viewer-blind: an admin reads a withheld case or site, but nobody files
-# a report against one.
-_TARGETS: dict[str, _Target] = {
+# Each kind files against ``ContentReport.<kind>_id`` (``ck_content_reports_one_target``).
+TARGETS: dict[str, _Target] = {
     "event": _Target(Event, Event.title, visible_events, EventNotFoundError, "Event not found"),
     "case": _Target(
         Case,
@@ -98,7 +81,7 @@ def create_report(
 ) -> ContentReport:
     """File one report against a target a reader can see, or raise the target's not-found error."""
     kind, target_id = body.kind, body.target_id
-    target = _TARGETS[kind]
+    target = TARGETS[kind]
     visible = (
         db.query(target.model.id, target.title.label("title"))
         .filter(target.model.id == target_id, *target.visible())
@@ -118,7 +101,6 @@ def create_report(
 
     address = settings.report_notify_email
     if address:
-        # Built here, so no ORM row reaches the task, which runs after the session closes.
         message = email.content_report_email(
             to=address,
             target=kind,
@@ -138,8 +120,7 @@ def create_report(
 
 
 def list_reports(db: Session, *, page: int, per_page: int) -> tuple[list[ContentReport], int]:
-    """``ix_content_reports_queue`` carries the three order expressions in this order; change
-    both together."""
+    """``ix_content_reports_queue`` carries the three order expressions in this order."""
     total = db.query(func.count(ContentReport.id)).scalar() or 0
     rows = (
         db.query(ContentReport)
@@ -158,131 +139,3 @@ def list_reports(db: Session, *, page: int, per_page: int) -> tuple[list[Content
         .all()
     )
     return rows, total
-
-
-def _mark_graphic(db: Session, *, event: Event, actor_id: uuid.UUID, graphic: bool) -> bool:
-    """Set or clear the graphic flag on every source of the event, and return whether a source
-    changed: a no-op writes no audit row."""
-    moved = [source for source in event.sources if source.is_graphic != graphic]
-    if not moved:
-        return False
-    for source in moved:
-        source.is_graphic = graphic
-    log_admin_event(
-        db,
-        actor_id=actor_id,
-        action="event_marked_graphic" if graphic else "event_unmarked_graphic",
-        target={"event_id": str(event.id)},
-    )
-    return True
-
-
-def resolve_report(
-    db: Session,
-    *,
-    report_id: uuid.UUID,
-    resolution: ContentReportResolution,
-    actor_id: uuid.UUID,
-) -> tuple[ContentReport, bool]:
-    """Close one report with a verdict, applying it to what the report names.
-
-    The report is locked first and its verdict re-checked, so concurrent resolves serialize and
-    the loser gets :class:`ReportAlreadyResolvedError`. Target-mutating verdicts lock their
-    target the same way. ``hidden_changed`` tells the router to drop the points cache.
-    """
-    report = lock_row(db, ContentReport, ContentReport.id == report_id).first()
-    if report is None:
-        raise ReportNotFoundError("Report not found")
-    if report.resolved_at is not None:
-        raise ReportAlreadyResolvedError("This report is already resolved")
-
-    hidden_changed = False
-    case: Case | None = None
-    if report.case_id is not None:
-        # Locked whatever the verdict, serializing with ``PATCH /admin/cases/{id}/moderation`` and
-        # with the owner's delete, which reads the open reports under the same lock. Withheld
-        # and owner-deleted cases stay reachable (the stamp is idempotent).
-        case = lock_row(db, Case, Case.id == report.case_id).one()
-    site: Site | None = None
-    if report.site_id is not None and resolution != "dismissed":
-        site = lock_row(db, Site, Site.id == report.site_id).one()
-    # ``dismissed`` touches no target, so it skips the event fetch and lock.
-    if resolution != "dismissed":
-        if report.event_id is not None:
-            # Locked so a resolve racing the direct moderation endpoint
-            # serializes. Soft-deleted and hidden events stay reachable: a
-            # report filed before the removal still deserves a verdict.
-            event = lock_row(db, Event, Event.id == report.event_id).one()
-            if resolution == "marked_graphic":
-                _mark_graphic(db, event=event, actor_id=actor_id, graphic=True)
-            elif resolution == "hidden":
-                hidden_changed = move_takedown(db, row=event, hidden=True, actor_id=actor_id)
-        elif case is not None or site is not None:
-            if resolution == "marked_graphic":
-                raise ReportVerdictNotApplicableError(
-                    "Only an event carries footage, so only an event can be marked graphic"
-                )
-            if case is not None:
-                move_takedown(db, row=case, hidden=True, actor_id=actor_id)
-            elif site is not None:
-                move_takedown(db, row=site, hidden=True, actor_id=actor_id)
-        else:
-            raise ReportTargetGoneError(
-                "The reported item was deleted, so this report can only be dismissed"
-            )
-
-    ids = {f"{kind}_id": getattr(report, f"{kind}_id") for kind in _TARGETS}
-    report.resolved_at = datetime.now(UTC)
-    report.resolution = resolution
-    report.resolved_by_id = actor_id
-    log_admin_event(
-        db,
-        actor_id=actor_id,
-        action="report_resolved",
-        target={
-            "report_id": str(report.id),
-            # Every key always present so one shape reads the trail.
-            **{key: str(value) if value is not None else None for key, value in ids.items()},
-            "resolution": resolution,
-        },
-    )
-    case_sweep: list[StoredObject] = []
-    if case is not None:
-        erased = {"case_id": str(case.id), "title": case.title}
-        released = erase_if_released(db, case=case)
-        if released is not None:
-            case_sweep = released
-            log_admin_event(db, actor_id=actor_id, action="case_erased", target=erased)
-    db.commit()
-    if case_sweep:
-        sweep_unreferenced(db, case_sweep, context=f"report {report.id} case erase")
-    return report, hidden_changed
-
-
-def set_event_moderation(
-    db: Session,
-    *,
-    event_id: uuid.UUID,
-    is_graphic: bool | None,
-    hidden: bool | None,
-    actor_id: uuid.UUID,
-) -> tuple[Event, bool]:
-    """Apply an admin's moderation state to one event, with no report behind it.
-
-    It reads a withheld event, since this verb can undo a takedown. The event lock serializes
-    this door and a report verdict.
-    """
-    event = lock_row(db, Event, Event.id == event_id, Event.deleted_at.is_(None)).first()
-    if event is None:
-        raise EventNotFoundError("Event not found")
-
-    if is_graphic is not None:
-        _mark_graphic(db, event=event, actor_id=actor_id, graphic=is_graphic)
-    hidden_changed = (
-        move_takedown(db, row=event, hidden=hidden, actor_id=actor_id)
-        if hidden is not None
-        else False
-    )
-
-    db.commit()
-    return event, hidden_changed

@@ -222,3 +222,38 @@ def test_jwt_without_tv_claim_returns_401(client, make_user):
         algorithm=settings.jwt_algorithm,
     )
     assert _hit_me_with(client, legacy) == 401
+
+
+def test_concurrent_bump_token_version_does_not_lose_updates(make_user, db):
+    import threading
+
+    from app.database import SessionLocal
+    from app.services.security import bump_token_version
+
+    user = make_user()
+    starting_tv = user.token_version
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def worker():
+        s = SessionLocal()
+        try:
+            u = s.get(User, user.id)
+            barrier.wait(timeout=2)
+            bump_token_version(s, u)
+            s.commit()
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+        finally:
+            s.close()
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+
+    assert errors == []
+    db.expire_all()
+    assert db.get(User, user.id).token_version == starting_tv + 2

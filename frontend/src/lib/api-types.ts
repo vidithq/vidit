@@ -254,7 +254,7 @@ export interface paths {
         };
         /**
          * List Organizations
-         * @description Every organization with its live member and org manager counts, those without an org manager first.
+         * @description Every organization with live member and org manager counts, un-managed first.
          */
         get: operations["list_organizations_api_v1_admin_organizations_get"];
         put?: never;
@@ -465,9 +465,6 @@ export interface paths {
         /**
          * Change Password
          * @description Authenticated password change. Requires the current password.
-         *
-         *     Cookie-only auth means a stolen session can act as the user, so
-         *     re-asserting the current password keeps a thief from locking the owner out.
          */
         post: operations["change_password_api_v1_auth_change_password_post"];
         delete?: never;
@@ -508,10 +505,6 @@ export interface paths {
         /**
          * Forgot Password
          * @description Always 204, and at the same time on every branch.
-         *
-         *     Any difference in status, body or response time leaks user existence. The
-         *     lookup and audit commit run synchronously on both branches; token work and
-         *     the Resend round-trip go to a background task.
          */
         post: operations["forgot_password_api_v1_auth_forgot_password_post"];
         delete?: never;
@@ -603,8 +596,6 @@ export interface paths {
         /**
          * Resend Confirmation
          * @description Re-mint + re-send the confirmation email for an outstanding pending row.
-         *
-         *     Always 204, like ``/forgot-password``, so it cannot enumerate pending addresses.
          */
         post: operations["resend_confirmation_api_v1_auth_resend_confirmation_post"];
         delete?: never;
@@ -880,10 +871,6 @@ export interface paths {
         /**
          * List Conflicts
          * @description Return the conflicts referential, ongoing first then by name.
-         *
-         *     The daily sync's sanity band bounds one parse pass, not the table (rows accumulate across
-         *     passes), so ``REFERENTIAL_MAX_ROWS`` bounds the response. A response landing on it is logged
-         *     because the payload can't say it was cut.
          */
         get: operations["list_conflicts_api_v1_conflicts_get"];
         put?: never;
@@ -924,8 +911,6 @@ export interface paths {
         /**
          * List Events
          * @description Cards for one lifecycle view, newest or oldest added first, or newest event date first.
-         *
-         *     Two steps (ids, then full rows) so eager-loads can't inflate the LIMIT count.
          */
         get: operations["list_events_api_v1_events_get"];
         put?: never;
@@ -1105,20 +1090,7 @@ export interface paths {
         };
         /**
          * List Possible Duplicates
-         * @description Soft-warning probe used by the submit form.
-         *
-         *     Returns the events that might duplicate the one being submitted;
-         *     never blocks the submit.
-         *
-         *     Match rule: within ~500m of (lat, lng) AND (a source URL on the same host
-         *     OR same occurred_date). ``source_url`` is one URL the form holds. Coordinate-less rows never match. Authenticated-only so the
-         *     proximity probe isn't exposed to anonymous scraping.
-         *
-         *     A half-typed source URL disables the host leg and an unparseable date the
-         *     date leg; with neither usable the response is `[]`, so the frontend can
-         *     call this eagerly.
-         *
-         *     Not cached: the input space is unbounded, so the hit rate is ~0.
+         * @description Soft-warning probe returning events that might duplicate the one being submitted.
          */
         get: operations["list_possible_duplicates_api_v1_events_possible_duplicates_get"];
         put?: never;
@@ -1159,9 +1131,6 @@ export interface paths {
         /**
          * Get Event
          * @description The detail read.
-         *
-         *     A withheld event (``hidden_at``) answers 404 for everyone but an admin,
-         *     who must read what was taken down to judge the report.
          */
         get: operations["get_event_api_v1_events__event_id__get"];
         put?: never;
@@ -1547,12 +1516,6 @@ export interface paths {
         /**
          * Get Feed
          * @description Published geolocations, open requests and machine detections, newest first.
-         *
-         *     ``scope=following`` (default) keeps the geolocations credited to analysts
-         *     the current user follows and the requests and detections they own, and is
-         *     empty when they follow nobody; ``scope=all`` keeps every row. ``status`` and the filter set
-         *     narrow the rows as on ``GET /events``. Cursor-paged, capped at 100
-         *     rows; the ``Link: rel="next"`` cursor is present exactly when a next page holds a row.
          */
         get: operations["get_feed_api_v1_feed_get"];
         put?: never;
@@ -2264,17 +2227,13 @@ export interface paths {
         };
         /**
          * List Tags
-         * @description Return tags referenced by at least one *live* event or one of its sources, so the map
-         *     filter shows no chips that match nothing.
+         * @description Return tags referenced by at least one live event or one of its sources.
          */
         get: operations["list_tags_api_v1_tags_get"];
         put?: never;
         /**
          * Create Tag
-         * @description Create a free tag, or return the one already named so (200).
-         *
-         *     The lookup covers every tag, orphans included, because ``GET /tags`` hides
-         *     orphans and a 409 would leave the form no way out.
+         * @description Create a free tag, or return the existing one (200).
          */
         post: operations["create_tag_api_v1_tags_post"];
         delete?: never;
@@ -2826,6 +2785,10 @@ export interface components {
          *     stops showing active the moment ``expires_at`` passes.
          */
         AdminInviteCodeRead: {
+            /** Can Delete */
+            can_delete: boolean;
+            /** Can Revoke */
+            can_revoke: boolean;
             /** Code */
             code: string;
             /**
@@ -3131,16 +3094,24 @@ export interface components {
         };
         /**
          * ApprovalList
-         * @description ``GET /events/{id}/approvals``: the reviews, and whether the caller may approve the
-         *     event at all. ``viewer_can_approve`` is false for an anonymous caller, an event that is not
-         *     published, and an analyst who holds or held credit on it; whether the caller already
-         *     reviewed the live version reads from ``items``.
+         * @description ``GET /events/{id}/approvals``: the reviews and viewer capabilities.
+         *
+         *     ``viewer_can_approve`` is false for an anonymous caller, an event that is
+         *     not published, and an analyst who holds or held credit on it.
+         *     ``eligible_organizations`` lists the viewer's active organizations that have
+         *     not approved the live version when the viewer may approve.
+         *     ``viewer_can_request_approval`` is true for an active geolocator of a
+         *     published event.
          */
         ApprovalList: {
+            /** Eligible Organizations */
+            eligible_organizations: components["schemas"]["OrganizationRef"][];
             /** Items */
             items: components["schemas"]["ApprovalRead"][];
             /** Viewer Can Approve */
             viewer_can_approve: boolean;
+            /** Viewer Can Request Approval */
+            viewer_can_request_approval: boolean;
         };
         /**
          * ApprovalRead
@@ -3569,6 +3540,10 @@ export interface components {
         /** CodedErrorDetail */
         CodedErrorDetail: {
             code: components["schemas"]["ErrorCode"];
+            /** Errors */
+            errors?: {
+                [key: string]: unknown;
+            }[] | null;
             /** Message */
             message: string;
         };
@@ -3776,7 +3751,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "osa_import_conflict" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseRequest
          * @description Body for ``POST /events/{id}/close``. The reason is required because a
@@ -3816,13 +3791,10 @@ export interface components {
             title: string;
         };
         /**
-         * EventFilters
-         * @description The filter set as one value, threaded through layers (search router, service, event groups).
-         *
-         *     ``active`` says whether any filter narrows the view (search flips into browse mode on an
-         *     empty query).
+         * EventFilterSchema
+         * @description Pydantic representation of event filter fields for ``SearchMatch``.
          */
-        EventFilters: {
+        EventFilterSchema: {
             /**
              * Approved
              * @default false
@@ -4007,6 +3979,122 @@ export interface components {
             site: components["schemas"]["SiteItem"];
         };
         /**
+         * EventSnapshotConflictRead
+         * @description Stored conflict reference inside a version snapshot.
+         */
+        EventSnapshotConflictRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * EventSnapshotMediaRead
+         * @description Stored media metadata inside a version snapshot.
+         */
+        EventSnapshotMediaRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind?: ("image" | "video") | null;
+            /** Mime */
+            mime?: string | null;
+            /** Original Filename */
+            original_filename?: string | null;
+            /** Original Sha256 */
+            original_sha256?: string | null;
+            /** Role */
+            role?: ("source" | "proof") | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Storage Url */
+            storage_url: string;
+        };
+        /**
+         * EventSnapshotRead
+         * @description Superseded event state stored on ``EventVersion.snapshot``.
+         *
+         *     Tolerant defaults accept historical snapshots and empty ``{}`` redacted
+         *     snapshots cleanly.
+         */
+        EventSnapshotRead: {
+            /** Conflicts */
+            conflicts?: components["schemas"]["EventSnapshotConflictRead"][];
+            coords?: components["schemas"]["CoordsRead"] | null;
+            /** Occurred Date */
+            occurred_date?: string | null;
+            /** Occurred Time */
+            occurred_time?: string | null;
+            /** Osa Extensions */
+            osa_extensions?: {
+                [key: string]: unknown;
+            } | null;
+            /** Proof */
+            proof?: string | null;
+            /** Proof Media */
+            proof_media?: components["schemas"]["EventSnapshotMediaRead"][];
+            /** Sources */
+            sources?: components["schemas"]["EventSnapshotSourceRead"][];
+            /** Tags */
+            tags?: components["schemas"]["TagRead"][];
+            /** Title */
+            title?: string | null;
+        };
+        /**
+         * EventSnapshotSourceLinkRead
+         * @description One link of a snapshotted source (``services/versions.source_entry``).
+         */
+        EventSnapshotSourceLinkRead: {
+            /** Archive Provider */
+            archive_provider?: ("wayback" | "archive_today" | "ghostarchive" | "other") | null;
+            /** Archived At */
+            archived_at?: string | null;
+            /** Posted At */
+            posted_at?: string | null;
+            /** Posted At Precision */
+            posted_at_precision?: ("instant" | "day") | null;
+            /** Snapshot Url */
+            snapshot_url?: string | null;
+            /** Url */
+            url: string;
+        };
+        /**
+         * EventSnapshotSourceRead
+         * @description One snapshotted source (``services/versions.source_entry``).
+         *
+         *     Historical rows filed before the shared-source migration may store ``level``
+         *     and ``kind`` instead of ``role`` and ``capture_device``; the pre-validator
+         *     promotes valid values into the current fields.
+         */
+        EventSnapshotSourceRead: {
+            /** Capture Device */
+            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position?: components["schemas"]["CoordsRead"] | null;
+            /** Captured At */
+            captured_at?: string | null;
+            /** Is Graphic */
+            is_graphic?: boolean | null;
+            /** Links */
+            links?: components["schemas"]["EventSnapshotSourceLinkRead"][];
+            media?: components["schemas"]["EventSnapshotMediaRead"] | null;
+            /** Osa Extensions */
+            osa_extensions?: {
+                [key: string]: unknown;
+            } | null;
+            /** Role */
+            role?: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags?: components["schemas"]["TagRead"][];
+            /** Title */
+            title?: string | null;
+        };
+        /**
          * EventVersionCreate
          * @description Body of ``POST /events/{id}/versions``: publish a request or a detection, or edit a
          *     published event.
@@ -4081,10 +4169,7 @@ export interface components {
             note: string | null;
             /** Redacted */
             redacted: boolean;
-            /** Snapshot */
-            snapshot: {
-                [key: string]: unknown;
-            };
+            snapshot: components["schemas"]["EventSnapshotRead"];
             /** Version No */
             version_no: number;
         };
@@ -4099,6 +4184,20 @@ export interface components {
          *     http(s) URL; anything else raises.
          */
         ExternalLinks: {
+            /** Discord */
+            discord?: string | null;
+            /** Github */
+            github?: string | null;
+            /** Website */
+            website?: string | null;
+            /** X */
+            x?: string | null;
+        };
+        /**
+         * ExternalLinksRead
+         * @description Read shape of external profile links stored in ``external_links`` JSONB.
+         */
+        ExternalLinksRead: {
             /** Discord */
             discord?: string | null;
             /** Github */
@@ -4469,6 +4568,10 @@ export interface components {
          * @description One member on the organization page, org managers first.
          */
         OrganizationMemberRead: {
+            /** Can Demote */
+            can_demote: boolean;
+            /** Can Leave */
+            can_leave: boolean;
             /**
              * Joined At
              * Format: date-time
@@ -4531,10 +4634,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** External Links */
-            external_links: {
-                [key: string]: string | null;
-            };
+            external_links: components["schemas"]["ExternalLinksRead"];
             /**
              * Id
              * Format: uuid
@@ -4889,7 +4989,7 @@ export interface components {
          *     under the query parameters' names.
          */
         SearchMatch: {
-            filters?: components["schemas"]["EventFilters"];
+            filters?: components["schemas"]["EventFilterSchema"];
             /**
              * Q
              * @default
@@ -5945,10 +6045,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** External Links */
-            external_links: {
-                [key: string]: string | null;
-            };
+            external_links: components["schemas"]["ExternalLinksRead"];
             /** Followers Count */
             followers_count: number;
             /** Following Count */
@@ -5985,10 +6082,7 @@ export interface components {
             created_at: string;
             /** Email */
             email: string;
-            /** External Links */
-            external_links: {
-                [key: string]: string | null;
-            };
+            external_links: components["schemas"]["ExternalLinksRead"];
             /**
              * Id
              * Format: uuid
@@ -7834,12 +7928,12 @@ export interface operations {
         parameters: {
             query?: {
                 view?: "located" | "requested";
-                status?: string[] | null;
                 bbox?: string | null;
                 sort?: "newest" | "oldest" | "occurred";
                 limit?: number;
                 /** @description Opaque cursor from a Link: rel=next header */
                 cursor?: string | null;
+                status?: string[] | null;
                 conflict?: string[] | null;
                 capture_device?: string[] | null;
                 role?: string[] | null;
@@ -8094,11 +8188,11 @@ export interface operations {
         parameters: {
             query?: {
                 format?: "json" | "zip";
-                status?: string[] | null;
                 bbox?: string | null;
                 ids?: string[] | null;
                 q?: string | null;
                 conflict_id?: string[] | null;
+                status?: string[] | null;
                 conflict?: string[] | null;
                 capture_device?: string[] | null;
                 role?: string[] | null;
@@ -8184,7 +8278,14 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": [
+                        string,
+                        number,
+                        number,
+                        string | null,
+                        string,
+                        0 | 1
+                    ][];
                 };
             };
             /** @description Validation Error */

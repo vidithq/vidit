@@ -1,17 +1,13 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { mediaItem } from "@/test/media";
 import { MediaDownloadButton } from "./MediaDownloadButton";
-import type { Media } from "@/types";
 
-const MEDIA: Media = {
-  id: "m1",
-  role: "source",
+const MEDIA = mediaItem({
   storage_url: "https://cdn.example.com/uploads/g1/abc.jpg",
-  kind: "image",
-  sha256: "0".repeat(64),
   original_filename: "dashcam-original.jpg",
-};
+});
 
 // jsdom implements neither half of the object-URL API: install both, restore
 // afterwards.
@@ -44,7 +40,6 @@ function captureSave({ ok = true }: { ok?: boolean } = {}) {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
   Object.assign(URL, realObjectUrlApi);
 });
 

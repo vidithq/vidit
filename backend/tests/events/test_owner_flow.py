@@ -445,3 +445,20 @@ def test_close_invalidates_points_cache(db, author):
     _close(geo.id, author)
     after = client.get(f"/api/v1/events/points?bbox={WORLD_BBOX}")
     assert after.headers.get("x-cache") == "MISS"
+
+
+def test_close_rejects_whitespace_reason_and_extra_fields(db, author):
+    geo = make_detection(db, author)
+    headers = login_as(client, author)
+    blank = client.post(
+        f"/api/v1/events/{geo.id}/close",
+        headers=headers,
+        json={"close_reason": "   \n  "},
+    )
+    assert blank.status_code == 422
+    extra = client.post(
+        f"/api/v1/events/{geo.id}/close",
+        headers=headers,
+        json={"close_reason": "duplicate", "extra_field": "nope"},
+    )
+    assert extra.status_code == 422

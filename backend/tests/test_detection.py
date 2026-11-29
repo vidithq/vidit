@@ -9,8 +9,6 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
-from geoalchemy2.shape import from_shape
-from shapely.geometry import Point
 
 from app.cache import points_cache
 from app.config import settings
@@ -19,7 +17,6 @@ from app.models.event import (
     STATUS_GEOLOCATED,
     DetectedVia,
     Event,
-    EventDetection,
     EventVersion,
 )
 from app.models.media import Media
@@ -49,6 +46,7 @@ from app.services.tweet_ingest import (
 from app.services.tweet_ingest.resolve import LinkSource
 from tests._fixtures import (
     TINY_JPEG,
+    make_event,
     storage_key,
     store_bytes,
     stored_bytes,
@@ -85,19 +83,19 @@ def owner(make_user):
     return make_user("own", x_handle=f"own{uuid.uuid4().hex[:8]}")
 
 
-async def _image_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str]:
+def _image_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str]:
     return TINY_JPEG, "image/jpeg"
 
 
-async def _missing_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str] | None:
+def _missing_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str] | None:
     return None
 
 
-async def _persist(
+def _persist(
     db, *, owner: User, detections: list[Detection], fetch_media, via: DetectedVia = "archive"
 ) -> Outcome:
     """Persist ``detections`` as one resolution."""
-    return await persist_detections(
+    return persist_detections(
         db,
         owner=owner,
         resolution=Resolution(detections=detections),
@@ -192,39 +190,22 @@ def _img() -> ParsedMedia:
 
 def _publish_the_default_pair(db, owner: User) -> None:
     """A ``geolocated`` row at the post and coordinate ``_detection()`` defaults to."""
-    db.add(
-        Event(
-            owner_id=owner.id,
-            title="Human submit",
-            coords=from_shape(Point(34.5, 48.5), srid=4326),
-            event_sources=[
-                EventSource(
-                    role="direct",
-                    position=0,
-                    source=Source(
-                        capture_device="smartphone",
-                        links=[
-                            SourceLink(
-                                url="https://example.com/footage",
-                                posted_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
-                            )
-                        ],
-                    ),
-                )
-            ],
-            occurred_date=date(2025, 11, 12),
-            status=STATUS_GEOLOCATED,
-            geolocated_at=datetime.now(UTC),
-            detection=EventDetection(from_url="https://x.com/own/status/1", from_post_id=1),
-        )
+    geo = make_event(
+        db,
+        author=owner,
+        title="Human submit",
+        occurred_date=date(2025, 11, 12),
+        source_url="https://example.com/footage",
+        detected_from_url="https://x.com/own/status/1",
     )
+    geo.detection.from_post_id = 1
     db.commit()
 
 
-async def test_assemble_injects_proof_images_into_the_proof(db, owner):
+def test_assemble_injects_proof_images_into_the_proof(db, owner):
     # Proof media persist as proof rows on the event and as images in the proof HTML.
     detection = _detection(proof_media=[_img(), _img()])
-    outcome = await _persist(db, owner=owner, detections=[detection], fetch_media=_image_fetcher)
+    outcome = _persist(db, owner=owner, detections=[detection], fetch_media=_image_fetcher)
     geo = _row(db, outcome.created[0])
     srcs = extract_image_srcs(geo.proof)
     assert len(srcs) == 2
@@ -233,10 +214,10 @@ async def test_assemble_injects_proof_images_into_the_proof(db, owner):
     assert geo.sources == []
 
 
-async def test_proof_video_is_skipped_not_orphaned(db, owner):
+def test_proof_video_is_skipped_not_orphaned(db, owner):
     # A proof video would be persisted but never referenced, orphaning the bytes.
     video = ParsedMedia(kind="video", remote_url="https://video.twimg.com/v.mp4")
-    outcome = await _persist(
+    outcome = _persist(
         db, owner=owner, detections=[_detection(proof_media=[video])], fetch_media=_image_fetcher
     )
     geo = _row(db, outcome.created[0])
@@ -244,9 +225,9 @@ async def test_proof_video_is_skipped_not_orphaned(db, owner):
     assert extract_image_srcs(geo.proof) == []
 
 
-async def test_proof_image_kept_when_mixed_with_video(db, owner):
+def test_proof_image_kept_when_mixed_with_video(db, owner):
     video = ParsedMedia(kind="video", remote_url="https://video.twimg.com/v.mp4")
-    outcome = await _persist(
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(proof_media=[_img(), video])],
@@ -258,13 +239,13 @@ async def test_proof_image_kept_when_mixed_with_video(db, owner):
     assert len(extract_image_srcs(geo.proof)) == 1
 
 
-async def test_assemble_persists_detected_row(db, owner):
+def test_assemble_persists_detected_row(db, owner):
     sourced = _detection(
         media=[_img()],
         source_url="https://x.com/src/status/9",
         source_posted_at=datetime(2025, 11, 11, 9, 0, tzinfo=UTC),
     )
-    outcome = await _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
+    outcome = _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
     assert len(outcome.created) == 1
     assert len(outcome.skipped) == 0 and len(outcome.updated) == 0
 
@@ -290,13 +271,13 @@ async def test_assemble_persists_detected_row(db, owner):
     assert media[0].sha256 and len(media[0].sha256) == 64
 
 
-async def test_each_mirror_lands_as_its_own_direct_source_after_the_declared_one(db, owner):
+def test_each_mirror_lands_as_its_own_direct_source_after_the_declared_one(db, owner):
     """A mirror carries its URL only: no file, no post time, capture_device None."""
     sourced = _detection(
         source_url="https://x.com/src/status/9",
         secondary_source_urls=["https://t.me/channel/11", "https://www.youtube.com/watch?v=M1"],
     )
-    outcome = await _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
+    outcome = _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
     geo = _row(db, outcome.created[0])
     assert _sources(geo) == [
         ("direct", None, [("https://x.com/src/status/9", None)], False),
@@ -313,13 +294,13 @@ _EARTH = LinkSource(
 )
 
 
-async def test_a_context_link_lands_as_a_context_source_with_its_device_and_title(db, owner):
+def test_a_context_link_lands_as_a_context_source_with_its_device_and_title(db, owner):
     """A dated mirror keeps its post time; a context link keeps its role, capture device and title."""
     mirror = LinkSource(url="https://x.com/m/status/9", posted_at=datetime(2024, 5, 1, tzinfo=UTC))
     sourced = _detection(
         source_url="https://x.com/src/status/9", secondary_sources=[mirror, _EARTH]
     )
-    outcome = await _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
+    outcome = _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
     geo = _row(db, outcome.created[0])
     assert [(es.role, es.source.capture_device, es.source.title) for es in geo.event_sources] == [
         ("direct", None, ""),
@@ -329,13 +310,13 @@ async def test_a_context_link_lands_as_a_context_source_with_its_device_and_titl
     assert [link.posted_at for link in geo.sources[1].links] == [mirror.posted_at]
 
 
-async def test_a_re_import_rebuilds_a_mirror_the_resolution_now_reads_as_context(db, owner):
+def test_a_re_import_rebuilds_a_mirror_the_resolution_now_reads_as_context(db, owner):
     """The re-import shape reads role, capture device and title, not only the links."""
     before = _detection(source_url="https://x.com/src/status/9", secondary_source_urls=[_EARTH.url])
-    await _persist(db, owner=owner, detections=[before], fetch_media=_image_fetcher)
+    _persist(db, owner=owner, detections=[before], fetch_media=_image_fetcher)
 
     after = dataclasses.replace(before, secondary_sources=[_EARTH])
-    outcome = await _persist(db, owner=owner, detections=[after], fetch_media=_image_fetcher)
+    outcome = _persist(db, owner=owner, detections=[after], fetch_media=_image_fetcher)
 
     assert len(outcome.updated) == 1
     geo = _row(db, outcome.updated[0])
@@ -345,10 +326,10 @@ async def test_a_re_import_rebuilds_a_mirror_the_resolution_now_reads_as_context
     ]
 
 
-async def test_a_file_on_a_context_source_is_no_footage(db, owner):
+def test_a_file_on_a_context_source_is_no_footage(db, owner):
     """The footage warning reads direct and indirect sources only, as the publish floor does."""
     sourced = _detection(source_url="https://x.com/src/status/9", media=[_img()])
-    outcome = await _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
+    outcome = _persist(db, owner=owner, detections=[sourced], fetch_media=_image_fetcher)
     assert SOURCE_FOOTAGE_MISSING not in outcome.warnings
     geo = _row(db, outcome.created[0])
     geo.event_sources[0].role = "context"
@@ -360,17 +341,17 @@ async def test_a_file_on_a_context_source_is_no_footage(db, owner):
     }
 
 
-async def test_two_fetchable_source_media_store_one_file_on_the_declared_source(db, owner):
+def test_two_fetchable_source_media_store_one_file_on_the_declared_source(db, owner):
     # uq_media_source_id allows one file per source: the loop must stop after the first
     # success instead of raising IntegrityError on a second insert.
-    async def _both_fetcher(parsed: ParsedMedia) -> tuple[bytes, str]:
+    def _both_fetcher(parsed: ParsedMedia) -> tuple[bytes, str]:
         if parsed.content_type.startswith("video/"):
             return b"\x00\x00\x00\x18ftypmp42fake", "video/mp4"
         return TINY_JPEG, "image/jpeg"
 
     video = ParsedMedia(kind="video", remote_url="https://video.twimg.com/v.mp4")
     sourced = _detection(media=[_img(), video], source_url="https://x.com/src/status/9")
-    outcome = await _persist(db, owner=owner, detections=[sourced], fetch_media=_both_fetcher)
+    outcome = _persist(db, owner=owner, detections=[sourced], fetch_media=_both_fetcher)
     assert len(outcome.created) == 1 and outcome.failed == 0
 
     geo = _row(db, outcome.created[0])
@@ -380,31 +361,27 @@ async def test_two_fetchable_source_media_store_one_file_on_the_declared_source(
     assert len(geo.sources) == 1
 
 
-async def test_media_less_detection_persists(db, owner):
+def test_media_less_detection_persists(db, owner):
     # Unlike a human submit, no media, source URL or source date is required or fabricated.
-    outcome = await _persist(
-        db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher
-    )
+    outcome = _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
     assert len(outcome.created) == 1
     geo = db.query(Event).filter(Event.owner_id == owner.id).one()
     assert geo.sources == []
     assert db.query(Media).filter(Media.event_id == geo.id).count() == 0
 
 
-async def test_a_pass_that_wrote_a_row_drops_the_points_cache(db, owner):
+def test_a_pass_that_wrote_a_row_drops_the_points_cache(db, owner):
     """A ``detected`` row is public on landing, so the map cache must drop."""
     points_cache.set("points:whatever", b"[]")
-    await _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
+    _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
     assert points_cache.get("points:whatever") is None
 
 
-async def test_a_pass_that_wrote_nothing_leaves_the_points_cache_alone(db, owner):
+def test_a_pass_that_wrote_nothing_leaves_the_points_cache_alone(db, owner):
     """The invalidation follows the write, not the pass."""
-    await _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
+    _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
     points_cache.set("points:whatever", b"[]")
-    outcome = await _persist(
-        db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher
-    )
+    outcome = _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
     assert len(outcome.skipped) == 1
     assert points_cache.get("points:whatever") == b"[]"
 
@@ -427,15 +404,15 @@ async def test_a_pass_that_wrote_nothing_leaves_the_points_cache_alone(db, owner
         ),
     ],
 )
-async def test_a_taken_down_pair_is_skipped(db, owner, takedown):
-    await _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
+def test_a_taken_down_pair_is_skipped(db, owner, takedown):
+    _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
     geo = db.query(Event).filter(Event.owner_id == owner.id).one()
     for column, value in takedown.items():
         setattr(geo, column, value)
     db.commit()
     geo_id, stored_title = geo.id, geo.title
 
-    outcome = await _persist(
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(title="Rewritten by the newer parser")],
@@ -449,7 +426,7 @@ async def test_a_taken_down_pair_is_skipped(db, owner, takedown):
     assert {column: getattr(rows[0], column) for column in takedown} == takedown
 
 
-async def test_retracted_event_is_skipped(db, owner):
+def test_retracted_event_is_skipped(db, owner):
     """Closing a published row does not let a re-import reopen it as a fresh ``detected`` row."""
     _publish_the_default_pair(db, owner)
     geo = db.query(Event).filter(Event.owner_id == owner.id).one()
@@ -460,9 +437,7 @@ async def test_retracted_event_is_skipped(db, owner):
     geo.close_reason = "Wrong village"
     db.commit()
 
-    outcome = await _persist(
-        db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher
-    )
+    outcome = _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
     assert outcome.created == [] and len(outcome.skipped) == 1 and len(outcome.updated) == 0
 
     db.expire_all()
@@ -472,9 +447,9 @@ async def test_retracted_event_is_skipped(db, owner):
     assert rows[0].title == stored_title
 
 
-async def test_a_detection_stays_at_version_0_while_re_imports_overwrite_it(db, owner):
-    await _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
-    outcome = await _persist(
+def test_a_detection_stays_at_version_0_while_re_imports_overwrite_it(db, owner):
+    _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(title="Rewritten by the newer parser")],
@@ -488,9 +463,9 @@ async def test_a_detection_stays_at_version_0_while_re_imports_overwrite_it(db, 
     assert db.query(EventVersion).filter(EventVersion.event_id == geo.id).count() == 0
 
 
-async def test_a_published_detection_is_never_re_imported(db, owner):
+def test_a_published_detection_is_never_re_imported(db, owner):
     """Once a person saved a version (the publish files version 0), the import leaves it."""
-    await _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
+    _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
     geo = db.query(Event).filter(Event.owner_id == owner.id).one()
     geo_id, stored_title = geo.id, geo.title
     versions.file_version(db, geo=geo, edited_by=owner, note=None)
@@ -498,7 +473,7 @@ async def test_a_published_detection_is_never_re_imported(db, owner):
     geo.geolocated_at = datetime.now(UTC)
     db.commit()
 
-    outcome = await _persist(
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(title="Rewritten by the newer parser")],
@@ -518,42 +493,29 @@ def test_the_import_writes_only_onto_version_0():
     assert _row_disposition(Event(status=STATUS_DETECTED, version_no=1)) == "skip"
 
 
-async def test_same_source_and_coordinate_skips_across_provenance_urls(db, owner):
+def test_same_source_and_coordinate_skips_across_provenance_urls(db, owner):
     # Delete-and-repost: two tweets declaring the same source at one coordinate are one event.
     first = _detection(url="https://x.com/own/status/1", source_url="https://t.me/chan/1")
     second = _detection(url="https://x.com/own/status/2", source_url="https://t.me/chan/1")
-    await _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
-    outcome = await _persist(db, owner=owner, detections=[second], fetch_media=_missing_fetcher)
+    _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
+    outcome = _persist(db, owner=owner, detections=[second], fetch_media=_missing_fetcher)
     assert outcome.created == [] and len(outcome.skipped) == 1
     assert db.query(Event).filter(Event.owner_id == owner.id).count() == 1
 
 
-async def test_a_corrected_source_url_still_matches_its_own_re_import(db, owner):
+def test_a_corrected_source_url_still_matches_its_own_re_import(db, owner):
     """A hand-submitted row is matched by source URL, so the match must also read the versions.
 
     After the owner corrects the URL only the filed version still holds the original.
     """
     original = "https://t.me/chan/original"
-    geo = Event(
-        owner_id=owner.id,
+    geo = make_event(
+        db,
+        author=owner,
         title="Human submit",
-        coords=from_shape(Point(34.5, 48.5), srid=4326),
-        event_sources=[
-            EventSource(
-                role="direct",
-                position=0,
-                source=Source(
-                    capture_device="smartphone",
-                    links=[SourceLink(url="https://t.me/chan/corrected")],
-                ),
-            )
-        ],
         occurred_date=date(2025, 11, 12),
-        status=STATUS_GEOLOCATED,
-        geolocated_at=datetime.now(UTC),
+        source_url="https://t.me/chan/corrected",
     )
-    db.add(geo)
-    db.commit()
     db.add(
         EventVersion(
             event_id=geo.id,
@@ -582,7 +544,7 @@ async def test_a_corrected_source_url_still_matches_its_own_re_import(db, owner)
     db.commit()
     geo_id = geo.id
 
-    outcome = await _persist(
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(url="https://x.com/own/status/77", source_url=original)],
@@ -594,36 +556,36 @@ async def test_a_corrected_source_url_still_matches_its_own_re_import(db, owner)
     assert [row.id for row in db.query(Event).filter(Event.owner_id == owner.id)] == [geo_id]
 
 
-async def test_same_source_different_coordinate_still_creates(db, owner):
+def test_same_source_different_coordinate_still_creates(db, owner):
     # One video can show two strikes: the source URL leg must not collapse them.
     first = _detection(url="https://x.com/own/status/1", source_url="https://t.me/chan/1")
     second = _detection(
         url="https://x.com/own/status/2", source_url="https://t.me/chan/1", lat=48.6, lng=34.6
     )
-    await _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
-    outcome = await _persist(db, owner=owner, detections=[second], fetch_media=_missing_fetcher)
+    _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
+    outcome = _persist(db, owner=owner, detections=[second], fetch_media=_missing_fetcher)
     assert len(outcome.created) == 1 and len(outcome.skipped) == 0
     assert db.query(Event).filter(Event.owner_id == owner.id).count() == 2
 
 
-async def test_sourceless_dtos_do_not_dedup_on_null_source(db, owner):
+def test_sourceless_dtos_do_not_dedup_on_null_source(db, owner):
     # A detection with no source URL declares nothing, so it cannot collide.
     first = _detection(url="https://x.com/own/status/1")
     second = _detection(url="https://x.com/own/status/2")
-    await _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
-    outcome = await _persist(db, owner=owner, detections=[second], fetch_media=_missing_fetcher)
+    _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
+    outcome = _persist(db, owner=owner, detections=[second], fetch_media=_missing_fetcher)
     assert len(outcome.created) == 1 and len(outcome.skipped) == 0
 
 
-async def test_two_spellings_of_one_post_land_on_one_detection(db, owner):
+def test_two_spellings_of_one_post_land_on_one_detection(db, owner):
     # The match anchor is the post id, not the URL (``twitter.com`` vs ``x.com``).
-    await _persist(
+    _persist(
         db,
         owner=owner,
         detections=[_detection(url="https://x.com/own/status/7", title="First read")],
         fetch_media=_missing_fetcher,
     )
-    outcome = await _persist(
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(url="https://twitter.com/Own/status/7", title="Second read")],
@@ -636,7 +598,7 @@ async def test_two_spellings_of_one_post_land_on_one_detection(db, owner):
     assert row.detection.from_url == "https://x.com/own/status/7"
 
 
-async def test_an_archive_thread_then_a_bot_tag_on_its_tail_is_one_detection(db, owner):
+def test_an_archive_thread_then_a_bot_tag_on_its_tail_is_one_detection(db, owner):
     """Self-thread A, B, C with the coordinate in C: the export anchors on A, a bot tag on C on B.
 
     The match reads the threads' post ids, so one row results whichever entry ran first.
@@ -646,16 +608,14 @@ async def test_an_archive_thread_then_a_bot_tag_on_its_tail_is_one_detection(db,
         thread_tweet_ids=(101, 102, 103),
         title="From the export",
     )
-    await _persist(
-        db, owner=owner, detections=[archive], fetch_media=_missing_fetcher, via="archive"
-    )
+    _persist(db, owner=owner, detections=[archive], fetch_media=_missing_fetcher, via="archive")
 
     tagged = _detection(
         url="https://x.com/own/status/102",
         thread_tweet_ids=(102, 103),
         title="From the tag",
     )
-    outcome = await _persist(
+    outcome = _persist(
         db, owner=owner, detections=[tagged], fetch_media=_missing_fetcher, via="bot"
     )
 
@@ -668,21 +628,21 @@ async def test_an_archive_thread_then_a_bot_tag_on_its_tail_is_one_detection(db,
     assert row.detection.via == "archive"
 
 
-async def test_a_bot_tag_then_the_archive_of_the_same_thread_is_one_detection(db, owner):
+def test_a_bot_tag_then_the_archive_of_the_same_thread_is_one_detection(db, owner):
     """The reverse order of the archive-then-tag case."""
     tagged = _detection(
         url="https://x.com/own/status/102",
         thread_tweet_ids=(102, 103),
         title="From the tag",
     )
-    await _persist(db, owner=owner, detections=[tagged], fetch_media=_missing_fetcher, via="bot")
+    _persist(db, owner=owner, detections=[tagged], fetch_media=_missing_fetcher, via="bot")
 
     archive = _detection(
         url="https://x.com/own/status/101",
         thread_tweet_ids=(101, 102, 103),
         title="From the export",
     )
-    outcome = await _persist(
+    outcome = _persist(
         db, owner=owner, detections=[archive], fetch_media=_missing_fetcher, via="archive"
     )
 
@@ -693,20 +653,20 @@ async def test_a_bot_tag_then_the_archive_of_the_same_thread_is_one_detection(db
     assert row.detection.via == "bot"
 
 
-async def test_two_threads_sharing_no_post_are_two_detections(db, owner):
+def test_two_threads_sharing_no_post_are_two_detections(db, owner):
     """Only an overlap matches: unrelated threads at one coordinate stay two rows."""
     first = _detection(url="https://x.com/own/status/201", thread_tweet_ids=(201, 202))
     second = _detection(url="https://x.com/own/status/301", thread_tweet_ids=(301, 302))
-    await _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
-    outcome = await _persist(db, owner=owner, detections=[second], fetch_media=_missing_fetcher)
+    _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
+    outcome = _persist(db, owner=owner, detections=[second], fetch_media=_missing_fetcher)
 
     assert len(outcome.created) == 1 and outcome.updated == []
     assert db.query(Event).filter(Event.owner_id == owner.id).count() == 2
 
 
 @pytest.mark.parametrize(("via", "tweet_id"), [("bot", 401), ("paste", 402), ("archive", 403)])
-async def test_the_entry_that_produced_a_detection_is_stamped_on_the_row(db, owner, via, tweet_id):
-    outcome = await _persist(
+def test_the_entry_that_produced_a_detection_is_stamped_on_the_row(db, owner, via, tweet_id):
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(url=f"https://x.com/own/status/{tweet_id}")],
@@ -717,9 +677,9 @@ async def test_the_entry_that_produced_a_detection_is_stamped_on_the_row(db, own
     assert _row(db, row_id).detection.via == via
 
 
-async def test_detected_detection_is_upserted_in_place(db, owner):
+def test_detected_detection_is_upserted_in_place(db, owner):
     # A newer parse lands on the same row; its identity fields survive.
-    await _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
+    _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
     stored = db.query(Event).filter(Event.owner_id == owner.id).one()
     before = {
         "id": stored.id,
@@ -738,7 +698,7 @@ async def test_detected_detection_is_upserted_in_place(db, owner):
         secondary_source_urls=["https://www.youtube.com/watch?v=M1"],
         media=[_img()],
     )
-    outcome = await _persist(db, owner=owner, detections=[richer], fetch_media=_image_fetcher)
+    outcome = _persist(db, owner=owner, detections=[richer], fetch_media=_image_fetcher)
     assert outcome.created == [] and len(outcome.updated) == 1 and len(outcome.skipped) == 0
 
     db.expire_all()
@@ -761,9 +721,9 @@ async def test_detected_detection_is_upserted_in_place(db, owner):
     assert db.query(Media).filter(Media.event_id == row.id).count() == 0
 
 
-async def test_a_re_import_whose_fetch_comes_back_short_keeps_the_stored_media(db, owner):
+def test_a_re_import_whose_fetch_comes_back_short_keeps_the_stored_media(db, owner):
     """A failed fetch (CDN outage) must not read as the post losing its media."""
-    await _persist(
+    _persist(
         db,
         owner=owner,
         detections=[_detection(media=[_img()], proof_media=[_img()])],
@@ -774,7 +734,7 @@ async def test_a_re_import_whose_fetch_comes_back_short_keeps_the_stored_media(d
     keys = {get_storage().key_from_url(url) for _role, url, _sha in before}
     assert len(before) == 2
 
-    outcome = await _persist(
+    outcome = _persist(
         db,
         owner=owner,
         # A newer title gives the write path something to update.
@@ -794,16 +754,14 @@ async def test_a_re_import_whose_fetch_comes_back_short_keeps_the_stored_media(d
     ]
 
 
-async def test_a_re_import_that_only_loses_its_media_moves_nothing(db, owner):
+def test_a_re_import_that_only_loses_its_media_moves_nothing(db, owner):
     """With nothing else to write, the row is untouched and counted skipped."""
-    await _persist(
-        db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=_image_fetcher
-    )
+    _persist(db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=_image_fetcher)
     db.expire_all()
     stored = db.query(Event).filter(Event.owner_id == owner.id).one()
     updated_at = stored.updated_at
 
-    outcome = await _persist(
+    outcome = _persist(
         db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=_missing_fetcher
     )
     assert outcome.updated == [] and outcome.skipped == [stored.id]
@@ -815,23 +773,21 @@ async def test_a_re_import_that_only_loses_its_media_moves_nothing(db, owner):
     assert row.media == []
 
 
-async def test_a_pass_that_wrote_nothing_reports_no_warnings(db, owner):
+def test_a_pass_that_wrote_nothing_reports_no_warnings(db, owner):
     """A detection matching a published row is left alone, so nothing warns."""
     _publish_the_default_pair(db, owner)
 
-    outcome = await _persist(
-        db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher
-    )
+    outcome = _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
 
     assert len(outcome.skipped) == 1 and outcome.created == [] and outcome.updated == []
     assert outcome.warnings == {}
 
 
-async def test_the_warnings_count_the_rows_the_pass_wrote(db, owner):
+def test_the_warnings_count_the_rows_the_pass_wrote(db, owner):
     """Two detections, one already published: only the one that landed is counted."""
     _publish_the_default_pair(db, owner)
 
-    outcome = await _persist(
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(), _detection(lat=50.0, lng=30.0, url="https://x.com/own/status/2")],
@@ -842,21 +798,19 @@ async def test_the_warnings_count_the_rows_the_pass_wrote(db, owner):
     assert outcome.warnings == {SOURCE_FOOTAGE_MISSING: 1, SOURCE_DATE_UNKNOWN: 1}
 
 
-async def test_upsert_replaces_source_media_and_sweeps_the_old_objects(db, owner):
+def test_upsert_replaces_source_media_and_sweeps_the_old_objects(db, owner):
     # Objects are swept only after the transaction dropping the row has landed.
-    await _persist(
-        db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=_image_fetcher
-    )
+    _persist(db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=_image_fetcher)
     stored = db.query(Event).filter(Event.owner_id == owner.id).one()
     [old] = _source_media(db, stored.id)
     old_sha256 = old.sha256
     old_key = get_storage().key_from_url(old.storage_url)
     assert old_key is not None and stored_bytes(old_key)
 
-    async def other_image(_parsed: ParsedMedia) -> tuple[bytes, str]:
+    def other_image(_parsed: ParsedMedia) -> tuple[bytes, str]:
         return OTHER_JPEG, "image/jpeg"
 
-    outcome = await _persist(
+    outcome = _persist(
         db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=other_image
     )
     assert len(outcome.updated) == 1
@@ -868,18 +822,18 @@ async def test_upsert_replaces_source_media_and_sweeps_the_old_objects(db, owner
         stored_bytes(old_key)
 
 
-async def test_upsert_rewrites_proof_media_and_the_body_that_carries_it(db, owner):
+def test_upsert_rewrites_proof_media_and_the_body_that_carries_it(db, owner):
     # The proof body and the media rows must move together, or the body points at a swept object.
-    await _persist(
+    _persist(
         db, owner=owner, detections=[_detection(proof_media=[_img()])], fetch_media=_image_fetcher
     )
     stored = db.query(Event).filter(Event.owner_id == owner.id).one()
     old_src = extract_image_srcs(stored.proof)[-1]
 
-    async def other_image(_parsed: ParsedMedia) -> tuple[bytes, str]:
+    def other_image(_parsed: ParsedMedia) -> tuple[bytes, str]:
         return OTHER_JPEG, "image/jpeg"
 
-    outcome = await _persist(
+    outcome = _persist(
         db, owner=owner, detections=[_detection(proof_media=[_img()])], fetch_media=other_image
     )
     assert len(outcome.updated) == 1
@@ -896,8 +850,8 @@ def _with_derivatives(key: str) -> set[str]:
     return {key, derivative_key(key, "hero"), derivative_key(key, "thumb")}
 
 
-async def _import_source_and_proof(db, owner: User, fetch_media=_image_fetcher) -> Event:
-    await _persist(
+def _import_source_and_proof(db, owner: User, fetch_media=_image_fetcher) -> Event:
+    _persist(
         db,
         owner=owner,
         detections=[_detection(media=[_img()], proof_media=[_img()])],
@@ -923,19 +877,19 @@ def _store_proof_derivatives(row: Event) -> None:
             store_bytes(TINY_JPEG, derivative_key(key, suffix))
 
 
-async def test_an_imported_proof_image_is_stored_without_derivatives(db, owner):
+def test_an_imported_proof_image_is_stored_without_derivatives(db, owner):
     """Only the source image gets the hero and thumbnail its renders read."""
-    row = await _import_source_and_proof(db, owner)
+    row = _import_source_and_proof(db, owner)
 
     source_key, proof_key = _stored_keys_of(db, row)
     assert stored_keys() == _with_derivatives(source_key) | {proof_key}
 
 
 @pytest.mark.parametrize("erasure", ["event", "user", "purge"])
-async def test_every_erasure_path_leaves_no_stored_object(db, owner, admin_user, erasure):
+def test_every_erasure_path_leaves_no_stored_object(db, owner, admin_user, erasure):
     """Hard delete of the event, of its owner, and the detection purge each sweep every
     original and every derivative, whatever the media's role."""
-    row = await _import_source_and_proof(db, owner)
+    row = _import_source_and_proof(db, owner)
     _store_proof_derivatives(row)
     source_key, proof_key = _stored_keys_of(db, row)
     assert stored_keys() == _with_derivatives(source_key) | _with_derivatives(proof_key)
@@ -950,14 +904,14 @@ async def test_every_erasure_path_leaves_no_stored_object(db, owner, admin_user,
     assert stored_keys() == set()
 
 
-async def test_a_re_import_sweeps_every_object_of_the_media_it_replaces(db, owner):
-    row = await _import_source_and_proof(db, owner)
+def test_a_re_import_sweeps_every_object_of_the_media_it_replaces(db, owner):
+    row = _import_source_and_proof(db, owner)
     _store_proof_derivatives(row)
 
-    async def other_image(_parsed: ParsedMedia) -> tuple[bytes, str]:
+    def other_image(_parsed: ParsedMedia) -> tuple[bytes, str]:
         return OTHER_JPEG, "image/jpeg"
 
-    outcome = await _persist(
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(media=[_img()], proof_media=[_img()])],
@@ -970,10 +924,10 @@ async def test_a_re_import_sweeps_every_object_of_the_media_it_replaces(db, owne
     assert stored_keys() == _with_derivatives(source_key) | {proof_key}
 
 
-async def test_upsert_matched_through_the_source_url_leg(db, owner):
+def test_upsert_matched_through_the_source_url_leg(db, owner):
     # Delete-and-repost: the second post updates the first one's detection.
     first = _detection(url="https://x.com/own/status/1", source_url="https://t.me/chan/1")
-    await _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
+    _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
     stored_id = db.query(Event).filter(Event.owner_id == owner.id).one().id
 
     second = _detection(
@@ -981,7 +935,7 @@ async def test_upsert_matched_through_the_source_url_leg(db, owner):
         source_url="https://t.me/chan/1",
         title="Corrected wording",
     )
-    outcome = await _persist(db, owner=owner, detections=[second], fetch_media=_missing_fetcher)
+    outcome = _persist(db, owner=owner, detections=[second], fetch_media=_missing_fetcher)
     assert outcome.created == [] and len(outcome.updated) == 1
 
     db.expire_all()
@@ -991,10 +945,10 @@ async def test_upsert_matched_through_the_source_url_leg(db, owner):
     assert row.detection.from_url == "https://x.com/own/status/1"
 
 
-async def test_upsert_drops_a_snapshot_of_a_source_url_the_row_no_longer_declares(db, owner):
+def test_upsert_drops_a_snapshot_of_a_source_url_the_row_no_longer_declares(db, owner):
     # An archived copy must not outlive the source URL it was filed for.
     first = _detection(source_url="https://t.me/chan/1")
-    await _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
+    _persist(db, owner=owner, detections=[first], fetch_media=_missing_fetcher)
     row = db.query(Event).filter(Event.owner_id == owner.id).one()
     [link] = row.sources[0].links
     link.snapshot_url = "https://web.archive.org/web/20260101120000/https://t.me/chan/1"
@@ -1003,7 +957,7 @@ async def test_upsert_drops_a_snapshot_of_a_source_url_the_row_no_longer_declare
     db.commit()
 
     moved = _detection(source_url="https://t.me/chan/2")
-    outcome = await _persist(db, owner=owner, detections=[moved], fetch_media=_missing_fetcher)
+    outcome = _persist(db, owner=owner, detections=[moved], fetch_media=_missing_fetcher)
     assert len(outcome.updated) == 1
 
     db.expire_all()
@@ -1013,9 +967,9 @@ async def test_upsert_drops_a_snapshot_of_a_source_url_the_row_no_longer_declare
     assert db.query(SourceLink).filter(SourceLink.url == "https://t.me/chan/1").count() == 0
 
 
-async def test_upsert_whose_source_links_moved_keeps_the_unchanged_file(db, owner):
+def test_upsert_whose_source_links_moved_keeps_the_unchanged_file(db, owner):
     """The sources are rebuilt around the stored object: no re-upload, no sweep."""
-    await _persist(
+    _persist(
         db,
         owner=owner,
         detections=[_detection(source_url="https://t.me/chan/1", media=[_img()])],
@@ -1031,7 +985,7 @@ async def test_upsert_whose_source_links_moved_keeps_the_unchanged_file(db, owne
         secondary_source_urls=["https://www.youtube.com/watch?v=M1"],
         media=[_img()],
     )
-    outcome = await _persist(db, owner=owner, detections=[moved], fetch_media=_image_fetcher)
+    outcome = _persist(db, owner=owner, detections=[moved], fetch_media=_image_fetcher)
     assert len(outcome.updated) == 1
 
     db.expire_all()
@@ -1044,7 +998,7 @@ async def test_upsert_whose_source_links_moved_keeps_the_unchanged_file(db, owne
     assert _stored_objects(row.id) == before_objects
 
 
-async def test_reimporting_the_same_detection_twice_writes_nothing(db, owner):
+def test_reimporting_the_same_detection_twice_writes_nothing(db, owner):
     # Idempotence: no field churn, re-upload, new objects, or ``updated_at`` move.
     detection = _detection(
         source_url="https://t.me/chan/1",
@@ -1055,14 +1009,14 @@ async def test_reimporting_the_same_detection_twice_writes_nothing(db, owner):
         media=[_img()],
         proof_media=[_img()],
     )
-    await _persist(db, owner=owner, detections=[detection], fetch_media=_image_fetcher)
+    _persist(db, owner=owner, detections=[detection], fetch_media=_image_fetcher)
     stored = db.query(Event).filter(Event.owner_id == owner.id).one()
     before_updated_at = stored.updated_at
     before_sources = [source.id for source in stored.sources]
     before_media = _all_media(stored)
     before_objects = _stored_objects(stored.id)
 
-    outcome = await _persist(db, owner=owner, detections=[detection], fetch_media=_image_fetcher)
+    outcome = _persist(db, owner=owner, detections=[detection], fetch_media=_image_fetcher)
     assert outcome.created == [] and len(outcome.updated) == 0 and len(outcome.skipped) == 1
 
     db.expire_all()
@@ -1073,7 +1027,7 @@ async def test_reimporting_the_same_detection_twice_writes_nothing(db, owner):
     assert _stored_objects(row.id) == before_objects
 
 
-async def test_a_backfill_refuses_an_owner_with_no_linked_handle(db, owner):
+def test_a_backfill_refuses_an_owner_with_no_linked_handle(db, owner):
     """Never fall back onto the username (it may be someone else's on X).
 
     Backstop behind the worker's gate in ``archive_jobs.process``.
@@ -1082,15 +1036,15 @@ async def test_a_backfill_refuses_an_owner_with_no_linked_handle(db, owner):
     db.commit()
 
     with pytest.raises(ValueError):
-        await backfill_from_archive(db, owner=owner, archive_dir=ARCHIVE)
+        backfill_from_archive(db, owner=owner, archive_dir=ARCHIVE)
     assert db.query(Event).filter(Event.owner_id == owner.id).all() == []
 
 
-async def test_thread_media_fetched_and_prepared_once_across_coordinates(db, owner):
+def test_thread_media_fetched_and_prepared_once_across_coordinates(db, owner):
     # Two coordinates from one post: two rows, one fetch of the shared image.
     calls = {"n": 0}
 
-    async def counting_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str]:
+    def counting_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str]:
         calls["n"] += 1
         return TINY_JPEG, "image/jpeg"
 
@@ -1099,18 +1053,18 @@ async def test_thread_media_fetched_and_prepared_once_across_coordinates(db, own
         _detection(lat=48.5, lng=34.5, url="https://x.com/own/status/9", media=[img]),
         _detection(lat=50.0, lng=30.0, url="https://x.com/own/status/9", media=[img]),
     ]
-    outcome = await _persist(db, owner=owner, detections=detections, fetch_media=counting_fetcher)
+    outcome = _persist(db, owner=owner, detections=detections, fetch_media=counting_fetcher)
     assert len(outcome.created) == 2
     assert calls["n"] == 1  # fetched once, shared across both coordinate rows
     assert [len(_source_media(db, geo_id)) for geo_id in outcome.created] == [1, 1]
 
 
-async def test_unusable_media_is_skipped_and_detection_still_persists(db, owner):
+def test_unusable_media_is_skipped_and_detection_still_persists(db, owner):
     # An undecodable image leaves the detection media-incomplete, not failed.
-    async def bad_image_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str]:
+    def bad_image_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str]:
         return b"this is not a real image", "image/jpeg"
 
-    outcome = await _persist(
+    outcome = _persist(
         db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=bad_image_fetcher
     )
     assert len(outcome.created) == 1 and outcome.failed == 0
@@ -1119,12 +1073,12 @@ async def test_unusable_media_is_skipped_and_detection_still_persists(db, owner)
     assert db.query(Media).filter(Media.event_id == geo.id).count() == 0
 
 
-async def test_over_cap_media_is_skipped_and_detection_still_persists(db, owner, monkeypatch):
+def test_over_cap_media_is_skipped_and_detection_still_persists(db, owner, monkeypatch):
     # Over ``max_image_size`` raises the same ``ValueError`` as an undecodable image.
     # Only the dropped source photo warns (``source_footage_missing``).
     monkeypatch.setattr(settings, "max_image_size", len(TINY_JPEG) - 1)
 
-    async def over_cap_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str]:
+    def over_cap_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str]:
         return TINY_JPEG, "image/jpeg"
 
     detection = _detection(
@@ -1134,7 +1088,7 @@ async def test_over_cap_media_is_skipped_and_detection_still_persists(db, owner,
         # A distinct URL: the fetch cache keys on it.
         proof_media=[ParsedMedia(kind="image", remote_url="https://pbs.twimg.com/media/y.jpg")],
     )
-    outcome = await _persist(db, owner=owner, detections=[detection], fetch_media=over_cap_fetcher)
+    outcome = _persist(db, owner=owner, detections=[detection], fetch_media=over_cap_fetcher)
 
     assert len(outcome.created) == 1 and outcome.failed == 0
     assert outcome.warnings == {SOURCE_FOOTAGE_MISSING: 1}
@@ -1151,16 +1105,16 @@ async def test_over_cap_media_is_skipped_and_detection_still_persists(db, owner,
     assert not extract_image_srcs(row.proof)
 
 
-async def test_failed_detection_is_isolated_not_lost(db, owner, monkeypatch):
+def test_failed_detection_is_isolated_not_lost(db, owner, monkeypatch):
     # A mid-persist failure is rolled back and counted; the others still land.
-    async def boom(*_a, **_k):
+    def boom(*_a, **_k):
         raise RuntimeError("upload exploded")
 
     monkeypatch.setattr("app.services.detection.upload_prepared_media", boom)
 
     bad = _detection(lat=48.5, lng=34.5, url="https://x.com/own/status/11", media=[_img()])
     good = _detection(lat=50.0, lng=30.0, url="https://x.com/own/status/12")  # no media
-    outcome = await _persist(db, owner=owner, detections=[bad, good], fetch_media=_image_fetcher)
+    outcome = _persist(db, owner=owner, detections=[bad, good], fetch_media=_image_fetcher)
     assert outcome.failed == 1
     assert len(outcome.created) == 1
     assert db.query(Event).filter(Event.owner_id == owner.id).count() == 1
@@ -1217,26 +1171,26 @@ _SOURCED = {"source_url": "https://t.me/chan/42", "source_posted_at": None}
         ),
     ],
 )
-async def test_the_source_warnings_a_pass_counts(
+def test_the_source_warnings_a_pass_counts(
     db, owner, detection_kw, fetch_media, warnings, expected
 ):
     detection = _detection(media=[_img()], **detection_kw)
     if warnings:
         detection = dataclasses.replace(detection, warnings=warnings)
-    outcome = await _persist(db, owner=owner, detections=[detection], fetch_media=fetch_media)
+    outcome = _persist(db, owner=owner, detections=[detection], fetch_media=fetch_media)
     assert len(outcome.created) == 1
     assert outcome.warnings == expected
 
 
-async def test_media_already_on_another_event_warns_once_per_row(db, owner):
+def test_media_already_on_another_event_warns_once_per_row(db, owner):
     """Exact sha256 match against events outside the pass; the pass's own rows do not flag each other."""
-    first = await _persist(
+    first = _persist(
         db, owner=owner, detections=[_detection(proof_media=[_img()])], fetch_media=_image_fetcher
     )
     assert len(first.created) == 1
     assert DUPLICATE_MEDIA not in first.warnings
 
-    second = await _persist(
+    second = _persist(
         db,
         owner=owner,
         detections=[
@@ -1249,13 +1203,11 @@ async def test_media_already_on_another_event_warns_once_per_row(db, owner):
     assert second.warnings[DUPLICATE_MEDIA] == 2
 
 
-async def test_a_source_file_already_on_another_event_warns(db, owner):
+def test_a_source_file_already_on_another_event_warns(db, owner):
     """The duplicate check reads source files as well as proof images."""
-    await _persist(
-        db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=_image_fetcher
-    )
+    _persist(db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=_image_fetcher)
 
-    outcome = await _persist(
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(url="https://x.com/own/status/2", lat=49.5, media=[_img()])],

@@ -2,27 +2,33 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import osa
+from PIL import Image
 
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict
 from app.models.event import (
+    STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
     STATUS_REQUESTED,
     Event,
+    EventGeolocator,
     EventVersion,
 )
+from app.models.media import Media
 from app.models.source import Source, SourceLink
 from app.models.user import User
 from app.services.osa.export import OSA_DOCUMENT_SCHEMA
 from app.services.osa.extensions import INTERNAL_OSA_KEY, build_osa_extensions
-from tests._fixtures import case_description, client
+from app.services.osa.package import build_osa_zip
+from tests._fixtures import case_description, client, make_event, storage_key, stored_keys
 from tests.conftest import login_as
 from tests.events._helpers import filed_source, published_geo, staged_proof
 
@@ -200,16 +206,16 @@ def test_export_single_event_visibility_and_exportability(
     client.cookies.clear()
 
     # Coordinate-less request returns 422 event_not_exportable to its owner.
-    req = Event(
-        owner_id=regular_user.id,
+    req = make_event(
+        db,
+        author=regular_user,
+        lat=None,
+        lng=None,
+        occurred_date=None,
         title="Needs geolocation",
-        coords=None,
         status=STATUS_REQUESTED,
-        version_no=0,
-        requested_at=datetime.now(UTC),
+        source_url=None,
     )
-    db.add(req)
-    db.commit()
     unexportable = client.get(f"/api/v1/events/{req.id}/osa", headers=bearer)
     assert unexportable.status_code == 422
     assert unexportable.json()["detail"]["code"] == "event_not_exportable"
@@ -737,3 +743,423 @@ def test_import_standalone_source_document_creates_and_reuses(db, regular_user):
     refreshed = db.get(Source, created_row.id)
     assert refreshed is not None
     assert refreshed.title == "Updated standalone lead"
+
+
+def _make_jpeg(rgb: tuple[int, int, int]) -> tuple[bytes, str]:
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), rgb).save(buf, format="JPEG")
+    raw = buf.getvalue()
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+def _media_doc(digest: str, filename: str) -> dict[str, object]:
+    return {"sha256": digest, "mime": "image/jpeg", "filename": filename}
+
+
+def test_osa_reimport_sweeps_replaced_media_and_promotes_detected(db, regular_user, conflict):
+    proof1_bytes, proof1_sha = _make_jpeg((220, 20, 20))
+    proof2_bytes, proof2_sha = _make_jpeg((20, 220, 20))
+    proof3_bytes, proof3_sha = _make_jpeg((20, 20, 220))
+    src1_bytes, src1_sha = _make_jpeg((200, 180, 10))
+    src2_bytes, src2_sha = _make_jpeg((10, 180, 200))
+    dropped_ev_bytes, dropped_ev_sha = _make_jpeg((150, 30, 150))
+    dropped_case_bytes, dropped_case_sha = _make_jpeg((60, 60, 60))
+
+    ev_uuid = str(uuid.uuid4())
+    case_uuid = str(uuid.uuid4())
+    reused_src_uuid = str(uuid.uuid4())
+    dropped_ev_src_uuid = str(uuid.uuid4())
+    dropped_case_src_uuid = str(uuid.uuid4())
+    t1 = "2026-05-01T10:00:00Z"
+    t2 = "2026-05-01T11:00:00Z"
+    t3 = "2026-05-01T12:00:00Z"
+    t4 = "2026-05-01T13:00:00Z"
+    headers = login_as(client, regular_user)
+
+    # 1. Initial ZIP without conflict topic -> detected event with proof + source + case source media.
+    doc1 = {
+        "$schema": OSA_DOCUMENT_SCHEMA,
+        "producer": {"tool": "azimut", "version": "1.0.0"},
+        "created_at": t1,
+        "events": [
+            {
+                "id": ev_uuid,
+                "title": "Bridge convoy",
+                "location": {"lat": 48.5, "lng": 35.1},
+                "sources": [
+                    {"id": reused_src_uuid, "role": "direct"},
+                    {"id": dropped_ev_src_uuid, "role": "context"},
+                ],
+                "authors": [{"name": "analyst"}],
+                "updated_at": t1,
+                "proof": {
+                    "text": "Initial proof.",
+                    "media": [_media_doc(proof1_sha, "proof1.jpg")],
+                },
+            }
+        ],
+        "cases": [
+            {
+                "id": case_uuid,
+                "title": "Dossier one",
+                "description": "Case notes",
+                "events": [{"id": ev_uuid}],
+                "sources": [{"id": dropped_case_src_uuid}],
+                "updated_at": t1,
+            }
+        ],
+        "sources": [
+            {
+                "id": reused_src_uuid,
+                "title": "Primary clip",
+                "capture_device": "smartphone",
+                "links": [{"url": "https://example.com/primary"}],
+                "graphic": False,
+                "media": _media_doc(src1_sha, "src1.jpg"),
+            },
+            {
+                "id": dropped_ev_src_uuid,
+                "title": "Secondary clip",
+                "capture_device": "smartphone",
+                "links": [{"url": "https://example.com/secondary"}],
+                "graphic": False,
+                "media": _media_doc(dropped_ev_sha, "drop_ev.jpg"),
+            },
+            {
+                "id": dropped_case_src_uuid,
+                "title": "Case-only clip",
+                "capture_device": "smartphone",
+                "links": [{"url": "https://example.com/case-only"}],
+                "graphic": False,
+                "media": _media_doc(dropped_case_sha, "drop_case.jpg"),
+            },
+        ],
+    }
+    zip1 = build_osa_zip(
+        doc1,
+        {
+            proof1_sha: (proof1_bytes, "image/jpeg"),
+            src1_sha: (src1_bytes, "image/jpeg"),
+            dropped_ev_sha: (dropped_ev_bytes, "image/jpeg"),
+            dropped_case_sha: (dropped_case_bytes, "image/jpeg"),
+        },
+    )
+    r1 = client.post(
+        "/api/v1/osa/import",
+        files={"file": ("v1.osa.zip", zip1, "application/zip")},
+        headers=headers,
+    )
+    assert r1.status_code == 200, r1.text
+    ev_row = (
+        db.query(Event)
+        .filter(Event.owner_id == regular_user.id, Event.osa_id == uuid.UUID(ev_uuid))
+        .one()
+    )
+    assert ev_row.status == STATUS_DETECTED
+    assert ev_row.version_no == 0
+    ev_row_id = ev_row.id
+    proof1_url = ev_row.media[0].storage_url
+    src1_row = db.query(Source).filter(Source.osa_id == uuid.UUID(reused_src_uuid)).one()
+    src1_row_id = src1_row.id
+    assert src1_row.media is not None
+    src1_url = src1_row.media.storage_url
+    drop_ev_src_row = db.query(Source).filter(Source.osa_id == uuid.UUID(dropped_ev_src_uuid)).one()
+    drop_ev_src_id = drop_ev_src_row.id
+    assert drop_ev_src_row.media is not None
+    drop_ev_url = drop_ev_src_row.media.storage_url
+    drop_case_src_row = (
+        db.query(Source).filter(Source.osa_id == uuid.UUID(dropped_case_src_uuid)).one()
+    )
+    drop_case_src_id = drop_case_src_row.id
+    assert drop_case_src_row.media is not None
+    drop_case_url = drop_case_src_row.media.storage_url
+
+    keys_before = stored_keys()
+    for url in (proof1_url, src1_url, drop_ev_url, drop_case_url):
+        assert storage_key(url) in keys_before
+
+    # 2. Re-import detected event with replaced proof + source media and dropped event/case sources.
+    doc2 = {
+        "$schema": OSA_DOCUMENT_SCHEMA,
+        "producer": {"tool": "azimut", "version": "1.0.0"},
+        "created_at": t2,
+        "events": [
+            {
+                "id": ev_uuid,
+                "title": "Bridge convoy updated",
+                "location": {"lat": 48.5, "lng": 35.1},
+                "sources": [{"id": reused_src_uuid, "role": "direct"}],
+                "authors": [{"name": "analyst"}],
+                "updated_at": t2,
+                "proof": {
+                    "text": "Updated proof.",
+                    "media": [_media_doc(proof2_sha, "proof2.jpg")],
+                },
+            }
+        ],
+        "cases": [
+            {
+                "id": case_uuid,
+                "title": "Dossier one",
+                "description": "Case notes",
+                "events": [{"id": ev_uuid}],
+                "updated_at": t2,
+            }
+        ],
+        "sources": [
+            {
+                "id": reused_src_uuid,
+                "title": "Primary clip replaced",
+                "capture_device": "smartphone",
+                "links": [{"url": "https://example.com/primary"}],
+                "graphic": False,
+                "media": _media_doc(src2_sha, "src2.jpg"),
+            }
+        ],
+    }
+    zip2 = build_osa_zip(
+        doc2,
+        {
+            proof2_sha: (proof2_bytes, "image/jpeg"),
+            src2_sha: (src2_bytes, "image/jpeg"),
+        },
+    )
+    r2 = client.post(
+        "/api/v1/osa/import",
+        files={"file": ("v2.osa.zip", zip2, "application/zip")},
+        headers=headers,
+    )
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["events"] == {"created": 0, "updated": 1, "skipped": 0}
+    assert r2.json()["cases"] == {"created": 0, "updated": 1, "skipped": 0}
+
+    db.expire_all()
+    assert db.query(Media).filter(Media.storage_url == proof1_url).count() == 0
+    assert db.get(Source, drop_ev_src_id) is None
+    assert db.get(Source, drop_case_src_id) is None
+    ev_row = db.get(Event, ev_row_id)
+    assert ev_row is not None
+    assert len(ev_row.media) == 1
+    proof2_url = ev_row.media[0].storage_url
+    src1_row = db.get(Source, src1_row_id)
+    assert src1_row is not None and src1_row.media is not None
+    src2_url = src1_row.media.storage_url
+
+    keys_after_v2 = stored_keys()
+    for dropped_url in (proof1_url, src1_url, drop_ev_url, drop_case_url):
+        assert storage_key(dropped_url) not in keys_after_v2
+    assert storage_key(proof2_url) in keys_after_v2
+    assert storage_key(src2_url) in keys_after_v2
+
+    # 3. Re-import with conflict_id -> promotes detected event to geolocated and credits owner.
+    doc3 = json.loads(json.dumps(doc2))
+    doc3["created_at"] = t3
+    doc3["events"][0]["updated_at"] = t3
+    doc3["events"][0]["time"] = [{"value": "2026-05-01T10:00:00Z", "role": "occurred"}]
+    zip3 = build_osa_zip(doc3, {})
+    r3 = client.post(
+        "/api/v1/osa/import",
+        params={"conflict_id": str(conflict.id)},
+        files={"file": ("v3.osa.zip", zip3, "application/zip")},
+        headers=headers,
+    )
+    assert r3.status_code == 200, r3.text
+    db.expire_all()
+    ev_row = db.get(Event, ev_row_id)
+    assert ev_row is not None
+    assert ev_row.status == STATUS_GEOLOCATED
+    assert ev_row.version_no == 1
+    assert (
+        db.query(EventVersion)
+        .filter(EventVersion.event_id == ev_row_id, EventVersion.version_no == 0)
+        .count()
+        == 1
+    )
+    assert (
+        db.query(EventGeolocator)
+        .filter(EventGeolocator.event_id == ev_row_id, EventGeolocator.user_id == regular_user.id)
+        .count()
+        == 1
+    )
+
+    # 4. Re-import geolocated event replacing proof2 with proof3 preserves history-pinned proof2.
+    doc4 = json.loads(json.dumps(doc3))
+    doc4["created_at"] = t4
+    doc4["events"][0]["updated_at"] = t4
+    doc4["events"][0]["proof"] = {
+        "text": "Follow-up proof.",
+        "media": [_media_doc(proof3_sha, "proof3.jpg")],
+    }
+    zip4 = build_osa_zip(doc4, {proof3_sha: (proof3_bytes, "image/jpeg")})
+    r4 = client.post(
+        "/api/v1/osa/import",
+        files={"file": ("v4.osa.zip", zip4, "application/zip")},
+        headers=headers,
+    )
+    assert r4.status_code == 200, r4.text
+    db.expire_all()
+    keys_after_v4 = stored_keys()
+    assert storage_key(proof2_url) in keys_after_v4
+    assert db.query(Media).filter(Media.storage_url == proof2_url).count() == 1
+    assert (
+        db.query(EventGeolocator)
+        .filter(EventGeolocator.event_id == ev_row_id, EventGeolocator.user_id == regular_user.id)
+        .count()
+        == 1
+    )
+
+
+def test_osa_reimport_skips_closed_withheld_and_soft_deleted_collisions(db, regular_user):
+    closed_uuid = str(uuid.uuid4())
+    withheld_uuid = str(uuid.uuid4())
+    deleted_uuid = str(uuid.uuid4())
+    withheld_case_uuid = str(uuid.uuid4())
+    src_uuid = str(uuid.uuid4())
+    t1 = "2026-05-01T10:00:00Z"
+    t2 = "2026-05-01T11:00:00Z"
+
+    def _event_entry(ev_id: str, title: str, ts: str) -> dict[str, object]:
+        return {
+            "id": ev_id,
+            "title": title,
+            "location": {"lat": 48.5, "lng": 35.1},
+            "sources": [{"id": src_uuid, "role": "direct"}],
+            "authors": [{"name": "analyst"}],
+            "updated_at": ts,
+            "proof": {"text": "Note."},
+        }
+
+    shared_source = {
+        "id": src_uuid,
+        "links": [{"url": "https://example.com/shared-src"}],
+        "graphic": False,
+    }
+    doc1 = {
+        "$schema": OSA_DOCUMENT_SCHEMA,
+        "producer": {"tool": "azimut", "version": "1.0.0"},
+        "created_at": t1,
+        "events": [
+            _event_entry(closed_uuid, "Original closed", t1),
+            _event_entry(withheld_uuid, "Original withheld", t1),
+            _event_entry(deleted_uuid, "Original deleted", t1),
+        ],
+        "cases": [
+            {
+                "id": withheld_case_uuid,
+                "title": "Original withheld case",
+                "description": "Note",
+                "events": [{"id": closed_uuid}],
+                "updated_at": t1,
+            }
+        ],
+        "sources": [shared_source],
+    }
+    headers = login_as(client, regular_user)
+    r1 = client.post("/api/v1/osa/import", json=doc1, headers=headers)
+    assert r1.status_code == 200, r1.text
+
+    now = datetime.now(UTC)
+    closed_ev = db.query(Event).filter(Event.osa_id == uuid.UUID(closed_uuid)).one()
+    closed_ev.status = STATUS_CLOSED
+    closed_ev.before_closed_status = STATUS_DETECTED
+    closed_ev.closed_at = now
+    closed_ev.close_reason = "retracted"
+
+    withheld_ev = db.query(Event).filter(Event.osa_id == uuid.UUID(withheld_uuid)).one()
+    withheld_ev.hidden_at = now
+
+    deleted_ev = db.query(Event).filter(Event.osa_id == uuid.UUID(deleted_uuid)).one()
+    deleted_ev.deleted_at = now
+
+    withheld_case = db.query(Case).filter(Case.osa_id == uuid.UUID(withheld_case_uuid)).one()
+    withheld_case.hidden_at = now
+    db.commit()
+
+    doc2 = {
+        "$schema": OSA_DOCUMENT_SCHEMA,
+        "producer": {"tool": "azimut", "version": "1.0.0"},
+        "created_at": t2,
+        "events": [
+            _event_entry(closed_uuid, "Attempt overwrite closed", t2),
+            _event_entry(withheld_uuid, "Attempt overwrite withheld", t2),
+            _event_entry(deleted_uuid, "Attempt overwrite deleted", t2),
+        ],
+        "cases": [
+            {
+                "id": withheld_case_uuid,
+                "title": "Attempt overwrite withheld case",
+                "description": "Updated",
+                "events": [{"id": closed_uuid}],
+                "updated_at": t2,
+            }
+        ],
+        "sources": [shared_source],
+    }
+    r2 = client.post("/api/v1/osa/import", json=doc2, headers=headers)
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["events"] == {"created": 0, "updated": 0, "skipped": 3}
+    assert r2.json()["cases"] == {"created": 0, "updated": 0, "skipped": 1}
+
+    db.expire_all()
+    assert db.get(Event, closed_ev.id).title == "Original closed"  # type: ignore[union-attr]
+    assert db.get(Event, withheld_ev.id).title == "Original withheld"  # type: ignore[union-attr]
+    assert db.get(Event, deleted_ev.id).title == "Original deleted"  # type: ignore[union-attr]
+    assert db.get(Case, withheld_case.id).title == "Original withheld case"  # type: ignore[union-attr]
+
+
+def test_export_filtered_events_supports_handle_search_and_status(
+    db, regular_user, second_user, conflict
+):
+    _create_full_published_event(db, regular_user, conflict, title="First analyst hit")
+    _create_full_published_event(db, second_user, conflict, title="Second analyst hit")
+
+    by_handle = client.get(f"/api/v1/events/osa?q=@{second_user.username}")
+    assert by_handle.status_code == 200, by_handle.text
+    doc = by_handle.json()
+    osa.validate(doc)
+    assert [e["title"] for e in doc["events"]] == ["Second analyst hit"]
+
+    detected = published_geo(db, regular_user, status=STATUS_DETECTED)
+    detected.version_no = 0
+    detected.geolocated_at = None
+    detected.detected_at = datetime.now(UTC)
+    db.commit()
+
+    by_status = client.get(
+        "/api/v1/events/osa?status=detected",
+        headers=login_as(client, regular_user),
+    )
+    assert by_status.status_code == 200, by_status.text
+    assert [e["id"] for e in by_status.json()["events"]] == [str(detected.id)]
+
+
+def test_import_multipart_closes_all_uploaded_file_handles(regular_user, monkeypatch):
+    from starlette.datastructures import FormData
+
+    closed_parts: list[list[str]] = []
+    real_close = FormData.close
+
+    async def spy_close(self):
+        closed_parts.append([k for k, v in self.multi_items() if hasattr(v, "read")])
+        await real_close(self)
+
+    monkeypatch.setattr(FormData, "close", spy_close)
+    headers = login_as(client, regular_user)
+
+    missing = client.post(
+        "/api/v1/osa/import",
+        files=[("wrong", ("bad.json", b"{}", "application/json"))],
+        headers=headers,
+    )
+    assert missing.status_code == 422
+
+    extra = client.post(
+        "/api/v1/osa/import",
+        files=[
+            ("file", ("bad.json", b"{}", "application/json")),
+            ("extra", ("orphan.bin", b"extra", "application/octet-stream")),
+        ],
+        headers=headers,
+    )
+    assert extra.status_code == 422
+    assert closed_parts == [["wrong"], ["file", "extra"]]

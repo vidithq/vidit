@@ -1,33 +1,33 @@
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const auth = vi.hoisted(() => ({ user: null as { id: string } | null, loading: false }));
-const router = vi.hoisted(() => ({ replace: vi.fn() }));
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => auth }));
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
+import { replace } from "@/test/navigationStub";
+
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import { useRequireAuth } from "./useRequireAuth";
 
 describe("useRequireAuth", () => {
   beforeEach(() => {
-    auth.user = null;
-    auth.loading = false;
     window.history.replaceState(null, "", "/sites/s1/sources/new?from=map");
   });
 
   it("sends a signed-out visitor to sign-in, which returns to this page", () => {
     renderHook(() => useRequireAuth());
-    expect(router.replace).toHaveBeenCalledWith(
+    expect(replace).toHaveBeenCalledWith(
       "/login?next=%2Fsites%2Fs1%2Fsources%2Fnew%3Ffrom%3Dmap",
     );
   });
 
   it("waits for the session check and leaves a signed-in reader in place", () => {
-    auth.loading = true;
+    authState.loading = true;
     const { rerender } = renderHook(() => useRequireAuth());
-    auth.loading = false;
-    auth.user = { id: "u1" };
+    authState.loading = false;
+    authState.user = userRow({ id: "u1" });
     rerender();
-    expect(router.replace).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 
@@ -8,18 +9,9 @@ import { PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
-import {
-  detectionsReviewPath,
-  type PaginatedEventDetails,
-} from "@/lib/events";
+import { skipBackRecord } from "@/lib/navigation";
 import type { EventDetail } from "@/types";
-import {
-  detectionsQueueHref,
-  eventEditHref,
-  eventHref,
-  QUEUE_PARAM,
-  requestHref,
-} from "@/lib/routes";
+import { detectionsQueueHref, eventHref, requestHref } from "@/lib/routes";
 
 /**
  * The edit of one event, `EventEditForm` in every shape: publishing a request
@@ -27,9 +19,8 @@ import {
  * published row are their owner's; a request is anyone's to publish, and its
  * owner's to save in place. A `closed` row has no edit.
  *
- * With `?queue=1` the page is one step of a detections review walk over real
- * URLs: it places this detection in the owner's queue and hands the form the
- * position and the next address; past the last, the walk ends on the queue list.
+ * Legacy `?queue=1` URLs on an own detection redirect into the unified detections
+ * review workspace at `/profile/[username]/detections?id=<id>`.
  */
 export default function EditEventPage() {
   const params = useParams();
@@ -42,13 +33,16 @@ export default function EditEventPage() {
     user && id ? `/events/${id}` : null
   );
 
-  // Read the queue only for a detection the owner asked to review.
-  const inQueue = searchParams.get(QUEUE_PARAM) === "1";
+  const inQueue = searchParams.get("queue") === "1";
   const isOwnDetection =
     !!geo && !!user && user.id === geo.owner.id && geo.status === "detected";
-  const { data: queueData } = useApiResource<PaginatedEventDetails>(
-    inQueue && isOwnDetection ? detectionsReviewPath() : null
-  );
+  const redirectToQueue = inQueue && isOwnDetection;
+
+  useEffect(() => {
+    if (!redirectToQueue || !user || !geo) return;
+    skipBackRecord();
+    router.replace(detectionsQueueHref(user.username, geo.id));
+  }, [redirectToQueue, user, geo, router]);
 
   if (authLoading || !user) {
     return <PageLoading />;
@@ -58,7 +52,7 @@ export default function EditEventPage() {
     return <PageError error={error} onRetry={refetch} backHref="/map" />;
   }
 
-  if (!geo) {
+  if (!geo || redirectToQueue) {
     return <PageLoading />;
   }
 
@@ -109,25 +103,11 @@ export default function EditEventPage() {
       ? eventHref(geo.id)
       : detectionsQueueHref(user.username);
 
-  // Position comes from the live queue; a detection it no longer holds gets a plain edit.
-  const items = queueData?.items ?? [];
-  const index = items.findIndex((e) => e.id === geo.id);
-  const next = items[index + 1];
-  const queue =
-    index >= 0
-      ? {
-          position: `Detection ${index + 1} of ${queueData?.total ?? items.length}`,
-          onAdvance: () =>
-            router.push(next ? eventEditHref(next.id, true) : doneHref),
-        }
-      : undefined;
-
   return (
     <EventEditForm
       geo={geo}
       redirectTo={doneHref}
       isOwner
-      queue={queue}
       onCreditChanged={refetch}
     />
   );

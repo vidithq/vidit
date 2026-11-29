@@ -39,7 +39,7 @@ describe("Dialog", () => {
         label="ana connections"
         tone="danger"
         showClose={false}
-        widthClass="w-[min(32rem,calc(100vw-3rem))]"
+        className="w-[min(32rem,calc(100vw-3rem))]"
         onClose={onClose}
       >
         <p>Danger copy</p>

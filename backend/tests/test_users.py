@@ -491,3 +491,41 @@ def test_auth_me_carries_the_handle_an_admin_bound(db, live_user):
     live_user.x_handle = f"h_{uuid.uuid4().hex[:8]}"
     db.commit()
     assert client.get("/api/v1/auth/me").json()["x_handle"] == live_user.x_handle
+
+
+def test_concurrent_user_avatar_updates_leave_zero_orphaned_objects(db, live_user):
+    import threading
+
+    from app.database import SessionLocal
+    from app.services import users as users_service
+    from tests._fixtures import stored_keys
+
+    _put_avatar(live_user)
+    user_id = live_user.id
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def worker():
+        s = SessionLocal()
+        try:
+            u = s.get(User, user_id)
+            barrier.wait(timeout=2)
+            users_service.set_avatar(s, owner=u, data=TINY_JPEG, content_type="image/jpeg")
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+        finally:
+            s.close()
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+
+    assert errors == []
+    db.expire_all()
+    refreshed = db.get(User, user_id)
+    assert refreshed is not None and refreshed.avatar_url is not None
+    user_keys = {k for k in stored_keys() if k.startswith(f"avatars/{user_id}/")}
+    assert user_keys == {storage_key(refreshed.avatar_url)}

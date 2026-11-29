@@ -7,22 +7,29 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from html import escape as html_escape
-from typing import Any
+from typing import Any, Protocol
 
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
 from sqlalchemy import exists, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, selectinload
 
 from app.cache import points_cache
 from app.config import settings
+from app.core.urls import safe_link_href
+from app.database import integrity_error_constraint
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict
-from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, Event
+from app.models.event import (
+    STATUS_CLOSED,
+    STATUS_DETECTED,
+    STATUS_GEOLOCATED,
+    STATUS_REQUESTED,
+    Event,
+)
 from app.models.media import Media
 from app.models.source import (
-    EVIDENCE_ROLES,
     SOURCE_TITLE_MAX_LENGTH,
     EventSource,
     PostedAtPrecision,
@@ -32,7 +39,7 @@ from app.models.source import (
 from app.models.tag import NAME_MAX_LENGTH as TAG_NAME_MAX_LENGTH
 from app.models.tag import Tag
 from app.models.user import User
-from app.routers.events._common import DETAIL_LOADS
+from app.schemas import blank_is_none
 from app.schemas.osa import (
     OsaImportCounts,
     OsaImportResult,
@@ -41,23 +48,30 @@ from app.schemas.osa import (
     extract_occurred_date_time,
 )
 from app.services import versions
-from app.services.events.rules import _credit_geolocator
-from app.services.events.sources import delete_orphan_sources
+from app.services.cases import sync_case_sources
+from app.services.events.lifecycle import credit_geolocator
+from app.services.events.queries import CREDIT_LOAD, SOURCE_LOAD, SOURCE_RELATIONS
+from app.services.events.sources import delete_orphan_sources, publish_floor_missing
+from app.services.evidence_intake import (
+    StoredObject,
+    media_objects,
+    prune_unreferenced_proof_media,
+    sweep_unreferenced,
+)
 from app.services.evidence_processing import EvidenceProcessingError
-from app.services.sanitize import extract_image_srcs, html_text, safe_link_href
+from app.services.row_locks import lock_row
+from app.services.sanitize import html_text
 from app.services.storage import (
     ALLOWED_IMAGE_TYPES,
     ALLOWED_VIDEO_TYPES,
     UploadResult,
-    get_storage,
     safe_original_filename,
-    safe_storage_extension,
     sweep_keys,
-    upload_bytes_with_optional_strip,
+    upload_proof_bytes,
     upload_source_bytes,
 )
 
-from .errors import OsaConflictNotFoundError
+from .errors import OsaConflictNotFoundError, OsaImportConflictError
 from .extensions import build_osa_extensions, extract_extensions
 from .markdown import osa_markdown_to_html
 from .package import ParsedOsaInput
@@ -75,10 +89,8 @@ def _parse_posted_at(value: str) -> tuple[datetime, PostedAtPrecision]:
 
 
 def _trimmed(value: str | None, max_len: int | None = None) -> str | None:
-    if value is None:
-        return None
-    cleaned = value.strip()
-    if not cleaned:
+    cleaned = blank_is_none(value)
+    if cleaned is None:
         return None
     return cleaned[:max_len] if max_len is not None else cleaned
 
@@ -205,10 +217,35 @@ def _get_or_create_tags(db: Session, names: Sequence[str], *, cache: dict[str, T
     return sorted((cache[name] for name in cleaned_names if name in cache), key=lambda t: t.name)
 
 
-def _find_reusable_source(
-    db: Session, *, source_uuid: uuid.UUID, owner_id: uuid.UUID
-) -> Source | None:
-    """Return an existing source owned exclusively by ``owner_id`` matching ``source_uuid``."""
+class _HasOsaIds(Protocol):
+    id: uuid.UUID
+    osa_id: uuid.UUID | None
+
+
+def _index_by_osa_or_id[T: _HasOsaIds](
+    rows: Sequence[T], target_uuids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, T]:
+    by_osa: dict[uuid.UUID, T] = {}
+    by_id: dict[uuid.UUID, T] = {}
+    for row in rows:
+        if row.osa_id is not None:
+            by_osa[row.osa_id] = row
+        by_id[row.id] = row
+    matched: dict[uuid.UUID, T] = {}
+    for target in target_uuids:
+        found = by_osa.get(target) or by_id.get(target)
+        if found is not None:
+            matched[target] = found
+    return matched
+
+
+def _lock_reusable_sources(
+    db: Session, *, source_uuids: Sequence[uuid.UUID], owner_id: uuid.UUID
+) -> dict[uuid.UUID, Source]:
+    """Lock existing sources owned exclusively by ``owner_id`` matching ``source_uuids``."""
+    ids = list(dict.fromkeys(source_uuids))
+    if not ids:
+        return {}
     owned_via_event = exists().where(
         EventSource.source_id == Source.id,
         EventSource.event_id == Event.id,
@@ -229,62 +266,82 @@ def _find_reusable_source(
         CaseSource.case_id == Case.id,
         Case.owner_id != owner_id,
     )
-    return (
-        db.query(Source)
-        .options(selectinload(Source.links), selectinload(Source.tags), selectinload(Source.media))
-        .filter(
-            or_(Source.osa_id == source_uuid, Source.id == source_uuid),
+    rows = (
+        lock_row(
+            db,
+            Source,
+            or_(Source.osa_id.in_(ids), Source.id.in_(ids)),
             Source.site_id.is_(None),
             or_(owned_via_event, owned_via_case),
             ~other_event,
             ~other_case,
         )
-        .first()
+        .options(*SOURCE_RELATIONS)
+        .order_by(Source.id)
+        .all()
     )
+    return _index_by_osa_or_id(rows, ids)
 
 
-def _find_existing_event(
-    db: Session, *, event_uuid: uuid.UUID, owner_id: uuid.UUID
-) -> Event | None:
-    return (
-        db.query(Event)
-        .options(*DETAIL_LOADS)
-        .filter(
+def _lock_existing_events(
+    db: Session, *, event_uuids: Sequence[uuid.UUID], owner_id: uuid.UUID
+) -> dict[uuid.UUID, Event]:
+    """Lock all events owned by ``owner_id`` matching ``event_uuids`` in id order."""
+    ids = list(dict.fromkeys(event_uuids))
+    if not ids:
+        return {}
+    rows = (
+        lock_row(
+            db,
+            Event,
             Event.owner_id == owner_id,
-            Event.deleted_at.is_(None),
-            or_(Event.osa_id == event_uuid, Event.id == event_uuid),
+            or_(Event.osa_id.in_(ids), Event.id.in_(ids)),
         )
-        .first()
-    )
-
-
-def _find_existing_case(db: Session, *, case_uuid: uuid.UUID, owner_id: uuid.UUID) -> Case | None:
-    return (
-        db.query(Case)
         .options(
-            joinedload(Case.owner),
+            selectinload(Event.media),
+            selectinload(Event.tags),
+            selectinload(Event.conflicts),
+            CREDIT_LOAD,
+            SOURCE_LOAD,
+        )
+        .order_by(Event.id)
+        .all()
+    )
+    return _index_by_osa_or_id(rows, ids)
+
+
+def _lock_existing_cases(
+    db: Session, *, case_uuids: Sequence[uuid.UUID], owner_id: uuid.UUID
+) -> dict[uuid.UUID, Case]:
+    """Lock all cases owned by ``owner_id`` matching ``case_uuids`` in id order."""
+    ids = list(dict.fromkeys(case_uuids))
+    if not ids:
+        return {}
+    rows = (
+        lock_row(
+            db,
+            Case,
+            Case.owner_id == owner_id,
+            or_(Case.osa_id.in_(ids), Case.id.in_(ids)),
+        )
+        .options(
             selectinload(Case.items),
             selectinload(Case.case_sources)
             .joinedload(CaseSource.source)
             .options(selectinload(Source.media)),
         )
-        .filter(
-            Case.owner_id == owner_id,
-            Case.deleted_at.is_(None),
-            or_(Case.osa_id == case_uuid, Case.id == case_uuid),
-        )
-        .first()
+        .order_by(Case.id)
+        .all()
     )
+    return _index_by_osa_or_id(rows, ids)
 
 
 def _track_uploaded_keys(uploaded_keys: list[str], result: UploadResult) -> None:
-    key = get_storage().key_from_url(result.url)
-    if key is not None:
-        uploaded_keys.append(key)
+    uploaded_keys.append(result.key)
     uploaded_keys.extend(result.derivative_keys)
 
 
-async def _store_package_media(
+def _store_package_media(
     media_doc: Mapping[str, Any],
     *,
     package_files: Mapping[str, bytes],
@@ -315,12 +372,9 @@ async def _store_package_media(
 
     try:
         if role == "proof":
-            key = f"proof/{user_id}/{uuid.uuid4()}{safe_storage_extension(mime)}"
-            result = await upload_bytes_with_optional_strip(
-                raw, mime, key, produce_derivatives=False, strip=True
-            )
+            result = upload_proof_bytes(raw, mime, user_id)
         else:
-            result = await upload_source_bytes(raw, mime)
+            result = upload_source_bytes(raw, mime)
     except (ValueError, EvidenceProcessingError) as exc:
         warnings.append(f"{context_label}: could not store bundled file {sha256[:12]} ({exc}).")
         return None
@@ -398,7 +452,7 @@ def _resolve_conflicts_for_topics(
     return sorted(resolved.values(), key=lambda c: c.name)
 
 
-async def import_osa_payload(
+def import_osa_payload(
     db: Session,
     *,
     parsed: ParsedOsaInput,
@@ -428,33 +482,62 @@ async def import_osa_payload(
         else {}
     )
 
-    # Decide create vs update vs skip up front so skipped records never mutate their sources,
-    # while standalone sources (referenced by no event or case) still import cleanly.
+    # Lock existing Case -> Event -> Source rows before planning/mutating so concurrent
+    # imports and case/event edits serialize without AB-BA deadlocks, and skipped records
+    # (including withheld, closed, or soft-deleted collisions) never mutate or duplicate.
+    raw_cases = document.get("cases", [])
+    raw_events = document.get("events", [])
+    raw_sources = document.get("sources", [])
+    existing_cases = _lock_existing_cases(
+        db,
+        case_uuids=[uuid.UUID(case_doc["id"]) for case_doc in raw_cases],
+        owner_id=current_user.id,
+    )
+    existing_events = _lock_existing_events(
+        db,
+        event_uuids=[uuid.UUID(ev_doc["id"]) for ev_doc in raw_events],
+        owner_id=current_user.id,
+    )
+    existing_sources = _lock_reusable_sources(
+        db,
+        source_uuids=[uuid.UUID(src_doc["id"]) for src_doc in raw_sources],
+        owner_id=current_user.id,
+    )
+
     event_plans: list[tuple[dict[str, Any], Event | None, bool]] = []
     active_source_ids: set[str] = set()
     skipped_source_ids: set[str] = set()
-    for ev_doc in document.get("events", []):
+    for ev_doc in raw_events:
         event_uuid = uuid.UUID(ev_doc["id"])
         incoming_updated_at = _parse_instant(ev_doc["updated_at"])
-        existing = _find_existing_event(db, event_uuid=event_uuid, owner_id=current_user.id)
+        existing = existing_events.get(event_uuid)
         skip = False
         if existing is not None:
             existing_updated_at = as_utc(existing.updated_at or existing.created_at)
-            if incoming_updated_at <= existing_updated_at:
+            if (
+                existing.deleted_at is not None
+                or existing.hidden_at is not None
+                or existing.status == STATUS_CLOSED
+                or incoming_updated_at <= existing_updated_at
+            ):
                 skip = True
         event_plans.append((ev_doc, existing, skip))
         refs = _event_source_refs(ev_doc)
         (skipped_source_ids if skip else active_source_ids).update(refs)
 
     case_plans: list[tuple[dict[str, Any], Case | None, bool]] = []
-    for case_doc in document.get("cases", []):
+    for case_doc in raw_cases:
         case_uuid = uuid.UUID(case_doc["id"])
         incoming_updated_at = _parse_instant(case_doc["updated_at"])
-        existing_case = _find_existing_case(db, case_uuid=case_uuid, owner_id=current_user.id)
+        existing_case = existing_cases.get(case_uuid)
         skip_case = False
         if existing_case is not None:
             existing_updated_at = as_utc(existing_case.updated_at or existing_case.created_at)
-            if incoming_updated_at <= existing_updated_at:
+            if (
+                existing_case.deleted_at is not None
+                or existing_case.hidden_at is not None
+                or incoming_updated_at <= existing_updated_at
+            ):
                 skip_case = True
         case_plans.append((case_doc, existing_case, skip_case))
         refs = {ref["id"] for ref in case_doc.get("sources", [])}
@@ -469,13 +552,14 @@ async def import_osa_payload(
     tag_cache: dict[str, Tag] = {}
     source_map: dict[str, Source] = {}
     event_map: dict[str, Event] = {}
+    dropped_objects: list[StoredObject] = []
 
     try:
         # 1. Sources
-        for src_doc in document.get("sources", []):
+        for src_doc in raw_sources:
             src_id_str = src_doc["id"]
             src_uuid = uuid.UUID(src_id_str)
-            existing_src = _find_reusable_source(db, source_uuid=src_uuid, owner_id=current_user.id)
+            existing_src = existing_sources.get(src_uuid)
             if src_id_str in skipped_only_source_ids:
                 if existing_src is not None:
                     sources_reused += 1
@@ -507,7 +591,7 @@ async def import_osa_payload(
 
             media_doc = src_doc.get("media")
             if isinstance(media_doc, Mapping):
-                stored = await _store_package_media(
+                stored = _store_package_media(
                     media_doc,
                     package_files=package_files,
                     role="source",
@@ -518,6 +602,8 @@ async def import_osa_payload(
                 )
                 if stored is not None:
                     result, kind, original_sha256 = stored
+                    if source.media is not None:
+                        dropped_objects.extend(media_objects([source.media]))
                     with db.no_autoflush:
                         source.media = None
                     db.flush()
@@ -550,7 +636,12 @@ async def import_osa_payload(
             ev_id_str = ev_doc["id"]
             if skip and existing is not None:
                 event_counts.skipped += 1
-                event_map[ev_id_str] = existing
+                if (
+                    existing.deleted_at is None
+                    and existing.hidden_at is None
+                    and existing.status != STATUS_CLOSED
+                ):
+                    event_map[ev_id_str] = existing
                 continue
 
             event_uuid = uuid.UUID(ev_id_str)
@@ -581,7 +672,7 @@ async def import_osa_payload(
             for m_doc in proof_media_docs:
                 m_passive = _passive_media_fields(m_doc)
                 declared_sha = str(m_doc["sha256"]).lower()
-                stored = await _store_package_media(
+                stored = _store_package_media(
                     m_doc,
                     package_files=package_files,
                     role="proof",
@@ -640,14 +731,23 @@ async def import_osa_payload(
             )
 
             cited_refs = list(ev_doc.get("sources", []))
-            has_evidence_file = any(
-                ref.get("role") in EVIDENCE_ROLES
-                and ref["id"] in source_map
-                and source_map[ref["id"]].media is not None
+            cited_floor = [
+                (
+                    ref.get("role"),
+                    ref["id"] in source_map and source_map[ref["id"]].media is not None,
+                )
                 for ref in cited_refs
+            ]
+            effective_conflicts = (
+                conflicts if (conflicts or existing is None) else list(existing.conflicts)
             )
-            has_proof_image = bool(extract_image_srcs(proof_html))
+            missing_publish = publish_floor_missing(
+                conflicts=effective_conflicts,
+                sources=cited_floor,
+                proof_html=proof_html,
+            )
 
+            newly_published = False
             if existing is not None:
                 if existing.status == STATUS_GEOLOCATED:
                     versions.file_version(
@@ -657,17 +757,26 @@ async def import_osa_payload(
                         note="OSA import",
                         enforce_ceiling=True,
                     )
+                elif existing.status in (STATUS_DETECTED, STATUS_REQUESTED):
+                    if not missing_publish:
+                        versions.file_version(
+                            db,
+                            geo=existing,
+                            edited_by=current_user,
+                            note="OSA import",
+                            enforce_ceiling=True,
+                        )
+                        existing.status = STATUS_GEOLOCATED
+                        existing.geolocated_at = existing.geolocated_at or now
+                        newly_published = True
+                    else:
+                        warnings.append(
+                            f"Event {ev_id_str} imported as {existing.status} "
+                            f"(missing {', '.join(missing_publish)})."
+                        )
                 geo = existing
                 event_counts.updated += 1
             else:
-                missing_publish: list[str] = []
-                if not conflicts:
-                    missing_publish.append("conflict")
-                if not has_evidence_file:
-                    missing_publish.append("direct or indirect source file")
-                if not has_proof_image:
-                    missing_publish.append("proof image")
-
                 if not missing_publish:
                     geo = Event(
                         owner_id=current_user.id,
@@ -675,6 +784,7 @@ async def import_osa_payload(
                         version_no=1,
                         geolocated_at=now,
                     )
+                    newly_published = True
                 else:
                     geo = Event(
                         owner_id=current_user.id,
@@ -706,12 +816,16 @@ async def import_osa_payload(
                 geo.updated_at = incoming_updated_at
 
             db.flush()
-            if existing is None and geo.status == STATUS_GEOLOCATED:
-                _credit_geolocator(db, geo, current_user)
+            if newly_published:
+                credit_geolocator(db, geo, current_user)
 
-            for media_row in new_proof_media_rows:
-                media_row.event_id = geo.id
-                db.add(media_row)
+            with db.no_autoflush:
+                for media_row in new_proof_media_rows:
+                    geo.media.append(media_row)
+            db.flush()
+            if existing is not None:
+                dropped_objects.extend(prune_unreferenced_proof_media(db, geo))
+                db.flush()
 
             # Sync EventSource links
             dropped_source_ids: list[uuid.UUID] = []
@@ -722,6 +836,8 @@ async def import_osa_payload(
                 for es in list(geo.event_sources):
                     if es.source_id not in desired_source_ids:
                         dropped_source_ids.append(es.source_id)
+                        if es.source.media is not None:
+                            dropped_objects.extend(media_objects([es.source.media]))
                     geo.event_sources.remove(es)
             db.flush()
             delete_orphan_sources(db, dropped_source_ids)
@@ -796,55 +912,64 @@ async def import_osa_payload(
             db.flush()
 
             # Sync CaseEvent memberships
-            with db.no_autoflush:
-                case.items.clear()
-            db.flush()
+            desired_event_ids: list[uuid.UUID] = []
             seen_case_events: set[uuid.UUID] = set()
             for ref in case_doc.get("events", []):
                 ev = event_map.get(ref["id"])
                 if ev is None or ev.id in seen_case_events:
                     continue
                 seen_case_events.add(ev.id)
-                db.add(CaseEvent(case_id=case.id, event_id=ev.id))
+                desired_event_ids.append(ev.id)
+            with db.no_autoflush:
+                existing_case_event_ids = {item.event_id for item in case.items}
+                for item in list(case.items):
+                    if item.event_id not in seen_case_events:
+                        case.items.remove(item)
+                for event_id in desired_event_ids:
+                    if event_id not in existing_case_event_ids:
+                        db.add(CaseEvent(case_id=case.id, event_id=event_id))
+            db.flush()
 
             # Sync CaseSource memberships preserving per-ref osa_extensions
-            dropped_case_source_ids: list[uuid.UUID] = []
-            with db.no_autoflush:
-                desired_case_source_ids = {
-                    source_map[ref["id"]].id
-                    for ref in case_doc.get("sources", [])
-                    if ref["id"] in source_map
-                }
-                for cs in list(case.case_sources):
-                    if cs.source_id not in desired_case_source_ids:
-                        dropped_case_source_ids.append(cs.source_id)
-                    case.case_sources.remove(cs)
-            db.flush()
-            delete_orphan_sources(db, dropped_case_source_ids)
-
-            seen_case_sources: set[uuid.UUID] = set()
-            for position, ref in enumerate(case_doc.get("sources", [])):
+            ordered_case_source_ids: list[uuid.UUID] = []
+            exts_by_source_id: dict[uuid.UUID, dict[str, Any]] = {}
+            for ref in case_doc.get("sources", []):
                 src = source_map.get(ref["id"])
-                if src is None or src.id in seen_case_sources:
+                if src is None or src.id in exts_by_source_id:
                     continue
-                seen_case_sources.add(src.id)
-                db.add(
-                    CaseSource(
-                        case_id=case.id,
-                        source_id=src.id,
-                        position=position,
-                        osa_extensions=extract_extensions(ref),
-                    )
+                ordered_case_source_ids.append(src.id)
+                exts_by_source_id[src.id] = extract_extensions(ref)
+            dropped_objects.extend(
+                sync_case_sources(
+                    db,
+                    case=case,
+                    source_ids=ordered_case_source_ids,
+                    extensions_by_source_id=exts_by_source_id,
                 )
+            )
 
             case.updated_at = incoming_updated_at
             db.flush()
 
         db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        sweep_keys(uploaded_keys, context="osa import rollback")
+        constraint = integrity_error_constraint(
+            exc, ("uq_events_owner_osa_id", "uq_cases_owner_osa_id")
+        )
+        if constraint is not None:
+            raise OsaImportConflictError(
+                "Concurrent OSA import conflicted on an existing record; retry the import."
+            ) from exc
+        raise
     except Exception:
         db.rollback()
         sweep_keys(uploaded_keys, context="osa import rollback")
         raise
+
+    if dropped_objects:
+        sweep_unreferenced(db, dropped_objects, context="osa import")
 
     if event_counts.created or event_counts.updated:
         points_cache.invalidate()

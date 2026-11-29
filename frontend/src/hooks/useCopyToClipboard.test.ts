@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCopyToClipboard } from "./useCopyToClipboard";
 
@@ -10,11 +10,6 @@ beforeEach(() => {
   vi.useFakeTimers();
   writeText.mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
 });
 
 describe("useCopyToClipboard", () => {

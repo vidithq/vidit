@@ -3,15 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Organization, OrganizationMember } from "@/lib/organizations";
 import { signedInAs, signedOut } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
+import { navState } from "@/test/navigationStub";
 
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ slug: "osw" }),
-  usePathname: () => "/organizations/osw",
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
-}));
-
-const useAuth = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => useAuth() }));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
@@ -42,11 +38,15 @@ const MEMBERS: OrganizationMember[] = [
     user: { id: "u1", username: "lead", avatar_url: null },
     role: "manager",
     joined_at: "2026-01-01T00:00:00Z",
+    can_leave: false,
+    can_demote: false,
   },
   {
     user: { id: "u2", username: "ana", avatar_url: null },
     role: "member",
     joined_at: "2026-02-01T00:00:00Z",
+    can_leave: true,
+    can_demote: false,
   },
 ];
 
@@ -114,6 +114,8 @@ function signIn(username: string | null) {
 
 describe("OrganizationPage", () => {
   beforeEach(() => {
+    navState.params = { slug: "osw" };
+    navState.pathname = "/organizations/osw";
     apiFetch.mockResolvedValue(undefined);
   });
 
@@ -251,8 +253,9 @@ describe("OrganizationPage", () => {
 
   it("lets one of two org managers leave or be demoted", () => {
     signIn("lead");
-    const second = { ...MEMBERS[1], role: "manager" as const };
-    serve({ ...ORG, viewer_role: "manager", viewer_can_manage: true }, [MEMBERS[0], second]);
+    const first = { ...MEMBERS[0], can_leave: true, can_demote: true };
+    const second = { ...MEMBERS[1], role: "manager" as const, can_leave: true, can_demote: true };
+    serve({ ...ORG, viewer_role: "manager", viewer_can_manage: true }, [first, second]);
     render(<OrganizationPage />);
 
     expect(screen.getAllByRole("button", { name: "Make member" })).toHaveLength(2);
@@ -321,5 +324,30 @@ describe("OrganizationPage", () => {
     expect(screen.queryByText("Invites")).toBeNull();
     expect(useApiResource).not.toHaveBeenCalledWith("/organizations/osw/approval-requests");
     expect(useApiResource).not.toHaveBeenCalledWith("/organizations/osw/invites");
+  });
+
+  it("hides the empty invite notice while loading or when the invite read failed", () => {
+    signIn("lead");
+    const org = { ...ORG, viewer_role: "manager" as const, viewer_can_manage: true };
+    const refetch = serve(org);
+
+    useApiResource.mockImplementation((path: string | null) => {
+      if (path === "/organizations/osw") return { data: org, error: null, loading: false, refetch };
+      if (path === "/organizations/osw/invites") return { data: null, error: null, loading: true, refetch };
+      return { data: [], error: null, loading: false, refetch };
+    });
+    const { rerender } = render(<OrganizationPage />);
+    expect(screen.queryByText("No pending invite.")).toBeNull();
+
+    useApiResource.mockImplementation((path: string | null) => {
+      if (path === "/organizations/osw") return { data: org, error: null, loading: false, refetch };
+      if (path === "/organizations/osw/invites") {
+        return { data: null, error: { title: null, message: "Could not load invites.", fields: {} }, loading: false, refetch };
+      }
+      return { data: [], error: null, loading: false, refetch };
+    });
+    rerender(<OrganizationPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load invites.");
+    expect(screen.queryByText("No pending invite.")).toBeNull();
   });
 });

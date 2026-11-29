@@ -15,7 +15,6 @@ from sqlalchemy.exc import IntegrityError
 from app.database import SessionLocal
 from app.models.audit_log import AuditLog
 from app.models.case import Case, CaseEvent, CaseSource
-from app.models.conflict import Conflict
 from app.models.content_report import ContentReport
 from app.models.event import (
     STATUS_CLOSED,
@@ -26,11 +25,9 @@ from app.models.event import (
 )
 from app.models.media import Media
 from app.models.source import EventSource, Source, SourceLink
-from app.models.tag import Tag, event_tags
 from app.models.user import User
 from app.schemas.case import DESCRIPTION_MAX_LENGTH, MAX_CREATE_EVENTS
 from app.services import cases as cases_service
-from app.services import cases_bulk
 from app.services.sanitize import html_from_text
 from tests._fixtures import case_description, client, fake_sha256, make_event
 from tests.conftest import login_as
@@ -455,23 +452,29 @@ def test_add_event_is_idempotent(db, owner):
 
 
 def test_add_event_surfaces_a_violation_that_is_not_the_duplicate(db, owner):
-    """Only the duplicate answers idempotently; a vanished parent row raises.
+    """Locking the case catches concurrent deletion; direct insert surfaces non-duplicate violations.
 
-    ``ON CONFLICT DO NOTHING`` skips the duplicate alone. With the case deleted under the request the INSERT fails the FK (23503) and must surface."""
+    ``add_event`` locks the case first and raises ``CaseNotFoundError`` if deleted concurrently,
+    while ``ON CONFLICT DO NOTHING`` in ``insert_memberships`` skips duplicates only so a vanished
+    parent row fails the FK (23503) and surfaces."""
     case = _make_case(db, owner=owner)
     event = _make_event(db, author=owner, occurred_date=date(2026, 5, 1))
-    # Load what the verb reads off the case before the row goes, so the refusal comes from the INSERT.
+    case_id = case.id
     db.refresh(case)
 
     other = SessionLocal()
     try:
-        other.query(Case).filter(Case.id == case.id).delete(synchronize_session=False)
+        other.query(Case).filter(Case.id == case_id).delete(synchronize_session=False)
         other.commit()
     finally:
         other.close()
 
-    with pytest.raises(IntegrityError):
+    with pytest.raises(cases_service.CaseNotFoundError):
         cases_service.add_event(db, case=case, event_id=event.id, user=owner)
+    db.rollback()
+
+    with pytest.raises(IntegrityError):
+        cases_service.insert_memberships(db, case_id=case_id, event_ids=[event.id])
     db.rollback()
 
 
@@ -1319,29 +1322,6 @@ def test_mosaic_drops_a_withheld_or_closed_item(db, owner):
     assert _tile_urls(case) == ["https://media.example.com/shown.jpg"]
 
 
-@pytest.fixture
-def make_tag(db):
-    """A factory for tags, swept with their event associations.
-
-    ``tags`` is keyed on a unique name; the sweep clears ``event_tags`` before the events go."""
-    created: list[uuid.UUID] = []
-
-    def _make(name: str) -> Tag:
-        tag = Tag(name=f"{name}-{uuid.uuid4().hex[:8]}")
-        db.add(tag)
-        db.commit()
-        db.refresh(tag)
-        created.append(tag.id)
-        return tag
-
-    yield _make
-
-    if created:
-        db.execute(event_tags.delete().where(event_tags.c.tag_id.in_(created)))
-        db.execute(Tag.__table__.delete().where(Tag.id.in_(created)))
-        db.commit()
-
-
 def _tag_names(payload: dict) -> list[str]:
     return [tag["name"] for tag in payload["tags"]]
 
@@ -1594,7 +1574,7 @@ def test_bulk_add_caps_the_ids(db, owner):
 
 
 def test_bulk_add_caps_a_match(db, owner, monkeypatch):
-    monkeypatch.setattr(cases_bulk, "MAX_CREATE_EVENTS", 1)
+    monkeypatch.setattr(cases_service, "MAX_CREATE_EVENTS", 1)
     token = f"bulk{uuid.uuid4().hex[:10]}"
     case = _make_case(db, owner=owner)
     for _ in range(2):
@@ -1662,7 +1642,7 @@ def test_bulk_add_by_match_leaves_out_the_excluded_events(db, owner):
 
 
 def test_bulk_add_applies_the_exclusions_before_the_cap(db, owner, monkeypatch):
-    monkeypatch.setattr(cases_bulk, "MAX_CREATE_EVENTS", 1)
+    monkeypatch.setattr(cases_service, "MAX_CREATE_EVENTS", 1)
     token = f"bulk{uuid.uuid4().hex[:10]}"
     case = _make_case(db, owner=owner)
     events = [_titled(db, _make_event(db, author=owner), f"Strike near {token}") for _ in range(2)]
@@ -1743,29 +1723,6 @@ def test_profile_cases_page_by_cursor(db, owner):
     assert len(second.json()) == 1
     assert "link" not in second.headers
     assert {item["title"] for item in first.json() + second.json()} == set(titles)
-
-
-@pytest.fixture
-def make_conflict(db):
-    created: list[uuid.UUID] = []
-
-    def _make(name: str, wikidata_id: str | None = None) -> Conflict:
-        conflict = Conflict(
-            name=f"{name}-{uuid.uuid4().hex[:6]}",
-            wikidata_id=wikidata_id,
-            origin="manual",
-        )
-        db.add(conflict)
-        db.commit()
-        db.refresh(conflict)
-        created.append(conflict.id)
-        return conflict
-
-    yield _make
-
-    if created:
-        db.execute(Conflict.__table__.delete().where(Conflict.id.in_(created)))
-        db.commit()
 
 
 def test_case_sources_attach_order_create_and_detach(db, owner, stranger):

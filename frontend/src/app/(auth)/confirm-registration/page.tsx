@@ -11,6 +11,8 @@ import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { PageLoading } from "@/components/ui/PageShell";
+import { CONFIRMATION_TOKEN_MINUTES } from "@/lib/api-constants";
+import { formatMinutes } from "@/lib/format";
 
 type State = "confirming" | "success" | "invalid" | "unanswered";
 
@@ -90,7 +92,8 @@ function ConfirmInner() {
       {state === "invalid" && (
         <>
           <p className="text-xs text-neutral-400">
-            A confirmation link works once and expires after 24 hours.
+            A confirmation link works once and expires after{" "}
+            {formatMinutes(CONFIRMATION_TOKEN_MINUTES)}.
           </p>
           <p className="text-xs">
             <Link href="/resend-confirmation" className={TEXT_LINK}>

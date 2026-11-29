@@ -1,13 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const authState = vi.hoisted(() => ({
-  user: null as { id: string; username: string } | null,
-}));
-vi.mock("@/contexts/AuthContext", () => ({
-  useOptionalAuth: () => ({ user: authState.user }),
-}));
-
 const refreshDetections = vi.fn();
 vi.mock("@/contexts/DetectionsContext", () => ({
   useDetectionsCount: () => ({ count: 0, refresh: refreshDetections }),
@@ -37,7 +30,6 @@ import { OsaImportError } from "@/lib/osa";
 import { OsaImportCard } from "./OsaImportCard";
 
 beforeEach(() => {
-  authState.user = { id: "u1", username: "ana" };
   importOsaFile.mockReset();
   refreshDetections.mockReset();
 });
@@ -48,16 +40,8 @@ function pickFile(container: HTMLElement, file: File) {
 }
 
 describe("OsaImportCard", () => {
-  it("prompts signed-out visitors to sign in", () => {
-    authState.user = null;
-    render(<OsaImportCard />);
-
-    expect(screen.getByRole("heading", { name: "Import an OSA file" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Sign in to import" })).toHaveAttribute("href", "/login");
-  });
-
   it("rejects unsupported file extensions before submitting", () => {
-    const { container } = render(<OsaImportCard />);
+    const { container } = render(<OsaImportCard username="ana" />);
     pickFile(container, new File(["hello"], "notes.txt", { type: "text/plain" }));
 
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -66,14 +50,14 @@ describe("OsaImportCard", () => {
     expect(screen.getByRole("button", { name: "Import OSA file" })).toBeDisabled();
   });
 
-  it("uploads an OSA file with an optional conflict and renders the summary, warnings, and links", async () => {
+  it("uploads an OSA file with an optional conflict, allows clearing it, and renders the summary", async () => {
     importOsaFile.mockResolvedValue({
       events: { created: 2, updated: 1, skipped: 1 },
       cases: { created: 1, updated: 0, skipped: 0 },
       sources: { created: 3, reused: 1 },
       warnings: ["Event e2 landed as detected because it has no proof image."],
     });
-    const { container } = render(<OsaImportCard />);
+    const { container } = render(<OsaImportCard username="ana" />);
 
     const file = new File(
       ['{"$schema":"https://open-geolocation.org/osa/schemas/0.5.0/document.schema.json"}'],
@@ -82,6 +66,7 @@ describe("OsaImportCard", () => {
     );
     pickFile(container, file);
     fireEvent.click(screen.getByRole("button", { name: /Add Russo-Ukrainian war/ }));
+    expect(screen.getByRole("button", { name: /Remove Russo-Ukrainian war/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Import OSA file" }));
 
     await waitFor(() => expect(importOsaFile).toHaveBeenCalledWith(file, { conflictId: "c1" }));
@@ -116,7 +101,7 @@ describe("OsaImportCard", () => {
         ],
       ),
     );
-    const { container } = render(<OsaImportCard />);
+    const { container } = render(<OsaImportCard username="ana" />);
 
     pickFile(container, new File(["{}"], "broken.osa.json", { type: "application/json" }));
     fireEvent.click(screen.getByRole("button", { name: "Import OSA file" }));

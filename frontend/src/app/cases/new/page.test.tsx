@@ -2,19 +2,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { signedInAs } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
 import { caseRow, eventRow } from "@/test/case";
+import { navState, push } from "@/test/navigationStub";
 import { textHtml } from "@/test/richTextEditorStub";
 
-const push = vi.fn();
-const replace = vi.fn();
-const searchParams = new URLSearchParams();
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => searchParams,
-  useRouter: () => ({ push, replace, back: vi.fn() }),
-}));
-
-const useAuth = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => useAuth() }));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 vi.mock("@/components/editor/RichTextEditor", () => import("@/test/richTextEditorStub"));
 
@@ -116,10 +110,12 @@ async function fillForm() {
   });
 }
 
+const searchParams = new URLSearchParams();
+
 beforeEach(() => {
   searchParams.delete("event");
   searchParams.delete("selection");
-  window.sessionStorage.clear();
+  navState.search = searchParams;
 
   useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
   // Only the `?event=e1` read answers; the hook reads nothing while the path is null.

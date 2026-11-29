@@ -12,7 +12,12 @@ import {
   type VersionReader,
 } from "./versions";
 import type { EventStatus } from "@/types";
-import { SITE_MARGIN_M, SITE_NAME_MAX_LEN, SITE_SOURCE_NOTE_MAX_LEN } from "./api-constants";
+import {
+  SITE_LINKABLE_STATUS,
+  SITE_MARGIN_M,
+  SITE_NAME_MAX_LEN,
+  SITE_SOURCE_NOTE_MAX_LEN,
+} from "./api-constants";
 
 export type Site = components["schemas"]["SiteRead"];
 type SiteCreated = components["schemas"]["SiteCreatedRead"];
@@ -217,10 +222,9 @@ export function utcDay(iso: string): string {
 /** "640 m" under a kilometre, "2.4 km" from there. */
 export { formatDistance } from "./format";
 
-/** Whether a site may link the event: a published one only.
- *  Mirrors backend `event_filters.site_linkable_events`; change both. */
+/** Whether a site may link the event: a published one only. */
 export function isSiteLinkable(event: { status: EventStatus }): boolean {
-  return event.status === "geolocated";
+  return event.status === SITE_LINKABLE_STATUS;
 }
 
 /** Whether the viewer owns the site: the one reader who edits it. */
@@ -230,12 +234,12 @@ export function ownsSite(site: Pick<Site, "owner">, viewerId: string | null | un
 
 // The order the zone rule reads contours in: the source's capture time, the later contour
 // breaking a tie.
-function contourKey(contour: SiteContour): string {
-  return `${contour.captured_at} ${contour.created_at}`;
-}
-
 function contourOrder(contours: SiteContour[]): SiteContour[] {
-  return [...contours].sort((a, b) => contourKey(a).localeCompare(contourKey(b)));
+  return [...contours].sort(
+    (a, b) =>
+      Date.parse(a.captured_at) - Date.parse(b.captured_at) ||
+      Date.parse(a.created_at) - Date.parse(b.created_at),
+  );
 }
 
 /** The contour valid on a day (`YYYY-MM-DD`): the latest one whose source was captured on or
@@ -263,15 +267,15 @@ export function contourOfSource(contours: SiteContour[], sourceId: string): Site
 
 /** The sources newest first by capture time. */
 export function sortSources(sources: SiteSource[]): SiteSource[] {
-  const key = (source: SiteSource) => source.captured_at ?? source.created_at;
-  return [...sources].sort((a, b) => key(b).localeCompare(key(a)));
+  const epoch = (source: SiteSource) => Date.parse(source.captured_at ?? source.created_at);
+  return [...sources].sort((a, b) => epoch(b) - epoch(a));
 }
 
 /** The linked events newest first by event date. An undated event sits on the day it was
  *  linked, as the API's history places it. */
 export function sortLinkedEvents(events: SiteLinkedEvent[]): SiteLinkedEvent[] {
-  const key = (event: SiteLinkedEvent) => event.occurred_date ?? utcDay(event.linked_at);
-  return [...events].sort((a, b) => key(b).localeCompare(key(a)));
+  const epoch = (event: SiteLinkedEvent) => Date.parse(event.occurred_date ?? utcDay(event.linked_at));
+  return [...events].sort((a, b) => epoch(b) - epoch(a));
 }
 
 /** The source the page opens on: the latest capture, whose zone is the one valid now. */
@@ -319,7 +323,7 @@ export function siteSourcePayload(draft: SourceDraft, note: string): SiteSourceC
 
 /** The site source a satellite source of an event becomes, its file shared: the offer the link
  *  dialog makes. Null when the source cannot be filed (no file, no capture time, or flagged
- *  graphic). Mirrors backend `services/sites._event_file`; change both. */
+ *  graphic). Mirrors backend `services/sites/writes.py::_event_file`; change both. */
 export function siteSourceFromEventSource(source: {
   title: string;
   capture_device: string | null;

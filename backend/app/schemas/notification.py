@@ -4,10 +4,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.constants import MAX_PAGE_SIZE
 from app.models.notification import NotificationKind
 from app.schemas.organization import OrganizationRef
 from app.schemas.user import AuthorRef
-from app.services.pagination import MAX_PAGE_SIZE
 
 # The answers a feed row reports on the approval request behind it.
 ApprovalRequestOutcome = Literal["approved", "declined"]

@@ -14,7 +14,7 @@ from app.database import SessionLocal
 from app.models.password_reset_token import (
     PasswordResetToken,
 )
-from app.routers import auth as auth_router
+from app.services import auth as auth_service
 from app.services import email, password_reset_tokens
 
 # ── Helpers ───────────────────────────────────────────────────────────────
@@ -39,6 +39,24 @@ def test_forgot_password_unknown_email_returns_204_and_sends_nothing(client, sen
     )
     assert response.status_code == 204
     assert sent_emails == [], "must not send to unknown addresses"
+
+
+def test_forgot_password_non_live_account_returns_204_and_mints_nothing(
+    client, make_user, sent_emails, db
+):
+    deactivated = make_user(is_active=False)
+    soft_deleted = make_user(deleted_at=datetime.now(UTC))
+
+    for user in (deactivated, soft_deleted):
+        response = client.post(
+            "/api/v1/auth/forgot-password",
+            json={"email": user.email},
+        )
+        assert response.status_code == 204
+        assert sent_emails == []
+        assert (
+            db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user.id).count() == 0
+        )
 
 
 def test_forgot_password_known_email_mints_token_and_sends(client, make_user, sent_emails, db):
@@ -109,7 +127,7 @@ def test_forgot_password_dispatches_work_to_background_task(client, make_user, m
     response = client.post("/api/v1/auth/forgot-password", json={"email": user.email})
 
     assert response.status_code == 204
-    assert scheduled == [auth_router._process_forgot_password]
+    assert scheduled == [auth_service.process_forgot_password]
 
 
 def test_forgot_password_swallows_email_send_failure(client, monkeypatch, make_user, db):
@@ -118,7 +136,7 @@ def test_forgot_password_swallows_email_send_failure(client, monkeypatch, make_u
     def _boom(_email: email.Email) -> None:
         raise email.EmailSendError("simulated outage")
 
-    monkeypatch.setattr(auth_router.email, "send", _boom)
+    monkeypatch.setattr(auth_service.email, "send", _boom)
 
     response = client.post(
         "/api/v1/auth/forgot-password",
@@ -274,3 +292,37 @@ def test_consume_atomic_under_parallel_use(make_user):
         f"exactly one consume() must succeed; got {len(winners)} successes "
         f"out of {len(results)} attempts"
     )
+
+
+def test_concurrent_forgot_password_keeps_only_one_live_token(make_user, sent_emails, db):
+    import threading
+
+    user = make_user()
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def worker():
+        try:
+            barrier.wait(timeout=2)
+            auth_service.process_forgot_password(user.id, user.email)
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+
+    assert errors == []
+    db.expire_all()
+    live_tokens = (
+        db.query(PasswordResetToken)
+        .filter(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.consumed_at.is_(None),
+        )
+        .all()
+    )
+    assert len(live_tokens) == 1

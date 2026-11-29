@@ -1,12 +1,14 @@
-import asyncio
 import uuid
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
 from app.models.user import User
 from app.ratelimit import authenticated_read_quota, limiter
+from app.routers._pagination import paged
+from app.routers._uploads import read_avatar_bytes
 from app.schemas.case import CaseRead
 from app.schemas.invite_code import (
     SponsoredInviteCodeCreate,
@@ -23,11 +25,9 @@ from app.services import preferences as preferences_service
 from app.services import social, sponsored_invites, user_stats
 from app.services import users as users_service
 from app.services.pagination import (
-    MAX_PAGE_SIZE,
     decode_cursor,
     encode_cursor,
     page_size,
-    paged,
 )
 
 router = APIRouter()
@@ -53,16 +53,15 @@ def update_my_profile(
 
 
 # Ahead of the ``/{username}`` routes so ``/me/avatar`` isn't read as a
-# username. Plain ``def`` driving the async service through ``asyncio.run``,
-# so the commit stays off the event loop (``engineering.md``, Request
-# concurrency).
+# username. Plain ``def`` runs in FastAPI's threadpool (``engineering.md``, Request concurrency).
 @router.put("/me/avatar", response_model=UserRead)
 @limiter.limit("20/minute")
 def set_my_avatar(
     request: Request, db: DB, current_user: CurrentUser, file: UploadFile = File(...)
 ) -> User:
     """Replace your profile picture with an uploaded image."""
-    return asyncio.run(users_service.set_avatar(db, owner=current_user, file=file))
+    data, content_type = read_avatar_bytes(file)
+    return users_service.set_avatar(db, owner=current_user, data=data, content_type=content_type)
 
 
 @router.delete("/me/avatar", response_model=UserRead)

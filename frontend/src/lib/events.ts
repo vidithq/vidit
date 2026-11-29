@@ -1,31 +1,22 @@
 import { apiFetch } from "./api";
-import type { components, operations } from "@/lib/api-types";
-import { archiveTooLarge } from "./archive";
-import { readResponse } from "./errors";
-import { appendEventFilterParams, type EventFilterParams } from "./search";
+import type { components } from "@/lib/api-types";
 import { coordinatePair, parsePair, type CoordinatePair } from "./coordinates";
 import { hhmm } from "./format";
-import { proofHasImage } from "./proof";
+import { proofHasImage } from "./proofHtml";
 import { snapshotProvider } from "./snapshots";
 import {
-  CAPTURE_DEVICES,
   isEvidenceRole,
-  SOURCE_ROLES,
-  type CaptureDevice,
   type Source,
   type SourceCreate,
-  type SourceRole,
+  type SourceFloorState,
 } from "./sources";
 import type {
-  ArchiveImportJob,
-  ArchiveImportPresign,
   EventDetail,
-  EventStatus,
+  EventSnapshot,
   EventVersion,
   Media,
   TweetImportOutcome,
 } from "@/types";
-import type { FieldName } from "./fieldHelp";
 import { withCursor } from "./pagination";
 import { eventHref } from "./routes";
 import {
@@ -37,117 +28,14 @@ import {
   type VersionEntryRows,
   type VersionReader,
 } from "./versions";
-import { CLOSE_REASON_MAX_LEN, EVENT_TITLE_MAX_LEN, VERSION_NOTE_MAX_LEN } from "./api-constants";
-
-/** A required field a create/edit form is still missing; `key` drives the in-form highlight. */
-export type MissingFieldKey =
-  | "title"
-  | "coordinates"
-  | "source_file"
-  | "source_link"
-  | "proof"
-  | "proof_image"
-  | "conflict_tag"
-  | "site_effect";
-
-export interface MissingField {
-  key: MissingFieldKey;
-  label: string;
-}
-
-/** Each event field's name and `?`, for the event page's rows and the forms' labels. The key
- *  order is the order the page reads them in: the title, the location, then the Details card. */
-export const EVENT_FIELDS = {
-  title: { label: "Title", concept: "title" },
-  coordinates: { label: "Coordinates", concept: "coordinates" },
-  status: { label: "Status", concept: "status" },
-  close_reason: { label: "Reason" },
-  closed_at: { label: "Closed" },
-  occurred_date: { label: "Event date", concept: "occurred_date" },
-  occurred_time: { label: "Event time", concept: "occurred_time" },
-  created_at: { label: "Added", concept: "added" },
-  detected_from: { label: "Detected from", concept: "detected_from" },
-  conflicts: { label: "Conflict", concept: "conflict" },
-  tags: { label: "Tags" },
-  requested_by: { label: "Requested by", concept: "requested_by" },
-} as const satisfies Record<string, FieldName>;
-
-/** One label per field key, read by the validators. */
-const FIELD_LABELS: Record<MissingFieldKey, string> = {
-  title: EVENT_FIELDS.title.label,
-  coordinates: EVENT_FIELDS.coordinates.label,
-  source_file: "Source file",
-  source_link: "Source URL",
-  proof: "Proof",
-  proof_image: "Proof image",
-  conflict_tag: EVENT_FIELDS.conflicts.label,
-  site_effect: "Effect at a linked site",
-};
-
-export { CLOSE_REASON_MAX_LEN, EVENT_TITLE_MAX_LEN, VERSION_NOTE_MAX_LEN };
-
-/** Below the backend default (`per_page=20`, max 100) so row previews load faster. */
-const DETECTIONS_PER_PAGE = 10;
-
-/** Detections loaded per review session, stepped through locally so a published row
- *  leaving the queue can't shift the position. The backend caps lists at 100 rows. */
-const DETECTIONS_REVIEW_QUEUE = 100;
-
-export type DetectionReadiness = NonNullable<
-  NonNullable<
-    operations["list_detections_api_v1_events_detections_get"]["parameters"]["query"]
-  >["readiness"]
->;
-
-/** Shape of `GET /events/detections`. `total` counts the set `readiness` selected;
- *  `ready_total` and `incomplete_total` count the whole queue under any filter. */
-export type PaginatedEventDetails = Omit<
-  components["schemas"]["PaginatedEventDetails"],
-  "items"
-> & { items: EventDetail[] };
-
-export function detectionsPath(
-  page = 1,
-  perPage = DETECTIONS_PER_PAGE,
-  readiness: DetectionReadiness = "all",
-): string {
-  return `/events/detections?page=${page}&per_page=${perPage}&readiness=${readiness}`;
-}
-
-export function detectionsReviewPath(readiness: DetectionReadiness = "all"): string {
-  return detectionsPath(1, DETECTIONS_REVIEW_QUEUE, readiness);
-}
-
-type EventView = NonNullable<
-  NonNullable<operations["list_events_api_v1_events_get"]["parameters"]["query"]>["view"]
->;
-
-/** The filter set of `GET /events`, plus its view, order and page. */
-interface EventListParams extends EventFilterParams {
-  view?: EventView;
-  sort?: EventListSort;
-  limit?: number;
-  /** Cursor of the next page, from a `Link: rel="next"` header. */
-  cursor?: string | null;
-}
-
-/** `GET /events?sort=`: `created_at` descending (`newest`, the server default) or ascending. */
-export type EventListSort = NonNullable<
-  NonNullable<operations["list_events_api_v1_events_get"]["parameters"]["query"]>["sort"]
->;
-
-/** Build the `GET /events` query. The response caps at 100 rows; read further with the
- *  previous page's `cursor`. */
-export function eventListPath(params: EventListParams = {}): string {
-  const search = new URLSearchParams();
-  if (params.view) search.set("view", params.view);
-  appendEventFilterParams(search, params);
-  if (params.sort) search.set("sort", params.sort);
-  if (params.limit !== undefined) search.set("limit", String(params.limit));
-  if (params.cursor) search.set("cursor", params.cursor);
-  const qs = search.toString();
-  return `/events${qs ? `?${qs}` : ""}`;
-}
+import { COMPARED_VERSION_FIELDS } from "./api-constants";
+import {
+  EVENT_FIELDS,
+  FIELD_LABELS,
+  VERSION_ZERO_META,
+  type MissingField,
+  type MissingFieldKey,
+} from "./eventMeta";
 
 /** Optional subject-coordinate guess. Both-or-neither: a lone half is dropped, a non-numeric
  *  pair clears it. */
@@ -261,16 +149,6 @@ export function firstVersion(geo: Pick<EventDetail, "version_zero">): number {
   return geo.version_zero ? 0 : 1;
 }
 
-/** What version 0 was: its name (the selector, the history, the banner), the status it reads
- *  with, the verb of its banner, and the field of the row that opened it, whom it credits. */
-export const VERSION_ZERO_META: Record<
-  NonNullable<EventDetail["version_zero"]>,
-  { label: string; status: EventStatus; verb: string; credit: "requested_by" | "owner" }
-> = {
-  request: { label: "Request", status: "requested", verb: "asked", credit: "requested_by" },
-  detection: { label: "Detection", status: "detected", verb: "imported", credit: "owner" },
-};
-
 /** A version's short name: version 0 is the request or the detection, any other `vN`. */
 export function versionLabel(
   geo: Pick<EventDetail, "version_zero">,
@@ -281,9 +159,11 @@ export function versionLabel(
 }
 
 /** One label per versioned field, in changed-list order. Keyed by the fields
- *  `services/versions.build_snapshot` files; `archives` is the sources' archived copies, named
- *  apart since a copy is recorded without changing what a source says. */
-const VERSION_FIELD_LABELS = {
+ *  `services/versions.COMPARED_FIELDS` plus `sources` and `archives`. */
+const VERSION_FIELD_LABELS: Record<
+  (typeof COMPARED_VERSION_FIELDS)[number] | "sources" | "archives",
+  string
+> = {
   title: EVENT_FIELDS.title.label,
   sources: "Sources",
   coords: EVENT_FIELDS.coordinates.label,
@@ -293,81 +173,69 @@ const VERSION_FIELD_LABELS = {
   tags: EVENT_FIELDS.tags.label,
   archives: "Archived copies",
   proof: "Proof",
-} as const;
-
-const asString = (value: unknown, fallback: string): string =>
-  typeof value === "string" ? value : fallback;
-
-const asNullableString = (value: unknown): string | null =>
-  typeof value === "string" ? value : null;
-
-const asCoords = (value: unknown): EventDetail["coords"] => {
-  if (value === null || typeof value !== "object") return null;
-  const { lat, lng } = value as { lat?: unknown; lng?: unknown };
-  return typeof lat === "number" && typeof lng === "number" ? { lat, lng } : null;
 };
 
-const asList = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+type SnapshotMedia = components["schemas"]["EventSnapshotMediaRead"];
+type SnapshotSource = components["schemas"]["EventSnapshotSourceRead"];
 
-const asMedia = (value: unknown): Media | null =>
-  value !== null && typeof value === "object" && typeof (value as Media).storage_url === "string"
-    ? (value as Media)
-    : null;
+function snapshotMedia(
+  media: SnapshotMedia | null | undefined,
+  fallbackRole: Media["role"] = "source",
+): Media | null {
+  if (!media) return null;
+  return {
+    id: media.id,
+    storage_url: media.storage_url,
+    role: media.role ?? fallbackRole,
+    kind: media.kind ?? "image",
+    sha256: media.sha256 ?? "",
+    original_sha256: media.original_sha256 ?? null,
+    mime: media.mime ?? null,
+    original_filename: media.original_filename ?? null,
+  };
+}
 
 // A snapshot keeps its tags in the order the write stored them; a live read serves them by name.
-const byName = <T extends { name: string }>(tags: T[]): T[] =>
+const byName = <T extends { name: string }>(tags: readonly T[]): T[] =>
   [...tags].sort((a, b) => a.name.localeCompare(b.name));
 
 /** One snapshot source (`services/versions.source_entry`) in the read shape. The snapshot keeps
  *  no id, so the position stands in. Its graphic flag is ratcheted against the live source
  *  showing the same file, since the file shown is the live object. */
 function snapshotSource(
-  entry: Record<string, unknown>,
+  entry: SnapshotSource,
   index: number,
   versionNo: number,
   liveGraphicFiles: ReadonlySet<string>
 ): Source {
-  const media = asMedia(entry.media);
-  const rawRole = entry.role ?? entry.level;
-  const role: Source["role"] = SOURCE_ROLES.includes(rawRole as SourceRole)
-    ? (rawRole as SourceRole)
-    : null;
-  const rawDevice = asNullableString(entry.capture_device ?? entry.kind);
-  const captureDevice: Source["capture_device"] =
-    rawDevice !== null && CAPTURE_DEVICES.includes(rawDevice as CaptureDevice)
-      ? (rawDevice as CaptureDevice)
-      : null;
+  const media = snapshotMedia(entry.media);
   return {
     id: `v${versionNo}-${index}`,
-    title: asString(entry.title, ""),
-    role,
-    capture_device: captureDevice,
-    captured_at: asNullableString(entry.captured_at),
-    capture_position: asCoords(entry.capture_position),
+    title: entry.title ?? "",
+    role: entry.role ?? null,
+    capture_device: entry.capture_device ?? null,
+    captured_at: entry.captured_at ?? null,
+    capture_position: entry.capture_position ?? null,
     is_graphic:
       entry.is_graphic === true || (media !== null && liveGraphicFiles.has(media.storage_url)),
-    links: asList<Record<string, unknown>>(entry.links).map((link) => {
-      const snapshotUrl = asNullableString(link.snapshot_url);
-      const storedProvider = asNullableString(link.archive_provider) as
-        | NonNullable<Source["links"][number]["archived"]>["provider"]
-        | null;
-      const provider = storedProvider ?? (snapshotUrl ? snapshotProvider(snapshotUrl) : null);
-      const precision = link.posted_at_precision === "day" ? "day" : "instant";
+    links: (entry.links ?? []).map((link) => {
+      const snapshotUrl = link.snapshot_url ?? null;
+      const provider = link.archive_provider ?? (snapshotUrl ? snapshotProvider(snapshotUrl) : null);
       return {
-        url: asString(link.url, ""),
-        posted_at: asNullableString(link.posted_at),
-        posted_at_precision: precision,
+        url: link.url,
+        posted_at: link.posted_at ?? null,
+        posted_at_precision: link.posted_at_precision ?? "instant",
         archived:
           snapshotUrl && provider
             ? {
                 url: snapshotUrl,
                 provider,
-                archived_at: asNullableString(link.archived_at),
+                archived_at: link.archived_at ?? null,
               }
             : null,
       };
     }),
-    tags: byName(asList<Source["tags"][number]>(entry.tags)),
+    tags: byName(entry.tags ?? []),
     media,
     // A version shows what it said, not what the provider check says today.
     warnings: [],
@@ -377,38 +245,38 @@ function snapshotSource(
 /** One filed version as the event shape every surface renders.
  *  Sources are read from the snapshot alone, never the live row, so the changed-field list sees
  *  different values across an edit. Identity (id, owner, status, creation date) comes from the
- *  current row, except version 0, which reads as the open request or detection it was. A conflict resolves to the live row when its id still exists, else the stored
- *  name, so a version survives a rename or delete.
- *  The snapshot is untyped JSON, so every field is read defensively; a redacted `{}` snapshot
- *  maps to the current row's immutables and empty content. */
+ *  current row, except version 0, which reads as the open request or detection it was. A conflict
+ *  resolves to the live row when its id still exists, else the stored name, so a version survives
+ *  a rename or delete. A redacted `{}` snapshot maps to the current row's immutables and empty
+ *  content. */
 export function snapshotToEventView(
   current: EventDetail,
   version: EventVersion
 ): EventDetail {
-  const snapshot = version.snapshot;
+  const snapshot: EventSnapshot = version.snapshot;
   const conflictsById = new Map(current.conflicts.map((c) => [c.id, c]));
   const liveGraphicFiles = new Set(
     current.sources.flatMap((s) => (s.is_graphic && s.media ? [s.media.storage_url] : []))
   );
-  const sources = asList<Record<string, unknown>>(snapshot.sources).map((entry, index) =>
+  const sources = (snapshot.sources ?? []).map((entry, index) =>
     snapshotSource(entry, index, version.version_no, liveGraphicFiles)
   );
+  const firstProofMedia = (snapshot.proof_media ?? [])
+    .map((m) => snapshotMedia(m, "proof"))
+    .find((m) => m !== null);
   return {
     ...current,
     version_no: version.version_no,
     sources,
     is_graphic: sources.some((s) => s.is_graphic),
     // As the server picks it: the first source file, else the first proof image.
-    thumbnail:
-      sources.find((s) => s.media)?.media ??
-      asList<unknown>(snapshot.proof_media).map(asMedia).find((m) => m !== null) ??
-      null,
-    title: asString(snapshot.title, current.title),
-    coords: asCoords(snapshot.coords),
-    occurred_date: asNullableString(snapshot.occurred_date),
-    occurred_time: asNullableString(snapshot.occurred_time),
-    tags: byName(asList<EventDetail["tags"][number]>(snapshot.tags)),
-    conflicts: asList<{ id: string; name: string }>(snapshot.conflicts).map(
+    thumbnail: sources.find((s) => s.media)?.media ?? firstProofMedia ?? null,
+    title: snapshot.title ?? current.title,
+    coords: snapshot.coords ?? null,
+    occurred_date: snapshot.occurred_date ?? null,
+    occurred_time: snapshot.occurred_time ?? null,
+    tags: byName(snapshot.tags ?? []),
+    conflicts: (snapshot.conflicts ?? []).map(
       (stored) =>
         conflictsById.get(stored.id) ?? {
           id: stored.id,
@@ -420,7 +288,7 @@ export function snapshotToEventView(
           wikidata_id: null,
         }
     ),
-    proof: (snapshot.proof as string | null | undefined) ?? null,
+    proof: snapshot.proof ?? null,
     // Version 0 is the request or the detection as it stood before the publish.
     ...(version.version_no === 0 && current.version_zero
       ? {
@@ -544,11 +412,6 @@ export function hasVersionChanges(
   return changedFields(candidate, geo).length > 0;
 }
 
-/** Word for word the sentence `services/events.save_version` raises with
- *  `nothing_changed`; the form prefers the server's message when it has one. */
-export const nothingChangedMessage = (versionNo: number): string =>
-  `Nothing changed since version ${versionNo}.`;
-
 export type EventVersionEntry = VersionEntry<EventDetail>;
 
 /** How an event reads its version rows. Version 0 was opened, not edited: it takes the
@@ -645,124 +508,6 @@ export function importFromPost(url: string): Promise<TweetImportOutcome> {
   });
 }
 
-/** Step 1: `POST /events/import-archive/presign` mints the staging key and a presigned upload target. */
-export function presignArchiveUpload(): Promise<ArchiveImportPresign> {
-  return apiFetch<ArchiveImportPresign>("/events/import-archive/presign", {
-    method: "POST",
-  });
-}
-
-/** The upload leg failed in transit; nothing is staged, so a retry is safe. Distinct from
- *  `archive_too_large`, which is terminal. */
-export class ArchiveUploadError extends Error {
-  constructor() {
-    super("The upload didn't complete. Check your connection and try again.");
-    this.name = "ArchiveUploadError";
-  }
-}
-
-/** Whether a 413 came from the dev upload endpoint rather than an intermediary. */
-function isDevUploadTooLarge(body: string): boolean {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return false;
-  }
-  return readResponse(413, parsed, null).code === "upload_too_large";
-}
-
-/** Classify a non-2xx from the storage POST. An over-cap body is terminal (S3: 400
- *  `EntityTooLarge`; dev endpoint: 413). The 413 is matched on that endpoint's body, since
- *  a proxy can 413 an under-cap body and a retry would work. Everything else is transit. */
-function uploadFailure(status: number, body: string): Error {
-  const tooLarge =
-    body.includes("<Code>EntityTooLarge</Code>") ||
-    (status === 413 && isDevUploadTooLarge(body));
-  return tooLarge ? archiveTooLarge() : new ArchiveUploadError();
-}
-
-/** Step 2: POST the stripped zip straight to storage. XHR for progress events; `fields`
- *  precede the file part (S3 ignores later ones); no credentials (the presigned policy
- *  authorizes). `onProgress` gets raw byte counts. */
-export function uploadArchive(
-  upload: ArchiveImportPresign["upload"],
-  file: File,
-  onProgress?: (loadedBytes: number, totalBytes: number) => void
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const fd = new FormData();
-    for (const [name, value] of Object.entries(upload.fields)) {
-      fd.append(name, value);
-    }
-    fd.append("file", file);
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", upload.url);
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && e.total > 0) onProgress?.(e.loaded, e.total);
-    };
-    xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300
-        ? resolve()
-        : reject(uploadFailure(xhr.status, xhr.responseText ?? ""));
-    xhr.onerror = () => reject(new ArchiveUploadError());
-    xhr.send(fd);
-  });
-}
-
-/** Step 3: `POST /events/import-archive` verifies the staged object and enqueues the
- *  backfill (202, `queued`). The worker lands rows as `detected` and emails the outcome.
- *  `postEstimate` is the strip's cosmetic volume hint. */
-export function enqueueArchiveImport(
-  uploadKey: string,
-  postEstimate: number
-): Promise<ArchiveImportJob> {
-  return apiFetch<ArchiveImportJob>("/events/import-archive", {
-    method: "POST",
-    body: JSON.stringify({ upload_key: uploadKey, estimated_post_count: postEstimate }),
-  });
-}
-
-function getImportJob(jobId: string): Promise<ArchiveImportJob> {
-  return apiFetch<ArchiveImportJob>(`/events/import-archive/${jobId}`);
-}
-
-/** The poll gave up while the job may still land: lost sight, not failure. The completion
- *  email is the durable signal. */
-export class ImportPollLost extends Error {}
-
-const IMPORT_POLL_INTERVAL_MS = 2500;
-const IMPORT_POLL_MAX_ERRORS = 8;
-const IMPORT_POLL_TIMEOUT_MS = 15 * 60_000;
-
-/** Poll until the job is `done` or `failed`. Transient errors retry; `IMPORT_POLL_MAX_ERRORS`
- *  consecutive misses or `IMPORT_POLL_TIMEOUT_MS` throw `ImportPollLost`. `onUpdate` fires on
- *  every successful poll, for live progress. */
-export async function awaitImportJob(
-  jobId: string,
-  onUpdate?: (job: ArchiveImportJob) => void,
-): Promise<ArchiveImportJob> {
-  const deadline = Date.now() + IMPORT_POLL_TIMEOUT_MS;
-  let consecutiveErrors = 0;
-  for (;;) {
-    try {
-      const job = await getImportJob(jobId);
-      consecutiveErrors = 0;
-      onUpdate?.(job);
-      if (job.status === "done" || job.status === "failed") return job;
-    } catch {
-      consecutiveErrors += 1;
-      if (consecutiveErrors >= IMPORT_POLL_MAX_ERRORS) {
-        throw new ImportPollLost("import job polling lost after repeated errors");
-      }
-    }
-    if (Date.now() >= deadline) {
-      throw new ImportPollLost("import job polling timed out");
-    }
-    await new Promise((resolve) => setTimeout(resolve, IMPORT_POLL_INTERVAL_MS));
-  }
-}
-
 /** Human labels of what stops a detection from publishing; empty means "ready" (only the
  *  conflict and source kind choices remain).
  *  Mirrors the publish floor a detection's stored row must clear on the server, and only that:
@@ -789,13 +534,6 @@ export function batchCompletionBlockers(geo: {
   return missing;
 }
 
-/** The label of the provenance link (`detected_from_url`). The bot writes that link on requests as
- *  well as detections; `requested_by` survives fulfilment, so a bot-opened request keeps its label
- *  once someone geolocates it. */
-export function provenanceLabel(openedAsRequest: boolean): string {
-  return openedAsRequest ? "Requested from" : EVENT_FIELDS.detected_from.label;
-}
-
 /** `POST /events/{id}/close`: withdraw a request, reject a detection, or retract a
  *  geolocation (owner-only). The reason is public, so required; closing is terminal. */
 export function closeEvent(id: string, closeReason: string): Promise<EventDetail> {
@@ -803,14 +541,6 @@ export function closeEvent(id: string, closeReason: string): Promise<EventDetail
     method: "POST",
     body: JSON.stringify({ close_reason: closeReason }),
   });
-}
-
-/** What a form's source editors hold against the floor (`sourceFloor`). */
-export interface SourceFloorState {
-  /** A direct or indirect source carries a file. */
-  hasEvidenceFile: boolean;
-  /** Some source has neither a URL nor a file. */
-  missingLink: boolean;
 }
 
 /** Raw input values a geolocation form validates before submit. */
@@ -843,11 +573,6 @@ export function missingEventFields(s: EventFieldsState): MissingField[] {
   if (!s.hasConflict) add("conflict_tag");
   if (s.siteEffectMissing) add("site_effect");
   return missing;
-}
-
-/** The unmet fields as a submit button's count badge names them: `2 missing: Title, Conflict`. */
-export function missingSummary(missing: readonly { label: string }[]): string {
-  return `${missing.length} missing: ${missing.map((m) => m.label).join(", ")}`;
 }
 
 /** Every unmet required field for a request: a title, a direct or indirect source with a

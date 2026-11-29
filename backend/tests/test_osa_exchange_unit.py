@@ -3,6 +3,7 @@ assembly, and ZIP packaging."""
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import json
@@ -334,6 +335,13 @@ def test_osa_markdown_to_html_escapes_raw_html_and_normalises_headings():
     assert "<script>" not in html
     assert "<img" not in html
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+
+
+def test_html_to_osa_markdown_enforces_sanitize_guards():
+    deep = "<blockquote>" * 40 + "x" + "</blockquote>" * 40
+    with pytest.raises(ValueError, match="max nesting depth"):
+        html_to_osa_markdown(deep)
+    assert html_to_osa_markdown('<p><a href="mailto:a@example.com">mail</a></p>') == "mail"
 
 
 # Export assembly and passive JSONB reconciliation
@@ -1095,3 +1103,89 @@ def test_zip_safety_rejects_traversal_and_bad_digest():
     with pytest.raises(InvalidOsaDocumentError) as exc_info:
         read_osa_zip_bytes(tampered.getvalue())
     assert exc_info.value.errors[0]["code"] == "osa_package_digest"
+
+
+def test_zip_safety_rejects_forged_file_size_bombs_and_opens_once(monkeypatch):
+    from app.services.osa import package as pkg_mod
+
+    owner = _fake_user("alice")
+    media_bytes = b"A" * 4096
+    src_media = _fake_media(media_bytes)
+    doc, _ = build_osa_document(
+        events=[_fake_event(owner, [(_fake_source(media=src_media), "direct")])]
+    )
+    valid_zip = build_osa_zip(doc, {src_media.sha256: (media_bytes, "image/jpeg")})
+
+    # Verify a valid package opens ZipFile strictly once.
+    open_count = 0
+    real_zipfile = zipfile.ZipFile
+
+    class _CountingZipFile(real_zipfile):
+        def __init__(self, *args, **kwargs):
+            nonlocal open_count
+            open_count += 1
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(pkg_mod.zipfile, "ZipFile", _CountingZipFile)
+    parsed = read_osa_zip_bytes(valid_zip)
+    assert open_count == 1
+    assert parsed.files == {src_media.sha256: media_bytes}
+
+    # Simulate central-directory headers understating file_size at 10 bytes so only streaming checks can catch bombs.
+    class _LyingZipFile(real_zipfile):
+        def infolist(self):
+            forged = []
+            for orig in super().infolist():
+                clone = copy.copy(orig)
+                clone.file_size = 10
+                forged.append(clone)
+            return forged
+
+        def open(self, name, mode="r", pwd=None, *, force_zip64=False):
+            target = self.getinfo(name.filename) if isinstance(name, zipfile.ZipInfo) else name
+            return super().open(target, mode=mode, pwd=pwd, force_zip64=force_zip64)
+
+    monkeypatch.setattr(pkg_mod.zipfile, "ZipFile", _LyingZipFile)
+
+    # 1) Forged document.osa.json exceeding MAX_OSA_JSON_BYTES.
+    monkeypatch.setattr(pkg_mod, "MAX_OSA_JSON_BYTES", 200)
+    with pytest.raises(OsaArchiveTooLargeError):
+        read_osa_zip_bytes(valid_zip)
+    monkeypatch.undo()
+
+    monkeypatch.setattr(pkg_mod.zipfile, "ZipFile", _LyingZipFile)
+    # 2) Forged media entry exceeding MAX_OSA_ZIP_UNCOMPRESSED_BYTES.
+    monkeypatch.setattr(pkg_mod, "MAX_OSA_ZIP_UNCOMPRESSED_BYTES", 1024)
+    with pytest.raises(OsaArchiveTooLargeError):
+        read_osa_zip_bytes(valid_zip)
+    monkeypatch.undo()
+
+    # 3) Forged compressed entry exceeding _MAX_ZIP_COMPRESSION_RATIO.
+    bomb_buf = io.BytesIO()
+    with real_zipfile(bomb_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(osa.PACKAGE_DOCUMENT, json.dumps(doc))
+        zf.writestr(f"files/{src_media.sha256}.jpg", b"Z" * 100_000)
+
+    monkeypatch.setattr(pkg_mod.zipfile, "ZipFile", _LyingZipFile)
+    monkeypatch.setattr(pkg_mod, "_MIN_RATIO_CHECK_BYTES", 1024)
+    monkeypatch.setattr(pkg_mod, "_MAX_ZIP_COMPRESSION_RATIO", 5)
+    with pytest.raises(InvalidOsaArchiveError):
+        read_osa_zip_bytes(bomb_buf.getvalue())
+
+
+def test_coded_error_detail_schema_documents_optional_errors():
+    from app.errors import EventNotFoundError
+    from app.main import _coded_response, app
+
+    detail_schema = app.openapi()["components"]["schemas"]["CodedErrorDetail"]
+    assert "errors" in detail_schema["properties"]
+    assert detail_schema["required"] == ["code", "message"]
+
+    plain = json.loads(_coded_response(EventNotFoundError("missing")).body)
+    assert plain == {"detail": {"code": "event_not_found", "message": "missing"}}
+    detailed = json.loads(
+        _coded_response(
+            InvalidOsaDocumentError("bad", errors=[{"code": "x", "path": [], "message": "bad"}])
+        ).body
+    )
+    assert detailed["detail"]["errors"] == [{"code": "x", "path": [], "message": "bad"}]

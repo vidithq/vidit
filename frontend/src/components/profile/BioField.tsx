@@ -3,7 +3,7 @@
 import { Textarea } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
 import { CharCounter } from "@/components/ui/CharCounter";
-import { SectionHeading } from "@/components/ui/SectionHeading";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { BIO_MAX_LEN, type ProfileEditState } from "./useProfileEdit";
 
 const PLACEHOLDER = {
@@ -26,7 +26,7 @@ export function BioField({
   return (
     <Card as="section">
       <div className="flex items-center justify-between gap-2">
-        <SectionHeading title="Bio" />
+        <SectionEyebrow variant="heading" title="Bio" />
         <CharCounter length={edit.draftBio.length} max={BIO_MAX_LEN} />
       </div>
       <Textarea

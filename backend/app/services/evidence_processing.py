@@ -10,7 +10,7 @@ an auditor recomputes from the public URL.
 A round-trip re-encode is the only way to remove EXIF, ICC, XMP and IPTC
 together (cutting the EXIF marker leaves GPS in IFD0 and IPTC in APP13).
 
-Synchronous and CPU-bound: call via ``asyncio.to_thread`` (WebP method=6 on a
+Synchronous and CPU-bound: callers run in worker threads (WebP method=6 on a
 4000x4000 image takes seconds). Each decode waits for one of
 ``MAX_CONCURRENT_DECODES`` process-wide slots.
 """
@@ -25,7 +25,7 @@ from io import BytesIO
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from app.services.storage import ALLOWED_IMAGE_TYPES, MAX_GIF_FRAMES
+from app.core.constants import ALLOWED_IMAGE_TYPES, MAX_GIF_FRAMES
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +59,8 @@ MAX_DECODED_PIXELS = 60_000_000
 MAX_AVATAR_DECODED_PIXELS = 25_000_000
 
 # Never mutate ``Image.MAX_IMAGE_PIXELS``: a module-level set leaks the cap to
-# every other Pillow consumer, and a scoped set/restore races across the
-# ``asyncio.to_thread`` pool. The size check above works on locals.
+# every other Pillow consumer, and a scoped set/restore races across worker
+# threads. The size check above works on locals.
 
 # Images decoded at once. A decode holds its raster (up to 4 bytes per pixel)
 # and encoder buffers until the encode returns; callers past the limit wait.
@@ -268,7 +268,13 @@ DERIVATIVE_JPEG_QUALITY = 80
 DERIVATIVE_CONTENT_TYPE = "image/jpeg"
 
 
-def make_jpeg_derivative(data: bytes, content_type: str, max_dim: int) -> bytes:
+def make_jpeg_derivative(
+    data: bytes,
+    content_type: str,
+    max_dim: int,
+    *,
+    max_pixels: int | None = None,
+) -> bytes:
     """Resize ``data`` so the longer edge fits ``max_dim`` and encode as JPEG.
 
     Pure CPU-bound transform; the caller owns S3 key naming
@@ -292,11 +298,12 @@ def make_jpeg_derivative(data: bytes, content_type: str, max_dim: int) -> bytes:
             f"make_jpeg_derivative (content_type={content_type}, "
             f"max_dim={max_dim}, {len(data)} bytes)"
         ),
-        _guarded_open(data, MAX_DECODED_PIXELS) as source,
+        _guarded_open(data, MAX_DECODED_PIXELS if max_pixels is None else max_pixels) as source,
     ):
         # Downscale before dropping alpha: in RGBA, LANCZOS is alpha-aware,
         # while RGB would bleed black from transparent pixels into the edges.
         ImageOps.exif_transpose(source, in_place=True)
+        source.info.clear()
 
         # ``thumbnail`` never upscales but still recompresses at the lower
         # quality, so output is consistent whatever the source size.

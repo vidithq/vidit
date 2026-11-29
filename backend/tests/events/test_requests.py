@@ -26,9 +26,9 @@ from app.models.event import (
     EventVersion,
 )
 from app.models.media import Media
-from app.models.source import EventSource, Source, SourceLink
-from app.models.tag import Tag
+from app.models.source import Source
 from app.models.user import User
+from app.schemas.event import EventRequestWrite
 from app.schemas.source import SourceCreate
 from app.services.events import (
     EventStateError,
@@ -36,10 +36,12 @@ from app.services.events import (
     stamp_provenance,
     update_request,
 )
-from app.services.events.form import EventForm
 from app.services.sanitize import extract_image_srcs
-from tests._fixtures import fake_sha256, make_event
+from tests._fixtures import make_event
 from tests.conftest import login_as
+from tests.events._helpers import (
+    REQUEST_POST_URL as _POST_URL,
+)
 from tests.events._helpers import (
     client,
     filed_source,
@@ -48,83 +50,17 @@ from tests.events._helpers import (
     stage_file,
     staged_proof,
 )
+from tests.events._helpers import (
+    geolocate_fulfilment as _geolocate_fulfilment,
+)
+from tests.events._helpers import (
+    kept_sources as _kept,
+)
+from tests.events._helpers import (
+    make_request as _make_request,
+)
 
 _LIST = "/api/v1/events?view=requested"
-_POST_URL = "https://example.com/post"
-
-
-def _make_request(
-    db,
-    *,
-    author: User,
-    title: str | None = None,
-    source_url: str = _POST_URL,
-    status: str = STATUS_REQUESTED,
-    deleted: bool = False,
-    tags: list[Tag] | None = None,
-    with_media: bool = True,
-) -> Event:
-    """Mirrors the create path, stamps included (the CHECKs demand them). The one direct
-    source is of kind ``unknown``."""
-    now = datetime.now(UTC)
-    request = Event(
-        owner_id=author.id,
-        requested_by_id=author.id,
-        title=title or f"Request {uuid.uuid4().hex[:8]}",
-        status=status,
-        requested_at=now,
-        closed_at=now if status == STATUS_CLOSED else None,
-        before_closed_status=STATUS_REQUESTED if status == STATUS_CLOSED else None,
-        close_reason="Withdrawn" if status == STATUS_CLOSED else None,
-    )
-    request.event_sources = [
-        EventSource(
-            role="direct",
-            position=0,
-            source=Source(
-                capture_device=None,
-                links=[
-                    SourceLink(url=source_url, posted_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC))
-                ],
-                media=(
-                    Media(
-                        sha256=fake_sha256(),
-                        storage_url=(
-                            f"http://localhost:8000/local-storage/request_uploads/{uuid.uuid4()}/x.jpg"
-                        ),
-                        kind="image",
-                    )
-                    if with_media
-                    else None
-                ),
-            ),
-        )
-    ]
-    if deleted:
-        request.deleted_at = datetime.now(UTC)
-    if tags:
-        request.tags = tags
-    db.add(request)
-    db.commit()
-    db.refresh(request)
-    return request
-
-
-def _kept(event: Event, *, capture_device: str | None = "smartphone", **kw) -> list[dict]:
-    """The ``sources`` list re-posting every stored source of ``event`` by ``id`` with its
-    own file."""
-    return sources_field(
-        *(
-            source_spec(
-                source.links[0].url,
-                id=str(source.id),
-                media_id=str(source.media.id) if source.media is not None else None,
-                capture_device=capture_device,
-                **kw,
-            )
-            for source in event.sources
-        )
-    )
 
 
 def _create_request(user: User, **data):
@@ -187,6 +123,7 @@ def test_detail_returns_full_shape(db, author, free_tag):
     assert body["id"] == str(request.id)
     assert body["title"] == request.title
     assert body["status"] == STATUS_REQUESTED
+    assert body["version_zero"] == "request"
     assert body["coords"] is None
     assert body["owner"]["username"] == author.username
     assert any(tag["name"] == free_tag.name for tag in body["tags"])
@@ -251,6 +188,7 @@ def test_create_happy_path(db, author, free_tag):
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["status"] == STATUS_REQUESTED
+    assert body["version_zero"] == "request"
     assert body["coords"] is None
     assert body["owner"]["username"] == author.username
     assert body["requested_by"]["username"] == author.username
@@ -401,25 +339,6 @@ def test_close_rejected_on_terminal_state(db, author):
     )
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "invalid_state"
-
-
-def _geolocate_fulfilment(request_id, fulfiller, conflict, sources, **overrides):
-    """POST the JSON payload that fulfils a requested event; only the proof image is new."""
-    payload = {
-        "title": "Fulfilled from a request",
-        "lat": 48.5,
-        "lng": 34.5,
-        "occurred_date": "2026-05-01",
-        "conflict_ids": [str(conflict.id)],
-        "proof": staged_proof(fulfiller),
-        "sources": sources,
-    }
-    payload.update(overrides)
-    return client.post(
-        f"/api/v1/events/{request_id}/versions",
-        headers=login_as(client, fulfiller),
-        json=payload,
-    )
 
 
 def test_geolocate_fulfils_requested_and_transfers_ownership(db, author, second_user, conflict):
@@ -724,9 +643,9 @@ def test_edit_request_loses_the_race_to_a_fulfilment(db, author):
             db,
             geo=request,
             current_user=author,
-            form=EventForm(
+            form=EventRequestWrite(
                 title="Raced edit",
-                proof_data=None,
+                proof=None,
                 occurred_date=None,
                 occurred_time=None,
                 tag_ids=[],

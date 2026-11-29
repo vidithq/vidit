@@ -11,6 +11,7 @@ from io import BytesIO
 import pytest
 from PIL import Image, ImageFile, PngImagePlugin
 
+from app.core.constants import ALLOWED_IMAGE_TYPES, MAX_GIF_FRAMES
 from app.services.evidence_processing import (
     _ACCEPTED_FORMATS,
     HERO_MAX_DIM,
@@ -23,7 +24,6 @@ from app.services.evidence_processing import (
     split_gif,
     strip_metadata,
 )
-from app.services.storage import ALLOWED_IMAGE_TYPES, MAX_GIF_FRAMES
 from tests._fixtures import gif_bytes
 
 
@@ -126,7 +126,7 @@ def test_strip_metadata_rejects_decompression_bomb(monkeypatch):
 
     The ``width * height > MAX_DECODED_PIXELS`` check on the lazy ``Image.open(...).size``
     is the defence. Pillow's own cap is not narrowed globally (it would race across
-    concurrent ``asyncio.to_thread`` calls). The regex accepts either error wording.
+    concurrent worker threads). The regex accepts either error wording.
     """
     from app.services import evidence_processing as ep
 

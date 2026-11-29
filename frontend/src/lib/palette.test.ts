@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PALETTE,
   PALETTES,
@@ -6,11 +6,6 @@ import {
   paletteMapColors,
   setPalette,
 } from "./palette";
-
-beforeEach(() => {
-  window.localStorage.clear();
-  delete document.documentElement.dataset.palette;
-});
 
 describe("getPalette", () => {
   it("returns a stored, valid palette id", () => {

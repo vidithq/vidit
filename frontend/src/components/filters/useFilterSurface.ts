@@ -10,17 +10,26 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 
-import { useFilterVocabulary } from "@/hooks/useFilterVocabulary";
+import { useApiResource } from "@/hooks/useApiResource";
+import type { Conflict, Tag } from "@/types";
+import {
+  EMPTY_FILTERS,
+  scopeState,
+  type FilterPatch,
+  type FilterState,
+  type PageUrl,
+  type Surface,
+} from "@/lib/filters";
 import type { FilterPanelProps } from "./FilterPanel";
-import { EMPTY_FILTERS, scopeState, type FilterPatch, type FilterState, type Surface } from "./model";
 
-/** How a page URL holds a page's state, in one vocabulary both ways. */
-export interface PageUrl<T> {
-  path: string;
-  read: (params: URLSearchParams) => T;
-  write: (value: T) => URLSearchParams;
-  /** Whether a change from one query string to the next is a new history entry. */
-  pushes?: (from: string, to: string) => boolean;
+const NO_TAGS: Tag[] = [];
+const NO_CONFLICTS: Conflict[] = [];
+
+function useFilterVocabulary(): { tags: Tag[]; conflicts: Conflict[] } {
+  const { data: tags } = useApiResource<Tag[]>("/tags");
+  // Only conflicts carried by at least one live event, not the whole referential.
+  const { data: conflicts } = useApiResource<Conflict[]>("/conflicts?used=true");
+  return { tags: tags ?? NO_TAGS, conflicts: conflicts ?? NO_CONFLICTS };
 }
 
 /** Keeps a page's state and its URL in step, so a shared link, Back and Forward land on the same

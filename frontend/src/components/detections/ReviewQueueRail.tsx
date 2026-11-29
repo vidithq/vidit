@@ -13,11 +13,12 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FieldHelp } from "@/components/ui/FieldHelp";
 import { Item } from "@/components/ui/Item";
-import { MediaOverlay } from "@/components/ui/MediaLightbox";
+import { Overlay } from "@/components/ui/Overlay";
 import { PageLoading } from "@/components/ui/PageShell";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { LABEL_TEXT } from "@/components/ui/form-styles";
-import { batchCompletionBlockers, type DetectionReadiness } from "@/lib/events";
+import type { DetectionReadiness } from "@/lib/eventMeta";
+import { batchCompletionBlockers } from "@/lib/events";
 import type { EventDetail } from "@/types";
 
 export interface ReviewQueueProps {
@@ -143,7 +144,7 @@ export function ReviewQueueSheetBar(props: ReviewQueueProps) {
         </Button>
       </div>
       {open && (
-        <MediaOverlay variant="sheet" label="Detection queue" onClose={() => setOpen(false)}>
+        <Overlay variant="sheet" label="Detection queue" onClose={() => setOpen(false)}>
           <div className="sticky -top-3 z-10 -mx-4 mb-2 flex items-center justify-between bg-neutral-900 px-4 py-2">
             <span className="inline-flex items-center gap-1.5">
               <span className={LABEL_TEXT}>Detection queue</span>
@@ -165,7 +166,7 @@ export function ReviewQueueSheetBar(props: ReviewQueueProps) {
               setOpen(false);
             }}
           />
-        </MediaOverlay>
+        </Overlay>
       )}
     </div>
   );

@@ -1,20 +1,13 @@
-from dataclasses import replace
-
 from fastapi import APIRouter, Query, Request, Response
 
 from app.dependencies import DB, CurrentUser, Cursor
 from app.ratelimit import authenticated_read_quota, limiter
-from app.routers._filters import Filters
-from app.routers.events._common import build_event_list
+from app.routers._filters import FiltersWithStatus
+from app.routers._pagination import paged
 from app.schemas.event import DateHistogram, FeedItemRead
 from app.services import social
-from app.services.event_filters import validate_status_filter
-from app.services.pagination import (
-    decode_cursor,
-    encode_cursor,
-    page_size,
-    paged,
-)
+from app.services.events.queries import build_event_list
+from app.services.pagination import decode_cursor, encode_cursor, page_size
 from app.services.social import FeedScope
 
 router = APIRouter()
@@ -26,23 +19,14 @@ router = APIRouter()
 def get_feed(
     request: Request,
     response: Response,
-    filters: Filters,
+    filters: FiltersWithStatus,
     db: DB,
     current_user: CurrentUser,
     scope: FeedScope = Query("following"),
     limit: int = Query(10, ge=1),
     cursor: Cursor = None,
-    status: list[str] | None = Query(None),
 ) -> list[FeedItemRead]:
-    """Published geolocations, open requests and machine detections, newest first.
-
-    ``scope=following`` (default) keeps the geolocations credited to analysts
-    the current user follows and the requests and detections they own, and is
-    empty when they follow nobody; ``scope=all`` keeps every row. ``status`` and the filter set
-    narrow the rows as on ``GET /events``. Cursor-paged, capped at 100
-    rows; the ``Link: rel="next"`` cursor is present exactly when a next page holds a row.
-    """
-    validate_status_filter(status)
+    """Published geolocations, open requests and machine detections, newest first."""
     size = page_size(limit)
     window = social.get_feed(
         db,
@@ -50,7 +34,7 @@ def get_feed(
         scope=scope,
         size=size,
         cursor=decode_cursor(cursor),
-        filters=replace(filters, status=status),
+        filters=filters,
     )
     rows = paged(request, response, window, size, lambda r: encode_cursor(r[1], r[0].id))
     return [FeedItemRead(**build_event_list(geo).model_dump(), feed_at=at) for geo, at in rows]
@@ -61,16 +45,12 @@ def get_feed(
 @limiter.limit("120/minute")
 def get_feed_dates(
     request: Request,
-    filters: Filters,
+    filters: FiltersWithStatus,
     db: DB,
     current_user: CurrentUser,
     scope: FeedScope = Query("following"),
-    status: list[str] | None = Query(None),
 ) -> DateHistogram:
     """The rows ``GET /feed`` walks for the request, counted per day on each date axis."""
-    validate_status_filter(status)
     return DateHistogram.model_validate(
-        social.get_feed_dates(
-            db, user_id=current_user.id, scope=scope, filters=replace(filters, status=status)
-        )
+        social.get_feed_dates(db, user_id=current_user.id, scope=scope, filters=filters)
     )

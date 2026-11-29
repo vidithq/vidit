@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import type { HorizontalScrollerHandle } from "@/components/ui/HorizontalScroller";
 import { isSnapshotUrl, SNAPSHOT_HINT } from "@/components/sources/ArchivedCopies";
-import type { MissingFieldKey } from "@/lib/events";
+import type { MissingFieldKey } from "@/lib/eventMeta";
 import {
   draftUrls,
   fileRunning,
@@ -92,7 +92,7 @@ export function SourcesField({
     }
     const index = key === null ? -1 : sources.findIndex((d) => d.key === key);
     if (index >= 0) scroller.current?.show(index);
-  });
+  }, [sources, attempt, invalidKeys]);
 
   const add = () => {
     const draft = newSourceDraft();
@@ -123,7 +123,7 @@ export function SourcesField({
       );
     const same = control(focus.step);
     (same && !same.disabled ? same : control(-focus.step as Step))?.focus();
-  });
+  }, [sources]);
 
   const fileMissing = invalidKeys.has("source_file");
 

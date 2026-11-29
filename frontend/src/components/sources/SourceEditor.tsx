@@ -3,9 +3,10 @@
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Download } from "lucide-react";
 
-import { CoordinateInputs } from "@/components/event-form/CoordinateInputs";
-import { MediaManager } from "@/components/event-form/MediaManager";
-import { LockedHint } from "@/components/event-form/fields/LockedHint";
+import { CoordinateInputs } from "@/components/records/CoordinateInputs";
+import { LockedHint } from "@/components/records/LockedHint";
+import { MediaManager } from "@/components/records/MediaManager";
+import { TagsField } from "@/components/records/TagsField";
 import {
   ArchiveBox,
   ArchiveSnapshotField,
@@ -19,16 +20,14 @@ import { Card } from "@/components/ui/Card";
 import { LEAD_BESIDE_SPLIT } from "@/components/ui/DetailRow";
 import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { Input, Select } from "@/components/ui/Input";
-import { LinkListInput } from "@/components/ui/LinkListInput";
+import { LinkListInput } from "@/components/sources/LinkListInput";
 import { OptionSearch } from "@/components/ui/OptionSearch";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { Switch } from "@/components/ui/Switch";
-import { TagsField } from "@/components/ui/TagPicker";
 import { cn } from "@/lib/cn";
 import { safeHostname } from "@/lib/format";
 import {
-  CAPTURE_DEVICE_LABELS,
-  CAPTURE_DEVICES,
+  CAPTURE_DEVICE_OPTIONS,
   capturePositionInvalid,
   draftUrls,
   isImportableLink,
@@ -52,10 +51,6 @@ import { SourceImageryCheck } from "./SourceImageryCheck";
 import { FieldError } from "@/components/ui/ErrorNotice";
 
 const ROLE_OPTIONS = SOURCE_ROLES.map((value) => ({ value, label: ROLE_LABELS[value] }));
-const CAPTURE_DEVICE_OPTIONS = CAPTURE_DEVICES.map((value) => ({
-  value,
-  label: CAPTURE_DEVICE_LABELS[value],
-}));
 
 /** Which of the editor's fields a publish attempt flagged. */
 export interface SourceEditorInvalid {
@@ -71,12 +66,12 @@ function holdsDetails(draft: SourceDraft): boolean {
 
 /**
  * One source block of an event form, in the order the event page's source block reads: the
- * file (uploaded on its own request as soon as it is picked), the title, the level and the
- * kind, then the links with their post time and archived copy (and the imagery provider check
- * on a satellite or aircraft source). **Capture details** holds the capture time, the capture
- * position (none on a document kind), the tags and the graphic flag. A `wide` editor (the lone
- * source) sets the file beside the title, level and kind once the card is wide enough, the rest
- * under both.
+ * file (uploaded on its own request as soon as it is picked), the title, the role and the
+ * capture device, then the links with their post time and archived copy (and the imagery provider
+ * check on a satellite or aircraft source). **Capture details** holds the capture time, the
+ * capture position, the tags and the graphic flag. A `wide` editor (the lone source) sets the
+ * file beside the title, role and capture device once the card is wide enough, the rest under
+ * both.
  *
  * The editor holds no draft state of its own: `update` patches the draft in the form's list,
  * `onPickFile` hands a picked file to the list, which uploads it, `onImportLink` hands it a
@@ -84,9 +79,9 @@ function holdsDetails(draft: SourceDraft): boolean {
  * images the slot may take a copy of while it is empty. `actions` is the header's slot for the list's controls
  * (remove).
  *
- * `variant="site-source"` is a site's satellite source: its kind and level are fixed (satellite,
- * context), so neither shows, the capture time is required and sits under the title, and
- * `extra` (the source's note) closes the card in place of **Capture details**.
+ * `variant="site-source"` is a site's satellite source: its capture device and role are fixed
+ * (satellite, context), so neither shows, the capture time is required and sits under the title,
+ * and `extra` (the source's note) closes the card in place of **Capture details**.
  */
 export function SourceEditor({
   draft,
@@ -273,6 +268,7 @@ export function SourceEditor({
         <FieldLabel {...SOURCE_FIELDS.capture_device} htmlFor={id("capture_device")} />
         <OptionSearch
           single
+          clearable
           id={id("capture_device")}
           aria-label={`${name} capture device`}
           placeholder="Search capture devices"

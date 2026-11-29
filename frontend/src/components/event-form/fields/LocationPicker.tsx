@@ -3,11 +3,11 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 
-import { EventLocation } from "@/components/event/EventLocation";
-import { CoordinateInputs } from "@/components/event-form/CoordinateInputs";
+import { CoordinateInputs } from "@/components/records/CoordinateInputs";
+import { LocationCard } from "@/components/records/LocationCard";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { coordinatePair, pairInputs, type CoordinatePair } from "@/lib/coordinates";
-import { EVENT_FIELDS } from "@/lib/events";
+import { EVENT_FIELDS } from "@/lib/eventMeta";
 
 const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
 
@@ -42,7 +42,10 @@ export function LocationPicker({
   const [goTo, setGoTo] = useState<CoordinatePair | null>(null);
   if (key !== seen) {
     setSeen(key);
-    if (pair && key !== picked) setGoTo(pair);
+    if (key !== picked) {
+      if (picked !== null) setPicked(null);
+      if (pair) setGoTo(pair);
+    }
   }
 
   const pick = (point: CoordinatePair) => {
@@ -53,7 +56,7 @@ export function LocationPicker({
   };
 
   return (
-    <EventLocation
+    <LocationCard
       field={
         <>
           <FieldLabel {...EVENT_FIELDS.coordinates} invalid={invalid} />

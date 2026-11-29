@@ -1,12 +1,14 @@
 import uuid
 from typing import Annotated
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.models.tag import NAME_MAX_LENGTH
 
 
 class TagCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     # User-typed. ``strip_whitespace`` stops `"  drone  "` duplicating
     # `"drone"`. Dedup is case-sensitive, per the unique constraint on `tags.name`.
     name: Annotated[

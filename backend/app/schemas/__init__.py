@@ -23,6 +23,10 @@ def _lowercase(value: str) -> str:
     return value.lower()
 
 
+def blank_is_none(value: str | None) -> str | None:
+    return (value or "").strip() or None
+
+
 NormalizedEmail = Annotated[EmailStr, AfterValidator(_lowercase)]
 UsernameRef = Annotated[str, Field(min_length=1, max_length=50)]
 

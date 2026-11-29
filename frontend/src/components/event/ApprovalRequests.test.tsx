@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANA } from "@/test/auth";
 import type { ApprovalRequest } from "@/lib/approvalRequests";
-import { useMemberOrganizations } from "@/hooks/useMemberOrganizations";
 import { eventDetail } from "@/test/eventDetail";
 
 import { apiFetch } from "@/test/apiStub";
@@ -17,7 +16,6 @@ vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: mocks.viewer }),
 }));
 
-import { canRequestApproval } from "@/lib/approvalRequests";
 import {
   DeclineRequests,
   IncomingRequests,
@@ -55,20 +53,10 @@ function serve(
     analysts: [CY],
     organizations: [BELLINGCAT],
   },
-  managed: (typeof BELLINGCAT)[] = [],
 ) {
   apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
     if (init?.method === "POST") return Promise.resolve(request({ status: "declined" }));
     if (path.includes("approval-request-targets")) return Promise.resolve(targets);
-    if (path.endsWith("/organizations")) {
-      return Promise.resolve(
-        managed.map((organization) => ({
-          organization,
-          role: "member",
-          joined_at: "2026-10-01T00:00:00Z",
-        })),
-      );
-    }
     return Promise.resolve(rows);
   });
 }
@@ -76,7 +64,11 @@ function serve(
 /** The requests as the event page lays them out: who asked the reader, Decline, and a
  *  geolocator's Request approval. */
 function Requests() {
-  const requests = useApprovalRequests(event, useMemberOrganizations(), 0);
+  const canRequest =
+    mocks.viewer !== null &&
+    event.status === "geolocated" &&
+    event.geolocators.some((g) => g.id === mocks.viewer?.id);
+  const requests = useApprovalRequests(event, canRequest, 0);
   const { mine } = requests;
   return (
     <>
@@ -84,9 +76,7 @@ function Requests() {
       {mine.length > 0 && (
         <DeclineRequests eventId="e1" requests={mine} onAnswered={requests.requests.refetch} />
       )}
-      {canRequestApproval(event, mocks.viewer?.id) && (
-        <RequestApprovalAction event={event} requests={requests} />
-      )}
+      {canRequest && <RequestApprovalAction event={event} requests={requests} />}
     </>
   );
 }
@@ -228,7 +218,7 @@ describe("<RequestApprovalAction>", () => {
 
   it("lets a member of the organization asked decline for it", async () => {
     mocks.viewer = CY;
-    serve([request({ target: null, target_organization: BELLINGCAT })], undefined, [BELLINGCAT]);
+    serve([request({ target: null, target_organization: BELLINGCAT })]);
     render(<Requests />);
 
     expect(await screen.findByRole("link", { name: "Bellingcat" })).toHaveAttribute(

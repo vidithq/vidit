@@ -48,7 +48,6 @@ const pickable = (id: string, title: string): PickableEvent => ({
 const ROWS = [pickable("e1", "Kakhovka spillway"), pickable("e2", "Nova Kakhovka quay")];
 
 beforeEach(() => {
-  window.sessionStorage.clear();
   useApiResource.mockReturnValue({ data: PAGE, error: null });
 });
 

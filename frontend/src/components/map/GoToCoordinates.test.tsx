@@ -1,20 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { fakeMap } from "@/test/maplibreStub";
 import { GoToCoordinates } from "./GoToCoordinates";
 import { GoToCoordinatesControl } from "./GoToCoordinatesControl";
 
-const flyTo = vi.fn();
-
-// No map in jsdom: the control's element goes straight into the document, once (moving it would
-// drop the focus the close gives back), and the map is a stub.
-vi.mock("react-map-gl/maplibre", () => ({
-  useControl: (create: () => { onAdd: () => HTMLElement }) => {
-    const element = create().onAdd();
-    if (!element.isConnected) document.body.appendChild(element);
-  },
-  useMap: () => ({ current: { flyTo, getZoom: () => 4 } }),
-}));
+vi.mock("react-map-gl/maplibre", () => import("@/test/maplibreStub"));
 
 function field() {
   return screen.getByRole("textbox", { name: "Go to coordinates" });
@@ -64,7 +55,7 @@ describe("<GoToCoordinatesControl>", () => {
     expect(field()).toHaveFocus();
     fireEvent.change(field(), { target: { value: "-33.9, 151.2" } });
     fireEvent.keyDown(field(), { key: "Enter" });
-    expect(flyTo).toHaveBeenCalledWith({ center: [151.2, -33.9], zoom: 14 });
+    expect(fakeMap.flyTo).toHaveBeenCalledWith({ center: [151.2, -33.9], zoom: 14 });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(trigger).toHaveFocus();
   });

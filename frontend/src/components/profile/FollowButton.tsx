@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { apiFetch } from "@/lib/api";
+import { useMutation } from "@/hooks/useMutation";
 import { loginNext } from "@/lib/navigation";
+import { followUser, unfollowUser } from "@/lib/users";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
@@ -22,51 +23,55 @@ export default function FollowButton({
   onChange,
 }: FollowButtonProps) {
   const [following, setFollowing] = useState(initialFollowing);
-  const [loading, setLoading] = useState(false);
-  // Shown under the button on a failed follow/unfollow, so the click doesn't look lost.
-  const [error, setError] = useState<string | null>(null);
+  const pendingWasFollowingRef = useRef(initialFollowing);
   const { user } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
-  const toggleFollow = async () => {
+  const toggle = useMutation(
+    async (wasFollowing: boolean) => {
+      try {
+        await (wasFollowing ? unfollowUser(username) : followUser(username));
+      } catch (err) {
+        setFollowing(wasFollowing);
+        onChange?.(wasFollowing);
+        throw err;
+      }
+    },
+    {
+      onError: () =>
+        pendingWasFollowingRef.current
+          ? "Couldn't unfollow, try again"
+          : "Couldn't follow, try again",
+    },
+  );
+
+  const toggleFollow = () => {
     // Following requires an account and the profile page is public, so the proxy can't intercept:
     // route through login and return here.
     if (!user) {
       router.push(loginNext(pathname ?? "/"));
       return;
     }
-    setLoading(true);
-    setError(null);
     const wasFollowing = following;
+    pendingWasFollowingRef.current = wasFollowing;
     setFollowing(!wasFollowing);
     onChange?.(!wasFollowing);
-    try {
-      await apiFetch(`/users/${username}/follow`, { method: wasFollowing ? "DELETE" : "POST" });
-    } catch (e) {
-      console.error("Failed to toggle follow", e);
-      setFollowing(wasFollowing);
-      onChange?.(wasFollowing);
-      setError(wasFollowing ? "Couldn't unfollow, try again" : "Couldn't follow, try again");
-    } finally {
-      setLoading(false);
-    }
+    void toggle.run(wasFollowing);
   };
 
   return (
     <div className="inline-flex flex-col items-end gap-1">
       <Button
-        action={loading ? undefined : following ? "following" : "follow"}
+        action={toggle.loading ? undefined : following ? "following" : "follow"}
         variant={following ? "secondary" : "primary"}
         onClick={toggleFollow}
-        disabled={loading}
+        disabled={toggle.loading}
       >
-        {loading && <Loader2 size={14} className="animate-spin" />}
+        {toggle.loading && <Loader2 size={14} className="animate-spin" />}
         {following ? "Following" : "Follow"}
       </Button>
-      {error && (
-        <ErrorNotice error={error} />
-      )}
+      {toggle.error && <ErrorNotice error={toggle.error} />}
     </div>
   );
 }

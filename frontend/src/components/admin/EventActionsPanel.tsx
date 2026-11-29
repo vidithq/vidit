@@ -23,7 +23,7 @@ import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Input } from "@/components/ui/Input";
 import type { ItemData } from "@/components/ui/Item";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { ActionReceipt } from "@/components/admin/ActionReceipt";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -99,6 +99,11 @@ export function EventActionsPanel() {
   const [versionNo, setVersionNo] = useState("");
   const id = target?.id ?? "";
 
+  const parsedVersion = /^\d+$/.test(versionNo.trim())
+    ? Number.parseInt(versionNo.trim(), 10)
+    : null;
+  const versionInvalid = versionNo.trim() !== "" && parsedVersion === null;
+
   const moderateMutation = useMutation(
     (move: { body: ModerationBody; done: string }) => setEventModeration(id, move.body),
     {
@@ -108,13 +113,16 @@ export function EventActionsPanel() {
       },
     }
   );
-  const redactMutation = useMutation(() => redactEventVersion(id, Number(versionNo)), {
-    fallback: "Redaction failed",
-    onSuccess: (data) => {
-      setReceipt({ kind: "redact", id, title: target?.title ?? null, data });
-      setVersionNo("");
-    },
-  });
+  const redactMutation = useMutation(
+    (version: number) => redactEventVersion(id, version),
+    {
+      fallback: "Redaction failed",
+      onSuccess: (data) => {
+        setReceipt({ kind: "redact", id, title: target?.title ?? null, data });
+        setVersionNo("");
+      },
+    }
+  );
   const deleteMutation = useMutation(
     () => deleteEvent(id, { hard: mode === "hard" }),
     {
@@ -127,16 +135,19 @@ export function EventActionsPanel() {
     }
   );
 
-  const retarget = (next: Target | null) => {
-    setTarget(next);
+  const clearErrors = () => {
     moderateMutation.reset();
     redactMutation.reset();
     deleteMutation.reset();
   };
 
+  const retarget = (next: Target | null) => {
+    setTarget(next);
+    clearErrors();
+  };
+
   const moderate = (body: ModerationBody, done: string) => {
-    redactMutation.reset();
-    deleteMutation.reset();
+    clearErrors();
     void moderateMutation.run({ body, done });
   };
 
@@ -213,6 +224,7 @@ export function EventActionsPanel() {
             id="event-actions-version"
             type="number"
             min={0}
+            invalid={versionInvalid}
             placeholder="Version number"
             value={versionNo}
             onChange={(e) => setVersionNo(e.target.value)}
@@ -220,11 +232,11 @@ export function EventActionsPanel() {
           />
           <ConfirmButton
             label="Redact"
-            disabled={disabled || versionNo === ""}
+            disabled={disabled || parsedVersion === null}
             onConfirm={() => {
-              moderateMutation.reset();
-              deleteMutation.reset();
-              return redactMutation.run();
+              if (parsedVersion === null) return;
+              clearErrors();
+              return redactMutation.run(parsedVersion);
             }}
           />
         </div>
@@ -248,7 +260,7 @@ export function EventActionsPanel() {
             label={deleteLabel}
             disabled={disabled}
             onConfirm={() => {
-              moderateMutation.reset();
+              clearErrors();
               return deleteMutation.run();
             }}
           />

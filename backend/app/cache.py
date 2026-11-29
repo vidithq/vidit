@@ -11,7 +11,7 @@ class TTLCache:
     """TTL cache with LRU eviction and a hard size cap, a defence against
     cache-key flooding (many distinct values of a free-form filter like `author`)."""
 
-    def __init__(self, ttl: int, max_size: int):
+    def __init__(self, ttl: float, max_size: int):
         self._store: OrderedDict[str, tuple[float, Any]] = OrderedDict()
         self._lock = threading.Lock()
         self._ttl = ttl

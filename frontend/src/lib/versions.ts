@@ -146,3 +146,19 @@ export function sameSet(a: readonly string[], b: readonly string[]): boolean {
   const y = [...b].sort();
   return x.length === y.length && x.every((value, i) => value === y[i]);
 }
+
+/** Formats what a version's write changed, with optional overrides for creation/opening versions. */
+export function versionChangeSummary(
+  version: Pick<VersionEntry<unknown>, "number" | "changed">,
+  initialLabels: Readonly<Record<number, string>> = {},
+): string | null {
+  const initial = initialLabels[version.number];
+  if (initial !== undefined) return initial;
+  if (version.changed === null) return null;
+  return version.changed.length === 0 ? "No versioned field changed" : version.changed.join(", ");
+}
+
+/** Word for word the sentence `services/events.save_version` raises with
+ *  `nothing_changed`; the form prefers the server's message when it has one. */
+export const nothingChangedMessage = (versionNo: number): string =>
+  `Nothing changed since version ${versionNo}.`;

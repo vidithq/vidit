@@ -4,8 +4,7 @@ import { useState, type ComponentProps, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronDown, Stamp } from "lucide-react";
 
-import { useAdmin } from "@/contexts/AdminContext";
-import { useAuth } from "@/contexts/AuthContext";
+import { useAdmin, useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { ApiError } from "@/lib/api";
@@ -26,16 +25,10 @@ import { ActionMenu } from "@/components/ui/ActionMenu";
 import { AvatarStack, type AvatarStackItem } from "@/components/ui/AvatarStack";
 import { Button } from "@/components/ui/Button";
 import { FieldHelp } from "@/components/ui/FieldHelp";
-import { Pill } from "@/components/ui/Pill";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { profileHref } from "@/lib/routes";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
-
-export function ApprovalState({ approval }: { approval: Approval }) {
-  if (approval.current) return <Pill tone="accent">Current</Pill>;
-  return <Pill tone="neutral">Outdated</Pill>;
-}
 
 /** Who an approval speaks for, for the delete control's name. */
 function approvalSigner(approval: Approval): string {
@@ -165,19 +158,6 @@ export function ApprovalStamps({
   );
 }
 
-/** The stamps with the `approval` help on the last stamp's line. From `lg` up every line aligns
- *  right, under the side column's right-aligned controls. Renders nothing for an empty list. */
-export function ApprovedBy(props: ComponentProps<typeof ApprovalStamps>) {
-  if (props.approvals.length === 0) return null;
-  return (
-    <ApprovalStamps
-      {...props}
-      trailing={<FieldHelp concept="approval" />}
-      className="lg:justify-end"
-    />
-  );
-}
-
 /**
  * The approve control of the live version, for the actions row. The reader may approve as
  * themselves (an analyst outside the event's geolocators who has not approved it) and as each
@@ -190,12 +170,10 @@ export function ApprovedBy(props: ComponentProps<typeof ApprovalStamps>) {
 export function ApproveButtons({
   event,
   approvals,
-  memberOf,
   onApproved,
 }: {
   event: EventDetail;
   approvals: ApprovalList;
-  memberOf: OrganizationRef[];
   onApproved: () => void;
 }) {
   const { user } = useAuth();
@@ -224,7 +202,7 @@ export function ApproveButtons({
     },
   );
 
-  const { eligible, organizations } = approveOptions(event, approvals, memberOf, user?.id);
+  const { eligible, organizations } = approveOptions(event, approvals, user?.id);
   if (!eligible && organizations.length === 0 && !approve.error) return null;
 
   const open = (organization: OrganizationRef | null) => {
@@ -303,7 +281,14 @@ export function VersionApprovals({ event, versionNo }: { event: EventDetail; ver
   if (rows.length === 0 && !approvals.error) return null;
   return (
     <section aria-label="Approvals" className="space-y-2">
-      {rows.length > 0 && <ApprovedBy approvals={rows} onDeleted={approvals.refetch} />}
+      {rows.length > 0 && (
+        <ApprovalStamps
+          approvals={rows}
+          onDeleted={approvals.refetch}
+          trailing={<FieldHelp concept="approval" />}
+          className="lg:justify-end"
+        />
+      )}
       {approvals.error && (
         <ErrorNotice error={approvals.error} />
       )}

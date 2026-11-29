@@ -30,3 +30,21 @@ def declared_codes(base: type[Exception]) -> set[str]:
         if issubclass(cls, CodedError):
             codes.update(cls.instance_codes)
     return codes
+
+
+class EvidenceIntakeError(CodedError):
+    """A service's own domain errors subclass it, so a caller catches one base."""
+
+    code: str = "evidence_intake_error"
+    status_code = 400
+
+
+class EventError(EvidenceIntakeError):
+    code: str = "event_error"
+
+
+class EventNotFoundError(EventError):
+    """The targeted row is gone (hard- or soft-deleted)."""
+
+    code = "event_not_found"
+    status_code = 404

@@ -125,4 +125,36 @@ describe("<EventActionsPanel>", () => {
     );
     expect(await screen.findByText("Swept 2 media rows (source and proof roles).")).toBeInTheDocument();
   });
+
+  it("rejects negative, fractional or blank version numbers for redaction", () => {
+    render(<EventActionsPanel />);
+    fireEvent.change(screen.getByLabelText(FIELD), { target: { value: ID } });
+    const versionInput = screen.getByLabelText("Redact a version");
+    const redact = screen.getByRole("button", { name: "Redact" });
+
+    for (const bad of ["", "   ", "-1", "1.5"]) {
+      fireEvent.change(versionInput, { target: { value: bad } });
+      expect(redact).toBeDisabled();
+    }
+
+    fireEvent.change(versionInput, { target: { value: "0" } });
+    expect(redact).toBeEnabled();
+  });
+
+  it("clears a prior redaction error before running a delete", async () => {
+    apiFetch
+      .mockRejectedValueOnce(new Error("Version not found"))
+      .mockRejectedValueOnce(new Error("Cannot delete right now"));
+    render(<EventActionsPanel />);
+    fireEvent.change(screen.getByLabelText(FIELD), { target: { value: ID } });
+
+    fireEvent.change(screen.getByLabelText("Redact a version"), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Redact" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm redact" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Version not found");
+
+    fireEvent.click(screen.getByRole("button", { name: "Soft delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm soft delete" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cannot delete right now");
+  });
 });

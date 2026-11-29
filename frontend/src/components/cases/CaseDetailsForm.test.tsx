@@ -222,4 +222,29 @@ describe("CaseDetailsForm", () => {
     expect(await screen.findByTestId("map")).toHaveAttribute("data-points", "1");
     expect(screen.getByText("14 Mar 2026 to 16 Mar 2026")).toBeInTheDocument();
   });
+
+  it("deduplicates overlapping manual picks and matched search rows in Details and on the map", async () => {
+    const held = (id: string, date: string) => ({
+      id,
+      title: `Strike ${id}`,
+      status: "geolocated" as const,
+      media: null,
+      is_graphic: false,
+      occurred_date: date,
+      coords: { lat: 49.71, lng: 37.616 },
+      tags: [],
+    });
+    await renderForm({
+      initialEvents: [held("e1", "2026-03-14")],
+      matched: {
+        rows: [held("e1", "2026-03-14"), held("e2", "2026-03-16")],
+        total: 4,
+        walk: { hasMore: false, loadingMore: false, loadMore: vi.fn(), error: null, loading: false },
+        onRemove: vi.fn(),
+      },
+    });
+
+    expect(await screen.findByTestId("map")).toHaveAttribute("data-points", "2");
+    expect(screen.getAllByText("4 events")).toHaveLength(1);
+  });
 });

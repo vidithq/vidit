@@ -1,4 +1,3 @@
-import asyncio
 import hashlib
 import logging
 import os
@@ -6,6 +5,7 @@ import shutil
 import tempfile
 import unicodedata
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, NamedTuple, Protocol
 from uuid import UUID, uuid4
@@ -15,6 +15,12 @@ from botocore.exceptions import ClientError
 from fastapi import UploadFile
 
 from app.config import settings
+from app.core.constants import (
+    ALLOWED_IMAGE_TYPES,
+    ALLOWED_VIDEO_TYPES,
+    GIF_CONTENT_TYPE,
+    GIF_FRAME_CONTENT_TYPE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +35,7 @@ class UploadResult(NamedTuple):
 
     url: str
     sha256: str  # hex-encoded, always 64 chars
+    key: str = ""
     derivative_keys: tuple[str, ...] = ()
     original_sha256: str | None = None
     mime: str | None = None
@@ -49,18 +56,6 @@ class StorageDeleteError(RuntimeError):
             + ("…" if len(errors) > 5 else "")
         )
 
-
-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
-ALLOWED_VIDEO_TYPES = {"video/mp4", "video/webm"}
-
-# A source file or a proof image may be a GIF, never stored as is: each frame is
-# stored as its own PNG (``evidence_processing.split_gif``). More frames than
-# ``MAX_GIF_FRAMES`` make a clip, refused for an MP4 upload. An avatar takes none.
-GIF_CONTENT_TYPE = "image/gif"
-GIF_FRAME_CONTENT_TYPE = "image/png"
-# The allowlists, ``GIF_CONTENT_TYPE`` and this cap are generated into the frontend's
-# ``lib/api-constants.ts``.
-MAX_GIF_FRAMES = 6
 
 # Extension comes from the validated MIME, never ``file.filename`` (attacker
 # controlled: a long suffix can pass S3's 1024-byte key limit, an RTL override
@@ -125,8 +120,20 @@ def validate_file(file: UploadFile) -> str:
     return _checked_media_type(file.content_type, size, gif=True)
 
 
+def safe_local_path(root: str | Path, key: str) -> Path:
+    """Resolve ``key`` under ``root``; raise ``ValueError`` if it escapes ``root``.
+
+    CodeQL accepts this ``realpath`` + ``startswith`` guard rather than ``Path.is_relative_to``.
+    """
+    resolved_root = os.path.realpath(root)
+    full = os.path.realpath(os.path.join(resolved_root, key))
+    if not full.startswith(resolved_root + os.sep):
+        raise ValueError(f"Storage key escapes the root: {key!r}")
+    return Path(full)
+
+
 class Storage(Protocol):
-    async def put(self, body: bytes | BinaryIO, key: str, content_type: str) -> None: ...
+    def put(self, body: bytes | BinaryIO, key: str, content_type: str) -> None: ...
     def public_url(self, key: str) -> str: ...
     def key_from_url(self, url: str) -> str | None: ...
     def delete_many(self, keys: list[str]) -> None: ...
@@ -143,20 +150,14 @@ class LocalStorage:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _resolve(self, key: str) -> Path:
-        # An absolute or dot-dot key must not escape the root. CodeQL accepts
-        # this realpath + startswith guard, not ``Path.is_relative_to``.
-        root = os.path.realpath(self.root)
-        full = os.path.realpath(os.path.join(root, key))
-        if not full.startswith(root + os.sep):
-            raise ValueError(f"Storage key escapes the root: {key!r}")
-        return Path(full)
+        return safe_local_path(self.root, key)
 
     def _path(self, key: str) -> Path:
         path = self._resolve(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
 
-    async def put(self, body: bytes | BinaryIO, key: str, content_type: str) -> None:
+    def put(self, body: bytes | BinaryIO, key: str, content_type: str) -> None:
         self._path(key).write_bytes(body if isinstance(body, bytes) else body.read())
 
     def public_url(self, key: str) -> str:
@@ -232,11 +233,9 @@ class S3Storage:
             client_kwargs["aws_secret_access_key"] = aws_secret_access_key
         self.client = boto3.client("s3", **client_kwargs)
 
-    async def put(self, body: bytes | BinaryIO, key: str, content_type: str) -> None:
-        # boto3 blocks; ``to_thread`` keeps the loop free.
+    def put(self, body: bytes | BinaryIO, key: str, content_type: str) -> None:
         if isinstance(body, bytes):
-            await asyncio.to_thread(
-                self.client.put_object,
+            self.client.put_object(
                 Bucket=self.bucket,
                 Key=key,
                 Body=body,
@@ -245,9 +244,7 @@ class S3Storage:
             return
         # Streamed: buffering a whole video per upload would OOM the single worker.
         extra_args = {"ContentType": content_type} if content_type else {}
-        await asyncio.to_thread(
-            self.client.upload_fileobj, body, self.bucket, key, ExtraArgs=extra_args
-        )
+        self.client.upload_fileobj(body, self.bucket, key, ExtraArgs=extra_args)
 
     def public_url(self, key: str) -> str:
         if self.cloudfront_domain:
@@ -325,16 +322,37 @@ class S3Storage:
         return int(response["ContentLength"])
 
 
-def get_storage() -> Storage:
-    if settings.storage_backend == "s3":
+@lru_cache(maxsize=4)
+def _build_storage(
+    backend: str,
+    local_storage_dir: str,
+    s3_bucket: str,
+    aws_region: str,
+    cloudfront_domain: str,
+    aws_access_key_id: str,
+    aws_secret_access_key: str,
+) -> Storage:
+    if backend == "s3":
         return S3Storage(
-            bucket=settings.s3_bucket,
-            region=settings.aws_region,
-            cloudfront_domain=settings.cloudfront_domain,
-            aws_access_key_id=settings.aws_access_key_id,
-            aws_secret_access_key=settings.aws_secret_access_key,
+            bucket=s3_bucket,
+            region=aws_region,
+            cloudfront_domain=cloudfront_domain,
+            aws_access_key_id=aws_access_key_id,
+            aws_secret_access_key=aws_secret_access_key,
         )
-    return LocalStorage(settings.local_storage_dir)
+    return LocalStorage(local_storage_dir)
+
+
+def get_storage() -> Storage:
+    return _build_storage(
+        settings.storage_backend,
+        settings.local_storage_dir,
+        settings.s3_bucket,
+        settings.aws_region,
+        settings.cloudfront_domain,
+        settings.aws_access_key_id,
+        settings.aws_secret_access_key,
+    )
 
 
 def scrub_log(value: str) -> str:
@@ -350,9 +368,7 @@ def content_sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-async def store(
-    storage: Storage, body: bytes | BinaryIO, key: str, content_type: str
-) -> UploadResult:
+def store(storage: Storage, body: bytes | BinaryIO, key: str, content_type: str) -> UploadResult:
     if isinstance(body, bytes):
         sha256 = content_sha256(body)
     else:
@@ -363,8 +379,10 @@ async def store(
             hasher.update(chunk)
         body.seek(0)
         sha256 = hasher.hexdigest()
-    await storage.put(body, key, content_type)
-    return UploadResult(url=storage.public_url(key), sha256=sha256, mime=content_type or None)
+    storage.put(body, key, content_type)
+    return UploadResult(
+        url=storage.public_url(key), sha256=sha256, key=key, mime=content_type or None
+    )
 
 
 def sweep_keys(keys: list[str], *, context: str) -> None:
@@ -433,7 +451,7 @@ class PreparedMedia(NamedTuple):
 def prepare_media(
     data: bytes, content_type: str, *, produce_derivatives: bool = True, strip: bool = True
 ) -> PreparedMedia:
-    """Strip metadata + (optionally) build hero/thumb JPEGs. Sync and CPU-bound, so run in a thread.
+    """Strip metadata + (optionally) build hero/thumb JPEGs.
 
     ``content_type`` is the stored type and, for an image, the output encoding
     (``strip_metadata`` re-encodes to it), which normalises machine-fetched
@@ -462,7 +480,7 @@ def prepare_media(
     return PreparedMedia(cleaned, hero, thumb, content_type, original)
 
 
-async def upload_prepared_media(prepared: PreparedMedia, key: str) -> UploadResult:
+def upload_prepared_media(prepared: PreparedMedia, key: str) -> UploadResult:
     """Upload prepared media to ``key``; the sha256 is of the cleaned original.
 
     A mid-flight failure sweeps whatever landed before re-raising, so the
@@ -472,18 +490,18 @@ async def upload_prepared_media(prepared: PreparedMedia, key: str) -> UploadResu
 
     storage = get_storage()
     if prepared.hero is None or prepared.thumb is None:
-        result = await store(storage, prepared.cleaned, key, prepared.content_type)
+        result = store(storage, prepared.cleaned, key, prepared.content_type)
         return result._replace(original_sha256=prepared.original_sha256)
 
     hero_key = derivative_key(key, "hero")
     thumb_key = derivative_key(key, "thumb")
     uploaded: list[str] = []
     try:
-        result = await store(storage, prepared.cleaned, key, prepared.content_type)
+        result = store(storage, prepared.cleaned, key, prepared.content_type)
         uploaded.append(key)
-        await store(storage, prepared.hero, hero_key, DERIVATIVE_CONTENT_TYPE)
+        store(storage, prepared.hero, hero_key, DERIVATIVE_CONTENT_TYPE)
         uploaded.append(hero_key)
-        await store(storage, prepared.thumb, thumb_key, DERIVATIVE_CONTENT_TYPE)
+        store(storage, prepared.thumb, thumb_key, DERIVATIVE_CONTENT_TYPE)
         uploaded.append(thumb_key)
     except Exception:
         sweep_keys(uploaded, context=f"partial upload of {key}")
@@ -493,7 +511,7 @@ async def upload_prepared_media(prepared: PreparedMedia, key: str) -> UploadResu
     )
 
 
-async def upload_bytes_with_optional_strip(
+def upload_bytes_with_optional_strip(
     data: bytes,
     content_type: str,
     key: str,
@@ -505,16 +523,16 @@ async def upload_bytes_with_optional_strip(
 
     Bytes-source sibling of :func:`_upload_with_optional_strip`. Images lose
     EXIF/IPTC/XMP/ICC and get hero/thumb JPEGs (``produce_derivatives``); video
-    uploads as is. The re-encode runs in a thread.
+    uploads as is.
     """
     validate_bytes(data, content_type)
-    prepared = await asyncio.to_thread(
-        prepare_media, data, content_type, produce_derivatives=produce_derivatives, strip=strip
+    prepared = prepare_media(
+        data, content_type, produce_derivatives=produce_derivatives, strip=strip
     )
-    return await upload_prepared_media(prepared, key)
+    return upload_prepared_media(prepared, key)
 
 
-async def _upload_with_optional_strip(
+def _upload_with_optional_strip(
     file: UploadFile,
     key: str,
     *,
@@ -522,8 +540,8 @@ async def _upload_with_optional_strip(
 ) -> UploadResult:
     """Dispatch a multipart upload by content type.
 
-    * **Image**: buffered (bounded by ``max_image_size``) off the event loop,
-      then :func:`upload_bytes_with_optional_strip`. ``produce_derivatives=False``
+    * **Image**: buffered (bounded by ``max_image_size``), then
+      :func:`upload_bytes_with_optional_strip`. ``produce_derivatives=False``
       for proof images, which render from the raw URL (derivatives would be
       unfetched objects locked for the bucket's Object Lock retention).
     * **Video**: streamed with no strip (it needs ffmpeg and
@@ -531,11 +549,11 @@ async def _upload_with_optional_strip(
     """
     if file.content_type in ALLOWED_IMAGE_TYPES:
         content_type = file.content_type or ""
-        raw = await asyncio.to_thread(_read_upload, file)
-        return await upload_bytes_with_optional_strip(
+        raw = _read_upload(file)
+        return upload_bytes_with_optional_strip(
             raw, content_type, key, produce_derivatives=produce_derivatives
         )
-    return await store(get_storage(), file.file, key, file.content_type or "")
+    return store(get_storage(), file.file, key, file.content_type or "")
 
 
 def _read_upload(file: UploadFile) -> bytes:
@@ -553,8 +571,7 @@ class StoredFile(NamedTuple):
 def stored_file_count(file: UploadFile) -> int:
     """How many files ``file`` stores as: a GIF's frame count, else 1.
 
-    Sync (a GIF is read and its frame headers walked), so run it in a thread. Raises
-    ``EvidenceProcessingError`` for an unreadable GIF or one past ``MAX_GIF_FRAMES``.
+    Raises ``EvidenceProcessingError`` for an unreadable GIF or one past ``MAX_GIF_FRAMES``.
     """
     if file.content_type != GIF_CONTENT_TYPE:
         return 1
@@ -573,7 +590,7 @@ def _gif_frame_filename(name: str | None, index: int, count: int) -> str | None:
 
 
 def _prepare_gif_frames(data: bytes, *, produce_derivatives: bool) -> list[PreparedMedia]:
-    """Split a GIF and prepare each frame as a PNG upload. Sync and CPU-bound.
+    """Split a GIF and prepare each frame as a PNG upload.
 
     Every frame is prepared before any is stored, so a refused frame stores nothing. Raises
     ``EvidenceProcessingError``, also for a frame over ``max_image_size`` once encoded.
@@ -595,7 +612,7 @@ def _prepare_gif_frames(data: bytes, *, produce_derivatives: bool) -> list[Prepa
     return prepared
 
 
-async def _upload_picked(
+def _upload_picked(
     file: UploadFile,
     key_for: Callable[[str | None], str],
     *,
@@ -607,27 +624,22 @@ async def _upload_picked(
     upload sweeps the frames stored before it.
     """
     if file.content_type != GIF_CONTENT_TYPE:
-        result = await _upload_with_optional_strip(
+        result = _upload_with_optional_strip(
             file, key_for(file.content_type), produce_derivatives=produce_derivatives
         )
         return [StoredFile(result, safe_original_filename(file.filename))]
-    raw = await asyncio.to_thread(_read_upload, file)
-    frames = await asyncio.to_thread(
-        _prepare_gif_frames, raw, produce_derivatives=produce_derivatives
-    )
-    storage = get_storage()
+    raw = _read_upload(file)
+    frames = _prepare_gif_frames(raw, produce_derivatives=produce_derivatives)
     stored: list[StoredFile] = []
     try:
         for index, frame in enumerate(frames):
-            result = await upload_prepared_media(frame, key_for(GIF_FRAME_CONTENT_TYPE))
+            result = upload_prepared_media(frame, key_for(GIF_FRAME_CONTENT_TYPE))
             stored.append(
                 StoredFile(result, _gif_frame_filename(file.filename, index, len(frames)))
             )
     except Exception:
-        keys = [storage.key_from_url(s.result.url) for s in stored]
         sweep_keys(
-            [k for k in keys if k is not None]
-            + [k for s in stored for k in s.result.derivative_keys],
+            [s.result.key for s in stored] + [k for s in stored for k in s.result.derivative_keys],
             context="GIF frame upload",
         )
         raise
@@ -639,18 +651,16 @@ def _source_file_key(content_type: str | None) -> str:
     return f"uploads/{uuid4()}{safe_storage_extension(content_type)}"
 
 
-async def upload_source_file(file: UploadFile) -> list[StoredFile]:
+def upload_source_file(file: UploadFile) -> list[StoredFile]:
     """One stored file, or one per frame of a GIF."""
-    return await _upload_picked(file, _source_file_key)
+    return _upload_picked(file, _source_file_key)
 
 
-async def upload_source_bytes(data: bytes, content_type: str) -> UploadResult:
-    return await upload_bytes_with_optional_strip(
-        data, content_type, _source_file_key(content_type)
-    )
+def upload_source_bytes(data: bytes, content_type: str) -> UploadResult:
+    return upload_bytes_with_optional_strip(data, content_type, _source_file_key(content_type))
 
 
-async def upload_source_copy(
+def upload_source_copy(
     data: bytes, content_type: str, original_sha256: str | None = None
 ) -> UploadResult:
     """A new object under ``uploads/``: the proof's own object stays where it is, under the
@@ -659,14 +669,14 @@ async def upload_source_copy(
     source image has.
     """
     validate_bytes(data, content_type)
-    prepared = await asyncio.to_thread(prepare_media, data, content_type, strip=False)
-    return await upload_prepared_media(
+    prepared = prepare_media(data, content_type, strip=False)
+    return upload_prepared_media(
         prepared._replace(original_sha256=original_sha256), _source_file_key(content_type)
     )
 
 
 def read_stored_bytes(key: str) -> bytes:
-    """The whole object at ``key``. Sync; only for objects bounded by the file limits."""
+    """The whole object at ``key``. Only for objects bounded by the file limits."""
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp) / "object"
         get_storage().get_to_path(key, dest)
@@ -681,18 +691,32 @@ def detected_media_key(event_id: UUID, content_type: str) -> str:
     return f"detected/{event_id}/{uuid4()}{ext}"
 
 
-async def upload_proof_image(file: UploadFile, user_id: UUID) -> list[StoredFile]:
+def proof_image_key(user_id: UUID, content_type: str | None) -> str:
+    """Storage key for a proof image under the uploader's prefix."""
+    return f"proof/{user_id}/{uuid4()}{safe_storage_extension(content_type)}"
+
+
+def upload_proof_bytes(
+    data: bytes, content_type: str, user_id: UUID, *, strip: bool = True
+) -> UploadResult:
+    """Validate, strip, and upload proof image bytes with no derivatives."""
+    return upload_bytes_with_optional_strip(
+        data,
+        content_type,
+        proof_image_key(user_id, content_type),
+        produce_derivatives=False,
+        strip=strip,
+    )
+
+
+def upload_proof_image(file: UploadFile, user_id: UUID) -> list[StoredFile]:
     """Inline image embedded in a proof body, under a per-user prefix; a GIF stores one per frame.
 
     Always an image (intake rejects the rest). Skips derivatives: the image
     renders from the raw URL, so hero/thumb would be unfetched objects locked
     for the bucket's Object Lock retention.
     """
-
-    def key_for(content_type: str | None) -> str:
-        return f"proof/{user_id}/{uuid4()}{safe_storage_extension(content_type)}"
-
-    return await _upload_picked(file, key_for, produce_derivatives=False)
+    return _upload_picked(file, lambda ct: proof_image_key(user_id, ct), produce_derivatives=False)
 
 
 # Objects under this prefix are profile pictures this codebase minted; it
@@ -719,32 +743,30 @@ def avatar_key(owner_id: UUID) -> str:
     return f"{AVATAR_KEY_PREFIX}{owner_id}/{uuid4()}.jpg"
 
 
-async def upload_avatar_image(file: UploadFile, owner_id: UUID) -> UploadResult:
+def upload_avatar_image(data: bytes, content_type: str | None, owner_id: UUID) -> UploadResult:
     """Store one profile picture for an analyst or an organization. Images only (nothing would resize a video).
 
-    Raises ``ValueError``; the router maps it to a 422.
+    Raises ``ValueError``; the service maps it to a 422.
     """
-    content_type = file.content_type or ""
-    if content_type not in ALLOWED_IMAGE_TYPES:
+    resolved_type = content_type or ""
+    if resolved_type not in ALLOWED_IMAGE_TYPES:
         raise ValueError("Images only.")
-    validate_file(file)
+    validate_bytes(data, resolved_type)
     from app.services.evidence_processing import (
         MAX_AVATAR_DECODED_PIXELS,
         THUMBNAIL_MAX_DIM,
         make_jpeg_derivative,
-        strip_metadata,
     )
 
-    # One stripped JPEG fit to ``THUMBNAIL_MAX_DIM``, no siblings: avatars render at 44 px or
-    # smaller, so derivatives would be unfetched objects locked for the Object Lock retention.
-    def _render() -> bytes:
-        cleaned = strip_metadata(
-            _read_upload(file), content_type, max_pixels=MAX_AVATAR_DECODED_PIXELS
-        )
-        return make_jpeg_derivative(cleaned, content_type, THUMBNAIL_MAX_DIM)
-
-    data = await asyncio.to_thread(_render)
-    return await store(get_storage(), data, avatar_key(owner_id), "image/jpeg")
+    # Single-pass decode, EXIF transpose, metadata clear, resize, and JPEG encode; no siblings
+    # because avatars render at 44 px or smaller and Object Lock retains every written object.
+    rendered = make_jpeg_derivative(
+        data,
+        resolved_type,
+        THUMBNAIL_MAX_DIM,
+        max_pixels=MAX_AVATAR_DECODED_PIXELS,
+    )
+    return store(get_storage(), rendered, avatar_key(owner_id), "image/jpeg")
 
 
 # 255: common filesystem-name max (NTFS / ext4), above any camera filename.

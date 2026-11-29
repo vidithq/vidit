@@ -1,38 +1,67 @@
-"""Event lifecycle orchestration over the unified event model.
-
-One module per verb over shared modules. A verb module imports shared modules,
-a shared module imports only other shared modules, ``errors`` imports no sibling, and
-no verb module imports another.
-
-* ``errors``, ``coordinates``, ``sources``, ``rules``: shared.
-* ``readiness``: the stored-row publish floor of a detection as one SQL predicate.
-* ``create``, ``request``, ``revision``, ``closure``: one per verb.
-"""
+"""Event lifecycle orchestration and read queries over the unified event model."""
 
 from __future__ import annotations
 
-from .closure import close
 from .coordinates import validate_coordinates
-from .create import create_with_evidence
 from .errors import EventStateError, InvalidCoordinatesError
-from .readiness import DetectionReadiness, detection_ready_predicate
-from .request import (
+from .lifecycle import (
     ImportProvenance,
+    close,
+    create_with_evidence,
+    credit_geolocator,
+    save_version,
     stamp_provenance,
     submit_request,
     update_request,
 )
-from .revision import save_version
+from .queries import (
+    CARD_LOADS,
+    CREDIT_LOAD,
+    DETAIL_LOADS,
+    SOURCE_LOAD,
+    SOURCE_RELATIONS,
+    build_event_list,
+    build_event_read,
+    build_version_read,
+    get_event_detail,
+    get_points,
+    list_detections,
+    list_events,
+    list_possible_duplicates,
+    readable_events,
+    resolve_live_event,
+    resolve_readable_event,
+    serialize_event,
+)
+from .readiness import DetectionReadiness, detection_ready_predicate
 
 __all__ = [
+    "CARD_LOADS",
+    "CREDIT_LOAD",
+    "DETAIL_LOADS",
     "DetectionReadiness",
     "EventStateError",
     "ImportProvenance",
     "InvalidCoordinatesError",
+    "SOURCE_LOAD",
+    "SOURCE_RELATIONS",
+    "build_event_list",
+    "build_event_read",
+    "build_version_read",
     "close",
     "create_with_evidence",
+    "credit_geolocator",
     "detection_ready_predicate",
+    "get_event_detail",
+    "get_points",
+    "list_detections",
+    "list_events",
+    "list_possible_duplicates",
+    "readable_events",
+    "resolve_live_event",
+    "resolve_readable_event",
     "save_version",
+    "serialize_event",
     "stamp_provenance",
     "submit_request",
     "update_request",

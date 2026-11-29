@@ -8,7 +8,6 @@ unmarking, and becoming anonymously visible.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import uuid
 
@@ -131,7 +130,7 @@ def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_cod
         )
         assert accepted.status_code == 202, accepted.text
         assert accepted.json()["status"] == "queued"
-        assert asyncio.run(archive_jobs.run_once(db)) == 1  # the worker pass
+        assert archive_jobs.run_once(db) == 1  # the worker pass
 
         polled = client.get(
             f"/api/v1/events/import-archive/{accepted.json()['id']}", headers=auth_headers

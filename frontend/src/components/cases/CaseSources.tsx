@@ -14,19 +14,13 @@ import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { useMutation } from "@/hooks/useMutation";
 import { addCaseSource, removeCaseSource } from "@/lib/cases";
 import {
-  CAPTURE_DEVICE_LABELS,
-  CAPTURE_DEVICES,
+  CAPTURE_DEVICE_OPTIONS,
   SOURCE_TITLE_MAX_LEN,
   SOURCE_URL_MAX_LEN,
   sourceName,
   type CaptureDevice,
   type Source,
 } from "@/lib/sources";
-
-const CAPTURE_DEVICE_OPTIONS = CAPTURE_DEVICES.map((value) => ({
-  value,
-  label: CAPTURE_DEVICE_LABELS[value],
-}));
 
 /**
  * Collected sources attached directly to a case (`case_sources`). Hidden for non-owners when empty.
@@ -171,6 +165,7 @@ export function CaseSources({
                 <FieldLabel label="Capture device" htmlFor="case_source_device" />
                 <OptionSearch
                   single
+                  clearable
                   id="case_source_device"
                   aria-label="Collected source capture device"
                   placeholder="Search capture devices"

@@ -17,6 +17,7 @@ from geoalchemy2.elements import WKBElement
 from sqlalchemy import delete, exists
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.urls import safe_link_href
 from app.models.case import CaseSource
 from app.models.event import Event
 from app.models.media import Media
@@ -46,7 +47,7 @@ from app.schemas.source import (
 from app.services import uploads, versions
 from app.services.evidence_intake import StoredObject, media_objects
 from app.services.imagery import LinkCheck, source_warnings
-from app.services.sanitize import safe_link_href
+from app.services.sanitize import extract_image_srcs
 from app.services.source_archive import (
     SnapshotRejected,
     _normalised_target,
@@ -258,6 +259,25 @@ def planned_floor(planned: list[PlannedSource]) -> list[tuple[SourceRole | None,
     return [(p.spec.role, p.has_file) for p in planned]
 
 
+def publish_floor_missing(
+    *,
+    conflicts: Iterable[Any],
+    sources: Iterable[tuple[SourceRole | None, bool]],
+    proof_html: str | None,
+) -> list[str]:
+    """Names of missing publication-floor requirements for warnings on an import."""
+    missing: list[str] = []
+    if not any(True for _ in conflicts):
+        missing.append("conflict")
+    try:
+        check_publish_floor(sources)
+    except (SourceRequiredError, SourceFileRequiredError):
+        missing.append("direct or indirect source file")
+    if not proof_html or not extract_image_srcs(proof_html):
+        missing.append("proof image")
+    return missing
+
+
 def _link_rows(source: Source, links: list[_CleanLink]) -> list[SourceLink]:
     """The new link rows; a re-posted copy keeps the ``archived_at`` it was recorded at."""
     stored = {link.url: link for link in source.links}
@@ -409,18 +429,26 @@ def file_source(
     uploader: User,
     upload_id: uuid.UUID | None,
     copy_of: Media | None,
+    staged_uploads: dict[uuid.UUID, Upload] | None = None,
 ) -> Source:
     """Stage a new source outside an event write, such as a site source: its links and its file.
     Not committed."""
     cleaned = _clean_links(links, require_link=True)
-    staged = uploads.take_uploads(
-        db, uploader=uploader, upload_ids=[upload_id] if upload_id else []
-    )
+    if upload_id is None:
+        upload = None
+    elif staged_uploads is not None:
+        upload = staged_uploads.pop(upload_id, None)
+        if upload is None:
+            raise uploads.UploadNotFoundError(
+                f"A source names an upload that does not exist: {upload_id}"
+            )
+    else:
+        upload = uploads.take_uploads(db, uploader=uploader, upload_ids=[upload_id]).get(upload_id)
     source.links = _link_rows(source, cleaned)
     _attach_file(
         db,
         source,
-        upload=staged.get(upload_id) if upload_id else None,
+        upload=upload,
         copy_of=copy_of,
     )
     db.add(source)

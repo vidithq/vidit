@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // jsdom cannot mount the draw canvas (WebGL).
-vi.mock("@/components/map/ZoneDrawMap", () => ({ default: () => <div data-testid="draw-map" /> }));
+vi.mock("@/components/map/ZoneDrawMap", () => import("@/test/zoneDrawMapStub"));
 
 import type { DrawState, Position } from "@/lib/siteZone";
 import { ZoneEditor, useDrawHistory } from "./ZoneEditor";

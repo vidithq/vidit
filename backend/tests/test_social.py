@@ -17,6 +17,7 @@ from shapely.geometry import Point
 from sqlalchemy import event, text
 from sqlalchemy.exc import IntegrityError
 
+from app.core.constants import MAX_PAGE_SIZE
 from app.database import engine
 from app.models.event import (
     STATUS_CLOSED,
@@ -28,12 +29,11 @@ from app.models.event import (
 )
 from app.models.follow import Follow
 from app.models.media import Media
-from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.user import User
 from app.services import social as social_service
 from app.services.event_filters import EventFilters
-from app.services.pagination import MAX_PAGE_SIZE, encode_cursor
+from app.services.pagination import encode_cursor
 from tests._fixtures import client, fake_sha256, make_detection, make_event
 from tests.conftest import login_as
 
@@ -167,24 +167,19 @@ def test_follow_swallows_integrity_error_from_concurrent_race(db, make_user, mon
 
 
 def _make_request(db, *, requester: User, title: str = "Help", at: datetime | None = None) -> Event:
-    request = Event(
-        owner_id=requester.id,
-        requested_by_id=requester.id,
+    request = make_event(
+        db,
+        author=requester,
+        lat=None,
+        lng=None,
+        occurred_date=None,
         title=title,
-        event_sources=[
-            EventSource(
-                role="direct",
-                position=0,
-                source=Source(
-                    capture_device=None,
-                    links=[SourceLink(url="https://example.com/ask")],
-                ),
-            )
-        ],
         status=STATUS_REQUESTED,
-        requested_at=at or datetime.now(UTC),
+        at=at,
+        source_url="https://example.com/ask",
+        capture_device=None,
     )
-    db.add(request)
+    request.requested_by_id = requester.id
     db.commit()
     db.refresh(request)
     return request

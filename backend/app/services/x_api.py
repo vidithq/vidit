@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 _API_BASE = "https://api.x.com/2"
 _HTTP_TIMEOUT_S = 15.0
+_WEBHOOK_TIMEOUT_S = 30.0
 _USER_AGENT = "vidit-bot/1.0"
 # The page cap stops a runaway backlog from looping a paid call. The timeline
 # pages newest-first, so past the cap the OLDEST mentions are dropped for good
@@ -304,3 +305,54 @@ def post_reply(
     if not isinstance(tweet_id, str):
         raise XApiError("reply created but no tweet id in response")
     return tweet_id
+
+
+def _webhook_raw_request(
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str],
+    json_body: dict[str, object] | None = None,
+    client: httpx.Client | None = None,
+) -> tuple[int, str]:
+    if client is None:
+        with httpx.Client(timeout=_WEBHOOK_TIMEOUT_S) as own_client:
+            resp = own_client.request(method, url, json=json_body, headers=headers)
+    else:
+        resp = client.request(method, url, json=json_body, headers=headers)
+    return resp.status_code, resp.text
+
+
+def webhook_bearer_request(
+    method: str,
+    path: str,
+    *,
+    bearer_token: str,
+    json_body: dict[str, object] | None = None,
+    client: httpx.Client | None = None,
+) -> tuple[int, str]:
+    """Run one app-only X webhook CRUD call and return ``(status_code, text)``."""
+    return _webhook_raw_request(
+        method,
+        f"{_API_BASE}{path}",
+        headers={"Authorization": f"Bearer {bearer_token}"},
+        json_body=json_body,
+        client=client,
+    )
+
+
+def webhook_user_request(
+    method: str,
+    path: str,
+    *,
+    credentials: OAuth1Credentials,
+    client: httpx.Client | None = None,
+) -> tuple[int, str]:
+    """Run one OAuth 1.0a user-context X webhook subscription call and return ``(status_code, text)``."""
+    url = f"{_API_BASE}{path}"
+    return _webhook_raw_request(
+        method,
+        url,
+        headers={"Authorization": _oauth1_header(method, url, credentials)},
+        client=client,
+    )

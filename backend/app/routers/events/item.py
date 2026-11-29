@@ -2,27 +2,12 @@
 
 import uuid
 
-from fastapi import (
-    APIRouter,
-    HTTPException,
-    Query,
-    Request,
-    Response,
-)
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
-from app.models.event import Event, EventVersion
+from app.models.event import EventVersion
 from app.ratelimit import authenticated_read_quota, limiter
-from app.routers.events._common import (
-    DETAIL_LOADS,
-    build_event_read,
-    build_version_read,
-    event_form_from,
-    readable_events,
-    resolve_live_event,
-    resolve_readable_event,
-)
+from app.routers._pagination import paged
 from app.schemas.case import CaseMembershipRead
 from app.schemas.event import (
     EventCloseRequest,
@@ -35,46 +20,17 @@ from app.schemas.event import (
 from app.services import cases as cases_service
 from app.services import events as events_service
 from app.services import versions as versions_service
-from app.services.geolocator_credit import has_pending_invite
-from app.services.pagination import (
-    decode_ordinal_cursor,
-    encode_ordinal_cursor,
-    page_size,
-    paged,
-)
+from app.services.pagination import decode_ordinal_cursor, encode_ordinal_cursor, page_size
 
 router = APIRouter()
-
-
-def _serialize_event(db: Session, geo: Event) -> EventRead:
-    read = build_event_read(geo)
-    read.version_zero = versions_service.version_zero(db, geo)
-    return read
 
 
 @router.get("/{event_id}", response_model=EventRead)
 @authenticated_read_quota
 @limiter.limit("120/minute")
 def get_event(request: Request, event_id: uuid.UUID, db: DB, current_user: OptionalUser):
-    """The detail read.
-
-    A withheld event (``hidden_at``) answers 404 for everyone but an admin,
-    who must read what was taken down to judge the report.
-    """
-    geo = (
-        db.query(Event)
-        .options(*DETAIL_LOADS)
-        .filter(Event.id == event_id, *readable_events(current_user))
-        .first()
-    )
-    if geo is None:
-        raise HTTPException(status_code=404, detail="Event not found")
-    read = _serialize_event(db, geo)
-    if current_user is not None:
-        read.viewer_invite_pending = has_pending_invite(
-            db, event_id=geo.id, user_id=current_user.id
-        )
-    return read
+    """The detail read."""
+    return events_service.get_event_detail(db, event_id=event_id, current_user=current_user)
 
 
 @router.put("/{event_id}/request", response_model=EventRead)
@@ -87,17 +43,16 @@ def update_event_request(
     db: DB,
 ):
     """Correct an open request, overwriting it in place (owner-only)."""
-    # The service re-checks ownership and status under the row lock (race-free).
-    geo = resolve_live_event(db, event_id)
+    geo = events_service.resolve_live_event(db, event_id)
     edited = events_service.update_request(
         db,
         geo=geo,
         current_user=current_user,
-        form=event_form_from(body),
+        form=body,
         lat=body.lat,
         lng=body.lng,
     )
-    return _serialize_event(db, edited)
+    return events_service.serialize_event(db, edited)
 
 
 @router.post("/{event_id}/versions", response_model=EventRead)
@@ -110,20 +65,19 @@ def save_event_version(
     db: DB,
 ):
     """Publish a request or a detection, or correct a published event, filing a version."""
-    # The service re-checks ownership and status under the row lock (race-free).
-    geo = resolve_live_event(db, event_id)
+    geo = events_service.resolve_live_event(db, event_id)
     edited = events_service.save_version(
         db,
         geo=geo,
         current_user=current_user,
-        form=event_form_from(body),
+        form=body,
         lat=body.lat,
         lng=body.lng,
         note=body.note,
         expected_version=body.version_no,
         geolocator_invites=[invite.username for invite in body.geolocator_invites],
     )
-    return _serialize_event(db, edited)
+    return events_service.serialize_event(db, edited)
 
 
 @router.get("/{event_id}/versions", response_model=EventVersionList)
@@ -139,7 +93,7 @@ def list_event_versions(
     cursor: Cursor = None,
 ):
     """The event's superseded versions, newest first."""
-    geo = resolve_readable_event(db, event_id, current_user)
+    geo = events_service.resolve_readable_event(db, event_id, current_user)
 
     size = page_size(limit)
     window = versions_service.list_versions(
@@ -151,7 +105,7 @@ def list_event_versions(
     )
     rows = paged(request, response, window, size, lambda r: encode_ordinal_cursor(r.version_no))
     return EventVersionList(
-        items=[build_version_read(row) for row in rows],
+        items=[events_service.build_version_read(row) for row in rows],
         total=versions_service.count_versions(db, EventVersion, geo.id),
     )
 
@@ -163,18 +117,18 @@ def get_event_version(
     request: Request, event_id: uuid.UUID, version_no: int, db: DB, current_user: OptionalUser
 ):
     """One superseded version of an event, by its number."""
-    geo = resolve_readable_event(db, event_id, current_user)
+    geo = events_service.resolve_readable_event(db, event_id, current_user)
     row = versions_service.get_version(db, EventVersion, geo.id, version_no)
     if row is None:
         raise HTTPException(status_code=404, detail="Version not found")
-    return build_version_read(row)
+    return events_service.build_version_read(row)
 
 
 @router.get("/{event_id}/cases", response_model=list[CaseMembershipRead])
 @limiter.limit("120/minute")
 def list_event_cases(request: Request, event_id: uuid.UUID, current_user: CurrentUser, db: DB):
     """Your cases, each saying whether this event is already on it."""
-    geo = resolve_live_event(db, event_id)
+    geo = events_service.resolve_live_event(db, event_id)
     cases_service.ensure_credited(db, event_id=geo.id, user=current_user)
     return cases_service.list_memberships(db, owner=current_user, event_id=geo.id)
 
@@ -189,8 +143,8 @@ def close_event(
     db: DB,
 ):
     """Close an event: withdraw, reject or retract it (owner-only)."""
-    geo = resolve_live_event(db, event_id)
+    geo = events_service.resolve_live_event(db, event_id)
     closed = events_service.close(
         db, geo=geo, current_user=current_user, close_reason=body.close_reason
     )
-    return _serialize_event(db, closed)
+    return events_service.serialize_event(db, closed)

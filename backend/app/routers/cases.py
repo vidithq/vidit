@@ -8,9 +8,10 @@ import uuid
 
 from fastapi import APIRouter, Query, Request, Response, status
 
+from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
 from app.ratelimit import authenticated_read_quota, limiter
-from app.routers.events._common import build_event_list
+from app.routers._pagination import paged
 from app.schemas.case import (
     CaseBulkAdd,
     CaseBulkAddResult,
@@ -25,16 +26,14 @@ from app.schemas.case import (
 from app.schemas.event import EventList
 from app.schemas.source import SourceRead
 from app.services import cases as cases_service
-from app.services import cases_bulk
+from app.services.events.queries import build_event_list
 from app.services.events.sources import build_source_read
 from app.services.pagination import (
-    MAX_PAGE_SIZE,
     decode_chronological_cursor,
     decode_cursor,
     encode_chronological_cursor,
     encode_cursor,
     page_size,
-    paged,
 )
 
 router = APIRouter()
@@ -64,7 +63,7 @@ def count_collectable_matches(
     request: Request, body: SearchMatch, db: DB, current_user: CurrentUser
 ) -> CollectableCount:
     """Count your events a search lists in its Geolocations group that a case can hold."""
-    return CollectableCount(total=cases_bulk.count_matches(db, match=body, user=current_user))
+    return CollectableCount(total=cases_service.count_matches(db, match=body, user=current_user))
 
 
 @router.post("/collectable-events", response_model=list[EventList])
@@ -81,7 +80,7 @@ def list_collectable_matches(
 ) -> list[EventList]:
     """Page through the events ``POST /cases/collectable-count`` counts, newest first."""
     size = page_size(limit)
-    window = cases_bulk.list_matches(
+    window = cases_service.list_matches(
         db,
         match=body,
         user=current_user,
@@ -212,7 +211,7 @@ def add_events_to_case(
 ) -> CaseBulkAddResult:
     """Put many of your events on one of your cases, by id or by search, in one write."""
     case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
-    outcome = cases_bulk.add_events(
+    outcome = cases_service.add_events(
         db,
         case=case,
         user=current_user,

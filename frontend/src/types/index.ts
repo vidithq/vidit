@@ -1,13 +1,10 @@
-import type { components } from "@/lib/api-types";
+import type { components, operations } from "@/lib/api-types";
 
 /** Profile links: each value is a handle or a URL; the frontend renders an anchor only when it
- * sniffs an http scheme. Aliased from the per-platform backend schema (the read payloads
- * declare a loose map). */
-export type ExternalLinks = components["schemas"]["ExternalLinks"];
+ * sniffs an http scheme. */
+export type ExternalLinks = components["schemas"]["ExternalLinksRead"];
 
-export type User = Omit<components["schemas"]["UserRead"], "external_links"> & {
-  external_links: ExternalLinks;
-};
+export type User = components["schemas"]["UserRead"];
 
 export type AuthorRef = components["schemas"]["AuthorRef"];
 
@@ -36,8 +33,13 @@ export type DetectedVia = NonNullable<components["schemas"]["EventRead"]["detect
 /** Compact point from /events/points: [id, lat, lng, occurred_date, added_date, detected]. Dates
  *  are ISO `YYYY-MM-DD`; `occurred_date` is null when unknown (the scrubber skips such points).
  *  `detected` is 1 for a machine detection, 0 for geolocated. Every point has coordinates. */
-export type MapPoint = [string, number, number, string | null, string, 0 | 1];
+export type MapPoint =
+  operations["list_points_api_v1_events_points_get"]["responses"][200]["content"]["application/json"][number];
 
+/** Index of `occurred_date` in the `MapPoint` tuple. */
+export const POINT_OCCURRED_DATE = 3;
+/** Index of `added_date` in the `MapPoint` tuple. */
+export const POINT_ADDED_DATE = 4;
 /** Index of the ``detected`` flag in the `MapPoint` tuple. */
 export const POINT_DETECTED_FLAG = 5;
 
@@ -67,6 +69,7 @@ export type EventDetail = Omit<components["schemas"]["EventRead"], "viewer_invit
  *  holds; `edited_by` / `created_at` / `note` belong to the edit that superseded it (see
  *  `lib/events.ts::eventVersions`). `snapshot` is the editable state then, `{}` when `redacted`. */
 export type EventVersion = components["schemas"]["EventVersionRead"];
+export type EventSnapshot = components["schemas"]["EventSnapshotRead"];
 
 /** One source link's archived copy (snapshot URL, provider, when it was recorded). Null means
  *  no copy recorded. */
@@ -76,7 +79,7 @@ export type ArchivedLink = components["schemas"]["ArchivedLinkRead"];
 export type EventListItem = components["schemas"]["EventList"];
 
 /** Each hit's `*_highlight` field wraps matches in STX / ETX bytes (U+0002 / U+0003); see
- * `lib/search.ts::splitHighlights`. Rendered as `<mark>` client side, so no raw HTML crosses
+ * `lib/format.ts::splitHighlights`. Rendered as `<mark>` client side, so no raw HTML crosses
  * the API (XSS-safe). */
 export type SearchEventHit = components["schemas"]["SearchEventHit"];
 

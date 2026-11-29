@@ -10,6 +10,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.constants import ImageryKind, ProviderGroup, SourceWarningCode
 from app.models.media import MediaKind, MediaRole
 from app.models.source import (
     SOURCE_TITLE_MAX_LENGTH,
@@ -21,7 +22,6 @@ from app.models.source import (
 from app.schemas.media import MediaRead
 from app.schemas.osa import OsaUrl, UtcDatetime
 from app.schemas.tag import TagRead
-from app.services.imagery import ImageryKind, ProviderGroup, SourceWarningCode
 
 SourceUrl = OsaUrl
 
@@ -40,6 +40,8 @@ class CoordsRead(BaseModel):
 
 class CoordsCreate(BaseModel):
     """One WGS84 point as a write takes it; the service checks the ranges."""
+
+    model_config = ConfigDict(extra="forbid")
 
     lat: float
     lng: float

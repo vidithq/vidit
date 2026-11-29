@@ -307,6 +307,23 @@ def test_a_context_link_settles_no_source_and_lands_as_context():
     ]
 
 
+def test_telegram_link_variants_deduplicate_on_canonical_post():
+    detection = single_detection(
+        [
+            _rec(
+                text="Geolocated 48.012345, 37.802411",
+                external_sources=[
+                    SourceLink(url="https://www.t.me/Chan/351?single"),
+                    SourceLink(url="https://t.me/chan/351?comment=9"),
+                ],
+            )
+        ]
+    )
+    assert detection.source_url == "https://www.t.me/Chan/351?single"
+    assert detection.warnings == []
+    assert detection.secondary_sources == []
+
+
 def test_a_thread_with_only_context_links_misses_its_source():
     detection = single_detection(
         [

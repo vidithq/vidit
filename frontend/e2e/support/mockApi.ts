@@ -63,6 +63,7 @@ const ROUTES: [RegExp, unknown][] = [
   [/^\/auth\/me$/, SIGNED_IN_USER],
   [/^\/auth\/login$/, SIGNED_IN_USER],
   [/^\/auth\/tokens$/, { items: [] }],
+  [/^\/admin\/organizations$/, []],
   [/^\/events\/detections$/, EMPTY_DETECTIONS],
   [/^\/users\/me\/preferences$/, DEFAULT_PREFERENCES],
   [
@@ -84,6 +85,7 @@ const ROUTES: [RegExp, unknown][] = [
   [/^\/events\/points$/, []],
   [/^\/feed$/, FEED_ITEMS],
   [/^\/search$/, EMPTY_SEARCH],
+  [/^\/search\/authors$/, { authors: [] }],
   [/^\/search\/sections$/, SEARCH_SECTIONS],
   // The timelines of search, the feed and the Requests board.
   [/^\/(search|feed)\/dates$/, DATE_HISTOGRAM],
@@ -96,12 +98,18 @@ const ROUTES: [RegExp, unknown][] = [
   [new RegExp(`^/events/${EVENT_ID}$`), EVENT],
   [
     new RegExp(`^/events/${EVENT_ID}/approvals$`),
-    { items: EVENT_APPROVALS, viewer_can_approve: false },
+    {
+      items: EVENT_APPROVALS,
+      viewer_can_approve: false,
+      eligible_organizations: [],
+      viewer_can_request_approval: false,
+    },
   ],
   // The event's site links: none, so the page shows no Sites block.
   [new RegExp(`^/events/${EVENT_ID}/site-links$`), []],
-  // The owner's pending invitations, which the edit page's Geolocators card reads.
+  // The owner's pending invitations and open approval requests on the shared event.
   [new RegExp(`^/events/${EVENT_ID}/geolocator-invites$`), []],
+  [new RegExp(`^/events/${EVENT_ID}/approval-requests$`), []],
   // The case page: its header, then the one page of items the map and
   // the list both read.
   [new RegExp(`^/cases/${CASE_ID}$`), CASE],
@@ -109,8 +117,10 @@ const ROUTES: [RegExp, unknown][] = [
     new RegExp(`^/cases/${CASE_ID}/events$`),
     [COLLECTED_EVENT, SECOND_COLLECTED_EVENT],
   ],
-  // The site page and its forms: the site, which the signed-in analyst owns, and its unlinked
-  // neighbours, one of them the analyst's own. The imagery provider check answers no provider.
+  // The site page, map sites overlay, suggestions and its forms: the site, which the signed-in
+  // analyst owns. The imagery provider check answers no provider.
+  [/^\/sites$/, []],
+  [/^\/sites\/suggestions$/, []],
   [new RegExp(`^/sites/${SITE_ID}$`), SITE],
   [/^\/sources\/check$/, { links: [], warnings: [] }],
   // The organization page as its org manager reads it.
@@ -140,29 +150,23 @@ const ROUTES: [RegExp, unknown][] = [
 /** The prefix `lib/api.ts` puts in front of every path it requests. */
 const API_PATH_PREFIX = new URL(API_BASE_URL).pathname;
 
-function bodyFor(path: string): unknown {
+function bodyFor(method: string, path: string): unknown {
   for (const [pattern, body] of ROUTES) {
     if (pattern.test(path)) return body;
   }
-  // A path none of the four golden paths reaches today. An empty list keeps a
-  // page that grows a new call from painting an error banner over the layout
-  // under measurement: this suite measures geometry, and a missing fixture is
-  // not a layout failure. The warning names it, so a spec that starts
-  // measuring an empty section says so in the run log rather than passing
-  // quietly on a fixture nobody wrote.
-  console.warn(`mockApi: no fixture for ${path}, answering with an empty list`);
-  return [];
+  throw new Error(`mockApi: no fixture for ${method} ${path}`);
 }
 
 async function fulfilApiRequest(route: Route): Promise<void> {
-  const path = new URL(route.request().url()).pathname.replace(
+  const request = route.request();
+  const path = new URL(request.url()).pathname.replace(
     API_PATH_PREFIX,
     "",
   );
   await route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify(bodyFor(path)),
+    body: JSON.stringify(bodyFor(request.method(), path)),
   });
 }
 

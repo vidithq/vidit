@@ -4,6 +4,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from app.schemas.organization import OrganizationMembershipRead
+from app.schemas.user import ExternalLinksRead
 
 
 class UserProfile(BaseModel):
@@ -17,7 +18,7 @@ class UserProfile(BaseModel):
     username: str
     bio: str | None
     avatar_url: str | None
-    external_links: dict[str, str | None]
+    external_links: ExternalLinksRead
     created_at: datetime
     followers_count: int
     following_count: int

@@ -1,62 +1,33 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ANA } from "@/test/auth";
-import type { Site, SiteSource } from "@/lib/sites";
+import type { Site } from "@/lib/sites";
+import { userRow } from "@/test/auth";
+import { siteRow, siteSource } from "@/test/site";
 
 import { apiFetch } from "@/test/apiStub";
-
-const mocks = vi.hoisted(() => ({
-  admin: true,
-}));
+import { authState } from "@/test/authStub";
 
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "u2", username: "bo" } }),
-}));
-vi.mock("@/contexts/AdminContext", () => ({
-  useAdmin: () => ({ isAdmin: mocks.admin, loading: false }),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import { useSiteActions } from "./useSiteActions";
 
-const SOURCE: SiteSource = {
+const SOURCE = siteSource({
   id: "s1",
   title: "Pass",
-  role: "context",
-  capture_device: "satellite",
   captured_at: "2026-09-07T09:00:00Z",
-  capture_position: null,
-  is_graphic: false,
-  links: [],
-  tags: [],
-  media: null,
-  warnings: [],
-  provider: null,
-  note: null,
-  author: { id: "u2", username: "bo" },
-  created_at: "2026-10-01T00:00:00Z",
-};
+  author: { id: "u2", username: "bo", avatar_url: null },
+});
 
-const SITE: Site = {
+const SITE = siteRow({
   id: "site-1",
-  name: "Depot",
-  kind: "depot",
   zone: { type: "Polygon", coordinates: [] },
   centroid: { lat: 48, lng: 37 },
-  contour_id: "c1",
-  last_source: null,
-  latest_link_effect: null,
-  media: null,
-  owner: ANA,
-  version_no: 1,
-  hidden_at: null,
   sources: [SOURCE],
   contours: [],
-  linked_events: [],
   created_at: "2026-01-06T00:00:00Z",
-  updated_at: "2026-09-08T00:00:00Z",
-};
+});
 
 function Actions({ site, onChanged }: { site: Site; onChanged: () => void }) {
   const { pinned, panels, sourceControls } = useSiteActions({ site, onChanged });
@@ -71,7 +42,8 @@ function Actions({ site, onChanged }: { site: Site; onChanged: () => void }) {
 
 beforeEach(() => {
   apiFetch.mockResolvedValue({});
-  mocks.admin = true;
+  authState.user = userRow({ id: "u2", username: "bo" });
+  authState.isAdmin = true;
 });
 
 describe("useSiteActions", () => {
@@ -106,7 +78,7 @@ describe("useSiteActions", () => {
   });
 
   it("removes its filer's source on the second click, and shows a refusal in the panels", async () => {
-    mocks.admin = false;
+    authState.isAdmin = false;
     apiFetch.mockRejectedValue(new Error("The source carries a contour"));
     render(<Actions site={SITE} onChanged={vi.fn()} />);
 

@@ -58,6 +58,8 @@ _body  # main.py enforce_request_body_size
 _is_machine_detection_expression  # models/event.py Event
 # The SQL half of ``Event.is_graphic``, bound the same way.
 _is_graphic_expression  # models/event.py Event
+# The SQL half of ``User.is_live``, bound the same way.
+_is_live_expression  # models/user.py User
 
 # ── SQLAlchemy declarative configuration ──────────────────────────────────────
 # Read by DeclarativeBase when the subclass is created.

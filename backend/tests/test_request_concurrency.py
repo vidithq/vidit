@@ -9,6 +9,7 @@ services never import ``app.main`` and keep waiting.
 from __future__ import annotations
 
 import inspect
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -59,6 +60,7 @@ def test_an_engine_outside_the_api_waits_on_locks():
     result = subprocess.run(
         [sys.executable, "-c", probe],
         cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "DATABASE_URL": engine.url.render_as_string(hide_password=False)},
         capture_output=True,
         text=True,
         timeout=60,

@@ -8,6 +8,7 @@ import json
 import posixpath
 import re
 import zipfile
+import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -25,6 +26,7 @@ MAX_OSA_ZIP_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 MAX_OSA_ZIP_FILES = 500
 _MAX_ZIP_COMPRESSION_RATIO = 100
 _MIN_RATIO_CHECK_BYTES = 1024 * 1024
+_ZIP_CHUNK_BYTES = 64 * 1024
 _ZIP_MAGIC = b"PK\x03\x04"
 
 
@@ -80,6 +82,15 @@ def _check_entry_name(name: str) -> None:
         raise InvalidOsaArchiveError(f"Unsafe archive entry path: {name!r}")
 
 
+def _check_compression_ratio(info: zipfile.ZipInfo, size: int) -> None:
+    if size >= _MIN_RATIO_CHECK_BYTES and (
+        info.compress_size <= 0 or (size / info.compress_size) > _MAX_ZIP_COMPRESSION_RATIO
+    ):
+        raise InvalidOsaArchiveError(
+            f"Archive entry {info.filename!r} exceeds the compression ratio guard"
+        )
+
+
 def _check_zip_safety(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
     infos = archive.infolist()
     if len(infos) > MAX_OSA_ZIP_FILES:
@@ -87,6 +98,7 @@ def _check_zip_safety(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
             f"Archive contains {len(infos)} entries (max {MAX_OSA_ZIP_FILES})"
         )
     total_uncompressed = 0
+    seen_names: set[str] = set()
     file_infos: list[zipfile.ZipInfo] = []
     for info in infos:
         _check_entry_name(info.filename)
@@ -95,20 +107,16 @@ def _check_zip_safety(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
             raise InvalidOsaArchiveError(f"Symbolic links are not allowed: {info.filename!r}")
         if info.is_dir():
             continue
+        if info.filename in seen_names:
+            raise InvalidOsaArchiveError(f"Duplicate archive entry: {info.filename!r}")
+        seen_names.add(info.filename)
         if info.file_size < 0:
             raise InvalidOsaArchiveError(f"Invalid file size in archive: {info.filename!r}")
         if info.filename == osa.PACKAGE_DOCUMENT and info.file_size > MAX_OSA_JSON_BYTES:
             raise OsaArchiveTooLargeError(
                 f"{osa.PACKAGE_DOCUMENT} exceeds the {MAX_OSA_JSON_BYTES} byte limit"
             )
-        if (
-            info.file_size >= _MIN_RATIO_CHECK_BYTES
-            and info.compress_size > 0
-            and (info.file_size / info.compress_size) > _MAX_ZIP_COMPRESSION_RATIO
-        ):
-            raise InvalidOsaArchiveError(
-                f"Archive entry {info.filename!r} exceeds the compression ratio guard"
-            )
+        _check_compression_ratio(info, info.file_size)
         total_uncompressed += info.file_size
         if total_uncompressed > MAX_OSA_ZIP_UNCOMPRESSED_BYTES:
             raise OsaArchiveTooLargeError(
@@ -118,46 +126,93 @@ def _check_zip_safety(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
     return file_infos
 
 
+def _read_member_bounded(
+    archive: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    *,
+    running_total: int,
+) -> bytes:
+    """Read one archive member in chunks, enforcing caps on actual decompressed bytes."""
+    chunks: list[bytes] = []
+    actual_size = 0
+    with archive.open(info) as src:
+        while chunk := src.read(_ZIP_CHUNK_BYTES):
+            actual_size += len(chunk)
+            if info.filename == osa.PACKAGE_DOCUMENT and actual_size > MAX_OSA_JSON_BYTES:
+                raise OsaArchiveTooLargeError(
+                    f"{osa.PACKAGE_DOCUMENT} exceeds the {MAX_OSA_JSON_BYTES} byte limit"
+                )
+            if running_total + actual_size > MAX_OSA_ZIP_UNCOMPRESSED_BYTES:
+                raise OsaArchiveTooLargeError(
+                    f"Archive uncompressed size exceeds {MAX_OSA_ZIP_UNCOMPRESSED_BYTES} bytes"
+                )
+            _check_compression_ratio(info, actual_size)
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def read_osa_zip_bytes(raw: bytes) -> ParsedOsaInput:
-    """Safety-check, validate via ``osa.read_package``, and extract a ``.osa.zip`` archive."""
+    """Safety-check, validate against OSA 0.5.0 package rules, and extract a ``.osa.zip``."""
     if len(raw) > MAX_OSA_ZIP_BYTES:
         raise OsaArchiveTooLargeError(f"OSA archive exceeds the {MAX_OSA_ZIP_BYTES} byte limit")
+    members: dict[str, bytes] = {}
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             file_infos = _check_zip_safety(archive)
+            total_actual = 0
+            for info in file_infos:
+                data = _read_member_bounded(archive, info, running_total=total_actual)
+                total_actual += len(data)
+                members[info.filename] = data
     except (InvalidOsaArchiveError, OsaArchiveTooLargeError):
         raise
-    except zipfile.BadZipFile as exc:
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
         raise InvalidOsaArchiveError("Invalid ZIP archive") from exc
 
+    doc_bytes = members.get(osa.PACKAGE_DOCUMENT)
+    if doc_bytes is None:
+        msg = f"The package holds no {osa.PACKAGE_DOCUMENT}"
+        raise InvalidOsaDocumentError(
+            msg, errors=[{"code": "osa_package_document", "path": [], "message": msg}]
+        )
     try:
-        document = osa.read_package(io.BytesIO(raw))
-    except osa.ValidationError as exc:
-        # Collect every schema/check error when document.osa.json itself failed validation.
-        errors = [_format_validation_error(exc)]
-        if not str(exc.validator).startswith("osa_package_"):
-            try:
-                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                    parsed_doc = json.loads(archive.read(osa.PACKAGE_DOCUMENT))
-                all_errors = [_format_validation_error(e) for e in osa.iter_errors(parsed_doc)]
-                if all_errors:
-                    errors = all_errors
-            except Exception:  # noqa: BLE001
-                pass
-        raise InvalidOsaDocumentError(errors[0]["message"], errors=errors) from exc
+        parsed_doc = json.loads(doc_bytes.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise InvalidOsaDocumentError(f"Malformed {osa.PACKAGE_DOCUMENT}: {exc}") from exc
-    except zipfile.BadZipFile as exc:
-        raise InvalidOsaArchiveError("Invalid ZIP archive") from exc
 
+    document = validate_osa_document(parsed_doc)
+    named = {
+        media["sha256"]
+        for media in [source.get("media") for source in document["sources"]]
+        + [
+            image
+            for event in document["events"]
+            for image in event.get("proof", {}).get("media", [])
+        ]
+        if media
+    }
     files: dict[str, bytes] = {}
-    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        for info in file_infos:
-            if info.filename == osa.PACKAGE_DOCUMENT:
-                continue
-            digest = info.filename.removeprefix("files/").split(".", 1)[0]
-            if OSA_SHA256_PATTERN.fullmatch(digest):
-                files[digest] = archive.read(info)
+    for name, data in members.items():
+        if name == osa.PACKAGE_DOCUMENT:
+            continue
+        digest = name.removeprefix("files/").split(".", 1)[0] if name.startswith("files/") else ""
+        if digest not in named:
+            msg = f"The document names no file {name}"
+            raise InvalidOsaDocumentError(
+                msg, errors=[{"code": "osa_package_unnamed", "path": [], "message": msg}]
+            )
+        if digest in files:
+            msg = f"The package holds the digest {digest} twice"
+            raise InvalidOsaDocumentError(
+                msg, errors=[{"code": "osa_package_duplicate", "path": [], "message": msg}]
+            )
+        if hashlib.sha256(data).hexdigest() != digest:
+            msg = f"The bytes of {name} do not match its digest"
+            raise InvalidOsaDocumentError(
+                msg, errors=[{"code": "osa_package_digest", "path": [], "message": msg}]
+            )
+        if OSA_SHA256_PATTERN.fullmatch(digest):
+            files[digest] = data
     return ParsedOsaInput(document=document, files=files)
 
 

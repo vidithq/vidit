@@ -9,9 +9,9 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import text
 
+from app.core.constants import IMAGERY_KINDS
 from app.models.source import CAPTURE_DEVICES
 from app.services.imagery import (
-    IMAGERY_KINDS,
     PROVIDERS,
     LinkCheck,
     can_reopen,

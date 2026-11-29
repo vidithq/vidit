@@ -6,7 +6,6 @@ from typing import Annotated
 
 from fastapi import Cookie, Depends, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from fastapi.security.utils import get_authorization_scheme_param
 from psycopg2.errors import LockNotAvailable
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -15,17 +14,14 @@ from app.database import SessionLocal
 from app.errors import CodedError
 from app.models.user import User
 from app.services import api_tokens
-from app.services.auth import decode_session_token, session_subject
-from app.services.auth_cookies import SESSION_COOKIE
+from app.services.auth_cookies import SESSION_COOKIE, TOKEN_USER_ID_ATTR, extract_bearer_token
+from app.services.security import decode_session_token, session_subject
 
 logger = logging.getLogger(__name__)
 
 # How stale ``users.last_seen_at`` may get before a request rewrites it, so the
 # hot path doesn't pay an UPDATE + commit per request.
 LAST_SEEN_THROTTLE = timedelta(minutes=15)
-
-# Request-scoped cache for the user id authenticated by ``enforce_api_token_allowlist``.
-_TOKEN_USER_ID_ATTR = "_api_token_user_id"
 
 # Token management routes reject Bearer tokens with ``token_cannot_manage_tokens`` so a leaked
 # token cannot mint its own successor or revoke its owner's other tokens.
@@ -135,12 +131,15 @@ bearer_scheme = HTTPBearer(
 )
 
 
+INVALID_TOKEN_CODE = "invalid_token"
+
+
 def _token_user(db: Session, raw: str) -> User:
     token = api_tokens.authenticate(db, raw)
     if token is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"code": "invalid_token", "message": "The API token is invalid or revoked."},
+            detail={"code": INVALID_TOKEN_CODE, "message": "The API token is invalid or revoked."},
             headers={"WWW-Authenticate": "Bearer"},
         )
     user: User = token.user
@@ -149,7 +148,7 @@ def _token_user(db: Session, raw: str) -> User:
 
 
 def _resolve_bearer_user(request: Request, db: Session, raw: str) -> User:
-    cached_id: uuid.UUID | None = getattr(request.state, _TOKEN_USER_ID_ATTR, None)
+    cached_id: uuid.UUID | None = getattr(request.state, TOKEN_USER_ID_ATTR, None)
     if cached_id is not None:
         user = db.get(User, cached_id)
         if user is not None and user.is_live:
@@ -238,8 +237,8 @@ def enforce_api_token_allowlist(request: Request) -> None:
     ``token_not_allowed``, and allowlisted routes authenticate the token right
     away so a bad token returns 401 ``invalid_token`` even on public reads.
     """
-    scheme, credentials = get_authorization_scheme_param(request.headers.get("Authorization"))
-    if scheme.lower() != "bearer":
+    credentials = extract_bearer_token(request.headers.get("Authorization"))
+    if credentials is None:
         return
 
     route = request.scope.get("route")
@@ -253,7 +252,7 @@ def enforce_api_token_allowlist(request: Request) -> None:
 
     with SessionLocal() as db:
         user = _token_user(db, credentials)
-        setattr(request.state, _TOKEN_USER_ID_ATTR, user.id)
+        setattr(request.state, TOKEN_USER_ID_ATTR, user.id)
 
 
 def require_admin(current_user: CurrentUser) -> User:

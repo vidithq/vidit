@@ -4,14 +4,11 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
-from geoalchemy2.shape import from_shape
-from shapely.geometry import Point
 
 from app.models.conflict import CONFLICT_ESCAPE_NAME, Conflict
 from app.models.event import Event
 from app.models.user import User
-from app.services.auth import hash_password
-from tests._fixtures import client
+from tests._fixtures import client, make_event
 from tests.conftest import login_as
 
 
@@ -62,26 +59,19 @@ def test_list_conflicts_orders_ongoing_first(conflicts_pair):
     assert all(not r["is_ongoing"] for r in rows[first_ended_pos:])
 
 
-def test_list_conflicts_used_filters_to_live_events(conflicts_pair, db):
+def test_list_conflicts_used_filters_to_live_events(conflicts_pair, db, make_user):
     ongoing, ended = conflicts_pair
-    owner = User(
-        username=f"conftest-{uuid.uuid4().hex[:8]}",
-        email=f"{uuid.uuid4().hex}@example.test",
-        password_hash=hash_password("pw"),
-    )
-    db.add(owner)
-    db.flush()
-    geo = Event(
-        owner_id=owner.id,
+    owner = make_user("conf")
+    geo = make_event(
+        db,
+        author=owner,
+        lat=50.0,
+        lng=30.0,
         title="used-conflict probe",
-        coords=from_shape(Point(30.0, 50.0), srid=4326),
         occurred_date=datetime.now(UTC).date(),
-        geolocated_at=datetime.now(UTC),
+        conflicts=[ongoing],
+        source_url=None,
     )
-    geo.conflicts = [ongoing]
-    db.add(geo)
-    db.commit()
-    geo_id, owner_id = geo.id, owner.id
 
     try:
         response = client.get("/api/v1/conflicts", params={"used": "true"})
@@ -90,8 +80,7 @@ def test_list_conflicts_used_filters_to_live_events(conflicts_pair, db):
         assert str(ongoing.id) in ids
         assert str(ended.id) not in ids
     finally:
-        db.execute(Event.__table__.delete().where(Event.id == geo_id))
-        db.execute(User.__table__.delete().where(User.id == owner_id))
+        db.execute(Event.__table__.delete().where(Event.id == geo.id))
         db.commit()
 
 
@@ -116,19 +105,27 @@ def suggested_seed(db, make_user):
         made_conflicts.extend(rows)
         return rows
 
-    def event(owner: User, item_conflicts: list[Conflict], **fields) -> None:
-        row = Event(
-            owner_id=owner.id,
-            title="suggested-conflict probe",
-            coords=from_shape(Point(30.0, 50.0), srid=4326),
-            occurred_date=datetime.now(UTC).date(),
-            geolocated_at=datetime.now(UTC),
-            conflicts=item_conflicts,
-            **fields,
+    def event(
+        owner: User,
+        item_conflicts: list[Conflict],
+        *,
+        deleted: bool = False,
+        hidden: bool = False,
+    ) -> None:
+        made_events.append(
+            make_event(
+                db,
+                author=owner,
+                lat=50.0,
+                lng=30.0,
+                title="suggested-conflict probe",
+                occurred_date=datetime.now(UTC).date(),
+                conflicts=item_conflicts,
+                source_url=None,
+                deleted=deleted,
+                hidden=hidden,
+            )
         )
-        db.add(row)
-        db.commit()
-        made_events.append(row)
 
     me = make_user("confme")
     other = make_user("confother")
@@ -180,8 +177,8 @@ def test_suggested_conflicts_exclude_other_and_non_visible_events(suggested_seed
     assert other_row is not None
     for _ in range(3):
         event(me, [other_row])
-    event(me, [on_deleted], deleted_at=datetime.now(UTC))
-    event(me, [on_hidden], hidden_at=datetime.now(UTC))
+    event(me, [on_deleted], deleted=True)
+    event(me, [on_hidden], hidden=True)
     event(me, [live])
 
     names = _suggested(headers, limit=20)

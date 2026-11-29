@@ -10,7 +10,7 @@ import { submitHref } from "@/lib/routes";
 import { profileSearchHref } from "@/lib/search";
 import type { PublicProfile } from "@/lib/users";
 import type { EventListItem } from "@/types";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 
 /** One row of the recent-submissions list: the analyst's published work (`geolocated`), newest
  *  event date first. */

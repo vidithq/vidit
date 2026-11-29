@@ -1,10 +1,11 @@
-import asyncio
-
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile, status
 
+from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
 from app.models.user import User
 from app.ratelimit import authenticated_read_quota, limiter
+from app.routers._pagination import paged
+from app.routers._uploads import read_avatar_bytes
 from app.schemas.approval import OrganizationApprovalRead
 from app.schemas.approval_request import OrganizationApprovalRequestRead
 from app.schemas.organization import (
@@ -21,11 +22,9 @@ from app.services import approvals as approvals_service
 from app.services import organizations as organizations_service
 from app.services import users as users_service
 from app.services.pagination import (
-    MAX_PAGE_SIZE,
     decode_cursor,
     encode_cursor,
     page_size,
-    paged,
 )
 
 router = APIRouter()
@@ -108,7 +107,8 @@ def set_organization_avatar(
 ) -> OrganizationRead:
     """Replace an organization's picture, under the rules of ``PUT /users/me/avatar``."""
     org = organizations_service.get_managed(db, slug, current_user)
-    org = asyncio.run(users_service.set_avatar(db, owner=org, file=file))
+    data, content_type = read_avatar_bytes(file)
+    org = users_service.set_avatar(db, owner=org, data=data, content_type=content_type)
     return organizations_service.build_read(db, org, viewer=current_user)
 
 

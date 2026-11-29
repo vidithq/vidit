@@ -2,7 +2,10 @@ import { apiFetch } from "./api";
 import { parseHttp } from "./format";
 import type { components } from "./api-types";
 import type { ExternalLinks, User } from "@/types";
-import { SOCIAL_HANDLE_PATTERNS, SOCIAL_PROFILE_HOSTS } from "./api-constants";
+import { SOCIAL_HANDLE_PATTERNS, SOCIAL_PROFILE_HOSTS, USERNAME_PATTERN } from "./api-constants";
+
+/** The username charset, and the `?author=` gate: anything else would 422. */
+export const USERNAME_RE = new RegExp(USERNAME_PATTERN);
 
 /** Payload for `PATCH /users/me`. `undefined` omits (preserves the column); `null` or an
  *  empty string clears it (`model_dump(exclude_unset=True)`). `external_links` is replaced
@@ -57,12 +60,16 @@ export function deleteMyAvatar(): Promise<User> {
   return apiFetch<User>("/users/me/avatar", { method: "DELETE" });
 }
 
-/** Shape of `GET /users/{username}`. Aliased from the generated `UserProfile`, except
- *  `external_links`, kept as the narrow per-platform `ExternalLinks`. */
-export type PublicProfile = Omit<
-  components["schemas"]["UserProfile"],
-  "external_links"
-> & { external_links: ExternalLinks };
+export function followUser(username: string): Promise<void> {
+  return apiFetch(`${userPath(username)}/follow`, { method: "POST" });
+}
+
+export function unfollowUser(username: string): Promise<void> {
+  return apiFetch(`${userPath(username)}/follow`, { method: "DELETE" });
+}
+
+/** Shape of `GET /users/{username}`. */
+export type PublicProfile = components["schemas"]["UserProfile"];
 
 /** Shape of `GET /users/{username}/stats`. Every field describes the analyst's live
  *  `geolocated` and `detected` events: `activity` is one zero-filled bucket per month, oldest

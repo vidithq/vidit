@@ -5,7 +5,6 @@ synthetic archive, attributing detections to a deterministic backfiller user so
 they render marked on the map. Idempotent.
 """
 
-import asyncio
 import sys
 from pathlib import Path
 
@@ -44,7 +43,7 @@ def main() -> None:
     try:
         owner = _get_or_create_owner(db)
         print(f"Backfilling detections from {ARCHIVE.name} as @{owner.x_handle}...")
-        outcome = asyncio.run(backfill_from_archive(db, owner=owner, archive_dir=ARCHIVE))
+        outcome = backfill_from_archive(db, owner=owner, archive_dir=ARCHIVE)
         print(
             f"Success: {len(outcome.created)} detected geolocation(s) created, "
             f"{len(outcome.updated)} updated, {len(outcome.skipped)} skipped."

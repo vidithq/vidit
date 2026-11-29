@@ -1,15 +1,11 @@
 import uuid
-from datetime import UTC, date, datetime
 
 import pytest
-from geoalchemy2.shape import from_shape
-from shapely.geometry import Point
 
 from app.models.event import Event
-from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.user import User
-from tests._fixtures import client, make_event
+from tests._fixtures import client, make_event, source
 from tests.conftest import login_as
 
 
@@ -115,46 +111,10 @@ def test_list_tags_shows_the_tags_of_live_events(free_tag, make_user, db, carrie
         author=make_user(),
         deleted=deleted,
         tags=[free_tag] if carrier == "event" else None,
-        sources=[
-            EventSource(
-                role="direct",
-                position=0,
-                source=Source(
-                    capture_device=None,
-                    links=[SourceLink(url="https://example.com")],
-                    tags=[free_tag] if carrier == "source" else [],
-                ),
-            )
-        ],
+        sources=[source("https://example.com", tags=[free_tag] if carrier == "source" else [])],
     )
     names = {row["name"] for row in client.get("/api/v1/tags").json()}
     assert (free_tag.name in names) is listed
-
-
-def _live_event(owner: User, tags: list[Tag], source_tags: list[Tag] = (), **fields) -> Event:
-    geo = Event(
-        owner_id=owner.id,
-        title="t",
-        coords=from_shape(Point(0, 0), srid=4326),
-        occurred_date=date(2026, 1, 1),
-        created_at=datetime.now(UTC),
-        geolocated_at=datetime.now(UTC),
-        tags=tags,
-        **fields,
-    )
-    if source_tags:
-        geo.event_sources = [
-            EventSource(
-                role="direct",
-                position=0,
-                source=Source(
-                    capture_device=None,
-                    links=[SourceLink(url="https://example.com")],
-                    tags=list(source_tags),
-                ),
-            )
-        ]
-    return geo
 
 
 @pytest.fixture
@@ -174,11 +134,27 @@ def seed(db):
         made.extend(rows)
         return rows
 
-    def event(owner: User, tags: list[Tag], source_tags: list[Tag] = (), **fields) -> None:
-        row = _live_event(owner, tags, source_tags, **fields)
-        db.add(row)
-        db.commit()
-        made.append(row)
+    def event(
+        owner: User,
+        tags: list[Tag],
+        source_tags: list[Tag] = (),
+        *,
+        deleted: bool = False,
+    ) -> None:
+        made.append(
+            make_event(
+                db,
+                author=owner,
+                lat=0.0,
+                lng=0.0,
+                title="t",
+                tags=tags,
+                sources=(
+                    [source("https://example.com", tags=list(source_tags))] if source_tags else []
+                ),
+                deleted=deleted,
+            )
+        )
 
     yield tags, event
     for row in reversed(made):
@@ -226,7 +202,7 @@ def test_suggested_tags_skip_orphans_and_deleted_events(authed_user, seed):
     user, headers = authed_user
     tags, event = seed
     orphan, on_deleted, live = tags("orphan", "deleted", "live")
-    event(user, [on_deleted], deleted_at=datetime.now(UTC))
+    event(user, [on_deleted], deleted=True)
     event(user, [live])
 
     names = _suggested(headers)
@@ -237,3 +213,36 @@ def test_suggested_tags_skip_orphans_and_deleted_events(authed_user, seed):
 
 def test_suggested_tags_require_auth():
     assert client.get("/api/v1/tags/suggested").status_code in {401, 403}
+
+
+def test_create_tag_racing_insert_returns_200_with_existing_tag(authed_user, db, monkeypatch):
+    from app.database import SessionLocal
+    from app.services import tags as tags_service
+
+    _, headers = authed_user
+    name = f"race-{uuid.uuid4().hex[:8]}"
+    real_begin_nested = tags_service.Session.begin_nested
+    raced = False
+
+    def insert_before_nested(self):
+        nonlocal raced
+        if not raced:
+            raced = True
+            other = SessionLocal()
+            try:
+                other.add(Tag(name=name))
+                other.commit()
+            finally:
+                other.close()
+        return real_begin_nested(self)
+
+    monkeypatch.setattr(tags_service.Session, "begin_nested", insert_before_nested)
+    try:
+        response = client.post("/api/v1/tags", json={"name": name}, headers=headers)
+        assert response.status_code == 200, response.text
+        existing = db.query(Tag).filter(Tag.name == name).one()
+        assert response.json()["id"] == str(existing.id)
+    finally:
+        db.rollback()
+        db.query(Tag).filter(Tag.name == name).delete()
+        db.commit()

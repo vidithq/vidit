@@ -12,14 +12,15 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
-
-import httpx
+from typing import TYPE_CHECKING, Any
 
 from ..records import ChaseResult, ParsedMedia
 from ..urls import is_trusted_media_url, tiktok_post_id, tiktok_short_url
-from ._http import embed_result, get_page, read_page
+
+if TYPE_CHECKING:
+    import httpx
 
 _EMBED_URL = "https://www.tiktok.com/embed/v2/{post_id}"
 
@@ -42,8 +43,8 @@ def _first_str(values: Any) -> str | None:
     return None
 
 
-def _resolve_short(short_url: str, *, client: httpx.Client | None) -> str | None:
-    resp = get_page(short_url, client=client)
+def _resolve_short(short_url: str, *, get_page: Callable[[str], httpx.Response]) -> str | None:
+    resp = get_page(short_url)
     return tiktok_post_id(resp.headers["Location"]) if resp.is_redirect else None
 
 
@@ -86,7 +87,13 @@ def _posted_at(data: dict[str, Any]) -> str | None:
         return None
 
 
-def chase(target: str, *, client: httpx.Client | None = None) -> ChaseResult:
+def chase(
+    target: str,
+    *,
+    get_page: Callable[[str], httpx.Response],
+    read_page: Callable[[str], str | None],
+    embed_result: Callable[[str, str | None, list[ParsedMedia]], ChaseResult],
+) -> ChaseResult:
     """``no_target`` for a link that is no TikTok post or short link; ``not_accessible`` for
     an unreadable one. A throttled or unreachable TikTok raises once the retries are spent.
     """
@@ -95,10 +102,10 @@ def chase(target: str, *, client: httpx.Client | None = None) -> ChaseResult:
         short_url = tiktok_short_url(target)
         if short_url is None:
             return ChaseResult(outcome="no_target")
-        post_id = _resolve_short(short_url, client=client)
+        post_id = _resolve_short(short_url, get_page=get_page)
         if post_id is None:
             return ChaseResult(outcome="not_accessible")
-    embed_html = read_page(_EMBED_URL.format(post_id=post_id), client=client)
+    embed_html = read_page(_EMBED_URL.format(post_id=post_id))
     data = _video_data(embed_html, post_id) if embed_html is not None else None
     if data is None:
         return ChaseResult(outcome="not_accessible")

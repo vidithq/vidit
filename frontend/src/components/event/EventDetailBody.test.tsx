@@ -1,30 +1,29 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { eventPageSlots, eventPanelContent } from "./EventDetailBody";
 import { EventLayout, type EventSlot } from "./EventLayout";
 import { MapPanelBody } from "@/components/map/MapSidePanel";
 import { displayUrlsFor } from "@/lib/mediaUrls";
 import type { Source } from "@/lib/sources";
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 import { source } from "@/test/eventDetail";
+import { mediaItem } from "@/test/media";
 import type { EventDetail } from "@/types";
 
 // The body writes nothing, so who is looking changes none of it: the owner's view is asserted through the same render.
 const OWNER_ID = "u1";
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: { id: OWNER_ID } }),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
+
+beforeEach(() => {
+  authState.user = userRow({ id: OWNER_ID });
+});
 
 // The media gallery's alt text is the event title.
 const TITLE = "Strike on ammunition depot";
 
-const IMAGE = {
-  id: "m1",
-  role: "source" as const,
-  storage_url: "/local-storage/evidence.jpg",
-  kind: "image" as const,
-  sha256: "0".repeat(64),
-};
+const IMAGE = mediaItem({ storage_url: "/local-storage/evidence.jpg" });
 
 // The footage: a drone image posted twice, the first link archived.
 const FOOTAGE: Source = source({

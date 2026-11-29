@@ -94,9 +94,8 @@ def upstream(monkeypatch) -> Iterator[SimpleNamespace]:
         return route(request)
 
     transport = httpx.MockTransport(handler)
-    real_sync, real_async = httpx.Client, httpx.AsyncClient
+    real_sync = httpx.Client
     monkeypatch.setattr(httpx, "Client", lambda **_kw: real_sync(transport=transport))
-    monkeypatch.setattr(httpx, "AsyncClient", lambda **_kw: real_async(transport=transport))
     return SimpleNamespace(routes=routes, seen=seen)
 
 

@@ -135,11 +135,11 @@ def _queued_mentions(db) -> list[dict]:
     return [row.payload for row in rows]
 
 
-async def _drain(db):
+def _drain(db):
     posted: list[dict[str, object]] = []
     liked: list[dict[str, object]] = []
     with syndication_client(BODIES) as syn, write_client(posted, liked, "888") as write:
-        outcome = await drain_mentions(db, syndication_client=syn, x_write_client=write)
+        outcome = drain_mentions(db, syndication_client=syn, x_write_client=write)
     return outcome, posted, liked
 
 
@@ -403,12 +403,12 @@ def test_a_prefix_tag_under_an_analysts_post_stays_queued_for_the_parent_read(db
 # ── Queue drain through the shared pipeline ────────────────────────────────
 
 
-async def test_drain_creates_detection_and_replies(db, linked_owner):
+def test_drain_creates_detection_and_replies(db, linked_owner):
     _post_payload(
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(COORD_ID)]}
     )
 
-    outcome, posted, liked = await _drain(db)
+    outcome, posted, liked = _drain(db)
 
     assert outcome.created_event_count == 1
     assert liked == []  # the like ack is gone: the reply is the only gesture
@@ -421,12 +421,12 @@ async def test_drain_creates_detection_and_replies(db, linked_owner):
     assert ledger.processed_at is not None
 
 
-async def test_drain_failure_path_posts_the_diagnosis_to_linked_author(db, linked_owner):
+def test_drain_failure_path_posts_the_diagnosis_to_linked_author(db, linked_owner):
     _post_payload(
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(BARE_ID)]}
     )
 
-    outcome, posted, liked = await _drain(db)
+    outcome, posted, liked = _drain(db)
 
     assert outcome.outcomes["no_detection"] == 1
     assert liked == []
@@ -439,12 +439,12 @@ async def test_drain_failure_path_posts_the_diagnosis_to_linked_author(db, linke
     assert f"(m{BARE_ID[-5:]})" in text  # the anti-duplicate mention tail
 
 
-async def test_drain_unlinked_author_is_fully_silent(db):
+def test_drain_unlinked_author_is_fully_silent(db):
     _post_payload(
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(COORD_ID)]}
     )
 
-    outcome, posted, liked = await _drain(db)
+    outcome, posted, liked = _drain(db)
 
     assert outcome.outcomes["no_account"] == 1
     assert posted == []
@@ -453,11 +453,11 @@ async def test_drain_unlinked_author_is_fully_silent(db):
     assert ledger.outcome == "no_account"
 
 
-async def test_webhook_then_catch_up_queues_nothing_new(db, linked_owner):
+def test_webhook_then_catch_up_queues_nothing_new(db, linked_owner):
     _post_payload(
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(COORD_ID)]}
     )
-    await _drain(db)
+    _drain(db)
 
     def poll_handler(_req: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -473,7 +473,7 @@ async def test_webhook_then_catch_up_queues_nothing_new(db, linked_owner):
         outcome = catch_up(db, x_read_client=read)
 
     assert (outcome.mentions_seen, outcome.queued) == (1, 0)
-    drained, posted, _ = await _drain(db)
+    drained, posted, _ = _drain(db)
     assert drained.mentions_processed == 0 and posted == []
     assert db.query(BotMention).filter(BotMention.mention_post_id == COORD_ID).count() == 1
 
@@ -485,7 +485,7 @@ def test_a_redelivery_queues_the_mention_once(db):
     assert len(_queued_mentions(db)) == 1
 
 
-async def test_poison_row_lands_failed_after_attempt_budget(db):
+def test_poison_row_lands_failed_after_attempt_budget(db):
     # A row whose attempts budget is already spent is buried, not retried.
     row = BotMention(
         mention_post_id=_POISON_ID,
@@ -496,26 +496,26 @@ async def test_poison_row_lands_failed_after_attempt_budget(db):
     db.add(row)
     db.commit()
 
-    outcome, posted, liked = await _drain(db)
+    outcome, posted, liked = _drain(db)
 
     assert outcome.mentions_processed == 0
     db.refresh(row)
     assert row.status == "failed"
 
 
-async def test_a_malformed_payload_lands_failed(db):
+def test_a_malformed_payload_lands_failed(db):
     row = BotMention(mention_post_id=_POISON_ID, author_x_handle=HANDLE, payload={"nonsense": True})
     db.add(row)
     db.commit()
 
-    outcome, _, _ = await _drain(db)
+    outcome, _, _ = _drain(db)
 
     assert outcome.mentions_processed == 0
     db.refresh(row)
     assert (row.status, row.attempt_count, row.outcome) == ("failed", 1, None)
 
 
-async def test_a_row_left_running_by_a_dead_worker_is_claimed_again(db, linked_owner):
+def test_a_row_left_running_by_a_dead_worker_is_claimed_again(db, linked_owner):
     _post_payload(
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(COORD_ID)]}
     )
@@ -525,7 +525,7 @@ async def test_a_row_left_running_by_a_dead_worker_is_claimed_again(db, linked_o
     row.processed_at = datetime.now(UTC) - bot_service.STALE_RUNNING_AFTER - timedelta(minutes=1)
     db.commit()
 
-    outcome, _, _ = await _drain(db)
+    outcome, _, _ = _drain(db)
 
     assert outcome.created_event_count == 1
     db.refresh(row)
@@ -551,8 +551,8 @@ def test_claim_flips_status_so_a_second_worker_skips_it(db):
         other.close()
 
 
-async def test_drain_exception_requeues_the_claimed_row(db, monkeypatch):
-    async def _boom(*_args, **_kwargs):
+def test_drain_exception_requeues_the_claimed_row(db, monkeypatch):
+    def _boom(*_args, **_kwargs):
         raise RuntimeError("pipeline died")
 
     monkeypatch.setattr(bot_service, "_process_claimed", _boom)
@@ -561,29 +561,42 @@ async def test_drain_exception_requeues_the_claimed_row(db, monkeypatch):
     )
 
     with pytest.raises(RuntimeError):
-        await drain_mentions(db)
+        drain_mentions(db)
 
     row = db.query(BotMention).filter(BotMention.mention_post_id == COORD_ID).one()
     assert row.status == "queued"  # retryable, bounded by the attempt budget
     assert row.attempt_count == 1
 
 
-async def test_gesture_budget_spans_drain_passes(db, linked_owner, monkeypatch):
+def test_gesture_budget_spans_drain_passes(db, linked_owner, monkeypatch):
     # Caps are wall-clock (trailing hour of the ledger), not per drain pass.
     monkeypatch.setattr(settings, "bot_max_replies_per_hour", 1)
 
     _post_payload(
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(BARE_ID)]}
     )
-    _, posted, liked = await _drain(db)
+    _, posted, liked = _drain(db)
     assert len(posted) == 1  # the failure reply spent the reply budget
     assert liked == []
 
     _post_payload(
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(BARE2_ID)]}
     )
-    outcome, posted, liked = await _drain(db)
+    outcome, posted, liked = _drain(db)
 
     assert outcome.outcomes["no_detection"] == 1  # the mention still processed
     assert posted == []  # but the hourly caps held across passes
     assert liked == []
+
+
+@pytest.mark.parametrize("bad_id", ["not-a-number", "²³", str(2**63)])
+def test_non_numeric_or_overflow_tweet_id_is_ignored_cleanly(db, bad_id):
+    resp = _post_payload(
+        {
+            "for_user_id": BOT_USER_ID,
+            "tweet_create_events": [_tweet_create_event(bad_id, text="@viditbot hi")],
+        }
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"queued": 0}
+    assert _queued_mentions(db) == []

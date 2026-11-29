@@ -1,15 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const replace = vi.fn();
-const push = vi.fn();
+import { useAuth } from "@/test/authStub";
+import { navState, push, replace } from "@/test/navigationStub";
+
 const searchParams = new URLSearchParams();
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ id: "c1" }),
-  usePathname: () => "/cases/c1",
-  useSearchParams: () => searchParams,
-  useRouter: () => ({ push, replace, back: vi.fn() }),
-}));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 // MapLibre touches `window` at module scope; the stub reports the pins and which is lit.
 vi.mock("next/dynamic", () => ({
@@ -31,11 +27,13 @@ vi.mock("next/dynamic", () => ({
     },
 }));
 
-const useAuth = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => useAuth() }));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
+const actualApiResource = await vi.importActual<typeof import("@/hooks/useApiResource")>(
+  "@/hooks/useApiResource",
+);
 
 // The page walks the cursor once and hands that sequence to the map and the list.
 vi.mock("@/lib/cases", async (importOriginal) => ({
@@ -79,9 +77,12 @@ const ITEMS = [
   }),
 ];
 
-/** The one path the page reads: the case. */
-function mockReads(data: CaseDetail) {
-  useApiResource.mockImplementation(() => ({ data, error: null, loading: false, refetch: vi.fn() }));
+/** The one path the page reads: the case (while custom loader calls like useCaseSequence run real). */
+function mockReads(data: CaseDetail, refetch = vi.fn()) {
+  useApiResource.mockImplementation((path: string | null, loader?: never, fallback?: string) => {
+    if (loader) return actualApiResource.useApiResource(path, loader, fallback);
+    return { data, error: null, loading: false, refetch };
+  });
 }
 
 /** Render, then wait for the sequence walk: the map and the list draw from it. */
@@ -92,7 +93,10 @@ async function renderPage() {
 }
 
 beforeEach(() => {
+  navState.params = { id: "c1" };
+  navState.pathname = "/cases/c1";
   searchParams.delete("step");
+  navState.search = searchParams;
   useAuth.mockReturnValue(signedOut());
   mockReads(caseRow());
   vi.mocked(fetchCaseSequence).mockResolvedValue(ITEMS);
@@ -259,43 +263,33 @@ describe("CasePage", () => {
     await waitFor(() => expect(downloadCaseOsa).toHaveBeenCalledWith("c1", "zip"));
   });
 
-  it("shares the case on X for a visitor, prefilled with the title, the byline line and its url", async () => {
-    const openMock = vi.spyOn(window, "open").mockImplementation(() => null);
+  it("shares the case link for a visitor", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
 
     await renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Share on X" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
 
-    expect(openMock).toHaveBeenCalledTimes(1);
-    const [href, target, features] = openMock.mock.calls[0];
-    const url = new URL(href as string);
-    expect(url.origin).toBe("https://twitter.com");
-    expect(url.pathname).toBe("/intent/tweet");
-    expect(url.searchParams.get("text")).toBe(
-      "Kupiansk rail corridor\nby ana · 5 events · 14 Mar 2026 to 16 Mar 2026",
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/cases/c1`),
     );
-    expect(url.searchParams.get("url")).toBe(
-      `${window.location.origin}/cases/c1`,
-    );
-    expect(target).toBe("_blank");
-    expect(features).toBe("noopener,noreferrer");
-
-    openMock.mockRestore();
   });
 
-  it("shares the case on X for the owner too", async () => {
+  it("shares the case link for the owner too", async () => {
     useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
-    const openMock = vi.spyOn(window, "open").mockImplementation(() => null);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
 
     await renderPage();
 
-    expect(
-      screen.getByRole("button", { name: "Share on X" }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Share on X" }));
-    expect(openMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
 
-    openMock.mockRestore();
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/cases/c1`),
+    );
   });
 
   it("hands a visitor the report flag and no owner control", async () => {
@@ -473,15 +467,13 @@ describe("CasePage", () => {
   it("lets the owner add and remove a collected source", async () => {
     useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
     const refetch = vi.fn();
-    useApiResource.mockImplementation(() => ({
-      data: {
+    mockReads(
+      {
         ...caseRow(),
         sources: [source({ id: "cs1", title: "Depot photo", role: null })],
       },
-      error: null,
-      loading: false,
       refetch,
-    }));
+    );
     vi.mocked(addCaseSource).mockResolvedValue(source({ id: "cs2", title: "New clip", role: null }));
     vi.mocked(removeCaseSource).mockResolvedValue(undefined);
 

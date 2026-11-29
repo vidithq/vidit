@@ -67,6 +67,7 @@ import bcrypt  # noqa: E402
 import psycopg2  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from limits import parse_many  # noqa: E402
 
 # The production cost of 12 spends ~170 ms per hash and nearly doubles the suite's runtime.
 # Patched before the app import so DUMMY_PASSWORD_HASH is built at the same cost.
@@ -75,8 +76,11 @@ bcrypt.gensalt = functools.partial(bcrypt.gensalt, 4)
 from app.database import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.conflict import Conflict  # noqa: E402
-from app.models.tag import Tag  # noqa: E402
+from app.models.invite_code import InviteCode  # noqa: E402
+from app.models.pending_registration import PendingRegistration  # noqa: E402
+from app.models.tag import Tag, event_tags  # noqa: E402
 from app.models.user import User  # noqa: E402
+from app.ratelimit import AUTHENTICATED_READ_SCOPE  # noqa: E402
 from app.schema_gate import script_directory  # noqa: E402
 from app.services import email  # noqa: E402
 from app.services.auth import create_access_token, hash_password  # noqa: E402
@@ -212,12 +216,7 @@ def retry_sleeps(monkeypatch):
     Autouse; request it by name to assert the schedule a fetch spent.
     """
     slept: list[float] = []
-
-    async def sleep_async(seconds: float) -> None:
-        slept.append(seconds)
-
     monkeypatch.setattr(retry, "_sleep", slept.append)
-    monkeypatch.setattr(retry, "_sleep_async", sleep_async)
     return slept
 
 
@@ -348,29 +347,106 @@ def soft_deleted_user(make_user) -> User:
 def sent_emails(monkeypatch) -> list[email.Email]:
     """Every ``email.send`` call, in order, instead of a delivery."""
     sent: list[email.Email] = []
-    monkeypatch.setattr(email, "send", sent.append)
+    monkeypatch.setattr(email, "send", lambda message, **_kw: sent.append(message))
     return sent
 
 
 @pytest.fixture
-def free_tag(db):
-    tag = Tag(name=f"tag-{uuid.uuid4().hex[:8]}")
-    db.add(tag)
+def make_tag(db):
+    created: list[uuid.UUID] = []
+
+    def make(name: str = "tag") -> Tag:
+        tag = Tag(name=f"{name}-{uuid.uuid4().hex[:8]}")
+        db.add(tag)
+        db.commit()
+        db.refresh(tag)
+        created.append(tag.id)
+        return tag
+
+    yield make
+    if created:
+        db.rollback()
+        db.execute(event_tags.delete().where(event_tags.c.tag_id.in_(created)))
+        db.execute(Tag.__table__.delete().where(Tag.id.in_(created)))
+        db.commit()
+
+
+@pytest.fixture
+def free_tag(make_tag) -> Tag:
+    return make_tag()
+
+
+@pytest.fixture
+def make_conflict(db):
+    created: list[uuid.UUID] = []
+
+    def make(
+        name: str = "conflict",
+        wikidata_id: str | None = None,
+        *,
+        is_ongoing: bool = True,
+        origin: str = "manual",
+    ) -> Conflict:
+        row = Conflict(
+            name=f"{name}-{uuid.uuid4().hex[:6]}",
+            wikidata_id=wikidata_id,
+            is_ongoing=is_ongoing,
+            origin=origin,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        created.append(row.id)
+        return row
+
+    yield make
+    if created:
+        db.rollback()
+        db.execute(Conflict.__table__.delete().where(Conflict.id.in_(created)))
+        db.commit()
+
+
+@pytest.fixture
+def conflict(make_conflict) -> Conflict:
+    return make_conflict()
+
+
+@pytest.fixture
+def fresh_invite(db):
+    invite = InviteCode(code=f"test-invite-{uuid.uuid4().hex}")
+    db.add(invite)
     db.commit()
-    tag_id = tag.id
-    yield tag
+    invite_id = invite.id
+    yield invite
     db.rollback()
-    db.execute(Tag.__table__.delete().where(Tag.id == tag_id))
+    db.execute(
+        PendingRegistration.__table__.delete().where(
+            PendingRegistration.invite_code_id == invite_id
+        )
+    )
+    db.execute(InviteCode.__table__.delete().where(InviteCode.id == invite_id))
     db.commit()
 
 
 @pytest.fixture
-def conflict(db):
-    row = Conflict(name=f"conflict-{uuid.uuid4().hex[:8]}", is_ongoing=True, origin="manual")
-    db.add(row)
-    db.commit()
-    conflict_id = row.id
-    yield row
-    db.rollback()
-    db.execute(Conflict.__table__.delete().where(Conflict.id == conflict_id))
-    db.commit()
+def live_limiter():
+    limiter = app.state.limiter
+    limiter.reset()
+    limiter.enabled = True
+    try:
+        yield limiter
+    finally:
+        limiter.enabled = False
+        limiter.reset()
+
+
+@pytest.fixture
+def low_read_quota(monkeypatch) -> int:
+    """Lower the shared authenticated read quota to a small cap while keeping slowapi's full path live."""
+    quota = 5
+    low_item = parse_many(f"{quota}/hour")[0]
+    for limits in app.state.limiter._route_limits.values():
+        for lim in limits:
+            if lim.scope == AUTHENTICATED_READ_SCOPE:
+                monkeypatch.setattr(lim, "limit", low_item)
+    return quota

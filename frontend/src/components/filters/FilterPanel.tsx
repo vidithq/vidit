@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { CARD_FRAME } from "@/components/ui/Card";
 import { Dot } from "@/components/ui/Dot";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { MediaOverlay } from "@/components/ui/MediaLightbox";
+import { Overlay } from "@/components/ui/Overlay";
 import { OptionSearch } from "@/components/ui/OptionSearch";
 import { PropertyRow } from "./PropertyRow";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
@@ -18,8 +18,9 @@ import { META_LINE } from "@/components/ui/styles";
 import { accountKey, analystAccount } from "@/lib/accounts";
 import { cn } from "@/lib/cn";
 import { countLabel } from "@/lib/format";
-import { accountItem } from "@/lib/items";
-import { USERNAME_RE, suggestApprovers, suggestAuthors } from "@/lib/search";
+import { accountItem } from "@/components/items";
+import { suggestApprovers, suggestAuthors } from "@/lib/search";
+import { USERNAME_RE } from "@/lib/users";
 import { TimelineScrubber } from "./TimelineScrubber";
 import { useOpenGroups, usePanelOpen } from "@/hooks/useFilterPanelState";
 import {
@@ -36,7 +37,7 @@ import {
   type FilterPatch,
   type FilterState,
   type Surface,
-} from "./model";
+} from "@/lib/filters";
 import {
   activePills,
   dimensionOptions,
@@ -386,7 +387,7 @@ export function FilterSheetBar({
       {actions}
       <ActiveFilterPills filters={pills} onClearAll={props.onClear} />
       {open && (
-        <MediaOverlay variant="sheet" label="Filters" onClose={() => setOpen(false)}>
+        <Overlay variant="sheet" label="Filters" onClose={() => setOpen(false)}>
           <div className="sticky -top-3 z-10 -mx-4 mb-1 flex justify-end bg-neutral-900 px-4 py-2">
             <Button
               action="accept"
@@ -398,7 +399,7 @@ export function FilterSheetBar({
             </Button>
           </div>
           <FilterPanel {...props} />
-        </MediaOverlay>
+        </Overlay>
       )}
     </div>
   );

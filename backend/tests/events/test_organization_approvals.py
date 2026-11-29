@@ -25,14 +25,26 @@ from app.services.approval_requests import REFUSAL_MESSAGE
 from tests._fixtures import TINY_JPEG, error_code
 from tests.conftest import login_as
 from tests.events._helpers import (
+    age_declines as _age_declines,
+)
+from tests.events._helpers import (
     approve,
     client,
     notifications_of,
     published_geo,
 )
-from tests.events.test_approval_requests import _age_declines
-from tests.events.test_versions import _form, _kept, _save_version
-from tests.events.test_versions import _published as _published_with_floor
+from tests.events._helpers import (
+    kept_sources as _kept,
+)
+from tests.events._helpers import (
+    published_with_floor as _published_with_floor,
+)
+from tests.events._helpers import (
+    save_version as _save_version,
+)
+from tests.events._helpers import (
+    version_form as _form,
+)
 
 _EVENTS = "/api/v1/events"
 _ORGS = "/api/v1/organizations"
@@ -239,10 +251,20 @@ def test_any_member_approves_in_its_name_and_an_outsider_is_refused(
     assert outsider.status_code == 403
     assert error_code(outsider) == "not_organization_member"
 
-    approved = _approve(geo, member, org)
+    approved = approve(geo, member, 1, organization=org.slug.upper())
     assert approved.status_code == 201, approved.text
     assert approved.json()["organization"]["slug"] == org.slug
     assert approved.json()["reviewer"]["id"] == str(member.id)
+
+    other_geo = published_geo(db, author)
+    org.approval_request_audience = "everyone"
+    db.commit()
+    asked = client.post(
+        f"{_EVENTS}/{other_geo.id}/approval-requests",
+        json={"organization": org.slug.upper()},
+        headers=login_as(client, author),
+    )
+    assert asked.status_code == 201, asked.text
 
     headers = login_as(client, manager)
     unknown = client.post(
@@ -567,7 +589,7 @@ def test_organization_rows_name_the_organization_in_email(
     db, author, make_user, make_org, monkeypatch
 ):
     sent: list[email.Email] = []
-    monkeypatch.setattr(email, "send", sent.append)
+    monkeypatch.setattr(email, "send", lambda message, **_kw: sent.append(message))
     manager = make_user()
     org = make_org(managers=[manager], audience="everyone")
     geo = published_geo(db, author)
@@ -732,3 +754,33 @@ def test_approval_filters_keep_approvals_on_the_live_version(db, make_user, make
 def test_approval_filters_refuse_a_name_outside_the_handle_charset():
     assert client.get(_EVENTS, params={"approved_by": "a%b"}).status_code == 422
     assert client.get(_EVENTS, params={"approved_by_org": "a b"}).status_code == 422
+
+
+def test_approval_list_computes_eligible_organizations_and_request_capability(
+    db, author, make_user, make_org
+):
+    reviewer = make_user()
+    org_open = make_org(managers=[reviewer])
+    org_done = make_org(managers=[reviewer])
+    geo = published_geo(db, author)
+    assert _approve(geo, reviewer, org_done).status_code == 201
+
+    owner_body = client.get(
+        f"{_EVENTS}/{geo.id}/approvals", headers=login_as(client, author)
+    ).json()
+    assert owner_body["viewer_can_approve"] is False
+    assert owner_body["eligible_organizations"] == []
+    assert owner_body["viewer_can_request_approval"] is True
+
+    reviewer_body = client.get(
+        f"{_EVENTS}/{geo.id}/approvals", headers=login_as(client, reviewer)
+    ).json()
+    assert reviewer_body["viewer_can_approve"] is True
+    assert [o["slug"] for o in reviewer_body["eligible_organizations"]] == [org_open.slug]
+    assert reviewer_body["viewer_can_request_approval"] is False
+
+    client.cookies.clear()
+    anon_body = client.get(f"{_EVENTS}/{geo.id}/approvals").json()
+    assert anon_body["viewer_can_approve"] is False
+    assert anon_body["eligible_organizations"] == []
+    assert anon_body["viewer_can_request_approval"] is False

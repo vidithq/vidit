@@ -17,12 +17,10 @@ from __future__ import annotations
 
 import html
 import re
-
-import httpx
+from collections.abc import Callable
 
 from ..records import ChaseResult, ParsedMedia
 from ..urls import is_trusted_media_url, telegram_post_url
-from ._http import embed_result, read_page
 
 # ``mode=tme`` is the bare single-post view.
 _EMBED_QUERY = "?embed=1&mode=tme"
@@ -78,7 +76,12 @@ def _extract_media(embed_html: str) -> list[ParsedMedia]:
     ]
 
 
-def chase(target: str, *, client: httpx.Client | None = None) -> ChaseResult:
+def chase(
+    target: str,
+    *,
+    read_page: Callable[[str], str | None],
+    embed_result: Callable[[str, str | None, list[ParsedMedia]], ChaseResult],
+) -> ChaseResult:
     """The Telegram post ``target`` names, read through its public embed.
 
     ``no_target`` for a non-t.me target; ``not_accessible`` for a gone or
@@ -88,7 +91,7 @@ def chase(target: str, *, client: httpx.Client | None = None) -> ChaseResult:
     post_url = telegram_post_url(target)
     if post_url is None:
         return ChaseResult(outcome="no_target")
-    embed_html = read_page(post_url + _EMBED_QUERY, client=client)
+    embed_html = read_page(post_url + _EMBED_QUERY)
     if embed_html is None or _MESSAGE_RE.search(embed_html) is None:
         return ChaseResult(outcome="not_accessible")
     time_match = _TIME_RE.search(embed_html)

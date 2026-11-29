@@ -5,6 +5,7 @@ import { ANA } from "@/test/auth";
 import { useApiResource } from "@/hooks/useApiResource";
 import { ApiError } from "@/lib/api";
 import { allApprovalsPath, type Approval, type ApprovalList } from "@/lib/approvals";
+import type { OrganizationRef } from "@/lib/organizations";
 import type { EventDetail } from "@/types";
 import { eventDetail, filedVersion } from "@/test/eventDetail";
 
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: mocks.viewer }),
+  useAdmin: () => ({ isAdmin: false, loading: false }),
 }));
 
 import { ApprovalStamps, VersionApprovals } from "./Approvals";
@@ -41,17 +43,29 @@ const approval = (over: Partial<Approval> = {}): Approval => ({
   ...over,
 });
 
-const listOf = (items: Approval[]): ApprovalList => ({
+const listOf = (
+  items: Approval[],
+  eligibleOrganizations: OrganizationRef[] = [],
+): ApprovalList => ({
   items,
   viewer_can_approve:
     mocks.mayApprove ?? (mocks.viewer !== null && !event.geolocators.some((g) => g.id === mocks.viewer?.id)),
+  eligible_organizations: eligibleOrganizations,
+  viewer_can_request_approval:
+    mocks.viewer !== null &&
+    event.status === "geolocated" &&
+    event.geolocators.some((g) => g.id === mocks.viewer?.id),
 });
 
-function serve(rows: Approval[], extra: Record<string, unknown> = {}) {
+function serve(
+  rows: Approval[],
+  extra: Record<string, unknown> = {},
+  eligibleOrganizations: OrganizationRef[] = [],
+) {
   apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
     if (init?.method === "POST") return Promise.resolve(approval());
     if (path in extra) return Promise.resolve(extra[path]);
-    return Promise.resolve(path === ALL ? listOf(rows) : []);
+    return Promise.resolve(path === ALL ? listOf(rows, eligibleOrganizations) : []);
   });
 }
 
@@ -327,12 +341,7 @@ describe("useEventApprovals", () => {
   it("lets a member approve as each organization they belong to, whatever their role, from one menu", async () => {
     mocks.viewer = CY;
     const OSINT = { slug: "osint-lab", name: "OSINT Lab", avatar_url: null };
-    serve([], {
-      "/users/cy/organizations": [
-        { organization: BELLINGCAT, role: "member", joined_at: "2026-10-01T00:00:00Z" },
-        { organization: OSINT, role: "manager", joined_at: "2026-10-01T00:00:00Z" },
-      ],
-    });
+    serve([], {}, [BELLINGCAT, OSINT]);
     render(<Panel />);
 
     // Several identities: one Approve opens the menu of them, the reader first.
@@ -357,11 +366,7 @@ describe("useEventApprovals", () => {
 
   it("closes Approve as the organization once it approved the version", async () => {
     mocks.viewer = CY;
-    serve([approval({ organization: BELLINGCAT }), approval({ id: "a2", reviewer: ANA })], {
-      "/users/cy/organizations": [
-        { organization: BELLINGCAT, role: "member", joined_at: "2026-10-01T00:00:00Z" },
-      ],
-    });
+    serve([approval({ organization: BELLINGCAT }), approval({ id: "a2", reviewer: ANA })]);
     render(<Panel />);
 
     expect(await stampNames()).toEqual(["Bellingcat (bo)", "ana"]);
@@ -416,6 +421,8 @@ describe("<VersionApprovals>", () => {
         path === "/events/e1/approvals?version_no=1"
           ? {
               viewer_can_approve: false,
+              eligible_organizations: [],
+              viewer_can_request_approval: false,
               items: [
                 approval({ version_no: 1, current: false }),
                 approval({ id: "a2", version_no: 1, current: false, reviewer: CY }),
@@ -432,7 +439,12 @@ describe("<VersionApprovals>", () => {
     expect(apiFetch).toHaveBeenCalledWith("/events/e1/approvals?version_no=1", expect.anything());
   });
   it("stays hidden when the version held no approval", async () => {
-    apiFetch.mockResolvedValue({ items: [], viewer_can_approve: false });
+    apiFetch.mockResolvedValue({
+      items: [],
+      viewer_can_approve: false,
+      eligible_organizations: [],
+      viewer_can_request_approval: false,
+    });
     const { container } = render(<VersionApprovals event={event} versionNo={1} />);
     await waitFor(() => expect(apiFetch).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();

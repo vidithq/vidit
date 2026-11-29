@@ -5,8 +5,9 @@ import { AlertTriangle } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
-import { LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN } from "@/lib/coordinates";
-import { eventItem } from "@/lib/items";
+import { coordinatePair } from "@/lib/coordinates";
+import { formatDistance } from "@/lib/format";
+import { eventItem } from "@/components/items";
 import type { PossibleDuplicate } from "@/types";
 import { Item } from "@/components/ui/Item";
 import { WARNING_CALLOUT } from "@/components/ui/styles";
@@ -37,22 +38,12 @@ export function DuplicateProbe({
 
   // Null when this edit can't be probed: missing or out-of-range coords (the always-on proximity leg), or no source URL and no event date.
   const query = useMemo(() => {
-    const latNum = parseFloat(lat);
-    const lngNum = parseFloat(lng);
-    if (
-      Number.isNaN(latNum) ||
-      Number.isNaN(lngNum) ||
-      latNum < LAT_MIN ||
-      latNum > LAT_MAX ||
-      lngNum < LNG_MIN ||
-      lngNum > LNG_MAX
-    ) {
-      return null;
-    }
+    const pair = coordinatePair(lat, lng);
+    if (!pair) return null;
     if (!sourceUrl && !eventDate) return null;
     const params = new URLSearchParams({
-      lat: latNum.toString(),
-      lng: lngNum.toString(),
+      lat: pair.lat.toString(),
+      lng: pair.lng.toString(),
     });
     if (sourceUrl) params.set("source_url", sourceUrl);
     if (eventDate) params.set("occurred_date", eventDate);
@@ -128,18 +119,4 @@ function DuplicateWarning({ hits }: { hits: PossibleDuplicate[] }) {
       </ul>
     </section>
   );
-}
-
-/**
- * Metres as "N m" rounded to 10m (the phone-GPS jitter floor), or "N.N km" from
- * 1km. Negatives clamp so a stray `-0.0` doesn't print "-0 m". The threshold
- * compares the rounded value, so 995m reads "1.0 km".
- */
-function formatDistance(distanceM: number): string {
-  const clamped = Math.max(0, distanceM);
-  const rounded10m = Math.round(clamped / 10) * 10;
-  if (rounded10m < 1000) {
-    return `${rounded10m} m`;
-  }
-  return `${(clamped / 1000).toFixed(1)} km`;
 }

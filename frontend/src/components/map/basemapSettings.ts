@@ -1,8 +1,7 @@
 "use client";
 
-import { storedJson } from "@/hooks/storedJson";
-import { useClientPreference } from "@/hooks/useClientPreference";
-import { useTheme } from "@/hooks/useTheme";
+import { createClientStore, useClientPreference } from "@/lib/clientStorage";
+import { useTheme } from "@/lib/theme";
 
 import {
   BASEMAP_PRESETS,
@@ -68,13 +67,19 @@ function storedChoices(value: unknown): Partial<BasemapSettings> {
   ) as Partial<BasemapSettings>;
 }
 
-const choices = storedJson<Partial<BasemapSettings>>(KEY, {}, storedChoices);
+const EMPTY_CHOICES: Partial<BasemapSettings> = {};
+const choices = createClientStore<Partial<BasemapSettings>>({
+  key: KEY,
+  format: "json",
+  fallback: EMPTY_CHOICES,
+  parse: storedChoices,
+});
 // One settings object per stored choices, as `useSyncExternalStore` requires.
-let merged = { choices: {} as Partial<BasemapSettings>, settings: DEFAULT_BASEMAP_SETTINGS };
+let merged = { choices: EMPTY_CHOICES, settings: DEFAULT_BASEMAP_SETTINGS };
 
 /** The stored choices over the defaults: a field the reader never set follows the default. */
 export function getBasemapSettings(): BasemapSettings {
-  const read = choices.read();
+  const read = choices.get();
   if (read !== merged.choices) {
     merged = { choices: read, settings: { ...DEFAULT_BASEMAP_SETTINGS, ...read } };
   }
@@ -84,7 +89,7 @@ export function getBasemapSettings(): BasemapSettings {
 /** Stores the patch with the earlier choices, and only those, so a changed default reaches every
  *  field the reader never set. */
 export function saveBasemapSettings(patch: Partial<BasemapSettings>): void {
-  choices.write({ ...choices.read(), ...patch });
+  choices.set({ ...choices.get(), ...patch });
 }
 
 /** The reader's basemap preset and options, kept in this browser. */

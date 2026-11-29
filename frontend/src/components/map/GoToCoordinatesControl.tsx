@@ -25,7 +25,7 @@ export function GoToCoordinatesControl() {
           autoFocus
           onGo={(pair) => {
             if (map) goToPoint(map, pair);
-            close(true);
+            close();
           }}
         />
       )}

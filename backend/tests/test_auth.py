@@ -1,4 +1,4 @@
-"""``services.auth.validate_invite_code``: which invite codes are usable.
+"""``services.invite_codes.validate_invite_code``: which invite codes are usable.
 
 The gate ``POST /auth/register`` runs before minting a pending registration.
 """
@@ -6,22 +6,8 @@ The gate ``POST /auth/register`` runs before minting a pending registration.
 import uuid
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from app.models.invite_code import InviteCode
-from app.models.user import User
-from app.services.auth import validate_invite_code
-
-
-@pytest.fixture
-def fresh_invite(db):
-    code = f"test-invite-{uuid.uuid4().hex}"
-    invite = InviteCode(code=code)
-    db.add(invite)
-    db.commit()
-    yield invite
-    db.delete(invite)
-    db.commit()
+from app.services.invite_codes import validate_invite_code
 
 
 def test_unknown_code_is_not_usable(db):
@@ -39,28 +25,15 @@ def test_validation_does_not_consume_the_code(db, fresh_invite):
     assert fresh_invite.used_at is None
 
 
-def test_exhausted_code_is_not_usable(db, fresh_invite):
-    user = User(
-        username=f"u{uuid.uuid4().hex[:12]}",
-        email=f"{uuid.uuid4().hex}@example.test",
-        password_hash="x",
-    )
-    db.add(user)
-    db.flush()
+def test_exhausted_code_is_not_usable(db, fresh_invite, make_user):
+    user = make_user()
     # Exhaustion is governed by ``used_at``, not by ``used_by_id``: the FK is
     # nulled when the redeemer's account is erased, the stamp is not.
     fresh_invite.used_by_id = user.id
     fresh_invite.used_at = datetime.now(UTC)
     db.commit()
 
-    try:
-        assert validate_invite_code(db, fresh_invite.code) is None
-    finally:
-        # Detach the FK before fresh_invite teardown deletes the invite row
-        fresh_invite.used_by_id = None
-        db.commit()
-        db.delete(user)
-        db.commit()
+    assert validate_invite_code(db, fresh_invite.code) is None
 
 
 def test_revoked_code_is_not_usable(db, fresh_invite):

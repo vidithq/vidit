@@ -22,6 +22,9 @@ from app.services.approval_requests import REFUSAL_MESSAGE
 from tests._fixtures import error_code
 from tests.conftest import login_as
 from tests.events._helpers import (
+    age_declines as _age_declines,
+)
+from tests.events._helpers import (
     approve,
     client,
     notifications_of,
@@ -80,14 +83,6 @@ def _kinds(db, user: User) -> list[tuple[str, uuid.UUID | None, uuid.UUID | None
     return [(r.kind, r.actor_id, r.event_id) for r in rows]
 
 
-def _age_declines(db, geo: Event) -> None:
-    """Move every decline on ``geo`` past the cooldown, so the same request can go again."""
-    db.query(ApprovalRequest).filter(
-        ApprovalRequest.event_id == geo.id, ApprovalRequest.status == "declined"
-    ).update({"resolved_at": datetime.now(UTC) - timedelta(days=8)})
-    db.commit()
-
-
 # ── The target's audience ───────────────────────────────────────────
 
 
@@ -112,6 +107,12 @@ def test_by_default_only_analysts_the_target_follows_can_ask(db, author, make_an
 def test_everyone_admits_any_analyst(db, author, make_analyst):
     geo = published_geo(db, author)
     assert _request(geo, author, make_analyst(audience="everyone")).status_code == 201
+
+
+def test_request_matches_analyst_username_case_insensitively(db, author, make_analyst):
+    geo = published_geo(db, author)
+    target = make_analyst(audience="everyone")
+    assert _request(geo, author, target.username.upper()).status_code == 201
 
 
 def test_nobody_admits_no_one_not_even_followed_analysts(db, author, make_analyst):

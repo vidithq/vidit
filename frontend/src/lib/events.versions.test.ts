@@ -14,7 +14,7 @@ import {
 import type { Source } from "./sources";
 import { parseVersionSegment } from "./versions";
 import { snapshotSource, source } from "@/test/eventDetail";
-import type { EventDetail, EventVersion } from "@/types";
+import type { EventDetail, EventSnapshot, EventVersion } from "@/types";
 
 const WAYBACK = "https://web.archive.org/web/2026/https://t.me/channel/4242";
 const ARCHIVE_TODAY = "https://archive.ph/two";
@@ -107,7 +107,7 @@ const BOB = { id: "a2", username: "bob", avatar_url: null };
  *  that superseded it. */
 function row(
   versionNo: number,
-  snapshot: Record<string, unknown>,
+  snapshot: EventSnapshot,
   extra: Partial<EventVersion> = {}
 ): EventVersion {
   return {
@@ -124,7 +124,7 @@ function row(
 
 /** The snapshot shape `services/versions.build_snapshot` files: the live row's own sources,
  *  spelled as the snapshot spells instants, under an older title and proof. */
-function snapshot(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function snapshot(overrides: Partial<EventSnapshot> = {}): EventSnapshot {
   return {
     title: "v2 title",
     coords: { lat: 48.0159, lng: 37.8024 },
@@ -156,8 +156,8 @@ function snapshot(overrides: Record<string, unknown> = {}): Record<string, unkno
 }
 
 /** The snapshot's sources with the first one changed by `patch`. */
-const withFootage = (patch: Record<string, unknown>) => {
-  const [first, ...rest] = snapshot().sources as Record<string, unknown>[];
+const withFootage = (patch: Partial<NonNullable<EventSnapshot["sources"]>[number]>) => {
+  const [first, ...rest] = snapshot().sources ?? [];
   return [{ ...first, ...patch }, ...rest];
 };
 
@@ -285,13 +285,14 @@ describe("changedFields", () => {
   });
 
   it("names a changed source, whatever moved in it", () => {
-    for (const patch of [
+    const patches: Partial<NonNullable<EventSnapshot["sources"]>[number]>[] = [
       { capture_device: "satellite" },
       { role: "indirect" },
       { title: "Drone footage" },
       { capture_position: { lat: 1, lng: 2 } },
       { media: { id: "m0", kind: "image", sha256: "0", storage_url: "https://m/old.jpg" } },
-    ]) {
+    ];
+    for (const patch of patches) {
       const before = snapshotToEventView(
         CURRENT,
         row(2, snapshot({ ...pinned, sources: withFootage(patch) }))
@@ -307,7 +308,7 @@ describe("changedFields", () => {
   });
 
   it("reads reordered sources and links as unchanged", () => {
-    const [first, second] = snapshot().sources as Record<string, unknown>[];
+    const [first, second] = snapshot().sources ?? [];
     const reordered = snapshotToEventView(
       CURRENT,
       row(
@@ -315,7 +316,7 @@ describe("changedFields", () => {
         snapshot({
           ...pinned,
           sources: [
-            { ...second, links: [...(second.links as unknown[])].reverse() },
+            { ...second, links: [...(second.links ?? [])].reverse() },
             first,
           ],
         })
@@ -351,10 +352,10 @@ describe("changedFields", () => {
   });
 
   it("names the archived copies a version recorded, apart from the sources", () => {
-    const [first, ...rest] = snapshot().sources as Record<string, unknown>[];
+    const [first, ...rest] = snapshot().sources ?? [];
     const unarchived = {
       ...first,
-      links: (first.links as Record<string, unknown>[]).map((l) => ({
+      links: (first.links ?? []).map((l) => ({
         ...l,
         snapshot_url: null,
         archived_at: null,

@@ -1,13 +1,22 @@
+"""Tag vocabulary reads, suggestions, and idempotent creation."""
+
+from __future__ import annotations
+
+import logging
 import uuid
 
-from sqlalchemy import Subquery, func, select, union_all
+from sqlalchemy import Subquery, select, union_all
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.constants import REFERENTIAL_MAX_ROWS
 from app.models.event import Event
 from app.models.source import EventSource, source_tags
 from app.models.tag import Tag, event_tags
 from app.services.event_filters import visible_events
-from app.services.pagination import REFERENTIAL_MAX_ROWS
+from app.services.referentials import own_then_platform_suggestions, warn_if_truncated
+
+logger = logging.getLogger(__name__)
 
 SUGGESTED_TAGS_LIMIT = 16
 
@@ -29,35 +38,45 @@ def _live_uses() -> Subquery:
 
 
 def live_tags(db: Session) -> list[Tag]:
-    """The tags on at least one live event or one of its sources, by name, up to
-    ``REFERENTIAL_MAX_ROWS``."""
+    """The tags on at least one live event or one of its sources, by name."""
     uses = _live_uses()
-    return (
+    rows = (
         db.query(Tag)
         .filter(Tag.id.in_(select(uses.c.tag_id)))
         .order_by(Tag.name)
         .limit(REFERENTIAL_MAX_ROWS)
         .all()
     )
-
-
-def _most_used(db: Session, uses: Subquery, limit: int, owner_id: uuid.UUID | None) -> list[Tag]:
-    query = db.query(Tag).join(uses, uses.c.tag_id == Tag.id)
-    if owner_id is not None:
-        query = query.filter(uses.c.owner_id == owner_id)
-    return query.group_by(Tag.id).order_by(func.count().desc(), Tag.name).limit(limit).all()
+    return warn_if_truncated(rows, label="GET /tags", logger=logger)
 
 
 def suggested_tags(db: Session, user_id: uuid.UUID) -> list[Tag]:
-    """The tags to offer in one click: the user's most used, then the platform's.
-
-    A use is a live event the user owns, or a source of one, that carries the tag. The
-    platform's most used live tags fill the list up to :data:`SUGGESTED_TAGS_LIMIT`, so a
-    newcomer still sees the vocabulary. Every suggestion is a live tag (``GET /tags``).
-    """
+    """The tags to offer in one click: the user's most used, then the platform's."""
     uses = _live_uses()
-    own = _most_used(db, uses, SUGGESTED_TAGS_LIMIT, user_id)
-    taken = {tag.id for tag in own}
-    platform = _most_used(db, uses, SUGGESTED_TAGS_LIMIT + len(own), None)
-    fill = [tag for tag in platform if tag.id not in taken]
-    return own + fill[: SUGGESTED_TAGS_LIMIT - len(own)]
+    return own_then_platform_suggestions(
+        db,
+        model=Tag,
+        uses=uses,
+        fk_col=uses.c.tag_id,
+        user_id=user_id,
+        limit=SUGGESTED_TAGS_LIMIT,
+    )
+
+
+def get_or_create_tag(db: Session, *, name: str) -> tuple[Tag, bool]:
+    """Return ``(tag, created)`` for ``name``, returning the existing row on a racing insert."""
+    existing = db.query(Tag).filter(Tag.name == name).first()
+    if existing is not None:
+        return existing, False
+
+    tag = Tag(name=name)
+    try:
+        with db.begin_nested():
+            db.add(tag)
+    except IntegrityError:
+        existing = db.query(Tag).filter(Tag.name == name).first()
+        if existing is not None:
+            return existing, False
+        raise
+    db.commit()
+    return tag, True

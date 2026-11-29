@@ -1,23 +1,19 @@
-"""Audit-log writes for account actions, plus the shared rate-limit key.
+"""Audit-log writes for account, moderation, and administrative actions.
 
-`log_auth_event` inserts one ``audit_log`` row inside a SAVEPOINT and swallows its own exceptions: a logging
-blind spot beats a login outage. Without the SAVEPOINT, a failed INSERT leaves psycopg in an
-error state and the caller's next ``db.commit()`` raises ``PendingRollbackError``.
-
-No IP or User-Agent is stored (privacy). Client-IP extraction survives solely as the
-rate-limiter's bucketing key and never reaches a table.
+``log_auth_event`` inserts one ``audit_log`` row inside a SAVEPOINT and swallows its own
+exceptions: a logging blind spot beats a login outage. Without the SAVEPOINT, a failed INSERT
+leaves psycopg in an error state and the caller's next ``db.commit()`` raises
+``PendingRollbackError``. No IP or User-Agent is stored (privacy).
 """
 
 from __future__ import annotations
 
-import ipaddress
 import logging
 import uuid
+from typing import Any
 
-from fastapi import Request
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.models.audit_log import AuditLog
 
 logger = logging.getLogger(__name__)
@@ -26,69 +22,51 @@ logger = logging.getLogger(__name__)
 # CodeQL raises py/clear-text-logging-sensitive-data on the logger call below:
 # known false positive (only an action-name constant and a UUID are logged). See
 # docs/engineering.md, Particularities, before chasing or "fixing" it.
+def log_event(
+    db: Session,
+    *,
+    action: str,
+    actor_id: uuid.UUID | None = None,
+    target: dict[str, Any] | None = None,
+    best_effort: bool = False,
+) -> AuditLog | None:
+    """Record one ``audit_log`` row.
+
+    When ``best_effort`` is true, writes inside a savepoint and logs and swallows failures.
+    Otherwise adds ``AuditLog`` to the caller's open transaction. Caller commits.
+    """
+    if best_effort:
+        try:
+            with db.begin_nested():
+                row = AuditLog(actor_id=actor_id, action=action, target=target)
+                db.add(row)
+                return row
+        except Exception as exc:  # noqa: BLE001 (see module docstring)
+            logger.warning("audit log failed: action=%s user_id=%s err=%s", action, actor_id, exc)
+            return None
+    row = AuditLog(actor_id=actor_id, action=action, target=target)
+    db.add(row)
+    return row
+
+
 def log_auth_event(
     db: Session,
     *,
     action: str,
     user_id: uuid.UUID | None = None,
 ) -> None:
-    """Insert one audit row for an action on ``user_id``'s own account, inside a savepoint.
-    Best-effort: never raises. Caller commits."""
-    try:
-        with db.begin_nested():
-            db.add(AuditLog(actor_id=user_id, action=action))
-    except Exception as exc:  # noqa: BLE001 (see module docstring)
-        logger.warning("audit log failed: action=%s user_id=%s err=%s", action, user_id, exc)
+    """Insert one best-effort audit row for an action on ``user_id``'s account."""
+    log_event(db, action=action, actor_id=user_id, best_effort=True)
 
 
-def rate_limit_key(request: Request) -> str:
-    """Per-IP rate-limit key for ``slowapi.Limiter``.
-
-    ``request.client.host`` (slowapi's default) comes from the left-most ``X-Forwarded-For``
-    entry under uvicorn's always-trust mode. The reverse proxy *appends* to that header, so the
-    left-most entry is attacker-controlled: a random value mints a fresh bucket per request,
-    and a victim's IP locks the victim out. :func:`_client_ip` reads the right-most entry
-    instead; never read ``request.client.host`` directly.
-
-    With no XFF and no client peer, return a stable sentinel that can't collide with an IP, so
-    those requests share one bucket instead of crashing the limiter.
-    """
-    ip = _client_ip(request)
-    return ip if ip is not None else "rate-limit:no-client"
-
-
-def _client_ip(request: Request) -> str | None:
-    """Pick the most accurate client IP available, validated.
-
-    Take the RIGHT-most ``X-Forwarded-For`` entry: trusted proxies *append* the observed client
-    IP, so it is the only value we can defend. A client can prepend anything.
-
-    Defaults to ONE trusted hop: one reverse proxy in front of the backend. Add one to
-    ``TRUSTED_PROXY_HOPS`` per extra trusted proxy in front of it. The value only buckets the rate
-    limiter, so a miscount blurs a bucket boundary and is no vulnerability.
-
-    Validated via ``ipaddress.ip_address`` so a hostile non-IP header value falls through to
-    the next candidate instead of minting attacker-chosen bucket keys.
-    """
-    candidates: list[str] = []
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        entries = [e.strip() for e in forwarded.split(",") if e.strip()]
-        if entries:
-            # Position ``-N`` (N == trusted hops) is what the first trusted proxy saw. A chain
-            # shorter than N clamps to the left-most: a blurred bucket beats dropping the value.
-            hops = max(1, settings.trusted_proxy_hops)
-            index = max(-len(entries), -hops)
-            candidates.append(entries[index])
-    # No proxy header (local dev, direct hit): ``request.client.host`` is the real client.
-    client = getattr(request, "client", None)
-    host = getattr(client, "host", None) if client else None
-    if host:
-        candidates.append(host)
-
-    for candidate in candidates:
-        try:
-            return str(ipaddress.ip_address(candidate))
-        except (ValueError, TypeError):
-            continue
-    return None
+def log_admin_event(
+    db: Session,
+    *,
+    actor_id: uuid.UUID,
+    action: str,
+    target: dict[str, Any] | None = None,
+) -> AuditLog:
+    """Add one audit row to the caller's open transaction (no commit)."""
+    row = log_event(db, action=action, actor_id=actor_id, target=target, best_effort=False)
+    assert row is not None
+    return row

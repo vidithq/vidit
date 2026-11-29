@@ -31,7 +31,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -220,8 +219,19 @@ describe("importOsaFile", () => {
             code: "invalid_osa_document",
             message: "Missing required property 'events'",
             errors: [
-              { code: "schema", path: "$.events", message: "Missing required property 'events'" },
-              { code: "ref", path: "$.events[0].sources[0]", message: "Unknown source id" },
+              { code: "osa_package_document", path: [], message: "Missing document" },
+              { code: "required", path: ["events"], message: "Missing required property 'events'" },
+              {
+                code: "required",
+                path: ["events", "0", "title"],
+                message: "Missing title",
+              },
+              {
+                code: "ref",
+                path: ["events", "0", "sources", "0"],
+                message: "Unknown source id",
+              },
+              { code: "schema", path: "$.legacy", message: "Legacy string path" },
             ],
           },
         }),
@@ -238,8 +248,11 @@ describe("importOsaFile", () => {
       const importErr = err as OsaImportError;
       expect(importErr.code).toBe("invalid_osa_document");
       expect(importErr.issues).toEqual([
-        { code: "schema", path: "$.events", message: "Missing required property 'events'" },
+        { code: "osa_package_document", path: "$", message: "Missing document" },
+        { code: "required", path: "$.events", message: "Missing required property 'events'" },
+        { code: "required", path: "$.events[0].title", message: "Missing title" },
         { code: "ref", path: "$.events[0].sources[0]", message: "Unknown source id" },
+        { code: "schema", path: "$.legacy", message: "Legacy string path" },
       ]);
     }
   });

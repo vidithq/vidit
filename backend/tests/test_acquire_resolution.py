@@ -20,6 +20,7 @@ from app.services.tweet_ingest.records import ChaseResult, SourceLink, SourcePos
 from app.services.tweet_ingest.syndication import (
     extract_source_links,
 )
+from tests._fixtures import mock_http_client
 
 
 def test_extract_source_links_expands_dedupes_skips_tco():
@@ -77,7 +78,7 @@ def _client(
         body = bodies.get(tweet_id)
         return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
 
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return mock_http_client(handler)
 
 
 def test_acquire_thread_joins_the_same_authors_parent():
@@ -443,6 +444,32 @@ def test_the_sole_x_status_candidate_is_chased_into_the_quote_slot():
     assert [m.kind for m in record.quoted.media] == ["video"]
 
 
+def test_chasing_an_x_status_preserves_its_external_sources():
+    maps_url = "https://www.google.com/maps/@48.123456,37.654321,15z"
+    chased = _body(_CHASED_ID, handle="front_cam", text="Geolocated https://t.co/chasedMAP")
+    chased["entities"] = {"urls": [{"url": "https://t.co/chasedMAP", "expanded_url": maps_url}]}
+    chased["mediaDetails"] = _photo()
+    op = _body(
+        _POST_ID,
+        handle="analyst",
+        text="Someone locate this https://t.co/fakeLINK",
+    )
+    op["entities"] = {
+        "urls": [
+            {
+                "url": "https://t.co/fakeLINK",
+                "expanded_url": f"https://x.com/front_cam/status/{_CHASED_ID}",
+            }
+        ]
+    }
+    with _client({_POST_ID: op, _CHASED_ID: chased}) as client:
+        acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
+    [record] = acquired.records
+    assert record.quoted is not None
+    assert record.quoted.external_sources == [SourceLink(maps_url, "https://t.co/chasedMAP")]
+    assert acquired.resolve(with_requests=True).requests == []
+
+
 def test_a_chase_that_404s_degrades_to_link_only():
     bodies = {_POST_ID: _linking_body(f"https://x.com/front_cam/status/{_CHASED_ID}")}
     with _client(bodies) as client:
@@ -464,7 +491,7 @@ def test_a_chased_status_that_turns_out_to_be_the_analysts_own_is_dropped():
 
 
 def test_the_sole_telegram_candidate_is_chased_into_the_telegram_slot(monkeypatch):
-    def fake_chase(target: str, *, client=None) -> ChaseResult:
+    def fake_chase(target: str, **_kwargs) -> ChaseResult:
         assert target == _TG_URL
         return ChaseResult(
             outcome="chased",
@@ -489,7 +516,7 @@ def test_a_chase_that_found_nothing_reports_its_class_to_the_resolution(
     """The chase is fail-soft, but its outcome class travels on the record: only a transient
     failure is worth re-importing, and the resolution turns it into the detection's warning."""
     monkeypatch.setattr(
-        telegram_mod, "chase", lambda target, *, client=None: ChaseResult(outcome=outcome)
+        telegram_mod, "chase", lambda target, **_kwargs: ChaseResult(outcome=outcome)
     )
     with _client({_POST_ID: _linking_body(_TG_URL)}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
@@ -533,7 +560,7 @@ def test_the_sole_tiktok_candidate_is_chased_into_the_off_platform_slot(monkeypa
     monkeypatch.setattr(
         tiktok_mod,
         "chase",
-        lambda target, *, client=None: ChaseResult(outcome="chased", post=footage),
+        lambda target, **_kwargs: ChaseResult(outcome="chased", post=footage),
     )
     with _client({_POST_ID: _linking_body(tiktok)}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)

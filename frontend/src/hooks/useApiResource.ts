@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { readError, type ReadableError } from "@/lib/errors";
 
@@ -16,16 +16,17 @@ export interface ApiResource<T> {
   refetch: () => void;
 }
 
+export type ResourceLoader<T> = (path: string, signal: AbortSignal) => Promise<T>;
+
 const EMPTY = { data: null, error: null, path: null };
 
-/** Declarative GET for page data: fetches `path` on mount and change, aborts in-flight on
- * unmount or change, skips while `path` is `null`. Errors propagate as `ReadableError`s; 401 handling
- * stays in the proxy.
- *
- * `refetch` re-runs the path: after an error it resets to loading, after a success stale data
- * stays rendered while in flight. A failed refetch replaces stale data with the error. A
- * path going `null` drops the last result. */
-export function useApiResource<T>(path: string | null): ApiResource<T> {
+/** Declarative GET for page data: fetches `path` (or runs custom `loader`) on mount and change,
+ * aborts in-flight on unmount or change, and skips while `path` is `null`. */
+export function useApiResource<T>(
+  path: string | null,
+  loader?: ResourceLoader<T>,
+  fallback?: string,
+): ApiResource<T> {
   const [result, setResult] = useState<FetchResult<T>>(EMPTY);
   const [generation, setGeneration] = useState(0);
 
@@ -41,10 +42,15 @@ export function useApiResource<T>(path: string | null): ApiResource<T> {
     setGeneration((g) => g + 1);
   }, []);
 
+  const runLoader = useEffectEvent((target: string, signal: AbortSignal) =>
+    loader ? loader(target, signal) : apiFetch<T>(target, { signal }),
+  );
+  const formatError = useEffectEvent((e: unknown) => readError(e, fallback));
+
   useEffect(() => {
     if (path === null) return;
     const controller = new AbortController();
-    apiFetch<T>(path, { signal: controller.signal })
+    runLoader(path, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
         setResult({ data, error: null, path });
@@ -53,7 +59,7 @@ export function useApiResource<T>(path: string | null): ApiResource<T> {
         if (controller.signal.aborted) return;
         setResult({
           data: null,
-          error: readError(e),
+          error: formatError(e),
           path,
         });
       });

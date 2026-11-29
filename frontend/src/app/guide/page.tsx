@@ -17,7 +17,7 @@ import { IconTile } from "@/components/ui/IconTile";
 import { NumberedSteps } from "@/components/ui/NumberedSteps";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { StatusBadge } from "@/components/event/StatusBadge";
-import { IMPORT_ENTRIES, IMPORT_GLYPH } from "@/lib/importEntries";
+import { IMPORT_ENTRIES, IMPORT_GLYPH } from "@/components/event-form/importEntries";
 import { submitHref } from "@/lib/routes";
 import type { EventStatus } from "@/types";
 import { staticPageMetadata } from "../_og/metadata";

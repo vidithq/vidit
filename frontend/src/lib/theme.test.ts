@@ -1,10 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { DEFAULT_THEME, getTheme, setTheme } from "./theme";
-
-beforeEach(() => {
-  window.localStorage.clear();
-  delete document.documentElement.dataset.theme;
-});
 
 describe("getTheme", () => {
   it("returns a stored, valid theme id", () => {

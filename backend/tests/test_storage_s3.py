@@ -19,13 +19,13 @@ def s3_setup():
         yield client
 
 
-async def test_s3_storage_streams_a_file_and_returns_s3_url(s3_setup):
+def test_s3_storage_streams_a_file_and_returns_s3_url(s3_setup):
     import hashlib
 
     backend = S3Storage(bucket=BUCKET, region=REGION)
     file = upload_file("evidence.jpg", b"image-bytes", "image/jpeg")
 
-    result = await store(backend, file.file, "uploads/abc/evidence.jpg", "image/jpeg")
+    result = store(backend, file.file, "uploads/abc/evidence.jpg", "image/jpeg")
 
     assert result.url == f"https://{BUCKET}.s3.{REGION}.amazonaws.com/uploads/abc/evidence.jpg"
     body = s3_setup.get_object(Bucket=BUCKET, Key="uploads/abc/evidence.jpg")["Body"].read()
@@ -33,12 +33,12 @@ async def test_s3_storage_streams_a_file_and_returns_s3_url(s3_setup):
     assert result.sha256 == hashlib.sha256(b"image-bytes").hexdigest()
 
 
-async def test_s3_storage_puts_bytes_with_content_type(s3_setup):
+def test_s3_storage_puts_bytes_with_content_type(s3_setup):
     import hashlib
 
     backend = S3Storage(bucket=BUCKET, region=REGION)
 
-    result = await store(backend, b"raw", "seed/demo/x.png", "image/png")
+    result = store(backend, b"raw", "seed/demo/x.png", "image/png")
 
     head = s3_setup.head_object(Bucket=BUCKET, Key="seed/demo/x.png")
     assert head["ContentType"] == "image/png"
@@ -100,10 +100,10 @@ def test_s3_storage_key_from_url_rejects_unknown_host(s3_setup):
     assert backend.key_from_url("https://attacker.com/proof/u/abc.jpg") is None
 
 
-async def test_s3_storage_delete_many_removes_objects(s3_setup):
+def test_s3_storage_delete_many_removes_objects(s3_setup):
     backend = S3Storage(bucket=BUCKET, region=REGION)
-    await backend.put(b"a", "proof/u/a.jpg", "image/jpeg")
-    await backend.put(b"b", "proof/u/b.jpg", "image/jpeg")
+    backend.put(b"a", "proof/u/a.jpg", "image/jpeg")
+    backend.put(b"b", "proof/u/b.jpg", "image/jpeg")
 
     backend.delete_many(["proof/u/a.jpg", "proof/u/b.jpg"])
 

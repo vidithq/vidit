@@ -1,12 +1,59 @@
+"""Application rate limiter and client/account bucket key extractors."""
+
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+
 from fastapi import Request
-from fastapi.security.utils import get_authorization_scheme_param
 from slowapi import Limiter
 
 from app.config import settings
 from app.services import api_tokens
-from app.services.audit import rate_limit_key
-from app.services.auth import decode_session_token
-from app.services.auth_cookies import SESSION_COOKIE
+from app.services.auth_cookies import SESSION_COOKIE, TOKEN_USER_ID_ATTR, extract_bearer_token
+from app.services.security import decode_session_token
+
+
+def _client_ip(request: Request) -> str | None:
+    """Pick the most accurate client IP available, validated.
+
+    Take the RIGHT-most ``X-Forwarded-For`` entry: trusted proxies append the observed client IP,
+    so it is the only value we can defend. A client can prepend anything.
+    """
+    candidates: list[str] = []
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        entries = [e.strip() for e in forwarded.split(",") if e.strip()]
+        if entries:
+            hops = max(1, settings.trusted_proxy_hops)
+            index = max(-len(entries), -hops)
+            candidates.append(entries[index])
+    client = getattr(request, "client", None)
+    host = getattr(client, "host", None) if client else None
+    if host:
+        candidates.append(host)
+
+    for candidate in candidates:
+        try:
+            return str(ipaddress.ip_address(candidate))
+        except (ValueError, TypeError):
+            continue
+    return None
+
+
+def rate_limit_key(request: Request) -> str:
+    """Per-IP rate-limit key for ``slowapi.Limiter``."""
+    ip = _client_ip(request)
+    return ip if ip is not None else "rate-limit:no-client"
+
+
+def session_or_ip_key(request: Request) -> str:
+    """Key on the hashed session (never the raw JWT) so analysts behind one NAT don't collide."""
+    cookie = request.cookies.get(SESSION_COOKIE)
+    if cookie:
+        return f"session:{hashlib.sha256(cookie.encode('utf-8')).hexdigest()[:16]}"
+    return rate_limit_key(request)
+
 
 # One limiter for the app: each `@limiter.limit(...)` keys its bucket by
 # (endpoint, client IP), and `enabled` governs every limit from one place. No
@@ -40,21 +87,23 @@ _CACHE_ATTR = "_read_quota_user_id"
 def _session_user_id(request: Request) -> str | None:
     """The ``User.id`` the session cookie or the API token claims, or ``None``.
 
-    A cookie is signature-verified (a forged ``sub`` can't mint a bucket) and
-    answered from the JWT alone (no query); a token is looked up by digest, so
-    every token of one account shares its bucket. Liveness is not re-checked:
-    ``get_current_user`` owns that, and a bucket key only has to be stable and
-    unforgeable. Cached on ``request.state`` for the key and cost functions.
+    A cookie is signature-verified and answered from the JWT alone; an allowlisted API token reuses
+    ``request.state._api_token_user_id`` populated by ``enforce_api_token_allowlist`` when present,
+    avoiding a second digest lookup, and falls back to looking up the token by digest otherwise.
+    Cached on ``request.state`` for the key and cost functions.
     """
     if not hasattr(request.state, _CACHE_ATTR):
-        cookie = request.cookies.get(SESSION_COOKIE)
-        scheme, credentials = get_authorization_scheme_param(request.headers.get("Authorization"))
+        token_user_id = getattr(request.state, TOKEN_USER_ID_ATTR, None)
         claimed: object = None
-        if cookie:
-            payload = decode_session_token(cookie)
-            claimed = payload.get("sub") if payload else None
-        elif scheme.lower() == "bearer" and credentials:
-            claimed = api_tokens.user_id_of(credentials)
+        if token_user_id is not None:
+            claimed = str(token_user_id)
+        else:
+            cookie = request.cookies.get(SESSION_COOKIE)
+            if cookie:
+                payload = decode_session_token(cookie)
+                claimed = payload.get("sub") if payload else None
+            elif token := extract_bearer_token(request.headers.get("Authorization")):
+                claimed = api_tokens.user_id_of(token)
         setattr(request.state, _CACHE_ATTR, claimed if isinstance(claimed, str) else None)
     user_id: str | None = getattr(request.state, _CACHE_ATTR)
     return user_id

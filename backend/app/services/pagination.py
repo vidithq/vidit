@@ -17,17 +17,12 @@ from datetime import date, datetime, time
 from typing import Any
 
 import orjson
-from fastapi import HTTPException, Request, Response
+from fastapi import HTTPException
 from sqlalchemy import tuple_
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
 
-MAX_PAGE_SIZE = 100
-
-# Ceiling for the referential lists (`GET /tags`, `GET /conflicts`): pickers
-# hydrate them whole (conflicts alone is ~800 rows), so MAX_PAGE_SIZE would
-# cut their options.
-REFERENTIAL_MAX_ROWS = 2000
+from app.core.constants import MAX_PAGE_SIZE
 
 
 def page_size(requested: int) -> int:
@@ -153,32 +148,12 @@ def keyset_after(
 
 
 def keyset_before(
-    created_at_col: InstrumentedAttribute[datetime] | ColumnElement[datetime],
-    id_col: InstrumentedAttribute[uuid.UUID],
-    cursor: tuple[datetime, uuid.UUID],
+    columns: Sequence[ColumnElement[Any] | InstrumentedAttribute[Any]], cursor: tuple[Any, ...]
 ) -> ColumnElement[bool]:
-    """The rows after ``cursor`` under ``created_at DESC, id DESC``.
+    """The rows after ``cursor`` under a descending ORDER BY on ``columns``.
 
-    A row comparison lets Postgres use a composite index on the pair. The feed passes its
-    computed timestamp in place of ``created_at``, which must be non-NULL, as in
-    :func:`keyset_after`.
+    A row comparison lets Postgres use a composite index on the tuple. Every column must be
+    non-NULL, since a row comparison against NULL is unknown: a nullable sort column arrives
+    wrapped in its stand-in, as in :func:`keyset_after`.
     """
-    return tuple_(created_at_col, id_col) < cursor
-
-
-def paged[T](
-    request: Request, response: Response, window: list[T], size: int, cursor_of: Callable[[T], str]
-) -> list[T]:
-    """The page of an over-fetched ``size + 1`` window. When the window holds the extra row,
-    ``response`` carries the :func:`next_link` to the cursor of the page's last row."""
-    page = window[:size]
-    if len(window) > size:
-        response.headers["Link"] = next_link(request, cursor_of(page[-1]))
-    return page
-
-
-def next_link(request: Request, cursor: str) -> str:
-    """Keeps every caller filter, replaces ``cursor`` and drops the offset ``page``: the two walks
-    must not share a URL. Mirrored by ``lib/pagination.ts``."""
-    url = request.url.remove_query_params("page").include_query_params(cursor=cursor)
-    return f'<{url}>; rel="next"'
+    return tuple_(*columns) < cursor

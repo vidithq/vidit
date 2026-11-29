@@ -1,6 +1,8 @@
+"use client";
+
 /**
  * Accent-palette preference, independent of the theme ([`theme.ts`](./theme.ts)); both use
- * [`attributePreference.ts`](./attributePreference.ts).
+ * [`clientStorage.ts`](./clientStorage.ts).
  *
  * The accent reaches the screen two ways, kept in step from here:
  *  - UI chrome: `data-palette` on <html> remaps the Tailwind `orange-*` scale (see
@@ -12,7 +14,7 @@
  * same family as a submitted point, distinct by lightness.
  */
 
-import { createAttributePreference } from "./attributePreference";
+import { createClientStore } from "./clientStorage";
 import type { components } from "./api-types";
 import type { ThemeId } from "./theme";
 import { DISPLAY_DEFAULTS } from "./api-constants";
@@ -91,23 +93,28 @@ export const DEFAULT_PALETTE: PaletteId = DISPLAY_DEFAULTS.palette;
 
 export const PALETTE_EVENT = "vidit:palette-changed";
 
-function isPaletteId(value: string | null): value is PaletteId {
-  return value !== null && PALETTES.some((p) => p.id === value);
+function parsePaletteId(value: unknown): PaletteId | null {
+  return typeof value === "string" && PALETTES.some((p) => p.id === value)
+    ? (value as PaletteId)
+    : null;
 }
 
-const pref = createAttributePreference<PaletteId>({
+const store = createClientStore<PaletteId>({
   key: "vidit:palette",
   attribute: "palette",
   event: PALETTE_EVENT,
   fallback: DEFAULT_PALETTE,
-  isValid: isPaletteId,
+  parse: parsePaletteId,
 });
 
 /** The stored accent palette, or the default when absent / invalid. */
-export const getPalette = pref.get;
-export const getSavedPalette = pref.saved;
-export const setPalette = pref.set;
-export const clearPalette = pref.clear;
+export const getPalette = store.get;
+export const getSavedPalette = store.saved;
+export const setPalette = store.set;
+export const clearPalette = store.clear;
+export function usePalette(): PaletteId {
+  return store.useValue();
+}
 
 export function paletteMapColors(id: PaletteId): PaletteOption["map"] {
   return (PALETTES.find((p) => p.id === id) ?? PALETTES[0]).map;

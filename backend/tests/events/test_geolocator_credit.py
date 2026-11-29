@@ -266,7 +266,7 @@ def test_the_invitation_and_the_hand_over_reach_the_inbox(
     db, admin_user, author, second_user, monkeypatch
 ):
     outbox: list[email.Email] = []
-    monkeypatch.setattr(email, "send", outbox.append)
+    monkeypatch.setattr(email, "send", lambda message, **_kw: outbox.append(message))
     db.commit()
     owner_name = author.username
     geo = published_geo(db, author, title="Bridge strike")

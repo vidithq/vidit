@@ -6,18 +6,17 @@ import { useRouter } from "next/navigation";
 import { ApiError } from "@/lib/api";
 
 import { EventFormShell, useEventForm } from "@/components/event-form/EventFormFields";
-import type { TaxonomyState } from "@/components/event-form/TaxonomyFields";
+import type { TaxonomyState } from "@/hooks/useTaxonomy";
 import {
   PUBLISH_CONFIRM,
   PublishActions,
   SAVING_LABEL,
   publishEventButton,
   requestWriteButton,
-} from "@/components/event-form/PublishActions";
+} from "@/components/records/PublishActions";
+import { VersionNotePanel } from "@/components/records/VersionNotePanel";
 import { WRITE_FALLBACK, useEventWrite, writeGroup } from "@/components/event-form/useEventWrite";
 
-import { LABEL_TEXT } from "@/components/ui/form-styles";
-import { Button } from "@/components/ui/Button";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { CloseEventDialog, closeActionLabel } from "@/components/event/CloseEventDialog";
 import {
@@ -25,14 +24,13 @@ import {
   useDraftGeolocatorsByline,
 } from "@/components/event/useGeolocatorsByline";
 import { useDetectionsCount } from "@/contexts/DetectionsContext";
-import { VersionNotePanel } from "@/components/event/VersionNotePanel";
 import {
   hasVersionChanges,
-  nothingChangedMessage,
   saveVersion,
   updateEventRequest,
   type EventVersionFormState,
 } from "@/lib/events";
+import { nothingChangedMessage } from "@/lib/versions";
 import { sourcesChanged } from "@/lib/sources";
 import { eventHref } from "@/lib/routes";
 import type { EventDetail } from "@/types";
@@ -64,15 +62,11 @@ const EDIT_FORM_ID = "event-edit-form";
  * close. The title section's byline manages the geolocators in place: on a published row each
  * change applies on click and never makes a version; on a request or a detection the reader
  * picks the co-geolocators the publish invites.
- *
- * With `queue` set the actions gain the position and a Skip, and a finished detection hands over
- * to the next one.
  */
 export function EventEditForm({
   geo,
   redirectTo,
   isOwner,
-  queue,
   taxonomy,
   onDone,
   onCreditChanged,
@@ -94,13 +88,6 @@ export function EventEditForm({
   onDone?: () => void;
   /** Runs after the owner changes the geolocators, so the page rereads the row. */
   onCreditChanged?: () => void;
-  /** Set when this detection is one step of a review pass over the queue. */
-  queue?: {
-    /** `Detection n of m`. */
-    position: string;
-    /** Runs on Skip, and after a publish or a rejection. */
-    onAdvance: () => void;
-  };
   panels?: ReactNode;
   rail?: ReactNode;
   railLabel?: string;
@@ -111,7 +98,7 @@ export function EventEditForm({
   // Read off the row so the page and the form cannot disagree about the mode.
   const editingPublished = geo.status === "geolocated";
   const isRequest = geo.status === "requested";
-  const finish = onDone ?? queue?.onAdvance ?? (() => router.push(redirectTo));
+  const finish = onDone ?? (() => router.push(redirectTo));
 
   const form = useEventForm(geo, taxonomy);
   // The publish posts the picks; Save request posts none.
@@ -216,22 +203,6 @@ export function EventEditForm({
       disabled={writes.busy}
       error={writes.error}
       help={editingPublished ? undefined : "action_publish"}
-      // The review pass's own chrome. A plain edit has none.
-      lead={
-        queue && (
-          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
-            <span className={LABEL_TEXT}>{queue.position}</span>
-            <Button
-              action="skip"
-              variant="secondary"
-              onClick={queue.onAdvance}
-              disabled={writes.busy}
-            >
-              Skip
-            </Button>
-          </div>
-        )
-      }
       buttons={[
         editingPublished
           ? {

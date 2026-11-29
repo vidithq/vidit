@@ -15,6 +15,7 @@ from pydantic import (
 from app.models.event import TITLE_MAX_LENGTH
 from app.models.site import LinkEffect, SiteKind
 from app.models.source import SOURCE_TITLE_MAX_LENGTH
+from app.schemas import blank_is_none
 from app.schemas.event import VERSION_NOTE_MAX_LENGTH, CoordsRead
 from app.schemas.media import MediaRead
 from app.schemas.source import (
@@ -44,15 +45,13 @@ SiteName = Annotated[
 ]
 
 
-def _blank_is_none(v: str | None) -> str | None:
-    return (v or "").strip() or None
-
-
 class ZonePolygon(BaseModel):
     """A GeoJSON Polygon in WGS84: ``[lng, lat]`` positions, exterior ring first, each ring closed.
 
     Shape only; bounds and validity are checked by ``services/sites.zone_shape``.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     type: Literal["Polygon"]
     coordinates: list[list[tuple[float, float]]] = Field(min_length=1)
@@ -89,7 +88,7 @@ class SiteSourceCreate(BaseModel):
     media_id: uuid.UUID | None = None
     note: str | None = Field(None, max_length=SITE_SOURCE_NOTE_MAX_LENGTH)
 
-    _blank_note_is_none = field_validator("note")(_blank_is_none)
+    _blank_note_is_none = field_validator("note")(blank_is_none)
 
     @model_validator(mode="after")
     def _one_file_and_a_past_capture(self) -> Self:
@@ -125,6 +124,8 @@ SiteEventLinks = Annotated[
 class SiteCreate(BaseModel):
     """Body of ``POST /sites``: the record, the first source, the contour it shows, and your
     events linked to the site."""
+
+    model_config = ConfigDict(extra="forbid")
 
     name: SiteName
     kind: SiteKind
@@ -176,7 +177,7 @@ class SiteVersionCreate(BaseModel):
     event_links: SiteEventLinks | None = None
     note: str | None = Field(None, max_length=VERSION_NOTE_MAX_LENGTH)
 
-    _blank_note_is_none = field_validator("note")(_blank_is_none)
+    _blank_note_is_none = field_validator("note")(blank_is_none)
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -196,6 +197,8 @@ class SiteVersionCreate(BaseModel):
 
 class SiteOverlapCheck(BaseModel):
     """Body of ``POST /sites/overlaps``."""
+
+    model_config = ConfigDict(extra="forbid")
 
     zone: ZonePolygon
 
@@ -338,6 +341,8 @@ class SiteSuggestionRead(SiteItem):
 
 
 class EventSiteLinkCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     site_id: uuid.UUID
     effect: LinkEffect
 

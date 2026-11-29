@@ -1,10 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { clearHelpHidden, getHelpHidden, getSavedHelpHidden, setHelpHidden } from "./helpPreference";
-
-beforeEach(() => {
-  window.localStorage.clear();
-});
 
 afterEach(() => {
   vi.restoreAllMocks();

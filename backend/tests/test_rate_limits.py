@@ -34,7 +34,7 @@ from app.ratelimit import (
     AUTHENTICATED_READ_SCOPE,
     authenticated_read_key,
 )
-from app.services.auth import create_access_token, hash_password
+from app.services.auth import create_access_token
 from app.services.auth_cookies import SESSION_COOKIE
 from app.services.sanitize import html_from_text
 from tests._fixtures import client
@@ -43,18 +43,6 @@ from tests.events._helpers import WORLD_BBOX
 
 ME = "/api/v1/users/me"
 _ORG = "/api/v1/organizations/no-such-org"
-
-
-@pytest.fixture
-def live_limiter():
-    limiter = app.state.limiter
-    limiter.reset()
-    limiter.enabled = True
-    try:
-        yield limiter
-    finally:
-        limiter.enabled = False
-        limiter.reset()
 
 
 def _auth(regular_user: User, ip: str) -> dict[str, str]:
@@ -295,9 +283,23 @@ def _rotating_ip(i: int) -> str:
     return f"198.18.{i // 256}.{i % 256}"
 
 
-def test_read_quota_walls_an_account_across_endpoints_and_ips(live_limiter, regular_user, db):
+def test_authenticated_read_quota_is_pinned_at_1000_per_hour():
+    assert AUTHENTICATED_READ_LIMIT == "1000/hour"
+    quota_limits = [
+        lim
+        for limits in app.state.limiter._route_limits.values()
+        for lim in limits
+        if lim.scope == AUTHENTICATED_READ_SCOPE
+    ]
+    assert quota_limits
+    assert all(str(lim.limit) == "1000 per 1 hour" for lim in quota_limits)
+
+
+def test_read_quota_walls_an_account_across_endpoints_and_ips(
+    live_limiter, low_read_quota, regular_user, make_user
+):
     headers = login_as(client, regular_user)
-    for i in range(_READ_QUOTA):
+    for i in range(low_read_quota):
         resp = client.get(
             _QUOTA_PATHS[i % 2],
             headers={**headers, "X-Forwarded-For": _rotating_ip(i)},
@@ -312,19 +314,9 @@ def test_read_quota_walls_an_account_across_endpoints_and_ips(live_limiter, regu
     client.cookies.clear()
     assert client.get("/api/v1/tags", headers=fresh_ip).status_code == 200
 
-    other = User(
-        username=f"rl{uuid.uuid4().hex[:8]}",
-        email=f"{uuid.uuid4().hex}@example.com",
-        password_hash=hash_password("password123"),
-    )
-    db.add(other)
-    db.commit()
-    try:
-        other_headers = login_as(client, other)
-        assert client.get("/api/v1/tags", headers={**other_headers, **fresh_ip}).status_code == 200
-    finally:
-        db.query(User).filter(User.id == other.id).delete(synchronize_session=False)
-        db.commit()
+    other = make_user("rl")
+    other_headers = login_as(client, other)
+    assert client.get("/api/v1/tags", headers={**other_headers, **fresh_ip}).status_code == 200
 
 
 def _quota_remaining(regular_user: User) -> int:

@@ -2,7 +2,13 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
-import { POINT_DETECTED_FLAG, type MapPoint, type EventDetail } from "@/types";
+import {
+  POINT_ADDED_DATE,
+  POINT_DETECTED_FLAG,
+  POINT_OCCURRED_DATE,
+  type EventDetail,
+  type MapPoint,
+} from "@/types";
 import { useApiResource } from "@/hooks/useApiResource";
 import { apiFetch } from "@/lib/api";
 import { readError, type ReadableError } from "@/lib/errors";
@@ -14,9 +20,10 @@ import {
   toBboxParam,
   type MapBounds,
 } from "@/lib/viewport";
-import { DetailSidePanel } from "@/components/map/DetailSidePanel";
+import { eventPanelContent } from "@/components/event/EventDetailBody";
 import { MapFilters } from "@/components/map/MapFilters";
-import { inWindow, showScope, splitShow, type FilterState } from "@/components/filters/model";
+import { MapSidePanel } from "@/components/map/MapSidePanel";
+import { inWindow, showScope, splitShow, type FilterState } from "@/lib/filters";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { SitePanel, SitePreview } from "@/components/map/SitePanel";
 import { useMapState } from "@/contexts/MapStateContext";
@@ -210,7 +217,9 @@ export default function HomePage() {
   const visiblePoints = useMemo(
     () =>
       statusFiltered.filter(
-        (p) => inWindow(p[3], eventFrom, eventTo) && inWindow(p[4], addedFrom, addedTo),
+        (p) =>
+          inWindow(p[POINT_OCCURRED_DATE], eventFrom, eventTo) &&
+          inWindow(p[POINT_ADDED_DATE], addedFrom, addedTo),
       ),
     [statusFiltered, eventFrom, eventTo, addedFrom, addedTo],
   );
@@ -255,10 +264,11 @@ export default function HomePage() {
 
       {/* One side panel slot: the event or the site selected, both on `MapSidePanel`. */}
       {selectedId ? (
-        <DetailSidePanel
+        <MapSidePanel
           // Keyed by event so per-event state (report form, optimistic flags) starts clean.
           key={selectedId}
           resource={detail}
+          content={eventPanelContent}
           onClose={() => setSelectedId(null)}
         />
       ) : sitesShown && selectedSiteId ? (

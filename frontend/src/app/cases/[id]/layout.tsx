@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { caseMetaSegments, type Case } from "@/lib/cases";
+import { caseHref, caseMetaSegments, type Case } from "@/lib/cases";
 
 import { ogFetch } from "../../_og/data";
 import { articleMetadata } from "../../_og/metadata";
@@ -21,7 +21,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const read = await ogFetch<Case>(`/cases/${encodeURIComponent(id)}`);
+  const read = await ogFetch<Case>(caseHref(id));
 
   // A failed upstream gets no tags (site-wide defaults inherit): "not found" would freeze into crawlers.
   if (read.status === "failed") return {};
@@ -34,7 +34,7 @@ export async function generateMetadata({
     // Meta segments in the shared phrasing, then the description as plain text (meta tags carry no marks).
     segments: [...caseMetaSegments(caseRecord), caseRecord.description_text],
     owner: caseRecord.owner.username,
-    url: `/cases/${encodeURIComponent(caseRecord.id)}`,
+    url: caseHref(caseRecord.id),
     publishedTime: caseRecord.created_at,
   });
 }

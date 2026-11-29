@@ -1,7 +1,7 @@
 """On-demand maintenance ops exposed through the `/admin/maintenance/*` routes.
 
-Run by an admin click, not a schedule: the backlogs are cheap and not
-latency-sensitive.
+The token and pending-registration reapers also run hourly in the worker; the
+manual endpoints remain for on-demand admin runs and audit logging.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -18,7 +19,7 @@ from app.models.event import STATUS_DETECTED, Event
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
 from app.services import email as email_service
-from app.services.admin import log_admin_event
+from app.services.audit import log_admin_event
 from app.services.event_filters import visible_events
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ def run_logged(
     return result
 
 
-def reap_password_reset_tokens(db: Session) -> dict[str, int]:
+def reap_password_reset_tokens(db: Session, *, commit: bool = True) -> dict[str, int]:
     """Drop expired-unconsumed and old-consumed password_reset_tokens rows; returns both counts."""
     now = datetime.now(UTC)
     retention_cutoff = now - timedelta(days=PASSWORD_RESET_TOKEN_RETENTION_DAYS)
@@ -58,7 +59,8 @@ def reap_password_reset_tokens(db: Session) -> dict[str, int]:
         )
         .delete(synchronize_session=False)
     )
-    db.commit()
+    if commit:
+        db.commit()
     return {"expired": expired or 0, "old_consumed": old_consumed or 0}
 
 
@@ -100,22 +102,31 @@ def send_completion_digests(db: Session) -> dict[str, int]:
     notified = 0
     detections = 0
     failures = 0
-    for user, address, count in detections_awaiting_completion(db):
-        try:
-            email_service.send(
-                email_service.completion_digest_email(
-                    to=address,
-                    count=count,
-                    link=email_service.detections_link(user.username),
+    pending = detections_awaiting_completion(db)
+    if not pending:
+        return {
+            "analysts_notified": 0,
+            "detections_pending": 0,
+            "digest_send_failures": 0,
+        }
+    with httpx.Client(timeout=10.0) as client:
+        for user, address, count in pending:
+            try:
+                email_service.send(
+                    email_service.completion_digest_email(
+                        to=address,
+                        count=count,
+                        link=email_service.detections_link(user.username),
+                    ),
+                    client=client,
                 )
-            )
-        except email_service.EmailSendError:
-            failures += 1
-            logger.warning("completion digest send failed for user %s", user.id, exc_info=True)
-            continue
-        notified += 1
-        # Counted after the send: only delivered digests cover detections.
-        detections += count
+            except email_service.EmailSendError:
+                failures += 1
+                logger.warning("completion digest send failed for user %s", user.id, exc_info=True)
+                continue
+            notified += 1
+            # Counted after the send: only delivered digests cover detections.
+            detections += count
     return {
         "analysts_notified": notified,
         "detections_pending": detections,

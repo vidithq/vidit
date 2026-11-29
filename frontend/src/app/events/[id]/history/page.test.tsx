@@ -2,12 +2,10 @@ import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EventDetail, EventVersion } from "@/types";
-import { BOB, OWNER, eventDetail } from "@/test/eventDetail";
+import { BOB, OWNER, eventDetail, filedVersion } from "@/test/eventDetail";
+import { navState } from "@/test/navigationStub";
 
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ id: "e1" }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
-}));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 vi.mock("@/hooks/useApiResource", () => ({
   useApiResource: () => ({ data: event, error: null, loading: false, refetch: () => {} }),
@@ -40,44 +38,26 @@ const baseEvent = (versionNo: number) =>
 
 function version(
   versionNo: number,
-  snapshot: Record<string, unknown>,
-  extra: Partial<EventVersion> = {}
+  title: string,
+  extra: Partial<Omit<EventVersion, "snapshot" | "version_no">> = {},
 ): EventVersion {
-  return {
-    id: `r${versionNo}`,
-    version_no: versionNo,
-    edited_by: BOB,
-    note: null,
-    created_at: `2026-06-0${versionNo + 1}T10:00:00Z`,
-    snapshot,
-    redacted: false,
-    ...extra,
-  };
+  return filedVersion(
+    baseEvent(3),
+    versionNo,
+    { title },
+    { edited_by: BOB, created_at: `2026-06-0${versionNo + 1}T10:00:00Z`, ...extra },
+  );
 }
-
-const snapshot = (title: string): Record<string, unknown> => ({
-  title,
-  // Every filed version names the evidence anchor; omitting it would read as a swap and print a phantom changed field.
-  sources: [{ id: "s1", title: "", level: "direct", kind: "unknown", captured_at: null, capture_position: null, is_graphic: false, links: [{ url: "https://t.me/channel/12345", posted_at: null, archived: null }], tags: [], media: null, warnings: [] }],
-  source_media: [],
-  coords: { lat: 48.01, lng: 37.8 },
-  occurred_date: "2026-06-01",
-  occurred_time: null,
-  is_graphic: false,
-  tags: [],
-  conflicts: [],
-  proof: "",
-  proof_media: [],
-});
 
 /** One row of the list, by the version it names. */
 const row = (n: number) => screen.getByLabelText(`Version ${n}`).parentElement!;
 
 beforeEach(() => {
+  navState.params = { id: "e1" };
   event = baseEvent(3);
   walk.items = [
-    version(2, snapshot("v2 title"), { note: "coordinates were off" }),
-    version(1, snapshot("v1 title")),
+    version(2, "v2 title", { note: "coordinates were off" }),
+    version(1, "v1 title"),
   ];
   walk.hasMore = false;
   walk.loading = false;
@@ -110,7 +90,7 @@ describe("EventHistoryPage", () => {
 
   it("ends on the request the event was published from, named so", () => {
     event = { ...baseEvent(2), version_zero: "request", requested_by: BOB };
-    walk.items = [version(1, snapshot("v1 title")), version(0, snapshot("Asked"))];
+    walk.items = [version(1, "v1 title"), version(0, "Asked")];
     render(<EventHistoryPage />);
     expect(screen.queryByText(/newest first/)).toBeNull();
     const request = screen.getByLabelText("Request").parentElement!;
@@ -159,8 +139,8 @@ describe("EventHistoryPage", () => {
 
   it("marks a redacted version and compares nothing against it", () => {
     walk.items = [
-      version(2, {}, { redacted: true }),
-      version(1, snapshot("v1 title")),
+      { ...version(2, ""), redacted: true, snapshot: {} },
+      version(1, "v1 title"),
     ];
     render(<EventHistoryPage />);
     expect(within(row(2)).getByText("Redacted")).toBeTruthy();
@@ -168,7 +148,7 @@ describe("EventHistoryPage", () => {
   });
 
   it("offers Show more while the walk has pages, holding the incomplete row back", () => {
-    walk.items = [version(2, snapshot("v2 title"))];
+    walk.items = [version(2, "v2 title")];
     walk.hasMore = true;
     render(<EventHistoryPage />);
     // Version 2's authorship is filed on version 1, which is not loaded yet.

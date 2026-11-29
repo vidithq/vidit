@@ -1,146 +1,235 @@
-import hashlib
-import secrets
-import uuid
-from datetime import UTC, datetime, timedelta
-from typing import Any
+"""Authentication and account recovery workflows."""
 
-import bcrypt
-import jwt
-from sqlalchemy import update
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import UTC, datetime
+from urllib.parse import urlencode
+
+from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models.invite_code import InviteCode
+from app.database import SessionLocal
+from app.models.audit_log import (
+    ACTION_FAILED_LOGIN,
+    ACTION_LOGIN,
+    ACTION_LOGOUT,
+    ACTION_PASSWORD_CHANGED,
+    ACTION_PASSWORD_RESET_COMPLETED,
+    ACTION_PASSWORD_RESET_REQUESTED,
+    ACTION_REGISTER_CONFIRMED,
+    ACTION_REGISTER_PENDING,
+    ACTION_REGISTER_RESENT,
+)
 from app.models.user import User
-from app.schemas.admin import InviteCodeStatus
-from app.schemas.auth import BCRYPT_MAX_BYTES
+from app.services import api_tokens, audit, email, password_reset_tokens, registration
+from app.services.email_layout import app_url
+from app.services.row_locks import lock_row
+from app.services.security import (
+    DUMMY_PASSWORD_HASH,
+    bump_token_version,
+    create_access_token,
+    decode_session_token_with_reason,
+    hash_password,
+    maybe_promote_admin,
+    session_subject,
+    verify_password,
+)
+
+logger = logging.getLogger(__name__)
 
 
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+def _token_link(path: str, token: str) -> str:
+    return app_url(f"{path}?{urlencode({'token': token})}")
 
 
-def verify_password(password: str, hashed: str) -> bool:
-    # ``surrogatepass`` keeps a lone surrogate from raising; it matches no hash, so it ends as a
-    # mismatch.
-    encoded = password.encode("utf-8", "surrogatepass")
-    # bcrypt raises past BCRYPT_MAX_BYTES and no password is that long, so it is a mismatch.
-    # It still pays one bcrypt check, so it costs what a wrong password costs.
-    matches = bcrypt.checkpw(encoded[:BCRYPT_MAX_BYTES], hashed.encode("utf-8"))
-    return matches and len(encoded) <= BCRYPT_MAX_BYTES
-
-
-def hash_token(token: str) -> str:
-    """Tokens are high-entropy random secrets, so a fast hash is enough: a read-only DB leak
-    hands over only digests, and there is no low-entropy password to slow down."""
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-def mint_token() -> tuple[str, str]:
-    """A fresh single-use token and its digest for storage. 32 bytes is 256 bits of entropy."""
-    raw = secrets.token_urlsafe(32)
-    return raw, hash_token(raw)
-
-
-# Pre-computed at import so /login pays one bcrypt even when the email matched no live user;
-# otherwise those branches return faster than a wrong password and leak account state via
-# timing. Bumping ``gensalt()`` cost needs a re-hash-on-login migration, since legacy hashes
-# verify faster at the old cost.
-DUMMY_PASSWORD_HASH = hash_password("dummy-password-for-timing-equalisation")
-
-
-def create_access_token(user: User) -> str:
-    """``get_current_user`` 401s on a ``tv`` claim other than ``token_version``, so bumping it
-    invalidates every outstanding session at once."""
-    expire = datetime.now(UTC) + timedelta(minutes=settings.jwt_expire_minutes)
-    payload = {"sub": str(user.id), "exp": expire, "tv": user.token_version}
-    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
-
-
-def decode_session_token_with_reason(token: str) -> tuple[dict[str, Any] | None, str | None]:
-    """The payload, or None and PyJWT's message for the failure. The reason is for a log line
-    only: on the wire it would tell an attacker whether a leaked token is live or expired."""
-    try:
-        return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm]), None
-    except jwt.InvalidTokenError as exc:
-        return None, str(exc)
-
-
-def decode_session_token(token: str) -> dict[str, Any] | None:
-    """Claims are returned unchecked: the account behind ``sub`` may be soft-deleted,
-    deactivated or carry a stale ``tv``, which ``dependencies.get_current_user`` enforces."""
-    payload, _reason = decode_session_token_with_reason(token)
-    return payload
-
-
-def session_subject(payload: dict[str, Any]) -> uuid.UUID | None:
-    """The account id in a decoded session's ``sub``, or None when it is not one."""
-    sub = payload.get("sub")
-    if not isinstance(sub, str):
-        return None
-    try:
-        return uuid.UUID(sub)
-    except ValueError:
-        return None
-
-
-def bump_token_version(user: User) -> None:
-    """Invalidate every outstanding session for ``user``. Caller commits."""
-    user.token_version = user.token_version + 1
-
-
-def invite_code_status(invite: InviteCode) -> InviteCodeStatus:
-    """``active``, or the reason the code is not. Revocation outranks expiry outranks
-    exhaustion."""
-    if invite.revoked_at is not None:
-        return "revoked"
-    if invite.expires_at is not None and invite.expires_at < datetime.now(UTC):
-        return "expired"
-    if invite.used_at is not None:
-        return "exhausted"
-    return "active"
-
-
-def validate_invite_code(db: Session, code: str) -> InviteCode | None:
-    invite = db.query(InviteCode).filter(InviteCode.code == code).first()
-    if invite is None or invite_code_status(invite) != "active":
-        return None
-    return invite
-
-
-def consume_invite_code(db: Session, invite: InviteCode, user_id: uuid.UUID) -> bool:
-    """Stamp the code as redeemed; False when another path redeemed it since validation.
-
-    The atomic ``UPDATE ... WHERE used_at IS NULL ... RETURNING`` is the race safety: a
-    read-modify-write let two concurrent confirms create two users on one code under READ
-    COMMITTED. Doesn't commit, so the user insert and the redemption land atomically.
-    """
-    stmt = (
-        update(InviteCode)
-        .where(
-            InviteCode.id == invite.id,
-            InviteCode.revoked_at.is_(None),
-            InviteCode.used_at.is_(None),
-        )
-        .values(used_by_id=user_id, used_at=datetime.now(UTC))
-        .returning(InviteCode.id)
+def send_registration_confirmation_best_effort(*, to: str, raw_token: str) -> None:
+    link = _token_link("/confirm-registration", raw_token)
+    email.send_best_effort(
+        email.registration_confirmation_email(to=to, link=link), what="registration confirmation"
     )
-    if db.execute(stmt).scalar_one_or_none() is None:
-        return False
-    # Refresh so later reads in this transaction see the audit fields.
-    db.refresh(invite)
-    return True
 
 
-def generate_invite_code() -> str:
-    return secrets.token_urlsafe(16)
+def sign_in(db: Session, user: User, *, action: str) -> str:
+    """Record login activity and return a fresh session JWT."""
+    # Sign-in is activity; the ``_touch_last_seen`` throttle would otherwise leave the row stale.
+    user.last_seen_at = datetime.now(UTC)
+    audit.log_auth_event(db, action=action, user_id=user.id)
+    db.commit()
+    return create_access_token(user)
 
 
-def maybe_promote_admin(user: User) -> bool:
-    """Flip ``is_admin`` on when the email is in ADMIN_EMAILS; True when that wrote."""
-    if user.is_admin:
-        return False
-    if user.email.lower() not in settings.admin_emails_list:
-        return False
-    user.is_admin = True
-    return True
+def set_password(db: Session, user: User, password: str, *, action: str) -> None:
+    user = lock_row(db, User, User.id == user.id).one()
+    # Every JWT minted before now 401s at ``get_current_user``, and every API token goes too.
+    bump_token_version(db, user)
+    user.password_hash = hash_password(password)
+    api_tokens.revoke_all(db, user_id=user.id)
+    audit.log_auth_event(db, action=action, user_id=user.id)
+    db.commit()
+
+
+def register(
+    db: Session,
+    *,
+    email_address: str,
+    username: str,
+    password: str,
+    invite_code: str,
+    background_tasks: BackgroundTasks,
+) -> str:
+    mint = registration.create_pending_registration(
+        db,
+        email=email_address,
+        username=username,
+        password=password,
+        invite_code=invite_code,
+    )
+    audit.log_auth_event(db, action=ACTION_REGISTER_PENDING)
+    db.commit()
+    background_tasks.add_task(
+        send_registration_confirmation_best_effort,
+        to=mint.email,
+        raw_token=mint.raw_token,
+    )
+    return mint.email
+
+
+def confirm_registration(db: Session, *, token: str) -> tuple[User, str]:
+    user = registration.confirm_pending_registration(db, token)
+    jwt_token = sign_in(db, user, action=ACTION_REGISTER_CONFIRMED)
+    return user, jwt_token
+
+
+def resend_confirmation(
+    db: Session, *, email_address: str, background_tasks: BackgroundTasks
+) -> None:
+    mint = registration.resend_pending_registration(db, email=email_address)
+    audit.log_auth_event(db, action=ACTION_REGISTER_RESENT, user_id=None)
+    db.commit()
+    if mint is None:
+        return
+    background_tasks.add_task(
+        send_registration_confirmation_best_effort,
+        to=mint.email,
+        raw_token=mint.raw_token,
+    )
+
+
+def login(db: Session, *, email_address: str, password: str) -> tuple[User, str]:
+    user = db.query(User).filter(User.email == email_address).first()
+    # Always run bcrypt (dummy hash for unknown or non-live users) so every failure branch
+    # takes the same time; otherwise response time is an oracle for known-but-disabled emails.
+    password_hash = user.password_hash if user is not None and user.is_live else DUMMY_PASSWORD_HASH
+    password_ok = verify_password(password, password_hash)
+    if user is None or not user.is_live or not password_ok:
+        audit.log_auth_event(
+            db,
+            action=ACTION_FAILED_LOGIN,
+            user_id=user.id if user is not None and user.is_live else None,
+        )
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    maybe_promote_admin(user)
+    jwt_token = sign_in(db, user, action=ACTION_LOGIN)
+    return user, jwt_token
+
+
+def logout(db: Session, *, session_cookie: str | None) -> None:
+    user_id: uuid.UUID | None = None
+    if session_cookie:
+        payload, reason = decode_session_token_with_reason(session_cookie)
+        if payload is None:
+            logger.warning("logout: rejected session cookie: %s", reason)
+        else:
+            user_id = session_subject(payload)
+
+    if user_id is not None:
+        user = lock_row(db, User, User.id == user_id).first()
+        if user is not None and user.deleted_at is None:
+            bump_token_version(db, user)
+
+    audit.log_auth_event(db, action=ACTION_LOGOUT, user_id=user_id)
+    db.commit()
+
+
+def process_forgot_password(user_id: uuid.UUID, email_address: str) -> None:
+    """Mint and email a reset token out-of-band in its own DB session."""
+    db = SessionLocal()
+    try:
+        user = lock_row(db, User, User.id == user_id).first()
+        if user is None or not user.is_live:
+            return
+
+        password_reset_tokens.revoke_all_live_for_user(db, user_id=user.id)
+        raw_token = password_reset_tokens.mint(
+            db,
+            user_id=user.id,
+            ttl_minutes=settings.password_reset_token_minutes,
+        )
+        db.commit()
+
+        link = _token_link("/reset-password", raw_token)
+        email.send_best_effort(
+            email.password_reset_email(to=email_address, link=link),
+            what=f"password reset for user_id={user.id}",
+        )
+    finally:
+        db.close()
+
+
+def forgot_password(db: Session, *, email_address: str, background_tasks: BackgroundTasks) -> None:
+    user = db.query(User).filter(User.email == email_address).first()
+    audit.log_auth_event(
+        db,
+        action=ACTION_PASSWORD_RESET_REQUESTED,
+        user_id=user.id if (user is not None and user.is_live) else None,
+    )
+    db.commit()
+
+    if user is None or not user.is_live:
+        return
+
+    background_tasks.add_task(process_forgot_password, user.id, user.email)
+
+
+def reset_password(db: Session, *, raw_token: str, new_password: str) -> None:
+    row = password_reset_tokens.consume(db, raw_token)
+    if row is None:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+
+    user = lock_row(db, User, User.id == row.user_id).first()
+    if user is None or not user.is_live:
+        # ``consume`` already burned the token; roll back so it isn't persisted without rotating.
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+
+    set_password(db, user, new_password, action=ACTION_PASSWORD_RESET_COMPLETED)
+
+
+def change_password(
+    db: Session,
+    *,
+    user: User,
+    current_password: str,
+    new_password: str,
+    background_tasks: BackgroundTasks,
+) -> str:
+    locked = lock_row(db, User, User.id == user.id).first()
+    if locked is None or not locked.is_live:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if not verify_password(current_password, locked.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+
+    notice = email.password_changed_email(to=locked.email)
+    what = f"password changed notification for user_id={locked.id}"
+
+    set_password(db, locked, new_password, action=ACTION_PASSWORD_CHANGED)
+    db.refresh(locked)
+    jwt_token = create_access_token(locked)
+
+    background_tasks.add_task(email.send_best_effort, notice, what=what)
+    return jwt_token

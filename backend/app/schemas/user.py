@@ -3,9 +3,9 @@ import uuid
 from datetime import datetime
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 
-from app.services.sanitize import PLATFORM_HOSTS
+from app.core.urls import PLATFORM_HOSTS
 
 # Per-field caps: generous but keeping payloads predictable. ``BIO_MAX_LEN`` is generated
 # into the frontend's ``lib/api-constants.ts``.
@@ -104,7 +104,25 @@ def _normalise_handle(value: str | None, *, field: str) -> str | None:
     return handle
 
 
-class ExternalLinks(BaseModel):
+class _ExternalLinksFields(BaseModel):
+    x: str | None = None
+    discord: str | None = None
+    website: str | None = None
+    github: str | None = None
+
+
+class ExternalLinksRead(_ExternalLinksFields):
+    """Read shape of external profile links stored in ``external_links`` JSONB."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @model_serializer(mode="wrap")
+    def _omit_none(self, handler):
+        data = handler(self)
+        return {key: value for key, value in data.items() if value is not None}
+
+
+class ExternalLinks(_ExternalLinksFields):
     """Linktree-style external account links rendered on the profile
     (``users.external_links`` JSONB).
 
@@ -115,11 +133,6 @@ class ExternalLinks(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-
-    x: str | None = None
-    discord: str | None = None
-    website: str | None = None
-    github: str | None = None
 
     @field_validator("x", "discord", "github")
     @classmethod
@@ -153,7 +166,7 @@ class UserRead(BaseModel):
     email: str
     bio: str | None
     avatar_url: str | None
-    external_links: dict[str, str | None]
+    external_links: ExternalLinksRead
     created_at: datetime
     is_admin: bool
     x_handle: str | None

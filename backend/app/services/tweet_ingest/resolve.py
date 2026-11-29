@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from typing import Final, Literal, TypedDict
 from urllib.parse import parse_qsl, urlencode, urlparse
 
-from app.services.imagery import ImageryKind
+from app.core.constants import ImageryKind
 
 from .extract import (
     ParsedCoord,
@@ -133,13 +133,17 @@ def _identifying_query(query: str) -> str:
 def link_identity(url: str) -> str:
     """The identity two spellings of one link share (the one dedup rule).
 
-    An X status keys on its status id. Any other link keys on host, path and
-    the identifying query (:func:`_identifying_query`), so ``watch?v=AAA`` and
-    ``watch?v=BBB`` differ while ``watch?v=AAA&si=…`` is the same link.
+    An X status keys on its status id, a public Telegram post on its canonical
+    path, and any other link on host, path and the identifying query
+    (:func:`_identifying_query`), so ``watch?v=AAA`` and ``watch?v=BBB``
+    differ while ``watch?v=AAA&si=…`` is the same link.
     """
     status_id = x_status_id(url)
     if status_id is not None:
         return f"x:{status_id}"
+    tg = telegram_post_url(url)
+    if tg is not None:
+        return tg.removeprefix("https://").lower()
     parsed = urlparse(url)
     base = f"{hostname(url)}{parsed.path.rstrip('/')}"
     query = _identifying_query(parsed.query)

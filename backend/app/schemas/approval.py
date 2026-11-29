@@ -38,13 +38,20 @@ class ApprovalRead(BaseModel):
 
 
 class ApprovalList(BaseModel):
-    """``GET /events/{id}/approvals``: the reviews, and whether the caller may approve the
-    event at all. ``viewer_can_approve`` is false for an anonymous caller, an event that is not
-    published, and an analyst who holds or held credit on it; whether the caller already
-    reviewed the live version reads from ``items``."""
+    """``GET /events/{id}/approvals``: the reviews and viewer capabilities.
+
+    ``viewer_can_approve`` is false for an anonymous caller, an event that is
+    not published, and an analyst who holds or held credit on it.
+    ``eligible_organizations`` lists the viewer's active organizations that have
+    not approved the live version when the viewer may approve.
+    ``viewer_can_request_approval`` is true for an active geolocator of a
+    published event.
+    """
 
     items: list[ApprovalRead]
     viewer_can_approve: bool
+    eligible_organizations: list[OrganizationRef]
+    viewer_can_request_approval: bool
 
 
 class OrganizationApprovalRead(BaseModel):

@@ -54,3 +54,8 @@ class UnsupportedOsaMediaTypeError(OsaError):
 class OsaConflictNotFoundError(OsaError):
     code = "conflict_not_found"
     status_code = 404
+
+
+class OsaImportConflictError(OsaError):
+    code = "osa_import_conflict"
+    status_code = 409

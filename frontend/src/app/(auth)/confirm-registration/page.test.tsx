@@ -1,27 +1,20 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/test/apiStub";
+import { refresh } from "@/test/authStub";
+import { navState, push } from "@/test/navigationStub";
+
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
-
-const refresh = vi.hoisted(() => vi.fn());
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ refresh }) }));
-
-const push = vi.hoisted(() => vi.fn());
-const search = vi.hoisted(() => ({ token: "a-valid-looking-token" as string | null }));
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => ({ get: () => search.token }),
-  useRouter: () => ({ push, replace: push }),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import { ApiError } from "@/lib/api";
 import ConfirmRegistrationPage from "./page";
 
 describe("ConfirmRegistrationPage", () => {
-  afterEach(() => vi.useRealTimers());
-
   beforeEach(() => {
-    search.token = "a-valid-looking-token";
+    navState.search = "token=a-valid-looking-token";
   });
 
   it("offers the archive import and the Getting started page, and moves nowhere on its own", async () => {
@@ -62,7 +55,7 @@ describe("ConfirmRegistrationPage", () => {
   });
 
   it.each([null, "abc"])("refuses the token %s without calling the API", (token) => {
-    search.token = token;
+    navState.search = token ? `token=${token}` : "";
     render(<ConfirmRegistrationPage />);
 
     expect(screen.getByText("Link expired or invalid")).toBeInTheDocument();

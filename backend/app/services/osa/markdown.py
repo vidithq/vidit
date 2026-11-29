@@ -9,11 +9,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
-import nh3
 from markdown_it import MarkdownIt
 from markdownify import MarkdownConverter
 
-from app.services.sanitize import _TEXT_TAGS, sanitize_html
+from app.services.sanitize import sanitize_html
 
 _HTML_TAG_START = re.compile(r"<(?=[A-Za-z/!?])")
 _HEADING_NORMALISE = (
@@ -41,15 +40,8 @@ def html_to_osa_markdown(html: str | None) -> str:
     """
     if not html or not html.strip():
         return ""
-    cleaned = nh3.clean(
-        html,
-        tags=_TEXT_TAGS,
-        clean_content_tags={"script", "style"},
-        attributes={"*": set(), "a": {"href"}},
-        link_rel=None,
-        url_schemes={"http", "https"},
-    )
-    if not cleaned.strip():
+    cleaned = sanitize_html(html, allow_images=False)
+    if not cleaned:
         return ""
     converted = _OsaMarkdownConverter(
         heading_style="ATX",

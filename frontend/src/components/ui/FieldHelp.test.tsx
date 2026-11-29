@@ -1,13 +1,8 @@
 import { render, screen, fireEvent } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { FieldHelp } from "./FieldHelp";
 import { FIELD_HELP } from "@/lib/fieldHelp";
-
-afterEach(() => {
-  // Reset the localStorage hide preference between tests.
-  window.localStorage.clear();
-});
 
 describe("FieldHelp", () => {
   it("reveals the registry label + explanation text on hover / focus", async () => {

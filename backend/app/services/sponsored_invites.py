@@ -15,12 +15,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.errors import CodedError
+from app.models.audit_log import ACTION_INVITE_SPONSORED
 from app.models.invite_code import InviteCode
 from app.models.user import User
 from app.schemas.invite_code import SponsoredInviteCodeList, SponsoredInviteCodeRead
-from app.services.admin import mint_invite_code, revoke_invite_code
-from app.services.auth import invite_code_status
 from app.services.email_layout import app_url
+from app.services.invite_codes import invite_code_status, mint_invite_code, revoke_invite_code
+from app.services.row_locks import lock_row
 
 DAILY_MINT_LIMIT = 5
 
@@ -85,13 +86,8 @@ def mint(db: Session, *, sponsor: User, x_handle: str) -> SponsoredInviteCodeRea
     account. Redemption fails soft on a held handle, as for an admin-minted code.
     """
     # The row lock serializes two concurrent mints, which would otherwise both pass the count.
-    enabled = (
-        db.query(User.is_invite_minting_enabled)
-        .filter(User.id == sponsor.id)
-        .with_for_update()
-        .scalar()
-    )
-    if not enabled:
+    locked_sponsor = lock_row(db, User, User.id == sponsor.id).one()
+    if not locked_sponsor.is_invite_minting_enabled:
         raise InviteMintingDisabledError("An admin turned off invite minting for your account.")
     start, resets_at = _quota_window(datetime.now(UTC))
     if _minted_since(db, sponsor.id, start) >= DAILY_MINT_LIMIT:
@@ -103,7 +99,7 @@ def mint(db: Session, *, sponsor: User, x_handle: str) -> SponsoredInviteCodeRea
     invite = mint_invite_code(
         db,
         actor_id=sponsor.id,
-        action="invite_sponsored",
+        action=ACTION_INVITE_SPONSORED,
         x_handle=x_handle,
         created_by_id=sponsor.id,
     )
@@ -134,17 +130,17 @@ def revoke_own(db: Session, *, sponsor: User, invite_code_id: uuid.UUID) -> Spon
     Another sponsor's code 404s like an unknown id, so the endpoint never confirms a code exists.
     """
     # The row lock keeps a redemption from landing between the status check and the revoke.
-    invite = (
-        db.query(InviteCode)
-        .filter(InviteCode.id == invite_code_id, InviteCode.created_by_id == sponsor.id)
-        .with_for_update()
-        .first()
-    )
+    invite = lock_row(
+        db,
+        InviteCode,
+        InviteCode.id == invite_code_id,
+        InviteCode.created_by_id == sponsor.id,
+    ).first()
     if invite is None:
         raise InviteCodeNotFoundError("Invite code not found.")
     status = invite_code_status(invite)
     if status != "active":
         raise InviteCodeNotActiveError(f"This invite code is {status}, so it cannot be revoked.")
-    revoked = revoke_invite_code(db, actor_id=sponsor.id, invite_code_id=invite.id)
+    revoked = revoke_invite_code(db, actor_id=sponsor.id, invite=invite)
     assert revoked is not None
     return _read(revoked)

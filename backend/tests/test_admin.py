@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.routing import APIRoute
-from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.dependencies import LAST_SEEN_THROTTLE
@@ -172,6 +171,7 @@ def test_list_invite_codes_includes_status(admin_user):
     matching = [r for r in rows if r["code"] == code]
     assert len(matching) == 1
     assert matching[0]["status"] == "active"
+    assert (matching[0]["can_revoke"], matching[0]["can_delete"]) == (True, True)
 
 
 def test_list_invite_codes_pages_on_a_cursor(admin_user):
@@ -218,6 +218,7 @@ def test_revoke_invite_code_marks_revoked(admin_user):
     assert revoke_response.status_code == 200
     body = revoke_response.json()
     assert body["status"] == "revoked"
+    assert (body["can_revoke"], body["can_delete"]) == (False, True)
 
 
 @pytest.mark.parametrize("revoked", [False, True], ids=["unused", "revoked-but-unused"])
@@ -258,6 +259,9 @@ def test_delete_invite_code_409_when_redeemed(admin_user, regular_user, db):
     assert response.json()["detail"]["code"] == "invite_code_used"
     db.expire_all()
     assert db.query(InviteCode).filter(InviteCode.id == invite_id).first() is not None
+    rows = client.get("/api/v1/admin/invite-codes", headers=login_as(client, admin_user)).json()
+    redeemed = next(r for r in rows if r["id"] == str(invite_id))
+    assert (redeemed["can_revoke"], redeemed["can_delete"]) == (False, False)
 
 
 def test_list_invite_codes_carries_redeemer_onboarding_stats(admin_user, regular_user, db):
@@ -293,6 +297,29 @@ def test_list_invite_codes_carries_redeemer_onboarding_stats(admin_user, regular
         # ``last_seen_at`` is NULL for a user with no authenticated request: the read falls back to the login event.
         assert regular_user.last_seen_at is None
         assert redeemer["last_seen_at"] is not None
+    finally:
+        db.expire_all()
+        db.query(BotMention).filter(BotMention.id == mention.id).delete()
+        db.commit()
+
+
+def test_list_invite_codes_matches_mixed_case_user_x_handle(admin_user, regular_user, db):
+    handle = f"Mixed{uuid.uuid4().hex[:8]}"
+    regular_user.x_handle = handle
+    invite = _redeem(db, regular_user)
+    mention = BotMention(
+        mention_post_id=uuid.uuid4().int >> 66,
+        author_x_handle=handle.lower(),
+        status="done",
+        outcome="created",
+        created_event_count=2,
+    )
+    db.add(mention)
+    db.commit()
+    try:
+        rows = client.get("/api/v1/admin/invite-codes", headers=login_as(client, admin_user)).json()
+        row = next(r for r in rows if r["code"] == invite.code)
+        assert row["redeemer"]["bot_detection_count"] == 2
     finally:
         db.expire_all()
         db.query(BotMention).filter(BotMention.id == mention.id).delete()
@@ -976,66 +1003,6 @@ def test_search_users_excludes_soft_deleted(admin_user, regular_user, db):
     assert response.status_code == 200
     rows = response.json()
     assert all(r["id"] != str(regular_user.id) for r in rows)
-
-
-def test_login_runs_bcrypt_for_unknown_email(monkeypatch):
-    # The unknown-email branch must still pay one bcrypt, else a missing user answers measurably
-    # faster than a wrong password (timing oracle). Assert verify_password was called.
-    calls: list[tuple[str, str]] = []
-
-    from app.routers import auth as auth_router
-
-    real_verify = auth_router.verify_password
-
-    def tracking_verify(plain: str, hashed: str) -> bool:
-        calls.append((plain, hashed))
-        return real_verify(plain, hashed)
-
-    monkeypatch.setattr(auth_router, "verify_password", tracking_verify)
-
-    fresh = TestClient(app)
-    response = fresh.post(
-        "/api/v1/auth/login",
-        json={"email": f"nobody-{uuid.uuid4().hex}@example.com", "password": "whatever"},
-    )
-    assert response.status_code == 401
-    assert response.json()["detail"] == "Invalid email or password"
-    assert len(calls) == 1
-    assert calls[0][1] == auth_router.DUMMY_PASSWORD_HASH
-
-
-def test_login_runs_bcrypt_for_soft_deleted_user(monkeypatch, admin_user, regular_user):
-    calls: list[tuple[str, str]] = []
-
-    from app.routers import auth as auth_router
-
-    real_verify = auth_router.verify_password
-
-    def tracking_verify(plain: str, hashed: str) -> bool:
-        calls.append((plain, hashed))
-        return real_verify(plain, hashed)
-
-    monkeypatch.setattr(auth_router, "verify_password", tracking_verify)
-
-    fresh = TestClient(app)
-    fresh.delete(
-        f"/api/v1/admin/users/{regular_user.id}",
-        headers=login_as(fresh, admin_user),
-    )
-    fresh.cookies.clear()
-    # Right and wrong password against a soft-deleted user both return the same opaque 401
-    # and both pay one bcrypt against the dummy hash.
-    for password in ("password123", "wrong-password"):
-        response = fresh.post(
-            "/api/v1/auth/login",
-            json={"email": regular_user.email, "password": password},
-        )
-        assert response.status_code == 401
-        assert response.json()["detail"] == "Invalid email or password"
-
-    assert len(calls) == 2
-    for _, hashed in calls:
-        assert hashed == auth_router.DUMMY_PASSWORD_HASH
 
 
 def test_create_unguarded_invite_code_route_is_gone(regular_user):

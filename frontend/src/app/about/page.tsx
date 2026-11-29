@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { LinkRow } from "@/components/ui/LinkRow";
 import { staticPageMetadata } from "../_og/metadata";
@@ -126,7 +127,7 @@ function Section({ icon: Icon, title, dense, children }: SectionProps) {
         <span className="size-7 rounded-md bg-neutral-800 border border-neutral-700 flex items-center justify-center text-orange-400 shrink-0">
           <Icon size={14} />
         </span>
-        <h2 className="text-sm font-medium text-neutral-200">{title}</h2>
+        <SectionEyebrow variant="heading" title={title} />
       </div>
       <div className="space-y-3">{children}</div>
     </Card>

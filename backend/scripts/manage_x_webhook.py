@@ -21,17 +21,9 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-import httpx
-
 from app.config import settings
 from app.services.bot import bot_credentials
-
-# Private x_api imports are deliberate: the API base and OAuth 1.0a signing have
-# one home, and this trusted in-repo script is no reason to widen x_api's
-# public surface.
-from app.services.x_api import _API_BASE, _oauth1_header
-
-_TIMEOUT_S = 30.0
+from app.services.x_api import webhook_bearer_request, webhook_user_request
 
 
 def _require(*pairs: tuple[str, str]) -> None:
@@ -40,32 +32,31 @@ def _require(*pairs: tuple[str, str]) -> None:
         raise SystemExit(f"missing settings: {', '.join(missing)} (see backend/.env.example)")
 
 
-def _bearer_request(method: str, url: str, json_body: dict | None = None) -> httpx.Response:
+def _bearer(method: str, path: str, json_body: dict[str, object] | None = None) -> tuple[int, str]:
     _require(("X_BOT_BEARER_TOKEN", settings.x_bot_bearer_token))
-    return httpx.request(
+    return webhook_bearer_request(
         method,
-        url,
-        json=json_body,
-        headers={"Authorization": f"Bearer {settings.x_bot_bearer_token}"},
-        timeout=_TIMEOUT_S,
+        path,
+        bearer_token=settings.x_bot_bearer_token,
+        json_body=json_body,
     )
 
 
-def _user_context_request(method: str, url: str) -> httpx.Response:
+def _user_context(method: str, path: str) -> tuple[int, str]:
     _require(
         ("X_API_CONSUMER_KEY", settings.x_api_consumer_key),
         ("X_API_CONSUMER_SECRET", settings.x_api_consumer_secret),
         ("X_BOT_ACCESS_TOKEN", settings.x_bot_access_token),
         ("X_BOT_ACCESS_TOKEN_SECRET", settings.x_bot_access_token_secret),
     )
-    header = _oauth1_header(method, url, bot_credentials())
-    return httpx.request(method, url, headers={"Authorization": header}, timeout=_TIMEOUT_S)
+    return webhook_user_request(method, path, credentials=bot_credentials())
 
 
-def _finish(resp: httpx.Response) -> None:
-    body = resp.text.strip() or "(empty body)"
-    print(f"{resp.status_code} {body}")
-    if resp.status_code >= 300:
+def _finish(result: tuple[int, str]) -> None:
+    status_code, text = result
+    body = text.strip() or "(empty body)"
+    print(f"{status_code} {body}")
+    if status_code >= 300:
         raise SystemExit(1)
 
 
@@ -81,26 +72,20 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "register":
-        _finish(_bearer_request("POST", f"{_API_BASE}/webhooks", {"url": args.url}))
+        _finish(_bearer("POST", "/webhooks", {"url": args.url}))
     elif args.command == "list":
-        _finish(_bearer_request("GET", f"{_API_BASE}/webhooks"))
+        _finish(_bearer("GET", "/webhooks"))
     elif args.command == "delete":
-        _finish(_bearer_request("DELETE", f"{_API_BASE}/webhooks/{args.webhook_id}"))
+        _finish(_bearer("DELETE", f"/webhooks/{args.webhook_id}"))
     elif args.command == "revalidate":
-        _finish(_bearer_request("PUT", f"{_API_BASE}/webhooks/{args.webhook_id}"))
+        _finish(_bearer("PUT", f"/webhooks/{args.webhook_id}"))
     elif args.command == "subscribe":
         _finish(
-            _user_context_request(
-                "POST",
-                f"{_API_BASE}/account_activity/webhooks/{args.webhook_id}/subscriptions/all",
-            )
+            _user_context("POST", f"/account_activity/webhooks/{args.webhook_id}/subscriptions/all")
         )
     elif args.command == "status":
         _finish(
-            _user_context_request(
-                "GET",
-                f"{_API_BASE}/account_activity/webhooks/{args.webhook_id}/subscriptions/all",
-            )
+            _user_context("GET", f"/account_activity/webhooks/{args.webhook_id}/subscriptions/all")
         )
 
 

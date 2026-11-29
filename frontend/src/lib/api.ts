@@ -69,14 +69,26 @@ function retryAfterSeconds(res: Response): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
+export interface ParsedApiFailure {
+  status: number;
+  code: ErrorCode | null;
+  sessionRejected: boolean;
+  error: ReadableError;
+  body: unknown;
+}
+
 /** The one request path: CSRF on unsafe methods, credentials, and the error envelope as an
- * `ApiError`. Returns the raw `Response` so `apiFetchPage` can read `Link`. */
-async function send(path: string, options?: RequestInit): Promise<Response> {
+ * `ApiError`. Returns the raw `Response` so `apiFetchPage` and downloads can read headers or blobs. */
+export async function apiSend(
+  path: string,
+  options?: RequestInit,
+  onError?: (failure: ParsedApiFailure) => ApiError | null,
+): Promise<Response> {
   const headers: Record<string, string> = {
     ...(options?.headers as Record<string, string>),
   };
 
-  if (!(options?.body instanceof FormData)) {
+  if (options?.body != null && !(options?.body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
   }
 
@@ -93,7 +105,7 @@ async function send(path: string, options?: RequestInit): Promise<Response> {
     res = await fetch(`${API_URL}${path}`, {
       ...options,
       credentials: "include",
-      headers,
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
     });
   } catch (err) {
     // A fetch rejects only on an abort or on no answer at all (offline, DNS, refused, CORS).
@@ -107,6 +119,8 @@ async function send(path: string, options?: RequestInit): Promise<Response> {
     // A 403 is a refusal to a live session: only a 401 ends it.
     const sessionRejected =
       res.status === 401 && !SESSION_PROBES.has(path.split("?")[0]) && reportSessionRejected();
+    const custom = onError?.({ status: res.status, code, sessionRejected, error, body });
+    if (custom) throw custom;
     throw new ApiError(errorText(error), res.status, code, sessionRejected, error);
   }
   return res;
@@ -116,7 +130,7 @@ export async function apiFetch<T>(
   path: string,
   options?: RequestInit
 ): Promise<T> {
-  const res = await send(path, options);
+  const res = await apiSend(path, options);
 
   if (res.status === 204) {
     return undefined as T;
@@ -130,7 +144,7 @@ export async function apiFetchPage<T>(
   path: string,
   options?: RequestInit
 ): Promise<{ items: T; nextCursor: string | null }> {
-  const res = await send(path, options);
+  const res = await apiSend(path, options);
   return {
     // Same 204 guard as `apiFetch`.
     items: (res.status === 204 ? undefined : await res.json()) as T,

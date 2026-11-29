@@ -3,7 +3,7 @@
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { formatDate } from "@/lib/format";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import { updateOrganization, type Organization } from "@/lib/organizations";
 import {
   ORGANIZATION_AUDIENCE_OPTIONS,

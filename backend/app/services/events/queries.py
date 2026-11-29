@@ -1,0 +1,442 @@
+"""Event read queries, loader bundles, cache keys, and wire-model serializers."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import uuid
+from dataclasses import asdict
+from datetime import UTC, date
+from typing import Any
+
+import orjson
+from fastapi import HTTPException
+from geoalchemy2 import Geography
+from geoalchemy2.functions import ST_X, ST_Y
+from sqlalchemy import ColumnElement, cast, func, not_, or_, tuple_
+from sqlalchemy.orm import Session, joinedload, selectinload
+
+from app.cache import points_cache
+from app.core.urls import normalised_host
+from app.models.event import (
+    STATUS_DETECTED,
+    STATUS_GEOLOCATED,
+    Event,
+    EventGeolocator,
+    EventVersion,
+)
+from app.models.source import EventSource, Source, SourceLink
+from app.models.user import User
+from app.schemas.event import (
+    EventList,
+    EventListSort,
+    EventRead,
+    EventSnapshotRead,
+    EventVersionRead,
+    PaginatedEventDetails,
+    PossibleDuplicateRead,
+)
+from app.schemas.source import CoordsRead
+from app.services.event_filters import (
+    EventFilters,
+    EventView,
+    bbox_predicate,
+    parse_bbox,
+    snap_bbox,
+    visible_events,
+)
+from app.services.geolocator_credit import has_pending_invite, live_geolocators
+from app.services.pagination import (
+    decode_cursor,
+    decode_dated_cursor,
+    encode_cursor,
+    encode_dated_cursor,
+    keyset_after,
+)
+from app.services.thumbnails import thumbnail_loads, thumbnail_media
+from app.services.versions import point_shape, version_zero
+
+from .readiness import DetectionReadiness, detection_ready_predicate
+from .sources import build_source_read
+
+# Relations loaded on every ``Source`` when serving source details.
+SOURCE_RELATIONS = (
+    selectinload(Source.links),
+    selectinload(Source.tags),
+    selectinload(Source.media),
+)
+
+# Every relationship ``build_source_read`` reads, for a query that serves sources.
+SOURCE_LOAD = (
+    selectinload(Event.event_sources).joinedload(EventSource.source).options(*SOURCE_RELATIONS)
+)
+
+# Every relationship ``build_event_read`` and ``build_event_list`` read for the credit line.
+CREDIT_LOAD = selectinload(Event.geolocators).joinedload(EventGeolocator.user)
+
+# Every relationship ``build_event_list`` reads. Safe under ``LIMIT``: the one ``joinedload`` is
+# the many-to-one owner.
+CARD_LOADS = (
+    joinedload(Event.owner),
+    selectinload(Event.tags),
+    selectinload(Event.conflicts),
+    *thumbnail_loads(),
+    CREDIT_LOAD,
+)
+
+# Every relationship ``build_event_read`` reads: the event page and the detection queue.
+DETAIL_LOADS = (
+    joinedload(Event.owner),
+    joinedload(Event.requested_by),
+    *thumbnail_loads(),
+    selectinload(Event.tags),
+    selectinload(Event.conflicts),
+    CREDIT_LOAD,
+    SOURCE_LOAD,
+    selectinload(Event.detection),
+)
+
+# ``sort=occurred`` puts an undated event last with a non-NULL stand-in for keyset comparison.
+_OCCURRED_KEY = func.coalesce(Event.occurred_date, date.min).label("occurred_key")
+
+# Hostname safety pattern for duplicate-probe ILIKE matching (see :func:`_extract_host`).
+_HOST_SAFE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)+$")
+_POSSIBLE_DUPLICATES_LIMIT = 10
+_POSSIBLE_DUPLICATES_RADIUS_M = 500.0
+
+
+def _or_404(geo: Event | None) -> Event:
+    if geo is None:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return geo
+
+
+def readable_events(current_user: User | None) -> tuple[ColumnElement[bool], ...]:
+    """The rows ``GET /{id}`` serves: a withheld (``hidden_at``) row only to an admin."""
+    if current_user is not None and current_user.is_admin:
+        return (Event.deleted_at.is_(None),)
+    return visible_events()
+
+
+def resolve_live_event(db: Session, event_id: uuid.UUID) -> Event:
+    """Fetch a live event by id, or 404."""
+    return _or_404(db.query(Event).filter(Event.id == event_id, *visible_events()).first())
+
+
+def resolve_readable_event(db: Session, event_id: uuid.UUID, current_user: User | None) -> Event:
+    """The event a history or approvals read may serve, with the visibility of ``GET /{id}``."""
+    return _or_404(
+        db.query(Event).filter(Event.id == event_id, *readable_events(current_user)).first()
+    )
+
+
+def _card_fields(geo: Event) -> dict[str, Any]:
+    return {
+        "id": geo.id,
+        "title": geo.title,
+        "coords": point_shape(geo.coords),
+        "occurred_date": geo.occurred_date,
+        "is_graphic": geo.is_graphic,
+        "status": geo.status,
+        "before_closed_status": geo.before_closed_status,
+        "owner": geo.owner,
+        "geolocators": live_geolocators(geo),
+        "tags": geo.tags,
+        "conflicts": geo.conflicts,
+    }
+
+
+def build_event_list(geo: Event) -> EventList:
+    """The caller eager-loads ``CREDIT_LOAD``."""
+    return EventList(**_card_fields(geo), requested_at=geo.requested_at, media=thumbnail_media(geo))
+
+
+def build_version_read(row: EventVersion) -> EventVersionRead:
+    """A soft-deleted editor is dropped, as :func:`build_event_read` does."""
+    editor = row.edited_by
+    return EventVersionRead(
+        id=row.id,
+        version_no=row.version_no,
+        edited_by=editor if editor is not None and editor.deleted_at is None else None,
+        note=row.note,
+        created_at=row.created_at,
+        snapshot=EventSnapshotRead.model_validate(row.snapshot or {}),
+        redacted=row.redacted_at is not None,
+    )
+
+
+def build_event_read(geo: Event) -> EventRead:
+    return EventRead(
+        **_card_fields(geo),
+        sources=[build_source_read(es.source, role=es.role) for es in geo.event_sources],
+        proof=geo.proof,
+        occurred_time=geo.occurred_time,
+        created_at=geo.created_at,
+        geolocated_at=geo.geolocated_at,
+        closed_at=geo.closed_at,
+        hidden_at=geo.hidden_at,
+        version_no=geo.version_no,
+        close_reason=geo.close_reason,
+        detected_from_url=geo.detection.from_url if geo.detection is not None else None,
+        detected_via=geo.detection.via if geo.detection is not None else None,
+        requested_by=(
+            geo.requested_by
+            if geo.requested_by is not None and geo.requested_by.deleted_at is None
+            else None
+        ),
+        thumbnail=thumbnail_media(geo),
+    )
+
+
+def serialize_event(db: Session, geo: Event) -> EventRead:
+    read = build_event_read(geo)
+    read.version_zero = version_zero(db, geo)
+    return read
+
+
+def get_event_detail(db: Session, *, event_id: uuid.UUID, current_user: User | None) -> EventRead:
+    geo = _or_404(
+        db.query(Event)
+        .options(*DETAIL_LOADS)
+        .filter(Event.id == event_id, *readable_events(current_user))
+        .first()
+    )
+    read = serialize_event(db, geo)
+    if current_user is not None:
+        read.viewer_invite_pending = has_pending_invite(
+            db, event_id=geo.id, user_id=current_user.id
+        )
+    return read
+
+
+def _points_cache_key(bbox: tuple[float, float, float, float], filters: EventFilters) -> str:
+    """Hash the snapped box and the filter set into a collision-safe ``points_cache`` key."""
+    normalised = asdict(filters)
+    for name, value in normalised.items():
+        if isinstance(value, list):
+            normalised[name] = sorted(value) if value else None
+        elif name in ("author", "approved_by", "approved_by_org") and value:
+            normalised[name] = value.lower()
+    payload = orjson.dumps([list(bbox), normalised], option=orjson.OPT_SORT_KEYS)
+    return f"points:{hashlib.sha256(payload).hexdigest()}"
+
+
+def get_points(db: Session, *, bbox: str, filters: EventFilters) -> tuple[bytes, str]:
+    """Return compact JSON map points inside ``bbox`` and cache status (``HIT`` / ``MISS``)."""
+    bounds = snap_bbox(parse_bbox(bbox))
+    cache_key = _points_cache_key(bounds, filters)
+
+    cached_bytes = points_cache.get(cache_key)
+    if cached_bytes is not None:
+        return cached_bytes, "HIT"
+
+    q = db.query(
+        Event.id,
+        ST_Y(Event.coords).label("lat"),
+        ST_X(Event.coords).label("lng"),
+        Event.occurred_date,
+        Event.created_at,
+        Event.status,
+    )
+    q = filters.apply(q, view="located")
+    q = q.filter(
+        Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)),
+        Event.coords.isnot(None),
+        bbox_predicate(bounds),
+    )
+
+    rows = q.all()
+    result = [
+        [
+            str(r.id),
+            float(r.lat),
+            float(r.lng),
+            r.occurred_date.isoformat() if r.occurred_date else None,
+            (r.created_at.astimezone(UTC) if r.created_at.tzinfo is not None else r.created_at)
+            .date()
+            .isoformat(),
+            1 if r.status == STATUS_DETECTED else 0,
+        ]
+        for r in rows
+    ]
+
+    json_bytes = orjson.dumps(result)
+    points_cache.set(cache_key, json_bytes)
+    return json_bytes, "MISS"
+
+
+def list_events(
+    db: Session,
+    *,
+    filters: EventFilters,
+    view: EventView,
+    bbox: str | None,
+    sort: EventListSort,
+    size: int,
+    cursor: str | None,
+) -> tuple[list[EventList], str | None]:
+    """Return one page of event cards and an optional next-page cursor."""
+    if sort == "occurred":
+        key_columns: tuple = (_OCCURRED_KEY, Event.created_at, Event.id)
+        after: tuple | None = decode_dated_cursor(cursor)
+    else:
+        key_columns = (Event.created_at, Event.id)
+        after = decode_cursor(cursor)
+    oldest = sort == "oldest"
+    order = [column.asc() if oldest else column.desc() for column in key_columns]
+
+    id_query = filters.apply(db.query(*key_columns), view=view)
+    if bbox:
+        id_query = id_query.filter(bbox_predicate(parse_bbox(bbox)))
+    if after is not None:
+        id_query = id_query.filter(
+            keyset_after(key_columns, after) if oldest else tuple_(*key_columns) < after
+        )
+
+    window = id_query.order_by(*order).limit(size + 1).all()
+    keys = window[:size]
+    if not keys:
+        return [], None
+
+    if len(window) > size:
+        last = keys[-1]
+        next_cursor: str | None = (
+            encode_dated_cursor(last.occurred_key, last.created_at, last.id)
+            if sort == "occurred"
+            else encode_cursor(last.created_at, last.id)
+        )
+    else:
+        next_cursor = None
+
+    ids = [key.id for key in keys]
+    rows = db.query(Event).options(*CARD_LOADS).filter(Event.id.in_(ids)).order_by(*order).all()
+    return [build_event_list(geo) for geo in rows], next_cursor
+
+
+def list_detections(
+    db: Session,
+    *,
+    owner_id: uuid.UUID,
+    page: int,
+    per_page: int,
+    readiness: DetectionReadiness,
+) -> PaginatedEventDetails:
+    """The caller's ``detected`` events awaiting a publish, newest first."""
+    detected = (
+        Event.owner_id == owner_id,
+        Event.status == STATUS_DETECTED,
+        *visible_events(),
+    )
+    ready = detection_ready_predicate()
+
+    ready_total, incomplete_total = (
+        db.query(
+            func.count().filter(ready),
+            func.count().filter(not_(ready)),
+        )
+        .select_from(Event)
+        .filter(*detected)
+        .one()
+    )
+    total, page_filters = {
+        "all": (ready_total + incomplete_total, detected),
+        "ready": (ready_total, (*detected, ready)),
+        "incomplete": (incomplete_total, (*detected, not_(ready))),
+    }[readiness]
+
+    window = (
+        db.query(Event)
+        .options(*DETAIL_LOADS)
+        .filter(*page_filters)
+        .order_by(Event.created_at.desc(), Event.id.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+    )
+
+    items = [build_event_read(geo) for geo in window.all()]
+    return PaginatedEventDetails(
+        items=items,
+        total=total,
+        page=page,
+        per_page=per_page,
+        ready_total=ready_total,
+        incomplete_total=incomplete_total,
+    )
+
+
+def _extract_host(source_url: str) -> str | None:
+    """Best-effort host extraction tolerating partial URLs for ILIKE matching."""
+    host = normalised_host(source_url) or normalised_host(f"http://{source_url}")
+    if host is None or not _HOST_SAFE_PATTERN.match(host):
+        return None
+    return host
+
+
+def list_possible_duplicates(
+    db: Session,
+    *,
+    lat: float,
+    lng: float,
+    source_url: str | None,
+    occurred_date: str | None,
+) -> list[PossibleDuplicateRead]:
+    """Soft-warning duplicate probe used by the submit form."""
+    host: str | None = _extract_host(source_url) if source_url else None
+
+    parsed_date: date | None = None
+    if occurred_date:
+        try:
+            parsed_date = date.fromisoformat(occurred_date)
+        except ValueError:
+            parsed_date = None
+
+    if host is None and parsed_date is None:
+        return []
+
+    point_geog = cast(
+        func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326),
+        Geography,
+    )
+    geo_geog = cast(Event.coords, Geography)
+    distance_m = func.ST_Distance(geo_geog, point_geog).label("distance_m")
+
+    match_clauses: list[ColumnElement[bool]] = []
+    if host is not None:
+        match_clauses.append(Event.sources.any(Source.links.any(SourceLink.url.ilike(f"%{host}%"))))
+    if parsed_date is not None:
+        match_clauses.append(Event.occurred_date == parsed_date)
+
+    rows = (
+        db.query(
+            Event,
+            ST_Y(Event.coords).label("lat"),
+            ST_X(Event.coords).label("lng"),
+            distance_m,
+        )
+        .options(
+            joinedload(Event.owner),
+            selectinload(Event.event_sources)
+            .joinedload(EventSource.source)
+            .selectinload(Source.links),
+        )
+        .filter(*visible_events())
+        .filter(Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)))
+        .filter(func.ST_DWithin(geo_geog, point_geog, _POSSIBLE_DUPLICATES_RADIUS_M))
+        .filter(or_(*match_clauses))
+        .order_by(distance_m.asc())
+        .limit(_POSSIBLE_DUPLICATES_LIMIT)
+        .all()
+    )
+
+    return [
+        PossibleDuplicateRead(
+            id=geo.id,
+            title=geo.title,
+            coords=CoordsRead(lat=row_lat, lng=row_lng),
+            occurred_date=geo.occurred_date,
+            source_urls=[link.url for es in geo.event_sources for link in es.source.links],
+            distance_m=float(dist),
+            owner=geo.owner,
+        )
+        for geo, row_lat, row_lng, dist in rows
+    ]

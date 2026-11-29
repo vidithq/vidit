@@ -1,12 +1,9 @@
-"""Event creation routes. Source files and proof images are staged first through ``POST /uploads``
-and referenced by ``upload_id`` in ``sources`` and ``storage_url`` in ``proof``.
-"""
+"""Event creation routes."""
 
 from fastapi import APIRouter, Request, status
 
 from app.dependencies import DB, CurrentUser
 from app.ratelimit import limiter
-from app.routers.events._common import build_event_read, event_form_from
 from app.schemas.event import EventCreate, EventRead, EventRequestWrite
 from app.schemas.source import CoordsRead
 from app.services import events as events_service
@@ -26,13 +23,12 @@ def create_event(
     geo = events_service.create_with_evidence(
         db,
         current_user=current_user,
-        form=event_form_from(body),
+        form=body,
         lat=body.lat,
         lng=body.lng,
         geolocator_invites=[invite.username for invite in body.geolocator_invites],
     )
-    read = build_event_read(geo)
-    # The submitted floats, which the stored point can differ from in the last bit.
+    read = events_service.serialize_event(db, geo)
     read.coords = CoordsRead(lat=body.lat, lng=body.lng)
     return read
 
@@ -49,8 +45,8 @@ def create_event_request(
     geo = events_service.submit_request(
         db,
         current_user=current_user,
-        form=event_form_from(body),
+        form=body,
         lat=body.lat,
         lng=body.lng,
     )
-    return build_event_read(geo)
+    return events_service.serialize_event(db, geo)

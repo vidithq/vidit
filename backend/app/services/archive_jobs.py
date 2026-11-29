@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Literal
 
 import sentry_sdk
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
@@ -25,6 +24,7 @@ from app.models.archive_import_job import ArchiveImportJob
 from app.models.user import User
 from app.services import email
 from app.services.detection import backfill_from_archive
+from app.services.row_locks import claim_retryable_job
 from app.services.storage import get_storage
 from app.services.tweet_ingest import archive_zip
 
@@ -132,40 +132,15 @@ def enqueue(
 
 
 def claim_next(db: Session) -> ArchiveImportJob | None:
-    """Claim the oldest runnable job, or ``None`` when the queue is drained.
-
-    Runnable: ``queued``, or ``running`` past the stale window (a worker died mid-job). The
-    commit publishes the ``running`` stamp and releases the row lock; the work runs unlocked
-    and the stale window guards a crash after this point.
-    """
-    while True:
-        now = datetime.now(UTC)
-        job = (
-            db.query(ArchiveImportJob)
-            .filter(
-                or_(
-                    ArchiveImportJob.status == "queued",
-                    (ArchiveImportJob.status == "running")
-                    & (ArchiveImportJob.started_at < now - STALE_RUNNING_AFTER),
-                )
-            )
-            .order_by(ArchiveImportJob.created_at)
-            .with_for_update(skip_locked=True)
-            .first()
-        )
-        if job is None:
-            return None
-        if job.attempt_count >= MAX_ATTEMPTS:
-            # Bury the poison row and keep looking (a loop, so a big backlog can't deepen the
-            # stack).
-            _fail(db, job, "attempt budget spent")
-            continue
-        job.status = "running"
-        job.attempt_count += 1
-        job.started_at = now
-        db.commit()
-        db.refresh(job)
-        return job
+    """Claim the oldest runnable job, or ``None`` when the queue is drained."""
+    return claim_retryable_job(
+        db,
+        ArchiveImportJob,
+        timestamp_col=ArchiveImportJob.started_at,
+        stale_after=STALE_RUNNING_AFTER,
+        max_attempts=MAX_ATTEMPTS,
+        on_exhausted=lambda session, job, _now: _fail(session, job, "attempt budget spent"),
+    )
 
 
 def _heartbeat_loop(job_id: uuid.UUID, stop: threading.Event) -> None:
@@ -179,9 +154,9 @@ def _heartbeat_loop(job_id: uuid.UUID, stop: threading.Event) -> None:
     while not stop.wait(HEARTBEAT_INTERVAL.total_seconds()):
         hb = SessionLocal()
         try:
-            hb.query(ArchiveImportJob).filter(ArchiveImportJob.id == job_id).update(
-                {"started_at": datetime.now(UTC)}, synchronize_session=False
-            )
+            hb.query(ArchiveImportJob).filter(
+                ArchiveImportJob.id == job_id, ArchiveImportJob.status == "running"
+            ).update({"started_at": datetime.now(UTC)}, synchronize_session=False)
             hb.commit()
         except Exception:  # noqa: BLE001
             logger.warning("archive import heartbeat failed for job %s", job_id)
@@ -189,7 +164,13 @@ def _heartbeat_loop(job_id: uuid.UUID, stop: threading.Event) -> None:
             hb.close()
 
 
-async def process(db: Session, job: ArchiveImportJob) -> None:
+def _stop_heartbeat(stop_event: threading.Event, heartbeat: threading.Thread | None) -> None:
+    stop_event.set()
+    if heartbeat is not None:
+        heartbeat.join(timeout=5)
+
+
+def process(db: Session, job: ArchiveImportJob) -> None:
     """Run one claimed job to a terminal state.
 
     Downloads the staged zip, extracts it under the hardened allowlist, runs the backfill as the
@@ -197,35 +178,38 @@ async def process(db: Session, job: ArchiveImportJob) -> None:
     reason, notifies the owner and re-raises for the caller's Sentry capture. The staged object
     is deleted on both outcomes.
     """
-    # The liveness ``detection.linked_owner`` requires: a soft-deleted or deactivated account's
-    # work is hidden or suspended, so a job queued before the suspension must not land
-    # detections under it.
-    owner = db.get(User, job.owner_id)
-    if owner is None or not owner.is_live:
-        _finish(db, job, status="failed", error="owner gone")
-        return
-    # Imported under the owner's linked handle: provenance permalinks and the own-status
-    # exclusion are written from it. No fallback onto the username, which would fabricate links
-    # to an account that may be someone else's.
-    if owner.x_handle is None:
-        _fail(db, job, "owner has no linked X handle")
-        return
-
-    # Re-check the enqueue's HEAD gate: the presign window stays open ~15 min after enqueue, so
-    # the object can have been replaced or deleted. Fail here rather than buffer an over-guard
-    # object.
-    size = get_storage().head_size(job.zip_key)
-    if size is None:
-        _fail(db, job, "staged object missing")
-        return
-    if size > archive_zip.MAX_UPLOAD_BYTES:
-        _fail(db, job, "staged object oversized")
-        return
-
     stop_heartbeat = threading.Event()
-    heartbeat = threading.Thread(target=_heartbeat_loop, args=(job.id, stop_heartbeat), daemon=True)
-    heartbeat.start()
+    heartbeat: threading.Thread | None = None
     try:
+        # The liveness ``detection.linked_owner`` requires: a soft-deleted or deactivated
+        # account's work is hidden or suspended, so a job queued before the suspension must not
+        # land detections under it.
+        owner = db.get(User, job.owner_id)
+        if owner is None or not owner.is_live:
+            _finish(db, job, status="failed", error="owner gone")
+            return
+        # Imported under the owner's linked handle: provenance permalinks and the own-status
+        # exclusion are written from it. No fallback onto the username, which would fabricate
+        # links to an account that may be someone else's.
+        if owner.x_handle is None:
+            _fail(db, job, "owner has no linked X handle")
+            return
+
+        # Re-check the enqueue's HEAD gate: the presign window stays open ~15 min after enqueue,
+        # so the object can have been replaced or deleted. Fail here rather than buffer an
+        # over-guard object.
+        size = get_storage().head_size(job.zip_key)
+        if size is None:
+            _fail(db, job, "staged object missing")
+            return
+        if size > archive_zip.MAX_UPLOAD_BYTES:
+            _fail(db, job, "staged object oversized")
+            return
+
+        heartbeat = threading.Thread(
+            target=_heartbeat_loop, args=(job.id, stop_heartbeat), daemon=True
+        )
+        heartbeat.start()
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             zip_path = tmp_path / "upload.zip"
@@ -242,10 +226,21 @@ async def process(db: Session, job: ArchiveImportJob) -> None:
                     job.detection_count = total
                     db.commit()
 
-            outcome = await backfill_from_archive(
+            outcome = backfill_from_archive(
                 db, owner=owner, archive_dir=archive_dir, chase=True, on_progress=stamp_progress
             )
+        _stop_heartbeat(stop_heartbeat, heartbeat)
+        heartbeat = None
+
+        job.created_count = len(outcome.created)
+        job.updated_count = len(outcome.updated)
+        job.skipped_count = len(outcome.skipped)
+        job.failed_count = outcome.failed
+        _finish(db, job, status="done")
     except Exception as exc:
+        # Join the heartbeat before writing failure so a late beat cannot overwrite finished state.
+        _stop_heartbeat(stop_heartbeat, heartbeat)
+        heartbeat = None
         db.rollback()
         logger.exception("archive import job %s failed", job.id)
         # Land the terminal state on a FRESH session: if the DB connection itself failed, the
@@ -260,13 +255,8 @@ async def process(db: Session, job: ArchiveImportJob) -> None:
             fs.close()
         raise
     finally:
-        stop_heartbeat.set()
-        heartbeat.join(timeout=5)
-    job.created_count = len(outcome.created)
-    job.updated_count = len(outcome.updated)
-    job.skipped_count = len(outcome.skipped)
-    job.failed_count = outcome.failed
-    _finish(db, job, status="done")
+        _stop_heartbeat(stop_heartbeat, heartbeat)
+
     # The durable outcome is the job row: a mailer outage must not fail or re-run the import.
     email.send_best_effort(
         email.archive_import_complete_email(
@@ -306,25 +296,26 @@ def _delete_staged_best_effort(key: str) -> None:
 
 
 def _fail(db: Session, job: ArchiveImportJob, error: str) -> None:
-    """Land ``job`` failed and tell its owner, when the account still exists."""
+    """Land ``job`` failed and tell its owner, when the account is live."""
     _finish(db, job, status="failed", error=error)
     owner = db.get(User, job.owner_id)
-    if owner is None or owner.deleted_at is not None:
+    if owner is None or not owner.is_live:
         return
     email.send_best_effort(
         email.archive_import_failed_email(to=owner.email), what="archive import failed"
     )
 
 
-async def run_once(db: Session) -> int:
-    """Drain the queue: claim and process until empty; return jobs handled."""
+def run_once(db: Session, *, stop: threading.Event | None = None) -> int:
+    """Drain the queue: claim and process until empty or stopped; return jobs handled."""
     handled = 0
-    while (job := claim_next(db)) is not None:
+    while (stop is None or not stop.is_set()) and (job := claim_next(db)) is not None:
         try:
-            await process(db, job)
+            process(db, job)
         except Exception:  # noqa: BLE001
-            # ``process`` already landed the row and notified. Keep draining: one bad archive
-            # must not starve the queue.
+            # ``process`` already landed the row and notified; rollback keeps ``db`` usable
+            # before the next ``claim_next`` if a failure left the session dirty.
+            db.rollback()
             sentry_sdk.capture_exception()
         handled += 1
     return handled

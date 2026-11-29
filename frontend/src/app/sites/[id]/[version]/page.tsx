@@ -10,8 +10,9 @@ import {
   type Site,
   type SiteVersion,
 } from "@/lib/sites";
-import { VersionBanner } from "@/components/event/VersionBanner";
-import { VersionSelector } from "@/components/event/VersionSelector";
+import { VersionBanner } from "@/components/records/VersionBanner";
+import { VersionGate } from "@/components/records/VersionGate";
+import { VersionSelector } from "@/components/records/VersionSelector";
 import { SiteBody } from "@/components/sites/SiteBody";
 import { PageShell } from "@/components/ui/PageShell";
 
@@ -27,7 +28,7 @@ export default function SiteVersionPage() {
     versioned: siteVersioned,
     href: siteHref,
   });
-  if (filed.gate) return filed.gate;
+  if (filed.status !== "ready") return <VersionGate state={filed} />;
   const { record: site, versioned, number, row, producedBy } = filed;
 
   const version = siteVersion(site, number, { own: row, producedBy });

@@ -89,6 +89,40 @@ def test_reap_password_reset_tokens_endpoint_403_for_regular_user(regular_user):
     assert response.status_code == 403
 
 
+def test_run_logged_keeps_reap_uncommitted_until_audit_succeeds(
+    db, regular_user, admin_user, monkeypatch
+):
+    """If logging the audit row fails, the in-transaction reap is rolled back cleanly."""
+    token = PasswordResetToken(
+        user_id=regular_user.id,
+        token_hash=f"exp-atomic-{uuid.uuid4().hex}",
+        expires_at=datetime.now(UTC) - timedelta(hours=1),
+    )
+    db.add(token)
+    db.commit()
+    token_id = token.id
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("audit failure")
+
+    monkeypatch.setattr(maintenance_service, "log_admin_event", _boom)
+
+    with pytest.raises(RuntimeError, match="audit failure"):
+        maintenance_service.run_logged(
+            db,
+            actor_id=admin_user.id,
+            action="maintenance_reap_password_reset_tokens",
+            job=lambda session: maintenance_service.reap_password_reset_tokens(
+                session, commit=False
+            ),
+        )
+    db.rollback()
+
+    assert (
+        db.query(PasswordResetToken).filter(PasswordResetToken.id == token_id).first() is not None
+    )
+
+
 # ── send_completion_digests ────────────────────────────────────────────
 
 
@@ -147,7 +181,9 @@ def test_digest_sends_one_email_per_analyst(db, detection_owner, monkeypatch):
     make_detection(db, detection_owner)
     make_detection(db, detection_owner)
     sent: list = []
-    monkeypatch.setattr(maintenance_service.email_service, "send", sent.append)
+    monkeypatch.setattr(
+        maintenance_service.email_service, "send", lambda email, **_kw: sent.append(email)
+    )
 
     result = maintenance_service.send_completion_digests(db)
 
@@ -164,7 +200,7 @@ def test_digest_survives_a_provider_failure(db, detection_owner, monkeypatch):
     ``detections_pending`` counts delivered messages only."""
     make_detection(db, detection_owner)
 
-    def _boom(email):
+    def _boom(email, **_kw):
         raise EmailSendError("provider down")
 
     monkeypatch.setattr(maintenance_service.email_service, "send", _boom)
@@ -187,7 +223,7 @@ def test_digest_caps_the_addresses_one_click_writes_to(db, make_user):
 
 
 def test_send_completion_digests_endpoint_for_admin(admin_user, db, monkeypatch):
-    monkeypatch.setattr(maintenance_service.email_service, "send", lambda email: None)
+    monkeypatch.setattr(maintenance_service.email_service, "send", lambda email, **_kw: None)
     response = client.post(
         "/api/v1/admin/maintenance/send-completion-digests",
         headers=login_as(client, admin_user),

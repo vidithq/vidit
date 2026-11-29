@@ -1,4 +1,4 @@
-import { EVENT_STATUS_META } from "@/components/event/StatusBadge";
+import { EVENT_STATUS_META } from "@/lib/eventMeta";
 import { formatCoordinates } from "@/lib/coordinates";
 import { formatDate } from "@/lib/format";
 import { ogTruncate } from "@/lib/og";

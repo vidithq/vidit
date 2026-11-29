@@ -7,11 +7,9 @@ import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
 import { HorizontalScroller } from "@/components/ui/HorizontalScroller";
 import { PageCenter } from "@/components/ui/PageFrame";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
-import { ProofSection } from "@/components/ui/ProofSection";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { SectionHeading } from "@/components/ui/SectionHeading";
 import { LIST_TILE } from "@/components/ui/form-styles";
-import { CoordinateValue } from "@/components/event/CoordinateActions";
+import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { SourceBlock } from "@/components/sources/SourceBlock";
 import { MOCK_CONTEXT_SOURCE, MOCK_SOURCE, Variant, type PaletteCategory } from "./shared";
@@ -141,12 +139,11 @@ export const CONTAINERS: PaletteCategory = {
           <Variant label="toggle">
             <EyebrowToggle />
           </Variant>
+          <Variant label="heading">
+            <SectionEyebrow variant="heading" title="Linked accounts" />
+          </Variant>
         </>
       ),
-    },
-    {
-      entry: "SectionHeading", tier: "high",
-      demo: <SectionHeading title="Linked accounts" />,
     },
     {
       entry: "HorizontalScroller", tier: "high",
@@ -163,23 +160,6 @@ export const CONTAINERS: PaletteCategory = {
             ))}
           </HorizontalScroller>
         </div>
-      ),
-    },
-    {
-      entry: "ProofSection", tier: "high",
-      demo: (
-        <>
-          <div className="w-full max-w-md">
-            <ProofSection>
-              <div className="text-sm leading-relaxed text-neutral-300">The proof body.</div>
-            </ProofSection>
-          </div>
-          <Variant label="editor invalid" className="w-full max-w-md">
-            <ProofSection editor invalid>
-              <div className="text-sm text-neutral-500">The proof editor.</div>
-            </ProofSection>
-          </Variant>
-        </>
       ),
     },
   ],

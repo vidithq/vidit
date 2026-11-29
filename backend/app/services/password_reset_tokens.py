@@ -11,7 +11,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.models.password_reset_token import PasswordResetToken
-from app.services.auth import hash_token, mint_token
+from app.services.security import hash_token, mint_token
 
 
 def mint(

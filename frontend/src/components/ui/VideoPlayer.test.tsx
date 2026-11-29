@@ -1,17 +1,15 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { mediaItem } from "@/test/media";
 import { VideoPlayer } from "./VideoPlayer";
-import type { Media } from "@/types";
 
-const VIDEO: Media = {
+const VIDEO = mediaItem({
   id: "v1",
-  role: "source",
   storage_url: "/media/clip.mp4",
   kind: "video",
-  sha256: "0".repeat(64),
   original_filename: "dashcam-original.mp4",
-};
+});
 
 // media-chrome's elements register on import, but jsdom runs no layout and
 // decodes no media. These assert the surface contract: a native video with the

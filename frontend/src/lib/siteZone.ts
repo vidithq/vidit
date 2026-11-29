@@ -1,6 +1,6 @@
-import type { MapBounds } from "./viewport";
 import type { Zone } from "./sites";
 import { MAX_ZONE_AREA_KM2 } from "./api-constants";
+import { formatNumber } from "./format";
 
 /** A `[lng, lat]` position, the GeoJSON order a zone carries. */
 export type Position = [number, number];
@@ -28,7 +28,7 @@ export { MAX_ZONE_AREA_KM2 };
 /** An area in square kilometres, thousands grouped: `230,643.89 km²`. */
 export function formatAreaKm2(km2: number, decimals = 2): string {
   const digits = { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
-  return `${km2.toLocaleString("en-US", digits)} km²`;
+  return `${formatNumber(km2, digits)} km²`;
 }
 
 /** What a site form lacks while no drawn ring makes a zone. */
@@ -140,22 +140,6 @@ export function nearestPointOnZone(zone: Zone, point: Position): Position {
     }
   }
   return fromMetres(best, point);
-}
-
-/** The box around every position given, or null for none. */
-export function positionsBounds(positions: Position[]): MapBounds | null {
-  if (positions.length === 0) return null;
-  let south = Infinity;
-  let west = Infinity;
-  let north = -Infinity;
-  let east = -Infinity;
-  for (const [lng, lat] of positions) {
-    south = Math.min(south, lat);
-    north = Math.max(north, lat);
-    west = Math.min(west, lng);
-    east = Math.max(east, lng);
-  }
-  return { south, west, north, east };
 }
 
 /** The contour editor's state: the corners, whether the ring is closed, and the corner the

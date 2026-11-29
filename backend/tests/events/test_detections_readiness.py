@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from app.models.event import STATUS_DETECTED, Event
 from app.services.events import detection_ready_predicate
-from app.services.events.rules import _require_proof_image
+from app.services.events.form import _require_proof_image
 from app.services.events.sources import check_publish_floor
 from app.services.evidence_intake import EvidenceIntakeError
 from tests._fixtures import make_detection

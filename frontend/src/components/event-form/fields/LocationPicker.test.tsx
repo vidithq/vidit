@@ -84,5 +84,12 @@ describe("LocationPicker", () => {
       point: { lat: 48.7, lng: 38 },
       goTo: { lat: 48.6, lng: 37.9 },
     });
+
+    // External edit away from the picked coordinate clears picked, so re-entering it pans again.
+    rerender(<LocationPicker {...baseProps} lat="48.8" lng="38.1" />);
+    expect(lastMap().goTo).toEqual({ lat: 48.8, lng: 38.1 });
+
+    rerender(<LocationPicker {...baseProps} lat="48.7" lng="38" />);
+    expect(lastMap().goTo).toEqual({ lat: 48.7, lng: 38 });
   });
 });

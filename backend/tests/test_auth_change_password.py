@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from app.models.audit_log import ACTION_PASSWORD_CHANGED
-from app.routers import auth as auth_router
+from app.services import auth as auth_service
 from app.services import email
 from tests._fixtures import audit_row
 from tests.conftest import DEFAULT_PASSWORD, login_as
@@ -174,7 +174,7 @@ def test_change_password_swallows_email_send_failure(client, make_user, monkeypa
     def _boom(_email_obj):
         raise email.EmailSendError("simulated provider outage")
 
-    monkeypatch.setattr(auth_router.email, "send", _boom)
+    monkeypatch.setattr(auth_service.email, "send", _boom)
 
     user = make_user()
     new_password = "brandnewpassword2"

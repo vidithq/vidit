@@ -24,6 +24,7 @@ from app.models.user import User
 from app.services import admin as admin_service
 from app.services.auth import create_access_token
 from app.services.auth_cookies import SESSION_COOKIE
+from tests._fixtures import error_code
 
 _API_DOC = Path(__file__).resolve().parents[2] / "docs" / "api.md"
 _SURFACE_CLIENT = TestClient(app)
@@ -85,10 +86,6 @@ def _fill_path(template: str) -> str:
         return str(uuid.UUID(int=1))
 
     return re.sub(r"\{[^}]+\}", _replace, template)
-
-
-def _error_code(response) -> str:
-    return response.json()["detail"]["code"]
 
 
 def _bearer(token: str) -> dict[str, str]:
@@ -187,7 +184,7 @@ def test_every_non_allowlisted_route_rejects_bearer_with_403():
         response = _SURFACE_CLIENT.request(method, _fill_path(template), headers=headers)
         assert response.status_code == 403, f"{method} {template}: {response.status_code}"
         if method != "HEAD":
-            assert _error_code(response) == expected, f"{method} {template}: {response.text}"
+            assert error_code(response) == expected, f"{method} {template}: {response.text}"
 
 
 def test_every_allowlisted_route_rejects_malformed_bearer_with_401():
@@ -195,7 +192,7 @@ def test_every_allowlisted_route_rejects_malformed_bearer_with_401():
     for method, template in sorted(API_TOKEN_ALLOWED_ROUTES):
         response = _SURFACE_CLIENT.request(method, _fill_path(template), headers=headers)
         assert response.status_code == 401, f"{method} {template}: {response.status_code}"
-        assert _error_code(response) == "invalid_token", f"{method} {template}: {response.text}"
+        assert error_code(response) == "invalid_token", f"{method} {template}: {response.text}"
         assert response.headers.get("www-authenticate") == "Bearer"
 
 
@@ -212,7 +209,7 @@ def test_cookie_and_bearer_combo_returns_400_ambiguous_auth():
     ):
         response = _SURFACE_CLIENT.request(method, path, headers=headers)
         assert response.status_code == 400, f"{method} {path}: {response.status_code}"
-        assert _error_code(response) == "ambiguous_auth"
+        assert error_code(response) == "ambiguous_auth"
 
 
 # ── Full HTTP and DB integration tests ───────────────────────────────────────
@@ -553,14 +550,16 @@ def test_valid_admin_bearer_token_is_denied_on_all_disallowed_surfaces(db, admin
     for method, path, kwargs, expected_code in disallowed:
         resp = client.request(method, path, headers=headers, **kwargs)
         assert resp.status_code == 403, f"{method} {path}: {resp.status_code} {resp.text}"
-        assert _error_code(resp) == expected_code
+        assert error_code(resp) == expected_code
 
     db.expire_all()
     assert db.get(Event, geo.id) is not None
     assert db.get(Case, uuid.UUID(case_id)) is not None
 
 
-def test_security_edge_cases_revoked_inactive_deleted_and_read_quota(db, make_user, admin_user):
+def test_security_edge_cases_revoked_inactive_deleted_and_read_quota(
+    db, make_user, admin_user, live_limiter, low_read_quota
+):
     from tests._fixtures import client
     from tests.conftest import login_as
 
@@ -575,7 +574,7 @@ def test_security_edge_cases_revoked_inactive_deleted_and_read_quota(db, make_us
     for path in ("/api/v1/auth/me", "/api/v1/events", "/api/v1/tags", "/api/v1/conflicts"):
         resp = client.get(path, headers=headers)
         assert resp.status_code == 401
-        assert _error_code(resp) == "invalid_token"
+        assert error_code(resp) == "invalid_token"
 
     # Deactivated account fails on both private and public allowlisted routes.
     deactivated = make_user("off")
@@ -585,7 +584,7 @@ def test_security_edge_cases_revoked_inactive_deleted_and_read_quota(db, make_us
     for path in ("/api/v1/auth/me", "/api/v1/tags"):
         resp = client.get(path, headers=_bearer(off_token))
         assert resp.status_code == 401
-        assert _error_code(resp) == "invalid_token"
+        assert error_code(resp) == "invalid_token"
 
     # Soft-deleted account fails on both private and public allowlisted routes.
     deleted = make_user("del")
@@ -594,7 +593,7 @@ def test_security_edge_cases_revoked_inactive_deleted_and_read_quota(db, make_us
     for path in ("/api/v1/auth/me", "/api/v1/tags"):
         resp = client.get(path, headers=_bearer(del_token))
         assert resp.status_code == 401
-        assert _error_code(resp) == "invalid_token"
+        assert error_code(resp) == "invalid_token"
 
     # Cookie + Bearer on an allowlisted write returns 400 ambiguous_auth.
     live = make_user("both")
@@ -609,28 +608,16 @@ def test_security_edge_cases_revoked_inactive_deleted_and_read_quota(db, make_us
         headers=both_headers,
     )
     assert amb.status_code == 400
-    assert _error_code(amb) == "ambiguous_auth"
+    assert error_code(amb) == "ambiguous_auth"
 
     # Authenticated read quota applies to Bearer reads across rotating IPs.
-    limiter = app.state.limiter
-    limiter.reset()
-    limiter.enabled = True
-    try:
-        from app.ratelimit import AUTHENTICATED_READ_LIMIT
-
-        quota = int(AUTHENTICATED_READ_LIMIT.split("/")[0])
-        for i in range(quota):
-            ip = f"198.18.{i // 256}.{i % 256}"
-            resp = client.get(
-                "/api/v1/tags", headers={**_bearer(live_token), "X-Forwarded-For": ip}
-            )
-            assert resp.status_code == 200, f"request {i} returned {resp.status_code}"
-        over = client.get(
-            "/api/v1/conflicts",
-            headers={**_bearer(live_token), "X-Forwarded-For": "198.19.1.1"},
-        )
-        assert over.status_code == 429
-        assert _error_code(over) == READ_QUOTA_EXCEEDED_CODE
-    finally:
-        limiter.enabled = False
-        limiter.reset()
+    for i in range(low_read_quota):
+        ip = f"198.18.{i // 256}.{i % 256}"
+        resp = client.get("/api/v1/tags", headers={**_bearer(live_token), "X-Forwarded-For": ip})
+        assert resp.status_code == 200, f"request {i} returned {resp.status_code}"
+    over = client.get(
+        "/api/v1/conflicts",
+        headers={**_bearer(live_token), "X-Forwarded-For": "198.19.1.1"},
+    )
+    assert over.status_code == 429
+    assert error_code(over) == READ_QUOTA_EXCEEDED_CODE

@@ -27,7 +27,7 @@ See [`README.md`](README.md#getting-started-local-dev) → *Getting started (loc
    ```bash
    uv run ruff check .
    uv run ruff format --check .   # catches line-wrap issues `ruff check` doesn't
-   uv run mypy app                # checks app/ only; scripts/ and tests/ aren't covered
+   uv run mypy app scripts        # covers app/ and scripts/; tests/ aren't checked
    uv run vulture                 # dead code: removing a helper's last caller orphans it here
    uv run pytest -n auto --dist worksteal  # parallel: one clone database per worker, built from a migrated template; needs the docker-compose Postgres up
    ```

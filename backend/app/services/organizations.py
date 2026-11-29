@@ -16,9 +16,15 @@ from sqlalchemy import ColumnExpressionArgument, Select, case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Query, Session, joinedload
 
+from app.database import integrity_error_constraint
 from app.errors import CodedError
 from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest
+from app.models.audit_log import (
+    ACTION_ORGANIZATION_CREATED,
+    ACTION_ORGANIZATION_DELETED,
+    ACTION_ORGANIZATION_MANAGER_APPOINTED,
+)
 from app.models.event import Event
 from app.models.organization import (
     Organization,
@@ -35,15 +41,16 @@ from app.schemas.organization import (
     OrganizationRead,
     OrganizationUpdate,
 )
-from app.services import admin as admin_service
-from app.services import notifications, social
+from app.schemas.user import AuthorRef, ExternalLinksRead
+from app.services import audit, notifications, social
+from app.services.row_locks import lock_row
 from app.services.storage import avatar_key_of, sweep_keys
 from app.services.users import (
     UserNotFoundError,
     XHandleConflictError,
     apply_profile_update,
+    assert_x_handle_free,
     get_live_by_username,
-    x_handle_holder,
 )
 
 
@@ -105,9 +112,11 @@ class LastManagerError(OrganizationError):
 
 
 def get_by_slug(db: Session, slug: str, *, lock: bool = False) -> Organization:
-    query = db.query(Organization).filter(Organization.slug == slug)
-    if lock:
-        query = query.with_for_update()
+    query = (
+        lock_row(db, Organization, func.lower(Organization.slug) == slug.lower())
+        if lock
+        else db.query(Organization).filter(func.lower(Organization.slug) == slug.lower())
+    )
     org = query.first()
     if org is None:
         raise OrganizationNotFoundError("Organization not found")
@@ -151,7 +160,7 @@ def is_organization_member(db: Session, *, org_id: uuid.UUID, user_id: uuid.UUID
 def _live[Q: (Select[Any], Query[Any])](query: Q) -> Q:
     """``query`` narrowed to the memberships of live analysts."""
     return query.join(User, User.id == OrganizationMember.user_id).filter(
-        OrganizationMember.state == "active", User.deleted_at.is_(None)
+        OrganizationMember.state == "active", User.is_live
     )
 
 
@@ -211,7 +220,7 @@ def hand_over_manager_roles(db: Session, *, leaving_user_id: uuid.UUID) -> None:
         )
     ]
     for org_id in sorted(org_ids):
-        db.query(Organization.id).filter(Organization.id == org_id).with_for_update().one()
+        lock_row(db, Organization, Organization.id == org_id).one()
         others = _live_members(db, org_id).filter(OrganizationMember.user_id != leaving_user_id)
         if others.filter(OrganizationMember.role == "manager").first() is not None:
             continue
@@ -262,47 +271,56 @@ def list_for_admin(db: Session) -> list[AdminOrganizationRead]:
     ]
 
 
+_ORG_SLUG_CONSTRAINT = "organizations_slug_key"
+_ORG_X_HANDLE_CONSTRAINT = "organizations_x_handle_key"
+
+
 def create_organization(db: Session, *, actor: User, body: OrganizationCreate) -> Organization:
     first_manager = _live_user(db, body.manager_username)
-    if db.query(Organization.id).filter(Organization.slug == body.slug).first() is not None:
+    if (
+        db.query(Organization.id).filter(func.lower(Organization.slug) == body.slug.lower()).first()
+        is not None
+    ):
         raise SlugTakenError("An organization already uses this slug")
-    holder = x_handle_holder(db, body.x_handle) if body.x_handle is not None else None
-    if holder == "organization":
-        raise XHandleConflictError("X handle already linked to another organization")
-    if holder == "analyst":
-        raise XHandleConflictError("X handle already linked to an analyst")
+    if body.x_handle is not None:
+        assert_x_handle_free(db, body.x_handle)
 
     org = Organization(
         slug=body.slug, name=body.name, x_handle=body.x_handle, created_by_id=actor.id
     )
     apply_update(org, body)
-    db.add(org)
-    db.flush()
-    db.add(
-        OrganizationMember(
-            organization_id=org.id,
-            user_id=first_manager.id,
-            state="active",
-            role="manager",
-            joined_at=datetime.now(UTC),
-        )
-    )
-    admin_service.log_admin_event(
-        db,
-        actor_id=actor.id,
-        action="organization_created",
-        target={
-            "organization_id": str(org.id),
-            "slug": org.slug,
-            "manager_user_id": str(first_manager.id),
-        },
-    )
     try:
+        db.add(org)
+        db.flush()
+        db.add(
+            OrganizationMember(
+                organization_id=org.id,
+                user_id=first_manager.id,
+                state="active",
+                role="manager",
+                joined_at=datetime.now(UTC),
+            )
+        )
+        audit.log_admin_event(
+            db,
+            actor_id=actor.id,
+            action=ACTION_ORGANIZATION_CREATED,
+            target={
+                "organization_id": str(org.id),
+                "slug": org.slug,
+                "manager_user_id": str(first_manager.id),
+            },
+        )
         db.commit()
     except IntegrityError as exc:
-        # A concurrent create took the slug or the handle between the checks and the commit.
+        # A concurrent create took the slug or the handle between the checks and the flush/commit.
         db.rollback()
-        raise SlugTakenError("An organization already uses this slug or X handle") from exc
+        constraint = integrity_error_constraint(
+            exc, (_ORG_SLUG_CONSTRAINT, _ORG_X_HANDLE_CONSTRAINT)
+        )
+        if constraint == _ORG_X_HANDLE_CONSTRAINT:
+            raise XHandleConflictError("X handle already linked to another organization") from exc
+        raise SlugTakenError("An organization already uses this slug") from exc
     db.refresh(org)
     return org
 
@@ -322,14 +340,14 @@ def appoint_manager(
         member.joined_at = datetime.now(UTC)
     member.role = "manager"
     db.flush()
-    admin_service.log_admin_event(
+    audit.log_admin_event(
         db,
         actor_id=actor.id,
-        action="organization_manager_appointed",
+        action=ACTION_ORGANIZATION_MANAGER_APPOINTED,
         target={"organization_id": str(org.id), "slug": org.slug, "user_id": str(user.id)},
     )
     db.commit()
-    return OrganizationMemberRead.model_validate(member)
+    return _member_read(member, manager_count=_live_manager_count(db, org.id))
 
 
 def delete_organization(db: Session, *, actor: User, slug: str) -> None:
@@ -375,9 +393,7 @@ def delete_organization(db: Session, *, actor: User, slug: str) -> None:
     db.delete(org)
     db.flush()
     notifications.notify_organization_approval_removed(db, organization_name=name, events=affected)
-    admin_service.log_admin_event(
-        db, actor_id=actor.id, action="organization_deleted", target=target
-    )
+    audit.log_admin_event(db, actor_id=actor.id, action=ACTION_ORGANIZATION_DELETED, target=target)
     db.commit()
     sweep_keys([avatar_key] if avatar_key else [], context=f"organization {slug} delete")
 
@@ -407,13 +423,29 @@ def build_read(db: Session, org: Organization, *, viewer: User | None) -> Organi
         x_handle=org.x_handle,
         bio=org.bio,
         avatar_url=org.avatar_url,
-        external_links=org.external_links or {},
+        external_links=ExternalLinksRead.model_validate(org.external_links or {}),
         created_at=org.created_at,
         member_count=_live_members(db, org.id).count(),
         approval_request_audience=org.approval_request_audience if can_manage else None,
         viewer_role=role,
         viewer_invited=invited,
         viewer_can_manage=can_manage,
+    )
+
+
+def _live_manager_count(db: Session, org_id: uuid.UUID) -> int:
+    return _live_members(db, org_id).filter(OrganizationMember.role == "manager").count()
+
+
+def _member_read(row: OrganizationMember, *, manager_count: int) -> OrganizationMemberRead:
+    assert row.joined_at is not None
+    not_last_manager = row.role != "manager" or manager_count > 1
+    return OrganizationMemberRead(
+        user=AuthorRef.model_validate(row.user),
+        role=row.role,
+        joined_at=row.joined_at,
+        can_leave=not_last_manager,
+        can_demote=row.role == "manager" and manager_count > 1,
     )
 
 
@@ -428,7 +460,8 @@ def list_members(db: Session, org: Organization) -> list[OrganizationMemberRead]
         )
         .all()
     )
-    return [OrganizationMemberRead.model_validate(row) for row in rows]
+    manager_count = sum(1 for row in rows if row.role == "manager")
+    return [_member_read(row, manager_count=manager_count) for row in rows]
 
 
 def list_memberships(db: Session, user: User) -> list[OrganizationMembershipRead]:
@@ -452,7 +485,7 @@ def invite_candidates(db: Session, org: Organization, *, inviter: User) -> list[
         db.query(User)
         .filter(
             User.id.in_(social.mutual_follow_ids(inviter.id)),
-            User.deleted_at.is_(None),
+            User.is_live,
             User.id.not_in(present),
         )
         .order_by(User.username)
@@ -503,7 +536,7 @@ def list_invites(db: Session, org: Organization) -> list[OrganizationInviteRead]
         .filter(
             OrganizationMember.organization_id == org.id,
             OrganizationMember.state == "invited",
-            User.deleted_at.is_(None),
+            User.is_live,
         )
         .order_by(OrganizationMember.invited_at.desc())
         .all()
@@ -513,30 +546,28 @@ def list_invites(db: Session, org: Organization) -> list[OrganizationInviteRead]
 
 def cancel_invite(db: Session, org: Organization, *, username: str) -> None:
     invitee = get_live_by_username(db, username)
-    row = _invitation(db, org.id, invitee.id) if invitee is not None else None
-    if row is None:
+    if invitee is None:
         raise InviteNotFoundError("Invite not found")
-    db.delete(row)
+    db.delete(_locked_invitation(db, org, invitee.id, message="Invite not found"))
 
 
-def _locked_invitation(db: Session, org: Organization, user: User) -> OrganizationMember:
-    row = (
-        db.query(OrganizationMember)
-        .filter(
-            OrganizationMember.organization_id == org.id,
-            OrganizationMember.user_id == user.id,
-            OrganizationMember.state == "invited",
-        )
-        .with_for_update()
-        .first()
-    )
+def _locked_invitation(
+    db: Session, org: Organization, user_id: uuid.UUID, *, message: str = "No pending invite"
+) -> OrganizationMember:
+    row = lock_row(
+        db,
+        OrganizationMember,
+        OrganizationMember.organization_id == org.id,
+        OrganizationMember.user_id == user_id,
+        OrganizationMember.state == "invited",
+    ).first()
     if row is None:
-        raise InviteNotFoundError("No pending invite")
+        raise InviteNotFoundError(message)
     return row
 
 
 def accept_invite(db: Session, org: Organization, *, user: User) -> None:
-    row = _locked_invitation(db, org, user)
+    row = _locked_invitation(db, org, user.id)
     row.state = "active"
     row.role = "member"
     row.joined_at = datetime.now(UTC)
@@ -544,7 +575,7 @@ def accept_invite(db: Session, org: Organization, *, user: User) -> None:
 
 
 def decline_invite(db: Session, org: Organization, *, user: User) -> None:
-    db.delete(_locked_invitation(db, org, user))
+    db.delete(_locked_invitation(db, org, user.id))
 
 
 def _member_or_404(db: Session, org: Organization, username: str) -> OrganizationMember:
@@ -555,10 +586,8 @@ def _member_or_404(db: Session, org: Organization, username: str) -> Organizatio
     return member
 
 
-# Mirrored by frontend OrganizationMembers.tsx lastManager; change both.
 def _guard_last_manager(db: Session, org: Organization, member: OrganizationMember) -> None:
-    managers = _live_members(db, org.id).filter(OrganizationMember.role == "manager")
-    if member.role == "manager" and managers.count() <= 1:
+    if member.role == "manager" and _live_manager_count(db, org.id) <= 1:
         raise LastManagerError("The last org manager cannot leave or be demoted")
 
 
@@ -570,7 +599,8 @@ def change_role(
     if role == "member":
         _guard_last_manager(db, org, member)
     member.role = role
-    return OrganizationMemberRead.model_validate(member)
+    db.flush()
+    return _member_read(member, manager_count=_live_manager_count(db, org.id))
 
 
 def remove_member(db: Session, org: Organization, *, actor: User, username: str) -> None:

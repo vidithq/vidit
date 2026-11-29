@@ -63,7 +63,7 @@ def test_stats_empty_profile_all_zeros(live_user):
 
 
 def test_stats_mixed_profile(db, live_user, conflict, free_tag):
-    today = date.today()
+    today = datetime.now(UTC).date()
     _make_geo(
         db,
         author=live_user,
@@ -155,7 +155,7 @@ def test_stats_activity_ignores_a_future_occurred_date(db, live_user):
     ``2025``) would open the grid on 2916 to 2925 and blank it. The row still
     counts in the status split.
     """
-    today = date.today()
+    today = datetime.now(UTC).date()
     real = date(today.year - 1, 3, 1)
     _make_geo(db, author=live_user, occurred_date=real)
     _make_geo(db, author=live_user, occurred_date=date(2925, 6, 1))
@@ -180,7 +180,8 @@ def test_stats_activity_all_future_dates_draw_no_grid(db, live_user):
 
 
 def test_stats_excludes_soft_deleted_events(db, live_user, conflict):
-    _make_geo(db, author=live_user, occurred_date=date.today())
+    today = datetime.now(UTC).date()
+    _make_geo(db, author=live_user, occurred_date=today)
     _make_geo(
         db,
         author=live_user,
@@ -188,7 +189,7 @@ def test_stats_excludes_soft_deleted_events(db, live_user, conflict):
         capture_device="drone",
         with_media=True,
         deleted=True,
-        occurred_date=date.today(),
+        occurred_date=today,
     )
 
     body = client.get(f"/api/v1/users/{live_user.username}/stats").json()
@@ -198,7 +199,7 @@ def test_stats_excludes_soft_deleted_events(db, live_user, conflict):
     assert body["top_conflicts"] == []
     assert body["capture_devices"] == []
     assert body["source_hosts"] == [{"name": "example.com", "count": 1}]
-    assert body["activity"] == [{"period": _month_str(date.today()), "count": 1}]
+    assert body["activity"] == [{"period": _month_str(today), "count": 1}]
 
 
 def test_stats_excludes_requested_calls_for_help(db, live_user, conflict):
@@ -492,3 +493,21 @@ def test_stats_capture_devices_count_each_event_once_per_device(db, live_user):
         {"name": "drone", "count": 2},
         {"name": "satellite", "count": 1},
     ]
+
+
+def test_month_keys_uses_utc_date_instead_of_local_date_today(monkeypatch):
+    from app.services import user_stats
+
+    class _FakeDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 6, 1, 0, 15, tzinfo=tz or UTC)
+
+    class _FakeDate(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 5, 31)
+
+    monkeypatch.setattr(user_stats, "datetime", _FakeDatetime)
+    monkeypatch.setattr(user_stats, "date", _FakeDate)
+    assert user_stats._month_keys(date(2026, 5, 1), date(2026, 6, 1)) == ["2026-05", "2026-06"]

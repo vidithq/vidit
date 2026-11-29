@@ -11,11 +11,11 @@ derivatives, and are named by their ``storage_url`` inside the proof HTML
 
 from __future__ import annotations
 
-import asyncio
 import uuid
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 
+import httpx
 from fastapi import UploadFile
 from sqlalchemy import delete, func, or_
 from sqlalchemy.orm import Session
@@ -35,12 +35,14 @@ from app.services.evidence_intake import (
     sweep_unreferenced,
 )
 from app.services.evidence_processing import EvidenceProcessingError
+from app.services.row_locks import lock_row
 from app.services.storage import (
     StoredFile,
     UploadResult,
     content_type_of_key,
     get_storage,
     read_stored_bytes,
+    safe_original_filename,
     stored_file_count,
     sweep_keys,
     upload_proof_image,
@@ -118,32 +120,28 @@ def _ensure_room(db: Session, uploader: User, now: datetime, needed: int = 1) ->
         )
 
 
-async def _record(
+def _record(
     db: Session,
     *,
     uploader: User,
     kind: str,
     purpose: MediaRole,
-    store: Awaitable[list[StoredFile]],
+    store: Callable[[], list[StoredFile]],
     now: datetime,
 ) -> list[Upload]:
-    """Await ``store`` and record each file it stored as a staged row, in one commit."""
+    """Run ``store`` and record each file it stored as a staged row, in one commit."""
     try:
-        stored = await store
+        stored = store()
     except EvidenceProcessingError as exc:
         raise EvidenceProcessingFailedError(str(exc)) from exc
-    storage = get_storage()
     rows: list[Upload] = []
     keys: list[str] = []
     for result, original_filename in stored:
-        key = storage.key_from_url(result.url)
-        if key is None:  # pragma: no cover - both backends resolve their own URLs
-            raise RuntimeError(f"Storage returned a URL it cannot resolve: {result.url}")
-        keys += [key, *result.derivative_keys]
+        keys += [result.key, *result.derivative_keys]
         rows.append(
             Upload(
                 uploader_id=uploader.id,
-                storage_key=key,
+                storage_key=result.key,
                 kind=kind,
                 purpose=purpose,
                 sha256=result.sha256,
@@ -165,36 +163,55 @@ async def _record(
     return rows
 
 
-async def _named(store: Awaitable[UploadResult], name: str | None = None) -> list[StoredFile]:
-    return [StoredFile(await store, name)]
-
-
-async def _stage_bytes(
+def _stage_bytes(
     db: Session,
     *,
     uploader: User,
     data: bytes,
     content_type: str,
     now: datetime,
-    store: Callable[[bytes, str], Awaitable[UploadResult]],
+    store: Callable[[bytes, str], UploadResult],
     name: str | None = None,
 ) -> Upload:
     try:
         kind = validate_bytes(data, content_type)
     except ValueError as exc:
         raise InvalidFileError(str(exc)) from exc
-    [upload] = await _record(
+    safe_name = safe_original_filename(name)
+    [upload] = _record(
         db,
         uploader=uploader,
         kind=kind,
         purpose="source",
-        store=_named(store(data, content_type), name),
+        store=lambda: [StoredFile(store(data, content_type), safe_name)],
         now=now,
     )
     return upload
 
 
-async def stage_upload(
+def stage_bytes(
+    db: Session,
+    *,
+    uploader: User,
+    data: bytes,
+    content_type: str,
+    name: str | None = None,
+) -> Upload:
+    """Validate, store, and record one source payload held in memory; commits."""
+    now = datetime.now(UTC)
+    _ensure_room(db, uploader, now)
+    return _stage_bytes(
+        db,
+        uploader=uploader,
+        data=data,
+        content_type=content_type,
+        now=now,
+        store=upload_source_bytes,
+        name=name,
+    )
+
+
+def stage_upload(
     db: Session, *, uploader: User, file: UploadFile, purpose: MediaRole = "source"
 ) -> list[Upload]:
     """Store one picked file and record it for a later event write; commits.
@@ -210,17 +227,25 @@ async def stage_upload(
     if purpose == "proof" and kind != "image":
         raise InvalidFileError("A proof takes images only.")
     try:
-        count = await asyncio.to_thread(stored_file_count, file)
+        count = stored_file_count(file)
     except EvidenceProcessingError as exc:
         raise EvidenceProcessingFailedError(str(exc)) from exc
     _ensure_room(db, uploader, now, count)
-    store = (
-        upload_proof_image(file, uploader.id) if purpose == "proof" else upload_source_file(file)
+    return _record(
+        db,
+        uploader=uploader,
+        kind=kind,
+        purpose=purpose,
+        store=lambda: (
+            upload_proof_image(file, uploader.id)
+            if purpose == "proof"
+            else upload_source_file(file)
+        ),
+        now=now,
     )
-    return await _record(db, uploader=uploader, kind=kind, purpose=purpose, store=store, now=now)
 
 
-async def stage_from_link(
+def stage_from_link(
     db: Session, *, uploader: User, url: str, index: int = 0
 ) -> tuple[Upload, list[MediaKind]]:
     """Stage file ``index`` of the post ``url`` names, with the kind of every file it holds.
@@ -232,27 +257,28 @@ async def stage_from_link(
         raise LinkImportError("unsupported_link")
     now = datetime.now(UTC)
     _ensure_room(db, uploader, now)
-    chased = await asyncio.to_thread(chase_post, url)
-    if chased.outcome == "transient_failure":
-        raise LinkImportError("upstream_busy")
-    if chased.post is None:
-        raise LinkImportError("link_not_accessible")
-    media = chased.post.media
-    if index >= len(media):
-        raise LinkImportError(
-            "link_has_no_file",
-            "The post serves no file." if not media else f"The post holds {len(media)} files.",
-        )
-    parsed = media[index]
-    try:
-        data = await download_cdn_media(parsed)
-    except MediaTooLarge as exc:
-        raise InvalidFileError("The post's file is too large.") from exc
-    except TweetFetchFailed as exc:
-        raise LinkImportError("upstream_busy") from exc
-    except TweetImportError as exc:
-        raise LinkImportError("link_not_accessible") from exc
-    upload = await _stage_bytes(
+    with httpx.Client(timeout=20.0, follow_redirects=False) as client:
+        chased = chase_post(url, client=client)
+        if chased.outcome == "transient_failure":
+            raise LinkImportError("upstream_busy")
+        if chased.post is None:
+            raise LinkImportError("link_not_accessible")
+        media = chased.post.media
+        if index >= len(media):
+            raise LinkImportError(
+                "link_has_no_file",
+                "The post serves no file." if not media else f"The post holds {len(media)} files.",
+            )
+        parsed = media[index]
+        try:
+            data = download_cdn_media(parsed, client=client)
+        except MediaTooLarge as exc:
+            raise InvalidFileError("The post's file is too large.") from exc
+        except TweetFetchFailed as exc:
+            raise LinkImportError("upstream_busy") from exc
+        except TweetImportError as exc:
+            raise LinkImportError("link_not_accessible") from exc
+    upload = _stage_bytes(
         db,
         uploader=uploader,
         data=data,
@@ -263,7 +289,7 @@ async def stage_from_link(
     return upload, [item.kind for item in media]
 
 
-async def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, url: str) -> Upload:
+def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, url: str) -> Upload:
     """Stage a copy of the proof image ``url`` of event ``event_id`` as a source file.
 
     The image must be a stored proof image of a live event ``uploader`` may edit, by the rule of
@@ -291,8 +317,8 @@ async def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, 
         raise ProofImageNotFoundError(
             "This image is not a stored proof image of an event you edit."
         )
-    data = await asyncio.to_thread(read_stored_bytes, key)
-    return await _stage_bytes(
+    data = read_stored_bytes(key)
+    return _stage_bytes(
         db,
         uploader=uploader,
         data=data,
@@ -319,9 +345,14 @@ def take_uploads(
         return {}
     rows = {
         row.id: row
-        for row in db.query(Upload)
-        .filter(Upload.id.in_(ids), Upload.uploader_id == uploader.id, Upload.purpose == "source")
-        .with_for_update()
+        for row in lock_row(
+            db,
+            Upload,
+            Upload.id.in_(ids),
+            Upload.uploader_id == uploader.id,
+            Upload.purpose == "source",
+        )
+        .order_by(Upload.id)
         .all()
     }
     missing = ids - set(rows)
@@ -352,13 +383,14 @@ def take_proof_uploads(
         return {}
     rows = {
         row.storage_key: row
-        for row in db.query(Upload)
-        .filter(
+        for row in lock_row(
+            db,
+            Upload,
             Upload.storage_key.in_(keys),
             Upload.uploader_id == uploader.id,
             Upload.purpose == "proof",
         )
-        .with_for_update()
+        .order_by(Upload.id)
         .all()
     }
     now = datetime.now(UTC)

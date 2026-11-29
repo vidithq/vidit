@@ -13,10 +13,11 @@ from urllib.parse import urlparse
 import nh3
 
 from app.config import settings
+from app.core.urls import safe_link_href
 from app.services.storage import LOCAL_STORAGE_URL_PREFIX
 
 # Every tag but ``img``, which only a proof carries.
-_TEXT_TAGS = frozenset(
+TEXT_TAGS = frozenset(
     {
         "p",
         "h2",
@@ -113,56 +114,6 @@ def _safe_image_src(value: str) -> str | None:
     return value
 
 
-def safe_link_href(value: str) -> str | None:
-    """The value if it is an ``http(s)://`` URL with a host, else ``None``.
-
-    Mirrored by ``isSafeLinkHref`` (`lib/proof.tsx`).
-    """
-    try:
-        parsed = urlparse(value)
-    except ValueError:
-        return None
-    if parsed.scheme.lower() not in {"http", "https"}:
-        return None
-    if not parsed.hostname:
-        return None
-    return value
-
-
-def normalised_host(value: str) -> str | None:
-    """The comparable host of a stored link: lower case, no leading ``www.``.
-
-    Shared by :func:`source_archive._normalised_target` and :func:`platform_host`,
-    so ``tiktok.com`` and ``www.tiktok.com`` are one source. Returns ``None`` when
-    no host reads, malformed input included.
-    """
-    try:
-        parsed = urlparse(value)
-    except ValueError:
-        return None
-    return (parsed.hostname or "").lower().removeprefix("www.") or None
-
-
-# The hosts of one platform, canonical first. Bare hosts: ``normalised_host``
-# folds ``www.``. ``schemas/user.SOCIAL_PROFILE_HOSTS`` reads its rows.
-PLATFORM_HOSTS: dict[str, tuple[str, ...]] = {
-    "x": ("x.com", "twitter.com", "mobile.twitter.com"),
-    "youtube": ("youtube.com", "m.youtube.com", "youtu.be"),
-    "telegram": ("t.me", "telegram.me"),
-    "tiktok": ("tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"),
-    "github": ("github.com",),
-}
-
-_CANONICAL_HOST = {alias: hosts[0] for hosts in PLATFORM_HOSTS.values() for alias in hosts}
-
-
-def platform_host(value: str) -> str | None:
-    """:func:`normalised_host`, with an alias in :data:`PLATFORM_HOSTS` folded onto
-    its platform's canonical host (``twitter.com`` reads ``x.com``)."""
-    host = normalised_host(value)
-    return _CANONICAL_HOST.get(host, host) if host else None
-
-
 def _check_size(html: str) -> None:
     if len(html) > _MAX_LENGTH:
         raise ValueError(f"Rich text exceeds max length ({_MAX_LENGTH} characters)")
@@ -192,7 +143,7 @@ def _clean(html: str, *, allow_images: bool) -> str:
 
     cleaned = nh3.clean(
         html,
-        tags=_TEXT_TAGS | {"img"} if allow_images else _TEXT_TAGS,
+        tags=TEXT_TAGS | {"img"} if allow_images else TEXT_TAGS,
         clean_content_tags={"script", "style"},
         attributes=_ATTRIBUTES,
         attribute_filter=attribute_filter,

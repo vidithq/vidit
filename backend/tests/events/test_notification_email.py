@@ -14,8 +14,18 @@ from app.models.user_preferences import UserPreferences
 from app.services import email, notification_delivery, unsubscribe_tokens
 from app.services.preferences import email_unsubscribe_token
 from tests.conftest import login_as
-from tests.events._helpers import client
-from tests.events.test_requests import _geolocate_fulfilment, _kept, _make_request
+from tests.events._helpers import (
+    client,
+)
+from tests.events._helpers import (
+    geolocate_fulfilment as _geolocate_fulfilment,
+)
+from tests.events._helpers import (
+    kept_sources as _kept,
+)
+from tests.events._helpers import (
+    make_request as _make_request,
+)
 
 
 def _email_off(db, user: User, kind: str) -> None:
@@ -114,6 +124,26 @@ def test_drain_skips_a_row_whose_event_was_taken_down(
     assert [r.status for r in _deliveries(db, author)] == ["skipped"]
 
 
+def test_deliver_skips_when_notification_was_deleted_concurrently(
+    db, author, second_user, conflict, sent_emails
+):
+    _fulfil(db, author, second_user, conflict)
+    row = notification_delivery._claim_next(db, now=datetime.now(UTC))
+    assert row is not None
+    row_id = row.id
+
+    db.query(Notification).filter(Notification.id == row.notification_id).delete()
+    db.commit()
+    db.expire(row)
+
+    notification_delivery.deliver(
+        db, row, lambda: notification_delivery._attempt(db, row), what="notification email"
+    )
+    refreshed = db.get(NotificationDelivery, row_id)
+    assert refreshed is not None and refreshed.status == "skipped"
+    assert sent_emails == []
+
+
 def test_global_cap_holds_notification_email_but_not_auth_email(
     db, author, second_user, conflict, sent_emails, monkeypatch
 ):
@@ -181,7 +211,7 @@ def test_the_caps_count_rows_that_may_have_gone_out(
 
 
 def test_send_failure_never_breaks_the_action(db, author, second_user, conflict, monkeypatch):
-    def _down(_message: email.Email) -> None:
+    def _down(_message: email.Email, **_kw: object) -> None:
         raise email.EmailRejectedError("provider down")
 
     monkeypatch.setattr(email, "send", _down)
@@ -196,7 +226,7 @@ def test_send_failure_never_breaks_the_action(db, author, second_user, conflict,
 
 
 def test_refusals_retry_after_a_pause_then_fail(db, author, second_user, conflict, monkeypatch):
-    def _refuse(_message: email.Email) -> None:
+    def _refuse(_message: email.Email, **_kw: object) -> None:
         raise email.EmailRejectedError("422")
 
     monkeypatch.setattr(email, "send", _refuse)
@@ -218,7 +248,7 @@ def test_refusals_retry_after_a_pause_then_fail(db, author, second_user, conflic
 def test_unknown_outcome_stays_running_then_goes_stale(
     db, author, second_user, conflict, monkeypatch
 ):
-    def _timeout(_message: email.Email) -> None:
+    def _timeout(_message: email.Email, **_kw: object) -> None:
         raise email.EmailSendError("timeout")
 
     monkeypatch.setattr(email, "send", _timeout)
@@ -360,3 +390,20 @@ def test_opening_the_unsubscribe_url_confirms_first_and_changes_nothing(db, auth
     )
     db.expire_all()
     assert db.get(UserPreferences, author.id) is None
+
+
+def test_drain_shares_one_httpx_client_across_a_pass(
+    db, author, second_user, conflict, monkeypatch
+):
+    import httpx
+
+    seen_clients: list[httpx.Client | None] = []
+    monkeypatch.setattr(email, "send", lambda _msg, *, client=None: seen_clients.append(client))
+
+    _fulfil(db, author, second_user, conflict)
+    _fulfil(db, author, second_user, conflict)
+
+    assert notification_delivery.drain(db) == 2
+    assert len(seen_clients) == 2
+    assert isinstance(seen_clients[0], httpx.Client)
+    assert seen_clients[0] is seen_clients[1]

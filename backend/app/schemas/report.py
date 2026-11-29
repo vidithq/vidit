@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.models.content_report import ContentReportReason, ContentReportResolution
 from app.schemas.user import AuthorRef
@@ -18,10 +18,18 @@ ReportKind = Literal["event", "case", "site"]
 class ContentReportCreate(BaseModel):
     """Body for ``POST /reports``: ``kind`` and ``target_id`` name what is reported."""
 
+    model_config = ConfigDict(extra="forbid")
+
     kind: ReportKind
     target_id: uuid.UUID
     reason: ContentReportReason
-    details: str | None = Field(default=None, max_length=DETAILS_MAX_LENGTH)
+    details: (
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, min_length=1, max_length=DETAILS_MAX_LENGTH),
+        ]
+        | None
+    ) = None
 
 
 class ReportedEvent(BaseModel):
@@ -85,6 +93,8 @@ class ContentReportRead(BaseModel):
 
 class ContentReportUpdate(BaseModel):
     """Body for ``POST /admin/reports/{id}/resolve``."""
+
+    model_config = ConfigDict(extra="forbid")
 
     resolution: ContentReportResolution
 

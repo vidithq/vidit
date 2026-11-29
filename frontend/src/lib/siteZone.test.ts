@@ -13,7 +13,6 @@ import {
   moveVertex,
   nearestPointOnZone,
   removeVertex,
-  positionsBounds,
   zoneAreaKm2,
   zoneFromVertices,
   zoneSelfIntersects,
@@ -107,13 +106,6 @@ describe("nearestPointOnZone", () => {
     const [lng, lat] = nearestPointOnZone(zoneFromVertices(SQUARE), [29.9, 9.9]);
     expect(lng).toBeCloseTo(30, 6);
     expect(lat).toBeCloseTo(10, 6);
-  });
-});
-
-describe("positionsBounds", () => {
-  it("boxes every position, or none for none", () => {
-    expect(positionsBounds(SQUARE)).toEqual({ south: 10, west: 30, north: 10.01, east: 30.01 });
-    expect(positionsBounds([])).toBeNull();
   });
 });
 

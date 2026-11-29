@@ -6,13 +6,13 @@ from fastapi import APIRouter, Query, Request, status
 
 from app.dependencies import DB, CurrentUser
 from app.ratelimit import limiter
-from app.routers.events._common import resolve_live_event
 from app.schemas.approval_request import (
     ApprovalRequestCreate,
     ApprovalRequestRead,
     ApprovalRequestTargetList,
 )
 from app.services import approval_requests
+from app.services.events.queries import resolve_live_event
 
 router = APIRouter()
 

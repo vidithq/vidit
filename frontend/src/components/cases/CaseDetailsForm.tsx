@@ -1,31 +1,29 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useEffect, useId, useState, type ComponentProps } from "react";
+import { useEffect, useId, useMemo, useState, type ComponentProps } from "react";
 
 import { HeldCoverage } from "@/components/cases/CaseCoverage";
 import { CaseDetails, CaseShell } from "@/components/cases/CaseShell";
 import { EventPicker } from "@/components/cases/EventPicker";
-import { TitleField } from "@/components/event-form/TitleField";
+import { LazyRichTextEditor } from "@/components/editor/LazyRichTextEditor";
+import {
+  PublishActions,
+  SAVING_LABEL,
+  usePublishAction,
+} from "@/components/records/PublishActions";
+import { TitleField } from "@/components/records/TitleField";
 import { Button, type ButtonAction } from "@/components/ui/Button";
 import { CharCounter } from "@/components/ui/CharCounter";
-import { CountBadge } from "@/components/ui/CountBadge";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import {
   CASE_DESCRIPTION_MAX_LEN,
   CASE_TITLE_MAX_LEN,
+  dedupeHeldEvents,
   type CaseDescription,
   type PickableEvent,
 } from "@/lib/cases";
-import { missingSummary } from "@/lib/events";
-import { htmlText } from "@/lib/proof";
-import { ErrorNotice } from "@/components/ui/ErrorNotice";
-
-// BlockNote needs the DOM.
-const RichTextEditor = dynamic(() => import("@/components/editor/RichTextEditor"), {
-  ssr: false,
-});
+import { htmlText } from "@/lib/proofHtml";
 
 const EMPTY_DESCRIPTION: CaseDescription = "";
 
@@ -163,35 +161,51 @@ export function CaseDetailsForm({
   const descriptionInvalid = descriptionOver || flagged("description");
 
   // What the save holds, for the map and Details: the picks, then the matched rows loaded so far.
-  const held = matched ? [...events, ...matched.rows] : events;
+  const { events: held, count: heldCount } = useMemo(
+    () => dedupeHeldEvents(events, matched),
+    [events, matched],
+  );
   const dates = held.flatMap((event) => (event.occurred_date ? [event.occurred_date] : [])).sort();
   const spanKnown = !matched?.walk.hasMore;
 
+  const submitWrite = usePublishAction({
+    check: () => {
+      if (missing.length > 0) {
+        setAttempt((n) => n + 1);
+        return false;
+      }
+      return true;
+    },
+    write: () =>
+      onSubmit(
+        title.trim(),
+        description,
+        events.map((event) => event.id),
+      ),
+  });
+
   const actions = (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-end gap-2">
+    <PublishActions
+      disabled={busy}
+      error={error}
+      beforeButtons={
         <Button action="cancel" type="button" variant="ghost" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
-        <CountBadge count={missing.length} label={missingSummary(missing)}>
-          {(describedBy) => (
-            <Button
-              action={submitAction}
-              type="submit"
-              form={formId}
-              variant="primary"
-              disabled={busy}
-              aria-describedby={describedBy}
-            >
-              {busy ? "Saving…" : submitLabel}
-            </Button>
-          )}
-        </CountBadge>
-      </div>
-      {error && (
-        <ErrorNotice error={error} />
-      )}
-    </div>
+      }
+      buttons={[
+        {
+          action: submitWrite,
+          label: submitLabel,
+          busyLabel: SAVING_LABEL,
+          busy,
+          variant: "primary",
+          icon: submitAction,
+          form: formId,
+          missing,
+        },
+      ]}
+    />
   );
 
   return (
@@ -223,16 +237,7 @@ export function CaseDetailsForm({
         noValidate: true,
         onSubmit: (e) => {
           e.preventDefault();
-          if (busy) return;
-          if (missing.length > 0) {
-            setAttempt((n) => n + 1);
-            return;
-          }
-          onSubmit(
-            title.trim(),
-            description,
-            events.map((event) => event.id),
-          );
+          if (!busy) submitWrite.attempt();
         },
       }}
       main={
@@ -247,7 +252,7 @@ export function CaseDetailsForm({
             </div>
             {/* The editor is a contenteditable div, not a form control, so the group names it. */}
             <div role="group" aria-label="Description">
-              <RichTextEditor
+              <LazyRichTextEditor
                 initialContent={initialDescription}
                 onChange={setDescription}
                 allowImages={false}
@@ -270,7 +275,7 @@ export function CaseDetailsForm({
         <>
           <HeldCoverage events={held} />
           <CaseDetails
-            count={events.length + (matched?.total ?? 0)}
+            count={heldCount}
             first={spanKnown ? (dates[0] ?? null) : null}
             last={spanKnown ? (dates[dates.length - 1] ?? null) : null}
           />

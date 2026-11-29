@@ -6,6 +6,8 @@ from pydantic_settings import BaseSettings
 
 DEFAULT_JWT_SECRET = "changeme-in-production"
 DEFAULT_CORS_ORIGIN_REGEX = r"^https?://localhost:\d+$"
+DEFAULT_PASSWORD_RESET_TOKEN_MINUTES = 15
+DEFAULT_X_BOT_HANDLE = "viditbot"
 LOCAL_DB_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -91,7 +93,7 @@ class Settings(BaseSettings):
 
     # Reset token TTL (minutes). Short to bound the value of an intercepted
     # email. The registration confirmation TTL is in services/registration.py.
-    password_reset_token_minutes: int = 15
+    password_reset_token_minutes: int = DEFAULT_PASSWORD_RESET_TOKEN_MINUTES
 
     # Comma-separated emails auto-promoted to is_admin on login/register. Empty
     # promotes nobody.
@@ -105,7 +107,7 @@ class Settings(BaseSettings):
     x_bot_user_id: str = ""
     # The bot's handle, stripped from stored proof text. Configurable so a
     # staging bot or rename cannot leak the tag into proofs.
-    x_bot_handle: str = "viditbot"
+    x_bot_handle: str = DEFAULT_X_BOT_HANDLE
     x_api_consumer_key: str = ""
     x_api_consumer_secret: str = ""
     x_bot_access_token: str = ""

@@ -4,19 +4,35 @@ event write payloads take."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from app.models.approval_request import ApprovalRequest
+from app.models.conflict import Conflict
 from app.models.event import (
+    STATUS_CLOSED,
+    STATUS_GEOLOCATED,
+    STATUS_REQUESTED,
     Event,
     EventGeolocator,
 )
+from app.models.media import Media
+from app.models.tag import Tag
 from app.models.user import User
-from tests._fixtures import TINY_JPEG, client, make_event
+from tests._fixtures import TINY_JPEG, client, fake_sha256, make_event
 from tests.conftest import login_as
 
 # ``/events/points`` requires a ``bbox``; tests not about it pass the whole globe.
 WORLD_BBOX = "-90,-180,90,180"
+
+# Stored proof image URL on the dev media host the sanitiser admits.
+STORED_PROOF_URL = "http://localhost:8000/local-storage/proof/u/stored.jpg"
+SOURCE_URL = "https://example.com/source"
+WAYBACK = f"https://web.archive.org/web/20260811120000/{SOURCE_URL}"
+REQUEST_POST_URL = "https://example.com/post"
+
+_UNSET: Any = object()
 
 
 def proof_html(url: str) -> str:
@@ -135,3 +151,160 @@ def notifications_of(user: User) -> list[dict]:
     response = client.get("/api/v1/notifications")
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def published_with_floor(
+    db,
+    author: User,
+    conflict: Conflict,
+    *,
+    proof_url: str = STORED_PROOF_URL,
+    status: str = STATUS_GEOLOCATED,
+    **kwargs: Any,
+) -> Event:
+    """An event (``geolocated`` unless ``status`` says otherwise) carrying the published floor."""
+    geo = make_event(
+        db,
+        author=author,
+        status=status,
+        with_media=True,
+        proof=proof_html(proof_url),
+        conflicts=[conflict],
+        **kwargs,
+    )
+    db.add(Media(sha256=fake_sha256(), event_id=geo.id, storage_url=proof_url, kind="image"))
+    db.commit()
+    db.refresh(geo)
+    return geo
+
+
+def keep_source(
+    source_id: Any, media_id: Any, url: str | None = SOURCE_URL, **kw: Any
+) -> dict[str, Any]:
+    """A stored source re-posted by ``id`` with its own file, as the edit form sends it."""
+    return source_spec(
+        url,
+        id=str(source_id),
+        media_id=str(media_id) if media_id is not None else None,
+        **kw,
+    )
+
+
+def kept_sources(
+    event: Event,
+    *,
+    capture_device: str | None = "smartphone",
+    url: str | None = _UNSET,
+    **kw: Any,
+) -> list[dict[str, Any]]:
+    """The ``sources`` list re-posting every stored source of ``event`` by ``id`` with its file."""
+    return sources_field(
+        *(
+            keep_source(
+                source.id,
+                source.media.id if source.media is not None else None,
+                url=source.links[0].url if url is _UNSET else url,
+                capture_device=capture_device,
+                **kw,
+            )
+            for source in event.sources
+        )
+    )
+
+
+def version_form(
+    conflict: Conflict, sources: list[dict[str, Any]], **overrides: Any
+) -> dict[str, Any]:
+    """Full JSON edit payload keeping the stored proof image; override per test."""
+    payload: dict[str, Any] = {
+        "title": "Corrected title",
+        "lat": 50.0,
+        "lng": 30.0,
+        "occurred_date": "2026-05-02",
+        "proof": proof_html(STORED_PROOF_URL),
+        "conflict_ids": [str(conflict.id)],
+        "sources": sources,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def save_version(geo_id: Any, user: User, *, data: dict[str, Any] | None = None, **kwargs: Any):
+    if data is not None:
+        kwargs["json"] = data
+    return client.post(
+        f"/api/v1/events/{geo_id}/versions",
+        headers=login_as(client, user),
+        **kwargs,
+    )
+
+
+def make_request(
+    db,
+    *,
+    author: User,
+    title: str | None = None,
+    source_url: str = REQUEST_POST_URL,
+    status: str = STATUS_REQUESTED,
+    deleted: bool = False,
+    tags: list[Tag] | None = None,
+    with_media: bool = True,
+) -> Event:
+    """A ``requested`` (or withdrawn ``closed``) event owned and requested by ``author``."""
+    now = datetime.now(UTC)
+    request = make_event(
+        db,
+        author=author,
+        lat=None,
+        lng=None,
+        title=title or f"Request {uuid.uuid4().hex[:8]}",
+        occurred_date=None,
+        status=status,
+        at=now,
+        before_closed_status=STATUS_REQUESTED,
+        source_url=source_url,
+        with_media=with_media,
+        capture_device=None,
+        deleted=deleted,
+        tags=tags,
+    )
+    request.requested_by_id = author.id
+    if status == STATUS_CLOSED:
+        request.requested_at = now
+        request.close_reason = "Withdrawn"
+    db.commit()
+    db.refresh(request)
+    return request
+
+
+def geolocate_fulfilment(
+    request_id: Any,
+    fulfiller: User,
+    conflict: Conflict,
+    sources: list[dict[str, Any]],
+    **overrides: Any,
+):
+    """POST the JSON payload that fulfils a requested event; only the proof image is new."""
+    payload: dict[str, Any] = {
+        "title": "Fulfilled from a request",
+        "lat": 48.5,
+        "lng": 34.5,
+        "occurred_date": "2026-05-01",
+        "conflict_ids": [str(conflict.id)],
+        "proof": staged_proof(fulfiller),
+        "sources": sources,
+    }
+    payload.update(overrides)
+    return client.post(
+        f"/api/v1/events/{request_id}/versions",
+        headers=login_as(client, fulfiller),
+        json=payload,
+    )
+
+
+def age_declines(db, geo: Event) -> None:
+    """Move every decline on ``geo`` past the cooldown so the same request can go again."""
+    db.query(ApprovalRequest).filter(
+        ApprovalRequest.event_id == geo.id, ApprovalRequest.status == "declined"
+    ).update({"resolved_at": datetime.now(UTC) - timedelta(days=8)})
+    db.commit()

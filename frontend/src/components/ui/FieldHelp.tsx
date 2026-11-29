@@ -1,14 +1,14 @@
 "use client";
 
 import { Fragment, useId } from "react";
-import { createPortal } from "react-dom";
 import { HelpCircle } from "lucide-react";
 
-import { useHelpHidden } from "@/hooks/useHelpHidden";
+import { useHelpHidden } from "@/lib/helpPreference";
 import { usePinnedPopover } from "@/hooks/usePinnedPopover";
 import { FIELD_HELP, type Concept, type HelpEntry } from "@/lib/fieldHelp";
+import { FloatingHint } from "./FloatingHint";
 import { OutboundLink } from "./OutboundLink";
-import { TEXT_LINK, TOOLTIP_SURFACE } from "./styles";
+import { TEXT_LINK } from "./styles";
 
 /**
  * A `?` help affordance next to a field or section: a one-line explanation on
@@ -22,13 +22,7 @@ import { TEXT_LINK, TOOLTIP_SURFACE } from "./styles";
  *
  * Neutral, not orange: orange stays reserved for primary affordances.
  */
-export function FieldHelp({
-  concept,
-  size = 13,
-}: {
-  concept: Concept;
-  size?: number;
-}) {
+export function FieldHelp({ concept }: { concept: Concept }) {
   const { text, label, sources }: HelpEntry = FIELD_HELP[concept];
   const { open, pinned, wrapperProps, anchorProps, popoverProps } =
     usePinnedPopover();
@@ -56,33 +50,31 @@ export function FieldHelp({
            glyph, where the extra box would swallow hover on the label. */
         className="inline-flex items-center px-2 py-1.5 -mx-2 -my-1.5 sm:px-0 sm:py-0 sm:mx-0 sm:my-0 text-neutral-500 hover:text-neutral-300 outline-hidden focus-visible:ring-1 focus-visible:ring-orange-400 rounded-xs transition-colors"
       >
-        <HelpCircle size={size} strokeWidth={1.8} />
+        <HelpCircle size={13} strokeWidth={1.8} />
       </button>
-      {open &&
-        createPortal(
-          <span
-            {...popoverProps}
-            role="tooltip"
-            id={tooltipId}
-            className={`z-[2000] w-max max-w-xs px-3 py-2 rounded-md text-xs leading-relaxed font-normal normal-case tracking-normal ${TOOLTIP_SURFACE}`}
-          >
-            {text}
-            {sources && (
-              <span className="mt-1 block">
-                {sources.length > 1 ? "Sources" : "Source"}:{" "}
-                {sources.map((source, i) => (
-                  <Fragment key={source.href}>
-                    {i > 0 && ", "}
-                    <OutboundLink href={source.href} className={TEXT_LINK}>
-                      {source.name}
-                    </OutboundLink>
-                  </Fragment>
-                ))}
-              </span>
-            )}
-          </span>,
-          document.body
-        )}
+      {open && (
+        <FloatingHint
+          {...popoverProps}
+          role="tooltip"
+          id={tooltipId}
+          className="max-w-xs px-3 py-2 text-xs leading-relaxed font-normal normal-case tracking-normal"
+        >
+          {text}
+          {sources && (
+            <span className="mt-1 block">
+              {sources.length > 1 ? "Sources" : "Source"}:{" "}
+              {sources.map((source, i) => (
+                <Fragment key={source.href}>
+                  {i > 0 && ", "}
+                  <OutboundLink href={source.href} className={TEXT_LINK}>
+                    {source.name}
+                  </OutboundLink>
+                </Fragment>
+              ))}
+            </span>
+          )}
+        </FloatingHint>
+      )}
     </span>
   );
 }

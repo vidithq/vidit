@@ -1,11 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ username: "ana" }),
-  usePathname: () => "/profile/ana",
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
-}));
+import { useAuth } from "@/test/authStub";
+import { navState } from "@/test/navigationStub";
+
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 // MapLibre touches `window` at module scope.
 vi.mock("next/dynamic", () => ({
@@ -14,8 +13,7 @@ vi.mock("next/dynamic", () => ({
   },
 }));
 
-const useAuth = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => useAuth() }));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 const useDetectionsCount = vi.fn();
 vi.mock("@/contexts/DetectionsContext", () => ({
@@ -161,6 +159,11 @@ function mockReads({
 function mountProfile() {
   return render(<ProfilePage />);
 }
+
+beforeEach(() => {
+  navState.params = { username: "ana" };
+  navState.pathname = "/profile/ana";
+});
 
 describe("public profile order", () => {
   beforeEach(() => {

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { AuthCard } from "@/components/auth/AuthCard";
 import { SingleEmailFlow } from "@/components/auth/SingleEmailFlow";
 import { TEXT_LINK } from "@/components/ui/styles";
+import { PASSWORD_RESET_TOKEN_MINUTES } from "@/lib/api-constants";
+import { formatMinutes } from "@/lib/format";
 
 /** The backend answers 204 whether or not the email matches (anti-enumeration); the UI shows the same message always. */
 export default function ForgotPasswordPage() {
@@ -31,7 +33,8 @@ export default function ForgotPasswordPage() {
             <p className="text-xs text-neutral-400">
               If <span className="text-neutral-300">{email}</span>{" "}
               is registered, we&apos;ve just sent a password-reset link to it.
-              The link works once and expires in 15 minutes.
+              The link works once and expires in{" "}
+              {formatMinutes(PASSWORD_RESET_TOKEN_MINUTES)}.
             </p>
             <p className="text-xs text-neutral-500">
               Didn&apos;t arrive? Check spam, or{" "}

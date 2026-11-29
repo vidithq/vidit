@@ -14,6 +14,7 @@ from app.services.tweet_ingest import retry
 from app.services.tweet_ingest.chase import chase_post
 from app.services.tweet_ingest.records import ChaseResult, SourcePost
 from app.services.tweet_ingest.urls import telegram_post_url
+from tests._fixtures import mock_http_client
 
 # ── SSRF URL guard ────────────────────────────────────────────────────────
 
@@ -61,7 +62,7 @@ def test_disallowed_url_never_fetches() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         raise AssertionError("a disallowed URL must never be fetched")
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = mock_http_client(handler)
     try:
         assert chase_post("https://evil.com/chan/12", client=client).outcome == "no_target"
         assert chase_post("https://t.me/joinchat/AAA", client=client).outcome == "no_target"
@@ -79,14 +80,14 @@ def _client(html_text: str, *, status: int = 200) -> httpx.Client:
         assert request.url.params.get("embed") == "1"
         return httpx.Response(status, text=html_text)
 
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return mock_http_client(handler)
 
 
 def _raising_client(exc: httpx.HTTPError) -> httpx.Client:
     def handler(_request: httpx.Request) -> httpx.Response:
         raise exc
 
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return mock_http_client(handler)
 
 
 def _fetch(html_text: str, *, status: int = 200) -> SourcePost | None:
@@ -308,7 +309,7 @@ def test_a_throttled_embed_is_retried_and_named_transient(retry_sleeps) -> None:
         calls.append(request)
         return httpx.Response(429)
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = mock_http_client(handler)
     try:
         result = chase_post("https://t.me/somechannel/12345", client=client)
     finally:

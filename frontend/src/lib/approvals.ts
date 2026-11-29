@@ -1,9 +1,8 @@
 import { apiFetch } from "./api";
 import type { components } from "./api-types";
 import { changedFields, snapshotToEventView } from "./events";
-import { creditedAuthors } from "./geolocatorCredit";
 import type { OrganizationRef } from "./organizations";
-import type { AuthorRef as Author, EventDetail, EventVersion } from "@/types";
+import type { EventDetail, EventVersion } from "@/types";
 import { withCursor } from "./pagination";
 
 export type Approval = components["schemas"]["ApprovalRead"];
@@ -60,37 +59,22 @@ export function deleteApproval(approvalId: string): Promise<void> {
   return apiFetch<void>(`/admin/approvals/${approvalId}`, { method: "DELETE" });
 }
 
-/** Whether `userId` may approve the live version of `event`, given its approvals: as themselves,
- *  or, with `organization` (a slug of an organization they are a member of), in its name.
- *  Mirrors backend services/approvals.approve (published only, never a geolocator, one approval
- *  per reviewer or organization and version); change both. */
-function canApprove(
-  event: { status: string; owner: Author; geolocators: Author[] },
-  userId: string | undefined,
-  liveApprovals: Approval[],
-  organization?: string,
-): boolean {
-  if (!userId || event.status !== "geolocated") return false;
-  if (creditedAuthors(event).some((a) => a.id === userId)) return false;
-  if (organization) {
-    return !liveApprovals.some((a) => a.organization?.slug === organization);
-  }
-  return !liveApprovals.some((a) => !a.organization && a.reviewer?.id === userId);
-}
-
 /** What the reader may approve on the live version: as themselves (`eligible`), and for which of
- *  the organizations they are a member of. Nothing when the server says the reader cannot
- *  approve, since it knows departed geolocators the event's credit no longer lists. */
+ *  their organizations (`eligible_organizations`, computed server-side). Nothing when
+ *  `viewer_can_approve` is false. */
 export function approveOptions(
-  event: { status: string; version_no: number; owner: Author; geolocators: Author[] },
+  event: { version_no: number },
   approvals: ApprovalList,
-  memberOf: OrganizationRef[],
   userId: string | undefined,
 ): { eligible: boolean; organizations: OrganizationRef[] } {
-  if (!approvals.viewer_can_approve) return { eligible: false, organizations: [] };
-  const live = approvals.items.filter((a) => a.version_no === event.version_no);
+  if (!approvals.viewer_can_approve || !userId) {
+    return { eligible: false, organizations: [] };
+  }
+  const ownLiveApproval = approvals.items.some(
+    (a) => a.version_no === event.version_no && !a.organization && a.reviewer?.id === userId,
+  );
   return {
-    eligible: canApprove(event, userId, live),
-    organizations: memberOf.filter((o) => canApprove(event, userId, live, o.slug)),
+    eligible: !ownLiveApproval,
+    organizations: approvals.eligible_organizations,
   };
 }

@@ -126,6 +126,24 @@ def test_zip_slip_member_cannot_escape_dest(tmp_path):
     assert (dest / "tweets.js").exists()
 
 
+def test_traversal_media_basenames_are_rejected(tmp_path):
+    src = _zip(
+        tmp_path,
+        {
+            "tweets.js": _TWEETS,
+            "tweets_media/..": b"dotdot",
+            "tweets_media/.": b"dot",
+            "tweets_media/a\\..\\evil.txt": b"backslash",
+            "tweets_media/ok.jpg": b"img",
+        },
+    )
+    dest = tmp_path / "out"
+    dest.mkdir()
+    extract_allowlisted(src, dest)
+
+    assert {p.name for p in dest.rglob("*") if p.is_file()} == {"tweets.js", "ok.jpg"}
+
+
 def test_total_uncompressed_cap(tmp_path, monkeypatch):
     monkeypatch.setattr(archive_zip, "MAX_TOTAL_UNCOMPRESSED_BYTES", 10)
     src = _zip(tmp_path, {"tweets.js": b"x" * 100})

@@ -436,7 +436,7 @@ def _cleanup():
         session.close()
 
 
-async def _pass(
+def _pass(
     db,
     *,
     syndication_client: httpx.Client | None = None,
@@ -445,14 +445,14 @@ async def _pass(
 ) -> BotRunOutcome:
     """One catch-up then one drain, as a worker pass runs them, with the counts of both."""
     seen = catch_up(db, x_read_client=x_read_client)
-    outcome = await drain_mentions(
+    outcome = drain_mentions(
         db, syndication_client=syndication_client, x_write_client=x_write_client
     )
     outcome.mentions_seen, outcome.queued = seen.mentions_seen, seen.queued
     return outcome
 
 
-async def _run(
+def _run(
     db,
     mention_ids,
     seen_params=None,
@@ -471,12 +471,12 @@ async def _run(
         _mentions_client(mention_ids, seen_params, reply_to, handle, parent_of) as read,
         write_client(posted, liked) as write,
     ):
-        outcome = await _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
+        outcome = _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
     return outcome, seen_params, posted, liked
 
 
-async def test_a_tagged_post_creates_a_detection(db, linked_owner):
-    outcome, _, posted, liked = await _run(db, [TAGGED_ID])
+def test_a_tagged_post_creates_a_detection(db, linked_owner):
+    outcome, _, posted, liked = _run(db, [TAGGED_ID])
 
     assert outcome.created_event_count == 1
     assert outcome.replies_posted == 1
@@ -525,10 +525,10 @@ async def test_a_tagged_post_creates_a_detection(db, linked_owner):
     assert "http" not in text and ".app" not in text and ".com" not in text
 
 
-async def test_the_two_post_field_format_lands_one_detection(db, linked_owner):
+def test_the_two_post_field_format_lands_one_detection(db, linked_owner):
     # The TikTok link is outside the chase vocabulary: stored link-only, with
     # provenance anchored on the parent.
-    outcome, _, posted, _ = await _run(db, [TWO_POST_TAGGED_ID])
+    outcome, _, posted, _ = _run(db, [TWO_POST_TAGGED_ID])
 
     assert outcome.created_event_count == 1
     event = db.query(Event).filter(Event.owner_id == linked_owner.id).one()
@@ -553,10 +553,10 @@ async def test_the_two_post_field_format_lands_one_detection(db, linked_owner):
     assert "post date" in payload["text"]
 
 
-async def test_tagging_either_post_shares_the_parent_idempotency_key(db, linked_owner):
+def test_tagging_either_post_shares_the_parent_idempotency_key(db, linked_owner):
     # detected_from_url anchors on the parent, so a second tag and a tag on the
     # parent both collapse onto the first detection and overwrite it (``updated``, not ``skipped``).
-    outcome, _, posted, _ = await _run(
+    outcome, _, posted, _ = _run(
         db, [TWO_POST_TAGGED_ID, TWO_POST_TAGGED_TWICE_ID, TWO_POST_PARENT_ID]
     )
 
@@ -571,9 +571,9 @@ async def test_tagging_either_post_shares_the_parent_idempotency_key(db, linked_
     ]
 
 
-async def test_a_tag_under_a_foreign_parent_reads_only_the_tag(db, linked_owner):
+def test_a_tag_under_a_foreign_parent_reads_only_the_tag(db, linked_owner):
     # Same-author guard: the foreign post is never read.
-    outcome, _, posted, _ = await _run(db, [FOREIGN_PARENT_TAG_ID])
+    outcome, _, posted, _ = _run(db, [FOREIGN_PARENT_TAG_ID])
 
     assert outcome.outcomes["no_detection"] == 1
     assert outcome.created_event_count == 0
@@ -581,7 +581,7 @@ async def test_a_tag_under_a_foreign_parent_reads_only_the_tag(db, linked_owner)
     assert payload["text"].startswith("❌ Nothing saved\n⚠ No coordinate in the post\n")
 
 
-async def test_tombstoned_tagged_post_earns_a_reply_not_a_page(db, linked_owner, monkeypatch):
+def test_tombstoned_tagged_post_earns_a_reply_not_a_page(db, linked_owner, monkeypatch):
     """A tombstoned tagged post ledgers ``no_detection``; the author gets a reply
     naming the restriction and Sentry hears nothing."""
     import app.services.bot as bot_service
@@ -589,7 +589,7 @@ async def test_tombstoned_tagged_post_earns_a_reply_not_a_page(db, linked_owner,
     captured: list[BaseException] = []
     monkeypatch.setattr(bot_service.sentry_sdk, "capture_exception", captured.append)
 
-    outcome, _, posted, _ = await _run(db, [TOMBSTONE_ID])
+    outcome, _, posted, _ = _run(db, [TOMBSTONE_ID])
 
     assert outcome.outcomes["no_detection"] == 1
     assert outcome.outcomes["failed"] == 0
@@ -611,9 +611,9 @@ def _cursor(db) -> BotCatchUpCursor | None:
     return db.get(BotCatchUpCursor, 1)
 
 
-async def test_rerun_is_idempotent_and_resumes_from_the_cursor(db, linked_owner):
-    await _run(db, [TAGGED_ID])
-    outcome, seen_params, posted, liked = await _run(db, [TAGGED_ID])
+def test_rerun_is_idempotent_and_resumes_from_the_cursor(db, linked_owner):
+    _run(db, [TAGGED_ID])
+    outcome, seen_params, posted, liked = _run(db, [TAGGED_ID])
 
     assert outcome.queued == 0
     assert outcome.created_event_count == 0
@@ -623,8 +623,8 @@ async def test_rerun_is_idempotent_and_resumes_from_the_cursor(db, linked_owner)
     assert seen_params[0]["since_id"] == TAGGED_ID
 
 
-async def test_the_cursor_advances_to_the_newest_mention_read(db, linked_owner):
-    _, seen_params, _, _ = await _run(db, [TAGGED_ID, NO_COORD_ID])
+def test_the_cursor_advances_to_the_newest_mention_read(db, linked_owner):
+    _, seen_params, _, _ = _run(db, [TAGGED_ID, NO_COORD_ID])
 
     assert "since_id" not in seen_params[0]  # an empty table and no cursor: no lower bound
     cursor = _cursor(db)
@@ -633,7 +633,7 @@ async def test_the_cursor_advances_to_the_newest_mention_read(db, linked_owner):
     assert datetime.now(UTC) - cursor.pulled_at < timedelta(minutes=1)
 
 
-async def test_an_empty_cursor_falls_back_to_one_day_behind_the_table_max(db):
+def test_an_empty_cursor_falls_back_to_one_day_behind_the_table_max(db):
     import app.services.bot as bot_service
 
     db.add(
@@ -647,8 +647,8 @@ async def test_an_empty_cursor_falls_back_to_one_day_behind_the_table_max(db):
     db.commit()
     fallback = str(int(NO_COORD_ID) - bot_service._FALLBACK_LOOKBACK)
 
-    _, seen_params, _, _ = await _run(db, [])
-    _, seen_again, _, _ = await _run(db, [])
+    _, seen_params, _, _ = _run(db, [])
+    _, seen_again, _, _ = _run(db, [])
 
     assert seen_params[0]["since_id"] == fallback
     # An empty read still stores the bound, so the fallback runs once.
@@ -715,7 +715,7 @@ def test_the_next_slot_is_the_first_one_after_now():
     assert next_catch_up_slot(_at(10, 23, 0)) == _at(11, 12, 0)
 
 
-async def test_catch_up_recovers_a_mention_the_webhook_dropped(db, linked_owner):
+def test_catch_up_recovers_a_mention_the_webhook_dropped(db, linked_owner):
     # The webhook dropped TAGGED_ID but queued the newer NO_COORD_ID. The pull
     # reads from its own cursor, not the table max, so it recovers TAGGED_ID.
     db.add(BotCatchUpCursor(id=1, newest_post_id=int(FOREIGN_ID), pulled_at=datetime.now(UTC)))
@@ -752,7 +752,7 @@ async def test_catch_up_recovers_a_mention_the_webhook_dropped(db, linked_owner)
         httpx.Client(transport=httpx.MockTransport(handler)) as read,
         write_client(posted, liked) as write,
     ):
-        outcome = await _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
+        outcome = _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
 
     assert outcome.created_event_count == 1  # the dropped mention processed
     assert outcome.queued == 1  # the ledgered one re-read, absorbed
@@ -760,9 +760,9 @@ async def test_catch_up_recovers_a_mention_the_webhook_dropped(db, linked_owner)
     assert ledger.outcome == "created"
 
 
-async def test_unlinked_handle_records_no_account_and_creates_nothing(db):
+def test_unlinked_handle_records_no_account_and_creates_nothing(db):
     # No account carries HANDLE: ledgered only.
-    outcome, _, posted, liked = await _run(db, [TAGGED_ID])
+    outcome, _, posted, liked = _run(db, [TAGGED_ID])
 
     assert outcome.outcomes["no_account"] == 1
     assert outcome.created_event_count == 0
@@ -776,12 +776,12 @@ async def test_unlinked_handle_records_no_account_and_creates_nothing(db):
     assert ledger.reply_post_id is None
 
 
-async def test_deactivated_linked_owner_records_no_account(db, linked_owner):
+def test_deactivated_linked_owner_records_no_account(db, linked_owner):
     # A suspended account must not accrue detections or billed gestures.
     linked_owner.is_active = False
     db.commit()
 
-    outcome, _, posted, liked = await _run(db, [TAGGED_ID])
+    outcome, _, posted, liked = _run(db, [TAGGED_ID])
 
     assert outcome.outcomes["no_account"] == 1
     assert outcome.created_event_count == 0
@@ -789,18 +789,18 @@ async def test_deactivated_linked_owner_records_no_account(db, linked_owner):
     assert liked == []
 
 
-async def test_a_persist_that_raised_on_every_detection_answers_the_analyst(
+def test_a_persist_that_raised_on_every_detection_answers_the_analyst(
     db, linked_owner, monkeypatch
 ):
     """A post whose every detection raised mid-persist ledgers ``failed``; the bot
     answers with the generic reply pointing at the maintainers."""
     import app.services.detection as detection_mod
 
-    async def _boom(*args, **kwargs):
+    def _boom(*args, **kwargs):
         raise RuntimeError("storage is down")
 
     monkeypatch.setattr(detection_mod, "_persist_one", _boom)
-    outcome, _, posted, _ = await _run(db, [TAGGED_ID])
+    outcome, _, posted, _ = _run(db, [TAGGED_ID])
 
     assert outcome.outcomes["failed"] == 1
     assert outcome.created_event_count == 0
@@ -813,9 +813,9 @@ async def test_a_persist_that_raised_on_every_detection_answers_the_analyst(
     assert db.query(Event).filter(Event.owner_id == linked_owner.id).all() == []
 
 
-async def test_non_conforming_mention_from_unlinked_author_records_silently(db):
+def test_non_conforming_mention_from_unlinked_author_records_silently(db):
     # No linked account: no failure reply, no like.
-    outcome, _, posted, liked = await _run(db, [NO_COORD_ID])
+    outcome, _, posted, liked = _run(db, [NO_COORD_ID])
 
     assert outcome.outcomes["no_detection"] == 1
     assert outcome.created_event_count == 0
@@ -826,8 +826,8 @@ async def test_non_conforming_mention_from_unlinked_author_records_silently(db):
     assert ledger.reply_post_id is None
 
 
-async def test_non_conforming_mention_from_linked_author_gets_failure_reply(db, linked_owner):
-    outcome, _, posted, liked = await _run(db, [NO_COORD_ID])
+def test_non_conforming_mention_from_linked_author_gets_failure_reply(db, linked_owner):
+    outcome, _, posted, liked = _run(db, [NO_COORD_ID])
 
     assert outcome.outcomes["no_detection"] == 1
     assert outcome.created_event_count == 0
@@ -845,9 +845,9 @@ async def test_non_conforming_mention_from_linked_author_gets_failure_reply(db, 
     assert ledger.reply_post_id == 777
 
 
-async def test_failure_reply_loop_guard_on_replies_to_the_bot(db, linked_owner):
+def test_failure_reply_loop_guard_on_replies_to_the_bot(db, linked_owner):
     # The tagged tweet is a reply to the bot; a failure reply would loop on every thanks.
-    outcome, _, posted, liked = await _run(db, [NO_COORD_ID], reply_to={NO_COORD_ID: BOT_USER_ID})
+    outcome, _, posted, liked = _run(db, [NO_COORD_ID], reply_to={NO_COORD_ID: BOT_USER_ID})
 
     assert outcome.outcomes["no_detection"] == 1
     assert posted == []
@@ -897,11 +897,11 @@ def test_tags_bot_without_the_prefix_rule_answers_the_parent_question():
     assert tags_bot("48.123456, 37.654321 depot", "viditbot", inherits_prefix=False) is False
 
 
-async def test_a_reply_that_only_inherits_the_tag_is_not_a_mention(db, linked_owner):
+def test_a_reply_that_only_inherits_the_tag_is_not_a_mention(db, linked_owner):
     # A colleague's post tagged the bot and X opened the analyst's reply with its
     # mentions; no coordinate in the thread. That must not earn a ❌ for a tag they never typed.
     fetched: list[str] = []
-    outcome, _, posted, liked = await _run(
+    outcome, _, posted, liked = _run(
         db,
         [INHERITED_REPLY_ID],
         parent_of={INHERITED_REPLY_ID: INHERITED_PARENT_ID},
@@ -921,9 +921,9 @@ async def test_a_reply_that_only_inherits_the_tag_is_not_a_mention(db, linked_ow
     assert ledger.reply_post_id is None
 
 
-async def test_a_tag_typed_under_someone_elses_post_is_processed(db, linked_owner):
+def test_a_tag_typed_under_someone_elses_post_is_processed(db, linked_owner):
     # Tag typed after the analyst's words: read as a tag; the foreign parent joins nothing.
-    outcome, _, posted, _ = await _run(
+    outcome, _, posted, _ = _run(
         db,
         [TYPED_UNDER_FOREIGN_ID],
         parent_of={TYPED_UNDER_FOREIGN_ID: INHERITED_PARENT_ID},
@@ -941,12 +941,10 @@ async def test_a_tag_typed_under_someone_elses_post_is_processed(db, linked_owne
     assert posted
 
 
-async def test_a_bare_tag_under_an_untagged_parent_still_climbs(db, linked_owner):
+def test_a_bare_tag_under_an_untagged_parent_still_climbs(db, linked_owner):
     # A bare tag under the analyst's own geolocation: the parent tags nobody, so
     # the tag is typed and the climb re-anchors on the coordinate post.
-    outcome, _, posted, _ = await _run(
-        db, [BARE_TAG_ID], parent_of={BARE_TAG_ID: TWO_POST_PARENT_ID}
-    )
+    outcome, _, posted, _ = _run(db, [BARE_TAG_ID], parent_of={BARE_TAG_ID: TWO_POST_PARENT_ID})
 
     assert outcome.outcomes["inherited"] == 0
     assert outcome.created_event_count == 1
@@ -957,9 +955,9 @@ async def test_a_bare_tag_under_an_untagged_parent_still_climbs(db, linked_owner
     assert posted
 
 
-async def test_a_climb_cut_by_a_parent_x_will_not_serve_says_so(db, linked_owner):
+def test_a_climb_cut_by_a_parent_x_will_not_serve_says_so(db, linked_owner):
     # "No coordinate" would send the analyst to edit a post that was fine.
-    outcome, _, posted, _ = await _run(
+    outcome, _, posted, _ = _run(
         db, [CUT_BARE_TAG_ID], parent_of={CUT_BARE_TAG_ID: CUT_SOURCE_REPLY_ID}
     )
 
@@ -974,11 +972,9 @@ async def test_a_climb_cut_by_a_parent_x_will_not_serve_says_so(db, linked_owner
     assert ledger.outcome == "no_detection"
 
 
-async def test_a_follow_up_under_the_analysts_own_tagged_post_inherits(db, linked_owner):
+def test_a_follow_up_under_the_analysts_own_tagged_post_inherits(db, linked_owner):
     # The post above already tagged the bot and was answered: this prefix is not a second tag.
-    outcome, _, posted, _ = await _run(
-        db, [OWN_FOLLOW_UP_ID], parent_of={OWN_FOLLOW_UP_ID: TAGGED_ID}
-    )
+    outcome, _, posted, _ = _run(db, [OWN_FOLLOW_UP_ID], parent_of={OWN_FOLLOW_UP_ID: TAGGED_ID})
 
     assert outcome.outcomes["inherited"] == 1
     assert outcome.created_event_count == 0
@@ -987,10 +983,10 @@ async def test_a_follow_up_under_the_analysts_own_tagged_post_inherits(db, linke
     assert ledger.outcome == "inherited"
 
 
-async def test_an_unreadable_parent_reads_as_an_inherited_tag(db, linked_owner):
+def test_an_unreadable_parent_reads_as_an_inherited_tag(db, linked_owner):
     # Parent deleted or protected: silence beats a ❌ for a tag that may not have been meant.
     fetched: list[str] = []
-    outcome, _, posted, _ = await _run(
+    outcome, _, posted, _ = _run(
         db,
         [ORPHAN_REPLY_ID],
         parent_of={ORPHAN_REPLY_ID: UNREADABLE_PARENT_ID},
@@ -1005,12 +1001,10 @@ async def test_an_unreadable_parent_reads_as_an_inherited_tag(db, linked_owner):
 
 
 @pytest.mark.parametrize("cap", ["bot_max_replies_per_hour", "bot_max_replies_per_author_per_hour"])
-async def test_reply_budget_cap_skips_reply_but_detection_still_lands(
-    db, linked_owner, monkeypatch, cap
-):
+def test_reply_budget_cap_skips_reply_but_detection_still_lands(db, linked_owner, monkeypatch, cap):
     # Either cap spent: detection is unbilled, so it still lands and only the gesture is skipped.
     monkeypatch.setattr(settings, cap, 0)
-    outcome, _, posted, liked = await _run(db, [TAGGED_ID])
+    outcome, _, posted, liked = _run(db, [TAGGED_ID])
 
     assert posted == []
     assert liked == []
@@ -1022,7 +1016,7 @@ async def test_reply_budget_cap_skips_reply_but_detection_still_lands(
 def _stub_cdn(monkeypatch):
     """Serve any fetched media as a tiny mp4 so the branch runs offline."""
 
-    async def _fetch(parsed):
+    def _fetch(parsed, **_kwargs):
         return TINY_MP4, "video/mp4"
 
     monkeypatch.setattr("app.services.bot.fetch_cdn_media", _fetch)
@@ -1041,7 +1035,7 @@ def _request_row(db, owner: User) -> Event:
         (MIRROR_X_ID, f"https://x.com/front_owl/status/{MIRROR_X_SOURCE_ID}"),
     ],
 )
-async def test_a_coordinate_less_mirror_post_opens_a_request(
+def test_a_coordinate_less_mirror_post_opens_a_request(
     db, linked_owner, _stub_cdn, mention_id, source_url
 ):
     """The branch on both chase technologies.
@@ -1051,7 +1045,7 @@ async def test_a_coordinate_less_mirror_post_opens_a_request(
     an upload and taken by the write), with no coordinate and kind ``unknown``.
     Provenance lets a second tag recognise it.
     """
-    outcome, _, posted, liked = await _run(db, [mention_id])
+    outcome, _, posted, liked = _run(db, [mention_id])
 
     assert outcome.outcomes["requested"] == 1
     assert outcome.created_event_count == 0
@@ -1099,10 +1093,10 @@ async def test_a_coordinate_less_mirror_post_opens_a_request(
     assert "http" not in text and ".app" not in text and ".com" not in text and ".me" not in text
 
 
-async def test_the_same_mirror_posted_twice_opens_one_request(db, linked_owner, _stub_cdn):
+def test_the_same_mirror_posted_twice_opens_one_request(db, linked_owner, _stub_cdn):
     """A repost matches the row the first mention opened (on its source); the bot stays silent."""
-    await _run(db, [MIRROR_TG_ID])
-    outcome, _, posted, _ = await _run(db, [MIRROR_TG_REPOST_ID])
+    _run(db, [MIRROR_TG_ID])
+    outcome, _, posted, _ = _run(db, [MIRROR_TG_REPOST_ID])
 
     assert outcome.outcomes["requested"] == 0
     assert outcome.outcomes["skipped"] == 1
@@ -1113,13 +1107,13 @@ async def test_the_same_mirror_posted_twice_opens_one_request(db, linked_owner, 
     assert ledger.reply_post_id is None
 
 
-async def test_a_second_owner_mirroring_the_same_clip_is_told_it_is_a_duplicate(
+def test_a_second_owner_mirroring_the_same_clip_is_told_it_is_a_duplicate(
     db, linked_owner, other_linked_owner, _stub_cdn
 ):
     """Two analysts mirroring one clip get a row each (dedup is owner-scoped), and
     the reply carries ``duplicate_media``."""
-    await _run(db, [MIRROR_TG_ID])
-    outcome, _, posted, _ = await _run(db, [MIRROR_TG_OTHER_ID], handle=OTHER_HANDLE)
+    _run(db, [MIRROR_TG_ID])
+    outcome, _, posted, _ = _run(db, [MIRROR_TG_OTHER_ID], handle=OTHER_HANDLE)
 
     assert outcome.outcomes["requested"] == 1
     row = _request_row(db, other_linked_owner)
@@ -1132,9 +1126,9 @@ async def test_a_second_owner_mirroring_the_same_clip_is_told_it_is_a_duplicate(
     assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
 
 
-async def test_a_request_shaped_post_from_an_unlinked_author_stays_silent(db, _stub_cdn):
+def test_a_request_shaped_post_from_an_unlinked_author_stays_silent(db, _stub_cdn):
     """A request-shaped tag from an unlinked handle is ledgered ``no_account`` and nothing else."""
-    outcome, _, posted, _ = await _run(db, [MIRROR_TG_ID])
+    outcome, _, posted, _ = _run(db, [MIRROR_TG_ID])
 
     assert outcome.outcomes["no_account"] == 1
     assert outcome.outcomes["requested"] == 0
@@ -1144,14 +1138,14 @@ async def test_a_request_shaped_post_from_an_unlinked_author_stays_silent(db, _s
     assert ledger.outcome == "no_account"
 
 
-async def test_footage_that_will_not_fetch_falls_back_to_the_refusal(db, linked_owner, monkeypatch):
+def test_footage_that_will_not_fetch_falls_back_to_the_refusal(db, linked_owner, monkeypatch):
     """A footage fetch that returns nothing falls back to the ❌ ``coords_missing`` reply, not silence."""
 
-    async def _nothing(parsed):
+    def _nothing(parsed, **_kwargs):
         return None
 
     monkeypatch.setattr("app.services.bot.fetch_cdn_media", _nothing)
-    outcome, _, posted, _ = await _run(db, [MIRROR_TG_ID])
+    outcome, _, posted, _ = _run(db, [MIRROR_TG_ID])
 
     assert outcome.outcomes["requested"] == 0
     assert outcome.outcomes["no_detection"] == 1
@@ -1163,9 +1157,9 @@ async def test_footage_that_will_not_fetch_falls_back_to_the_refusal(db, linked_
     assert ledger.outcome == "no_detection"
 
 
-async def test_a_mirror_of_a_clip_on_another_host_opens_a_request(db, linked_owner, _stub_cdn):
+def test_a_mirror_of_a_clip_on_another_host_opens_a_request(db, linked_owner, _stub_cdn):
     """The analyst's upload is the footage; nothing chased the video, so the reply warns of the missing source date."""
-    outcome, _, posted, _ = await _run(db, [MIRROR_YT_ID])
+    outcome, _, posted, _ = _run(db, [MIRROR_YT_ID])
 
     assert outcome.outcomes["requested"] == 1
     row = _request_row(db, linked_owner)
@@ -1185,12 +1179,10 @@ async def test_a_mirror_of_a_clip_on_another_host_opens_a_request(db, linked_own
     assert ledger.outcome == "requested"
 
 
-async def test_a_mirror_carrying_no_clip_of_its_own_is_told_to_attach_one(
-    db, linked_owner, _stub_cdn
-):
+def test_a_mirror_carrying_no_clip_of_its_own_is_told_to_attach_one(db, linked_owner, _stub_cdn):
     """A YouTube mirror without the upload: ``coords_missing`` would send the
     analyst hunting for a coordinate they did not write, so the reply names what to attach."""
-    outcome, _, posted, _ = await _run(db, [MIRROR_YT_NO_VIDEO_ID])
+    outcome, _, posted, _ = _run(db, [MIRROR_YT_NO_VIDEO_ID])
 
     assert outcome.outcomes["requested"] == 0
     assert outcome.outcomes["no_detection"] == 1
@@ -1207,10 +1199,10 @@ async def test_a_mirror_carrying_no_clip_of_its_own_is_told_to_attach_one(
     assert ledger.outcome == "no_detection"
 
 
-async def test_footage_the_intake_refuses_is_named_back(db, linked_owner, _stub_cdn, monkeypatch):
+def test_footage_the_intake_refuses_is_named_back(db, linked_owner, _stub_cdn, monkeypatch):
     """A clip over the video size cap names ``footage_unusable``; the staged row is rolled back before the ledger commits."""
     monkeypatch.setattr(settings, "max_video_size", 8)
-    outcome, _, posted, _ = await _run(db, [MIRROR_TG_ID])
+    outcome, _, posted, _ = _run(db, [MIRROR_TG_ID])
 
     assert outcome.outcomes["requested"] == 0
     assert outcome.outcomes["no_detection"] == 1
@@ -1224,7 +1216,7 @@ async def test_footage_the_intake_refuses_is_named_back(db, linked_owner, _stub_
     assert ledger.outcome == "no_detection"
 
 
-async def test_a_coordinate_bearing_re_tag_lands_a_detection_beside_the_request(
+def test_a_coordinate_bearing_re_tag_lands_a_detection_beside_the_request(
     db, linked_owner, _stub_cdn
 ):
     """A coordinate-less re-tag lands on the open request and moves nothing.
@@ -1232,8 +1224,8 @@ async def test_a_coordinate_bearing_re_tag_lands_a_detection_beside_the_request(
     A re-tag with a coordinate is a geolocation: it takes the detections' path
     and lands a ``detected`` row beside the request, which stays its owner's.
     """
-    await _run(db, [MIRROR_TG_ID])
-    outcome, _, _, _ = await _run(db, [MIRROR_TG_GEO_ID])
+    _run(db, [MIRROR_TG_ID])
+    outcome, _, _, _ = _run(db, [MIRROR_TG_GEO_ID])
 
     assert outcome.created_event_count == 1
     assert outcome.outcomes["requested"] == 0
@@ -1247,12 +1239,12 @@ async def test_a_coordinate_bearing_re_tag_lands_a_detection_beside_the_request(
     assert ledger.outcome == "created"
 
 
-async def test_the_reply_budget_skips_the_reply_and_keeps_the_request(
+def test_the_reply_budget_skips_the_reply_and_keeps_the_request(
     db, linked_owner, _stub_cdn, monkeypatch
 ):
     """Opening a request is unbilled: past the reply cap the row lands and only the gesture is skipped."""
     monkeypatch.setattr(settings, "bot_max_replies_per_hour", 0)
-    outcome, _, posted, _ = await _run(db, [MIRROR_TG_ID])
+    outcome, _, posted, _ = _run(db, [MIRROR_TG_ID])
 
     assert outcome.outcomes["requested"] == 1
     assert outcome.replies_posted == 0
@@ -1263,7 +1255,7 @@ async def test_the_reply_budget_skips_the_reply_and_keeps_the_request(
     assert ledger.reply_post_id is None
 
 
-async def test_the_bots_own_post_writes_no_row_and_the_cursor_passes_it(db):
+def test_the_bots_own_post_writes_no_row_and_the_cursor_passes_it(db):
     def handler(_req: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -1278,7 +1270,7 @@ async def test_the_bots_own_post_writes_no_row_and_the_cursor_passes_it(db):
         httpx.Client(transport=httpx.MockTransport(handler)) as read,
         _syndication_client() as syn,
     ):
-        outcome = await _pass(db, syndication_client=syn, x_read_client=read)
+        outcome = _pass(db, syndication_client=syn, x_read_client=read)
 
     assert (outcome.mentions_seen, outcome.queued, outcome.mentions_processed) == (1, 0, 0)
     assert db.query(BotMention).filter(BotMention.mention_post_id == NO_COORD_ID).count() == 0
@@ -1286,11 +1278,11 @@ async def test_the_bots_own_post_writes_no_row_and_the_cursor_passes_it(db):
     assert cursor is not None and cursor.newest_post_id == int(NO_COORD_ID)
 
 
-async def test_a_prefix_tag_under_the_bots_post_writes_no_row(db, linked_owner):
+def test_a_prefix_tag_under_the_bots_post_writes_no_row(db, linked_owner):
     # A thread reply under the bot's own reply: X's prefix carried the tag, and
     # the bot's post never types one, so the text settles it with no read.
     fetched: list[str] = []
-    outcome, _, posted, _ = await _run(
+    outcome, _, posted, _ = _run(
         db,
         [BOT_THREAD_REPLY_ID],
         reply_to={BOT_THREAD_REPLY_ID: BOT_USER_ID},
@@ -1306,7 +1298,7 @@ async def test_a_prefix_tag_under_the_bots_post_writes_no_row(db, linked_owner):
     )
 
 
-async def test_dropped_mentions_raise_no_webhook_gap(db, linked_owner, monkeypatch):
+def test_dropped_mentions_raise_no_webhook_gap(db, linked_owner, monkeypatch):
     import app.services.bot as bot_service
 
     captured: list[str] = []
@@ -1348,7 +1340,7 @@ async def test_dropped_mentions_raise_no_webhook_gap(db, linked_owner, monkeypat
     assert captured == []
 
 
-async def test_poll_flags_a_webhook_gap_for_every_fresh_verdict(db, linked_owner, monkeypatch):
+def test_poll_flags_a_webhook_gap_for_every_fresh_verdict(db, linked_owner, monkeypatch):
     """While the webhook is live, a mention the poll handles fresh means the webhook missed it:
     page, whether the pipeline saved a detection or raised."""
     import app.services.bot as bot_service
@@ -1361,7 +1353,7 @@ async def test_poll_flags_a_webhook_gap_for_every_fresh_verdict(db, linked_owner
         lambda message, level=None: captured.append((message, level)),
     )
 
-    await _run(db, [TAGGED_ID])
+    _run(db, [TAGGED_ID])
 
     assert any(
         "webhook gap" in m and TAGGED_ID in m and level == "warning" for m, level in captured
@@ -1391,9 +1383,7 @@ async def test_poll_flags_a_webhook_gap_for_every_fresh_verdict(db, linked_owner
             httpx.Client(transport=httpx.MockTransport(read_handler)) as read,
             write_client(posted, liked) as write,
         ):
-            outcome = await _pass(
-                db, syndication_client=syn, x_read_client=read, x_write_client=write
-            )
+            outcome = _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
 
         assert outcome.outcomes["failed"] == 1
         assert any("webhook gap" in m and unknown_id in m for m, _ in captured)
@@ -1404,7 +1394,7 @@ async def test_poll_flags_a_webhook_gap_for_every_fresh_verdict(db, linked_owner
         db.commit()
 
 
-async def test_poll_stays_gap_silent_while_webhook_disabled(db, linked_owner, monkeypatch):
+def test_poll_stays_gap_silent_while_webhook_disabled(db, linked_owner, monkeypatch):
     import app.services.bot as bot_service
 
     captured: list[str] = []
@@ -1414,12 +1404,12 @@ async def test_poll_stays_gap_silent_while_webhook_disabled(db, linked_owner, mo
         lambda message, level=None: captured.append(message),
     )
 
-    await _run(db, [TAGGED_ID])
+    _run(db, [TAGGED_ID])
 
     assert captured == []
 
 
-async def test_unconfigured_bot_refuses_to_run(db, monkeypatch):
+def test_unconfigured_bot_refuses_to_run(db, monkeypatch):
     monkeypatch.setattr(settings, "x_bot_bearer_token", "")
     with pytest.raises(BotNotConfigured):
         catch_up(db)

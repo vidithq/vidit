@@ -9,7 +9,7 @@ import re
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields, replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal, get_args
 
 from fastapi import HTTPException
@@ -29,7 +29,7 @@ from sqlalchemy import (
     union,
 )
 from sqlalchemy.orm import Query as SAQuery
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import aliased
 
 from app.models.approval import EventApproval
 from app.models.conflict import Conflict
@@ -44,6 +44,7 @@ from app.models.event import (
     STATUS_REQUESTED,
     Event,
     EventGeolocator,
+    EventStatus,
 )
 from app.models.media import Media
 from app.models.organization import Organization
@@ -51,16 +52,6 @@ from app.models.source import CAPTURE_DEVICES, EventSource, Source, SourceRole
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas import USERNAME_PATTERN
-
-
-def lock_event(db: Session, event_id: uuid.UUID) -> Event:
-    """Re-read the event under ``SELECT ... FOR UPDATE``, so concurrent writes to it serialize.
-
-    ``populate_existing()`` is load-bearing: the caller usually loaded the row already, and
-    without it the locked SELECT returns the stale identity-mapped object, so a loser re-checks
-    a pre-lock ``status``.
-    """
-    return db.query(Event).filter(Event.id == event_id).populate_existing().with_for_update().one()
 
 
 def visible_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
@@ -72,10 +63,19 @@ def visible_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
     return Event.deleted_at.is_(None), Event.hidden_at.is_(None)
 
 
+COLLECTABLE_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED, STATUS_DETECTED)
+SITE_LINKABLE_STATUS: EventStatus = STATUS_GEOLOCATED
+
+
 def published_events() -> ColumnElement[bool]:
     """Work an analyst stands behind: ``geolocated`` alone. A retraction leaves every count and
     feed that filters on it at once."""
-    return Event.status == STATUS_GEOLOCATED
+    return Event.status == SITE_LINKABLE_STATUS
+
+
+def located_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    """Live ``geolocated`` or ``detected`` events carrying a coordinate."""
+    return Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)), Event.coords.isnot(None)
 
 
 def credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElement[bool]:
@@ -148,7 +148,7 @@ def collectable_events() -> ColumnElement[bool]:
     """
     return and_(
         *visible_events(),
-        Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)),
+        Event.status.in_(COLLECTABLE_STATUSES),
     )
 
 
@@ -159,7 +159,6 @@ def site_linkable_events() -> ColumnElement[bool]:
     effect), so an event that closes, is taken down or is soft-deleted drops out of all of them
     with no write to ``event_site_links``.
     """
-    # Mirrored by the frontend's lib/sites.isSiteLinkable; change both.
     return and_(*visible_events(), published_events())
 
 
@@ -473,10 +472,15 @@ class EventFilters:
         if event_to:
             query = query.filter(Event.occurred_date <= event_to)
         if submitted_from:
-            query = query.filter(Event.created_at >= submitted_from)
+            query = query.filter(
+                Event.created_at >= datetime.combine(submitted_from, time.min, tzinfo=UTC)
+            )
         if submitted_to:
-            # End-of-day inclusive: ``< date + 1 day`` avoids midnight strings drifting around DST.
-            query = query.filter(Event.created_at < submitted_to + timedelta(days=1))
+            # End-of-day inclusive: ``< next UTC midnight`` avoids midnight strings drifting around DST.
+            query = query.filter(
+                Event.created_at
+                < datetime.combine(submitted_to + timedelta(days=1), time.min, tzinfo=UTC)
+            )
 
         if self.author:
             query = query.filter(

@@ -17,6 +17,7 @@ from app.services.tweet_ingest.errors import (
     TweetUpstreamBusy,
     TweetUpstreamUnreachable,
 )
+from tests._fixtures import mock_http_client
 
 _TWEET_ID = "1657834636792287232"
 
@@ -114,7 +115,7 @@ def _client(responses: list[httpx.Response]) -> tuple[httpx.Client, list[httpx.R
         seen.append(request)
         return responses[min(len(seen) - 1, len(responses) - 1)]
 
-    return httpx.Client(transport=httpx.MockTransport(handler)), seen
+    return mock_http_client(handler), seen
 
 
 def test_a_throttled_syndication_read_retries_into_the_body(retry_sleeps):

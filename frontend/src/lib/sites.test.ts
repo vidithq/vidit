@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { siteRow } from "@/test/site";
 
 const calls: { path: string; method: string; body?: string }[] = [];
 vi.mock("./api", async (importOriginal) => ({
@@ -112,6 +113,13 @@ describe("contourOn", () => {
     expect(contourOn([JUN_REDRAWN, NOV, JUN], "2026-07-01")?.id).toBe("jun2");
   });
 
+  it("orders zero-microsecond and fractional ISO timestamps chronologically", () => {
+    const whole = contour("whole", "2026-06-18T10:30:00Z");
+    const fractional = contour("fractional", "2026-06-18T10:30:00.500000Z");
+    expect(contourOn([fractional, whole], "2026-06-18")?.id).toBe("fractional");
+    expect(contourBefore([fractional, whole], fractional)?.id).toBe("whole");
+  });
+
   it("reads a capture time late in the day as that UTC day", () => {
     expect(contourOn([contour("late", "2026-01-05T23:59:00Z")], "2026-01-05")?.id).toBe("late");
     expect(utcDay("2026-01-05T23:59:00Z")).toBe("2026-01-05");
@@ -138,6 +146,12 @@ describe("date on the ground order", () => {
     expect(sortSources([found, fresh]).map((i) => i.id)).toEqual(["fresh", "found"]);
     expect(latestSource([found, fresh])?.id).toBe("fresh");
     expect(latestSource([])).toBeNull();
+  });
+
+  it("sorts zero-microsecond and fractional source capture timestamps accurately", () => {
+    const whole = source("whole", "2026-06-18T10:30:00Z", "2026-06-18T10:30:00Z");
+    const fractional = source("fractional", "2026-06-18T10:30:00.250000Z", "2026-06-18T10:30:00Z");
+    expect(sortSources([whole, fractional]).map((s) => s.id)).toEqual(["fractional", "whole"]);
   });
 
   it("sorts linked events by event date, an undated one on the day it was linked", () => {
@@ -268,18 +282,14 @@ describe("site versions", () => {
   const EDITOR = { id: "u2", username: "ben", avatar_url: null };
   const first = source("src-nov", "2025-11-14T10:30:00Z", "2026-01-01T00:00:00Z");
   const second = source("src-jun", "2026-06-18T10:30:00Z", "2026-07-01T00:00:00Z");
-  const site = {
-    id: "s1",
+  const site = siteRow({
     name: "Depot South",
-    kind: "depot",
     version_no: 3,
     owner: OWNER,
-    created_at: "2026-01-01T00:00:00Z",
     sources: [first, second],
     contours: [NOV, JUN],
     linked_events: [linked("e1", "2026-05-01", "2026-05-02T00:00:00Z")],
-    latest_link_effect: null,
-  } as unknown as Site;
+  });
   const row = (n: number, rest: Partial<SiteVersion>): SiteVersion =>
     ({
       id: `v${n}`,

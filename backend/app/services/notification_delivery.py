@@ -17,11 +17,13 @@ from dataclasses import astuple, dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
+import httpx
 from sqlalchemy import ColumnElement, and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.models.notification import (
+    NOTIFICATION_KIND_LABELS,
     DeliveryOutcome,
     Notification,
     NotificationDelivery,
@@ -110,7 +112,18 @@ def _claim_next(db: Session, *, now: datetime) -> NotificationDelivery | None:
     row.status = "running"
     row.claimed_at = now
     db.commit()
-    return row
+    return (
+        db.query(NotificationDelivery)
+        .options(
+            joinedload(NotificationDelivery.notification).options(
+                joinedload(Notification.actor),
+                joinedload(Notification.event),
+                joinedload(Notification.organization),
+            )
+        )
+        .filter(NotificationDelivery.id == row.id)
+        .one()
+    )
 
 
 @dataclass(frozen=True)
@@ -171,14 +184,14 @@ _TEMPLATES: dict[NotificationKind, _Copy] = {
         text="{actor} answered your request “{title}” with a geolocation.",
         action="View the geolocation",
         path=_EVENT,
-        setting="Request fulfilled",
+        setting=NOTIFICATION_KIND_LABELS["request_fulfilled"],
     ),
     "new_follower": _Copy(
         title="{actor} follows you on Vidit",
         text="{actor} now follows your work on Vidit.",
         action="View their profile",
         path="/profile/{actor}",
-        setting="New follower",
+        setting=NOTIFICATION_KIND_LABELS["new_follower"],
     ),
     "co_geolocator_invite": _Copy(
         title="{actor} invites you to share a geolocation",
@@ -186,14 +199,14 @@ _TEMPLATES: dict[NotificationKind, _Copy] = {
         "Accept or decline on the geolocation's page. Editing and closing stay with the owner.",
         action="View the invitation",
         path=_EVENT,
-        setting="Geolocator invitation",
+        setting=NOTIFICATION_KIND_LABELS["co_geolocator_invite"],
     ),
     "co_geolocator_removed": _Copy(
         title="{actor} removed you from a geolocation",
         text="{actor} removed you from the geolocators of “{title}”.",
         action="View the geolocation",
         path=_EVENT,
-        setting="Credit removed",
+        setting=NOTIFICATION_KIND_LABELS["co_geolocator_removed"],
     ),
     "ownership_transferred": _Copy(
         title="A geolocation you share is now yours",
@@ -201,7 +214,7 @@ _TEMPLATES: dict[NotificationKind, _Copy] = {
         "You can edit, correct and close it.",
         action="View the geolocation",
         path=_EVENT,
-        setting="Ownership transferred",
+        setting=NOTIFICATION_KIND_LABELS["ownership_transferred"],
     ),
     "organization_invite": _Copy(
         title="{actor} invites you to join {name}",
@@ -209,14 +222,14 @@ _TEMPLATES: dict[NotificationKind, _Copy] = {
         "Accept or decline on its page.",
         action="View the invitation",
         path=_ORGANIZATION,
-        setting="Organization invite",
+        setting=NOTIFICATION_KIND_LABELS["organization_invite"],
     ),
     "organization_invite_accepted": _Copy(
         title="{actor} joined {name}",
         text="{actor} accepted your invitation and is now a member of {name}.",
         action="View the organization",
         path=_ORGANIZATION,
-        setting="Invite accepted",
+        setting=NOTIFICATION_KIND_LABELS["organization_invite_accepted"],
     ),
     "organization_manager_inherited": _Copy(
         title="You are now an org manager of {name}",
@@ -225,7 +238,7 @@ _TEMPLATES: dict[NotificationKind, _Copy] = {
         "change roles and edit its profile.",
         action="View the organization",
         path=_ORGANIZATION,
-        setting="Now org manager",
+        setting=NOTIFICATION_KIND_LABELS["organization_manager_inherited"],
     ),
     "organization_approval_removed": _Copy(
         title="{former} was removed from Vidit",
@@ -233,7 +246,7 @@ _TEMPLATES: dict[NotificationKind, _Copy] = {
         "went with it. The event and its other approvals are unchanged.",
         action="View the geolocation",
         path=_EVENT,
-        setting="Organization approval removed",
+        setting=NOTIFICATION_KIND_LABELS["organization_approval_removed"],
     ),
 }
 
@@ -248,7 +261,7 @@ def _re_approve_requested(n: Notification) -> _Copy:
         f"before it, so it no longer stands. See what changed and {again}.",
         action="Review the new version",
         path=_event_path(n),
-        setting="New version to approve",
+        setting=NOTIFICATION_KIND_LABELS["re_approve_requested"],
     )
 
 
@@ -260,7 +273,7 @@ def _approval_received(n: Notification) -> _Copy:
         text=f"{actor} approved the current version of “{title}”{on_behalf}.",
         action="View the geolocation",
         path=_event_path(n),
-        setting="Approval received",
+        setting=NOTIFICATION_KIND_LABELS["approval_received"],
     )
 
 
@@ -274,7 +287,7 @@ def _approval_request_received(n: Notification) -> _Copy:
         f"version{as_target}, or decline the request, from the geolocation's page.",
         action="Review the geolocation",
         path=_event_path(n),
-        setting="Approval request",
+        setting=NOTIFICATION_KIND_LABELS["approval_request_received"],
     )
 
 
@@ -286,7 +299,7 @@ def _approval_request_declined(n: Notification) -> _Copy:
         text=f"{actor} declined{on_behalf} your request to approve “{title}”.",
         action="View the geolocation",
         path=_event_path(n),
-        setting="Approval request declined",
+        setting=NOTIFICATION_KIND_LABELS["approval_request_declined"],
     )
 
 
@@ -311,7 +324,9 @@ def _email_for(n: Notification, to: str) -> email.Email:
     )
 
 
-def _send_email(row: NotificationDelivery, recipient: User) -> DeliveryOutcome:
+def _send_email(
+    row: NotificationDelivery, recipient: User, *, client: httpx.Client | None = None
+) -> DeliveryOutcome:
     n = row.notification
     if n.kind not in _COPY:
         logger.warning("notification email %s skipped: no copy for kind %r", row.id, n.kind)
@@ -322,7 +337,7 @@ def _send_email(row: NotificationDelivery, recipient: User) -> DeliveryOutcome:
         f"{settings.api_url.rstrip('/')}/notifications/unsubscribe?token={token}",
     )
     try:
-        email.send(message)
+        email.send(message, client=client)
     except email.EmailRejectedError as exc:
         logger.warning("notification email %s refused: %s", row.id, exc)
         return "refused"
@@ -337,6 +352,8 @@ def _recipient(db: Session, row: NotificationDelivery) -> User | None:
     is soft-deleted or deactivated, the switch is off, or the feed would hide
     the notification."""
     n = row.notification
+    if n is None:
+        return None
     recipient = db.get(User, n.user_id)
     if (
         recipient is None
@@ -391,16 +408,24 @@ def deliver(
             db.commit()
 
 
-def _attempt(db: Session, row: NotificationDelivery) -> DeliveryOutcome:
+def _attempt(
+    db: Session, row: NotificationDelivery, *, client: httpx.Client | None = None
+) -> DeliveryOutcome:
     recipient = _recipient(db, row)
-    return _send_email(row, recipient) if recipient is not None else "skipped"
+    return _send_email(row, recipient, client=client) if recipient is not None else "skipped"
 
 
 def drain(db: Session) -> int:
     """Send every claimable row; return the rows handled."""
     _expire(db, now=datetime.now(UTC))
+    first = _claim_next(db, now=datetime.now(UTC))
+    if first is None:
+        return 0
     handled = 0
-    while (row := _claim_next(db, now=datetime.now(UTC))) is not None:
-        deliver(db, row, partial(_attempt, db, row), what="notification email")
-        handled += 1
+    with httpx.Client(timeout=10.0) as client:
+        row: NotificationDelivery | None = first
+        while row is not None:
+            deliver(db, row, partial(_attempt, db, row, client=client), what="notification email")
+            handled += 1
+            row = _claim_next(db, now=datetime.now(UTC))
     return handled

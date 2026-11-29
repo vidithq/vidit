@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { ArrowRight, ExternalLink, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { META_LINE, TAPPABLE_HOVER } from "./styles";
 import { FORM_LABEL } from "./form-styles";
-import { OutboundLink } from "./OutboundLink";
+import { AppLink } from "./OutboundLink";
 
 // "icon + label + value" link row (the About page's guide, legal and contact
 // channels; the Notifications feed; the search page's hits).
@@ -30,40 +29,6 @@ import { OutboundLink } from "./OutboundLink";
 //   point in the map state, then opens the map.
 const ROW =
   "group flex items-center gap-3 px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md";
-
-function RowLink({
-  href,
-  external,
-  className,
-  onClick,
-  children,
-}: {
-  href: string;
-  external: boolean;
-  className: string;
-  onClick?: () => void;
-  children: ReactNode;
-}) {
-  if (!external && href.startsWith("/")) {
-    return (
-      <Link href={href} className={className} onClick={onClick}>
-        {children}
-      </Link>
-    );
-  }
-  if (external) {
-    return (
-      <OutboundLink href={href} className={className}>
-        {children}
-      </OutboundLink>
-    );
-  }
-  return (
-    <a href={href} className={className}>
-      {children}
-    </a>
-  );
-}
 
 export function LinkRow({
   icon: Icon,
@@ -105,7 +70,7 @@ export function LinkRow({
           "relative flex-wrap has-[a:focus-visible]:border-orange-500/40",
         )}
       >
-        <RowLink
+        <AppLink
           href={href}
           external={external}
           onClick={onClick}
@@ -119,7 +84,7 @@ export function LinkRow({
               <p className={cn(META_LINE, "flex-wrap [overflow-wrap:anywhere]")}>{meta}</p>
             )}
           </div>
-        </RowLink>
+        </AppLink>
         <div className="ml-auto flex min-w-0 items-center gap-3">
           {action && (
             <div className="relative z-10 flex min-w-0 flex-wrap items-center justify-end gap-1.5">
@@ -159,13 +124,13 @@ export function LinkRow({
   }
 
   return (
-    <RowLink
+    <AppLink
       href={href}
       external={external}
       onClick={onClick}
       className={`${ROW} ${TAPPABLE_HOVER}`}
     >
       {inner}
-    </RowLink>
+    </AppLink>
   );
 }

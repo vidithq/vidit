@@ -10,7 +10,7 @@ import {
   type SetStateAction,
 } from "react";
 
-import { EMPTY_FILTERS, type FilterState } from "@/components/filters/model";
+import { EMPTY_FILTERS, type FilterState } from "@/lib/filters";
 
 /** Map-page state that survives navigating away and back: lifted into the root layout's
  * provider so returning from a deep page restores the view, selected point and filters. */
@@ -36,8 +36,8 @@ interface MapState {
 
   /** The filter panel's state. Server side: OR within a list, AND across. The Show pick and the
    *  two date windows filter in memory with no refetch: the points payload flags each row
-   *  (`POINT_DETECTED_FLAG`) and carries its event date (point[3]) and added date (point[4]).
-   *  `site` in `show` is the Show field's Sites chip. */
+   *  (`POINT_DETECTED_FLAG`) and carries its event date (`POINT_OCCURRED_DATE`) and added date
+   *  (`POINT_ADDED_DATE`). `site` in `show` is the Show field's Sites chip. */
   filters: FilterState;
   setFilters: Dispatch<SetStateAction<FilterState>>;
 

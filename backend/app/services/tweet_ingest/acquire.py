@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,10 +28,7 @@ def _quoted_record(body: dict[str, Any]) -> SourcePost | None:
     tweet_id = _quoted_status_id(body)
     if not isinstance(qt, dict) or tweet_id is None:
         return None
-    post = source_post(qt, tweet_id)
-    if post is None:
-        return None
-    return dataclasses.replace(post, external_sources=extract_source_links(qt))
+    return source_post(qt, tweet_id)
 
 
 def record_by_id(tweet_id: str, *, handle: str, client: httpx.Client | None = None) -> TweetRecord:

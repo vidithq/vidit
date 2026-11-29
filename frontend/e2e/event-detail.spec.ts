@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  ANALYST_ORGANIZATIONS,
   ANALYST_PROFILE,
+  ANALYST_STATS,
   EVENT,
   EVENT_APPROVALS,
   EVENT_ID,
@@ -93,7 +95,12 @@ test.describe("shared event link", () => {
       ...EVENT,
       owner: { id: "33333333-3333-4333-8333-333333333333", username: "other", avatar_url: null },
     });
-    await answerWith(page, `/events/${EVENT_ID}/approvals`, { items: [], viewer_can_approve: true });
+    await answerWith(page, `/events/${EVENT_ID}/approvals`, {
+      items: [],
+      viewer_can_approve: true,
+      eligible_organizations: ANALYST_ORGANIZATIONS.map((m) => m.organization),
+      viewer_can_request_approval: false,
+    });
     await page.goto(`/events/${EVENT_ID}`);
 
     const row = page.getByRole("group", { name: "Event actions" });
@@ -284,6 +291,8 @@ test.describe("approval stamps on a touch screen", () => {
     const username = EVENT_APPROVALS[0].reviewer!.username;
     // The profile the second tap opens.
     await answerWith(page, `/users/${username}`, { ...ANALYST_PROFILE, username });
+    await answerWith(page, `/users/${username}/stats`, ANALYST_STATS);
+    await answerWith(page, `/users/${username}/cases`, []);
     await page.goto(`/events/${EVENT_ID}`);
 
     const stamps = page.getByRole("list", { name: "Approved by" });

@@ -6,9 +6,9 @@ from fastapi import APIRouter, Request, status
 
 from app.dependencies import DB, CurrentUser, OptionalUser
 from app.ratelimit import authenticated_read_quota, limiter
-from app.routers.events._common import resolve_live_event, resolve_readable_event
 from app.schemas.site import EventSiteLinkCreate, EventSiteLinkRead
 from app.services import sites as sites_service
+from app.services.events.queries import resolve_live_event, resolve_readable_event
 
 router = APIRouter()
 

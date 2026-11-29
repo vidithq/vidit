@@ -9,9 +9,11 @@ vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
+let xHandle: string | null = null;
+
 vi.mock("@/hooks/useRequireAuth", () => ({
   useRequireAuth: () => ({
-    user: { id: "u1", username: "ana", email: "ana@example.test" },
+    user: { id: "u1", username: "ana", email: "ana@example.test", x_handle: xHandle },
     loading: false,
   }),
 }));
@@ -41,7 +43,7 @@ function patchBodies(): unknown[] {
 
 describe("SettingsPage", () => {
   beforeEach(() => {
-    window.localStorage.clear();
+    xHandle = null;
     apiFetch.mockImplementation((_path: string, init?: RequestInit) =>
       Promise.resolve(
         init?.method === "PATCH" &&
@@ -58,8 +60,21 @@ describe("SettingsPage", () => {
     const account = screen.getByRole("heading", { name: "Account" }).parentElement!;
     expect(account).toHaveTextContent("ana@example.test");
     expect(account).toHaveTextContent("ana");
+    expect(account).toHaveTextContent("No X handle linked");
     // Read-only: the address prints as text, not as a field.
     expect(screen.queryByDisplayValue("ana@example.test")).toBeNull();
+  });
+
+  it("shows a bound X handle read-only inside Account", () => {
+    xHandle = "osint_hawk";
+    render(<SettingsPage />);
+
+    const account = screen.getByRole("heading", { name: "Account" }).parentElement!;
+    expect(account).toHaveTextContent("@osint_hawk");
+    expect(within(account).queryByRole("textbox")).toBeNull();
+    expect(
+      within(account).getByRole("button", { name: "What is the X handle for?" }),
+    ).toBeInTheDocument();
   });
 
   it("applies a display change locally and writes it through to the account", async () => {

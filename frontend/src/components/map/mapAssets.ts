@@ -3,6 +3,7 @@
 import { addProtocol } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import { useEffect, useState } from "react";
+import { MAP_ASSET_FIELDS } from "@/lib/api-constants";
 
 /** The self-hosted map files that `latest.json` names, as URLs MapLibre loads. */
 export interface MapAssets {
@@ -14,8 +15,13 @@ export interface MapAssets {
 
 const BASE_URL = process.env.NEXT_PUBLIC_MAP_ASSETS_URL?.trim().replace(/\/+$/, "") || null;
 
-// Mirrors backend services/map_files.py LATEST_FIELDS; change both.
-const FIELDS = { planet: "planet", sprite: "sprite", naturalEarth: "natural_earth", relief: "relief" } as const;
+const [PLANET_FIELD, SPRITE_FIELD, NATURAL_EARTH_FIELD, RELIEF_FIELD] = MAP_ASSET_FIELDS;
+const FIELDS = {
+  planet: PLANET_FIELD,
+  sprite: SPRITE_FIELD,
+  naturalEarth: NATURAL_EARTH_FIELD,
+  relief: RELIEF_FIELD,
+} as const;
 
 function keyOf(latest: Record<string, unknown>, field: string): string {
   const entry = latest[field] as Record<string, unknown> | undefined;

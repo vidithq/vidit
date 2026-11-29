@@ -1,4 +1,4 @@
-import { MAP_SOURCES } from "@/components/map/mapSources";
+import { MAP_SOURCES } from "./mapSources";
 
 import { NOTIFICATION_KIND_COPY, type NotificationKind } from "./notifications";
 

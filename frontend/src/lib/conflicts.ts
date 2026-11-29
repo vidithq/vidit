@@ -1,8 +1,7 @@
+import { CONFLICT_ESCAPE_NAME } from "./api-constants";
 import type { Conflict } from "@/types";
 
-// The conflict escape row's name. Mirrors backend
-// `alembic/versions/g5i7k9m1o3q5_baseline.py` `CONFLICT_ESCAPE_NAME`; change both.
-export const CONFLICT_OTHER_NAME = "Other";
+export const CONFLICT_OTHER_NAME = CONFLICT_ESCAPE_NAME;
 
 /**
  * Display label: the name plus its years ("Name (2014-present)", "Name (1982)", "Name
@@ -17,6 +16,10 @@ export function conflictLabel(c: Conflict): string {
       ? `${c.start_year}`
       : `${c.start_year}-${end}`;
   return `${c.name} (${suffix})`;
+}
+
+export function conflictOption(c: Conflict) {
+  return { value: c.id, label: conflictLabel(c) };
 }
 
 // Wikipedia death-toll tier ranking; rows without a tier (historical or

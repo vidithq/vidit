@@ -18,6 +18,21 @@ export const BIO_MAX_LEN = 500;
 export const BULK_ADD_MAX_EVENTS = 500;
 export const CASE_DESCRIPTION_MAX_LEN = 500;
 export const CLOSE_REASON_MAX_LEN = 2000;
+export const COLLECTABLE_STATUSES = [
+  "geolocated",
+  "detected"
+] as const;
+export const COMPARED_VERSION_FIELDS = [
+  "title",
+  "coords",
+  "occurred_date",
+  "occurred_time",
+  "tags",
+  "conflicts",
+  "proof"
+] as const;
+export const CONFIRMATION_TOKEN_MINUTES = 1440;
+export const CONFLICT_ESCAPE_NAME = "Other";
 export const CSRF_COOKIE = "vidit_csrf";
 export const CSRF_HEADER = "X-CSRF-Token";
 export const DISPLAY_DEFAULTS = {
@@ -37,11 +52,28 @@ export const EVIDENCE_ROLES = [
   "indirect"
 ] as const;
 export const GIF_CONTENT_TYPE = "image/gif";
+export const IMPORTABLE_LINK_PATTERNS = {
+  "telegram_host": "^(?:www\\.)?t\\.me$",
+  "telegram_post_path": "^/([A-Za-z0-9_]{1,64})/(\\d{1,19})$",
+  "tiktok_host": "^(?:www\\.|m\\.)?tiktok\\.com$",
+  "tiktok_post_path": "^/@[A-Za-z0-9_.]{1,64}/(?:video|photo)/(\\d{1,25})/?$",
+  "tiktok_short_host": "^v[mt]\\.tiktok\\.com$",
+  "tiktok_short_path": "^/([A-Za-z0-9]{1,32})/?$",
+  "tiktok_t_path": "^/t/([A-Za-z0-9]{1,32})/?$",
+  "x_host": "^(?:www\\.)?(?:x|twitter)\\.com$",
+  "x_status_path": "^/(?:\\w+/status|i/web/status)/[0-9]{1,25}(?:/.*)?$"
+} as const;
 export const LAT_MAX = 90;
 export const LAT_MIN = -90;
 export const LNG_MAX = 180;
 export const LNG_MIN = -180;
 export const LOCAL_STORAGE_URL_PREFIX = "http://localhost:8000/local-storage/";
+export const MAP_ASSET_FIELDS = [
+  "planet",
+  "sprite",
+  "natural_earth",
+  "relief"
+] as const;
 export const MAX_ARCHIVE_UPLOAD_BYTES = 4294967296;
 export const MAX_EVENT_GEOLOCATORS = 10;
 export const MAX_GIF_FRAMES = 6;
@@ -50,8 +82,25 @@ export const MAX_PAGE_SIZE = 100;
 export const MAX_SOURCES_PER_EVENT = 10;
 export const MAX_ZONE_AREA_KM2 = 1000;
 export const MOSAIC_MAX_TILES = 4;
+export const NOTIFICATION_KIND_LABELS = {
+  "request_fulfilled": "Request fulfilled",
+  "new_follower": "New follower",
+  "co_geolocator_invite": "Geolocator invitation",
+  "co_geolocator_removed": "Credit removed",
+  "ownership_transferred": "Ownership transferred",
+  "organization_invite": "Organization invite",
+  "organization_invite_accepted": "Invite accepted",
+  "organization_manager_inherited": "Now org manager",
+  "re_approve_requested": "New version to approve",
+  "approval_received": "Approval received",
+  "approval_request_received": "Approval request",
+  "approval_request_declined": "Approval request declined",
+  "organization_approval_removed": "Organization approval removed"
+} as const;
 export const PASSWORD_MAX_BYTES = 72;
 export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_RESET_TOKEN_MINUTES = 15;
+export const PASSWORD_RESET_TOKEN_RETENTION_DAYS = 30;
 export const PROOF_TEXT_TAGS = [
   "a",
   "blockquote",
@@ -70,9 +119,11 @@ export const PROOF_TEXT_TAGS = [
   "ul"
 ] as const;
 export const REPORT_DETAILS_MAX_LEN = 2000;
+export const SITE_LINKABLE_STATUS = "geolocated";
 export const SITE_MARGIN_M = 10000;
 export const SITE_NAME_MAX_LEN = 255;
 export const SITE_SOURCE_NOTE_MAX_LEN = 500;
+export const SNAPSHOT_ARCHIVE_TODAY_CAPTURE_PATTERN = "^/\\d{4,14}/(.+)$";
 export const SNAPSHOT_PROVIDER_HOSTS = {
   "web.archive.org": "wayback",
   "archive.today": "archive_today",
@@ -83,6 +134,7 @@ export const SNAPSHOT_PROVIDER_HOSTS = {
   "archive.vn": "archive_today",
   "ghostarchive.org": "ghostarchive"
 } as const;
+export const SNAPSHOT_WAYBACK_REPLAY_PATTERN = "^/web/\\d{4,14}(?:[a-z]{2}_)?/(.+)$";
 export const SOCIAL_HANDLE_PATTERNS = {
   "x": "^[A-Za-z0-9_]{1,15}$",
   "github": "^[A-Za-z0-9-]{1,39}$"
@@ -102,3 +154,4 @@ export const SOURCE_URL_MAX_LEN = 2000;
 export const TAG_NAME_MAX_LEN = 100;
 export const USERNAME_PATTERN = "^[A-Za-z0-9_-]{1,50}$";
 export const VERSION_NOTE_MAX_LEN = 280;
+export const X_BOT_HANDLE = "viditbot";

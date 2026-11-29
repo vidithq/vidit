@@ -14,8 +14,7 @@ import { FORM_INVALID_FIELD } from "./form-styles";
 //
 // - `default`: the standard field; focus turns the border orange.
 // - `compact`: denser, display-leaning data-row field.
-// - `locked`: read-only inherited field; pair with `readOnly`.
-type InputVariant = "default" | "compact" | "locked";
+type InputVariant = "default" | "compact";
 
 // 16px below `sm`, 14px from `sm` up. Mobile Safari zooms in on focus for any
 // editable element under 16px and does not zoom back out on blur. Every field
@@ -23,8 +22,7 @@ type InputVariant = "default" | "compact" | "locked";
 export const FIELD_TEXT = "text-base sm:text-sm";
 
 // The locked field's box, shared with `LockedUrl` (a link, not an input), which
-// has to read as the same field. No `cursor-not-allowed` here: it is true of the
-// input and false of the link, so the input adds it below.
+// has to read as the same field.
 export const LOCKED_FIELD = `w-full px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-md text-neutral-400 ${FIELD_TEXT}`;
 
 // One field height across the variants (38px from `sm` up, 42px below): the
@@ -34,7 +32,6 @@ export const LOCKED_FIELD = `w-full px-3 py-2 bg-neutral-950 border border-neutr
 const VARIANT: Record<InputVariant, string> = {
   default: `w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md ${FIELD_TEXT} text-neutral-100 placeholder:text-neutral-600 focus:outline-hidden focus:border-orange-500`,
   compact: `w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-md ${FIELD_TEXT} text-neutral-300`,
-  locked: `${LOCKED_FIELD} cursor-not-allowed`,
 };
 
 function fieldClass(
@@ -53,9 +50,8 @@ interface FieldProps {
 
 // Room for a `trailing` adornment: 6px inset plus two ghost icon buttons (32px
 // from `sm` up, 36px below) and a 2px gap. One figure for every adornment, so
-// text stops in the same place. Exported for `<LockedUrl>`, which renders an
-// anchor and must clear the same adornment.
-export const TRAILING_ROOM = "pr-20 sm:pr-18";
+// text stops in the same place.
+const TRAILING_ROOM = "pr-20 sm:pr-18";
 
 // Room for an adornment that stands down on a phone (`trailingFromSm`): one icon
 // button from `sm` up, none below. At 320px the field is about 248px and a
@@ -63,9 +59,8 @@ export const TRAILING_ROOM = "pr-20 sm:pr-18";
 const TRAILING_ROOM_FROM_SM = "sm:pr-10";
 
 /** The adornment, positioned against a `relative` field box and centred on its
- *  height. Takes the pointer, since it holds controls. Shared with
- *  `<LockedUrl>`. */
-export function FieldAdornment({
+ *  height. Takes the pointer, since it holds controls. */
+function FieldAdornment({
   children,
   className = "",
 }: {
@@ -171,6 +166,7 @@ export function Select({
           // An empty value is the prompt option: grey it like an input placeholder.
           props.value === "" && "text-neutral-600 [&>option]:text-neutral-100",
         )}
+        aria-invalid={invalid || undefined}
         {...props}
       >
         {children}

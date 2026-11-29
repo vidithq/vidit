@@ -16,10 +16,6 @@ export function lastSourceText(site: Pick<Site, "last_source">): string {
   return source.provider ? `${date}, ${source.provider.name}` : date;
 }
 
-export function LastSourceValue({ site }: { site: Pick<Site, "last_source"> }) {
-  return <span className="text-right text-neutral-200">{lastSourceText(site)}</span>;
-}
-
 /** The latest linked event's effect, then its date, which opens the event. */
 export function LatestEffectValue({ effect }: { effect: NonNullable<Site["latest_link_effect"]> }) {
   return (

@@ -27,18 +27,18 @@ interface MemberRowProps {
   /** The signed-in analyst's username, null when anonymous. */
   viewer: string | null;
   canManage: boolean;
-  /** The row is the organization's only org manager, whom the server never demotes or removes. */
-  lastManager: boolean;
   onChanged: () => void;
 }
 
 /** One member: a row to their profile with the role and join date, and the controls the viewer
  * holds over it. A manager flips the role and removes; anyone leaves from their own row. Removing
  * and leaving confirm in place. The last org manager's row offers neither, and says why. */
-function MemberRow({ slug, member, viewer, canManage, lastManager, onChanged }: MemberRowProps) {
+function MemberRow({ slug, member, viewer, canManage, onChanged }: MemberRowProps) {
   const username = member.user.username;
   const isSelf = viewer === username;
   const nextRole = member.role === "manager" ? "member" : "manager";
+  const canChangeRole = member.role === "member" || member.can_demote;
+  const lastManager = member.role === "manager" && (!member.can_leave || !member.can_demote);
 
   const roleChange = useMutation(() => setOrganizationRole(slug, username, nextRole), {
     fallback: "Could not change the role",
@@ -54,12 +54,12 @@ function MemberRow({ slug, member, viewer, canManage, lastManager, onChanged }: 
   const controls = (
     <>
       {lastManager && (isSelf || canManage) && <FieldHelp concept="last_org_manager" />}
-      {canManage && !lastManager && (
+      {canManage && canChangeRole && (
         <Button action="role" variant="ghost" onClick={() => void roleChange.run()} disabled={busy}>
           {nextRole === "manager" ? "Make org manager" : "Make member"}
         </Button>
       )}
-      {(isSelf || canManage) && !lastManager && (
+      {(isSelf || canManage) && member.can_leave && (
         <ConfirmButton
           action={isSelf ? "leave" : "delete"}
           label={isSelf ? "Leave" : "Remove"}
@@ -110,8 +110,6 @@ export function OrganizationMembers({
   canManage: boolean;
   onChanged: () => void;
 }) {
-  // Mirrors backend organizations._guard_last_manager; change both.
-  const managers = members.filter((m) => m.role === "manager").length;
   return (
     <Card as="section">
       <SectionEyebrow title="Members" margin="none" />
@@ -123,7 +121,6 @@ export function OrganizationMembers({
             member={member}
             viewer={viewer}
             canManage={canManage}
-            lastManager={member.role === "manager" && managers === 1}
             onChanged={onChanged}
           />
         ))}

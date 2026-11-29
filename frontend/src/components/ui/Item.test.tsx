@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { caseItem, eventItem, searchHitItem, siteItem } from "@/lib/items";
+import { caseItem, eventItem, searchHitItem, siteItem } from "@/components/items";
 import type { Media, SearchUserHit } from "@/types";
 import { Item, type ItemData, type ItemVariant } from "./Item";
 

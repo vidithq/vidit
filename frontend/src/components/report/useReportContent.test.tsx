@@ -1,8 +1,10 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useReportContent } from "./useReportContent";
 import { apiFetch } from "@/test/apiStub";
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 import { pickOption } from "@/test/options";
 import type { ReportTargetKind } from "@/lib/reports";
 
@@ -10,9 +12,11 @@ vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "u1", username: "me" } }),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
+
+beforeEach(() => {
+  authState.user = userRow({ username: "me" });
+});
 
 function ReportHarness({
   eventId,

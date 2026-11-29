@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 import { eventDetail, source } from "@/test/eventDetail";
 
-let viewer: { id: string } | null;
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: viewer }) }));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 const calls: { path: string; method: string }[] = [];
 let links: unknown[];
@@ -49,7 +50,6 @@ const row = () => screen.getByRole("group", { name: "Event actions" });
 beforeEach(() => {
   calls.length = 0;
   links = [{ site: ALPHA, effect: "damage", linked_at: "2026-01-01T00:00:00Z" }];
-  viewer = null;
 });
 
 describe("useEventSites", () => {
@@ -69,7 +69,7 @@ describe("useEventSites", () => {
   });
 
   it("gives the owner Link to a site in the actions row, and no block before a link exists", async () => {
-    viewer = { id: "u1" };
+    authState.user = userRow();
     links = [];
     await renderBlock();
     expect(row()).toContainElement(screen.getByRole("button", { name: "Link to a site" }));
@@ -77,20 +77,20 @@ describe("useEventSites", () => {
   });
 
   it("offers no link on an event that is not published", async () => {
-    viewer = { id: "u1" };
+    authState.user = userRow();
     await renderBlock({ ...eventDetail("e1", "Strike on the apron"), status: "detected" });
     expect(screen.queryByRole("button", { name: "Link to a site" })).not.toBeInTheDocument();
   });
 
   it("leaves the owner's rows without controls: the edit form changes the links", async () => {
-    viewer = { id: "u1" };
+    authState.user = userRow();
     await renderBlock();
     expect(screen.getByRole("link", { name: "Site Alpha" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Unlink|Change the effect/ })).not.toBeInTheDocument();
   });
 
   it("links the owner's event to a suggested site with the picked effect", async () => {
-    viewer = { id: "u1" };
+    authState.user = userRow();
     await renderBlock();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Link to a site" }));
@@ -110,7 +110,7 @@ describe("useEventSites", () => {
   });
 
   it("files the event's satellite source on the site when the owner asks", async () => {
-    viewer = { id: "u1" };
+    authState.user = userRow();
     const satellite = source({
       id: "sat",
       capture_device: "satellite",

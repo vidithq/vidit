@@ -6,8 +6,8 @@ coordinate but no media, so a ``detected`` row lands with zero S3 work.
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
+import time
 import uuid
 
 import pytest
@@ -79,7 +79,7 @@ def _post(author, archive: bytes):
 
 
 def _drain(db) -> int:
-    return asyncio.run(archive_jobs.run_once(db))
+    return archive_jobs.run_once(db)
 
 
 def _import(author, db, archive: bytes) -> dict:
@@ -302,6 +302,18 @@ def test_worker_fails_a_job_whose_owner_was_deactivated(db, author, sent_emails)
     assert db.query(Event).filter(Event.owner_id == author.id).all() == []
 
 
+def test_fail_does_not_email_a_deactivated_owner(db, author, sent_emails):
+    accepted = _post(author, zip_bytes({"tweets.js": _TWEETS}))
+    job = db.get(ArchiveImportJob, uuid.UUID(accepted.json()["id"]))
+    author.is_active = False
+    db.commit()
+
+    archive_jobs._fail(db, job, "attempt budget spent")
+    db.refresh(job)
+    assert job.status == "failed"
+    assert sent_emails == []
+
+
 def test_worker_fails_a_job_whose_owner_has_no_linked_handle(db, author, sent_emails):
     """No fallback to the Vidit username: provenance permalinks are written from the handle."""
     accepted = _post(author, zip_bytes({"tweets.js": _TWEETS}))
@@ -318,7 +330,7 @@ def test_worker_fails_a_job_whose_owner_has_no_linked_handle(db, author, sent_em
 
 
 def test_failed_run_lands_failed_and_notifies(db, author, sent_emails, monkeypatch):
-    async def _boom(*args, **kwargs):
+    def _boom(*args, **kwargs):
         raise RuntimeError("backfill exploded")
 
     monkeypatch.setattr(archive_jobs, "backfill_from_archive", _boom)
@@ -368,24 +380,18 @@ def test_worker_heartbeat_restamps_started_at(db, author, sent_emails, monkeypat
 
     monkeypatch.setattr(archive_jobs, "HEARTBEAT_INTERVAL", timedelta(milliseconds=10))
 
-    async def _slow_backfill(*args, **kwargs):
-        await asyncio.sleep(0.08)  # several heartbeat ticks
+    def _slow_backfill(*args, **kwargs):
+        time.sleep(0.08)  # several heartbeat ticks
         raise RuntimeError("stop after heartbeats")
 
     monkeypatch.setattr(archive_jobs, "backfill_from_archive", _slow_backfill)
     accepted = _post(author, zip_bytes({"tweets.js": _TWEETS}))
     job = db.get(ArchiveImportJob, uuid.UUID(accepted.json()["id"]))
 
-    claimed_at = None
-
-    async def _run():
-        nonlocal claimed_at
-        claimed = archive_jobs.claim_next(db)
-        claimed_at = claimed.started_at
-        with contextlib.suppress(RuntimeError):
-            await archive_jobs.process(db, claimed)
-
-    asyncio.run(_run())
+    claimed = archive_jobs.claim_next(db)
+    claimed_at = claimed.started_at
+    with contextlib.suppress(RuntimeError):
+        archive_jobs.process(db, claimed)
     db.expire_all()
     refreshed = db.get(ArchiveImportJob, job.id)
     assert refreshed.started_at is not None and claimed_at is not None
@@ -405,3 +411,100 @@ def test_job_carries_estimate_and_live_progress(db, author, sent_emails):
     assert polled["status"] == "done"
     assert polled["processed_detection_count"] == 1
     assert polled["detection_count"] == 1
+
+
+def test_process_stops_heartbeat_before_fail_and_handles_head_size_error(
+    db, author, sent_emails, monkeypatch
+):
+    from datetime import timedelta
+
+    monkeypatch.setattr(archive_jobs, "HEARTBEAT_INTERVAL", timedelta(milliseconds=5))
+    heartbeat_threads: list = []
+    real_thread = archive_jobs.threading.Thread
+
+    def capture_thread(*args, **kwargs):
+        t = real_thread(*args, **kwargs)
+        heartbeat_threads.append(t)
+        return t
+
+    monkeypatch.setattr(archive_jobs.threading, "Thread", capture_thread)
+
+    def _boom(*args, **kwargs):
+        time.sleep(0.02)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(archive_jobs, "backfill_from_archive", _boom)
+
+    alive_during_fail: list[bool] = []
+    real_fail = archive_jobs._fail
+
+    def spy_fail(session, job_row, error):
+        alive_during_fail.extend(t.is_alive() for t in heartbeat_threads)
+        return real_fail(session, job_row, error)
+
+    monkeypatch.setattr(archive_jobs, "_fail", spy_fail)
+
+    assert _post(author, zip_bytes({"tweets.js": _TWEETS})).status_code == 202
+    assert _drain(db) == 1
+    assert alive_during_fail == [False]
+
+    # Failure inside get_storage().head_size is also landed as failed.
+    class _BrokenStorage:
+        def head_size(self, _key: str) -> int | None:
+            raise OSError("s3 unavailable")
+
+    accepted2 = _post(author, zip_bytes({"tweets.js": _TWEETS}))
+    monkeypatch.setattr(archive_jobs, "get_storage", lambda: _BrokenStorage())
+    assert _drain(db) == 1
+    job2 = db.get(ArchiveImportJob, uuid.UUID(accepted2.json()["id"]))
+    db.refresh(job2)
+    assert job2.status == "failed"
+    assert job2.error == "OSError"
+
+
+def test_run_once_rolls_back_between_jobs_and_respects_stop_event(
+    db, author, sent_emails, monkeypatch
+):
+    import threading
+
+    from sqlalchemy import text
+
+    first_id = uuid.UUID(_post(author, zip_bytes({"tweets.js": _TWEETS})).json()["id"])
+    second_id = uuid.UUID(_post(author, zip_bytes({"tweets.js": _TWEETS})).json()["id"])
+
+    real_process = archive_jobs.process
+    calls = 0
+
+    def fail_leaving_dirty_session(session, job):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            with contextlib.suppress(Exception):
+                session.execute(text("SELECT 1 / 0"))
+            raise RuntimeError("dirty transaction failure")
+        return real_process(session, job)
+
+    monkeypatch.setattr(archive_jobs, "process", fail_leaving_dirty_session)
+    assert archive_jobs.run_once(db) == 2
+
+    db.expire_all()
+    assert db.get(ArchiveImportJob, second_id).status == "done"
+
+    # stop_event stops run_once between claimed jobs.
+    third_id = uuid.UUID(_post(author, zip_bytes({"tweets.js": _TWEETS})).json()["id"])
+    fourth_id = uuid.UUID(_post(author, zip_bytes({"tweets.js": _TWEETS})).json()["id"])
+    stop = threading.Event()
+    calls = 0
+
+    def process_then_stop(session, job):
+        nonlocal calls
+        calls += 1
+        real_process(session, job)
+        stop.set()
+
+    monkeypatch.setattr(archive_jobs, "process", process_then_stop)
+    assert archive_jobs.run_once(db, stop=stop) == 1
+    db.expire_all()
+    assert db.get(ArchiveImportJob, third_id).status == "done"
+    assert db.get(ArchiveImportJob, fourth_id).status == "queued"
+    assert db.get(ArchiveImportJob, first_id) is not None

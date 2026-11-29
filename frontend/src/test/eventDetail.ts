@@ -1,6 +1,6 @@
 import type { Source } from "@/lib/sources";
 import { ANA } from "./auth";
-import type { EventDetail, EventVersion } from "@/types";
+import type { EventDetail, EventSnapshot, EventVersion } from "@/types";
 
 /** The default event's owner, and a second analyst, as a version's editor carries them. */
 export const OWNER = { id: "u1", username: "ana", avatar_url: null };
@@ -63,8 +63,10 @@ export const eventDetail = (
   ...overrides,
 });
 
+type SnapshotSource = NonNullable<EventSnapshot["sources"]>[number];
+
 /** One source as `services/versions.source_entry` files it in a snapshot. */
-export const snapshotSource = (s: Source): Record<string, unknown> => ({
+export const snapshotSource = (s: Source): SnapshotSource => ({
   title: s.title,
   role: s.role,
   capture_device: s.capture_device,
@@ -83,29 +85,43 @@ export const snapshotSource = (s: Source): Record<string, unknown> => ({
   media: s.media,
 });
 
-/** A filed version of `event` whose snapshot holds the event's own fields, changed by
- *  `overrides` (snapshot keys as `services/versions.build_snapshot` files them). */
-export const filedVersion = (
-  event: EventDetail,
+/** A filed version row with explicit snapshot and optional metadata overrides. */
+export const eventVersion = (
   versionNo: number,
-  overrides: Record<string, unknown> = {},
+  snapshot: EventSnapshot,
+  extra: Partial<EventVersion> = {},
 ): EventVersion => ({
   id: `v${versionNo}`,
   version_no: versionNo,
   edited_by: null,
   note: null,
-  created_at: "2026-03-16T10:00:00Z",
+  created_at: `2026-06-0${versionNo + 1}T10:00:00Z`,
   redacted: false,
-  snapshot: {
-    title: event.title,
-    coords: event.coords,
-    occurred_date: event.occurred_date,
-    occurred_time: event.occurred_time,
-    sources: event.sources.map(snapshotSource),
-    tags: event.tags,
-    conflicts: event.conflicts,
-    proof: event.proof,
-    proof_media: [],
-    ...overrides,
-  },
+  snapshot,
+  ...extra,
 });
+
+/** A filed version of `event` whose snapshot holds the event's own fields, changed by
+ *  `overrides` (snapshot keys as `services/versions.build_snapshot` files them). */
+export const filedVersion = (
+  event: EventDetail,
+  versionNo: number,
+  overrides: Partial<EventSnapshot> = {},
+  meta: Partial<Omit<EventVersion, "snapshot" | "version_no">> = {},
+): EventVersion =>
+  eventVersion(
+    versionNo,
+    {
+      title: event.title,
+      coords: event.coords,
+      occurred_date: event.occurred_date,
+      occurred_time: event.occurred_time,
+      sources: event.sources.map(snapshotSource),
+      tags: event.tags,
+      conflicts: event.conflicts,
+      proof: event.proof,
+      proof_media: [],
+      ...overrides,
+    },
+    { created_at: "2026-03-16T10:00:00Z", ...meta },
+  );

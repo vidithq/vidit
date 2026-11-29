@@ -8,18 +8,18 @@ describe different sets.
 
 import uuid
 from collections import Counter
-from datetime import date
+from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.urls import platform_host
 from app.models.conflict import Conflict, event_conflicts
 from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, Event
 from app.models.media import Media
 from app.models.source import EventSource, Source, SourceLink
 from app.schemas.user import ActivityBucket, TagCount, UserStatsRead
 from app.services.event_filters import credited_to, visible_events
-from app.services.sanitize import platform_host
 
 # Work the profile vouches for. ``requested`` (open call for help) and
 # ``closed`` (duplicate, rejection, retraction) are not documented work.
@@ -41,7 +41,7 @@ def _month_keys(earliest: date, latest: date) -> list[str]:
     mistyped ``2925-06-01`` would otherwise push every real event out of the
     window. A span of only future dates returns an empty grid.
     """
-    today = date.today()
+    today = datetime.now(UTC).date()
     if earliest > today:
         return []
     latest = min(latest, today)

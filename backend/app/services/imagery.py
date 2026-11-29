@@ -19,26 +19,10 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
 from urllib.parse import parse_qs, unquote, urlparse
 
-# The capture devices a provider check applies to, a subset of ``models/source.CaptureDevice``.
-ImageryKind = Literal["satellite", "aircraft"]
-IMAGERY_KINDS: tuple[ImageryKind, ...] = ("satellite", "aircraft")
-
-# ``accepted``: a permalink reopens the image at its date, and its shape is checked.
-# ``other``: reopenable with a link and a capture date, no shape to check.
-# ``aircraft_archive``: a national archive of aerial photos, reopened by frame or mission id.
-# ``not_reopenable``: no reader can reopen the same image at the same date.
-ProviderGroup = Literal["accepted", "other", "aircraft_archive", "not_reopenable"]
-
-SourceWarningCode = Literal[
-    "provider_unknown",
-    "provider_not_reopenable",
-    "short_link",
-    "permalink_shape",
-    "capture_date_missing",
-]
+from app.core.constants import IMAGERY_KINDS, ImageryKind, ProviderGroup, SourceWarningCode
+from app.core.urls import host_matches
 
 
 @dataclass(frozen=True)
@@ -404,10 +388,6 @@ SHORT_LINK_HOSTS: tuple[str, ...] = (
 )
 
 
-def _host_matches(host: str, base: str) -> bool:
-    return host == base or host.endswith("." + base)
-
-
 def _parse(url: str) -> _Url | None:
     try:
         parsed = urlparse(url.strip())
@@ -432,14 +412,14 @@ def provider_of(url: str) -> ImageryProvider | None:
     path = parsed.path.lower()
     for provider in PROVIDERS:
         for base, prefix in provider.hosts:
-            if _host_matches(parsed.host, base) and path.startswith(prefix):
+            if host_matches(parsed.host, base) and path.startswith(prefix):
                 return provider
     return None
 
 
 def is_short_link(url: str) -> bool:
     parsed = _parse(url)
-    return parsed is not None and any(_host_matches(parsed.host, b) for b in SHORT_LINK_HOSTS)
+    return parsed is not None and any(host_matches(parsed.host, b) for b in SHORT_LINK_HOSTS)
 
 
 def _reopens(link: LinkCheck) -> bool:

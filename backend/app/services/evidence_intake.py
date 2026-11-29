@@ -21,7 +21,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.errors import CodedError
+from app.errors import EvidenceIntakeError
 from app.models.event import Event
 from app.models.media import Media
 from app.models.upload import Upload
@@ -30,13 +30,6 @@ from app.services.sanitize import extract_image_srcs
 from app.services.storage import derivative_key, get_storage, sweep_keys
 
 logger = logging.getLogger(__name__)
-
-
-class EvidenceIntakeError(CodedError):
-    """A service's own domain errors subclass it, so a caller catches one base."""
-
-    code: str = "evidence_intake_error"
-    status_code = 400
 
 
 class TooManyFilesError(EvidenceIntakeError):

@@ -1,9 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { RECORD_SECTIONS } from "@/components/records/SectionHeader";
 import { FORM_INVALID_LABEL } from "@/components/ui/form-styles";
 
-import { EVENT_SECTIONS, EventLayout } from "./EventLayout";
+import { EventLayout } from "./EventLayout";
 
 const slots = {
   sources: <div>sources row</div>,
@@ -17,7 +18,7 @@ describe("EventLayout", () => {
   it("heads each section with its eyebrow from the one table", () => {
     render(<EventLayout {...slots} location={{ content: <div>map</div> }} />);
     for (const name of ["proof", "location", "details"] as const) {
-      expect(heading(EVENT_SECTIONS[name].title)).toBeInTheDocument();
+      expect(heading(RECORD_SECTIONS[name].title)).toBeInTheDocument();
     }
   });
 
