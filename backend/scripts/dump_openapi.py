@@ -46,7 +46,7 @@ from app.schemas.site import MAX_ZONE_AREA_KM2, SITE_SOURCE_NOTE_MAX_LENGTH
 from app.schemas.user import BIO_MAX_LEN, SOCIAL_HANDLE_PATTERNS, SOCIAL_PROFILE_HOSTS
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER
 from app.services.cases import COVER_TILES
-from app.services.sanitize import _TEXT_TAGS
+from app.services.sanitize import TEXT_TAGS
 from app.services.sites import DEFAULT_MARGIN_M
 from app.services.source_archive import PROVIDER_HOSTS
 from app.services.storage import LOCAL_STORAGE_URL_PREFIX
@@ -93,7 +93,7 @@ def frontend_constants() -> dict[str, object]:
         # Neutral backend names avoid CodeQL tainting these bounds as password secrets.
         "PASSWORD_MAX_BYTES": BCRYPT_MAX_BYTES,
         "PASSWORD_MIN_LENGTH": MIN_LENGTH_CHARS,
-        "PROOF_TEXT_TAGS": sorted(_TEXT_TAGS),
+        "PROOF_TEXT_TAGS": sorted(TEXT_TAGS),
         "REPORT_DETAILS_MAX_LEN": DETAILS_MAX_LENGTH,
         "SITE_MARGIN_M": DEFAULT_MARGIN_M,
         "SITE_NAME_MAX_LEN": TITLE_MAX_LENGTH,

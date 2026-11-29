@@ -19,6 +19,8 @@ from app.services.x_api import (
     fetch_mentions,
     oauth1_signature,
     post_reply,
+    webhook_bearer_request,
+    webhook_user_request,
 )
 
 
@@ -172,3 +174,41 @@ def test_post_reply_surfaces_api_error():
         pytest.raises(XApiError),
     ):
         post_reply(text="x", in_reply_to_tweet_id="1", credentials=_credentials(), client=client)
+
+
+def test_webhook_bearer_and_user_requests():
+    seen: list[tuple[str, str, str, bytes]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(
+            (
+                request.method,
+                str(request.url),
+                request.headers["Authorization"],
+                request.read(),
+            )
+        )
+        return httpx.Response(200, text='{"ok":true}')
+
+    with _client(handler) as client:
+        status, body = webhook_bearer_request(
+            "POST",
+            "/webhooks",
+            bearer_token="app-tok",
+            json_body={"url": "https://example.com/webhooks/x"},
+            client=client,
+        )
+        assert (status, body) == (200, '{"ok":true}')
+        assert seen[0][0] == "POST"
+        assert seen[0][1].endswith("/webhooks")
+        assert seen[0][2] == "Bearer app-tok"
+        assert json.loads(seen[0][3]) == {"url": "https://example.com/webhooks/x"}
+
+        status2, _ = webhook_user_request(
+            "POST",
+            "/account_activity/webhooks/1/subscriptions/all",
+            credentials=_credentials(),
+            client=client,
+        )
+        assert status2 == 200
+        assert seen[1][2].startswith("OAuth ")

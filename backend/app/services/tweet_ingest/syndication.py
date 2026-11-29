@@ -14,15 +14,13 @@ from __future__ import annotations
 
 import math
 import re
-import threading
-import time
-from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from typing import Any, Literal
 
 import httpx
+
+from app.cache import TTLCache
 
 from .errors import (
     TweetFetchFailed,
@@ -122,51 +120,20 @@ def http_get(
             with httpx.Client(timeout=HTTP_TIMEOUT_S, follow_redirects=False) as own_client:
                 resp = own_client.get(url, params=params, headers=headers)
         else:
-            resp = client.get(url, params=params, headers=headers)
+            resp = client.get(url, params=params, headers=headers, timeout=HTTP_TIMEOUT_S)
     raise_if_busy(resp)
     return resp
 
 
-_CACHE_TTL_S = 3600.0  # 1h
+_CACHE_TTL_S = 3600
 # Hard cap: TTL alone prunes only on re-access, so a scraper varying IDs could
 # accumulate ~10k entries. 256 covers the analyst hot set.
 _CACHE_MAX_ENTRIES = 256
-
-
-@dataclass
-class _CacheEntry:
-    value: dict[str, Any]
-    expires_at: float
-
-
-# Moved to the end on every hit and insert, so the front is least recently used.
-_cache: OrderedDict[str, _CacheEntry] = OrderedDict()
-_cache_lock = threading.Lock()
-
-
-def _cache_get(tweet_id: str) -> dict[str, Any] | None:
-    with _cache_lock:
-        entry = _cache.get(tweet_id)
-        if entry is None:
-            return None
-        if entry.expires_at < time.time():
-            _cache.pop(tweet_id, None)
-            return None
-        _cache.move_to_end(tweet_id)
-        return entry.value
-
-
-def _cache_put(tweet_id: str, value: dict[str, Any]) -> None:
-    with _cache_lock:
-        _cache[tweet_id] = _CacheEntry(value=value, expires_at=time.time() + _CACHE_TTL_S)
-        _cache.move_to_end(tweet_id)
-        while len(_cache) > _CACHE_MAX_ENTRIES:
-            _cache.popitem(last=False)
+_cache = TTLCache(ttl=_CACHE_TTL_S, max_size=_CACHE_MAX_ENTRIES)
 
 
 def _cache_clear() -> None:
-    with _cache_lock:
-        _cache.clear()
+    _cache.invalidate()
 
 
 def fetch_syndication(tweet_id: str, *, client: httpx.Client | None = None) -> dict[str, Any]:
@@ -182,11 +149,11 @@ def fetch_syndication(tweet_id: str, *, client: httpx.Client | None = None) -> d
     Busy and unreachable upstreams are retried (:mod:`tweet_ingest.retry`); the
     cache sits outside the retried round trip.
     """
-    cached = _cache_get(tweet_id)
+    cached: dict[str, Any] | None = _cache.get(tweet_id)
     if cached is not None:
         return cached
     body = retrying(lambda: _read_syndication(tweet_id, client=client), what=f"tweet {tweet_id}")
-    _cache_put(tweet_id, body)
+    _cache.set(tweet_id, body)
     return body
 
 
@@ -220,7 +187,7 @@ def _read_syndication(tweet_id: str, *, client: httpx.Client | None) -> dict[str
     typename = body.get("__typename")
 
     # A tombstone is a 200 with no tweet (login-only). Only ``__typename`` is
-    # trusted. The raise skips ``_cache_put`` on purpose: a restriction can be
+    # trusted. The raise skips ``_cache.set`` on purpose: a restriction can be
     # lifted, and a cached tombstone would linger for an hour.
     if typename == "TweetTombstone":
         raise TweetNotAccessible(
@@ -290,7 +257,7 @@ def extract_media(
     """The media a syndication body carries, as CDN URLs on trusted hosts.
 
     ``mediaDetails`` is primary (it carries videos); ``photos`` is the
-    image-only fallback. Public for :mod:`acquire` and :mod:`chase.x`.
+    image-only fallback. Public for :mod:`acquire` and :mod:`chase`.
     """
     details = syndication.get("mediaDetails")
     media = [

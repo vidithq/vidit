@@ -60,17 +60,17 @@ def test_stitch_and_resolve_over_archive():
     assert [m.remote_url for m in thread_detection.proof_media] == ["tweets_media/2001-BBB2.jpg"]
 
 
-async def test_archive_media_fetcher_reads_present_and_misses_absent():
+def test_archive_media_fetcher_reads_present_and_misses_absent():
     fetch = archive_media_fetcher(ARCHIVE)
 
     present = ParsedMedia(kind="image", remote_url="tweets_media/1001-AAA1.jpg")
-    got = await fetch(present)
+    got = fetch(present)
     assert got is not None
     data, content_type = got
     assert content_type == "image/jpeg" and len(data) > 0
 
     absent = ParsedMedia(kind="image", remote_url="tweets_media/nope.jpg")
-    assert await fetch(absent) is None
+    assert fetch(absent) is None
 
 
 def test_read_tweets_maps_video_media(tmp_path):
@@ -181,7 +181,7 @@ def test_read_tweets_drops_retweets(tmp_path):
 def test_several_third_party_status_links_are_ambiguous_no_chase(tmp_path, monkeypatch):
     """Two distinct third-party status links, neither in the archive, are ambiguous:
     nothing is chased. The same id linked twice is one candidate and is chased."""
-    import app.services.tweet_ingest.chase.x as x_chase_mod
+    import app.services.tweet_ingest.chase as chase_mod
 
     archive = tmp_path / "arc"
     write_archive_js(
@@ -224,7 +224,7 @@ def test_several_third_party_status_links_are_ambiguous_no_chase(tmp_path, monke
             "created_at": "2025-11-12T09:00:00.000Z",
         }
 
-    monkeypatch.setattr(x_chase_mod, "fetch_syndication", fake_fetch)
+    monkeypatch.setattr(chase_mod, "fetch_syndication", fake_fetch)
     records = _chased(archive, handle="ana")
     ambiguous = next(r for r in records if r.tweet_id == "1")
     assert ambiguous.quoted is None
@@ -237,7 +237,7 @@ def test_several_third_party_status_links_are_ambiguous_no_chase(tmp_path, monke
 def test_embedded_x_status_in_foreign_host_is_not_chased(tmp_path, monkeypatch):
     """A non-X URL (e.g. an archive.org capture) carrying ``x.com/<w>/status/<id>``
     in its path is not chased: the rule keys on the real host, not a substring."""
-    import app.services.tweet_ingest.chase.x as x_chase_mod
+    import app.services.tweet_ingest.chase as chase_mod
 
     archive = tmp_path / "arc"
     write_archive_js(
@@ -265,7 +265,7 @@ def test_embedded_x_status_in_foreign_host_is_not_chased(tmp_path, monkeypatch):
     def fake_fetch(tweet_id, *, client=None):
         raise AssertionError("a non-X host must never be chased")
 
-    monkeypatch.setattr(x_chase_mod, "fetch_syndication", fake_fetch)
+    monkeypatch.setattr(chase_mod, "fetch_syndication", fake_fetch)
     [record] = _chased(archive, handle="ana")
     assert record.quoted is None
 
@@ -310,7 +310,7 @@ def test_a_sole_telegram_link_is_chased_beside_the_posts_own_media(tmp_path, mon
 
     chased: list[str] = []
 
-    def fake_chase(target, *, client=None):
+    def fake_chase(target, **_kwargs):
         chased.append(target)
         return ChaseResult(
             outcome="chased",
@@ -339,8 +339,8 @@ def test_a_link_written_inside_prose_is_a_candidate(tmp_path):
 
 
 def _cdn_client_factory(handler):
-    """An ``httpx.AsyncClient`` factory on a ``MockTransport`` handler, so ``fetch_cdn_media`` stays offline."""
-    real = httpx.AsyncClient
+    """An ``httpx.Client`` factory on a ``MockTransport`` handler, so ``fetch_cdn_media`` stays offline."""
+    real = httpx.Client
 
     def make_client(**_kwargs):
         return real(transport=httpx.MockTransport(handler))
@@ -348,33 +348,33 @@ def _cdn_client_factory(handler):
     return make_client
 
 
-async def test_fetch_cdn_media_caps_oversized_stream(monkeypatch):
+def test_fetch_cdn_media_caps_oversized_stream(monkeypatch):
     """An oversized CDN response is dropped fail-soft (media-incomplete), not buffered."""
     import app.services.tweet_ingest.archive as archive_mod
 
     monkeypatch.setattr(archive_mod, "MEDIA_FETCH_MAX_BYTES", 16)
     monkeypatch.setattr(
         httpx,
-        "AsyncClient",
+        "Client",
         _cdn_client_factory(lambda _req: httpx.Response(200, content=b"x" * 64)),
     )
     parsed = ParsedMedia(kind="video", remote_url="https://video.twimg.com/big.mp4")
-    assert await archive_mod.fetch_cdn_media(parsed) is None
+    assert archive_mod.fetch_cdn_media(parsed) is None
 
 
-async def test_fetch_cdn_media_returns_within_cap(monkeypatch):
+def test_fetch_cdn_media_returns_within_cap(monkeypatch):
     import app.services.tweet_ingest.archive as archive_mod
 
     monkeypatch.setattr(
         httpx,
-        "AsyncClient",
+        "Client",
         _cdn_client_factory(lambda _req: httpx.Response(200, content=b"tiny-mp4-bytes")),
     )
     parsed = ParsedMedia(kind="video", remote_url="https://video.twimg.com/ok.mp4")
-    assert await archive_mod.fetch_cdn_media(parsed) == (b"tiny-mp4-bytes", "video/mp4")
+    assert archive_mod.fetch_cdn_media(parsed) == (b"tiny-mp4-bytes", "video/mp4")
 
 
-async def test_fetch_cdn_media_retries_a_throttled_cdn(monkeypatch, retry_sleeps):
+def test_fetch_cdn_media_retries_a_throttled_cdn(monkeypatch, retry_sleeps):
     """A throttling CDN is retried on ``tweet_ingest.retry``'s schedule, not persisted as media-incomplete."""
     import app.services.tweet_ingest.archive as archive_mod
     from app.services.tweet_ingest import retry
@@ -385,31 +385,31 @@ async def test_fetch_cdn_media_retries_a_throttled_cdn(monkeypatch, retry_sleeps
         seen.append(request)
         return httpx.Response(200, content=b"tiny-mp4-bytes") if seen[1:] else httpx.Response(503)
 
-    monkeypatch.setattr(httpx, "AsyncClient", _cdn_client_factory(handler))
+    monkeypatch.setattr(httpx, "Client", _cdn_client_factory(handler))
     parsed = ParsedMedia(kind="video", remote_url="https://video.twimg.com/ok.mp4")
 
-    assert await archive_mod.fetch_cdn_media(parsed) == (b"tiny-mp4-bytes", "video/mp4")
+    assert archive_mod.fetch_cdn_media(parsed) == (b"tiny-mp4-bytes", "video/mp4")
     assert len(seen) == 2
     assert retry_sleeps == [retry.BACKOFF_S[0]]
 
 
-async def test_fetch_cdn_media_degrades_once_the_retries_are_spent(monkeypatch, retry_sleeps):
+def test_fetch_cdn_media_degrades_once_the_retries_are_spent(monkeypatch, retry_sleeps):
     """Past the schedule, the detection lands media-incomplete (fail-soft)."""
     import app.services.tweet_ingest.archive as archive_mod
     from app.services.tweet_ingest import retry
 
-    monkeypatch.setattr(httpx, "AsyncClient", _cdn_client_factory(lambda _req: httpx.Response(503)))
+    monkeypatch.setattr(httpx, "Client", _cdn_client_factory(lambda _req: httpx.Response(503)))
     parsed = ParsedMedia(kind="video", remote_url="https://video.twimg.com/ok.mp4")
 
-    assert await archive_mod.fetch_cdn_media(parsed) is None
+    assert archive_mod.fetch_cdn_media(parsed) is None
     assert retry_sleeps == list(retry.BACKOFF_S)
 
 
-async def test_archive_media_fetcher_rejects_path_traversal(tmp_path):
+def test_archive_media_fetcher_rejects_path_traversal(tmp_path):
     """A ``remote_url`` resolving to a real sibling file outside the extraction dir is not read."""
     archive = tmp_path / "arc"
     (archive / "tweets_media").mkdir(parents=True)
     (tmp_path / "secret.png").write_bytes(b"\x89PNG not yours")
     fetch = archive_media_fetcher(archive)
     escaping = ParsedMedia(kind="image", remote_url="tweets_media/../../secret.png")
-    assert await fetch(escaping) is None
+    assert fetch(escaping) is None

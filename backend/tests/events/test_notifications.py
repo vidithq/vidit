@@ -247,3 +247,23 @@ def test_feed_is_private_to_the_recipient(db, author, second_user):
     client.cookies.clear()
     assert client.get(_FEED).status_code == 401
     assert client.get(_UNREAD).status_code == 401
+
+
+def test_emit_many_stages_notifications_and_skips_actor(db, author, second_user, third_user):
+    from app.services import notifications
+
+    notifications.emit_many(
+        db,
+        kind="new_follower",
+        targets=[
+            notifications.NotificationTarget(recipient_id=author.id),
+            notifications.NotificationTarget(recipient_id=second_user.id),
+            notifications.NotificationTarget(recipient_id=third_user.id),
+        ],
+        actor_id=author.id,
+    )
+    db.commit()
+
+    assert _rows(db, author) == []
+    assert len(_rows(db, second_user)) == 1
+    assert len(_rows(db, third_user)) == 1

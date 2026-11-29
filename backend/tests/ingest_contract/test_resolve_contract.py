@@ -74,7 +74,7 @@ def test_x_status_link_chase_fills_source_from_chased_tweet(
 ) -> None:
     """The archive chase branch: an X status link with no inline quote takes its source from the chased tweet, while the OP's own photo stays proof."""
     import app.services.tweet_ingest.archive as archive_mod
-    import app.services.tweet_ingest.chase.x as x_chase_mod
+    import app.services.tweet_ingest.chase as chase_mod
 
     typology = "x_status_link"
     body = loader.load_body(typology)
@@ -93,7 +93,7 @@ def test_x_status_link_chase_fills_source_from_chased_tweet(
         assert tweet_id == expected["chased_status_id"]
         return chased_body
 
-    monkeypatch.setattr(x_chase_mod, "fetch_syndication", fake_fetch)
+    monkeypatch.setattr(chase_mod, "fetch_syndication", fake_fetch)
     records = chase_thread(archive_mod.read_tweets(archive, handle=body["user"]["screen_name"]))
 
     detection = single_detection(records)

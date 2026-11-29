@@ -354,7 +354,8 @@ def confirm_pending_registration(db: Session, raw_token: str) -> User:
     return user
 
 
-def reap_pending_registrations(db: Session) -> dict[str, int]:
+def reap_pending_registrations(db: Session, *, commit: bool = True) -> dict[str, int]:
     deleted = _delete_expired(db)
-    db.commit()
+    if commit:
+        db.commit()
     return {"pending_registrations_deleted": deleted}

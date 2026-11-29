@@ -212,12 +212,7 @@ def retry_sleeps(monkeypatch):
     Autouse; request it by name to assert the schedule a fetch spent.
     """
     slept: list[float] = []
-
-    async def sleep_async(seconds: float) -> None:
-        slept.append(seconds)
-
     monkeypatch.setattr(retry, "_sleep", slept.append)
-    monkeypatch.setattr(retry, "_sleep_async", sleep_async)
     return slept
 
 

@@ -10,7 +10,7 @@ an auditor recomputes from the public URL.
 A round-trip re-encode is the only way to remove EXIF, ICC, XMP and IPTC
 together (cutting the EXIF marker leaves GPS in IFD0 and IPTC in APP13).
 
-Synchronous and CPU-bound: call via ``asyncio.to_thread`` (WebP method=6 on a
+Synchronous and CPU-bound: callers run in worker threads (WebP method=6 on a
 4000x4000 image takes seconds). Each decode waits for one of
 ``MAX_CONCURRENT_DECODES`` process-wide slots.
 """
@@ -59,8 +59,8 @@ MAX_DECODED_PIXELS = 60_000_000
 MAX_AVATAR_DECODED_PIXELS = 25_000_000
 
 # Never mutate ``Image.MAX_IMAGE_PIXELS``: a module-level set leaks the cap to
-# every other Pillow consumer, and a scoped set/restore races across the
-# ``asyncio.to_thread`` pool. The size check above works on locals.
+# every other Pillow consumer, and a scoped set/restore races across worker
+# threads. The size check above works on locals.
 
 # Images decoded at once. A decode holds its raster (up to 4 bytes per pixel)
 # and encoder buffers until the encode returns; callers past the limit wait.

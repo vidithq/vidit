@@ -7,8 +7,9 @@ each, then names them in ``latest.json``, which the frontend reads
 done, and a failure leaves the files ``latest.json`` names in place.
 """
 
+from __future__ import annotations
+
 import hashlib
-import io
 import json
 import logging
 import math
@@ -21,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import boto3
 import httpx
@@ -32,6 +33,7 @@ from pmtiles.tile import Compression, TileType, deserialize_header, tileid_to_zx
 from pmtiles.writer import Writer
 
 from app.config import settings
+from app.services.storage import safe_local_path
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +108,7 @@ class MapConfig:
     natural_earth_max_zoom: int = NATURAL_EARTH_MAX_ZOOM
 
     @classmethod
-    def from_settings(cls) -> "MapConfig":
+    def from_settings(cls) -> MapConfig:
         if not settings.map_bucket:
             raise MapUpdateError("MAP_BUCKET is not set")
         return cls(
@@ -126,73 +128,115 @@ class MapConfig:
 LOCAL_SCHEME = "file://"
 
 
-class LocalBucket:
-    """The calls the pass makes on a boto3 S3 client, on a local folder. Any static HTTP server
+class BucketWriter(Protocol):
+    size: int
+
+    def write(self, data: bytes) -> int: ...
+    def complete(self) -> None: ...
+    def __enter__(self) -> BucketWriter: ...
+    def __exit__(self, exc_type: object, *_: object) -> None: ...
+
+
+class MapBucket(Protocol):
+    def exists(self, key: str) -> bool: ...
+    def read_bytes(self, key: str) -> bytes | None: ...
+    def read_range(self, key: str, start: int, length: int) -> bytes: ...
+    def put_bytes(
+        self, key: str, body: bytes, *, content_type: str, cache_control: str
+    ) -> None: ...
+    def delete(self, key: str) -> None: ...
+    def list_keys(self, prefix: str) -> list[str]: ...
+    def stored_sha256(self, key: str) -> str | None: ...
+    def open_upload(
+        self,
+        key: str,
+        *,
+        content_type: str,
+        part_size: int,
+        metadata: dict[str, str] | None = None,
+    ) -> BucketWriter: ...
+
+
+class _LocalFileWriter:
+    """Streams chunks into a hidden part file and renames it atomically on complete."""
+
+    def __init__(self, target: Path) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self._target = target
+        self._part = target.with_name(f".{target.name}.{uuid.uuid4().hex}.part")
+        self._file = self._part.open("wb")
+        self._completed = False
+        self.size = 0
+
+    def write(self, data: bytes) -> int:
+        self._file.write(data)
+        self.size += len(data)
+        return len(data)
+
+    def complete(self) -> None:
+        self._file.close()
+        os.replace(self._part, self._target)
+        self._completed = True
+
+    def __enter__(self) -> _LocalFileWriter:
+        return self
+
+    def __exit__(self, exc_type: object, *_: object) -> None:
+        if not self._file.closed:
+            self._file.close()
+        if exc_type is not None or not self._completed:
+            self._part.unlink(missing_ok=True)
+
+
+class LocalMapBucket:
+    """Local folder implementation of :class:`MapBucket`. Any static HTTP server
     that answers byte ranges then serves the folder as the map files' base URL."""
 
     def __init__(self, root: Path) -> None:
-        self.root = root.resolve()
+        self.root = Path(os.path.realpath(root))
+        self.root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, key: str) -> Path:
-        path = (self.root / key).resolve()
-        if not path.is_relative_to(self.root):
-            raise MapUpdateError(f"{key}: outside {self.root}")
-        return path
+        try:
+            return safe_local_path(self.root, key)
+        except ValueError as exc:
+            raise MapUpdateError(f"{key}: outside {self.root}") from exc
 
-    def _file(self, key: str, operation: str) -> Path:
+    def _file(self, key: str) -> Path:
         path = self._path(key)
         if not path.is_file():
-            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": key}}, operation)
+            raise MapUpdateError(f"{key}: not found")
         return path
 
-    def head_object(self, *, Key: str, **_: Any) -> dict[str, Any]:
-        return {"ContentLength": self._file(Key, "HeadObject").stat().st_size, "Metadata": {}}
+    def exists(self, key: str) -> bool:
+        return self._path(key).is_file()
 
-    def get_object(self, *, Key: str, Range: str = "", **_: Any) -> dict[str, Any]:
-        with self._file(Key, "GetObject").open("rb") as f:
-            if not Range:
-                return {"Body": io.BytesIO(f.read())}
-            start, end = (int(n) for n in Range.removeprefix("bytes=").split("-"))
+    def read_bytes(self, key: str) -> bytes | None:
+        path = self._path(key)
+        return path.read_bytes() if path.is_file() else None
+
+    def read_range(self, key: str, start: int, length: int) -> bytes:
+        with self._file(key).open("rb") as f:
             f.seek(start)
-            return {"Body": io.BytesIO(f.read(end - start + 1))}
+            return f.read(length)
 
-    def put_object(self, *, Key: str, Body: bytes, **_: Any) -> None:
-        upload = self.create_multipart_upload(Key=Key)["UploadId"]
-        Path(upload).write_bytes(Body)
-        self.complete_multipart_upload(Key=Key, UploadId=upload)
+    def put_bytes(self, key: str, body: bytes, *, content_type: str, cache_control: str) -> None:
+        del content_type, cache_control
+        with self.open_upload(key, content_type="", part_size=0) as writer:
+            writer.write(body)
+            writer.complete()
 
-    def delete_object(self, *, Key: str, **_: Any) -> None:
-        self._path(Key).unlink(missing_ok=True)
+    def delete(self, key: str) -> None:
+        self._path(key).unlink(missing_ok=True)
 
-    def create_multipart_upload(self, *, Key: str, **_: Any) -> dict[str, str]:
-        path = self._path(Key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        part = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
-        part.touch()
-        return {"UploadId": str(part)}
-
-    def upload_part(
-        self, *, UploadId: str, PartNumber: int, Body: bytes, **_: Any
-    ) -> dict[str, str]:
-        with open(UploadId, "ab") as f:
-            f.write(Body)
-        return {"ETag": str(PartNumber)}
-
-    def complete_multipart_upload(self, *, Key: str, UploadId: str, **_: Any) -> None:
-        os.replace(UploadId, self._path(Key))
-
-    def abort_multipart_upload(self, *, UploadId: str, **_: Any) -> None:
-        Path(UploadId).unlink(missing_ok=True)
-
-    def get_paginator(self, _operation: str) -> "LocalBucket":
-        return self
-
-    def paginate(self, *, Prefix: str, **_: Any) -> Iterator[dict[str, Any]]:
+    def list_keys(self, prefix: str) -> list[str]:
         keys = (p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file())
-        yield {"Contents": [{"Key": key} for key in sorted(keys) if key.startswith(Prefix)]}
+        return [key for key in sorted(keys) if key.startswith(prefix)]
 
-    def sha256(self, key: str) -> str:
-        path = self._file(key, "GetObject")
+    def stored_sha256(self, key: str) -> str | None:
+        path = self._path(key)
+        if not path.is_file():
+            return None
         digest = hashlib.sha256()
         progress = _Progress(f"hashing {key}", path.stat().st_size, "bytes")
         with path.open("rb") as f:
@@ -201,11 +245,103 @@ class LocalBucket:
                 progress.update(f.tell())
         return digest.hexdigest()
 
+    def open_upload(
+        self,
+        key: str,
+        *,
+        content_type: str,
+        part_size: int,
+        metadata: dict[str, str] | None = None,
+    ) -> BucketWriter:
+        del content_type, part_size, metadata
+        return _LocalFileWriter(self._path(key))
 
-def map_storage() -> Any:
-    """The map bucket's client, or a ``LocalBucket`` when ``MAP_BUCKET`` is a ``file://`` URL."""
+
+class S3MapBucket:
+    """S3-compatible implementation of :class:`MapBucket` backed by boto3."""
+
+    def __init__(self, client: Any, bucket: str) -> None:
+        self.client = client
+        self.bucket = bucket
+
+    def exists(self, key: str) -> bool:
+        try:
+            self.client.head_object(Bucket=self.bucket, Key=key)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in NOT_FOUND_CODES:
+                return False
+            raise
+        return True
+
+    def read_bytes(self, key: str) -> bytes | None:
+        try:
+            body: bytes = self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+            return body
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in NOT_FOUND_CODES:
+                return None
+            raise
+
+    def read_range(self, key: str, start: int, length: int) -> bytes:
+        response = self.client.get_object(
+            Bucket=self.bucket,
+            Key=key,
+            Range=f"bytes={start}-{start + length - 1}",
+        )
+        data: bytes = response["Body"].read()
+        return data
+
+    def put_bytes(self, key: str, body: bytes, *, content_type: str, cache_control: str) -> None:
+        self.client.put_object(
+            Bucket=self.bucket,
+            Key=key,
+            Body=body,
+            ContentType=content_type,
+            CacheControl=cache_control,
+        )
+
+    def delete(self, key: str) -> None:
+        self.client.delete_object(Bucket=self.bucket, Key=key)
+
+    def list_keys(self, prefix: str) -> list[str]:
+        keys: list[str] = []
+        paginator = self.client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+            keys.extend(obj["Key"] for obj in page.get("Contents", []))
+        return keys
+
+    def stored_sha256(self, key: str) -> str | None:
+        try:
+            head = self.client.head_object(Bucket=self.bucket, Key=key)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in NOT_FOUND_CODES:
+                return None
+            raise
+        sha: str | None = head.get("Metadata", {}).get("sha256")
+        return sha
+
+    def open_upload(
+        self,
+        key: str,
+        *,
+        content_type: str,
+        part_size: int,
+        metadata: dict[str, str] | None = None,
+    ) -> BucketWriter:
+        return MultipartUpload(
+            self.client,
+            self.bucket,
+            key,
+            content_type,
+            part_size,
+            metadata=metadata,
+        )
+
+
+def map_storage() -> MapBucket:
+    """The map bucket, or a :class:`LocalMapBucket` when ``MAP_BUCKET`` is a ``file://`` URL."""
     if settings.map_bucket.startswith(LOCAL_SCHEME):
-        return LocalBucket(Path(settings.map_bucket.removeprefix(LOCAL_SCHEME)))
+        return LocalMapBucket(Path(settings.map_bucket.removeprefix(LOCAL_SCHEME)))
     kwargs: dict[str, Any] = {
         # Checksums only where S3 requires them: some S3-compatible stores refuse the
         # default CRC32 trailer on uploaded parts.
@@ -222,7 +358,7 @@ def map_storage() -> Any:
     if settings.aws_access_key_id and settings.aws_secret_access_key:
         kwargs["aws_access_key_id"] = settings.aws_access_key_id
         kwargs["aws_secret_access_key"] = settings.aws_secret_access_key
-    return boto3.client("s3", **kwargs)
+    return S3MapBucket(boto3.client("s3", **kwargs), settings.map_bucket)
 
 
 def http_client() -> httpx.Client:
@@ -330,7 +466,7 @@ class MultipartUpload:
         except ClientError:
             logger.exception("could not abort the multipart upload of %s", self.key)
 
-    def __enter__(self) -> "MultipartUpload":
+    def __enter__(self) -> MultipartUpload:
         return self
 
     def __exit__(self, exc_type: object, *_: object) -> None:
@@ -345,24 +481,8 @@ def planet_part_size(size: int) -> int:
     return part
 
 
-def _exists(s3: Any, bucket: str, key: str) -> bool:
-    try:
-        s3.head_object(Bucket=bucket, Key=key)
-    except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") in NOT_FOUND_CODES:
-            return False
-        raise
-    return True
-
-
-def _range(s3: Any, bucket: str, key: str, start: int, length: int) -> bytes:
-    response = s3.get_object(Bucket=bucket, Key=key, Range=f"bytes={start}-{start + length - 1}")
-    return response["Body"].read()
-
-
 def check_archive(
-    s3: Any,
-    bucket: str,
+    s3: MapBucket,
     key: str,
     *,
     tile_type: TileType,
@@ -370,7 +490,7 @@ def check_archive(
     vector_layers: frozenset[str] = frozenset(),
 ) -> None:
     """Reads an uploaded archive's header and metadata over range requests, as MapLibre will."""
-    raw = _range(s3, bucket, key, 0, 127)
+    raw = s3.read_range(key, 0, 127)
     if len(raw) < 127 or not raw.startswith(b"PMTiles\x03"):
         raise MapUpdateError(f"{key}: not a PMTiles v3 archive")
     header = deserialize_header(raw)
@@ -382,7 +502,7 @@ def check_archive(
         )
     if not vector_layers:
         return
-    metadata = Reader(lambda offset, length: _range(s3, bucket, key, offset, length)).metadata()
+    metadata = Reader(lambda offset, length: s3.read_range(key, offset, length)).metadata()
     layers = {layer.get("id") for layer in metadata.get("vector_layers", [])}
     if missing := vector_layers - layers:
         raise MapUpdateError(f"{key}: no vector layer {', '.join(sorted(missing))}")
@@ -453,21 +573,9 @@ def _stream(http: httpx.Client, url: str, size: int, etag: str | None) -> Iterat
         raise MapUpdateError(f"{url}: {received} bytes, expected {size}")
 
 
-def _stored_sha256(s3: Any, bucket: str, key: str) -> str | None:
-    """The SHA-256 of an archive already at ``key``: from the metadata the job uploads it with,
-    or, in a local folder, from the file itself (a planet downloaded by hand)."""
-    if not _exists(s3, bucket, key):
-        return None
-    if isinstance(s3, LocalBucket):
-        return s3.sha256(key)
-    sha: str | None = s3.head_object(Bucket=bucket, Key=key).get("Metadata", {}).get("sha256")
-    return sha
-
-
-def _check_planet(s3: Any, config: MapConfig, key: str) -> None:
+def _check_planet(s3: MapBucket, config: MapConfig, key: str) -> None:
     check_archive(
         s3,
-        config.bucket,
         config.key(key),
         tile_type=TileType.MVT,
         max_zoom=PLANET_MAX_ZOOM,
@@ -477,7 +585,7 @@ def _check_planet(s3: Any, config: MapConfig, key: str) -> None:
 
 def _copy_planet(
     http: httpx.Client,
-    s3: Any,
+    s3: MapBucket,
     config: MapConfig,
     key: str,
     url: str,
@@ -488,12 +596,10 @@ def _copy_planet(
     logger.info("planet: copying %s, %.1f GB, to %s", url, size / 1e9, config.key(key))
     digest = hashlib.sha256()
     progress = _Progress("planet", size, "bytes")
-    with MultipartUpload(
-        s3,
-        config.bucket,
+    with s3.open_upload(
         config.key(key),
-        "application/vnd.pmtiles",
-        planet_part_size(size),
+        content_type="application/vnd.pmtiles",
+        part_size=planet_part_size(size),
         metadata={"sha256": expected},
     ) as upload:
         for chunk in _stream(http, url, size, etag):
@@ -507,12 +613,12 @@ def _copy_planet(
     try:
         _check_planet(s3, config, key)
     except Exception:
-        s3.delete_object(Bucket=config.bucket, Key=config.key(key))
+        s3.delete(config.key(key))
         raise
 
 
 def update_planet(
-    http: httpx.Client, s3: Any, config: MapConfig, current: dict[str, Any] | None
+    http: httpx.Client, s3: MapBucket, config: MapConfig, current: dict[str, Any] | None
 ) -> dict[str, Any]:
     index = _get(http, f"{config.source_url}/files.txt").text
     version = latest_version(index, config.area, config.planet_version)
@@ -521,7 +627,7 @@ def update_planet(
         current
         and current.get("key") == key
         and current.get("area") == config.area
-        and _exists(s3, config.bucket, config.key(key))
+        and s3.exists(config.key(key))
     ):
         logger.info("planet: %s is current", version)
         return current
@@ -534,7 +640,7 @@ def update_planet(
         raise MapUpdateError(f"HEAD {url}: {head.status_code}, no size")
     size = int(head.headers["content-length"])
     osm_date = http.get(f"{folder}/osm_date")
-    if _stored_sha256(s3, config.bucket, config.key(key)) == expected:
+    if s3.stored_sha256(config.key(key)) == expected:
         logger.info("planet: %s is already in the bucket", version)
         _check_planet(s3, config, key)
     else:
@@ -553,14 +659,14 @@ def _is_png(data: bytes) -> bool:
     return data.startswith(b"\x89PNG\r\n\x1a\n")
 
 
-def update_sprite(http: httpx.Client, s3: Any, config: MapConfig) -> dict[str, Any]:
+def update_sprite(http: httpx.Client, s3: MapBucket, config: MapConfig) -> dict[str, Any]:
     sprite_url = _get(http, SPRITE_STYLE_URL).json().get("sprite")
     match = re.fullmatch(re.escape(SPRITE_URL_PREFIX) + r"(ofm_\w+)/ofm", str(sprite_url))
     if not match:
         raise MapUpdateError(f"unexpected sprite URL in {SPRITE_STYLE_URL}: {sprite_url}")
     key = f"sprite/{match.group(1)}/ofm"
     folder = key.rsplit("/", 1)[0]
-    if all(_exists(s3, config.bucket, config.key(f"{folder}/{name}")) for name in SPRITE_FILES):
+    if all(s3.exists(config.key(f"{folder}/{name}")) for name in SPRITE_FILES):
         logger.info("sprite: %s is current", key)
         return {"key": key}
 
@@ -573,12 +679,11 @@ def update_sprite(http: httpx.Client, s3: Any, config: MapConfig) -> dict[str, A
         if not valid or not data:
             raise MapUpdateError(f"sprite {name}: not a valid file")
     for name, data in files.items():
-        s3.put_object(
-            Bucket=config.bucket,
-            Key=config.key(f"{folder}/{name}"),
-            Body=data,
-            ContentType=SPRITE_FILES[name],
-            CacheControl=IMMUTABLE,
+        s3.put_bytes(
+            config.key(f"{folder}/{name}"),
+            data,
+            content_type=SPRITE_FILES[name],
+            cache_control=IMMUTABLE,
         )
     logger.info("sprite: copied %s", key)
     return {"key": key}
@@ -604,7 +709,7 @@ def _fetch_tile(http: httpx.Client, template: str, tile_id: int) -> bytes:
 
 def build_raster_archive(
     http: httpx.Client,
-    s3: Any,
+    s3: MapBucket,
     config: MapConfig,
     *,
     key: str,
@@ -621,8 +726,10 @@ def build_raster_archive(
     total = (4 ** (max_zoom + 1) - 1) // 3
     progress = _Progress(name, total, "tiles")
     with (
-        MultipartUpload(
-            s3, config.bucket, config.key(key), "application/vnd.pmtiles", MIN_PART_SIZE
+        s3.open_upload(
+            config.key(key),
+            content_type="application/vnd.pmtiles",
+            part_size=MIN_PART_SIZE,
         ) as upload,
         ThreadPoolExecutor(FETCH_WORKERS) as pool,
     ):
@@ -653,7 +760,7 @@ def build_raster_archive(
 
 def update_raster(
     http: httpx.Client,
-    s3: Any,
+    s3: MapBucket,
     config: MapConfig,
     *,
     field: str,
@@ -662,7 +769,7 @@ def update_raster(
     max_zoom: int,
 ) -> dict[str, Any]:
     """A raster archive that never changes upstream: built once per max zoom, then checked."""
-    if _exists(s3, config.bucket, config.key(key)):
+    if s3.exists(config.key(key)):
         logger.info("%s: %s is in place", field, key)
     else:
         logger.info("%s: building %s, zooms 0 to %d", field, key, max_zoom)
@@ -677,36 +784,31 @@ def update_raster(
             attribution=ATTRIBUTION[field],
         )
     try:
-        check_archive(s3, config.bucket, config.key(key), tile_type=TileType.PNG, max_zoom=max_zoom)
+        check_archive(s3, config.key(key), tile_type=TileType.PNG, max_zoom=max_zoom)
     except MapUpdateError:
-        s3.delete_object(Bucket=config.bucket, Key=config.key(key))
+        s3.delete(config.key(key))
         raise
     return {"key": key, "max_zoom": max_zoom}
 
 
-def read_latest(s3: Any, config: MapConfig) -> dict[str, Any] | None:
-    try:
-        body = s3.get_object(Bucket=config.bucket, Key=config.key(LATEST_KEY))["Body"].read()
-    except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") in NOT_FOUND_CODES:
-            return None
-        raise
+def read_latest(s3: MapBucket, config: MapConfig) -> dict[str, Any] | None:
+    body = s3.read_bytes(config.key(LATEST_KEY))
+    if body is None:
+        return None
     latest: dict[str, Any] = json.loads(body)
     return latest
 
 
-def apply_retention(s3: Any, config: MapConfig, protected: set[str]) -> list[str]:
+def apply_retention(s3: MapBucket, config: MapConfig, protected: set[str]) -> list[str]:
     """Deletes the planets past the newest ``keep_planets``, never one in ``protected``."""
     prefix = config.key("planet/")
-    keys: list[str] = []
-    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=config.bucket, Prefix=prefix):
-        keys.extend(obj["Key"].removeprefix(config.key("")) for obj in page.get("Contents", []))
+    keys = [key.removeprefix(config.key("")) for key in s3.list_keys(prefix)]
     planets = sorted(
         (key for key in keys if re.fullmatch(r"planet/[\w-]+\.pmtiles", key)), reverse=True
     )
     doomed = [key for key in planets[config.keep_planets :] if key not in protected]
     for key in doomed:
-        s3.delete_object(Bucket=config.bucket, Key=config.key(key))
+        s3.delete(config.key(key))
         logger.info("retention: deleted %s", key)
     return doomed
 
@@ -715,7 +817,7 @@ def run(
     config: MapConfig,
     *,
     http: httpx.Client,
-    s3: Any,
+    s3: MapBucket,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict[str, Any]:
     """One pass. Raises ``MapUpdateError`` (or a storage error) with ``latest.json`` untouched."""
@@ -750,12 +852,11 @@ def run(
         latest = current
     else:
         latest = {**latest, "updated_at": now().isoformat(timespec="seconds")}
-        s3.put_object(
-            Bucket=config.bucket,
-            Key=config.key(LATEST_KEY),
-            Body=json.dumps(latest, indent=2).encode(),
-            ContentType="application/json",
-            CacheControl="no-cache",
+        s3.put_bytes(
+            config.key(LATEST_KEY),
+            json.dumps(latest, indent=2).encode(),
+            content_type="application/json",
+            cache_control="no-cache",
         )
         logger.info("latest.json now names planet %s", planet["version"])
 

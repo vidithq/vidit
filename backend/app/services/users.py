@@ -10,7 +10,6 @@ from __future__ import annotations
 import uuid
 from typing import Any, Literal, Protocol
 
-from fastapi import UploadFile
 from sqlalchemy.orm import Session
 
 from app.errors import CodedError
@@ -98,9 +97,11 @@ def _sweep_replaced_avatar(url: str | None) -> None:
     sweep_keys([key], context="avatar replaced")
 
 
-async def set_avatar[Owner: ProfileOwner](db: Session, *, owner: Owner, file: UploadFile) -> Owner:
+def set_avatar[Owner: ProfileOwner](
+    db: Session, *, owner: Owner, data: bytes, content_type: str | None
+) -> Owner:
     try:
-        result = await upload_avatar_image(file, owner.id)
+        result = upload_avatar_image(data, content_type, owner.id)
     except ValueError as exc:
         raise AvatarError(str(exc)) from exc
 

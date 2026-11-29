@@ -6,8 +6,8 @@ coordinate but no media, so a ``detected`` row lands with zero S3 work.
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
+import time
 import uuid
 
 import pytest
@@ -79,7 +79,7 @@ def _post(author, archive: bytes):
 
 
 def _drain(db) -> int:
-    return asyncio.run(archive_jobs.run_once(db))
+    return archive_jobs.run_once(db)
 
 
 def _import(author, db, archive: bytes) -> dict:
@@ -330,7 +330,7 @@ def test_worker_fails_a_job_whose_owner_has_no_linked_handle(db, author, sent_em
 
 
 def test_failed_run_lands_failed_and_notifies(db, author, sent_emails, monkeypatch):
-    async def _boom(*args, **kwargs):
+    def _boom(*args, **kwargs):
         raise RuntimeError("backfill exploded")
 
     monkeypatch.setattr(archive_jobs, "backfill_from_archive", _boom)
@@ -380,24 +380,18 @@ def test_worker_heartbeat_restamps_started_at(db, author, sent_emails, monkeypat
 
     monkeypatch.setattr(archive_jobs, "HEARTBEAT_INTERVAL", timedelta(milliseconds=10))
 
-    async def _slow_backfill(*args, **kwargs):
-        await asyncio.sleep(0.08)  # several heartbeat ticks
+    def _slow_backfill(*args, **kwargs):
+        time.sleep(0.08)  # several heartbeat ticks
         raise RuntimeError("stop after heartbeats")
 
     monkeypatch.setattr(archive_jobs, "backfill_from_archive", _slow_backfill)
     accepted = _post(author, zip_bytes({"tweets.js": _TWEETS}))
     job = db.get(ArchiveImportJob, uuid.UUID(accepted.json()["id"]))
 
-    claimed_at = None
-
-    async def _run():
-        nonlocal claimed_at
-        claimed = archive_jobs.claim_next(db)
-        claimed_at = claimed.started_at
-        with contextlib.suppress(RuntimeError):
-            await archive_jobs.process(db, claimed)
-
-    asyncio.run(_run())
+    claimed = archive_jobs.claim_next(db)
+    claimed_at = claimed.started_at
+    with contextlib.suppress(RuntimeError):
+        archive_jobs.process(db, claimed)
     db.expire_all()
     refreshed = db.get(ArchiveImportJob, job.id)
     assert refreshed.started_at is not None and claimed_at is not None

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from dataclasses import dataclass
 from typing import Annotated
@@ -184,7 +183,7 @@ async def _read_raw_osa_import(request: Request) -> _RawOsaImport:
     return _RawOsaImport(content_type=content_type, raw=None)
 
 
-# Plain ``def`` plus ``asyncio.run``, matching ``routers/uploads.py`` so DB work stays in FastAPI's threadpool.
+# Plain ``def`` so DB work stays in FastAPI's threadpool.
 @router.post("/osa/import", response_model=OsaImportResult)
 @limiter.limit("10/minute")
 def import_osa(
@@ -229,11 +228,9 @@ def import_osa(
             "Send application/json, application/zip, or multipart/form-data with a file part."
         )
 
-    return asyncio.run(
-        osa_service.import_osa_payload(
-            db,
-            parsed=parsed,
-            current_user=current_user,
-            conflict_id=resolved_conflict_id,
-        )
+    return osa_service.import_osa_payload(
+        db,
+        parsed=parsed,
+        current_user=current_user,
+        conflict_id=resolved_conflict_id,
     )

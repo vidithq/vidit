@@ -8,7 +8,6 @@ import uuid
 from datetime import date
 from io import BytesIO
 
-import pytest
 from PIL import Image
 
 from app.models.event import STATUS_DETECTED, Event
@@ -204,8 +203,7 @@ def test_site_create_carries_mime_and_original_sha256(author):
     assert media["original_sha256"] == hashlib.sha256(raw).hexdigest()
 
 
-@pytest.mark.asyncio
-async def test_detection_import_populates_and_preserves_original_sha256_and_mime(db, author):
+def test_detection_import_populates_and_preserves_original_sha256_and_mime(db, author):
     src_raw = _exif_jpeg()
     prf_raw = _exif_jpeg()
     files = {
@@ -213,7 +211,7 @@ async def test_detection_import_populates_and_preserves_original_sha256_and_mime
         "https://pbs.twimg.com/media/prf.jpg": (prf_raw, "image/jpeg"),
     }
 
-    async def fetch_media(parsed: ParsedMedia) -> tuple[bytes, str] | None:
+    def fetch_media(parsed: ParsedMedia) -> tuple[bytes, str] | None:
         return files.get(parsed.remote_url)
 
     detection = Detection(
@@ -231,7 +229,7 @@ async def test_detection_import_populates_and_preserves_original_sha256_and_mime
         proof_text="Evidence",
     )
 
-    outcome = await persist_detections(
+    outcome = persist_detections(
         db,
         owner=author,
         resolution=Resolution(detections=[detection], refusals={}),
@@ -264,7 +262,7 @@ async def test_detection_import_populates_and_preserves_original_sha256_and_mime
         proof_media=[ParsedMedia(kind="image", remote_url="https://pbs.twimg.com/media/prf.jpg")],
         proof_text="Evidence",
     )
-    reimport = await persist_detections(
+    reimport = persist_detections(
         db,
         owner=author,
         resolution=Resolution(detections=[updated_detection], refusals={}),

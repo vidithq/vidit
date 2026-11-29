@@ -17,7 +17,7 @@ from app.core.urls import safe_link_href
 from app.services.storage import LOCAL_STORAGE_URL_PREFIX
 
 # Every tag but ``img``, which only a proof carries.
-_TEXT_TAGS = frozenset(
+TEXT_TAGS = frozenset(
     {
         "p",
         "h2",
@@ -143,7 +143,7 @@ def _clean(html: str, *, allow_images: bool) -> str:
 
     cleaned = nh3.clean(
         html,
-        tags=_TEXT_TAGS | {"img"} if allow_images else _TEXT_TAGS,
+        tags=TEXT_TAGS | {"img"} if allow_images else TEXT_TAGS,
         clean_content_tags={"script", "style"},
         attributes=_ATTRIBUTES,
         attribute_filter=attribute_filter,

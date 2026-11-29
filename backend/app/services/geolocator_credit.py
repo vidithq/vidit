@@ -31,7 +31,7 @@ from app.schemas.user import AuthorRef
 from app.services import notifications
 from app.services.permissions import ensure_owner
 from app.services.row_locks import lock_live_event
-from app.services.users import get_live_by_username
+from app.services.users import UserNotFoundError, get_live_by_username
 
 
 class GeolocatorCreditError(CodedError):
@@ -43,11 +43,6 @@ class GeolocatorCreditError(CodedError):
 class EventNotPublishedError(GeolocatorCreditError):
     code = "invalid_state"
     status_code = 409
-
-
-class InviteeNotFoundError(GeolocatorCreditError):
-    code = "user_not_found"
-    status_code = 404
 
 
 class AlreadyGeolocatorError(GeolocatorCreditError):
@@ -160,7 +155,7 @@ def _stage_invite(db: Session, *, geo: Event, username: str) -> EventGeolocator:
     _require_published(geo)
     invitee = get_live_by_username(db, username)
     if invitee is None:
-        raise InviteeNotFoundError("No analyst with that username")
+        raise UserNotFoundError("No analyst with that username")
     row = _state(db, geo.id, invitee.id)
     if invitee.id == geo.owner_id or (row is not None and row.state == "active"):
         raise AlreadyGeolocatorError("This analyst is already a geolocator of this event")

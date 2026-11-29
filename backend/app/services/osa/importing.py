@@ -341,7 +341,7 @@ def _track_uploaded_keys(uploaded_keys: list[str], result: UploadResult) -> None
     uploaded_keys.extend(result.derivative_keys)
 
 
-async def _store_package_media(
+def _store_package_media(
     media_doc: Mapping[str, Any],
     *,
     package_files: Mapping[str, bytes],
@@ -372,9 +372,9 @@ async def _store_package_media(
 
     try:
         if role == "proof":
-            result = await upload_proof_bytes(raw, mime, user_id)
+            result = upload_proof_bytes(raw, mime, user_id)
         else:
-            result = await upload_source_bytes(raw, mime)
+            result = upload_source_bytes(raw, mime)
     except (ValueError, EvidenceProcessingError) as exc:
         warnings.append(f"{context_label}: could not store bundled file {sha256[:12]} ({exc}).")
         return None
@@ -452,7 +452,7 @@ def _resolve_conflicts_for_topics(
     return sorted(resolved.values(), key=lambda c: c.name)
 
 
-async def import_osa_payload(
+def import_osa_payload(
     db: Session,
     *,
     parsed: ParsedOsaInput,
@@ -591,7 +591,7 @@ async def import_osa_payload(
 
             media_doc = src_doc.get("media")
             if isinstance(media_doc, Mapping):
-                stored = await _store_package_media(
+                stored = _store_package_media(
                     media_doc,
                     package_files=package_files,
                     role="source",
@@ -672,7 +672,7 @@ async def import_osa_payload(
             for m_doc in proof_media_docs:
                 m_passive = _passive_media_fields(m_doc)
                 declared_sha = str(m_doc["sha256"]).lower()
-                stored = await _store_package_media(
+                stored = _store_package_media(
                     m_doc,
                     package_files=package_files,
                     role="proof",

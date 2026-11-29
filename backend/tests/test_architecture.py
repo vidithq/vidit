@@ -1,19 +1,26 @@
-"""AST-level architectural invariants for ``backend/app/``.
+"""AST-level architectural invariants for ``backend/app/`` and ``backend/scripts/``.
 
 Pure static checks requiring no database session:
 1. Acyclic module dependency graph (Tarjan SCCs of size 1 only).
 2. Unidirectional layer DAG: core -> models -> schemas -> services -> routers.
 3. No ``points_cache`` or ``SessionLocal`` imports/references inside ``app/routers/``.
-4. No ``.with_for_update(...)`` calls in ``app/services/`` outside ``row_locks.py`` and queue claimers.
+4. No ``.with_for_update(...)`` calls in ``app/services/`` outside ``row_locks.py`` and
+   ``notification_delivery.py``.
 5. No raw ``nh3.clean`` calls outside ``app/services/sanitize.py``.
+6. No ``asyncio.run`` or ``asyncio.to_thread`` calls in ``app/``.
+7. No private (``_``-prefixed) imports from ``app.*`` in ``backend/scripts/``.
+8. No duplicate ``(code, status_code)`` pairs on ``CodedError`` subclasses outside the
+   explicit shared-vocabulary allowlist.
 """
 
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from pathlib import Path
 
 APP_ROOT = Path(__file__).resolve().parent.parent / "app"
+SCRIPTS_ROOT = APP_ROOT.parent / "scripts"
 
 LAYERS: dict[str, int] = {
     "app.core": 0,
@@ -26,9 +33,16 @@ LAYERS: dict[str, int] = {
 WITH_FOR_UPDATE_ALLOWLIST = frozenset(
     {
         "app.services.row_locks",
-        "app.services.archive_jobs",
-        "app.services.bot",
         "app.services.notification_delivery",
+    }
+)
+
+DUPLICATE_CODED_ERROR_ALLOWLIST = frozenset(
+    {
+        "invalid_state",
+        "already_invited",
+        "invite_not_found",
+        "archive_too_large",
     }
 )
 
@@ -208,3 +222,153 @@ def test_raw_nh3_clean_restricted_to_sanitize() -> None:
             ):
                 offenders.append((mod, node.lineno))
     assert offenders == [], f"Raw nh3.clean outside app.services.sanitize: {offenders}"
+
+
+def test_no_asyncio_run_or_to_thread_in_app() -> None:
+    banned = {"run", "to_thread"}
+    offenders: list[tuple[str, int, str]] = []
+    for mod, path in _discover_modules().items():
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "asyncio":
+                for alias in node.names:
+                    if alias.name in banned:
+                        offenders.append((mod, node.lineno, alias.name))
+            elif (
+                isinstance(node, ast.Attribute)
+                and node.attr in banned
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "asyncio"
+            ):
+                offenders.append((mod, node.lineno, f"asyncio.{node.attr}"))
+    assert offenders == [], f"Forbidden asyncio.run / asyncio.to_thread in app/: {offenders}"
+
+
+def test_scripts_never_import_private_app_symbols() -> None:
+    offenders: list[tuple[str, int, str, str]] = []
+    for path in sorted(SCRIPTS_ROOT.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        rel = str(path.relative_to(SCRIPTS_ROOT.parent))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.ImportFrom)
+                and node.module
+                and (node.module == "app" or node.module.startswith("app."))
+            ):
+                for alias in node.names:
+                    if alias.name.startswith("_"):
+                        offenders.append((rel, node.lineno, node.module, alias.name))
+    assert offenders == [], f"Private imports from app.* in scripts/: {offenders}"
+
+
+def _class_literal_attr(node: ast.ClassDef, attr: str) -> str | int | None:
+    for stmt in node.body:
+        if isinstance(stmt, ast.Assign):
+            targets = stmt.targets
+            value = stmt.value
+        elif isinstance(stmt, ast.AnnAssign):
+            targets = [stmt.target]
+            value = stmt.value
+        else:
+            continue
+        if (
+            value is not None
+            and any(isinstance(t, ast.Name) and t.id == attr for t in targets)
+            and isinstance(value, ast.Constant)
+            and isinstance(value.value, str | int)
+        ):
+            return value.value
+    return None
+
+
+def _import_aliases(
+    mod: str, path: Path, tree: ast.Module
+) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
+    is_pkg = path.name == "__init__.py"
+    pkg_parts = mod.split(".") if is_pkg else mod.split(".")[:-1]
+    symbol_map: dict[str, tuple[str, str]] = {}
+    module_map: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                module_map[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom):
+            if node.level > 0:
+                base_parts = pkg_parts[: len(pkg_parts) - node.level + 1]
+                target_mod = (
+                    ".".join([*base_parts, node.module]) if node.module else ".".join(base_parts)
+                )
+            else:
+                target_mod = node.module or ""
+            for alias in node.names:
+                local = alias.asname or alias.name
+                symbol_map[local] = (target_mod, alias.name)
+    return symbol_map, module_map
+
+
+def test_no_duplicate_coded_error_pairs_outside_allowlist() -> None:
+    class_info: dict[tuple[str, str], tuple[list[tuple[str, str]], str | None, int | None]] = {}
+    for mod, path in _discover_modules().items():
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        symbol_map, module_map = _import_aliases(mod, path, tree)
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            bases: list[tuple[str, str]] = []
+            for base in node.bases:
+                if isinstance(base, ast.Name):
+                    bases.append(symbol_map.get(base.id, (mod, base.id)))
+                elif isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name):
+                    target_mod = module_map.get(base.value.id)
+                    if target_mod:
+                        bases.append((target_mod, base.attr))
+            raw_code = _class_literal_attr(node, "code")
+            raw_status = _class_literal_attr(node, "status_code")
+            class_info[(mod, node.name)] = (
+                bases,
+                raw_code if isinstance(raw_code, str) else None,
+                raw_status
+                if isinstance(raw_status, int) and not isinstance(raw_status, bool)
+                else None,
+            )
+
+    root = ("app.errors", "CodedError")
+    is_coded_cache: dict[tuple[str, str], bool] = {root: True}
+
+    def is_coded(cls_id: tuple[str, str]) -> bool:
+        if cls_id in is_coded_cache:
+            return is_coded_cache[cls_id]
+        is_coded_cache[cls_id] = False
+        info = class_info.get(cls_id)
+        if info is None:
+            return False
+        res = any(is_coded(base) for base in info[0])
+        is_coded_cache[cls_id] = res
+        return res
+
+    def resolve_status(cls_id: tuple[str, str]) -> int | None:
+        info = class_info.get(cls_id)
+        if info is None:
+            return None
+        if info[2] is not None:
+            return info[2]
+        for base in info[0]:
+            st = resolve_status(base)
+            if st is not None:
+                return st
+        return None
+
+    seen_pairs: dict[tuple[str, int], list[str]] = defaultdict(list)
+    for cls_id, (_bases, code, _status) in sorted(class_info.items()):
+        if cls_id == root or not is_coded(cls_id) or code is None:
+            continue
+        status = resolve_status(cls_id)
+        if status is not None:
+            seen_pairs[(code, status)].append(f"{cls_id[0]}.{cls_id[1]}")
+
+    duplicates = {
+        pair: classes
+        for pair, classes in seen_pairs.items()
+        if len(classes) > 1 and pair[0] not in DUPLICATE_CODED_ERROR_ALLOWLIST
+    }
+    assert duplicates == {}, f"Duplicate (code, status_code) CodedError classes: {duplicates}"

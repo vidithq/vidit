@@ -48,6 +48,7 @@ from app.schemas.organization import OrganizationRef
 from app.schemas.user import AuthorRef
 from app.services import notifications
 from app.services.approvals import (
+    AlreadyApprovedError,
     approved_organization_ids,
     approved_reviewer_ids,
     ever_credited,
@@ -59,13 +60,16 @@ from app.services.event_filters import (
     visible_events,
 )
 from app.services.organizations import (
-    OrganizationNotFoundError as OrganizationLookupNotFoundError,
+    OrganizationNotFoundError,
+    is_organization_member,
+    live_manager_ids,
+    live_member_ids,
 )
 from app.services.organizations import (
     get_by_slug as get_organization_by_slug,
 )
-from app.services.organizations import is_organization_member, live_manager_ids, live_member_ids
 from app.services.row_locks import lock_live_event
+from app.services.users import UserNotFoundError
 
 MAX_TARGET_SUGGESTIONS = 20
 # After a decline, the same requester waits this long before asking the same target about the
@@ -89,16 +93,6 @@ class NotAGeolocatorError(ApprovalRequestError):
     status_code = 403
 
 
-class TargetNotFoundError(ApprovalRequestError):
-    code = "user_not_found"
-    status_code = 404
-
-
-class OrganizationNotFoundError(ApprovalRequestError):
-    code = "organization_not_found"
-    status_code = 404
-
-
 class TargetIsGeolocatorError(ApprovalRequestError):
     code = "target_is_geolocator"
     status_code = 403
@@ -107,11 +101,6 @@ class TargetIsGeolocatorError(ApprovalRequestError):
 class RequestsNotAcceptedError(ApprovalRequestError):
     code = "requests_not_accepted"
     status_code = 403
-
-
-class TargetAlreadyReviewedError(ApprovalRequestError):
-    code = "already_approved"
-    status_code = 409
 
 
 class AlreadyRequestedError(ApprovalRequestError):
@@ -412,7 +401,7 @@ def _exact_refusal(db: Session, *, geo: Event, requester: User, exact: str) -> s
             _check_organization_target(
                 db, geo=geo, requester=requester, slug=slug, check_audience=False
             )
-    except ApprovalRequestError as exc:
+    except CodedError as exc:
         return str(exc)
     return None
 
@@ -454,7 +443,7 @@ def _check_standing(
     if audience is not None and not db.scalar(audience):
         raise RequestsNotAcceptedError(REFUSAL_MESSAGE)
     if db.scalar(select(exists(reviewed))):
-        raise TargetAlreadyReviewedError(reviewed_message)
+        raise AlreadyApprovedError(reviewed_message)
     if db.scalar(select(_sent(geo, requester, to))):
         raise AlreadyRequestedError(f"You already asked this {noun} to approve this event")
     if db.scalar(select(_sent(geo, requester, to, declined=True))):
@@ -466,7 +455,7 @@ def _check_analyst_target(
 ) -> User:
     target = db.query(User).filter(owner_username_matches(username), User.is_live).first()
     if target is None:
-        raise TargetNotFoundError("No analyst with that username")
+        raise UserNotFoundError("No analyst with that username")
     if ever_credited(db, geo=geo, user_id=target.id):
         raise TargetIsGeolocatorError(
             "A geolocator of this event, current or former, cannot review it"
@@ -495,7 +484,7 @@ def _check_organization_target(
 ) -> Organization:
     try:
         org = get_organization_by_slug(db, slug)
-    except OrganizationLookupNotFoundError as exc:
+    except OrganizationNotFoundError as exc:
         raise OrganizationNotFoundError("No organization with that slug") from exc
     if not db.scalar(
         select(_can_act_for(geo)).select_from(Organization).where(Organization.id == org.id)

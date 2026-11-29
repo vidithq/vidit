@@ -48,8 +48,8 @@ from app.services.users import (
     UserNotFoundError,
     XHandleConflictError,
     apply_profile_update,
+    assert_x_handle_free,
     get_live_by_username,
-    x_handle_holder,
 )
 
 
@@ -281,11 +281,8 @@ def create_organization(db: Session, *, actor: User, body: OrganizationCreate) -
         is not None
     ):
         raise SlugTakenError("An organization already uses this slug")
-    holder = x_handle_holder(db, body.x_handle) if body.x_handle is not None else None
-    if holder == "organization":
-        raise XHandleConflictError("X handle already linked to another organization")
-    if holder == "analyst":
-        raise XHandleConflictError("X handle already linked to an analyst")
+    if body.x_handle is not None:
+        assert_x_handle_free(db, body.x_handle)
 
     org = Organization(
         slug=body.slug, name=body.name, x_handle=body.x_handle, created_by_id=actor.id

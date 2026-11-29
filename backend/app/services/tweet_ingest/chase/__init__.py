@@ -1,8 +1,4 @@
-"""Chase the footage a post points at: one module per technology, one dispatcher.
-
-Each technology module exposes ``chase(target, *, client) -> ChaseResult`` and answers
-``no_target`` for hosts it does not serve.
-"""
+"""Chase the footage a post points at: one dispatcher and shared embed HTTP helpers."""
 
 from __future__ import annotations
 
@@ -12,14 +8,56 @@ import logging
 import httpx
 
 from ..errors import TweetImportError
-from ..records import ChaseResult, TweetRecord
+from ..records import ChaseResult, ParsedMedia, SourcePost, TweetRecord
 from ..resolve import sole_candidate
-from ..retry import is_transient
-from . import telegram, tiktok, x
+from ..retry import is_transient, retrying
+from ..syndication import USER_AGENT, fetch_syndication, http_get, source_post
+from ..urls import x_status_id
+from . import telegram, tiktok
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["chase_post", "chase_thread"]
+
+
+def get_page(url: str, *, client: httpx.Client | None) -> httpx.Response:
+    """One GET of ``url`` under the retry schedule, any status but a transient one.
+
+    Redirects are not followed: each chaser's URL gate vets only the first hop,
+    so a 3xx comes back for the caller to read or refuse.
+    """
+    headers = {"User-Agent": USER_AGENT, "Accept": "text/html"}
+    return retrying(lambda: http_get(url, headers=headers, client=client), what=url)
+
+
+def read_page(url: str, *, client: httpx.Client | None) -> str | None:
+    """The page at ``url``, ``None`` unless it answered 200 (a 3xx reads as unavailable)."""
+    resp = get_page(url, client=client)
+    return resp.text if resp.status_code == 200 else None
+
+
+def embed_result(target: str, posted_at: str | None, media: list[ParsedMedia]) -> ChaseResult:
+    """``chased`` with at least a date or media, else ``not_accessible``.
+
+    ``url`` is the target as written: the resolution matches it back to the declared link.
+    """
+    if posted_at is None and not media:
+        return ChaseResult(outcome="not_accessible")
+    return ChaseResult(
+        outcome="chased", post=SourcePost(url=target, posted_at=posted_at, media=media)
+    )
+
+
+def _chase_x(target: str, *, client: httpx.Client | None = None) -> ChaseResult:
+    """The X status ``target`` (a bare id or a status URL) read through syndication."""
+    # ``isdigit`` alone accepts any Unicode decimal digit, which X cannot read.
+    status_id = target if target.isascii() and target.isdigit() else x_status_id(target)
+    if status_id is None:
+        return ChaseResult(outcome="no_target")
+    post = source_post(fetch_syndication(status_id, client=client), status_id)
+    if post is None:
+        return ChaseResult(outcome="not_accessible")
+    return ChaseResult(outcome="chased", post=post)
 
 
 def chase_post(target: str, *, client: httpx.Client | None = None) -> ChaseResult:
@@ -30,10 +68,23 @@ def chase_post(target: str, *, client: httpx.Client | None = None) -> ChaseResul
     must never fail the ingestion, and a throttled or unanswered upstream reads
     ``transient_failure``. ``client`` is for tests (a ``MockTransport``).
     """
-    # Looked up per call, so a test can patch one chaser.
-    for chaser in (x.chase, telegram.chase, tiktok.chase):
+    chasers = (
+        lambda: _chase_x(target, client=client),
+        lambda: telegram.chase(
+            target,
+            read_page=lambda url: read_page(url, client=client),
+            embed_result=embed_result,
+        ),
+        lambda: tiktok.chase(
+            target,
+            get_page=lambda url: get_page(url, client=client),
+            read_page=lambda url: read_page(url, client=client),
+            embed_result=embed_result,
+        ),
+    )
+    for chaser in chasers:
         try:
-            chased = chaser(target, client=client)
+            chased = chaser()
         except TweetImportError as exc:
             return ChaseResult(
                 outcome="transient_failure" if is_transient(exc) else "not_accessible"

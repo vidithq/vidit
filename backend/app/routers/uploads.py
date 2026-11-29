@@ -1,4 +1,3 @@
-import asyncio
 import logging
 
 from fastapi import APIRouter, File, Form, Request, UploadFile, status
@@ -50,13 +49,10 @@ def create_upload(
     ``purpose="proof"`` stages an image referenced by ``storage_url`` in an event's ``proof``
     HTML, with no derivatives.
     """
-    rows = asyncio.run(
-        uploads_service.stage_upload(db, uploader=current_user, file=file, purpose=purpose)
-    )
+    rows = uploads_service.stage_upload(db, uploader=current_user, file=file, purpose=purpose)
     return [_upload_read(row) for row in rows]
 
 
-# ``def`` plus ``asyncio.run``, as ``import-from-tweet``: the chase and the download block.
 @router.post("/from-link", response_model=LinkUploadRead, status_code=status.HTTP_201_CREATED)
 @limiter.limit("30/minute")
 def create_upload_from_link(
@@ -64,10 +60,8 @@ def create_upload_from_link(
 ) -> LinkUploadRead:
     """Stage the file of a post link, as ``POST /uploads`` stages a picked one."""
     try:
-        row, post_media = asyncio.run(
-            uploads_service.stage_from_link(
-                db, uploader=current_user, url=body.url, index=body.index
-            )
+        row, post_media = uploads_service.stage_from_link(
+            db, uploader=current_user, url=body.url, index=body.index
         )
     except uploads_service.LinkImportError as exc:
         if exc.code == "upstream_busy":
@@ -82,9 +76,7 @@ def create_upload_from_proof(
     request: Request, body: UploadFromProof, current_user: CurrentUser, db: DB
 ) -> UploadRead:
     """Stage a copy of a proof image of an event you edit, as ``POST /uploads`` stages a file."""
-    row = asyncio.run(
-        uploads_service.stage_from_proof(
-            db, uploader=current_user, event_id=body.event_id, url=body.url
-        )
+    row = uploads_service.stage_from_proof(
+        db, uploader=current_user, event_id=body.event_id, url=body.url
     )
     return _upload_read(row)

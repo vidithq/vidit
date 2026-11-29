@@ -490,7 +490,7 @@ def test_a_chased_status_that_turns_out_to_be_the_analysts_own_is_dropped():
 
 
 def test_the_sole_telegram_candidate_is_chased_into_the_telegram_slot(monkeypatch):
-    def fake_chase(target: str, *, client=None) -> ChaseResult:
+    def fake_chase(target: str, **_kwargs) -> ChaseResult:
         assert target == _TG_URL
         return ChaseResult(
             outcome="chased",
@@ -515,7 +515,7 @@ def test_a_chase_that_found_nothing_reports_its_class_to_the_resolution(
     """The chase is fail-soft, but its outcome class travels on the record: only a transient
     failure is worth re-importing, and the resolution turns it into the detection's warning."""
     monkeypatch.setattr(
-        telegram_mod, "chase", lambda target, *, client=None: ChaseResult(outcome=outcome)
+        telegram_mod, "chase", lambda target, **_kwargs: ChaseResult(outcome=outcome)
     )
     with _client({_POST_ID: _linking_body(_TG_URL)}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
@@ -559,7 +559,7 @@ def test_the_sole_tiktok_candidate_is_chased_into_the_off_platform_slot(monkeypa
     monkeypatch.setattr(
         tiktok_mod,
         "chase",
-        lambda target, *, client=None: ChaseResult(outcome="chased", post=footage),
+        lambda target, **_kwargs: ChaseResult(outcome="chased", post=footage),
     )
     with _client({_POST_ID: _linking_body(tiktok)}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)

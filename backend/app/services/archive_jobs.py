@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Literal
 
 import sentry_sdk
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
@@ -25,6 +24,7 @@ from app.models.archive_import_job import ArchiveImportJob
 from app.models.user import User
 from app.services import email
 from app.services.detection import backfill_from_archive
+from app.services.row_locks import claim_retryable_job
 from app.services.storage import get_storage
 from app.services.tweet_ingest import archive_zip
 
@@ -132,40 +132,15 @@ def enqueue(
 
 
 def claim_next(db: Session) -> ArchiveImportJob | None:
-    """Claim the oldest runnable job, or ``None`` when the queue is drained.
-
-    Runnable: ``queued``, or ``running`` past the stale window (a worker died mid-job). The
-    commit publishes the ``running`` stamp and releases the row lock; the work runs unlocked
-    and the stale window guards a crash after this point.
-    """
-    while True:
-        now = datetime.now(UTC)
-        job = (
-            db.query(ArchiveImportJob)
-            .filter(
-                or_(
-                    ArchiveImportJob.status == "queued",
-                    (ArchiveImportJob.status == "running")
-                    & (ArchiveImportJob.started_at < now - STALE_RUNNING_AFTER),
-                )
-            )
-            .order_by(ArchiveImportJob.created_at)
-            .with_for_update(skip_locked=True)
-            .first()
-        )
-        if job is None:
-            return None
-        if job.attempt_count >= MAX_ATTEMPTS:
-            # Bury the poison row and keep looking (a loop, so a big backlog can't deepen the
-            # stack).
-            _fail(db, job, "attempt budget spent")
-            continue
-        job.status = "running"
-        job.attempt_count += 1
-        job.started_at = now
-        db.commit()
-        db.refresh(job)
-        return job
+    """Claim the oldest runnable job, or ``None`` when the queue is drained."""
+    return claim_retryable_job(
+        db,
+        ArchiveImportJob,
+        timestamp_col=ArchiveImportJob.started_at,
+        stale_after=STALE_RUNNING_AFTER,
+        max_attempts=MAX_ATTEMPTS,
+        on_exhausted=lambda session, job, _now: _fail(session, job, "attempt budget spent"),
+    )
 
 
 def _heartbeat_loop(job_id: uuid.UUID, stop: threading.Event) -> None:
@@ -189,7 +164,7 @@ def _heartbeat_loop(job_id: uuid.UUID, stop: threading.Event) -> None:
             hb.close()
 
 
-async def process(db: Session, job: ArchiveImportJob) -> None:
+def process(db: Session, job: ArchiveImportJob) -> None:
     """Run one claimed job to a terminal state.
 
     Downloads the staged zip, extracts it under the hardened allowlist, runs the backfill as the
@@ -242,7 +217,7 @@ async def process(db: Session, job: ArchiveImportJob) -> None:
                     job.detection_count = total
                     db.commit()
 
-            outcome = await backfill_from_archive(
+            outcome = backfill_from_archive(
                 db, owner=owner, archive_dir=archive_dir, chase=True, on_progress=stamp_progress
             )
     except Exception as exc:
@@ -316,12 +291,12 @@ def _fail(db: Session, job: ArchiveImportJob, error: str) -> None:
     )
 
 
-async def run_once(db: Session) -> int:
+def run_once(db: Session) -> int:
     """Drain the queue: claim and process until empty; return jobs handled."""
     handled = 0
     while (job := claim_next(db)) is not None:
         try:
-            await process(db, job)
+            process(db, job)
         except Exception:  # noqa: BLE001
             # ``process`` already landed the row and notified. Keep draining: one bad archive
             # must not starve the queue.

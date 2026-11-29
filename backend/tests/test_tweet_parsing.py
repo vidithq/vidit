@@ -477,24 +477,30 @@ def test_fetch_syndication_serves_a_tweet_typed_body_untouched():
 
 def test_cache_lru_evicts_oldest_when_full(monkeypatch):
     """The cache is bounded: a scraper could otherwise accumulate ~10k entries in hours."""
-    monkeypatch.setattr(syndication, "_CACHE_MAX_ENTRIES", 3)
-    syndication._cache_put("a", {"x": 1})
-    syndication._cache_put("b", {"x": 2})
-    syndication._cache_put("c", {"x": 3})
+    from app.cache import TTLCache
+
+    cache = TTLCache(ttl=3600, max_size=3)
+    monkeypatch.setattr(syndication, "_cache", cache)
+    cache.set("a", {"x": 1})
+    cache.set("b", {"x": 2})
+    cache.set("c", {"x": 3})
     # Touching ``a`` makes ``b`` the LRU entry.
-    assert syndication._cache_get("a") == {"x": 1}
-    syndication._cache_put("d", {"x": 4})
-    assert syndication._cache_get("b") is None
-    assert syndication._cache_get("a") == {"x": 1}
-    assert syndication._cache_get("c") == {"x": 3}
-    assert syndication._cache_get("d") == {"x": 4}
+    assert cache.get("a") == {"x": 1}
+    cache.set("d", {"x": 4})
+    assert cache.get("b") is None
+    assert cache.get("a") == {"x": 1}
+    assert cache.get("c") == {"x": 3}
+    assert cache.get("d") == {"x": 4}
 
 
 def test_cache_ttl_evicts_expired_on_get(monkeypatch):
     """Expired entries are not served even while still in the dict."""
-    monkeypatch.setattr(syndication, "_CACHE_TTL_S", 0.01)
-    syndication._cache_put("a", {"x": 1})
+    from app.cache import TTLCache
+
+    cache = TTLCache(ttl=0.01, max_size=16)
+    monkeypatch.setattr(syndication, "_cache", cache)
+    cache.set("a", {"x": 1})
     import time as _t
 
     _t.sleep(0.05)
-    assert syndication._cache_get("a") is None
+    assert cache.get("a") is None

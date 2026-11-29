@@ -9,7 +9,6 @@ and it dies with the account and at a password change or reset (:func:`revoke_al
 
 from __future__ import annotations
 
-import hmac
 import logging
 import secrets
 import uuid
@@ -135,7 +134,7 @@ def authenticate(db: Session, raw: str) -> ApiToken | None:
     row = db.scalar(
         select(ApiToken).options(joinedload(ApiToken.user)).where(ApiToken.token_hash == digest)
     )
-    if row is None or not hmac.compare_digest(row.token_hash, digest):
+    if row is None:
         return None
     user = row.user
     if not user.is_active or user.deleted_at is not None:

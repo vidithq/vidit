@@ -96,7 +96,7 @@ def _send_console(email: Email) -> None:
     print(body, flush=True)
 
 
-def _send_resend(email: Email) -> None:
+def _send_resend(email: Email, *, client: httpx.Client | None = None) -> None:
     if not settings.resend_api_key:
         raise EmailRejectedError("RESEND_API_KEY is empty but EMAIL_PROVIDER=resend")
 
@@ -110,13 +110,13 @@ def _send_resend(email: Email) -> None:
     if email.headers:
         payload["headers"] = dict(email.headers)
 
+    headers = {"Authorization": f"Bearer {settings.resend_api_key}"}
     try:
-        with httpx.Client(timeout=10.0) as client:
-            resp = client.post(
-                _RESEND_ENDPOINT,
-                json=payload,
-                headers={"Authorization": f"Bearer {settings.resend_api_key}"},
-            )
+        if client is None:
+            with httpx.Client(timeout=10.0) as own_client:
+                resp = own_client.post(_RESEND_ENDPOINT, json=payload, headers=headers)
+        else:
+            resp = client.post(_RESEND_ENDPOINT, json=payload, headers=headers)
     except httpx.HTTPError as exc:
         raise EmailSendError(f"transport error sending to Resend: {exc}") from exc
 
@@ -128,13 +128,13 @@ def _send_resend(email: Email) -> None:
         )
 
 
-def send(email: Email) -> None:
+def send(email: Email, *, client: httpx.Client | None = None) -> None:
     provider: Literal["console", "resend"] = settings.email_provider
     if provider == "console":
         _send_console(email)
         return
     if provider == "resend":
-        _send_resend(email)
+        _send_resend(email, client=client)
         return
     raise EmailSendError(f"unknown EMAIL_PROVIDER: {provider!r}")
 

@@ -7,18 +7,18 @@ nothing the reply does not.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import logging
 import uuid
 from collections import Counter
 from collections.abc import Iterable
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 
 import httpx
 import sentry_sdk
-from sqlalchemy import and_, func, or_
+from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -26,11 +26,13 @@ from app.config import settings
 from app.models.bot_mention import BotCatchUpCursor, BotMention, BotMentionOutcome
 from app.models.user import User
 from app.services.detection import Outcome, linked_owner, open_request, persist_detections
+from app.services.row_locks import claim_retryable_job
 from app.services.tweet_ingest import (
     COORDS_MISSING,
     POST_UNREADABLE,
     REFUSAL_MESSAGES,
     WARNING_MESSAGES,
+    ParsedMedia,
     TweetImportError,
     TweetNotAccessible,
     acquire_thread,
@@ -209,7 +211,7 @@ def _settled_before_queue(mention: Mention) -> bool:
     )
 
 
-async def _tag_is_inherited(mention: Mention, *, client: httpx.Client | None) -> bool:
+def _tag_is_inherited(mention: Mention, *, client: httpx.Client | None) -> bool:
     """Whether X wrote this mention's ``@ViditBot`` rather than its author.
 
     A mention that is not a reply, or whose tag sits past the prefix, is typed
@@ -223,13 +225,7 @@ async def _tag_is_inherited(mention: Mention, *, client: httpx.Client | None) ->
     parent_id = mention.in_reply_to_status_id
     if parent_id is None or not _tag_in_prefix_only(mention):
         return False
-    # Blocking network I/O, offloaded like the acquisition's.
-    return await asyncio.to_thread(
-        _parent_carries_tag,
-        parent_id,
-        mention.author_handle,
-        client=client,
-    )
+    return _parent_carries_tag(parent_id, mention.author_handle, client=client)
 
 
 # Ref length in the success reply: the UUID's first block, enough to find the
@@ -336,7 +332,7 @@ def _reply_within_budget(
     return None
 
 
-async def _process_mention(
+def _process_mention(
     db: Session,
     mention: Mention,
     *,
@@ -346,9 +342,7 @@ async def _process_mention(
     reply_allowed: bool,
 ) -> tuple[BotMentionOutcome, int, str | None, str | None]:
     try:
-        # Blocking I/O; offloaded to keep the event loop serving siblings.
-        acquired = await asyncio.to_thread(
-            acquire_thread,
+        acquired = acquire_thread(
             mention.tweet_id,
             handle=mention.author_handle,
             client=syndication_client,
@@ -366,21 +360,25 @@ async def _process_mention(
         if resolution.detections or resolution.requests:
             return "no_account", 0, None, None
         return "no_detection", 0, None, resolution.reason
-    assembled = await persist_detections(
+
+    def _fetch_media(parsed: ParsedMedia) -> tuple[bytes, str] | None:
+        return fetch_cdn_media(parsed, client=syndication_client)
+
+    assembled = persist_detections(
         db,
         owner=owner,
         resolution=resolution,
         via="bot",
-        fetch_media=fetch_cdn_media,
+        fetch_media=_fetch_media,
     )
     if assembled.reason == COORDS_MISSING and resolution.requests:
         # Footage and a source but no coordinate: open a request. A draft that
         # writes nothing falls through to the failure reply below.
-        opened = await open_request(
+        opened = open_request(
             db,
             owner=owner,
             draft=resolution.requests[0],
-            fetch_media=fetch_cdn_media,
+            fetch_media=_fetch_media,
         )
         if opened is not None and opened.created is not None:
             # Same budget as a detection's reply; a second allowance would
@@ -466,7 +464,7 @@ def _finish(
     db.commit()
 
 
-async def _process_claimed(
+def _process_claimed(
     db: Session,
     row_id: uuid.UUID,
     mention: Mention,
@@ -483,14 +481,14 @@ async def _process_claimed(
     created: int = 0
     reply_id: str | None = None
     verdict: BotMentionOutcome
-    if await _tag_is_inherited(mention, client=syndication_client):
+    if _tag_is_inherited(mention, client=syndication_client):
         # Unanswered, since a failure reply would refuse a tag nobody made.
         verdict = "inherited"
     else:
         # The one handle-to-account read: the detections' owner and the failure-reply gate.
         owner = linked_owner(db, mention.author_handle)
         try:
-            verdict, created, reply_id, failure_reason = await _process_mention(
+            verdict, created, reply_id, failure_reason = _process_mention(
                 db,
                 mention,
                 owner=owner,
@@ -647,41 +645,14 @@ def catch_up(db: Session, *, x_read_client: httpx.Client | None = None) -> BotRu
 
 
 def _claim(db: Session) -> BotMention | None:
-    """Claim the oldest claimable mention, or ``None`` when drained.
-
-    ``queued``, or ``running`` past :data:`STALE_RUNNING_AFTER` (a hard-killed worker's).
-    ``FOR UPDATE SKIP LOCKED`` like the archive jobs: the claim sets ``running``, bumps
-    ``attempt_count``, stamps ``processed_at`` and commits, so concurrent workers skip it.
-    Rows past the attempt budget land ``failed``.
-    """
-    while True:
-        now = datetime.now(UTC)
-        row = (
-            db.query(BotMention)
-            .filter(
-                or_(
-                    BotMention.status == "queued",
-                    and_(
-                        BotMention.status == "running",
-                        BotMention.processed_at < now - STALE_RUNNING_AFTER,
-                    ),
-                )
-            )
-            .order_by(BotMention.created_at)
-            .with_for_update(skip_locked=True)
-            .first()
-        )
-        if row is None:
-            return None
-        row.processed_at = now
-        if row.attempt_count >= _MAX_ATTEMPTS:
-            row.status = "failed"
-            db.commit()
-            continue
-        row.status = "running"
-        row.attempt_count += 1
-        db.commit()
-        return row
+    """Claim the oldest claimable mention, or ``None`` when drained."""
+    return claim_retryable_job(
+        db,
+        BotMention,
+        timestamp_col=BotMention.processed_at,
+        stale_after=STALE_RUNNING_AFTER,
+        max_attempts=_MAX_ATTEMPTS,
+    )
 
 
 def _mention_from_payload(payload: dict | None) -> Mention | None:
@@ -692,7 +663,7 @@ def _mention_from_payload(payload: dict | None) -> Mention | None:
         return None
 
 
-async def drain_mentions(
+def drain_mentions(
     db: Session,
     *,
     syndication_client: httpx.Client | None = None,
@@ -707,30 +678,35 @@ async def drain_mentions(
     """
     outcome = BotRunOutcome()
     budget = GestureBudget.from_ledger(db)
-    while (row := _claim(db)) is not None:
-        row_id = row.id
-        mention = _mention_from_payload(row.payload)
-        if mention is None:
-            logger.warning("Dropping malformed mention %s: %r", row_id, row.payload)
-            row.status = "failed"
-            db.commit()
-            continue
-        outcome.mentions_processed += 1
-        try:
-            await _process_claimed(
-                db,
-                row_id,
-                mention,
-                syndication_client=syndication_client,
-                x_write_client=x_write_client,
-                budget=budget,
-                outcome=outcome,
-            )
-        except Exception:
-            db.rollback()
-            fresh = db.get(BotMention, row_id)
-            if fresh is not None:
-                fresh.status = "queued"
+    with ExitStack() as stack:
+        syn_client = syndication_client or stack.enter_context(
+            httpx.Client(timeout=20.0, follow_redirects=False)
+        )
+        write_client = x_write_client or stack.enter_context(httpx.Client(timeout=15.0))
+        while (row := _claim(db)) is not None:
+            row_id = row.id
+            mention = _mention_from_payload(row.payload)
+            if mention is None:
+                logger.warning("Dropping malformed mention %s: %r", row_id, row.payload)
+                row.status = "failed"
                 db.commit()
-            raise
+                continue
+            outcome.mentions_processed += 1
+            try:
+                _process_claimed(
+                    db,
+                    row_id,
+                    mention,
+                    syndication_client=syn_client,
+                    x_write_client=write_client,
+                    budget=budget,
+                    outcome=outcome,
+                )
+            except Exception:
+                db.rollback()
+                fresh = db.get(BotMention, row_id)
+                if fresh is not None:
+                    fresh.status = "queued"
+                    db.commit()
+                raise
     return outcome

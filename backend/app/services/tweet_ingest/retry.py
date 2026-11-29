@@ -1,15 +1,13 @@
 """The retry policy every outgoing fetch of the ingestion shares.
 
-:func:`retrying` blocks on purpose: every sync caller already runs off the
-event loop. :func:`retrying_async` serves the async CDN media fetch.
+:func:`retrying` blocks on purpose: every sync caller runs in a worker thread.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 
 from .errors import TweetImportError, TweetUpstreamBusy, TweetUpstreamUnreachable
 
@@ -86,29 +84,6 @@ def retrying[T](call: Callable[[], T], *, what: str) -> T:
         raise
 
 
-async def retrying_async[T](call: Callable[[], Awaitable[T]], *, what: str) -> T:
-    """:func:`retrying` for an awaitable ``call``, pausing off the event loop."""
-    slept = 0.0
-    for retry in range(ATTEMPTS - 1):
-        try:
-            return await call()
-        except TweetImportError as exc:
-            wait = _pause(exc, retry=retry, slept=slept)
-            if wait is None:
-                raise
-            slept += wait
-            await _sleep_async(wait)
-    try:
-        return await call()
-    except TweetImportError as exc:
-        _exhausted(exc, what)
-        raise
-
-
 def _sleep(seconds: float) -> None:
     """The blocking pause, patched by tests to record the schedule."""
     time.sleep(seconds)
-
-
-async def _sleep_async(seconds: float) -> None:
-    await asyncio.sleep(seconds)

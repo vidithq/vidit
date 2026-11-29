@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from sqlalchemy import ColumnElement, and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.models.notification import (
@@ -110,7 +110,18 @@ def _claim_next(db: Session, *, now: datetime) -> NotificationDelivery | None:
     row.status = "running"
     row.claimed_at = now
     db.commit()
-    return row
+    return (
+        db.query(NotificationDelivery)
+        .options(
+            joinedload(NotificationDelivery.notification).options(
+                joinedload(Notification.actor),
+                joinedload(Notification.event),
+                joinedload(Notification.organization),
+            )
+        )
+        .filter(NotificationDelivery.id == row.id)
+        .one()
+    )
 
 
 @dataclass(frozen=True)

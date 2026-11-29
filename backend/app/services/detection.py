@@ -7,24 +7,21 @@ the ORM, which keeps the engine pure.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from io import BytesIO
 from pathlib import Path
 from typing import Literal, cast
 
 import httpx
-from fastapi import UploadFile
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import Point
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
-from starlette.datastructures import Headers
 
 from app.cache import points_cache
 from app.errors import CodedError
@@ -95,7 +92,7 @@ logger = logging.getLogger(__name__)
 
 # Hands the write path the bytes for one media: ``(bytes, content_type)``, or ``None`` to skip
 # (missing archive file, untrusted host, fetch failure).
-MediaFetcher = Callable[[ParsedMedia], Awaitable[tuple[bytes, str] | None]]
+MediaFetcher = Callable[[ParsedMedia], tuple[bytes, str] | None]
 
 # ``(media reference, with derivatives)`` to prepared bytes (``None`` skips), cached per thread so
 # a multi-coordinate thread prepares identical media once.
@@ -245,7 +242,7 @@ def _same_coordinate(row: Event, detection: Detection) -> bool:
     ) == round(detection.coordinate.lng, _COORD_PLACES)
 
 
-async def _prepared_media(
+def _prepared_media(
     parsed: ParsedMedia, role: MediaRole, fetch_media: MediaFetcher, cache: _MediaCache
 ) -> PreparedMedia | None:
     """Fetch, validate and prepare one media, memoised in ``cache``; ``None`` skips it.
@@ -259,14 +256,12 @@ async def _prepared_media(
     if cache_key in cache:
         return cache[cache_key]
     prepared: PreparedMedia | None = None
-    fetched = await fetch_media(parsed)
+    fetched = fetch_media(parsed)
     if fetched is not None:
         data, content_type = fetched
         try:
             validate_bytes(data, content_type)
-            prepared = await asyncio.to_thread(
-                prepare_media, data, content_type, produce_derivatives=derivatives
-            )
+            prepared = prepare_media(data, content_type, produce_derivatives=derivatives)
         except ValueError:
             # validate_bytes and EvidenceProcessingError both subclass ValueError; a broader
             # catch would hide real bugs as silent media skips.
@@ -301,7 +296,7 @@ class _DetectionMedia:
     complete: bool
 
 
-async def _resolve_media(
+def _resolve_media(
     detection: Detection, fetch_media: MediaFetcher, media_cache: _MediaCache
 ) -> _DetectionMedia:
     """The media a detection wants stored, in row order, marked incomplete if any went missing.
@@ -313,7 +308,7 @@ async def _resolve_media(
     resolved: list[_ResolvedMedia] = []
     source_filled = False
     for parsed in detection.source_media:
-        prepared = await _prepared_media(parsed, "source", fetch_media, media_cache)
+        prepared = _prepared_media(parsed, "source", fetch_media, media_cache)
         if prepared is None:
             continue
         resolved.append(_ResolvedMedia("source", prepared, content_sha256(prepared.cleaned)))
@@ -326,7 +321,7 @@ async def _resolve_media(
         # unreadable orphan. Not a miss: nothing could ever store it.
         if parsed.kind != "image":
             continue
-        prepared = await _prepared_media(parsed, "proof", fetch_media, media_cache)
+        prepared = _prepared_media(parsed, "proof", fetch_media, media_cache)
         if prepared is None:
             missing = True
             continue
@@ -334,7 +329,7 @@ async def _resolve_media(
     return _DetectionMedia(resolved, not missing)
 
 
-async def _store_media(
+def _store_media(
     db: Session, geo: Event, resolved: list[_ResolvedMedia], uploaded_keys: list[str]
 ) -> tuple[Media | None, list[str]]:
     """Upload ``resolved``; returns the source file (not yet attached) and the proof image URLs.
@@ -346,7 +341,7 @@ async def _store_media(
     proof_image_urls: list[str] = []
     for item in resolved:
         # Each event owns its S3 objects so a hard-delete sweep can't orphan a sibling's media.
-        result = await upload_prepared_media(
+        result = upload_prepared_media(
             item.prepared, detected_media_key(geo.id, item.prepared.content_type)
         )
         media = Media(
@@ -437,7 +432,7 @@ def _provenance(work: Detection | RequestDraft, via: DetectedVia) -> ImportProve
     )
 
 
-async def _persist_one(
+def _persist_one(
     db: Session,
     *,
     owner: User,
@@ -446,7 +441,7 @@ async def _persist_one(
     fetch_media: MediaFetcher,
     media_cache: _MediaCache,
 ) -> Event:
-    resolved = (await _resolve_media(detection, fetch_media, media_cache)).items
+    resolved = _resolve_media(detection, fetch_media, media_cache).items
     uploaded_keys: list[str] = []
     try:
         geo = Event(
@@ -463,7 +458,7 @@ async def _persist_one(
         db.add(geo)
         db.flush()  # populate geo.id for media keys + the Media FK
 
-        source_media, proof_image_urls = await _store_media(db, geo, resolved, uploaded_keys)
+        source_media, proof_image_urls = _store_media(db, geo, resolved, uploaded_keys)
         # Mirrors and context links already normalized and capped by the resolution.
         geo.event_sources = _import_sources(detection, source_media)
         if proof_image_urls:
@@ -525,7 +520,7 @@ def _projected(row: Event) -> tuple[float, float]:
     return point.y, point.x
 
 
-async def _upsert_one(
+def _upsert_one(
     db: Session,
     *,
     row: Event,
@@ -546,7 +541,7 @@ async def _upsert_one(
     Media the fetch could not resolve leaves stored media untouched: a CDN outage looks like a
     post whose media is gone, and replacing would delete rows for a failure that clears itself.
     """
-    media_resolution = await _resolve_media(detection, fetch_media, media_cache)
+    media_resolution = _resolve_media(detection, fetch_media, media_cache)
     resolved = media_resolution.items
     # Re-read under a lock and re-run the matrix, as ``events.save_version`` does: the owner may
     # have published, rejected or been taken down since the unlocked read.
@@ -610,7 +605,7 @@ async def _upsert_one(
             # Flush the deletes before the new rows land beside them.
             db.flush()
             delete_orphan_sources(db, old_source_ids)
-            source_media, proof_image_urls = await _store_media(db, row, resolved, uploaded_keys)
+            source_media, proof_image_urls = _store_media(db, row, resolved, uploaded_keys)
             row.event_sources = _import_sources(detection, source_media)
             changed = True
         proof = html_from_text(detection.proof_text, image_srcs=proof_image_urls)
@@ -730,7 +725,7 @@ def _write_warnings(
     return counts
 
 
-async def persist_detections(
+def persist_detections(
     db: Session,
     *,
     owner: User,
@@ -766,7 +761,7 @@ async def persist_detections(
         else:
             try:
                 if matched is not None:  # ``upsert``: the verdict carries its row
-                    changed = await _upsert_one(
+                    changed = _upsert_one(
                         db,
                         row=matched,
                         detection=detection,
@@ -775,7 +770,7 @@ async def persist_detections(
                     )
                     event_id = matched.id
                 else:
-                    geo = await _persist_one(
+                    geo = _persist_one(
                         db,
                         owner=owner,
                         detection=detection,
@@ -843,7 +838,7 @@ class RequestOutcome:
     warnings: list[str] = field(default_factory=list)
 
 
-async def open_request(
+def open_request(
     db: Session,
     *,
     owner: User,
@@ -855,7 +850,7 @@ async def open_request(
     The bot's request branch is the one caller. The row is born through
     ``events.submit_request`` like a person's request, plus provenance (``event_detections.via='bot'``)
     so a second mention recognises it. The footage is the draft's ordered candidates; the first
-    that fetches is staged like a person's upload (``uploads.stage_upload``, which validates
+    that fetches is staged like a person's upload (``uploads.stage_bytes``, which validates
     it) and becomes the file of the declared source. Each mirror and context link becomes a source
     of its own.
 
@@ -878,7 +873,7 @@ async def open_request(
         return RequestOutcome(existing=existing.id)
     fetched: tuple[bytes, str] | None = None
     for candidate in draft.footage_candidates:
-        fetched = await fetch_media(candidate)
+        fetched = fetch_media(candidate)
         if fetched is not None:
             break
     if fetched is None:
@@ -888,13 +883,14 @@ async def open_request(
         )
         return None
     data, content_type = fetched
-    upload = UploadFile(
-        file=BytesIO(data),
-        filename=f"footage{safe_storage_extension(content_type)}",
-        headers=Headers({"content-type": content_type}),
-    )
     try:
-        [staged] = await uploads.stage_upload(db, uploader=owner, file=upload)
+        staged = uploads.stage_bytes(
+            db,
+            uploader=owner,
+            data=data,
+            content_type=content_type,
+            name=f"footage{safe_storage_extension(content_type)}",
+        )
         form = EventRequestWrite(
             title=draft.title,
             proof=html_from_text(draft.proof_text),
@@ -966,7 +962,7 @@ class NotYourPost(CodedError):
     status_code = 400
 
 
-async def import_pasted_post(
+def import_pasted_post(
     db: Session,
     *,
     owner: User,
@@ -990,27 +986,32 @@ async def import_pasted_post(
             "Link your X account to your Vidit profile first: the import only reads "
             "posts from the handle linked to your account."
         )
-    # Blocking network I/O: run it in a thread.
-    post = await asyncio.to_thread(read_pasted_post, url, client=client)
-    author = post.handle
-    matched = linked_owner(db, author)
-    # Compare by id: ``owner`` and the matched row can be different instances of one account.
-    if matched is None or matched.id != owner.id:
-        raise NotYourPost(
-            f"That post is by @{author}. The import only reads posts from @{linked}, "
-            "the X account linked to your Vidit profile."
-        )
-    acquired = await asyncio.to_thread(acquire_from_post, post, client=client)
-    return await persist_detections(
-        db,
-        owner=owner,
-        resolution=acquired.resolve(),
-        via="paste",
-        fetch_media=fetch_cdn_media,
+    scope = (
+        nullcontext(client)
+        if client is not None
+        else httpx.Client(timeout=20.0, follow_redirects=False)
     )
+    with scope as active_client:
+        post = read_pasted_post(url, client=active_client)
+        author = post.handle
+        matched = linked_owner(db, author)
+        # Compare by id: ``owner`` and the matched row can be different instances of one account.
+        if matched is None or matched.id != owner.id:
+            raise NotYourPost(
+                f"That post is by @{author}. The import only reads posts from @{linked}, "
+                "the X account linked to your Vidit profile."
+            )
+        acquired = acquire_from_post(post, client=active_client)
+        return persist_detections(
+            db,
+            owner=owner,
+            resolution=acquired.resolve(),
+            via="paste",
+            fetch_media=lambda parsed: fetch_cdn_media(parsed, client=active_client),
+        )
 
 
-async def backfill_from_archive(
+def backfill_from_archive(
     db: Session,
     *,
     owner: User,
@@ -1030,13 +1031,14 @@ async def backfill_from_archive(
     if handle is None:
         raise ValueError("the archive owner has no linked x_handle")
     threads = stitch(read_tweets(archive_dir, handle=handle))
-    if chase:
-        threads = [chase_thread(thread) for thread in threads]
-    return await persist_detections(
-        db,
-        owner=owner,
-        resolution=resolve_threads(threads),
-        via="archive",
-        fetch_media=archive_media_fetcher(archive_dir),
-        on_progress=on_progress,
-    )
+    with httpx.Client(timeout=20.0, follow_redirects=False) as client:
+        if chase:
+            threads = [chase_thread(thread, client=client) for thread in threads]
+        return persist_detections(
+            db,
+            owner=owner,
+            resolution=resolve_threads(threads),
+            via="archive",
+            fetch_media=archive_media_fetcher(archive_dir, client=client),
+            on_progress=on_progress,
+        )

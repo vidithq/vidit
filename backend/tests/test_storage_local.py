@@ -26,13 +26,13 @@ def _local_backend(monkeypatch, tmp_path):
     monkeypatch.setattr(storage_module.settings, "local_storage_dir", str(tmp_path))
 
 
-async def test_local_storage_stores_a_file_and_returns_url(tmp_path: Path):
+def test_local_storage_stores_a_file_and_returns_url(tmp_path: Path):
     import hashlib
 
     backend = LocalStorage(tmp_path)
     file = upload_file("evidence.jpg", b"fake-image-bytes", "image/jpeg")
 
-    result = await store(backend, file.file, "uploads/abc/evidence.jpg", "image/jpeg")
+    result = store(backend, file.file, "uploads/abc/evidence.jpg", "image/jpeg")
 
     written = tmp_path / "uploads" / "abc" / "evidence.jpg"
     assert written.read_bytes() == b"fake-image-bytes"
@@ -41,19 +41,19 @@ async def test_local_storage_stores_a_file_and_returns_url(tmp_path: Path):
     assert result.sha256 == hashlib.sha256(b"fake-image-bytes").hexdigest()
 
 
-async def test_local_storage_stores_bytes(tmp_path: Path):
+def test_local_storage_stores_bytes(tmp_path: Path):
     import hashlib
 
     backend = LocalStorage(tmp_path)
 
-    result = await store(backend, b"raw-bytes", "seed/demo/x.png", "image/png")
+    result = store(backend, b"raw-bytes", "seed/demo/x.png", "image/png")
 
     assert (tmp_path / "seed" / "demo" / "x.png").read_bytes() == b"raw-bytes"
     assert result.url.endswith("/seed/demo/x.png")
     assert result.sha256 == hashlib.sha256(b"raw-bytes").hexdigest()
 
 
-async def test_upload_source_file_helper_routes_through_local(tmp_path: Path):
+def test_upload_source_file_helper_routes_through_local(tmp_path: Path):
     """Images go through the EXIF-strip pipeline, so the stored file is the re-encoded
     copy and the hash is of what landed, not of the input."""
     import hashlib
@@ -62,7 +62,7 @@ async def test_upload_source_file_helper_routes_through_local(tmp_path: Path):
 
     file = upload_file("photo.jpg", TINY_JPEG, "image/jpeg")
 
-    [(result, _)] = await upload_source_file(file)
+    [(result, _)] = upload_source_file(file)
 
     assert result.url.startswith(f"{LOCAL_STORAGE_URL_PREFIX}/uploads/")
     assert result.url.endswith(".jpg")
@@ -72,7 +72,7 @@ async def test_upload_source_file_helper_routes_through_local(tmp_path: Path):
     assert result.sha256 == hashlib.sha256(on_disk).hexdigest()
 
 
-async def test_upload_source_file_writes_hero_and_thumbnail_derivatives(tmp_path: Path):
+def test_upload_source_file_writes_hero_and_thumbnail_derivatives(tmp_path: Path):
     """An image upload lands three objects: original, hero (max-dim 1280) and thumbnail
     (max-dim 400). The ``_hero.jpg`` / ``_thumb.jpg`` naming is shared with the
     frontend ``mediaUrls``."""
@@ -84,7 +84,7 @@ async def test_upload_source_file_writes_hero_and_thumbnail_derivatives(tmp_path
 
     file = upload_file("photo.jpg", TINY_JPEG, "image/jpeg")
 
-    [(result, _)] = await upload_source_file(file)
+    [(result, _)] = upload_source_file(file)
 
     original_relative = result.url.removeprefix(f"{LOCAL_STORAGE_URL_PREFIX}/")
     assert (tmp_path / original_relative).exists(), "original missing on disk"
@@ -102,22 +102,22 @@ async def test_upload_source_file_writes_hero_and_thumbnail_derivatives(tmp_path
     assert PILImage.open(_BytesIO(thumb_bytes)).format == "JPEG"
 
 
-async def test_upload_source_file_derives_extension_from_content_type_not_filename(tmp_path: Path):
+def test_upload_source_file_derives_extension_from_content_type_not_filename(tmp_path: Path):
     """The S3 key extension comes from the validated MIME type, not the
     attacker-controlled ``file.filename`` (long suffix, RTL override, lying extension)."""
     # '.html' on a video/mp4 payload: the content type wins.
     file = upload_file("evil.html", b"fake-mp4-bytes", "video/mp4")
 
-    [(result, _)] = await upload_source_file(file)
+    [(result, _)] = upload_source_file(file)
 
     assert result.url.endswith(".mp4")
 
 
-async def test_upload_source_file_skips_derivatives_for_video(tmp_path: Path):
+def test_upload_source_file_skips_derivatives_for_video(tmp_path: Path):
     """Videos produce no JPEG derivatives, so a rollback sweeps no missing sibling keys."""
     file = upload_file("clip.mp4", b"fake-mp4-bytes", "video/mp4")
 
-    [(result, _)] = await upload_source_file(file)
+    [(result, _)] = upload_source_file(file)
     assert result.derivative_keys == ()
 
 
@@ -137,7 +137,7 @@ def test_derivative_key_appends_suffix_and_forces_jpeg_extension(key, derivative
     assert derivative_key(key, "hero") == derivative
 
 
-async def test_upload_source_file_sweeps_partial_triple_on_mid_flight_failure(
+def test_upload_source_file_sweeps_partial_triple_on_mid_flight_failure(
     tmp_path: Path, monkeypatch
 ):
     """A hero or thumb failure after the original landed sweeps the original and any
@@ -145,22 +145,21 @@ async def test_upload_source_file_sweeps_partial_triple_on_mid_flight_failure(
     holds a partial triple."""
     from tests._fixtures import TINY_JPEG
 
-    # Patch the class: ``get_storage`` builds a fresh backend per call.
     real_put = LocalStorage.put
     call_count = {"n": 0}
 
-    async def flaky_put(self, body, key, content_type):
+    def flaky_put(self, body, key, content_type):
         call_count["n"] += 1
         # Call 1 is the original, call 2 the hero (fails).
         if call_count["n"] == 2:
             raise RuntimeError("simulated hero PUT failure")
-        return await real_put(self, body, key, content_type)
+        return real_put(self, body, key, content_type)
 
     monkeypatch.setattr(LocalStorage, "put", flaky_put)
 
     file = upload_file("photo.jpg", TINY_JPEG, "image/jpeg")
     with pytest.raises(RuntimeError, match="simulated hero PUT failure"):
-        await upload_source_file(file)
+        upload_source_file(file)
 
     uploads_dir = tmp_path / "uploads"
     leftovers = list(uploads_dir.iterdir()) if uploads_dir.exists() else []
@@ -169,7 +168,7 @@ async def test_upload_source_file_sweeps_partial_triple_on_mid_flight_failure(
     )
 
 
-async def test_upload_proof_image_skips_derivatives(tmp_path: Path):
+def test_upload_proof_image_skips_derivatives(tmp_path: Path):
     """``upload_proof_image`` sets ``produce_derivatives=False``: proofs render the
     raw URL, so derivatives would be objects nothing fetches."""
     from app.services.storage import upload_proof_image
@@ -177,7 +176,7 @@ async def test_upload_proof_image_skips_derivatives(tmp_path: Path):
 
     user_id = uuid4()
     file = upload_file("photo.jpg", TINY_JPEG, "image/jpeg")
-    [(result, _)] = await upload_proof_image(file, user_id)
+    [(result, _)] = upload_proof_image(file, user_id)
 
     assert result.derivative_keys == ()
     relative = result.url.removeprefix(f"{LOCAL_STORAGE_URL_PREFIX}/")
@@ -188,10 +187,10 @@ async def test_upload_proof_image_skips_derivatives(tmp_path: Path):
     assert not thumb.exists()
 
 
-async def test_local_storage_round_trips_through_static_files_mount(tmp_path: Path):
+def test_local_storage_round_trips_through_static_files_mount(tmp_path: Path):
     backend = LocalStorage(tmp_path)
     file = upload_file("evidence.jpg", b"served-bytes", "image/jpeg")
-    await store(backend, file.file, "uploads/abc/evidence.jpg", "image/jpeg")
+    store(backend, file.file, "uploads/abc/evidence.jpg", "image/jpeg")
 
     test_app = FastAPI()
     test_app.mount(LOCAL_STORAGE_MOUNT_PATH, StaticFiles(directory=tmp_path))
@@ -374,3 +373,22 @@ def test_safe_original_filename_caps_length():
     cleaned = safe_original_filename(long_name)
     assert cleaned is not None
     assert len(cleaned) == ORIGINAL_FILENAME_MAX_LEN
+
+
+def test_get_storage_caches_per_settings_and_switches_when_settings_change(
+    tmp_path: Path, monkeypatch
+):
+    from app.services.storage import get_storage
+
+    dir_a = tmp_path / "a"
+    dir_b = tmp_path / "b"
+    monkeypatch.setattr(storage_module.settings, "local_storage_dir", str(dir_a))
+    first = get_storage()
+    second = get_storage()
+    assert first is second
+
+    monkeypatch.setattr(storage_module.settings, "local_storage_dir", str(dir_b))
+    third = get_storage()
+    assert third is not first
+    assert isinstance(third, LocalStorage)
+    assert third.root == dir_b.resolve()

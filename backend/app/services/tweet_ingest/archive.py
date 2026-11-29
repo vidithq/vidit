@@ -9,17 +9,19 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from app.services.storage import safe_local_path
+
 from .errors import MediaTooLarge, TweetImportError, TweetNotAccessible
 from .extract import is_retweet
 from .records import ParsedMedia, SourcePost, TweetRecord
-from .retry import retrying_async
+from .retry import retrying
 from .syndication import extract_source_links, media_entry, raise_if_busy, upstream_unreachable
 from .urls import is_trusted_media_url
 
@@ -152,7 +154,7 @@ def read_tweets(archive_dir: Path, *, handle: str) -> list[TweetRecord]:
     return records
 
 
-async def download_cdn_media(parsed: ParsedMedia) -> bytes:
+def download_cdn_media(parsed: ParsedMedia, *, client: httpx.Client | None = None) -> bytes:
     """The bytes of a chased source media on a CDN (absolute ``remote_url``).
 
     SSRF-guarded by ``is_trusted_media_url``. Streamed under
@@ -161,58 +163,76 @@ async def download_cdn_media(parsed: ParsedMedia) -> bytes:
     """
     if not is_trusted_media_url(parsed.remote_url):
         raise TweetNotAccessible("media URL is not on a trusted CDN")
-    return await retrying_async(lambda: _read_cdn_media(parsed.remote_url), what=parsed.remote_url)
+    return retrying(
+        lambda: _read_cdn_media(parsed.remote_url, client=client),
+        what=parsed.remote_url,
+    )
 
 
-async def fetch_cdn_media(parsed: ParsedMedia) -> tuple[bytes, str] | None:
+def fetch_cdn_media(
+    parsed: ParsedMedia, *, client: httpx.Client | None = None
+) -> tuple[bytes, str] | None:
     """:func:`download_cdn_media`, fail-soft: any failure degrades to ``None`` (media-incomplete)."""
     try:
-        media = await download_cdn_media(parsed)
+        media = (
+            download_cdn_media(parsed)
+            if client is None
+            else download_cdn_media(parsed, client=client)
+        )
     except TweetImportError:
         return None
     return (media, parsed.content_type) if media else None
 
 
-async def _read_cdn_media(url: str) -> bytes:
-    """One streamed GET. Only throttling or an unreachable CDN raises an error that earns
-    the retry."""
-    with upstream_unreachable():
-        async with (
-            httpx.AsyncClient(timeout=20.0) as client,
-            client.stream("GET", url) as resp,
-        ):
-            raise_if_busy(resp, who="cdn")
-            if resp.status_code != 200:
-                raise TweetNotAccessible(f"cdn returned {resp.status_code}")
-            buffer = bytearray()
-            async for chunk in resp.aiter_bytes():
-                buffer.extend(chunk)
-                if len(buffer) > MEDIA_FETCH_MAX_BYTES:
-                    raise MediaTooLarge(f"cdn body over {MEDIA_FETCH_MAX_BYTES} bytes")
+def _stream_cdn_response(resp: httpx.Response) -> bytes:
+    raise_if_busy(resp, who="cdn")
+    if resp.status_code != 200:
+        raise TweetNotAccessible(f"cdn returned {resp.status_code}")
+    buffer = bytearray()
+    for chunk in resp.iter_bytes():
+        buffer.extend(chunk)
+        if len(buffer) > MEDIA_FETCH_MAX_BYTES:
+            raise MediaTooLarge(f"cdn body over {MEDIA_FETCH_MAX_BYTES} bytes")
     return bytes(buffer)
 
 
+def _read_cdn_media(url: str, *, client: httpx.Client | None = None) -> bytes:
+    """One streamed GET. Only throttling or an unreachable CDN raises an error that earns
+    the retry."""
+    with upstream_unreachable():
+        if client is None:
+            with (
+                httpx.Client(timeout=20.0) as own_client,
+                own_client.stream("GET", url) as resp,
+            ):
+                return _stream_cdn_response(resp)
+        with client.stream("GET", url, timeout=20.0) as resp:
+            return _stream_cdn_response(resp)
+
+
 def archive_media_fetcher(
-    archive_dir: Path,
-) -> Callable[[ParsedMedia], Awaitable[tuple[bytes, str] | None]]:
+    archive_dir: Path, *, client: httpx.Client | None = None
+) -> Callable[[ParsedMedia], tuple[bytes, str] | None]:
     """A backfill media fetcher (the assemble step's ``MediaFetcher``).
 
     An absolute ``remote_url`` is chased source media (CDN); anything else is
     an archive-relative disk path. A missing or untrusted media returns ``None``,
     so the detection persists media-incomplete.
     """
-    base = archive_dir.resolve()
 
-    async def fetch(parsed: ParsedMedia) -> tuple[bytes, str] | None:
+    def fetch(parsed: ParsedMedia) -> tuple[bytes, str] | None:
         if parsed.remote_url.startswith("http"):
-            return await fetch_cdn_media(parsed)
-        # Defence in depth behind ``read_tweets``' id check.
-        target = (base / parsed.remote_url).resolve()
-        if not target.is_relative_to(base):
-            return None
+            return (
+                fetch_cdn_media(parsed)
+                if client is None
+                else fetch_cdn_media(parsed, client=client)
+            )
         try:
-            return target.read_bytes(), parsed.content_type
-        except OSError:
+            return (
+                safe_local_path(archive_dir, parsed.remote_url).read_bytes(),
+                parsed.content_type,
+            )
+        except (ValueError, OSError):
             return None
 
     return fetch

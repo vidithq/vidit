@@ -369,7 +369,7 @@ def maintenance_reap_password_reset_tokens(
         db,
         actor_id=current_user.id,
         action=ACTION_MAINTENANCE_REAP_RESET_TOKENS,
-        job=maintenance_service.reap_password_reset_tokens,
+        job=lambda session: maintenance_service.reap_password_reset_tokens(session, commit=False),
     )
     return AdminMaintenanceResponse(**result)
 
@@ -384,7 +384,7 @@ def maintenance_reap_pending_registrations(
         db,
         actor_id=current_user.id,
         action=ACTION_MAINTENANCE_REAP_PENDING,
-        job=registration_service.reap_pending_registrations,
+        job=lambda session: registration_service.reap_pending_registrations(session, commit=False),
     )
     return AdminMaintenanceResponse(**result)
 

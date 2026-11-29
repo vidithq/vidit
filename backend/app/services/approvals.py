@@ -49,7 +49,8 @@ from app.services.event_filters import (
     owner_username_matches,
     visible_events,
 )
-from app.services.organizations import is_organization_member
+from app.services.events.errors import VersionMismatchError
+from app.services.organizations import NotOrganizationMemberError, is_organization_member
 from app.services.pagination import keyset_before
 from app.services.row_locks import lock_event, lock_live_event
 
@@ -62,11 +63,6 @@ class ApprovalError(CodedError):
 
 class EventNotApprovableError(ApprovalError):
     code = "invalid_state"
-    status_code = 409
-
-
-class VersionMismatchError(ApprovalError):
-    code = "version_mismatch"
     status_code = 409
 
 
@@ -84,11 +80,6 @@ class ApprovalNotFoundError(ApprovalError):
     # Mirrored by the frontend's components/event/Approvals.deleteErrorMessage; change both.
     code = "approval_not_found"
     status_code = 404
-
-
-class NotOrganizationMemberError(ApprovalError):
-    code = "not_organization_member"
-    status_code = 403
 
 
 def is_geolocator(db: Session, *, geo: Event, user_id: uuid.UUID) -> bool:
