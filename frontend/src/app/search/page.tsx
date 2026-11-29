@@ -93,9 +93,10 @@ function pageHref(q: string, filters: FilterState): string {
   return query ? `/search?${query}` : "/search";
 }
 
-/** Whether the filters alone make a search: a picked kind other than a status narrows nothing
- *  until a query or a filter names what to list. */
+/** Whether the filters alone make a search: `source` browses cleanly even with an empty query,
+ *  and any active filter or event status triggers a browse. */
 const filtersSearch = (filters: FilterState): boolean =>
+  splitShow(filters.show).kinds.includes("source") ||
   anyActive("search", { ...filters, show: splitShow(filters.show).statuses });
 
 /** The hits with the profile the query names exactly moved to the front, so it leads its kind. */

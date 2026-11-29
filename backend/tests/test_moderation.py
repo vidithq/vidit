@@ -113,6 +113,7 @@ def test_resolve_marked_graphic_sets_the_flag_and_stamps_the_report(db, admin_us
         "event_id": str(event.id),
         "case_id": None,
         "site_id": None,
+        "source_id": None,
         "resolution": "marked_graphic",
     }
     assert audit_row(db, admin_user, "event_marked_graphic").target == {"event_id": str(event.id)}
@@ -253,6 +254,7 @@ def test_orphaned_report_can_still_be_dismissed(db, admin_user, event):
         "event_id": None,
         "case_id": None,
         "site_id": None,
+        "source_id": None,
         "resolution": "dismissed",
     }
 
@@ -427,6 +429,7 @@ def test_resolve_hidden_withholds_the_case(db, admin_user, case):
         "event_id": None,
         "case_id": str(case.id),
         "site_id": None,
+        "source_id": None,
         "resolution": "hidden",
     }
 

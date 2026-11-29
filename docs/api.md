@@ -115,6 +115,7 @@ CI verifies that this table matches `API_TOKEN_ALLOWED_ROUTES` in [`backend/app/
 | **Identity** | `GET /auth/me` |
 | **Events and uploads** | `GET /events`, `GET /events/points`, `GET /events/{event_id}`, `GET /events/{event_id}/versions`, `GET /events/{event_id}/versions/{version_no}`, `POST /events`, `POST /events/requests`, `PUT /events/{event_id}/request`, `POST /events/{event_id}/versions`, `POST /uploads` |
 | **Cases** | `GET /cases/{case_id}`, `GET /cases/{case_id}/events`, `GET /users/{username}/cases`, `POST /cases`, `PATCH /cases/{case_id}`, `POST /cases/{case_id}/events`, `PUT /cases/{case_id}/events/{event_id}`, `POST /cases/{case_id}/sources` |
+| **Sources** | `GET /sources`, `GET /sources/{source_id}`, `GET /users/{username}/sources`, `POST /sources`, `PATCH /sources/{source_id}`, `POST /sources/probe` |
 | **OSA exchange** | `GET /events/osa`, `GET /events/{event_id}/osa`, `GET /cases/{case_id}/osa`, `GET /sources/{source_id}/osa`, `POST /osa/import` |
 | **Taxonomy and search** | `GET /conflicts`, `GET /conflicts/suggested`, `GET /tags`, `GET /tags/suggested`, `GET /search`, `GET /search/sections`, `GET /search/dates`, `GET /search/authors` |
 
@@ -170,7 +171,7 @@ Every paged list clamps `limit` or `per_page` to `MAX_PAGE_SIZE = 100` (clamped,
 
 ### Soft-delete, takedown, and visibility
 
-- **Visibility predicate:** Public reads include only rows where `deleted_at IS NULL`, `hidden_at IS NULL`, and the owner account is live (`users.deleted_at IS NULL`). Soft-deleted or withheld events, cases, and sites return `404` to non-admins; admins can still read withheld records and reverse takedowns or soft-deletes.
+- **Visibility predicate:** Public reads include only rows where `deleted_at IS NULL`, `hidden_at IS NULL`, and the owner account is live (`users.deleted_at IS NULL`). Soft-deleted or withheld events, cases, sites, and sources return `404` to non-admins; admins can still read withheld records and reverse takedowns or soft-deletes. Public non-site sources are visible when `is_standalone` is true or when cited by at least one visible event or case.
 - **User soft-delete and erasure:** Soft-deleting a user blocks authentication immediately and hides their profile, cases, and sites while preserving rows for restoration. Hard-deleting (`?hard=true`) performs GDPR erasure: live co-geolocated events transfer ownership to the earliest live co-geolocator, organizations losing their last live manager promote the earliest live member, and unreferenced storage objects are swept after commit.
 - **Open reports and case deletion:** Deleting a case that has an open content report sets `cases.deleted_at` instead of erasing it immediately; resolving the last open report completes erasure and sweeps orphan sources and media.
 
@@ -191,11 +192,13 @@ Event writes validate the resulting row state before writing:
 
 ### Sources
 
+An analyst can publish a standalone source directly (`POST /sources`, `is_standalone = true`), edit it (`PATCH /sources/{id}`), or delete it (`DELETE /sources/{id}`) when no live event cites it (`409 source_in_use` otherwise). `GET /sources` lists caller-owned (`scope=mine`) or publicly visible (`scope=public`, ranking the caller's own sources first) non-site sources; `GET /users/{username}/sources` cursor-pages one analyst's public sources; `GET /sources/{id}` returns citations (`cited_events`, `cited_cases`) and `matching_copies` sharing a media SHA-256 digest or normalized link URL. `POST /sources/probe` runs the same match check non-blockingly before publish.
+
 An event holds up to 10 sources, and each source holds up to 10 links. Event writes post the complete `sources` array, replacing the stored list in order (`event_sources.position`):
 
-- **Two-layer uploads:** Stage files first through `POST /uploads` (`purpose=source` or `purpose=proof`), `POST /uploads/from-link`, or `POST /uploads/from-proof`. Staged rows expire after 24 hours (`upload_expired`), capped at 40 pending uploads per account. Event writes consume staged uploads by `upload_id` (sources) or staged `storage_url` (proof HTML) in the same transaction.
-- **In-place updates and orphan cleanup:** Sources matching an existing `id` update in place; omitted sources detach, and non-site sources with no remaining event or case references are deleted, sweeping unreferenced media objects after commit.
-- **Graphic flag ratchet:** Setting `is_graphic: true` on a source marks the event graphic. Sending `is_graphic: false` on a stored source never clears it; only admin moderation (`PATCH /admin/events/{id}/moderation`) clears the flag.
+- **Two-layer uploads:** Stage files first through `POST /uploads` (`purpose=source` or `purpose=proof`), `POST /uploads/from-link`, or `POST /uploads/from-proof`. Staged rows expire after 24 hours (`upload_expired`), capped at 40 pending uploads per account. Event and source writes consume staged uploads by `upload_id` (sources) or staged `storage_url` (proof HTML) in the same transaction.
+- **In-place updates and orphan cleanup:** Sources matching an existing `id` update in place; omitted non-standalone sources detach, and non-site sources with no remaining event or case references are deleted, sweeping unreferenced media objects after commit. Standalone sources survive detaching from events and cases.
+- **Graphic flag ratchet:** Setting `is_graphic: true` on a source marks the source (and any citing event) graphic. Sending `is_graphic: false` on a stored source never clears it; only admin moderation clears the flag.
 - **Archived copies:** Link `snapshot_url` values are validated and stored atomically under the rules in [`archival.md`](archival.md) (`snapshot_*` 400 errors on rejection).
 
 ### Imagery warnings

@@ -101,6 +101,7 @@ def reap_users(db, user_ids: Iterable[uuid.UUID]) -> None:
         ContentReport.event_id.is_(None),
         ContentReport.case_id.is_(None),
         ContentReport.site_id.is_(None),
+        ContentReport.source_id.is_(None),
     ).delete(synchronize_session=False)
     db.query(NotificationDelivery).filter(NotificationDelivery.notification_id.is_(None)).delete(
         synchronize_session=False
@@ -174,6 +175,7 @@ def make_event(
                         role=role,
                         position=0,
                         source=Source(
+                            owner_id=author.id,
                             capture_device=capture_device,
                             is_graphic=is_graphic,
                             created_at=now,
@@ -198,6 +200,7 @@ def make_event(
                         role=role,
                         position=len(event_sources),
                         source=Source(
+                            owner_id=author.id,
                             capture_device=None,
                             created_at=now + timedelta(microseconds=offset),
                             links=[SourceLink(url=url)],
@@ -210,8 +213,12 @@ def make_event(
                 if isinstance(item, EventSource):
                     if item.position is None:
                         item.position = position
+                    if item.source.owner_id is None and item.source.site_id is None:
+                        item.source.owner_id = author.id
                     event_sources.append(item)
                 else:
+                    if item.owner_id is None and item.site_id is None:
+                        item.owner_id = author.id
                     event_sources.append(EventSource(role=role, position=position, source=item))
         geo.event_sources = event_sources
         if proof is not None:

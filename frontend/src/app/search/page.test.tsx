@@ -364,6 +364,7 @@ describe("the Show field", () => {
       "Geolocated",
       "Sites",
       "Cases",
+      "Sources",
       "Analysts",
       "Organizations",
     ]);

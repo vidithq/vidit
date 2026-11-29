@@ -19,10 +19,11 @@ from app.models.site import SiteKind
 from app.schemas.case import CaseRead
 from app.schemas.media import MediaRead
 from app.schemas.site import SiteLastSourceRead
+from app.schemas.standalone_source import StandaloneSourceListItem
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
 
-SearchType = Literal["event", "site", "case", "user", "organization"]
+SearchType = Literal["event", "site", "case", "source", "user", "organization"]
 
 
 class SearchEventHit(BaseModel):
@@ -72,6 +73,13 @@ class SearchCaseHit(CaseRead):
     type: Literal["case"] = "case"
 
 
+class SearchSourceHit(StandaloneSourceListItem):
+    """A public non-site source hit with its highlighted title."""
+
+    type: Literal["source"] = "source"
+    title_highlight: str
+
+
 class SearchUserHit(BaseModel):
     type: Literal["user"] = "user"
     id: uuid.UUID
@@ -102,7 +110,12 @@ class SearchOrganizationHit(BaseModel):
 
 
 SearchHit = Annotated[
-    SearchEventHit | SearchSiteHit | SearchCaseHit | SearchUserHit | SearchOrganizationHit,
+    SearchEventHit
+    | SearchSiteHit
+    | SearchCaseHit
+    | SearchSourceHit
+    | SearchUserHit
+    | SearchOrganizationHit,
     Field(discriminator="type"),
 ]
 

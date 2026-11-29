@@ -1,0 +1,123 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { push } from "@/test/navigationStub";
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
+
+import { apiFetch } from "@/test/apiStub";
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  apiFetch: (...args: Parameters<typeof apiFetch>) => apiFetch(...args),
+}));
+
+import { useApiResource } from "@/test/apiResourceStub";
+vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
+
+import type { StandaloneSourceDetail } from "@/lib/sources";
+import { source } from "@/test/eventDetail";
+import { StandaloneSourceForm } from "./StandaloneSourceForm";
+
+const SAVED: StandaloneSourceDetail = {
+  ...source({ id: "src-new", title: "Harbor clip" }),
+  owner: { id: "u1", username: "ana", avatar_url: null },
+  is_standalone: true,
+  copied_from_source_id: null,
+  created_at: "2026-05-09T08:00:00Z",
+  updated_at: "2026-05-09T08:00:00Z",
+  event_citation_count: 0,
+  case_citation_count: 0,
+  hidden_at: null,
+  can_edit: true,
+  can_delete: true,
+  cited_events: [],
+  cited_cases: [],
+  matching_copies: [],
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useApiResource.mockReturnValue({ data: [] });
+  apiFetch.mockImplementation((path: string) => {
+    if (path === "/tags") return Promise.resolve([]);
+    if (path === "/sources/probe") return Promise.resolve({ matches: [] });
+    return Promise.resolve(SAVED);
+  });
+});
+
+describe("StandaloneSourceForm", () => {
+  it("requires at least one link or file before publishing", async () => {
+    render(<StandaloneSourceForm mode="create" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
+
+    expect(await screen.findByText("Add at least one link or file.")).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("probes matching sources on URL entry and still allows publishing", async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/tags") return Promise.resolve([]);
+      if (path === "/sources/probe") {
+        return Promise.resolve({
+          matches: [
+            {
+              id: "src-dup",
+              title: "Existing clip",
+              owner: { id: "u2", username: "bob", avatar_url: null },
+              host: "t.me",
+              links: [
+                {
+                  url: "https://t.me/channel/99",
+                  posted_at: null,
+                  posted_at_precision: "instant",
+                  archived: null,
+                },
+              ],
+              created_at: "2026-05-01T00:00:00Z",
+              match_reason: "Same source URL",
+              event_citation_count: 1,
+              case_citation_count: 0,
+            },
+          ],
+        });
+      }
+      return Promise.resolve(SAVED);
+    });
+
+    render(<StandaloneSourceForm mode="create" />);
+
+    fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Harbor clip" } });
+    fireEvent.change(screen.getByLabelText("Source link 1"), {
+      target: { value: "https://t.me/channel/99" },
+    });
+
+    expect(await screen.findByText("1 matching source already exists")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Existing clip" })).toHaveAttribute(
+      "href",
+      "/sources/src-dup",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+    expect(apiFetch).toHaveBeenCalledWith(
+      "/sources",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("saves edits via PATCH /sources/{id}", async () => {
+    render(<StandaloneSourceForm mode="edit" initial={SAVED} />);
+
+    fireEvent.change(screen.getByLabelText("Source title"), {
+      target: { value: "Updated harbor clip" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+    expect(apiFetch).toHaveBeenCalledWith(
+      "/sources/src-new",
+      expect.objectContaining({ method: "PATCH" }),
+    );
+  });
+});

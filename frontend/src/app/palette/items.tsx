@@ -16,7 +16,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { detectionItem } from "@/components/detections/detectionItem";
 import { SUBMIT_PATHS } from "@/components/event-form/SubmitChooser";
 import { NO_ANSWER } from "@/lib/errors";
-import { caseItem, eventItem, searchHitItem, siteItem } from "@/components/items";
+import { caseItem, eventItem, searchHitItem, siteItem, sourceItem } from "@/components/items";
 import { MOCK_DETAIL, MOCK_MEDIA, MOCK_SOURCE, Variant, type PaletteCategory } from "./shared";
 
 const ITEM_VARIANTS: { value: ItemVariant; label: string }[] = [
@@ -75,6 +75,24 @@ const MOCK_ITEMS = [
     owner: OWNER,
   }),
   caseItem({ id: "col-2", title: "Dam breach", cover: [], event_count: 0, owner: OWNER }),
+  sourceItem({
+    ...MOCK_SOURCE,
+    id: "src-1",
+    title: "Drone clip over the rail yard",
+    media: MOCK_MEDIA,
+    owner: OWNER,
+    created_at: "2026-05-09T08:00:00Z",
+    event_citation_count: 2,
+    case_citation_count: 1,
+  }),
+  sourceItem({
+    ...MOCK_SOURCE,
+    id: "src-2",
+    title: "",
+    media: null,
+    owner: OWNER,
+    created_at: "2026-05-09T08:00:00Z",
+  }),
   searchHitItem({
     type: "event",
     id: "hit-1",

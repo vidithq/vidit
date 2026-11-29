@@ -15,11 +15,13 @@ from app.models.audit_log import (
     ACTION_EVENT_UNMARKED_GRAPHIC,
     ACTION_EVENT_VERSION_REDACTED,
     ACTION_REPORT_RESOLVED,
+    ACTION_SOURCE_MARKED_GRAPHIC,
 )
 from app.models.case import Case
 from app.models.content_report import ContentReport, ContentReportResolution
 from app.models.event import Event, EventVersion
 from app.models.site import Site
+from app.models.source import Source
 from app.services import versions
 from app.services.audit import log_admin_event
 from app.services.cases import CaseNotFoundError, erase_if_released
@@ -43,7 +45,7 @@ from app.services.sites.errors import SiteNotFoundError
 
 
 def move_takedown(
-    db: Session, *, row: Event | Case | Site, hidden: bool, actor_id: uuid.UUID
+    db: Session, *, row: Event | Case | Site | Source, hidden: bool, actor_id: uuid.UUID
 ) -> bool:
     """Stamp or clear one row's ``hidden_at`` and file an audit row (no commit)."""
     if hidden == (row.hidden_at is not None):
@@ -55,6 +57,9 @@ def move_takedown(
     elif isinstance(row, Case):
         noun, restored = "case", "restored"
         target = {"case_id": str(row.id), "title": row.title}
+    elif isinstance(row, Source):
+        noun, restored = "source", "restored"
+        target = {"source_id": str(row.id), "title": row.title}
     else:
         noun, restored, target = "site", "restored", {"site_id": str(row.id), "name": row.name}
     log_admin_event(
@@ -121,6 +126,9 @@ def resolve_report(
     site: Site | None = None
     if report.site_id is not None and resolution != "dismissed":
         site = lock_row(db, Site, Site.id == report.site_id).one()
+    source: Source | None = None
+    if report.source_id is not None and resolution != "dismissed":
+        source = lock_row(db, Source, Source.id == report.source_id).one()
     if resolution != "dismissed":
         if report.event_id is not None:
             event = lock_row(db, Event, Event.id == report.event_id).one()
@@ -128,10 +136,22 @@ def resolve_report(
                 _mark_graphic(db, event=event, actor_id=actor_id, graphic=True)
             elif resolution == "hidden":
                 hidden_changed = move_takedown(db, row=event, hidden=True, actor_id=actor_id)
+        elif source is not None:
+            if resolution == "marked_graphic":
+                if not source.is_graphic:
+                    source.is_graphic = True
+                    log_admin_event(
+                        db,
+                        actor_id=actor_id,
+                        action=ACTION_SOURCE_MARKED_GRAPHIC,
+                        target={"source_id": str(source.id)},
+                    )
+            elif resolution == "hidden":
+                move_takedown(db, row=source, hidden=True, actor_id=actor_id)
         elif case is not None or site is not None:
             if resolution == "marked_graphic":
                 raise ReportVerdictNotApplicableError(
-                    "Only an event carries footage, so only an event can be marked graphic"
+                    "Only an event or source carries footage, so only one can be marked graphic"
                 )
             if case is not None:
                 move_takedown(db, row=case, hidden=True, actor_id=actor_id)

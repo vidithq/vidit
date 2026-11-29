@@ -9,12 +9,19 @@ import {
   eventCountLabel,
   type CaseCoverTile,
 } from "@/lib/cases";
-import { formatDate } from "@/lib/format";
+import { formatDate, safeHostname } from "@/lib/format";
 import { creditProps } from "@/lib/geolocatorCredit";
 import type { DisplayMedia } from "@/lib/mediaUrls";
 import { memberCountLabel, organizationPath } from "@/lib/organizations";
-import { eventHref, profileHref, requestHref } from "@/lib/routes";
+import { eventHref, profileHref, requestHref, sourceHref } from "@/lib/routes";
 import { siteHref, type SiteKind } from "@/lib/sites";
+import {
+  captureDeviceLabel,
+  sourceCitationLabel,
+  sourceDisplayTitle,
+  type Source,
+  type StandaloneSourceListItem,
+} from "@/lib/sources";
 import type { AuthorRef, EventStatus, SearchHit, SearchHitType } from "@/types";
 
 /** The fields of an event every list payload carries; the others are optional. */
@@ -95,11 +102,48 @@ export function caseItem(caseRecord: ItemCase): ItemData {
   };
 }
 
+export type ItemSource = Pick<
+  Source,
+  "id" | "title" | "links" | "capture_device" | "media" | "is_graphic"
+> &
+  Partial<
+    Pick<
+      StandaloneSourceListItem,
+      "created_at" | "owner" | "event_citation_count" | "case_citation_count"
+    >
+  >;
+
+/** A source: its media preview, capture device, author, and citation count badge. */
+export function sourceItem(source: ItemSource): ItemData {
+  const title = sourceDisplayTitle(source);
+  const host = source.links[0]?.url ? safeHostname(source.links[0].url) : null;
+  const device = captureDeviceLabel(source);
+  const extra: (string | null)[] = [];
+  if (device) extra.push(device);
+  if (host && host !== title) extra.push(host);
+  const eventCount = source.event_citation_count ?? 0;
+  const caseCount = source.case_citation_count ?? 0;
+  return {
+    kind: "source",
+    title,
+    media: { file: source.media, isGraphic: source.is_graphic },
+    date: source.created_at ? formatDate(source.created_at) : null,
+    analyst: source.owner ? { author: source.owner } : null,
+    extra,
+    badge:
+      eventCount > 0 || caseCount > 0 ? (
+        <Pill tone="neutral">{sourceCitationLabel(eventCount, caseCount)}</Pill>
+      ) : undefined,
+    href: sourceHref(source.id),
+  };
+}
+
 /** The item kind of each `GET /search` type. A request is an event hit. */
 const SEARCH_TYPE_KINDS: Record<SearchHitType, ItemKind> = {
   event: "event",
   site: "site",
   case: "case",
+  source: "source",
   user: "analyst",
   organization: "organization",
 };
@@ -121,6 +165,11 @@ export function searchHitItem(hit: SearchHit): ItemData {
       return { ...siteItem({ ...hit, media: hit.media[0] }), highlight: hit.name_highlight };
     case "case":
       return caseItem(hit);
+    case "source":
+      return {
+        ...sourceItem(hit),
+        highlight: hit.title.trim() ? hit.title_highlight : undefined,
+      };
     case "user":
       return {
         kind: "analyst",

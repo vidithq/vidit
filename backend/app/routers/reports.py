@@ -18,7 +18,7 @@ def report_content(
     current_user: OptionalUser,
     db: DB,
 ) -> ContentReport:
-    """Report an event, a case or a site for moderation."""
+    """Report an event, a case, a site or a source for moderation."""
     return reports_service.create_report(
         db, body=body, reporter=current_user, background_tasks=background_tasks
     )

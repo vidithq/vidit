@@ -11,7 +11,7 @@ from sqlalchemy import ColumnElement, and_, exists, func, or_, select, union
 from sqlalchemy.orm import Session, aliased
 
 from app.models.case import Case, CaseEvent, CaseSource
-from app.models.event import STATUS_GEOLOCATED, Event
+from app.models.event import STATUS_GEOLOCATED, STATUS_REQUESTED, Event
 from app.models.media import Media
 from app.models.site import Site
 from app.models.source import EventSource, Source, source_tags
@@ -113,7 +113,8 @@ def visible_source_predicate(
 
     A source originated by an event or a site keeps that record's visibility rules even when
     attached to a public case, so hiding or soft-deleting the originating event or site
-    immediately filters the source out of every case read and export.
+    immediately filters the source out of every case read and export. A standalone source is
+    readable whenever it is live, not withheld, and owned by a live account.
     """
     has_event = exists().where(EventSource.source_id == Source.id)
     if viewer is not None and viewer.is_admin:
@@ -122,23 +123,33 @@ def visible_source_predicate(
             EventSource.event_id == Event.id,
             Event.deleted_at.is_(None),
         )
-        admin_visible = or_(~has_event, live_event)
+        admin_visible = and_(
+            Source.deleted_at.is_(None),
+            or_(Source.is_standalone.is_(True), ~has_event, live_event),
+        )
         return (
             admin_visible
             if allow_removed_for_owner
             else and_(Source.removed_at.is_(None), admin_visible)
         )
 
+    public_event_status = Event.status.in_((STATUS_GEOLOCATED, STATUS_REQUESTED))
     event_cond = and_(
         *visible_events(),
-        or_(Event.status == STATUS_GEOLOCATED, credited_to([viewer.id]))
+        or_(public_event_status, credited_to([viewer.id]))
         if viewer is not None
-        else Event.status == STATUS_GEOLOCATED,
+        else public_event_status,
     )
     via_event = exists().where(
         EventSource.source_id == Source.id,
         EventSource.event_id == Event.id,
         event_cond,
+    )
+
+    via_standalone = and_(
+        Source.site_id.is_(None),
+        Source.is_standalone.is_(True),
+        Source.owner.has(User.deleted_at.is_(None)),
     )
 
     site_public = and_(*visible_sites())
@@ -184,7 +195,11 @@ def visible_source_predicate(
             case_cond,
         ),
     )
-    return or_(via_event, via_site, via_standalone_case)
+    return and_(
+        Source.deleted_at.is_(None),
+        Source.hidden_at.is_(None),
+        or_(via_standalone, via_event, via_site, via_standalone_case),
+    )
 
 
 def source_counts_for(

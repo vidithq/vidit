@@ -53,6 +53,7 @@ from app.services.evidence_intake import (
 from app.services.row_locks import lock_row
 from app.services.security import bump_token_version
 from app.services.sites.reads import owned_site_objects
+from app.services.sources import owned_standalone_source_cleanup_targets
 from app.services.storage import avatar_key_of, sweep_keys
 from app.services.uploads import upload_object
 from app.services.users import UserNotFoundError, XHandleConflictError, assert_x_handle_free
@@ -319,6 +320,10 @@ def hard_delete_user(
     avatar_key = avatar_key_of(user.avatar_url)
 
     objects.extend(_purge_events(db, deleted_events))
+    standalone_sources, standalone_objects = owned_standalone_source_cleanup_targets(db, user.id)
+    objects.extend(standalone_objects)
+    for src in standalone_sources:
+        db.delete(src)
 
     result = AdminUserDeleteResponse(
         user_id=user.id,

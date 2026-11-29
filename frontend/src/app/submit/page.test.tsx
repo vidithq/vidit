@@ -49,7 +49,7 @@ import { newSourceDraft } from "@/lib/sources";
 import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { newCaseHref } from "@/lib/cases";
 import { createEvent, createEventRequest } from "@/lib/events";
-import { submitHref } from "@/lib/routes";
+import { NEW_SOURCE_HREF, submitHref } from "@/lib/routes";
 import { NEW_SITE_HREF } from "@/lib/sites";
 
 import SubmitPage from "./page";
@@ -222,17 +222,22 @@ describe("the request intent on /submit?mode=single&intent=request", () => {
 });
 
 describe("the submit chooser", () => {
-  it("links the seven paths, Geolocation and Request to the one form", () => {
+  it("groups Import before Create and links all eight paths", () => {
     navState.search = "";
     render(<SubmitPage />);
 
-    const tiles = within(screen.getByRole("group", { name: "Submission mode" })).getAllByRole("link");
+    const group = screen.getByRole("group", { name: "Submission mode" });
+    expect(within(group).getByRole("region", { name: "Import" })).toBeInTheDocument();
+    expect(within(group).getByRole("region", { name: "Create" })).toBeInTheDocument();
+
+    const tiles = within(group).getAllByRole("link");
     expect(tiles.map((tile) => [tile.querySelector("h3")?.textContent, tile.getAttribute("href")])).toEqual([
+      ["OSA file", submitHref("osa")],
+      ["Bulk import", submitHref("bulk")],
+      ["From an X post", submitHref("xpost")],
       ["Geolocation", submitHref("single")],
       ["Request", submitHref("single", "request")],
-      ["From an X post", submitHref("xpost")],
-      ["Bulk import", submitHref("bulk")],
-      ["OSA file", submitHref("osa")],
+      ["Source", NEW_SOURCE_HREF],
       ["Site", NEW_SITE_HREF],
       ["Case", newCaseHref()],
     ]);

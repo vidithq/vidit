@@ -1,15 +1,16 @@
 import type { ReactNode } from "react";
-import { Archive, ArrowRight, FileJson, MapPin, MapPinPlus, Megaphone, Play } from "lucide-react";
+import { Archive, ArrowRight, FileJson, Link2, MapPin, MapPinPlus, Megaphone, Play } from "lucide-react";
 
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { XGlyph } from "@/components/ui/BrandGlyphs";
 import { ACTION_ICONS } from "@/components/ui/Button";
 import { IconTile } from "@/components/ui/IconTile";
 import { Pill } from "@/components/ui/Pill";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { cn } from "@/lib/cn";
 import { newCaseHref } from "@/lib/cases";
 import { IMPORT_GLYPH } from "@/components/event-form/importEntries";
-import { submitHref } from "@/lib/routes";
+import { NEW_SOURCE_HREF, submitHref } from "@/lib/routes";
 import { NEW_SITE_HREF } from "@/lib/sites";
 
 // Drawings of each path's result, built from the product's own badges. Illustration only, like
@@ -165,6 +166,30 @@ const SITE_PREVIEW = (
   </MapPlate>
 );
 
+const SOURCE_PREVIEW = (
+  <Plate className="gap-2.5 px-4">
+    <MiniCard className="w-[54%] space-y-2">
+      <div className="flex items-center justify-between gap-1">
+        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-orange-400">
+          <Link2 size={10} strokeWidth={1.8} />
+          Source
+        </span>
+        <Pill tone="neutral">Archived</Pill>
+      </div>
+      <div className="flex aspect-video w-full items-center justify-center rounded-sm border border-neutral-800 bg-neutral-950">
+        <span className="flex size-5 items-center justify-center rounded-full border border-neutral-700 bg-neutral-900 text-neutral-400">
+          <Play size={8} />
+        </span>
+      </div>
+      <Bars widths={["w-3/4"]} />
+    </MiniCard>
+    <div className="space-y-1.5">
+      <Pill tone="neutral">3 events</Pill>
+      <Pill tone="neutral">1 case</Pill>
+    </div>
+  </Plate>
+);
+
 const CASE_PREVIEW = (
   <Plate>
     <div className="relative aspect-[4/3] h-[70%]">
@@ -181,8 +206,35 @@ const CASE_PREVIEW = (
 
 const GLYPH = { size: 13, strokeWidth: 1.8 } as const;
 
+const IMPORT_PATHS = [
+  {
+    href: submitHref("osa"),
+    icon: <FileJson {...GLYPH} />,
+    title: "OSA file",
+    note: "You exported work from another tool.",
+    needs: ["OSA JSON or ZIP"],
+    preview: OSA_PREVIEW,
+  },
+  {
+    href: submitHref("bulk"),
+    icon: IMPORT_GLYPH.archive,
+    title: "Bulk import",
+    note: "Your past posts, all at once.",
+    needs: ["X archive", "Linked X account"],
+    preview: BULK_PREVIEW,
+  },
+  {
+    href: submitHref("xpost"),
+    icon: IMPORT_GLYPH.paste,
+    title: "From an X post",
+    note: "You already posted it on X.",
+    needs: ["Post link", "Linked X account"],
+    preview: XPOST_PREVIEW,
+  },
+];
+
 // Geolocation and Request open the same form: the publish actions unlock from what you fill in.
-export const SUBMIT_PATHS = [
+const CREATE_PATHS = [
   {
     href: submitHref("single"),
     icon: <MapPin {...GLYPH} />,
@@ -200,28 +252,12 @@ export const SUBMIT_PATHS = [
     preview: REQUEST_PREVIEW,
   },
   {
-    href: submitHref("xpost"),
-    icon: IMPORT_GLYPH.paste,
-    title: "From an X post",
-    note: "You already posted it on X.",
-    needs: ["Post link", "Linked X account"],
-    preview: XPOST_PREVIEW,
-  },
-  {
-    href: submitHref("bulk"),
-    icon: IMPORT_GLYPH.archive,
-    title: "Bulk import",
-    note: "Your past posts, all at once.",
-    needs: ["X archive", "Linked X account"],
-    preview: BULK_PREVIEW,
-  },
-  {
-    href: submitHref("osa"),
-    icon: <FileJson {...GLYPH} />,
-    title: "OSA file",
-    note: "You exported work from another tool.",
-    needs: ["OSA JSON or ZIP"],
-    preview: OSA_PREVIEW,
+    href: NEW_SOURCE_HREF,
+    icon: <Link2 {...GLYPH} />,
+    title: "Source",
+    note: "Archive footage or a link for reuse.",
+    needs: ["Link or file"],
+    preview: SOURCE_PREVIEW,
   },
   {
     href: NEW_SITE_HREF,
@@ -241,17 +277,30 @@ export const SUBMIT_PATHS = [
   },
 ];
 
-/** The `/submit` chooser: one previewed `IconTile` per path, in a 3-column grid from `lg` up. */
+export const SUBMIT_PATHS = [...IMPORT_PATHS, ...CREATE_PATHS];
+
+const GRID_CLASS = "grid gap-2 sm:auto-rows-fr sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 lg:gap-6";
+
+/** The `/submit` chooser: Import first, then Create, in a 3-column grid from `lg` up. */
 export function SubmitChooser() {
   return (
-    <div
-      role="group"
-      aria-label="Submission mode"
-      className="grid gap-2 sm:auto-rows-fr sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 lg:gap-6"
-    >
-      {SUBMIT_PATHS.map((path) => (
-        <IconTile key={path.title} {...path} />
-      ))}
+    <div role="group" aria-label="Submission mode" className="space-y-8">
+      <section aria-label="Import" className="space-y-3">
+        <SectionEyebrow title="Import" margin="none" />
+        <div className={GRID_CLASS}>
+          {IMPORT_PATHS.map((path) => (
+            <IconTile key={path.title} {...path} />
+          ))}
+        </div>
+      </section>
+      <section aria-label="Create" className="space-y-3">
+        <SectionEyebrow title="Create" margin="none" />
+        <div className={GRID_CLASS}>
+          {CREATE_PATHS.map((path) => (
+            <IconTile key={path.title} {...path} />
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

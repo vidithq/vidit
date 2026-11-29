@@ -12,7 +12,7 @@ from app.schemas.user import AuthorRef
 DETAILS_MAX_LENGTH = 2000
 
 
-ReportKind = Literal["event", "case", "site"]
+ReportKind = Literal["event", "case", "site", "source"]
 
 
 class ContentReportCreate(BaseModel):
@@ -67,9 +67,19 @@ class ReportedSite(BaseModel):
     owner: AuthorRef
 
 
+class ReportedSource(BaseModel):
+    """The reported source as the admin queue names it, read live."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    title: str
+    owner: AuthorRef | None = None
+
+
 class ContentReportRead(BaseModel):
     """One report as the admin queue reads it. A row names one target: ``event`` (with its
-    ``event_id``), ``case`` or ``site``, all NULL once the target is destroyed."""
+    ``event_id``), ``case``, ``site`` or ``source``, all NULL once the target is destroyed."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -82,6 +92,8 @@ class ContentReportRead(BaseModel):
     case: ReportedCase | None = None
     # NULL for any other report, and once the site is gone.
     site: ReportedSite | None = None
+    # NULL for any other report, and once the source is gone.
+    source: ReportedSource | None = None
     reason: ContentReportReason
     details: str | None
     # NULL for an anonymous report and after the reporter's erasure.

@@ -214,13 +214,13 @@ test.describe("submit", () => {
     await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Publish geolocation" }));
   });
 
-  test("opens on a chooser of seven cards that fits a narrow column", async ({ page }) => {
+  test("opens on a chooser of eight cards that fits a narrow column", async ({ page }) => {
     await page.goto("/submit");
 
     const modes = page.getByRole("group", { name: "Submission mode" });
     const cards = modes.getByRole("link");
-    await expect(cards).toHaveCount(7);
-    // The seven cards outrun a phone screen. A minimal scroll to the last one stops on a whole
+    await expect(cards).toHaveCount(8);
+    // The eight cards outrun a phone screen. A minimal scroll to the last one stops on a whole
     // pixel, short of its fractional bottom edge, so the measure starts at the page's foot.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expectNarrowViewportLayout(page, cards.last());
@@ -235,7 +235,7 @@ test.describe("submit", () => {
     await expect(publish).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/\/submit$/);
-    await expect(cards).toHaveCount(7);
+    await expect(cards).toHaveCount(8);
 
     // The back arrow returns to the chooser: back through the history from a path the chooser
     // opened, and straight to it from a path opened by its address.
@@ -243,7 +243,7 @@ test.describe("submit", () => {
     await expect(page).toHaveURL(/\/submit\?mode=bulk$/);
     await page.getByRole("button", { name: "Back" }).click();
     await expect(page).toHaveURL(/\/submit$/);
-    await expect(cards).toHaveCount(7);
+    await expect(cards).toHaveCount(8);
     await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
     // That Back was a step through the history, so Forward reopens the path.
     await page.goForward();
@@ -252,7 +252,7 @@ test.describe("submit", () => {
     await page.goto("/submit?mode=bulk");
     await page.getByRole("button", { name: "Back" }).click();
     await expect(page).toHaveURL(/\/submit$/);
-    await expect(cards).toHaveCount(7);
+    await expect(cards).toHaveCount(8);
   });
 
   test("keeps the form's draft through a trip to the chooser", async ({ page }) => {

@@ -1919,7 +1919,7 @@ export interface paths {
         put?: never;
         /**
          * Report Content
-         * @description Report an event, a case or a site for moderation.
+         * @description Report an event, a case, a site or a source for moderation.
          */
         post: operations["report_content_api_v1_reports_post"];
         delete?: never;
@@ -2178,6 +2178,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sources
+         * @description List publicly visible non-site sources or the signed-in caller's own sources.
+         */
+        get: operations["list_sources_api_v1_sources_get"];
+        put?: never;
+        /**
+         * Create Source
+         * @description Publish a new standalone source.
+         */
+        post: operations["create_source_api_v1_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/check": {
         parameters: {
             query?: never;
@@ -2196,6 +2220,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Probe Sources
+         * @description Non-blocking probe for existing public sources matching URLs or a staged upload hash.
+         */
+        post: operations["probe_sources_api_v1_sources_probe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Source
+         * @description Read one non-site source with its citations and matching copies.
+         */
+        get: operations["get_source_api_v1_sources__source_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Source
+         * @description Delete a non-site source you own when no live event cites it.
+         */
+        delete: operations["delete_source_api_v1_sources__source_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Source
+         * @description Edit a non-site source you own.
+         */
+        patch: operations["update_source_api_v1_sources__source_id__patch"];
         trace?: never;
     };
     "/api/v1/sources/{source_id}/osa": {
@@ -2551,6 +2623,26 @@ export interface paths {
          * @description The organizations an analyst belongs to, by name, with their role in each.
          */
         get: operations["get_user_organizations_api_v1_users__username__organizations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{username}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get User Sources
+         * @description One analyst's non-site sources, newest first (``Link: rel="next"`` cursor).
+         */
+        get: operations["get_user_sources_api_v1_users__username__sources_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3604,7 +3696,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "event" | "case" | "site";
+            kind: "event" | "case" | "site" | "source";
             /**
              * Reason
              * @enum {string}
@@ -3634,7 +3726,7 @@ export interface components {
         /**
          * ContentReportRead
          * @description One report as the admin queue reads it. A row names one target: ``event`` (with its
-         *     ``event_id``), ``case`` or ``site``, all NULL once the target is destroyed.
+         *     ``event_id``), ``case``, ``site`` or ``source``, all NULL once the target is destroyed.
          */
         ContentReportRead: {
             case?: components["schemas"]["ReportedCase"] | null;
@@ -3665,6 +3757,7 @@ export interface components {
             /** Resolved At */
             resolved_at: string | null;
             site?: components["schemas"]["ReportedSite"] | null;
+            source?: components["schemas"]["ReportedSource"] | null;
         };
         /**
          * ContentReportUpdate
@@ -3751,7 +3844,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "sponsored_invite_error" | "standalone_source_not_found" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseRequest
          * @description Body for ``POST /events/{id}/close``. The reason is required because a
@@ -4398,6 +4491,35 @@ export interface components {
             /** Password */
             password: string;
         };
+        /**
+         * MatchingSourceCopyRead
+         * @description Another publicly visible source that shares the same media hash or normalized URL.
+         */
+        MatchingSourceCopyRead: {
+            /** Case Citation Count */
+            case_citation_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Event Citation Count */
+            event_citation_count: number;
+            /** Host */
+            host: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            /** Match Reason */
+            match_reason: string;
+            owner: components["schemas"]["AuthorRef"];
+            /** Title */
+            title: string;
+        };
         /** MediaRead */
         MediaRead: {
             /**
@@ -4876,6 +4998,20 @@ export interface components {
             owner: components["schemas"]["AuthorRef"];
         };
         /**
+         * ReportedSource
+         * @description The reported source as the admin queue names it, read live.
+         */
+        ReportedSource: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            owner?: components["schemas"]["AuthorRef"] | null;
+            /** Title */
+            title: string;
+        };
+        /**
          * ResendConfirmationRequest
          * @description Body for ``POST /auth/resend-confirmation``. Always 204, so it can't leak
          *     whether the email matched a pending registration.
@@ -5038,7 +5174,7 @@ export interface components {
             /** Cursor */
             cursor: string | null;
             /** Hits */
-            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchUserHit"] | components["schemas"]["SearchOrganizationHit"])[];
+            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"] | components["schemas"]["SearchOrganizationHit"])[];
             /** Query */
             query: string;
             /** Suggestion */
@@ -5055,14 +5191,14 @@ export interface components {
             /** Cursor */
             cursor: string | null;
             /** Hits */
-            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchUserHit"] | components["schemas"]["SearchOrganizationHit"])[];
+            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"] | components["schemas"]["SearchOrganizationHit"])[];
             /** Total */
             total: number;
             /**
              * Type
              * @enum {string}
              */
-            type: "event" | "site" | "case" | "user" | "organization";
+            type: "event" | "site" | "case" | "source" | "user" | "organization";
         };
         /**
          * SearchSections
@@ -5104,6 +5240,63 @@ export interface components {
              * @enum {string}
              */
             type: "site";
+        };
+        /**
+         * SearchSourceHit
+         * @description A public non-site source hit with its highlighted title.
+         */
+        SearchSourceHit: {
+            /** Capture Device */
+            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
+            /** Captured At */
+            captured_at: string | null;
+            /** Case Citation Count */
+            case_citation_count: number;
+            /** Copied From Source Id */
+            copied_from_source_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Event Citation Count */
+            event_citation_count: number;
+            /** Hidden At */
+            hidden_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Is Standalone */
+            is_standalone: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /** Title Highlight */
+            title_highlight: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "source";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
         };
         /** SearchUserHit */
         SearchUserHit: {
@@ -5773,6 +5966,28 @@ export interface components {
             url: string;
         };
         /**
+         * SourceProbeRead
+         * @description Matches returned by ``POST /sources/probe``.
+         */
+        SourceProbeRead: {
+            /** Matches */
+            matches: components["schemas"]["MatchingSourceCopyRead"][];
+        };
+        /**
+         * SourceProbeRequest
+         * @description Body for ``POST /sources/probe``: non-blocking check for existing matching sources.
+         */
+        SourceProbeRequest: {
+            /** Exclude Source Id */
+            exclude_source_id?: string | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Upload Id */
+            upload_id?: string | null;
+            /** Urls */
+            urls?: string[];
+        };
+        /**
          * SourceRead
          * @description One source of an event, in the event's source order.
          */
@@ -5875,6 +6090,179 @@ export interface components {
             used_at: string | null;
             /** X Handle */
             x_handle: string;
+        };
+        /**
+         * StandaloneSourceCreate
+         * @description Body for ``POST /sources``: publish a standalone source with at least one link or upload.
+         */
+        StandaloneSourceCreate: {
+            /** Capture Device */
+            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position?: components["schemas"]["CoordsCreate"] | null;
+            /** Captured At */
+            captured_at?: string | null;
+            /**
+             * Is Graphic
+             * @default false
+             */
+            is_graphic: boolean;
+            /** Links */
+            links?: components["schemas"]["SourceLinkCreate"][];
+            /** Tag Ids */
+            tag_ids?: string[];
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Upload Id */
+            upload_id?: string | null;
+        };
+        /**
+         * StandaloneSourceDetail
+         * @description Full source page payload for ``GET /sources/{source_id}``.
+         */
+        StandaloneSourceDetail: {
+            /** Can Delete */
+            can_delete: boolean;
+            /** Can Edit */
+            can_edit: boolean;
+            /** Capture Device */
+            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
+            /** Captured At */
+            captured_at: string | null;
+            /** Case Citation Count */
+            case_citation_count: number;
+            /** Cited Cases */
+            cited_cases: components["schemas"]["CaseRead"][];
+            /** Cited Events */
+            cited_events: components["schemas"]["EventList"][];
+            /** Copied From Source Id */
+            copied_from_source_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Event Citation Count */
+            event_citation_count: number;
+            /** Hidden At */
+            hidden_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Is Standalone */
+            is_standalone: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            /** Matching Copies */
+            matching_copies: components["schemas"]["MatchingSourceCopyRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
+        };
+        /**
+         * StandaloneSourceListItem
+         * @description One non-site source in a catalogue, profile, or search listing.
+         */
+        StandaloneSourceListItem: {
+            /** Capture Device */
+            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
+            /** Captured At */
+            captured_at: string | null;
+            /** Case Citation Count */
+            case_citation_count: number;
+            /** Copied From Source Id */
+            copied_from_source_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Event Citation Count */
+            event_citation_count: number;
+            /** Hidden At */
+            hidden_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Is Standalone */
+            is_standalone: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
+        };
+        /**
+         * StandaloneSourceListResponse
+         * @description One page of ``GET /sources`` with the total matching count.
+         */
+        StandaloneSourceListResponse: {
+            /** Items */
+            items: components["schemas"]["StandaloneSourceListItem"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * StandaloneSourceUpdate
+         * @description Body for ``PATCH /sources/{source_id}``: update a source you own.
+         */
+        StandaloneSourceUpdate: {
+            /** Capture Device */
+            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position?: components["schemas"]["CoordsCreate"] | null;
+            /** Captured At */
+            captured_at?: string | null;
+            /** Is Graphic */
+            is_graphic?: boolean | null;
+            /** Links */
+            links?: components["schemas"]["SourceLinkCreate"][] | null;
+            /**
+             * Remove Media
+             * @default false
+             */
+            remove_media: boolean;
+            /** Tag Ids */
+            tag_ids?: string[] | null;
+            /** Title */
+            title?: string | null;
+            /** Upload Id */
+            upload_id?: string | null;
         };
         /**
          * TagCount
@@ -10053,7 +10441,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'case', 'user', 'organization'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'. Omitted, every type */
                 type?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
@@ -10139,7 +10527,7 @@ export interface operations {
             query?: {
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'case', 'user', 'organization'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'. Omitted, every type */
                 type?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
@@ -10195,7 +10583,7 @@ export interface operations {
                 limit?: number;
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'case', 'user', 'organization'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'. Omitted, every type */
                 type?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
@@ -10594,6 +10982,79 @@ export interface operations {
             };
         };
     };
+    list_sources_api_v1_sources_get: {
+        parameters: {
+            query?: {
+                scope?: "mine" | "public";
+                q?: string;
+                capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+                author?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandaloneSourceListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_source_api_v1_sources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StandaloneSourceCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandaloneSourceDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_source_api_v1_sources_check_post: {
         parameters: {
             query?: never;
@@ -10616,6 +11077,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceCheckRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    probe_sources_api_v1_sources_probe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceProbeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_source_api_v1_sources__source_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandaloneSourceDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_source_api_v1_sources__source_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_source_api_v1_sources__source_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StandaloneSourceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandaloneSourceDetail"];
                 };
             };
             /** @description Validation Error */
@@ -11341,6 +11938,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrganizationMembershipRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_user_sources_api_v1_users__username__sources_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque cursor from a Link: rel=next header */
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandaloneSourceListItem"][];
                 };
             };
             /** @description Validation Error */

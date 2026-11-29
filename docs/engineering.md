@@ -117,7 +117,7 @@ Instances can serve vector tiles, icon sprites, Natural Earth Streets relief, an
 
 ## Hand-kept mirrors
 
-Validation rules live in one backend home (`services/storage.py`, `services/events/coordinates.py`, `schemas/auth.py`, `schemas/__init__.py`). Payload types, enums, and `ErrorCode` generate into [`frontend/src/lib/api-types.ts`](../frontend/src/lib/api-types.ts), and shared caps, names, patterns, and allowlists generate into [`frontend/src/lib/api-constants.ts`](../frontend/src/lib/api-constants.ts) via `make gen-api-types` (`backend/scripts/dump_openapi.py`). Import values from there and never hand-edit generated files. Authorization and eligibility flags (`eligible_organizations`, `viewer_can_request_approval`, `can_leave`, `can_demote`, `can_revoke`, `can_delete`) come from server responses.
+Validation rules live in one backend home (`services/storage.py`, `services/events/coordinates.py`, `schemas/auth.py`, `schemas/__init__.py`). Payload types, enums, and `ErrorCode` generate into [`frontend/src/lib/api-types.ts`](../frontend/src/lib/api-types.ts), and shared caps, names, patterns, and allowlists generate into [`frontend/src/lib/api-constants.ts`](../frontend/src/lib/api-constants.ts) via `make gen-api-types` (`backend/scripts/dump_openapi.py`). Import values from there and never hand-edit generated files. Authorization and eligibility flags (`eligible_organizations`, `viewer_can_request_approval`, `can_leave`, `can_demote`, `can_revoke`, `can_edit`, `can_delete`) come from server responses.
 
 Every remaining frontend mirror of backend behavior is listed below. Update both sides in the same PR and keep a short mirror pointer comment on each side. Frontend paths are under `frontend/src/`; backend modules are under `backend/app/`.
 
@@ -125,6 +125,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 |---|---|---|
 | `components/profile/RecentSubmissions.tsx` link `status=geolocated` | `event_filters.published_events()` | *See all* expands a different set than the preview |
 | `components/cases/CasesSection.tsx` link `type=case` | `search._TYPE_FILTERS`, where `author` narrows cases | *See all* lands on an empty list |
+| `components/sources/SourcesSection.tsx` link `type=source` | `search._TYPE_FILTERS`, where `author` narrows sources | *See all* lands on an empty list |
 | `lib/filters.ts::KIND_DIMENSIONS` | `search._TYPE_FILTERS` | search panel offers a filter that leaves the picked kind out, or hides one that narrows it |
 | `lib/filters.ts::DIMENSIONS` surfaces (`media`, `has_coords`, date windows on feed; `media` on Requests) | `routers/_filters.event_filters` on `GET /feed`, `GET /events`, `GET /events/points`, `GET /search` | panel offers a filter the API ignores |
 | `lib/archive.ts` keep-allowlist, root discovery | `tweet_ingest/archive_zip.py` | client trims files the server needs, or uploads an export it refuses |
@@ -132,7 +133,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 | `lib/viewport.ts` | `event_filters.parse_bbox` field order and bounds | map bbox is refused or filters the wrong area |
 | `lib/pagination.ts` | `routers/_pagination.py::next_link` `Link` header shape | paging stops after page one |
 | `lib/sources.ts::isImportableLink` URL scheme and plain-URL dispatch (`IMPORTABLE_LINK_PATTERNS` from `api-constants.ts`) | `tweet_ingest/urls.is_importable_link` (`x_status_id`, `telegram_post_url`, `tiktok_post_id`, `tiktok_short_url`) | form offers an import the server refuses (`unsupported_link`), or hides one it accepts |
-| `lib/sources.ts::SOURCE_ERROR_MESSAGES` sentences (keys are `ErrorCode` members) | source refusals of `events/errors`, upload refusals of `uploads`, `conflict_required`, `invalid_coordinates` | refused write states another cause or cap than the server's |
+| `lib/sources.ts::SOURCE_ERROR_MESSAGES` sentences (keys are `ErrorCode` members) | source refusals of `events/errors` and `sources` (`source_in_use`), upload refusals of `uploads`, `conflict_required`, `invalid_coordinates` | refused write states another cause or cap than the server's |
 | `lib/events.ts::batchCompletionBlockers` | `events/readiness.py::detection_ready_predicate` | queue labels a row ready that the server refuses |
 | `lib/events.ts::missingEventFields`, `missingEventRequestFields` | `events/sources.py::check_publish_floor`, `events/sources.py::_clean_links`, `events/form.py::_require_conflict`, `_require_proof_image` | form calls a submission ready that the server refuses, or blocks one it accepts |
 | `lib/events.ts::changedFields`, `hasVersionChanges` (`EventSnapshotRead` + `COMPARED_VERSION_FIELDS`) | `versions.COMPARED_FIELDS`, `events/sources.comparable` | version pages or no-change checks disagree with the server |

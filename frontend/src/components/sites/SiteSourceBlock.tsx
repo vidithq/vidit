@@ -91,6 +91,7 @@ export function siteSourceExtras({
   const name = siteSourceName(source);
   return {
     name,
+    linkToSource: false,
     className: cn(shown && "border-orange-500/50"),
     actions: (
       <>

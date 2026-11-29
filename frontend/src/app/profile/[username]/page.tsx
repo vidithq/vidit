@@ -8,6 +8,7 @@ import { eventListPath } from "@/lib/eventMeta";
 import { userPath, type PublicProfile } from "@/lib/users";
 import type { EventListItem } from "@/types";
 import { CasesSection } from "@/components/cases/CasesSection";
+import { SourcesSection } from "@/components/sources/SourcesSection";
 import { BioField } from "@/components/profile/BioField";
 import { LinkedAccountsFields } from "@/components/profile/LinkedAccounts";
 import {
@@ -141,6 +142,8 @@ export default function ProfilePage() {
           <ProfileInsights username={profile.username} />
 
           <CasesSection username={profile.username} isOwn={isOwn} />
+
+          <SourcesSection username={profile.username} isOwn={isOwn} />
 
           <RecentSubmissions
             profile={profile}

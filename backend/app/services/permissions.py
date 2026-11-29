@@ -15,12 +15,14 @@ from app.models.user import User
 
 
 class _HasOwnerId(Protocol):
-    """Anything carrying a ``UUID`` ``owner_id``, duck-typed.
+    """Anything carrying a ``UUID | None`` ``owner_id``, duck-typed.
 
-    ``uuid.UUID`` (not ``object``) rejects passing ``user.id`` as ``row``.
+    Read-only property so both ``UUID`` and ``UUID | None`` satisfy it covariantly while
+    still rejecting passing ``user.id`` as ``row``.
     """
 
-    owner_id: uuid.UUID
+    @property
+    def owner_id(self) -> uuid.UUID | None: ...
 
 
 def ensure_owner(row: _HasOwnerId, user: User) -> None:

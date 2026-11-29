@@ -40,7 +40,8 @@ def _search_request(
     type: list[str] | None = Query(
         None,
         description=(
-            "Repeatable: 'event', 'site', 'case', 'user', 'organization'. Omitted, every type"
+            "Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'."
+            " Omitted, every type"
         ),
     ),
 ) -> _SearchRequest:

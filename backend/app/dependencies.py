@@ -59,6 +59,13 @@ API_TOKEN_ALLOWED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/cases/{case_id}/events"),
         ("PUT", "/api/v1/cases/{case_id}/events/{event_id}"),
         ("POST", "/api/v1/cases/{case_id}/sources"),
+        # Sources
+        ("GET", "/api/v1/sources"),
+        ("GET", "/api/v1/sources/{source_id}"),
+        ("GET", "/api/v1/users/{username}/sources"),
+        ("POST", "/api/v1/sources"),
+        ("PATCH", "/api/v1/sources/{source_id}"),
+        ("POST", "/api/v1/sources/probe"),
         # OSA exchange
         ("GET", "/api/v1/events/osa"),
         ("GET", "/api/v1/events/{event_id}/osa"),

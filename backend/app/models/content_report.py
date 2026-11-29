@@ -38,6 +38,9 @@ class ContentReport(Base):
     site_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sites.id", ondelete="SET NULL"), index=True
     )
+    source_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sources.id", ondelete="SET NULL"), index=True
+    )
     reason: Mapped[ContentReportReason] = mapped_column(String(30))
     details: Mapped[str | None] = mapped_column(Text)
     reporter_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -53,6 +56,7 @@ class ContentReport(Base):
     event = relationship("Event")
     case = relationship("Case")
     site = relationship("Site")
+    source = relationship("Source")
 
     __table_args__ = (
         literal_check("reason", ContentReportReason, "ck_content_reports_reason_valid"),
@@ -68,7 +72,7 @@ class ContentReport(Base):
             name="ck_content_reports_resolution_stamp",
         ),
         CheckConstraint(
-            "num_nonnulls(event_id, case_id, site_id) <= 1",
+            "num_nonnulls(event_id, case_id, site_id, source_id) <= 1",
             name="ck_content_reports_one_target",
         ),
         Index(

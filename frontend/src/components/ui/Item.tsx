@@ -11,7 +11,14 @@ import { ACTION_ICONS } from "./Button";
 import { GraphicContentGate } from "./GraphicContentGate";
 import { META_LINE, TAPPABLE_HOVER } from "./styles";
 
-export type ItemKind = "event" | "request" | "site" | "case" | "analyst" | "organization";
+export type ItemKind =
+  | "event"
+  | "request"
+  | "site"
+  | "case"
+  | "source"
+  | "analyst"
+  | "organization";
 
 export type ItemVariant = "compact" | "list" | "card";
 
@@ -22,6 +29,7 @@ export const ITEM_KINDS: Record<ItemKind, { label: string; plural: string; icon:
   request: { label: "Request", plural: "Requests", icon: ACTION_ICONS.request },
   site: { label: "Site", plural: "Sites", icon: ACTION_ICONS.site },
   case: { label: "Case", plural: "Cases", icon: ACTION_ICONS.collect },
+  source: { label: "Source", plural: "Sources", icon: ACTION_ICONS.link },
   analyst: { label: "Analyst", plural: "Analysts", icon: Users },
   organization: { label: "Organization", plural: "Organizations", icon: Building2 },
 };

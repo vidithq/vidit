@@ -18,6 +18,7 @@ import { TAPPABLE_HOVER } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 import { formatInstant, formatInstantOrDate, safeHostname } from "@/lib/format";
 import { downloadSourceOsa } from "@/lib/osa";
+import { sourceHref } from "@/lib/routes";
 import {
   captureDeviceLabel,
   isEvidenceRole,
@@ -56,6 +57,9 @@ export function SourceBlock({
   name = sourceName(index),
   href,
   actions,
+  hideHeader = false,
+  hideExport = false,
+  linkToSource = true,
   className,
   children,
 }: {
@@ -72,14 +76,22 @@ export function SourceBlock({
   href?: string;
   /** Controls on the card, in a header with its name (`SourceHeader`). */
   actions?: ReactNode;
+  /** Suppresses the card header (e.g. on `/sources/[id]`, where `PageShell`'s h1 shows the title). */
+  hideHeader?: boolean;
+  /** Suppresses the per-card OSA export icon (e.g. on `/sources/[id]`, where the page header carries it). */
+  hideExport?: boolean;
+  /** Links persisted sources to `/sources/[id]` unless disabled or overridden by `href`. */
+  linkToSource?: boolean;
   className?: string;
   /** More rows, after the source's own. */
   children?: ReactNode;
 }) {
   const heading = source.title?.trim() || name;
-  const cover = href ? (
+  const isPersisted = Boolean(source.id) && !SNAPSHOT_SOURCE_ID_RE.test(source.id);
+  const resolvedHref = href ?? (linkToSource && isPersisted ? sourceHref(source.id) : undefined);
+  const cover = resolvedHref ? (
     <Link
-      href={href}
+      href={resolvedHref}
       aria-label={heading}
       className="absolute inset-0 z-10 m-0 rounded-[inherit] border-0"
     />
@@ -110,18 +122,18 @@ export function SourceBlock({
     return (
       <section
         aria-label={name}
-        className={cn(LIST_TILE, "relative space-y-2 text-sm", href && TAPPABLE_HOVER)}
+        className={cn(LIST_TILE, "relative space-y-2 text-sm", resolvedHref && TAPPABLE_HOVER)}
       >
         {cover}
-        <SourceHeader as="h4" name={heading} />
+        {!hideHeader && <SourceHeader as="h4" name={heading} />}
         {file}
         {rows}
       </section>
     );
   }
   const canExport =
-    Boolean(source.id) &&
-    !SNAPSHOT_SOURCE_ID_RE.test(source.id) &&
+    !hideExport &&
+    isPersisted &&
     (source.links.length > 0 || source.media !== null);
   const exportAction = canExport ? (
     <OsaExportMenu
@@ -141,10 +153,10 @@ export function SourceBlock({
     <DetailCard
       label={name}
       cover={cover}
-      header={<SourceHeader name={heading} actions={headerActions} />}
+      header={!hideHeader && <SourceHeader name={heading} actions={headerActions} />}
       lead={file}
       leadBeside={wide}
-      className={cn(href && "relative", href && TAPPABLE_HOVER, className)}
+      className={cn(resolvedHref && "relative", resolvedHref && TAPPABLE_HOVER, className)}
     >
       {rows}
     </DetailCard>
@@ -299,7 +311,7 @@ function CapturedRow({ source, compact }: { source: Source; compact: boolean }) 
 /** What a caller adds to one block of `SourceBlocks`: a site source's name, rows and map control. */
 export type SourceBlockExtras = Pick<
   Parameters<typeof SourceBlock>[0],
-  "name" | "href" | "actions" | "className" | "children"
+  "name" | "href" | "linkToSource" | "actions" | "className" | "children"
 >;
 
 /**

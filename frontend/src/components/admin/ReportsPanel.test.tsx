@@ -120,4 +120,30 @@ describe("<ReportsPanel>", () => {
     expect(screen.queryByRole("button", { name: "Mark graphic" })).toBeNull();
     expect(screen.queryByText("Reported item deleted")).toBeNull();
   });
+
+  it("names a reported source and offers both Mark graphic and Hide the source", async () => {
+    const reportedSource = {
+      ...report("r1"),
+      event_id: null,
+      event: null,
+      source: {
+        id: "src-1",
+        title: "Drone clip",
+        owner: { id: "u1", username: "owner", avatar_url: null },
+      },
+    };
+    apiFetchPage.mockResolvedValue({
+      items: { items: [reportedSource], total: 1, page: 1, per_page: 20 },
+      nextCursor: null,
+    });
+    render(<ReportsPanel />);
+
+    expect(await screen.findByRole("link", { name: "Drone clip" })).toHaveAttribute(
+      "href",
+      "/sources/src-1",
+    );
+    expect(screen.getByRole("button", { name: "Mark graphic" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hide the source" })).toBeInTheDocument();
+    expect(screen.queryByText("Reported item deleted")).toBeNull();
+  });
 });
