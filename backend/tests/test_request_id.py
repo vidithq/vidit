@@ -85,14 +85,17 @@ def test_a_server_error_names_its_request_in_the_response_and_the_log(broken_db,
     assert [record.request_id for record in records] == ["req-500"]
 
 
-async def test_the_server_traceback_record_carries_the_request_id(broken_db, records):
+def test_the_server_traceback_record_carries_the_request_id(broken_db, records):
     # Uvicorn logs an unhandled exception after the app raised, in the task
-    # that awaited it; ASGITransport awaits the app in this test's task.
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
-        with pytest.raises(RuntimeError):
-            await http.get("/api/v1/tags", headers={REQUEST_ID_HEADER: "req-traceback"})
-    log.error("Exception in ASGI application")
+    # that awaited it; ASGITransport awaits the app in this coroutine's task.
+    async def run() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            with pytest.raises(RuntimeError):
+                await http.get("/api/v1/tags", headers={REQUEST_ID_HEADER: "req-traceback"})
+        log.error("Exception in ASGI application")
+
+    asyncio.run(run())
 
     assert [record.request_id for record in records] == ["req-traceback", "req-traceback"]
 

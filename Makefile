@@ -40,8 +40,7 @@ migrate:
 	cd backend && uv run alembic upgrade head
 
 seed:
-	cd backend && uv run python scripts/mock_admin.py
-	cd backend && uv run python scripts/seed_detections.py
+	cd backend && uv run python scripts/seed_dev.py
 	@echo "Done. admin@vidit.app exists and synthetic archive detections are loaded."
 
 dev:
@@ -74,7 +73,7 @@ hygiene:
 	npx --yes jscpd@4.2.5 --threshold 1 --min-tokens 60 --gitignore --ignore "**/api-types.ts,**/alembic/versions/**" --reporters console backend/app backend/tests frontend/src frontend/e2e
 	cd backend && uv run vulture
 	cd frontend && npm run knip && npm run palette:check
-	@for spec in docs/design.md:80000 docs/api.md:40000 docs/data-model.md:45000 docs/engineering.md:45000; do \
+	@for spec in docs/design.md:80000 docs/api.md:40000 docs/data-model.md:45000 docs/engineering.md:45000 docs/ingestion.md:30000; do \
 	  file=$${spec%%:*}; limit=$${spec##*:}; \
 	  size=$$(wc -c < "$$file" | tr -d ' '); \
 	  if [ "$$size" -gt "$$limit" ]; then \

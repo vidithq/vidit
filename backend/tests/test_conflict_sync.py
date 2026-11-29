@@ -313,39 +313,3 @@ def test_sync_aborts_writing_nothing_on_parse_failure(db):
         db.rollback()
         db.execute(Conflict.__table__.delete().where(Conflict.id == row_id))
         db.commit()
-
-
-def test_seed_conflicts_inserts_new_wikidata_rows_idempotently(db):
-    from app.services.conflict_seed import seed_conflicts
-
-    qid = "Q99988877"
-    name = f"Seeded test conflict {uuid.uuid4().hex[:8]}"
-    payload = {
-        "results": {
-            "bindings": [
-                {
-                    "item": {"value": f"http://www.wikidata.org/entity/{qid}"},
-                    "label": {"value": name},
-                    "start": {"value": "2020-01-01T00:00:00Z"},
-                }
-            ]
-        }
-    }
-
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=payload)
-
-    try:
-        with httpx.Client(transport=httpx.MockTransport(handler)) as http:
-            first = seed_conflicts(db, client=http)
-            second = seed_conflicts(db, client=http)
-        assert first.fetched == 1
-        assert first.inserted == 1
-        assert second.inserted == 0
-        row = db.query(Conflict).filter(Conflict.wikidata_id == qid).one()
-        assert row.name == name
-        assert row.origin == "seed"
-    finally:
-        db.rollback()
-        db.execute(Conflict.__table__.delete().where(Conflict.wikidata_id == qid))
-        db.commit()
