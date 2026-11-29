@@ -4,7 +4,7 @@
 // `NEXT_PUBLIC_SENTRY_DSN` in the build environment.
 import * as Sentry from "@sentry/nextjs";
 
-import { SENTRY_DATA_COLLECTION } from "./sentry.data-collection";
+import { SENTRY_DATA_COLLECTION } from "./src/lib/sentry";
 
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
