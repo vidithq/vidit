@@ -122,6 +122,7 @@ const ROUTES: [RegExp, unknown][] = [
   [/^\/sites$/, []],
   [/^\/sites\/suggestions$/, []],
   [new RegExp(`^/sites/${SITE_ID}$`), SITE],
+  [/^\/sources$/, { items: [], total: 0 }],
   [/^\/sources\/check$/, { links: [], warnings: [] }],
   // The organization page as its org manager reads it.
   [new RegExp(`^/organizations/${ORGANIZATION_SLUG}$`), ORGANIZATION],

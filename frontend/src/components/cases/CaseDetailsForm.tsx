@@ -4,8 +4,10 @@ import { useEffect, useId, useMemo, useState, type ComponentProps } from "react"
 
 import { CaseCoverage } from "@/components/cases/CaseCoverage";
 import { CaseDetails, CaseShell } from "@/components/cases/CaseShell";
+import { CaseSourcesField } from "@/components/cases/CaseSourcesField";
 import { EventPicker } from "@/components/cases/EventPicker";
 import { LazyRichTextEditor } from "@/components/editor/LazyRichTextEditor";
+import type { ItemSource } from "@/components/items";
 import {
   PublishActions,
   SAVING_LABEL,
@@ -87,6 +89,7 @@ export function CaseDetailsForm({
   initialTitle = "",
   initialDescription = EMPTY_DESCRIPTION,
   initialEvents = [],
+  initialSources = [],
   username,
   hint,
   submitLabel,
@@ -110,6 +113,8 @@ export function CaseDetailsForm({
   initialDescription?: CaseDescription;
   /** The current items on an edit, the `?event=` event on a create. */
   initialEvents?: PickableEvent[];
+  /** The current collected sources on an edit; empty on a create. */
+  initialSources?: ItemSource[];
   /** Whose events the picker lists: the signed-in analyst. */
   username: string;
   /** A line under the description (the create page). */
@@ -118,7 +123,12 @@ export function CaseDetailsForm({
   submitLabel: string;
   /** The action the verb names: *newCase* for a create, *save* for an edit. */
   submitAction: ButtonAction;
-  onSubmit: (title: string, description: CaseDescription, eventIds: string[]) => void;
+  onSubmit: (
+    title: string,
+    description: CaseDescription,
+    eventIds: string[],
+    sourceIds: string[],
+  ) => void;
   onCancel: () => void;
   /** The caller's write is in flight. */
   busy?: boolean;
@@ -131,6 +141,7 @@ export function CaseDetailsForm({
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
   const [events, setEvents] = useState<PickableEvent[]>(initialEvents);
+  const [sources, setSources] = useState<ItemSource[]>(initialSources);
   useEffect(() => {
     onEventsChange?.(events.length);
   }, [events.length, onEventsChange]);
@@ -147,6 +158,15 @@ export function CaseDetailsForm({
     );
   const removeEvent = (eventId: string) =>
     setEvents((current) => current.filter((held) => held.id !== eventId));
+
+  const addSource = (source: ItemSource) =>
+    setSources((current) =>
+      current.some((held) => held.id === source.id)
+        ? current
+        : [...current, source],
+    );
+  const removeSource = (sourceId: string) =>
+    setSources((current) => current.filter((held) => held.id !== sourceId));
 
   // Plain-text projection, as `services/cases` measures it server-side.
   const descriptionText = htmlText(description);
@@ -181,6 +201,7 @@ export function CaseDetailsForm({
         title.trim(),
         description,
         events.map((event) => event.id),
+        sources.map((source) => source.id),
       ),
   });
 
@@ -268,6 +289,12 @@ export function CaseDetailsForm({
             onAdd={addEvent}
             onRemove={removeEvent}
             matched={matched}
+          />
+
+          <CaseSourcesField
+            sources={sources}
+            onAdd={addSource}
+            onRemove={removeSource}
           />
         </>
       }

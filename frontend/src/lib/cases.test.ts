@@ -4,7 +4,6 @@ import { caseRow, eventRow } from "@/test/case";
 import { textHtml } from "@/test/richTextEditorStub";
 
 import {
-  addCaseSource,
   addEventToCase,
   addEventsToCase,
   collectableEventsBody,
@@ -24,7 +23,6 @@ import {
   pickerBrowsePath,
   READER_MAX_ITEMS,
   readSelectionHandoff,
-  removeCaseSource,
   removeEventFromCase,
   pickableFromDetail,
   searchPickableEvents,
@@ -83,7 +81,7 @@ describe("case writes", () => {
   // One request carrying every id, empty when none were picked, so a refusal on any id rolls back
   // the whole create.
   it.each([[[]], [["e1", "e2"]]])("opens a case holding the picked ids %j", async (ids) => {
-    await createCase("March strikes", textHtml("Strikes through March."), ids);
+    await createCase("March strikes", textHtml("Strikes through March."), ids, ["s1"]);
 
     const [path, options] = lastCall();
     expect(path).toBe("/cases");
@@ -92,10 +90,11 @@ describe("case writes", () => {
       title: "March strikes",
       description: textHtml("Strikes through March."),
       event_ids: ids,
+      source_ids: ["s1"],
     });
   });
 
-  it("writes both details through one PATCH", async () => {
+  it("writes details and optional source_ids through one PATCH", async () => {
     await updateCase(
       "c1",
       "Operation reconstruction",
@@ -108,6 +107,19 @@ describe("case writes", () => {
     expect(JSON.parse(options.body as string)).toEqual({
       title: "Operation reconstruction",
       description: textHtml("Every strike of the operation."),
+    });
+
+    await updateCase(
+      "c1",
+      "Operation reconstruction",
+      textHtml("Every strike of the operation."),
+      ["s1", "s2"],
+    );
+    const [, withSources] = lastCall();
+    expect(JSON.parse(withSources.body as string)).toEqual({
+      title: "Operation reconstruction",
+      description: textHtml("Every strike of the operation."),
+      source_ids: ["s1", "s2"],
     });
   });
 
@@ -129,17 +141,6 @@ describe("case writes", () => {
       "/cases/c1/events/e1",
       { method: "DELETE" },
     ]);
-  });
-
-  it("adds and removes collected sources on a case", async () => {
-    await addCaseSource("c1", { source_id: "s1" });
-    expect(lastCall()).toEqual([
-      "/cases/c1/sources",
-      { method: "POST", body: JSON.stringify({ source_id: "s1" }) },
-    ]);
-
-    await removeCaseSource("c1", "s1");
-    expect(lastCall()).toEqual(["/cases/c1/sources/s1", { method: "DELETE" }]);
   });
 });
 

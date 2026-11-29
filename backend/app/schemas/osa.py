@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from datetime import UTC, date, datetime, time
 from importlib.resources import files
 from typing import Annotated, Any, get_args
@@ -98,3 +99,7 @@ class OsaImportResult(BaseModel):
     cases: OsaImportCounts = Field(default_factory=OsaImportCounts)
     sources: OsaSourceImportCounts = Field(default_factory=OsaSourceImportCounts)
     warnings: list[str] = Field(default_factory=list)
+    created_event_ids: list[uuid.UUID] = Field(default_factory=list)
+    draft_event_ids: list[uuid.UUID] = Field(default_factory=list)
+    created_case_ids: list[uuid.UUID] = Field(default_factory=list)
+    created_source_ids: list[uuid.UUID] = Field(default_factory=list)

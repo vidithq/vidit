@@ -55,7 +55,12 @@ from app.schemas.site import (
 from app.schemas.source import ImageryProviderRead, ImageryProviderRef
 from app.schemas.user import AuthorRef
 from app.services import versions
-from app.services.event_filters import site_linkable_events
+from app.services.event_filters import (
+    site_linkable_events,
+)
+from app.services.event_filters import (
+    visible_sites as visible_sites,
+)
 from app.services.events.coordinates import validate_coordinates
 from app.services.events.errors import InvalidCoordinatesError
 from app.services.events.queries import SOURCE_RELATIONS
@@ -81,11 +86,6 @@ SUGGESTIONS_LIMIT = 20
 # Generated into the frontend's ``lib/api-constants.ts``.
 DEFAULT_MARGIN_M = 10_000
 MAX_MARGIN_M = 10_000
-
-
-def visible_sites() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
-    """Not withheld, and owned by a non-deleted account, like ``case_reads.visible_cases``."""
-    return Site.hidden_at.is_(None), Site.owner.has(User.deleted_at.is_(None))
 
 
 def live_sources() -> tuple[ColumnElement[bool], ColumnElement[bool]]:

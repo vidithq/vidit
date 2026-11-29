@@ -11,7 +11,7 @@ from typing import Any, Protocol
 
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
-from sqlalchemy import exists, or_
+from sqlalchemy import and_, exists, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -270,6 +270,10 @@ def _lock_reusable_sources(
         CaseSource.case_id == Case.id,
         Case.owner_id == owner_id,
     )
+    owned_standalone = and_(
+        Source.owner_id == owner_id,
+        Source.is_standalone.is_(True),
+    )
     other_event = exists().where(
         EventSource.source_id == Source.id,
         EventSource.event_id == Event.id,
@@ -286,7 +290,8 @@ def _lock_reusable_sources(
             Source,
             or_(Source.osa_id.in_(ids), Source.id.in_(ids)),
             Source.site_id.is_(None),
-            or_(owned_via_event, owned_via_case),
+            Source.deleted_at.is_(None),
+            or_(owned_via_event, owned_via_case, owned_standalone),
             ~other_event,
             ~other_case,
         )
@@ -563,6 +568,10 @@ def import_osa_payload(
     case_counts = OsaImportCounts()
     sources_created = 0
     sources_reused = 0
+    created_event_ids: list[uuid.UUID] = []
+    draft_event_ids: list[uuid.UUID] = []
+    created_case_ids: list[uuid.UUID] = []
+    created_source_ids: list[uuid.UUID] = []
     tag_cache: dict[str, Tag] = {}
     source_map: dict[str, Source] = {}
     event_map: dict[str, Event] = {}
@@ -580,13 +589,23 @@ def import_osa_payload(
                     source_map[src_id_str] = existing_src
                 continue
 
+            is_unreferenced = (
+                src_id_str not in active_source_ids and src_id_str not in skipped_source_ids
+            )
             if existing_src is not None:
                 source = existing_src
                 sources_reused += 1
             else:
-                source = Source(osa_id=src_uuid, owner_id=current_user.id)
+                source = Source(
+                    osa_id=src_uuid,
+                    owner_id=current_user.id,
+                    is_standalone=is_unreferenced,
+                )
                 db.add(source)
                 sources_created += 1
+
+            if is_unreferenced:
+                source.is_standalone = True
 
             source.osa_id = src_uuid
             source.title = _trimmed(src_doc.get("title"), SOURCE_TITLE_MAX_LENGTH) or ""
@@ -643,6 +662,8 @@ def import_osa_payload(
 
             db.flush()
             source_map[src_id_str] = source
+            if source.is_standalone:
+                created_source_ids.append(source.id)
 
         # 2. Events
         now = datetime.now(UTC)
@@ -893,6 +914,10 @@ def import_osa_payload(
             geo.updated_at = incoming_updated_at
             db.flush()
             event_map[ev_id_str] = geo
+            if geo.status == STATUS_GEOLOCATED:
+                created_event_ids.append(geo.id)
+            else:
+                draft_event_ids.append(geo.id)
 
         # 3. Cases
         for case_doc, existing_case, skip_case in case_plans:
@@ -967,6 +992,7 @@ def import_osa_payload(
 
             case.updated_at = incoming_updated_at
             db.flush()
+            created_case_ids.append(case.id)
 
         db.commit()
     except IntegrityError as exc:
@@ -996,4 +1022,8 @@ def import_osa_payload(
         cases=case_counts,
         sources=OsaSourceImportCounts(created=sources_created, reused=sources_reused),
         warnings=warnings,
+        created_event_ids=created_event_ids,
+        draft_event_ids=draft_event_ids,
+        created_case_ids=created_case_ids,
+        created_source_ids=created_source_ids,
     )

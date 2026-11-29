@@ -4,7 +4,6 @@ import { eventListPath } from "./eventMeta";
 import { countLabel, formatDate } from "./format";
 import { eventFilterFields, hitsOf, search, type EventFilterParams } from "./search";
 import { safeNext } from "./navigation";
-import type { Source } from "./sources";
 import type {
   EventDetail,
   EventListItem,
@@ -191,48 +190,41 @@ export async function searchPickableEvents(
   };
 }
 
-/** Open a case with a required title and description. `eventIds` rides the create so
- *  one refusal rolls back the whole transaction, never a partly filled case. */
+/** Open a case with a required title and description. `eventIds` and `sourceIds` ride the create
+ *  so one refusal rolls back the whole transaction, never a partly filled case. */
 export function createCase(
   title: string,
   description: CaseDescription,
   eventIds: string[] = [],
-): Promise<Case> {
-  return apiFetch<Case>("/cases", {
+  sourceIds: string[] = [],
+): Promise<CaseDetail> {
+  return apiFetch<CaseDetail>("/cases", {
     method: "POST",
-    body: JSON.stringify({ title, description, event_ids: eventIds }),
+    body: JSON.stringify({
+      title,
+      description,
+      event_ids: eventIds,
+      source_ids: sourceIds,
+    }),
   });
 }
 
-/** Both fields ride every edit, so a renamed case cannot keep describing the old one. */
+/** Both fields ride every edit, so a renamed case cannot keep describing the old one. Passing
+ *  `sourceIds` synchronizes collected sources atomically in the same request. */
 export function updateCase(
   id: string,
   title: string,
   description: CaseDescription,
-): Promise<Case> {
-  return apiFetch<Case>(`/cases/${encodeURIComponent(id)}`, {
+  sourceIds?: string[],
+): Promise<CaseDetail> {
+  return apiFetch<CaseDetail>(`/cases/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: JSON.stringify({ title, description }),
+    body: JSON.stringify({
+      title,
+      description,
+      ...(sourceIds !== undefined ? { source_ids: sourceIds } : {}),
+    }),
   });
-}
-
-/** Attach an existing source or create a new collected source on a case (`POST /cases/{id}/sources`). */
-export function addCaseSource(
-  caseId: string,
-  body: components["schemas"]["CaseSourceAdd"],
-): Promise<Source> {
-  return apiFetch<Source>(`/cases/${encodeURIComponent(caseId)}/sources`, {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-}
-
-/** Detach a collected source from a case (`DELETE /cases/{id}/sources/{source_id}`). */
-export function removeCaseSource(caseId: string, sourceId: string): Promise<void> {
-  return apiFetch<void>(
-    `/cases/${encodeURIComponent(caseId)}/sources/${encodeURIComponent(sourceId)}`,
-    { method: "DELETE" },
-  );
 }
 
 export function deleteCase(id: string): Promise<void> {

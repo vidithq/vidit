@@ -15,15 +15,15 @@ import {
   caseHref,
   removeEventFromCase,
   updateCase,
-  type Case,
   type CaseDescription,
+  type CaseDetail,
 } from "@/lib/cases";
 
 /**
- * Owner edit of one case, using the create page's form. The save writes the
- * difference from the opening set through the idempotent membership routes (one
- * `PUT` per row added, one `DELETE` per row removed). Dropping the case
- * lives on the case page. A non-owner gets the refusal before the form.
+ * Owner edit of one case, using the create page's form. The save writes details and collected
+ * sources atomically through `PATCH /cases/{id}`, then writes the event difference through the
+ * idempotent membership routes. Dropping the case lives on the case page. A non-owner gets the
+ * refusal before the form.
  */
 export default function EditCasePage() {
   const params = useParams();
@@ -31,7 +31,7 @@ export default function EditCasePage() {
   const { user, loading: authLoading } = useRequireAuth();
   const id = typeof params.id === "string" ? params.id : "";
 
-  const { data: caseRecord, error, refetch } = useApiResource<Case>(
+  const { data: caseRecord, error, refetch } = useApiResource<CaseDetail>(
     user && id ? `/cases/${id}` : null,
   );
 
@@ -39,9 +39,15 @@ export default function EditCasePage() {
   const { items, error: itemsError } = useCaseSequence(id);
 
   const save = useMutation(
-    // Details first, then memberships in order; the first refusal stops the walk and the banner names it.
-    async (title: string, description: CaseDescription, eventIds: string[]) => {
-      await updateCase(id, title, description);
+    // Details and sources first, then event memberships in order; the first refusal stops the
+    // walk and the banner names it.
+    async (
+      title: string,
+      description: CaseDescription,
+      eventIds: string[],
+      sourceIds: string[],
+    ) => {
+      await updateCase(id, title, description, sourceIds);
       const before = new Set((items ?? []).map((item) => item.id));
       const after = new Set(eventIds);
       for (const eventId of eventIds) {
@@ -89,11 +95,14 @@ export default function EditCasePage() {
       initialTitle={caseRecord.title}
       initialDescription={caseRecord.description}
       initialEvents={items}
+      initialSources={caseRecord.sources ?? []}
       submitLabel="Save case"
       submitAction="save"
       busy={save.loading}
       error={save.error}
-      onSubmit={(title, description, eventIds) => void save.run(title, description, eventIds)}
+      onSubmit={(title, description, eventIds, sourceIds) =>
+        void save.run(title, description, eventIds, sourceIds)
+      }
       onCancel={() => router.push(caseHref(caseRecord.id))}
     />
   );

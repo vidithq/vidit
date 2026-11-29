@@ -12,13 +12,15 @@ import {
   restoredSourceDraft,
   sourceCreatePayload,
   sourceDraftFrom,
+  sourceDraftFromExisting,
   sourceFloor,
   sourcesChanged,
   sourceWriteError,
+  standaloneCreatePayload,
   uploadError,
   type SourceDraft,
 } from "./sources";
-import { source } from "@/test/eventDetail";
+import { BOB, OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
 
 const FILE = {
   id: "m1",
@@ -59,6 +61,7 @@ describe("sourceCreatePayload", () => {
   it("posts a stored source back as it was, with its id, file and archived copy", () => {
     expect(sourceCreatePayload(sourceDraftFrom(STORED))).toEqual({
       id: "s1",
+      source_id: null,
       title: "",
       role: "direct",
       capture_device: "drone",
@@ -129,6 +132,47 @@ describe("sourceCreatePayload", () => {
     expect(capturePositionInvalid(draft)).toBe(true);
     expect(capturePositionInvalid({ ...draft, captureLng: "37.9" })).toBe(false);
     expect(capturePositionInvalid({ ...draft, captureLat: "", captureLng: "" })).toBe(false);
+  });
+
+  it("posts source_id without id when seeded from an existing source, and strips source_id on standalone payloads", () => {
+    const own = standaloneSourceItem({
+      id: "src-own",
+      title: "Own drone clip",
+      owner: OWNER,
+      media: FILE,
+    });
+    const ownDraft = sourceDraftFromExisting(own, "direct", OWNER.username);
+    expect(ownDraft.sourceId).toBe("src-own");
+    expect(ownDraft.copiedFromSourceId).toBeNull();
+    expect(ownDraft.copiedFromUsername).toBeNull();
+    expect(sourceCreatePayload(ownDraft)).toMatchObject({
+      id: null,
+      source_id: "src-own",
+      media_id: "m1",
+      upload_id: null,
+      role: "direct",
+    });
+
+    const other = standaloneSourceItem({
+      id: "src-bob",
+      title: "Bob clip",
+      owner: BOB,
+      media: FILE,
+    });
+    const otherDraft = sourceDraftFromExisting(other, "indirect", OWNER.username);
+    expect(otherDraft.sourceId).toBe("src-bob");
+    expect(otherDraft.copiedFromSourceId).toBe("src-bob");
+    expect(otherDraft.copiedFromUsername).toBe("bob");
+    expect(sourceCreatePayload(otherDraft)).toMatchObject({
+      id: null,
+      source_id: "src-bob",
+      media_id: "m1",
+      role: "indirect",
+    });
+
+    const standalonePayload = standaloneCreatePayload(ownDraft);
+    expect("source_id" in standalonePayload).toBe(false);
+    expect("id" in standalonePayload).toBe(false);
   });
 });
 
@@ -262,6 +306,15 @@ describe("sourcesChanged", () => {
     expect(sourcesChanged([flagged], [{ ...sourceDraftFrom(flagged), isGraphic: false }])).toBe(
       false
     );
+  });
+
+  it("reads an attached existing sourceId draft as a change", () => {
+    const attached = sourceDraftFromExisting(
+      standaloneSourceItem({ id: "s1", owner: OWNER }),
+      "direct",
+      OWNER.username,
+    );
+    expect(sourcesChanged([STORED], [attached])).toBe(true);
   });
 });
 

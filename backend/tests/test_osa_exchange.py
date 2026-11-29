@@ -1331,3 +1331,145 @@ def test_import_sets_event_origin_from_event_origin_or_producer_and_keeps_it_imm
         ev_azimut_origin_id: "azimut",
         ev_other_origin_id: "osa",
     }
+
+
+def test_import_sources_only_osa_creates_and_reuses_standalone_sources(db, regular_user, conflict):
+    """Importing an OSA document with unreferenced sources creates standalone sources owned by the
+    caller, reuses them on re-import, and populates result IDs across events, drafts, cases, and
+    standalone sources."""
+    headers = login_as(client, regular_user)
+    standalone_osa_id = str(uuid.uuid4())
+    doc = {
+        "$schema": OSA_DOCUMENT_SCHEMA,
+        "producer": {"tool": "azimut", "version": "1.0.0"},
+        "created_at": "2026-06-01T12:00:00Z",
+        "events": [],
+        "sources": [
+            {
+                "id": standalone_osa_id,
+                "title": "Standalone OSA clip",
+                "capture_device": "drone",
+                "links": [{"url": "https://t.me/osa_standalone/1"}],
+                "graphic": False,
+            }
+        ],
+    }
+    osa.validate(doc)
+
+    first = client.post("/api/v1/osa/import", json=doc, headers=headers)
+    assert first.status_code == 200, first.text
+    body1 = first.json()
+    assert body1["sources"] == {"created": 1, "reused": 0}
+    assert len(body1["created_source_ids"]) == 1
+    assert body1["created_event_ids"] == []
+    assert body1["draft_event_ids"] == []
+    assert body1["created_case_ids"] == []
+
+    source_id = body1["created_source_ids"][0]
+    row = db.get(Source, uuid.UUID(source_id))
+    assert row is not None
+    assert row.is_standalone is True
+    assert row.owner_id == regular_user.id
+
+    # Publicly readable as a standalone source.
+    client.cookies.clear()
+    detail = client.get(f"/api/v1/sources/{source_id}")
+    assert detail.status_code == 200
+    assert detail.json()["title"] == "Standalone OSA clip"
+
+    # Re-importing reuses the standalone source without duplicating.
+    doc["sources"][0]["title"] = "Standalone OSA clip updated"
+    second = client.post("/api/v1/osa/import", json=doc, headers=login_as(client, regular_user))
+    assert second.status_code == 200, second.text
+    body2 = second.json()
+    assert body2["sources"] == {"created": 0, "reused": 1}
+    assert body2["created_source_ids"] == [source_id]
+    db.expire_all()
+    assert db.get(Source, uuid.UUID(source_id)).title == "Standalone OSA clip updated"
+
+    # Soft-deleted standalone source is not reused on re-import; a fresh row is created.
+    db.get(Source, uuid.UUID(source_id)).deleted_at = datetime.now(UTC)
+    db.commit()
+    third = client.post("/api/v1/osa/import", json=doc, headers=login_as(client, regular_user))
+    assert third.status_code == 200, third.text
+    body3 = third.json()
+    assert body3["sources"] == {"created": 1, "reused": 0}
+    assert body3["created_source_ids"] != [source_id]
+
+    # Mixed import populates created_event_ids, draft_event_ids, created_case_ids, created_source_ids.
+    img_buf = io.BytesIO()
+    Image.new("RGB", (4, 4), color=(10, 20, 30)).save(img_buf, format="PNG")
+    img_bytes = img_buf.getvalue()
+    img_sha = hashlib.sha256(img_bytes).hexdigest()
+
+    ev_pub_id = str(uuid.uuid4())
+    ev_draft_id = str(uuid.uuid4())
+    ev_src_id = str(uuid.uuid4())
+    extra_standalone_id = str(uuid.uuid4())
+    case_osa_id = str(uuid.uuid4())
+    mixed_doc = {
+        "$schema": OSA_DOCUMENT_SCHEMA,
+        "producer": {"tool": "azimut", "version": "1.0.0"},
+        "created_at": "2026-06-02T12:00:00Z",
+        "events": [
+            {
+                "id": ev_pub_id,
+                "title": "Published OSA event",
+                "location": {"lat": 48.5, "lng": 35.1},
+                "sources": [{"id": ev_src_id, "role": "direct"}],
+                "proof": {
+                    "text": "Matched skyline.",
+                    "media": [{"sha256": img_sha, "mime": "image/png", "filename": "proof.png"}],
+                },
+                "authors": [{"name": "analyst"}],
+                "updated_at": "2026-06-02T12:00:00Z",
+            },
+            {
+                "id": ev_draft_id,
+                "title": "Draft OSA event",
+                "location": {"lat": 48.6, "lng": 35.2},
+                "sources": [{"id": ev_src_id, "role": "direct"}],
+                "authors": [{"name": "analyst"}],
+                "updated_at": "2026-06-02T12:00:00Z",
+            },
+        ],
+        "cases": [
+            {
+                "id": case_osa_id,
+                "title": "Imported case",
+                "description": "Case description.",
+                "events": [{"id": ev_pub_id}],
+                "updated_at": "2026-06-02T12:00:00Z",
+            }
+        ],
+        "sources": [
+            {
+                "id": ev_src_id,
+                "links": [{"url": "https://t.me/osa_mixed/1"}],
+                "media": [{"sha256": img_sha, "mime": "image/png", "filename": "clip.png"}][0],
+                "graphic": False,
+            },
+            {
+                "id": extra_standalone_id,
+                "title": "Unreferenced standalone",
+                "links": [{"url": "https://t.me/osa_mixed/2"}],
+                "graphic": False,
+            },
+        ],
+    }
+    osa.validate(mixed_doc)
+    zip_bytes = build_osa_zip(mixed_doc, {img_sha: (img_bytes, "image/png")})
+    mixed_resp = client.post(
+        "/api/v1/osa/import",
+        params={"conflict_id": str(conflict.id)},
+        files={"file": ("mixed.osa.zip", zip_bytes, "application/zip")},
+        headers=login_as(client, regular_user),
+    )
+    assert mixed_resp.status_code == 200, mixed_resp.text
+    mixed_body = mixed_resp.json()
+    assert len(mixed_body["created_event_ids"]) == 1
+    assert len(mixed_body["draft_event_ids"]) == 1
+    assert len(mixed_body["created_case_ids"]) == 1
+    assert len(mixed_body["created_source_ids"]) == 1
+    assert mixed_body["events"] == {"created": 2, "updated": 0, "skipped": 0}
+    assert mixed_body["cases"] == {"created": 1, "updated": 0, "skipped": 0}

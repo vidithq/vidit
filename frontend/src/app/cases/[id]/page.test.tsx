@@ -45,8 +45,6 @@ vi.mock("@/lib/cases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/cases")>()),
   fetchCaseSequence: vi.fn(),
   deleteCase: vi.fn(),
-  addCaseSource: vi.fn(),
-  removeCaseSource: vi.fn(),
 }));
 vi.mock("@/lib/reports", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/reports")>()),
@@ -58,10 +56,8 @@ vi.mock("@/lib/osa", async (importOriginal) => ({
 }));
 
 import {
-  addCaseSource,
   deleteCase,
   fetchCaseSequence,
-  removeCaseSource,
   type CaseDetail,
 } from "@/lib/cases";
 import { downloadCaseOsa } from "@/lib/osa";
@@ -385,7 +381,8 @@ describe("CasePage", () => {
     });
   });
 
-  it("displays collected sources when populated", async () => {
+  it("renders collected sources read-only as clickable links and hides the section when empty", async () => {
+    useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
     mockReads({
       ...caseRow(),
       sources: [
@@ -408,54 +405,11 @@ describe("CasePage", () => {
     await renderPage();
 
     expect(screen.getByText("Sources (1)")).toBeInTheDocument();
-    expect(screen.getByText("Railway depot clip")).toBeInTheDocument();
-  });
-
-  it("lets the owner add and remove a collected source", async () => {
-    useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
-    const refetch = vi.fn();
-    mockReads(
-      {
-        ...caseRow(),
-        sources: [source({ id: "cs1", title: "Depot photo", role: null })],
-      },
-      refetch,
+    expect(screen.getByRole("link", { name: /Railway depot clip/ })).toHaveAttribute(
+      "href",
+      "/sources/cs1",
     );
-    vi.mocked(addCaseSource).mockResolvedValue(source({ id: "cs2", title: "New clip", role: null }));
-    vi.mocked(removeCaseSource).mockResolvedValue(undefined);
-
-    await renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add source" }));
-    fireEvent.change(screen.getByLabelText("Source URL"), {
-      target: { value: "https://t.me/channel/555" },
-    });
-    fireEvent.change(screen.getByLabelText("Source title"), {
-      target: { value: "New clip" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Add source" }));
-
-    await waitFor(() =>
-      expect(addCaseSource).toHaveBeenCalledWith("c1", {
-        source: {
-          title: "New clip",
-          capture_device: null,
-          is_graphic: false,
-          links: [
-            {
-              url: "https://t.me/channel/555",
-              posted_at: null,
-              posted_at_precision: "instant",
-              snapshot_url: null,
-            },
-          ],
-          tag_ids: [],
-        },
-      }),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Remove Depot photo" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm remove Depot photo" }));
-    await waitFor(() => expect(removeCaseSource).toHaveBeenCalledWith("c1", "cs1"));
+    expect(screen.queryByRole("button", { name: "Add source" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Remove Railway depot clip/ })).toBeNull();
   });
 });

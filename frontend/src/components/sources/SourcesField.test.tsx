@@ -8,15 +8,18 @@ import type { ProofImages, SourceDraft } from "@/lib/sources";
 const upload = vi.hoisted(() => vi.fn());
 const importFile = vi.hoisted(() => vi.fn());
 const copyProof = vi.hoisted(() => vi.fn());
+const listSourcesMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/sources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sources")>()),
   uploadSourceFile: upload,
   importSourceFile: importFile,
   stageProofImage: copyProof,
+  listSources: listSourcesMock,
 }));
 
 import { newSourceDraft } from "@/lib/sources";
+import { BOB, OWNER, standaloneSourceItem } from "@/test/eventDetail";
 import { tinyGif } from "@/test/gif";
 import { pastedSnapshotRefused, sourcesBlockWrite, SourcesField } from "./SourcesField";
 
@@ -28,11 +31,13 @@ function Host({
   invalidKeys = new Set(),
   attempt = 0,
   proofImages,
+  currentUsername = null,
 }: {
   initial: SourceDraft[];
   invalidKeys?: Set<MissingFieldKey>;
   attempt?: number;
   proofImages?: ProofImages;
+  currentUsername?: string | null;
 }) {
   const [sources, setSources] = useState(initial);
   const [tags, setTags] = useState([{ id: "t1", name: "armor" }]);
@@ -48,6 +53,7 @@ function Host({
       invalidKeys={invalidKeys}
       attempt={attempt}
       proofImages={proofImages}
+      currentUsername={currentUsername}
     />
   );
 }
@@ -391,6 +397,28 @@ describe("SourcesField", () => {
   it("flags the section when no direct or indirect source carries a file", () => {
     render(<Host initial={[newSourceDraft()]} invalidKeys={new Set(["source_file"])} />);
     expect(screen.getByText("Add a file to a direct or indirect source.")).toBeInTheDocument();
+  });
+
+  it("replaces a single blank placeholder when attaching an own source and shows copy pill for another analyst's source", async () => {
+    const own = standaloneSourceItem({ id: "s-own", title: "My clip", owner: OWNER });
+    const other = standaloneSourceItem({ id: "s-bob", title: "Bob clip", owner: BOB });
+    listSourcesMock.mockResolvedValue({ items: [own, other], total: 2 });
+
+    render(<Host initial={[newSourceDraft()]} currentUsername={OWNER.username} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Attach existing" }));
+    fireEvent.click(await screen.findByRole("option", { name: /My clip/ }));
+
+    expect(seen.current).toHaveLength(1);
+    expect(seen.current[0].sourceId).toBe("s-own");
+    expect(screen.queryByText(/Copied from/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Attach existing" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Bob clip/ }));
+
+    expect(seen.current).toHaveLength(2);
+    expect(seen.current[1].sourceId).toBe("s-bob");
+    expect(screen.getByText("Copied from bob, media reused")).toBeInTheDocument();
   });
 });
 

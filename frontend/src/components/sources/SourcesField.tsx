@@ -4,11 +4,13 @@ import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { MoveLeft, MoveRight } from "lucide-react";
 
 import { SourceEditor, type SourceEditorInvalid } from "@/components/sources/SourceEditor";
+import { SourcePickerPopover } from "@/components/sources/SourcePickerPopover";
 import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Button } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import type { HorizontalScrollerHandle } from "@/components/ui/HorizontalScroller";
 import { isSnapshotUrl, SNAPSHOT_HINT } from "@/components/sources/ArchivedCopies";
+import { useOptionalAuth } from "@/contexts/AuthContext";
 import type { MissingFieldKey } from "@/lib/eventMeta";
 import {
   draftUrls,
@@ -19,6 +21,7 @@ import {
   MAX_SOURCES_PER_EVENT,
   newSourceDraft,
   proofImagesFor,
+  sourceDraftFromExisting,
   sourceName,
   stageProofImage,
   uploadError,
@@ -29,6 +32,7 @@ import {
   type ProofImages,
   type SourceDraft,
   type SourceFile,
+  type StandaloneSourceListItem,
   type Upload,
 } from "@/lib/sources";
 import { safeHostname } from "@/lib/format";
@@ -61,6 +65,7 @@ export function SourcesField({
   invalidKeys,
   attempt = 0,
   proofImages,
+  currentUsername,
 }: {
   sources: SourceDraft[];
   setSources: Dispatch<SetStateAction<SourceDraft[]>>;
@@ -73,7 +78,11 @@ export function SourcesField({
   attempt?: number;
   /** The stored proof images of the edited event, which an empty slot can take a copy of. */
   proofImages?: ProofImages;
+  /** Signed-in analyst username, to tell own-source reuse from copying another analyst's source. */
+  currentUsername?: string | null;
 }) {
+  const auth = useOptionalAuth();
+  const resolvedUsername = currentUsername !== undefined ? currentUsername : (auth?.user?.username ?? null);
   const atCap = sources.length >= MAX_SOURCES_PER_EVENT;
 
   const { update, pickFile, importLink, copyProofImage } = sourceDraftUpdaters(setSources);
@@ -99,6 +108,36 @@ export function SourcesField({
     reveal.current = draft.key;
     setSources((prev) => [...prev, draft]);
   };
+
+  const isBlankPlaceholder = (draft: SourceDraft) =>
+    !draft.id &&
+    !draft.sourceId &&
+    !draft.copiedFromSourceId &&
+    draft.title.trim() === "" &&
+    draft.captureDevice === null &&
+    draft.capturedAt === "" &&
+    draft.captureLat.trim() === "" &&
+    draft.captureLng.trim() === "" &&
+    draft.tagIds.length === 0 &&
+    !draft.isGraphic &&
+    draft.file === null &&
+    draftUrls(draft).length === 0;
+
+  const attachExisting = (source: StandaloneSourceListItem) => {
+    const attached = sourceDraftFromExisting(source, "direct", resolvedUsername);
+    reveal.current = attached.key;
+    setSources((prev) => {
+      if (prev.length === 1 && isBlankPlaceholder(prev[0])) {
+        return [attached];
+      }
+      if (prev.length >= MAX_SOURCES_PER_EVENT) return prev;
+      return [...prev, attached];
+    });
+  };
+
+  const attachedIds = sources.flatMap((d) =>
+    [d.id, d.sourceId, d.copiedFromSourceId].filter((v): v is string => Boolean(v)),
+  );
 
   const remove = (index: number) => {
     reveal.current = (sources[index + 1] ?? sources[index - 1])?.key ?? null;
@@ -142,6 +181,11 @@ export function SourcesField({
           {atCap && (
             <span className="text-xs text-neutral-500">{MAX_SOURCES_PER_EVENT} maximum.</span>
           )}
+          <SourcePickerPopover
+            disabled={atCap}
+            attachedIds={attachedIds}
+            onSelect={attachExisting}
+          />
           <Button action="add" variant="ghost" disabled={atCap} onClick={add}>
             Add a source
           </Button>

@@ -19,8 +19,12 @@ from app.models.tag import Tag, event_tags
 from app.models.user import User
 from app.schemas.case import CaseCoverTile, CaseRead
 from app.schemas.tag import TagRead
-from app.services.event_filters import collectable_events, credited_to, visible_events
-from app.services.sites.reads import visible_sites
+from app.services.event_filters import (
+    collectable_events,
+    credited_to,
+    visible_events,
+    visible_sites,
+)
 from app.services.thumbnails import has_thumbnail, thumbnail_candidates, thumbnail_loads
 
 # Stand-ins for a missing date and hour: keep order NULLS LAST and keyset comparisons single-tuple.

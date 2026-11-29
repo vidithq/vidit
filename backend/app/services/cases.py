@@ -61,8 +61,10 @@ from app.services.events.errors import SourceNotFoundError
 from app.services.events.queries import CARD_LOADS, SOURCE_RELATIONS
 from app.services.events.sources import (
     build_source_read,
+    copy_source_for_owner,
     create_standalone_source,
     delete_orphan_sources,
+    resolve_attachable_sources,
 )
 from app.services.evidence_intake import StoredObject, media_objects, sweep_unreferenced
 from app.services.pagination import keyset_after, keyset_before
@@ -280,15 +282,32 @@ def source_visible_to(
 def _resolve_attachable_sources(
     db: Session, *, source_ids: Sequence[uuid.UUID], user: User
 ) -> dict[uuid.UUID, Source]:
-    if not source_ids:
-        return {}
-    rows = db.query(Source).options(*SOURCE_RELATIONS).filter(Source.id.in_(source_ids)).all()
-    by_id = {row.id: row for row in rows}
-    visible = visible_source_ids(db, list(by_id), user)
-    for source_id in source_ids:
-        if source_id not in visible:
-            raise SourceNotFoundError(f"Source {source_id} not found")
-    return by_id
+    return resolve_attachable_sources(db, source_ids=source_ids, user=user)
+
+
+def _prepare_case_source_ids(
+    db: Session,
+    *,
+    source_ids: Sequence[uuid.UUID],
+    user: User,
+    existing_source_ids: set[uuid.UUID] | frozenset[uuid.UUID] = frozenset(),
+) -> list[uuid.UUID]:
+    unique_ids = list(dict.fromkeys(source_ids))
+    if not unique_ids:
+        return []
+    by_id = _resolve_attachable_sources(db, source_ids=unique_ids, user=user)
+    prepared: list[uuid.UUID] = []
+    for source_id in unique_ids:
+        if source_id in existing_source_ids:
+            prepared.append(source_id)
+            continue
+        source = by_id[source_id]
+        if source.owner_id == user.id:
+            prepared.append(source.id)
+        else:
+            copied = copy_source_for_owner(db, source=source, owner_id=user.id, is_standalone=True)
+            prepared.append(copied.id)
+    return prepared
 
 
 def sync_case_sources(
@@ -357,10 +376,10 @@ def create_case(
     ensure_collectable(db, event_ids=event_ids, user=owner)
     db.add_all(CaseEvent(case_id=case.id, event_id=event_id) for event_id in event_ids)
     if source_ids:
-        _resolve_attachable_sources(db, source_ids=source_ids, user=owner)
+        attached_ids = _prepare_case_source_ids(db, source_ids=source_ids, user=owner)
         db.add_all(
             CaseSource(case_id=case.id, source_id=source_id, position=position)
-            for position, source_id in enumerate(dict.fromkeys(source_ids))
+            for position, source_id in enumerate(attached_ids)
         )
     case_id = case.id
     db.commit()
@@ -386,8 +405,11 @@ def update_case_details(
     case.description_text = checked.text
     removed: list[StoredObject] = []
     if "source_ids" in fields:
-        _resolve_attachable_sources(db, source_ids=source_ids, user=user)
-        removed = sync_case_sources(db, case=case, source_ids=source_ids)
+        existing_ids = {cs.source_id for cs in case.case_sources}
+        attached_ids = _prepare_case_source_ids(
+            db, source_ids=source_ids, user=user, existing_source_ids=existing_ids
+        )
+        removed = sync_case_sources(db, case=case, source_ids=attached_ids)
     db.commit()
     if removed:
         sweep_unreferenced(db, removed, context=f"case {case_id} update sources")
@@ -417,6 +439,8 @@ def add_source(
                 existing.position = position
                 db.commit()
             return _load_source(db, source_id)
+        if source.owner_id != user.id:
+            source = copy_source_for_owner(db, source=source, owner_id=user.id, is_standalone=True)
     elif source_spec is not None:
         source = create_standalone_source(db, spec=source_spec, uploader=user)
     else:

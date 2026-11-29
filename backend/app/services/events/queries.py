@@ -57,14 +57,10 @@ from app.services.thumbnails import thumbnail_loads, thumbnail_media
 from app.services.versions import point_shape, version_zero
 
 from .readiness import DetectionReadiness, detection_ready_predicate
-from .sources import build_source_read
-
-# Relations loaded on every ``Source`` when serving source details.
-SOURCE_RELATIONS = (
-    selectinload(Source.links),
-    selectinload(Source.tags),
-    selectinload(Source.media),
+from .sources import (
+    SOURCE_RELATIONS as SOURCE_RELATIONS,
 )
+from .sources import build_source_read
 
 # Every relationship ``build_source_read`` reads, for a query that serves sources.
 SOURCE_LOAD = (

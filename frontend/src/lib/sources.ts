@@ -112,6 +112,7 @@ export type SourceCreate = Required<components["schemas"]["SourceCreate"]>;
 type StandaloneSourceCreate = components["schemas"]["StandaloneSourceCreate"];
 type StandaloneSourceUpdate = components["schemas"]["StandaloneSourceUpdate"];
 export type StandaloneSourceListItem = components["schemas"]["StandaloneSourceListItem"];
+type StandaloneSourceListResponse = components["schemas"]["StandaloneSourceListResponse"];
 export type StandaloneSourceDetail = components["schemas"]["StandaloneSourceDetail"];
 export type SourceMatchingCopy = components["schemas"]["MatchingSourceCopyRead"];
 type SourceProbeRequest = components["schemas"]["SourceProbeRequest"];
@@ -185,6 +186,12 @@ export interface SourceDraft {
   key: string;
   /** A stored source of this event, updated in place; null creates one. */
   id: string | null;
+  /** Existing visible source id to attach on write (`source_id`). */
+  sourceId?: string | null;
+  /** Original source id when attaching another analyst's source. */
+  copiedFromSourceId?: string | null;
+  /** Owner username when attaching another analyst's source, shown as a header pill. */
+  copiedFromUsername?: string | null;
   title: string;
   role: SourceRole | null;
   /** Null when not a capture or unknown. */
@@ -297,6 +304,46 @@ export function sourceDraftFrom(source: Source): SourceDraft {
   };
 }
 
+/** An editor seeded from an existing visible source for reuse or copy in an event form. */
+export function sourceDraftFromExisting(
+  source: Pick<
+    StandaloneSourceListItem,
+    | "id"
+    | "title"
+    | "capture_device"
+    | "captured_at"
+    | "capture_position"
+    | "is_graphic"
+    | "links"
+    | "tags"
+    | "media"
+    | "owner"
+  >,
+  role: SourceRole,
+  currentUsername: string | null = null,
+): SourceDraft {
+  const isOwn = Boolean(currentUsername && source.owner.username === currentUsername);
+  return {
+    key: nextKey(),
+    id: null,
+    sourceId: source.id,
+    copiedFromSourceId: isOwn ? null : source.id,
+    copiedFromUsername: isOwn ? null : source.owner.username,
+    title: source.title,
+    role,
+    captureDevice: source.capture_device,
+    capturedAt: toDatetimeLocalUTC(source.captured_at),
+    storedCapturedAt: source.captured_at,
+    captureLat: source.capture_position ? String(source.capture_position.lat) : "",
+    captureLng: source.capture_position ? String(source.capture_position.lng) : "",
+    isGraphic: source.is_graphic,
+    graphicLocked: source.is_graphic,
+    links: source.links.length > 0 ? linkDraftsOf(source.links) : [blankLink()],
+    tagIds: source.tags.map((t) => t.id),
+    file: source.media ? { state: "stored", media: source.media } : null,
+  };
+}
+
 /** An editor seeded from a standalone source for `/sources/[id]/edit`. */
 export function sourceDraftFromStandalone(source: StandaloneSourceDetail): SourceDraft {
   return {
@@ -379,8 +426,10 @@ export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
       snapshot_url: link.snapshotUrl.trim() || null,
     });
   }
+  const sourceId = draft.sourceId ?? null;
   return {
-    id: draft.id,
+    id: sourceId ? null : draft.id,
+    source_id: sourceId,
     title: draft.title.trim(),
     role: draft.role,
     capture_device: draft.captureDevice,
@@ -396,12 +445,13 @@ export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
 }
 
 /** The editors whose post would differ from the stored list. A copied or uploaded file, a new,
- *  removed or moved source, or any changed field counts. Archived copies count too, since a
- *  pasted copy is an edit. */
+ *  attached, removed or moved source, or any changed field counts. Archived copies count too,
+ *  since a pasted copy is an edit. */
 export function sourcesChanged(stored: Source[], drafts: SourceDraft[]): boolean {
   if (stored.length !== drafts.length) return true;
   return drafts.some((draft, index) => {
     const source = stored[index];
+    if (draft.sourceId) return true;
     if (draft.id !== source.id) return true;
     const posted = sourceCreatePayload(draft);
     if (posted.media_id !== (source.media?.id ?? null) || posted.upload_id) return true;
@@ -566,7 +616,13 @@ export function uploadError(err: unknown): string {
 }
 
 export function standaloneCreatePayload(draft: SourceDraft): StandaloneSourceCreate {
-  const { id: _id, role: _role, media_id: _mediaId, ...rest } = sourceCreatePayload(draft);
+  const {
+    id: _id,
+    source_id: _sourceId,
+    role: _role,
+    media_id: _mediaId,
+    ...rest
+  } = sourceCreatePayload(draft);
   return rest;
 }
 
@@ -574,13 +630,42 @@ export function standaloneUpdatePayload(
   draft: SourceDraft,
   initial: StandaloneSourceDetail,
 ): StandaloneSourceUpdate {
-  const { id: _id, role: _role, media_id: _mediaId, upload_id, ...rest } = sourceCreatePayload(draft);
+  const {
+    id: _id,
+    source_id: _sourceId,
+    role: _role,
+    media_id: _mediaId,
+    upload_id,
+    ...rest
+  } = sourceCreatePayload(draft);
   const removeMedia = initial.media !== null && draft.file === null;
   return {
     ...rest,
     ...(upload_id ? { upload_id } : {}),
     remove_media: removeMedia,
   };
+}
+
+export function listSources(
+  params: {
+    q?: string;
+    scope?: "mine" | "public";
+    captureDevice?: string;
+    author?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<StandaloneSourceListResponse> {
+  const qs = new URLSearchParams();
+  if (params.q?.trim()) qs.set("q", params.q.trim());
+  if (params.scope) qs.set("scope", params.scope);
+  if (params.captureDevice) qs.set("capture_device", params.captureDevice);
+  if (params.author) qs.set("author", params.author);
+  if (params.limit !== undefined) qs.set("limit", String(params.limit));
+  if (params.offset !== undefined) qs.set("offset", String(params.offset));
+  const query = qs.toString();
+  return apiFetch<StandaloneSourceListResponse>(`/sources${query ? `?${query}` : ""}`, { signal });
 }
 
 export function userSourcesPath(username: string, limit = 5): string {

@@ -297,6 +297,10 @@ An X "Download your data" `.zip` export provides full reply edges and local medi
 | Entry count | 100,000 files | Pre-extract guard |
 | Per-media caps | `MAX_IMAGE_SIZE`, `MAX_VIDEO_SIZE` | Persistence ([the contract](#the-contract)) |
 
+## OSA 0.5.0 import
+
+`POST /osa/import` ([`services/osa/importing.py`](../backend/app/services/osa/importing.py)) ingests validated OSA 0.5.0 JSON documents and `.osa.zip` packages for the signed-in analyst. Caller-owned live non-site sources (including standalone sources) match by `osa_id` or `id` for reuse without duplicating; sources not cited by any event or case in the document become standalone sources (`is_standalone = true`). Events meeting the publish floor land as `geolocated` (`created_event_ids`); incomplete events land as `detected` (`draft_event_ids`); imported cases return in `created_case_ids`, and imported standalone sources return in `created_source_ids`.
+
 ## See also
 
 - [`api.md`](api.md#openapi-contract) for `import-from-tweet`, `import-archive`, and `uploads/from-link`.
