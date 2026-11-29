@@ -116,10 +116,11 @@ const config = [
   },
   { rules: { ...restrictRemovalIcons(REMOVAL_ICONS, REMOVAL_MESSAGE), ...RAW_FIELDS } },
   {
-    // The cross where it closes or marks a state and removes nothing: the drawer's and the
-    // lightbox's close, a failed step, the closed status badge.
+    // The cross where it closes or marks a state and removes nothing: the drawer's, the
+    // dialog's and the lightbox's close, a failed step, the closed status badge.
     files: [
       "src/components/Sidebar.tsx",
+      "src/components/ui/Dialog.tsx",
       "src/components/ui/MediaLightbox.tsx",
       "src/components/ui/ProgressSteps.tsx",
       "src/components/event/StatusBadge.tsx",

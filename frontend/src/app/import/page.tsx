@@ -6,7 +6,6 @@ import { TEXT_LINK } from "@/components/ui/styles";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
-import { OsaImportCard } from "@/components/osa/OsaImportCard";
 import { IconTile, TILE, TILE_TITLE } from "@/components/ui/IconTile";
 import {
   NumberedSteps,
@@ -88,7 +87,6 @@ const ENTRY_HEADING = `inline-flex items-center gap-1.5 ${SECTION}`;
 export default function ImportGuidePage() {
   return (
     <PageShell title={TITLE} back backFallback="/about">
-      <OsaImportCard />
       <Card as="section">
         <p className={BODY}>
           Vidit reads the geolocations you already publish on X and creates a

@@ -5,8 +5,7 @@ import Link from "next/link";
 
 import { httpHostname, linkKind, linkTarget } from "@/lib/outbound";
 import { Button } from "./Button";
-import { Card } from "./Card";
-import { MediaOverlay } from "./MediaLightbox";
+import { Dialog } from "./Dialog";
 import { TEXT_LINK } from "./styles";
 
 type OutboundLinkProps = Omit<
@@ -89,32 +88,27 @@ function ConfirmedLink({
         {children}
       </a>
       {open && (
-        <MediaOverlay variant="dialog" label="Leave Vidit?" onClose={close}>
-          <Card className="w-[min(28rem,calc(100vw-3rem))] space-y-3 border-orange-500/40 text-sm">
-            <h2 className="text-base font-semibold text-neutral-100">
-              Leave Vidit?
-            </h2>
-            <p className="text-neutral-400">
-              This link goes to {httpHostname(href)}, outside the sites Vidit opens directly. Read
-              the full address, then select it to continue.
-            </p>
-            <a
-              href={href}
-              target="_blank"
-              rel={rel}
-              // Closing in the click itself would unmount the anchor before the browser follows it.
-              onClick={() => setTimeout(close, 0)}
-              className={`block break-all font-mono text-xs ${TEXT_LINK}`}
-            >
-              {href}
-            </a>
-            <div className="flex justify-end">
-              <Button action="cancel" variant="ghost" data-overlay-close="" onClick={close}>
-                Cancel
-              </Button>
-            </div>
-          </Card>
-        </MediaOverlay>
+        <Dialog title="Leave Vidit?" onClose={close} showClose={false} className="space-y-3">
+          <p className="text-neutral-400">
+            This link goes to {httpHostname(href)}, outside the sites Vidit opens directly. Read
+            the full address, then select it to continue.
+          </p>
+          <a
+            href={href}
+            target="_blank"
+            rel={rel}
+            // Closing in the click itself would unmount the anchor before the browser follows it.
+            onClick={() => setTimeout(close, 0)}
+            className={`block break-all font-mono text-xs ${TEXT_LINK}`}
+          >
+            {href}
+          </a>
+          <div className="flex justify-end">
+            <Button action="cancel" variant="ghost" data-overlay-close="" onClick={close}>
+              Cancel
+            </Button>
+          </div>
+        </Dialog>
       )}
     </>
   );

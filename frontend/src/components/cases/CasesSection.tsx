@@ -44,9 +44,8 @@ export function CasesSection({
   username: string;
   isOwn: boolean;
 }) {
-  // One row past the preview says whether the shelf holds more.
   const { data } = useApiResource<Case[]>(
-    userCasesPath(username, PREVIEW_SIZE + 1),
+    userCasesPath(username, PREVIEW_SIZE),
   );
 
   // The profile hides this section rather than blocking on it.
@@ -57,30 +56,31 @@ export function CasesSection({
 
   return (
     <Card as="section">
-      <div className="space-y-1">
-        <SectionEyebrow title="Cases" margin="none" />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="basis-56 grow min-w-0 space-y-1">
+          <SectionEyebrow title="Cases" margin="none" />
+          {cases.length > 0 && (
+            <p className="text-xs text-neutral-500">
+              {`Named groups of ${username}'s events, newest first.`}
+            </p>
+          )}
+        </div>
         {cases.length > 0 && (
-          <p className="text-xs text-neutral-500">
-            {`Named groups of ${username}'s events, newest first.`}
-          </p>
+          // `type=case` is the one scope `author` narrows rather than
+          // empties, so the expansion serves the set the section previewed.
+          <SeeAllLink
+            href={profileSearchHref(username, {}, "case")}
+            className="shrink-0"
+          />
         )}
       </div>
 
       {cases.length > 0 ? (
-        <>
-          <div className="space-y-2">
-            {cases.map((item) => (
-              <Item key={item.id} variant="list" {...caseItem(item)} />
-            ))}
-          </div>
-          {data.length > PREVIEW_SIZE && (
-            // `type=case` is the one scope `author` narrows rather than
-            // empties, so the expansion serves the set the section previewed.
-            <div className="flex justify-center">
-              <SeeAllLink href={profileSearchHref(username, {}, "case")} />
-            </div>
-          )}
-        </>
+        <div className="space-y-2">
+          {cases.map((item) => (
+            <Item key={item.id} variant="list" {...caseItem(item)} />
+          ))}
+        </div>
       ) : (
         // Owner only (the visitor case returned above).
         <EmptyState

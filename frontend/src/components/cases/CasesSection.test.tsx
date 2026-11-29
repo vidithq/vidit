@@ -60,6 +60,7 @@ describe("CasesSection", () => {
     expect(
       screen.getByRole("link", { name: "New case" }),
     ).toHaveAttribute("href", "/cases/new");
+    expect(screen.queryByRole("link", { name: "See all" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
   });
 
@@ -75,26 +76,26 @@ describe("CasesSection", () => {
     );
   });
 
-  it("offers no expansion once the whole shelf is on screen", () => {
-    useApiResource.mockReturnValue({ data: page(shelf(4)) });
+  it("fetches four cases and links See all in the header whenever at least one is shown", () => {
+    useApiResource.mockReturnValue({ data: page(shelf(2)) });
 
     render(<CasesSection username="ana" isOwn={false} />);
 
     expect(useApiResource).toHaveBeenCalledWith(
-      "/users/ana/cases?limit=5",
+      "/users/ana/cases?limit=4",
     );
-    expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(4);
-    expect(
-      screen.queryByRole("link", { name: "See all" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "See all" })).toHaveAttribute(
+      "href",
+      "/search?type=case&author=ana",
+    );
   });
 
-  it("sends the reader to the analyst's cases in search past four", () => {
+  it("caps the preview at four rows even if more are returned", () => {
     useApiResource.mockReturnValue({ data: page(shelf(5)) });
 
     render(<CasesSection username="ana" isOwn={false} />);
 
-    // The section previews four; search walks the shelf, scoped to this analyst.
     expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(4);
     expect(screen.getByRole("link", { name: "See all" })).toHaveAttribute(
       "href",

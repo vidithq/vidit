@@ -10,6 +10,7 @@ import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { ImportArchivePanel } from "@/components/event-form/ImportArchivePanel";
 import { ImportPostPanel, type ImportShell } from "@/components/event-form/ImportPostPanel";
 import { SubmitChooser } from "@/components/event-form/SubmitChooser";
+import { OsaImportCard } from "@/components/osa/OsaImportCard";
 import { EventFormShell, useEventForm } from "@/components/event-form/EventFormFields";
 import {
   PUBLISHING_LABEL,
@@ -26,10 +27,10 @@ import { eventHref, requestHref, submitHref, type SubmitMode } from "@/lib/route
 
 // The page's paths, differing only in where the work starts: `single` is one event by hand,
 // `xpost` reads one of your own X posts into a detection you review, `bulk` backfills an
-// archive. `single` serves both a geolocation and a request: the two publish actions unlock
-// from the content (a placed coordinate plus evidence publishes a geolocation, bare footage
-// posts a request).
-const MODES: readonly SubmitMode[] = ["single", "xpost", "bulk"];
+// archive, `osa` uploads an OSA JSON or ZIP file. `single` serves both a geolocation and a
+// request: the two publish actions unlock from the content (a placed coordinate plus evidence
+// publishes a geolocation, bare footage posts a request).
+const MODES: readonly SubmitMode[] = ["single", "xpost", "bulk", "osa"];
 
 /** The path the query names: `mode`, or the archive on-ramp from the legacy `?import=1` (the
  *  onboarding and /import target). `null` is the chooser. */
@@ -162,8 +163,7 @@ function SubmitForm() {
     );
   }
 
-  // Both import entries take the chooser's shell, their submit pinned like the form's publishes:
-  // each writes detections server side and leaves through the review queue.
+  // All import entries take the chooser's shell, their submit pinned like the form's publishes.
   const importShell: ImportShell = ({ actions, body }) => (
     <PageShell title="Submit" back onBack={backToChooser} stickyActions={actions}>
       {body}
@@ -171,6 +171,7 @@ function SubmitForm() {
   );
   if (mode === "xpost") return <ImportPostPanel shell={importShell} />;
   if (mode === "bulk") return <ImportArchivePanel username={user.username} shell={importShell} />;
+  if (mode === "osa") return <OsaImportCard shell={importShell} />;
 
   return (
     <PageShell title="Submit" column="wide">

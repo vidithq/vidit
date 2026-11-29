@@ -12,6 +12,7 @@ import { OptionSearch } from "@/components/ui/OptionSearch";
 import { Pill } from "@/components/ui/Pill";
 import { FORM_LABEL, FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
 import { TEXT_LINK, WARNING_CALLOUT } from "@/components/ui/styles";
+import type { ImportShell } from "@/components/event-form/ImportPostPanel";
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useDetectionsCount } from "@/contexts/DetectionsContext";
 import { useApiResource } from "@/hooks/useApiResource";
@@ -42,10 +43,11 @@ function summarizeCounts(parts: Array<[number, string]>): string {
     .join(", ");
 }
 
-export function OsaImportCard() {
+export function OsaImportCard({ shell }: { shell?: ImportShell } = {}) {
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
   const { refresh: refreshDetections } = useDetectionsCount();
+  const formId = useId();
   const conflictFieldId = useId();
 
   const [file, setFile] = useState<File | null>(null);
@@ -124,7 +126,20 @@ export function OsaImportCard() {
   const warnings = result?.warnings ?? [];
   const isZip = file ? file.name.toLowerCase().endsWith(".zip") : false;
 
-  return (
+  const submitButton = (
+    <Button
+      action="import"
+      type="submit"
+      form={shell ? formId : undefined}
+      variant="primary"
+      disabled={!file || loading}
+      className="whitespace-nowrap"
+    >
+      {loading ? "Importing…" : "Import OSA file"}
+    </Button>
+  );
+
+  const card = (
     <Card as="section">
       <h2 id="osa" className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-200">
         <Upload size={16} aria-hidden />
@@ -143,7 +158,7 @@ export function OsaImportCard() {
           </Link>
         </div>
       ) : (
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
+        <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
           <FileManager
             items={
               file
@@ -226,11 +241,9 @@ export function OsaImportCard() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Button action="import" type="submit" variant="primary" disabled={!file || loading}>
-              {loading ? "Importing…" : "Import OSA file"}
-            </Button>
-          </div>
+          {!shell && (
+            <div className="flex flex-wrap items-center gap-3">{submitButton}</div>
+          )}
 
           {error && <ErrorNotice error={error} />}
 
@@ -285,4 +298,6 @@ export function OsaImportCard() {
       )}
     </Card>
   );
+
+  return shell ? shell({ actions: user ? submitButton : null, body: card }) : card;
 }
