@@ -54,7 +54,6 @@ from app.services.event_filters import (
     collectable_events,
     credited_to,
     parse_bbox,
-    validate_status_filter,
     visible_events,
 )
 from app.services.events.queries import DETAIL_LOADS, SOURCE_RELATIONS, readable_events
@@ -861,7 +860,6 @@ def export_filtered_events(
     db: Session,
     *,
     filters: EventFilters,
-    status: list[str] | None,
     bbox: str | None,
     ids: list[uuid.UUID] | None,
     q: str | None,
@@ -870,44 +868,35 @@ def export_filtered_events(
     fmt: OsaExportFormat,
 ) -> ExportPayload:
     """Export a filtered or id-selected set of events as OSA 0.5.0 JSON or ZIP."""
-    validate_status_filter(status)
     cap = MAX_EXPORT_EVENTS_ZIP if fmt == "zip" else MAX_EXPORT_EVENTS_JSON
+    cleaned_q = (q or "").strip()
 
-    query = db.query(Event)
     if ids:
         unique_ids = list(dict.fromkeys(ids))[:cap]
-        query = query.filter(Event.id.in_(unique_ids), *readable_events(viewer))
-    else:
-        applied = EventFilters(
-            status=status,
-            conflict=filters.conflict,
-            capture_device=filters.capture_device,
-            role=filters.role,
-            tag=filters.tag,
-            occurred_date_from=filters.occurred_date_from,
-            occurred_date_to=filters.occurred_date_to,
-            submitted_from=filters.submitted_from,
-            submitted_to=filters.submitted_to,
-            author=filters.author,
-            media=filters.media,
-            approved=filters.approved,
-            approved_by=filters.approved_by,
-            approved_by_org=filters.approved_by_org,
-            has_coords=filters.has_coords,
+        id_criteria = (Event.id.in_(unique_ids), *readable_events(viewer))
+        if cleaned_q:
+            query = search_service.matching_events(
+                db,
+                Event,
+                criteria=id_criteria,
+                query=cleaned_q,
+                view=None,
+                filters=EventFilters(),
+            )
+        else:
+            query = db.query(Event).filter(*id_criteria)
+    elif cleaned_q:
+        query = search_service.matching_events(
+            db, Event, query=cleaned_q, view="located", filters=filters
         )
-        query = applied.apply(query, view="located")
+    else:
+        query = filters.apply(db.query(Event), view="located")
     query = _filter_viewer_exportable(query, viewer)
 
     if bbox:
         query = query.filter(bbox_predicate(parse_bbox(bbox)))
     if conflict_id:
         query = query.filter(Event.conflicts.any(Conflict.id.in_(conflict_id)))
-    if q and q.strip():
-        parsed = search_service._parse(db, q.strip())[0]
-        if parsed.typed:
-            query = query.filter(search_service._event_match(q.strip(), parsed.typed))
-        else:
-            raise NoExportableEventsError("No exportable events match the query.")
 
     # Only pull events that can produce an OSA 0.5.0 event (coordinates + at least one source).
     query = query.filter(

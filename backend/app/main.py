@@ -97,6 +97,16 @@ def _error_envelope_schemas() -> dict[str, Any]:
             "properties": {
                 "code": {"$ref": ref("ErrorCode")},
                 "message": {"title": "Message", "type": "string"},
+                "errors": {
+                    "title": "Errors",
+                    "anyOf": [
+                        {
+                            "type": "array",
+                            "items": {"type": "object", "additionalProperties": True},
+                        },
+                        {"type": "null"},
+                    ],
+                },
             },
             "required": ["code", "message"],
         },

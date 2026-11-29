@@ -26,6 +26,7 @@ from app.models.audit_log import (
 from app.models.user import User
 from app.services import api_tokens, audit, email, password_reset_tokens, registration
 from app.services.email_layout import app_url
+from app.services.row_locks import lock_row
 from app.services.security import (
     DUMMY_PASSWORD_HASH,
     bump_token_version,
@@ -61,9 +62,10 @@ def sign_in(db: Session, user: User, *, action: str) -> str:
 
 
 def set_password(db: Session, user: User, password: str, *, action: str) -> None:
-    user.password_hash = hash_password(password)
+    user = lock_row(db, User, User.id == user.id).one()
     # Every JWT minted before now 401s at ``get_current_user``, and every API token goes too.
-    bump_token_version(user)
+    bump_token_version(db, user)
+    user.password_hash = hash_password(password)
     api_tokens.revoke_all(db, user_id=user.id)
     audit.log_auth_event(db, action=action, user_id=user.id)
     db.commit()
@@ -146,9 +148,9 @@ def logout(db: Session, *, session_cookie: str | None) -> None:
             user_id = session_subject(payload)
 
     if user_id is not None:
-        user = db.query(User).filter(User.id == user_id).first()
+        user = lock_row(db, User, User.id == user_id).first()
         if user is not None and user.deleted_at is None:
-            bump_token_version(user)
+            bump_token_version(db, user)
 
     audit.log_auth_event(db, action=ACTION_LOGOUT, user_id=user_id)
     db.commit()
@@ -158,7 +160,7 @@ def process_forgot_password(user_id: uuid.UUID, email_address: str) -> None:
     """Mint and email a reset token out-of-band in its own DB session."""
     db = SessionLocal()
     try:
-        user = db.query(User).filter(User.id == user_id).first()
+        user = lock_row(db, User, User.id == user_id).first()
         if user is None or not user.is_live:
             return
 
@@ -199,7 +201,7 @@ def reset_password(db: Session, *, raw_token: str, new_password: str) -> None:
     if row is None:
         raise HTTPException(status_code=400, detail="Invalid or expired reset token")
 
-    user = db.query(User).filter(User.id == row.user_id).first()
+    user = lock_row(db, User, User.id == row.user_id).first()
     if user is None or not user.is_live:
         # ``consume`` already burned the token; roll back so it isn't persisted without rotating.
         db.rollback()
@@ -216,15 +218,18 @@ def change_password(
     new_password: str,
     background_tasks: BackgroundTasks,
 ) -> str:
-    if not verify_password(current_password, user.password_hash):
+    locked = lock_row(db, User, User.id == user.id).first()
+    if locked is None or not locked.is_live:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if not verify_password(current_password, locked.password_hash):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
 
-    notice = email.password_changed_email(to=user.email)
-    what = f"password changed notification for user_id={user.id}"
+    notice = email.password_changed_email(to=locked.email)
+    what = f"password changed notification for user_id={locked.id}"
 
-    set_password(db, user, new_password, action=ACTION_PASSWORD_CHANGED)
-    db.refresh(user)
-    jwt_token = create_access_token(user)
+    set_password(db, locked, new_password, action=ACTION_PASSWORD_CHANGED)
+    db.refresh(locked)
+    jwt_token = create_access_token(locked)
 
     background_tasks.add_task(email.send_best_effort, notice, what=what)
     return jwt_token

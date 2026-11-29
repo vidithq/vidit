@@ -11,7 +11,7 @@ from starlette.datastructures import UploadFile
 
 from app.dependencies import DB, CurrentUser, OptionalUser
 from app.ratelimit import authenticated_read_quota, limiter
-from app.routers._filters import Filters
+from app.routers._filters import FiltersWithStatus
 from app.schemas.osa import OsaImportResult
 from app.services import osa as osa_service
 from app.services.osa import (
@@ -42,11 +42,10 @@ def _export_response(payload: ExportPayload) -> Response:
 @limiter.limit("30/minute")
 def export_events_osa(
     request: Request,
-    filters: Filters,
+    filters: FiltersWithStatus,
     db: DB,
     current_user: OptionalUser,
     format: OsaExportFormat = Query("json"),
-    status: list[str] | None = Query(None),
     bbox: str | None = Query(None),
     ids: list[uuid.UUID] | None = Query(None),
     q: str | None = Query(None, max_length=200),
@@ -56,7 +55,6 @@ def export_events_osa(
     payload = osa_service.export_filtered_events(
         db,
         filters=filters,
-        status=status,
         bbox=bbox,
         ids=ids,
         q=q,
@@ -159,27 +157,27 @@ async def _read_raw_osa_import(request: Request) -> _RawOsaImport:
         return _RawOsaImport(content_type=content_type, raw=await request.body())
     if content_type == "multipart/form-data":
         form = await request.form()
-        upload = form.get("file")
-        raw_conflict = form.get("conflict_id")
-        form_conflict_id = raw_conflict.strip() if isinstance(raw_conflict, str) else None
-        if not isinstance(upload, UploadFile):
+        try:
+            upload = form.get("file")
+            raw_conflict = form.get("conflict_id")
+            form_conflict_id = raw_conflict.strip() if isinstance(raw_conflict, str) else None
+            if not isinstance(upload, UploadFile):
+                return _RawOsaImport(
+                    content_type=content_type,
+                    raw=None,
+                    form_conflict_id=form_conflict_id,
+                    missing_file_part=True,
+                )
+            raw = await _read_upload_bounded(upload, MAX_OSA_ZIP_BYTES)
             return _RawOsaImport(
                 content_type=content_type,
-                raw=None,
+                raw=raw,
+                filename=upload.filename,
+                upload_content_type=upload.content_type,
                 form_conflict_id=form_conflict_id,
-                missing_file_part=True,
             )
-        try:
-            raw = await _read_upload_bounded(upload, MAX_OSA_ZIP_BYTES)
         finally:
-            await upload.close()
-        return _RawOsaImport(
-            content_type=content_type,
-            raw=raw,
-            filename=upload.filename,
-            upload_content_type=upload.content_type,
-            form_conflict_id=form_conflict_id,
-        )
+            await form.close()
     return _RawOsaImport(content_type=content_type, raw=None)
 
 

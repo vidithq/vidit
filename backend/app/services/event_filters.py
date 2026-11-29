@@ -9,7 +9,7 @@ import re
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields, replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal, get_args
 
 from fastapi import HTTPException
@@ -472,10 +472,15 @@ class EventFilters:
         if event_to:
             query = query.filter(Event.occurred_date <= event_to)
         if submitted_from:
-            query = query.filter(Event.created_at >= submitted_from)
+            query = query.filter(
+                Event.created_at >= datetime.combine(submitted_from, time.min, tzinfo=UTC)
+            )
         if submitted_to:
-            # End-of-day inclusive: ``< date + 1 day`` avoids midnight strings drifting around DST.
-            query = query.filter(Event.created_at < submitted_to + timedelta(days=1))
+            # End-of-day inclusive: ``< next UTC midnight`` avoids midnight strings drifting around DST.
+            query = query.filter(
+                Event.created_at
+                < datetime.combine(submitted_to + timedelta(days=1), time.min, tzinfo=UTC)
+            )
 
         if self.author:
             query = query.filter(

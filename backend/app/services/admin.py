@@ -228,8 +228,8 @@ def soft_delete_user(
     _, handed_over = _hand_over_on_departure(db, user, live_only=True)
 
     now = datetime.now(UTC)
+    bump_token_version(db, user)
     user.deleted_at = now
-    bump_token_version(user)
     api_tokens.revoke_all(db, user_id=user.id)
     freed_x_handle = user.x_handle
     user.x_handle = None

@@ -967,3 +967,45 @@ def test_erasing_the_owner_takes_the_site_and_sweeps_its_source_files(db, make_u
     db.expire_all()
     assert db.query(Site).filter(Site.id == site["id"]).count() == 0
     assert db.query(Source).filter(Source.site_id == site["id"]).count() == 0
+
+
+def test_save_version_batch_locks_added_upload_ids_in_sorted_order(make_user, monkeypatch):
+    from app.services import uploads as uploads_service
+
+    owner = make_user("site")
+    site = _create_site(owner, _square(0.01, lat=LAT - 0.5))
+    first_id, second_id = stage_file(owner), stage_file(owner)
+    low_id, high_id = sorted([first_id, second_id], key=uuid.UUID)
+
+    seen_batches: list[list[uuid.UUID]] = []
+    real_take = uploads_service.take_uploads
+
+    def spy_take(db_session, *, uploader, upload_ids):
+        ids_list = list(upload_ids)
+        seen_batches.append(ids_list)
+        return real_take(db_session, uploader=uploader, upload_ids=ids_list)
+
+    monkeypatch.setattr(uploads_service, "take_uploads", spy_take)
+    saved = _save(
+        owner,
+        site["id"],
+        added_sources=[
+            _source("2025-02-01", upload_id=high_id),
+            _source("2025-03-01", upload_id=low_id),
+        ],
+    )
+    assert saved.status_code == 200, saved.text
+    assert seen_batches == [[uuid.UUID(low_id), uuid.UUID(high_id)]]
+
+    # Reusing the same upload_id twice in one request is rejected cleanly.
+    reused = stage_file(owner)
+    dup = _save(
+        owner,
+        site["id"],
+        added_sources=[
+            _source("2025-04-01", upload_id=reused),
+            _source("2025-05-01", upload_id=reused),
+        ],
+    )
+    assert dup.status_code == 400
+    assert error_code(dup) == "upload_not_found"

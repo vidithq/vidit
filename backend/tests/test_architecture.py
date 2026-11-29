@@ -13,8 +13,7 @@ Pure static checks requiring no database session:
    explicit shared-vocabulary allowlist.
 9. Every ``ErrorCode`` family appears in the OpenAPI schema.
 10. No ``tests/**/test_*.py`` module imports another ``test_*.py`` module.
-11. Shared root fixtures (``make_user``, ``db``, ``client``, ``fresh_invite``,
-    ``live_limiter``) are defined only in ``tests/conftest.py``.
+11. Shared root fixtures (``SHARED_ROOT_FIXTURES``) are defined only in ``tests/conftest.py``.
 12. All ``id_str`` values across ``tests/ingest_contract/fixtures/**/body.json`` are
     globally unique.
 """
@@ -22,17 +21,42 @@ Pure static checks requiring no database session:
 from __future__ import annotations
 
 import ast
+import importlib
 import json
 from collections import defaultdict
 from pathlib import Path
 
+from app.errors import CodedError, declared_codes
 from app.main import app
+from app.services.tweet_ingest import archive_zip
 
 APP_ROOT = Path(__file__).resolve().parent.parent / "app"
 SCRIPTS_ROOT = APP_ROOT.parent / "scripts"
 TESTS_ROOT = APP_ROOT.parent / "tests"
 
-SHARED_ROOT_FIXTURES = frozenset({"make_user", "db", "client", "fresh_invite", "live_limiter"})
+SHARED_ROOT_FIXTURES = frozenset(
+    {
+        "admin_user",
+        "author",
+        "client",
+        "conflict",
+        "db",
+        "free_tag",
+        "fresh_invite",
+        "live_limiter",
+        "live_user",
+        "low_read_quota",
+        "make_conflict",
+        "make_tag",
+        "make_user",
+        "regular_user",
+        "retry_sleeps",
+        "second_user",
+        "sent_emails",
+        "soft_deleted_user",
+        "user_ids",
+    }
+)
 
 LAYERS: dict[str, int] = {
     "app.core": 0,
@@ -387,8 +411,34 @@ def test_no_duplicate_coded_error_pairs_outside_allowlist() -> None:
 
 
 def test_the_spec_lists_every_error_code_family() -> None:
+    for mod in _discover_modules():
+        importlib.import_module(mod)
+
     schemas = app.openapi()["components"]["schemas"]
     codes = set(schemas["ErrorCode"]["enum"])
+    expected_codes = declared_codes(CodedError) | declared_codes(archive_zip.ArchiveIntakeError)
+    assert expected_codes <= codes, (
+        f"Missing from OpenAPI ErrorCode: {sorted(expected_codes - codes)}"
+    )
+
+    pending = list(CodedError.__subclasses__())
+    seen: set[type[CodedError]] = set()
+    while pending:
+        cls = pending.pop()
+        if cls in seen:
+            continue
+        seen.add(cls)
+        subclasses = cls.__subclasses__()
+        pending.extend(subclasses)
+        if isinstance(cls.__dict__.get("code"), str):
+            assert cls.code in codes, f"{cls.__name__}.code missing from ErrorCode"
+        assert set(cls.instance_codes) <= codes, (
+            f"{cls.__name__}.instance_codes missing from ErrorCode"
+        )
+        if not subclasses:
+            has_code = isinstance(getattr(cls, "code", None), str) or bool(cls.instance_codes)
+            assert has_code, f"Concrete CodedError {cls.__name__} defines no code or instance_codes"
+
     assert {
         "ambiguous_auth",
         "event_not_found",
@@ -400,10 +450,10 @@ def test_the_spec_lists_every_error_code_family() -> None:
         "read_quota_exceeded",
         "archive_no_tweets",
     } <= codes
-    detail = schemas["CodedErrorResponse"]["properties"]["detail"]["$ref"]
-    assert schemas[detail.rsplit("/", 1)[1]]["properties"]["code"] == {
-        "$ref": "#/components/schemas/ErrorCode"
-    }
+    detail_ref = schemas["CodedErrorResponse"]["properties"]["detail"]["$ref"]
+    detail_props = schemas[detail_ref.rsplit("/", 1)[1]]["properties"]
+    assert detail_props["code"] == {"$ref": "#/components/schemas/ErrorCode"}
+    assert "errors" in detail_props
 
 
 def test_event_snapshot_and_points_are_typed_in_openapi() -> None:

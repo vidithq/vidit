@@ -89,7 +89,7 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
     if not users:
         return {}
     ids = [u.id for u in users]
-    handles = [u.x_handle for u in users if u.x_handle]
+    handles = [u.x_handle.lower() for u in users if u.x_handle]
 
     archives: dict[uuid.UUID, int] = {
         owner_id: count
@@ -141,7 +141,7 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
             x_handle=u.x_handle,
             is_invite_minting_enabled=u.is_invite_minting_enabled,
             archives_imported=archives.get(u.id, 0),
-            bot_detection_count=bot_by_handle.get(u.x_handle, 0) if u.x_handle else 0,
+            bot_detection_count=bot_by_handle.get(u.x_handle.lower(), 0) if u.x_handle else 0,
             detected_count=by_status.get((u.id, STATUS_DETECTED), 0),
             geolocated_count=by_status.get((u.id, STATUS_GEOLOCATED), 0),
             last_seen_at=u.last_seen_at or logins.get(u.id),

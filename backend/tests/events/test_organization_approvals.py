@@ -589,7 +589,7 @@ def test_organization_rows_name_the_organization_in_email(
     db, author, make_user, make_org, monkeypatch
 ):
     sent: list[email.Email] = []
-    monkeypatch.setattr(email, "send", sent.append)
+    monkeypatch.setattr(email, "send", lambda message, **_kw: sent.append(message))
     manager = make_user()
     org = make_org(managers=[manager], audience="everyone")
     geo = published_geo(db, author)

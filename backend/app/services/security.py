@@ -10,10 +10,12 @@ from typing import Any
 
 import bcrypt
 import jwt
+from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models.user import User
 from app.schemas.auth import BCRYPT_MAX_BYTES
+from app.services.row_locks import lock_row
 
 
 def hash_password(password: str) -> str:
@@ -84,9 +86,10 @@ def session_subject(payload: dict[str, Any]) -> uuid.UUID | None:
         return None
 
 
-def bump_token_version(user: User) -> None:
-    """Invalidate every outstanding session for ``user``. Caller commits."""
-    user.token_version = user.token_version + 1
+def bump_token_version(db: Session, user: User) -> None:
+    """Lock ``user`` and bump ``token_version`` to invalidate every outstanding session. Caller commits."""
+    locked = lock_row(db, User, User.id == user.id).one()
+    locked.token_version = locked.token_version + 1
 
 
 def maybe_promote_admin(user: User) -> bool:

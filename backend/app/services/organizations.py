@@ -160,7 +160,7 @@ def is_organization_member(db: Session, *, org_id: uuid.UUID, user_id: uuid.UUID
 def _live[Q: (Select[Any], Query[Any])](query: Q) -> Q:
     """``query`` narrowed to the memberships of live analysts."""
     return query.join(User, User.id == OrganizationMember.user_id).filter(
-        OrganizationMember.state == "active", User.deleted_at.is_(None)
+        OrganizationMember.state == "active", User.is_live
     )
 
 
@@ -485,7 +485,7 @@ def invite_candidates(db: Session, org: Organization, *, inviter: User) -> list[
         db.query(User)
         .filter(
             User.id.in_(social.mutual_follow_ids(inviter.id)),
-            User.deleted_at.is_(None),
+            User.is_live,
             User.id.not_in(present),
         )
         .order_by(User.username)
@@ -536,7 +536,7 @@ def list_invites(db: Session, org: Organization) -> list[OrganizationInviteRead]
         .filter(
             OrganizationMember.organization_id == org.id,
             OrganizationMember.state == "invited",
-            User.deleted_at.is_(None),
+            User.is_live,
         )
         .order_by(OrganizationMember.invited_at.desc())
         .all()

@@ -292,3 +292,37 @@ def test_consume_atomic_under_parallel_use(make_user):
         f"exactly one consume() must succeed; got {len(winners)} successes "
         f"out of {len(results)} attempts"
     )
+
+
+def test_concurrent_forgot_password_keeps_only_one_live_token(make_user, sent_emails, db):
+    import threading
+
+    user = make_user()
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def worker():
+        try:
+            barrier.wait(timeout=2)
+            auth_service.process_forgot_password(user.id, user.email)
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+
+    assert errors == []
+    db.expire_all()
+    live_tokens = (
+        db.query(PasswordResetToken)
+        .filter(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.consumed_at.is_(None),
+        )
+        .all()
+    )
+    assert len(live_tokens) == 1

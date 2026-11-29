@@ -1637,3 +1637,36 @@ def test_case_tag_filter_matches_case_sources_and_excludes_empty_cases(db, calle
     case_ids = {h["id"] for h in _grouped(response.json())["cases"]}
     assert str(visible_case.id) in case_ids
     assert str(empty_case.id) not in case_ids
+
+
+def test_submitted_date_filters_match_utc_day_under_non_utc_db_timezone(db, caller):
+    from sqlalchemy import text
+
+    from app.services.event_filters import EventFilters
+
+    token = _unique_token()
+    early_utc = make_event(db, author=caller, title=f"Boundary early {token}")
+    late_utc = make_event(db, author=caller, title=f"Boundary late {token}")
+    prev_utc = make_event(db, author=caller, title=f"Boundary prev {token}")
+    db.query(Event).filter(Event.id == prev_utc.id).update(
+        {"created_at": datetime(2026, 4, 30, 23, 30, tzinfo=UTC)}
+    )
+    db.query(Event).filter(Event.id == early_utc.id).update(
+        {"created_at": datetime(2026, 5, 1, 1, 0, tzinfo=UTC)}
+    )
+    db.query(Event).filter(Event.id == late_utc.id).update(
+        {"created_at": datetime(2026, 5, 1, 23, 0, tzinfo=UTC)}
+    )
+    db.commit()
+
+    filt = EventFilters(submitted_from="2026-05-01", submitted_to="2026-05-01")
+    for tz in ("America/New_York", "Europe/Paris"):
+        db.execute(text(f"SET LOCAL TIME ZONE '{tz}'"))
+        matched = {
+            row.id
+            for row in filt.apply(db.query(Event), view="located")
+            .filter(Event.id.in_([prev_utc.id, early_utc.id, late_utc.id]))
+            .all()
+        }
+        assert matched == {early_utc.id, late_utc.id}
+        db.rollback()

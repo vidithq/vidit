@@ -55,7 +55,7 @@ from app.services.organizations import (
     is_organization_member,
 )
 from app.services.pagination import keyset_before
-from app.services.row_locks import lock_event, lock_live_event
+from app.services.row_locks import lock_live_event, lock_row
 
 
 class ApprovalError(CodedError):
@@ -307,7 +307,8 @@ def delete_as_admin(db: Session, *, approval_id: uuid.UUID, actor: User) -> None
     event_id = db.scalar(select(EventApproval.event_id).where(EventApproval.id == approval_id))
     if event_id is None:
         raise ApprovalNotFoundError("No such approval")
-    lock_event(db, event_id)
+    if lock_row(db, Event, Event.id == event_id).first() is None:
+        raise ApprovalNotFoundError("No such approval")
     row = db.get(EventApproval, approval_id)
     if row is None:
         raise ApprovalNotFoundError("No such approval")

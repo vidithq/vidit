@@ -310,3 +310,35 @@ def test_joining_the_geolocators_deletes_the_invitees_approvals(db, author, seco
     db.expire_all()
     assert db.query(EventApproval).filter(EventApproval.event_id == geo.id).count() == 0
     assert [n["kind"] for n in notifications_of(author)] == []
+
+
+def test_delete_as_admin_handles_concurrent_event_hard_delete_as_404(
+    db, author, second_user, admin_user, monkeypatch
+):
+    from app.database import SessionLocal
+    from app.services import admin as admin_service
+    from app.services import approvals as approvals_service
+
+    geo = published_geo(db, author)
+    approval = approve(geo, second_user).json()
+    approval_id = uuid.UUID(approval["id"])
+    event_id = geo.id
+
+    real_lock_row = approvals_service.lock_row
+    deleted = False
+
+    def delete_event_before_lock(session, model, *criteria):
+        nonlocal deleted
+        if model is Event and not deleted:
+            deleted = True
+            other = SessionLocal()
+            try:
+                admin_service.hard_delete_event(other, actor_id=admin_user.id, event_id=event_id)
+            finally:
+                other.close()
+        return real_lock_row(session, model, *criteria)
+
+    monkeypatch.setattr(approvals_service, "lock_row", delete_event_before_lock)
+    response = _delete(str(approval_id), admin_user)
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "approval_not_found"

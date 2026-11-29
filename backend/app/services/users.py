@@ -10,12 +10,14 @@ from __future__ import annotations
 import uuid
 from typing import Any, Literal, Protocol
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.errors import CodedError
 from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.user import UserUpdate
+from app.services.row_locks import lock_row
 from app.services.storage import (
     avatar_key_of,
     sweep_keys,
@@ -97,6 +99,20 @@ def _sweep_replaced_avatar(url: str | None) -> None:
     sweep_keys([key], context="avatar replaced")
 
 
+def _lock_owner[Owner: ProfileOwner](db: Session, owner: Owner) -> Owner:
+    if isinstance(owner, User):
+        locked: Any = lock_row(db, User, User.id == owner.id).first()
+        if locked is None or not locked.is_live:
+            raise UserNotFoundError("User not found")
+        return locked
+    if isinstance(owner, Organization):
+        locked = lock_row(db, Organization, Organization.id == owner.id).first()
+        if locked is None:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        return locked
+    raise TypeError(f"Unsupported profile owner: {type(owner).__name__}")
+
+
 def set_avatar[Owner: ProfileOwner](
     db: Session, *, owner: Owner, data: bytes, content_type: str | None
 ) -> Owner:
@@ -105,9 +121,10 @@ def set_avatar[Owner: ProfileOwner](
     except ValueError as exc:
         raise AvatarError(str(exc)) from exc
 
-    previous = owner.avatar_url
-    owner.avatar_url = result.url
     try:
+        locked = _lock_owner(db, owner)
+        previous = locked.avatar_url
+        locked.avatar_url = result.url
         db.commit()
     except Exception:
         # The object landed before the row did: sweep it so no orphan stays.
@@ -115,12 +132,13 @@ def set_avatar[Owner: ProfileOwner](
         sweep_keys([result.key], context="avatar commit failed")
         raise
     _sweep_replaced_avatar(previous)
-    return owner
+    return locked
 
 
 def clear_avatar[Owner: ProfileOwner](db: Session, *, owner: Owner) -> Owner:
-    previous = owner.avatar_url
-    owner.avatar_url = None
+    locked = _lock_owner(db, owner)
+    previous = locked.avatar_url
+    locked.avatar_url = None
     db.commit()
     _sweep_replaced_avatar(previous)
-    return owner
+    return locked

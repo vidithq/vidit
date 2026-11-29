@@ -411,3 +411,100 @@ def test_job_carries_estimate_and_live_progress(db, author, sent_emails):
     assert polled["status"] == "done"
     assert polled["processed_detection_count"] == 1
     assert polled["detection_count"] == 1
+
+
+def test_process_stops_heartbeat_before_fail_and_handles_head_size_error(
+    db, author, sent_emails, monkeypatch
+):
+    from datetime import timedelta
+
+    monkeypatch.setattr(archive_jobs, "HEARTBEAT_INTERVAL", timedelta(milliseconds=5))
+    heartbeat_threads: list = []
+    real_thread = archive_jobs.threading.Thread
+
+    def capture_thread(*args, **kwargs):
+        t = real_thread(*args, **kwargs)
+        heartbeat_threads.append(t)
+        return t
+
+    monkeypatch.setattr(archive_jobs.threading, "Thread", capture_thread)
+
+    def _boom(*args, **kwargs):
+        time.sleep(0.02)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(archive_jobs, "backfill_from_archive", _boom)
+
+    alive_during_fail: list[bool] = []
+    real_fail = archive_jobs._fail
+
+    def spy_fail(session, job_row, error):
+        alive_during_fail.extend(t.is_alive() for t in heartbeat_threads)
+        return real_fail(session, job_row, error)
+
+    monkeypatch.setattr(archive_jobs, "_fail", spy_fail)
+
+    assert _post(author, zip_bytes({"tweets.js": _TWEETS})).status_code == 202
+    assert _drain(db) == 1
+    assert alive_during_fail == [False]
+
+    # Failure inside get_storage().head_size is also landed as failed.
+    class _BrokenStorage:
+        def head_size(self, _key: str) -> int | None:
+            raise OSError("s3 unavailable")
+
+    accepted2 = _post(author, zip_bytes({"tweets.js": _TWEETS}))
+    monkeypatch.setattr(archive_jobs, "get_storage", lambda: _BrokenStorage())
+    assert _drain(db) == 1
+    job2 = db.get(ArchiveImportJob, uuid.UUID(accepted2.json()["id"]))
+    db.refresh(job2)
+    assert job2.status == "failed"
+    assert job2.error == "OSError"
+
+
+def test_run_once_rolls_back_between_jobs_and_respects_stop_event(
+    db, author, sent_emails, monkeypatch
+):
+    import threading
+
+    from sqlalchemy import text
+
+    first_id = uuid.UUID(_post(author, zip_bytes({"tweets.js": _TWEETS})).json()["id"])
+    second_id = uuid.UUID(_post(author, zip_bytes({"tweets.js": _TWEETS})).json()["id"])
+
+    real_process = archive_jobs.process
+    calls = 0
+
+    def fail_leaving_dirty_session(session, job):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            with contextlib.suppress(Exception):
+                session.execute(text("SELECT 1 / 0"))
+            raise RuntimeError("dirty transaction failure")
+        return real_process(session, job)
+
+    monkeypatch.setattr(archive_jobs, "process", fail_leaving_dirty_session)
+    assert archive_jobs.run_once(db) == 2
+
+    db.expire_all()
+    assert db.get(ArchiveImportJob, second_id).status == "done"
+
+    # stop_event stops run_once between claimed jobs.
+    third_id = uuid.UUID(_post(author, zip_bytes({"tweets.js": _TWEETS})).json()["id"])
+    fourth_id = uuid.UUID(_post(author, zip_bytes({"tweets.js": _TWEETS})).json()["id"])
+    stop = threading.Event()
+    calls = 0
+
+    def process_then_stop(session, job):
+        nonlocal calls
+        calls += 1
+        real_process(session, job)
+        stop.set()
+
+    monkeypatch.setattr(archive_jobs, "process", process_then_stop)
+    assert archive_jobs.run_once(db, stop=stop) == 1
+    db.expire_all()
+    assert db.get(ArchiveImportJob, third_id).status == "done"
+    assert db.get(ArchiveImportJob, fourth_id).status == "queued"
+    assert db.get(ArchiveImportJob, first_id) is not None

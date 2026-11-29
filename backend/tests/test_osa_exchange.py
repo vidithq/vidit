@@ -1105,3 +1105,61 @@ def test_osa_reimport_skips_closed_withheld_and_soft_deleted_collisions(db, regu
     assert db.get(Event, withheld_ev.id).title == "Original withheld"  # type: ignore[union-attr]
     assert db.get(Event, deleted_ev.id).title == "Original deleted"  # type: ignore[union-attr]
     assert db.get(Case, withheld_case.id).title == "Original withheld case"  # type: ignore[union-attr]
+
+
+def test_export_filtered_events_supports_handle_search_and_status(
+    db, regular_user, second_user, conflict
+):
+    _create_full_published_event(db, regular_user, conflict, title="First analyst hit")
+    _create_full_published_event(db, second_user, conflict, title="Second analyst hit")
+
+    by_handle = client.get(f"/api/v1/events/osa?q=@{second_user.username}")
+    assert by_handle.status_code == 200, by_handle.text
+    doc = by_handle.json()
+    osa.validate(doc)
+    assert [e["title"] for e in doc["events"]] == ["Second analyst hit"]
+
+    detected = published_geo(db, regular_user, status=STATUS_DETECTED)
+    detected.version_no = 0
+    detected.geolocated_at = None
+    detected.detected_at = datetime.now(UTC)
+    db.commit()
+
+    by_status = client.get(
+        "/api/v1/events/osa?status=detected",
+        headers=login_as(client, regular_user),
+    )
+    assert by_status.status_code == 200, by_status.text
+    assert [e["id"] for e in by_status.json()["events"]] == [str(detected.id)]
+
+
+def test_import_multipart_closes_all_uploaded_file_handles(regular_user, monkeypatch):
+    from starlette.datastructures import FormData
+
+    closed_parts: list[list[str]] = []
+    real_close = FormData.close
+
+    async def spy_close(self):
+        closed_parts.append([k for k, v in self.multi_items() if hasattr(v, "read")])
+        await real_close(self)
+
+    monkeypatch.setattr(FormData, "close", spy_close)
+    headers = login_as(client, regular_user)
+
+    missing = client.post(
+        "/api/v1/osa/import",
+        files=[("wrong", ("bad.json", b"{}", "application/json"))],
+        headers=headers,
+    )
+    assert missing.status_code == 422
+
+    extra = client.post(
+        "/api/v1/osa/import",
+        files=[
+            ("file", ("bad.json", b"{}", "application/json")),
+            ("extra", ("orphan.bin", b"extra", "application/octet-stream")),
+        ],
+        headers=headers,
+    )
+    assert extra.status_code == 422
+    assert closed_parts == [["wrong"], ["file", "extra"]]

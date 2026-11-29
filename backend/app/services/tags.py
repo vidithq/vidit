@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import uuid
 
-from fastapi import HTTPException
 from sqlalchemy import Subquery, select, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -65,7 +64,7 @@ def suggested_tags(db: Session, user_id: uuid.UUID) -> list[Tag]:
 
 
 def get_or_create_tag(db: Session, *, name: str) -> tuple[Tag, bool]:
-    """Return ``(tag, created)`` for ``name``, raising 409 on a racing duplicate insert."""
+    """Return ``(tag, created)`` for ``name``, returning the existing row on a racing insert."""
     existing = db.query(Tag).filter(Tag.name == name).first()
     if existing is not None:
         return existing, False
@@ -74,7 +73,10 @@ def get_or_create_tag(db: Session, *, name: str) -> tuple[Tag, bool]:
     try:
         with db.begin_nested():
             db.add(tag)
-    except IntegrityError as exc:
-        raise HTTPException(status_code=409, detail="Tag already exists") from exc
+    except IntegrityError:
+        existing = db.query(Tag).filter(Tag.name == name).first()
+        if existing is not None:
+            return existing, False
+        raise
     db.commit()
     return tag, True

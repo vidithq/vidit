@@ -587,3 +587,16 @@ def test_gesture_budget_spans_drain_passes(db, linked_owner, monkeypatch):
     assert outcome.outcomes["no_detection"] == 1  # the mention still processed
     assert posted == []  # but the hourly caps held across passes
     assert liked == []
+
+
+@pytest.mark.parametrize("bad_id", ["not-a-number", "²³", str(2**63)])
+def test_non_numeric_or_overflow_tweet_id_is_ignored_cleanly(db, bad_id):
+    resp = _post_payload(
+        {
+            "for_user_id": BOT_USER_ID,
+            "tweet_create_events": [_tweet_create_event(bad_id, text="@viditbot hi")],
+        }
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"queued": 0}
+    assert _queued_mentions(db) == []

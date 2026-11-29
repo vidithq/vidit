@@ -213,3 +213,36 @@ def test_suggested_tags_skip_orphans_and_deleted_events(authed_user, seed):
 
 def test_suggested_tags_require_auth():
     assert client.get("/api/v1/tags/suggested").status_code in {401, 403}
+
+
+def test_create_tag_racing_insert_returns_200_with_existing_tag(authed_user, db, monkeypatch):
+    from app.database import SessionLocal
+    from app.services import tags as tags_service
+
+    _, headers = authed_user
+    name = f"race-{uuid.uuid4().hex[:8]}"
+    real_begin_nested = tags_service.Session.begin_nested
+    raced = False
+
+    def insert_before_nested(self):
+        nonlocal raced
+        if not raced:
+            raced = True
+            other = SessionLocal()
+            try:
+                other.add(Tag(name=name))
+                other.commit()
+            finally:
+                other.close()
+        return real_begin_nested(self)
+
+    monkeypatch.setattr(tags_service.Session, "begin_nested", insert_before_nested)
+    try:
+        response = client.post("/api/v1/tags", json={"name": name}, headers=headers)
+        assert response.status_code == 200, response.text
+        existing = db.query(Tag).filter(Tag.name == name).one()
+        assert response.json()["id"] == str(existing.id)
+    finally:
+        db.rollback()
+        db.query(Tag).filter(Tag.name == name).delete()
+        db.commit()

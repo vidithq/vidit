@@ -49,6 +49,7 @@ MAX_BODY_BYTES = 512 * 1024
 
 # Bound on the per-delivery batch; anything past it is dropped, not queued.
 _MAX_EVENTS_PER_DELIVERY = 100
+_MAX_TWEET_ID = 2**63 - 1
 
 
 def _sign(secret: str, payload: bytes) -> str:
@@ -81,7 +82,13 @@ def _event_to_mention(event: object) -> Mention | None:
         return None
     tweet_id = event.get("id_str")
     user = event.get("user")
-    if not isinstance(tweet_id, str) or not isinstance(user, dict):
+    if (
+        not isinstance(tweet_id, str)
+        or not tweet_id.isascii()
+        or not tweet_id.isdigit()
+        or int(tweet_id) > _MAX_TWEET_ID
+        or not isinstance(user, dict)
+    ):
         return None
     author_id = user.get("id_str")
     author_handle = user.get("screen_name")

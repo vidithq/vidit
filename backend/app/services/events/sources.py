@@ -429,18 +429,26 @@ def file_source(
     uploader: User,
     upload_id: uuid.UUID | None,
     copy_of: Media | None,
+    staged_uploads: dict[uuid.UUID, Upload] | None = None,
 ) -> Source:
     """Stage a new source outside an event write, such as a site source: its links and its file.
     Not committed."""
     cleaned = _clean_links(links, require_link=True)
-    staged = uploads.take_uploads(
-        db, uploader=uploader, upload_ids=[upload_id] if upload_id else []
-    )
+    if upload_id is None:
+        upload = None
+    elif staged_uploads is not None:
+        upload = staged_uploads.pop(upload_id, None)
+        if upload is None:
+            raise uploads.UploadNotFoundError(
+                f"A source names an upload that does not exist: {upload_id}"
+            )
+    else:
+        upload = uploads.take_uploads(db, uploader=uploader, upload_ids=[upload_id]).get(upload_id)
     source.links = _link_rows(source, cleaned)
     _attach_file(
         db,
         source,
-        upload=staged.get(upload_id) if upload_id else None,
+        upload=upload,
         copy_of=copy_of,
     )
     db.add(source)

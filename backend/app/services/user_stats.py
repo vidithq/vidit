@@ -8,7 +8,7 @@ describe different sets.
 
 import uuid
 from collections import Counter
-from datetime import date
+from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -41,7 +41,7 @@ def _month_keys(earliest: date, latest: date) -> list[str]:
     mistyped ``2925-06-01`` would otherwise push every real event out of the
     window. A span of only future dates returns an empty grid.
     """
-    today = date.today()
+    today = datetime.now(UTC).date()
     if earliest > today:
         return []
     latest = min(latest, today)

@@ -347,7 +347,7 @@ def soft_deleted_user(make_user) -> User:
 def sent_emails(monkeypatch) -> list[email.Email]:
     """Every ``email.send`` call, in order, instead of a delivery."""
     sent: list[email.Email] = []
-    monkeypatch.setattr(email, "send", sent.append)
+    monkeypatch.setattr(email, "send", lambda message, **_kw: sent.append(message))
     return sent
 
 

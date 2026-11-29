@@ -96,6 +96,11 @@ def emit_many(
     kept = [t for t in targets if t.recipient_id != actor_id]
     if not kept:
         return
+    recipient_ids = sorted({t.recipient_id for t in kept})
+    live_ids = set(db.scalars(select(User.id).where(User.id.in_(recipient_ids), User.is_live)))
+    live_targets = [t for t in kept if t.recipient_id in live_ids]
+    if not live_targets:
+        return
     rows = [
         Notification(
             user_id=target.recipient_id,
@@ -106,19 +111,14 @@ def emit_many(
             organization_name=organization_name,
             approval=approval,
         )
-        for target in kept
+        for target in live_targets
     ]
     db.add_all(rows)
-
-    recipient_ids = sorted({t.recipient_id for t in kept})
-    existing_ids = set(db.scalars(select(User.id).where(User.id.in_(recipient_ids))))
-    if not existing_ids:
-        return
 
     prefs_by_user = {
         pref.user_id: pref
         for pref in db.scalars(
-            select(UserPreferences).where(UserPreferences.user_id.in_(sorted(existing_ids)))
+            select(UserPreferences).where(UserPreferences.user_id.in_(sorted(live_ids)))
         )
     }
     remaining: int | None = None
@@ -127,9 +127,7 @@ def emit_many(
         remaining = max(0, settings.notification_email_daily_cap_per_actor - queued)
 
     deliveries: list[NotificationDelivery] = []
-    for target, row in zip(kept, rows, strict=True):
-        if target.recipient_id not in existing_ids:
-            continue
+    for target, row in zip(live_targets, rows, strict=True):
         if not effective_email(prefs_by_user.get(target.recipient_id), kind):
             continue
         if remaining is not None:
@@ -388,7 +386,7 @@ def notify_re_approve_requested(
             .where(
                 OrganizationMember.organization_id.in_(org_ids),
                 OrganizationMember.state == "active",
-                User.deleted_at.is_(None),
+                User.is_live,
             )
         ).tuples():
             members_by_org.setdefault(org_id, []).append(member_id)

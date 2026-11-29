@@ -585,3 +585,127 @@ def test_the_approval_request_audience_shows_to_managers_only(org, org_manager, 
     assert client.get(_org(org["slug"])).json()["approval_request_audience"] is None
     login_as(client, org_manager)
     assert client.get(_org(org["slug"])).json()["approval_request_audience"] == "following"
+
+
+def test_deactivated_members_and_managers_are_excluded_from_liveness_and_handover(
+    db, org, site_admin, org_manager, make_user
+):
+    from app.models.organization import Organization
+    from app.services import organizations as org_service
+    from app.services import users as users_service
+
+    deactivated_mgr = make_user()
+    deactivated_member = make_user()
+    live_member = make_user()
+    deactivated_candidate = make_user()
+    deactivated_invited = make_user()
+
+    _join(db, org_manager, org["slug"], deactivated_mgr)
+    _join(db, org_manager, org["slug"], deactivated_member)
+    _join(db, org_manager, org["slug"], live_member)
+    _follow_both(db, org_manager, deactivated_candidate)
+    _follow_both(db, org_manager, deactivated_invited)
+    assert _invite(org_manager, org["slug"], deactivated_invited).status_code == 201
+
+    headers = login_as(client, org_manager)
+    assert (
+        client.patch(
+            f"{_org(org['slug'])}/members/{deactivated_mgr.username}",
+            headers=headers,
+            json={"role": "manager"},
+        ).status_code
+        == 200
+    )
+
+    deactivated_mgr.is_active = False
+    deactivated_member.is_active = False
+    deactivated_candidate.is_active = False
+    deactivated_invited.is_active = False
+    db.commit()
+
+    # Deactivated users disappear from member lists, invite lists, and candidates.
+    client.cookies.clear()
+    members = client.get(f"{_org(org['slug'])}/members").json()
+    assert [m["user"]["username"] for m in members] == [
+        org_manager.username,
+        live_member.username,
+    ]
+    assert members[0]["can_leave"] is False
+    assert members[0]["can_demote"] is False
+    assert client.get(_org(org["slug"])).json()["member_count"] == 2
+
+    login_as(client, org_manager)
+    assert client.get(f"{_org(org['slug'])}/invite-candidates").json() == []
+    assert client.get(f"{_org(org['slug'])}/invites").json() == []
+
+    # A deactivated manager does not satisfy _guard_last_manager.
+    demote = client.patch(
+        f"{_org(org['slug'])}/members/{org_manager.username}",
+        headers=headers,
+        json={"role": "member"},
+    )
+    assert demote.status_code == 409
+    assert error_code(demote) == "last_manager"
+    leave = client.delete(f"{_org(org['slug'])}/members/{org_manager.username}", headers=headers)
+    assert leave.status_code == 409
+    assert error_code(leave) == "last_manager"
+
+    # When the sole live manager leaves, handover ignores deactivated managers and promotes
+    # the earliest live member instead of deactivated_member.
+    erased = client.delete(
+        f"/api/v1/admin/users/{org_manager.id}", headers=login_as(client, site_admin)
+    )
+    assert erased.status_code == 200, erased.text
+    db.expire_all()
+    org_id = uuid.UUID(org["id"])
+    assert db.get(OrganizationMember, (org_id, live_member.id)).role == "manager"
+    assert db.get(OrganizationMember, (org_id, deactivated_member.id)).role == "member"
+    assert org_service.live_member_ids(org_id) is not None
+    org_row = db.get(Organization, org_id)
+    assert users_service is not None and org_row is not None
+
+
+def test_concurrent_org_avatar_updates_leave_zero_orphaned_objects(db, org, make_user, monkeypatch):
+    import threading
+
+    from app.database import SessionLocal
+    from app.models.organization import Organization
+    from app.services import users as users_service
+    from tests._fixtures import storage_key, stored_keys
+
+    org_id = uuid.UUID(org["id"])
+    # Seed initial avatar.
+    s0 = SessionLocal()
+    try:
+        o0 = s0.get(Organization, org_id)
+        users_service.set_avatar(s0, owner=o0, data=TINY_JPEG, content_type="image/jpeg")
+    finally:
+        s0.close()
+
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def worker():
+        s = SessionLocal()
+        try:
+            o = s.get(Organization, org_id)
+            barrier.wait(timeout=2)
+            users_service.set_avatar(s, owner=o, data=TINY_JPEG, content_type="image/jpeg")
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+        finally:
+            s.close()
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+
+    assert errors == []
+    db.expire_all()
+    refreshed = db.get(Organization, org_id)
+    assert refreshed is not None and refreshed.avatar_url is not None
+    org_keys = {k for k in stored_keys() if k.startswith(f"avatars/{org_id}/")}
+    assert org_keys == {storage_key(refreshed.avatar_url)}

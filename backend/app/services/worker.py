@@ -69,15 +69,18 @@ class _Cadence:
         self._next_hourly = now
         self._next_slot = now
 
-    def tick(self, now: datetime) -> tuple[bool, bool]:
-        """Whether this pass reaps, and whether it checks the catch-up."""
+    def due(self, now: datetime) -> tuple[bool, bool]:
+        """Whether this pass reaps, and whether it checks the catch-up, without advancing."""
         hourly = now >= self._next_hourly
-        if hourly:
-            self._next_hourly = now + _HOURLY
         slot = now >= self._next_slot
-        if slot:
-            self._next_slot = bot.next_catch_up_slot(now)
         return hourly, hourly or slot
+
+    def advance(self, now: datetime) -> None:
+        """Advance schedules whose window was reached at ``now``."""
+        if now >= self._next_hourly:
+            self._next_hourly = now + _HOURLY
+        if now >= self._next_slot:
+            self._next_slot = bot.next_catch_up_slot(now)
 
 
 def _drain(
@@ -104,10 +107,10 @@ def _drain(
         db.close()
 
 
-def _drain_archives() -> int:
+def _drain_archives(stop: threading.Event | None = None) -> int:
     db = SessionLocal()
     try:
-        return run_archive_jobs(db)
+        return run_archive_jobs(db, stop=stop)
     finally:
         db.close()
 
@@ -116,7 +119,7 @@ def _archive_worker_loop(stop: threading.Event) -> None:
     """Drain multi-minute archive imports on a dedicated session and thread."""
     while not stop.is_set():
         try:
-            handled = _drain_archives()
+            handled = _drain_archives(stop)
         except Exception:  # noqa: BLE001
             sentry_sdk.capture_exception()
             stop.wait(_ERROR_BACKOFF_SECONDS)
@@ -141,15 +144,17 @@ def run_worker(*, once: bool = False, stop: threading.Event | None = None) -> in
     cadence = _Cadence(datetime.now(UTC))
     try:
         while not stop_event.is_set():
-            reap, catch_up = cadence.tick(datetime.now(UTC))
+            tick_now = datetime.now(UTC)
+            reap, catch_up = cadence.due(tick_now)
             # A pass dying outside _isolated (DB outage, session construction) must
-            # not kill the service: capture, back off, retry.
+            # not kill the service: capture, back off, retry without skipping slots.
             try:
                 handled = _drain(reap=reap, catch_up=catch_up)
             except Exception:  # noqa: BLE001
                 sentry_sdk.capture_exception()
                 stop_event.wait(_ERROR_BACKOFF_SECONDS)
                 continue
+            cadence.advance(tick_now)
             if handled == 0:
                 stop_event.wait(_IDLE_SLEEP_SECONDS)
     finally:

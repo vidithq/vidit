@@ -17,6 +17,7 @@ from dataclasses import astuple, dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
+import httpx
 from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -323,7 +324,9 @@ def _email_for(n: Notification, to: str) -> email.Email:
     )
 
 
-def _send_email(row: NotificationDelivery, recipient: User) -> DeliveryOutcome:
+def _send_email(
+    row: NotificationDelivery, recipient: User, *, client: httpx.Client | None = None
+) -> DeliveryOutcome:
     n = row.notification
     if n.kind not in _COPY:
         logger.warning("notification email %s skipped: no copy for kind %r", row.id, n.kind)
@@ -334,7 +337,7 @@ def _send_email(row: NotificationDelivery, recipient: User) -> DeliveryOutcome:
         f"{settings.api_url.rstrip('/')}/notifications/unsubscribe?token={token}",
     )
     try:
-        email.send(message)
+        email.send(message, client=client)
     except email.EmailRejectedError as exc:
         logger.warning("notification email %s refused: %s", row.id, exc)
         return "refused"
@@ -405,16 +408,24 @@ def deliver(
             db.commit()
 
 
-def _attempt(db: Session, row: NotificationDelivery) -> DeliveryOutcome:
+def _attempt(
+    db: Session, row: NotificationDelivery, *, client: httpx.Client | None = None
+) -> DeliveryOutcome:
     recipient = _recipient(db, row)
-    return _send_email(row, recipient) if recipient is not None else "skipped"
+    return _send_email(row, recipient, client=client) if recipient is not None else "skipped"
 
 
 def drain(db: Session) -> int:
     """Send every claimable row; return the rows handled."""
     _expire(db, now=datetime.now(UTC))
+    first = _claim_next(db, now=datetime.now(UTC))
+    if first is None:
+        return 0
     handled = 0
-    while (row := _claim_next(db, now=datetime.now(UTC))) is not None:
-        deliver(db, row, partial(_attempt, db, row), what="notification email")
-        handled += 1
+    with httpx.Client(timeout=10.0) as client:
+        row: NotificationDelivery | None = first
+        while row is not None:
+            deliver(db, row, partial(_attempt, db, row, client=client), what="notification email")
+            handled += 1
+            row = _claim_next(db, now=datetime.now(UTC))
     return handled

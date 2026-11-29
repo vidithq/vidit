@@ -154,14 +154,20 @@ def _heartbeat_loop(job_id: uuid.UUID, stop: threading.Event) -> None:
     while not stop.wait(HEARTBEAT_INTERVAL.total_seconds()):
         hb = SessionLocal()
         try:
-            hb.query(ArchiveImportJob).filter(ArchiveImportJob.id == job_id).update(
-                {"started_at": datetime.now(UTC)}, synchronize_session=False
-            )
+            hb.query(ArchiveImportJob).filter(
+                ArchiveImportJob.id == job_id, ArchiveImportJob.status == "running"
+            ).update({"started_at": datetime.now(UTC)}, synchronize_session=False)
             hb.commit()
         except Exception:  # noqa: BLE001
             logger.warning("archive import heartbeat failed for job %s", job_id)
         finally:
             hb.close()
+
+
+def _stop_heartbeat(stop_event: threading.Event, heartbeat: threading.Thread | None) -> None:
+    stop_event.set()
+    if heartbeat is not None:
+        heartbeat.join(timeout=5)
 
 
 def process(db: Session, job: ArchiveImportJob) -> None:
@@ -172,35 +178,38 @@ def process(db: Session, job: ArchiveImportJob) -> None:
     reason, notifies the owner and re-raises for the caller's Sentry capture. The staged object
     is deleted on both outcomes.
     """
-    # The liveness ``detection.linked_owner`` requires: a soft-deleted or deactivated account's
-    # work is hidden or suspended, so a job queued before the suspension must not land
-    # detections under it.
-    owner = db.get(User, job.owner_id)
-    if owner is None or not owner.is_live:
-        _finish(db, job, status="failed", error="owner gone")
-        return
-    # Imported under the owner's linked handle: provenance permalinks and the own-status
-    # exclusion are written from it. No fallback onto the username, which would fabricate links
-    # to an account that may be someone else's.
-    if owner.x_handle is None:
-        _fail(db, job, "owner has no linked X handle")
-        return
-
-    # Re-check the enqueue's HEAD gate: the presign window stays open ~15 min after enqueue, so
-    # the object can have been replaced or deleted. Fail here rather than buffer an over-guard
-    # object.
-    size = get_storage().head_size(job.zip_key)
-    if size is None:
-        _fail(db, job, "staged object missing")
-        return
-    if size > archive_zip.MAX_UPLOAD_BYTES:
-        _fail(db, job, "staged object oversized")
-        return
-
     stop_heartbeat = threading.Event()
-    heartbeat = threading.Thread(target=_heartbeat_loop, args=(job.id, stop_heartbeat), daemon=True)
-    heartbeat.start()
+    heartbeat: threading.Thread | None = None
     try:
+        # The liveness ``detection.linked_owner`` requires: a soft-deleted or deactivated
+        # account's work is hidden or suspended, so a job queued before the suspension must not
+        # land detections under it.
+        owner = db.get(User, job.owner_id)
+        if owner is None or not owner.is_live:
+            _finish(db, job, status="failed", error="owner gone")
+            return
+        # Imported under the owner's linked handle: provenance permalinks and the own-status
+        # exclusion are written from it. No fallback onto the username, which would fabricate
+        # links to an account that may be someone else's.
+        if owner.x_handle is None:
+            _fail(db, job, "owner has no linked X handle")
+            return
+
+        # Re-check the enqueue's HEAD gate: the presign window stays open ~15 min after enqueue,
+        # so the object can have been replaced or deleted. Fail here rather than buffer an
+        # over-guard object.
+        size = get_storage().head_size(job.zip_key)
+        if size is None:
+            _fail(db, job, "staged object missing")
+            return
+        if size > archive_zip.MAX_UPLOAD_BYTES:
+            _fail(db, job, "staged object oversized")
+            return
+
+        heartbeat = threading.Thread(
+            target=_heartbeat_loop, args=(job.id, stop_heartbeat), daemon=True
+        )
+        heartbeat.start()
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             zip_path = tmp_path / "upload.zip"
@@ -220,7 +229,18 @@ def process(db: Session, job: ArchiveImportJob) -> None:
             outcome = backfill_from_archive(
                 db, owner=owner, archive_dir=archive_dir, chase=True, on_progress=stamp_progress
             )
+        _stop_heartbeat(stop_heartbeat, heartbeat)
+        heartbeat = None
+
+        job.created_count = len(outcome.created)
+        job.updated_count = len(outcome.updated)
+        job.skipped_count = len(outcome.skipped)
+        job.failed_count = outcome.failed
+        _finish(db, job, status="done")
     except Exception as exc:
+        # Join the heartbeat before writing failure so a late beat cannot overwrite finished state.
+        _stop_heartbeat(stop_heartbeat, heartbeat)
+        heartbeat = None
         db.rollback()
         logger.exception("archive import job %s failed", job.id)
         # Land the terminal state on a FRESH session: if the DB connection itself failed, the
@@ -235,13 +255,8 @@ def process(db: Session, job: ArchiveImportJob) -> None:
             fs.close()
         raise
     finally:
-        stop_heartbeat.set()
-        heartbeat.join(timeout=5)
-    job.created_count = len(outcome.created)
-    job.updated_count = len(outcome.updated)
-    job.skipped_count = len(outcome.skipped)
-    job.failed_count = outcome.failed
-    _finish(db, job, status="done")
+        _stop_heartbeat(stop_heartbeat, heartbeat)
+
     # The durable outcome is the job row: a mailer outage must not fail or re-run the import.
     email.send_best_effort(
         email.archive_import_complete_email(
@@ -291,15 +306,16 @@ def _fail(db: Session, job: ArchiveImportJob, error: str) -> None:
     )
 
 
-def run_once(db: Session) -> int:
-    """Drain the queue: claim and process until empty; return jobs handled."""
+def run_once(db: Session, *, stop: threading.Event | None = None) -> int:
+    """Drain the queue: claim and process until empty or stopped; return jobs handled."""
     handled = 0
-    while (job := claim_next(db)) is not None:
+    while (stop is None or not stop.is_set()) and (job := claim_next(db)) is not None:
         try:
             process(db, job)
         except Exception:  # noqa: BLE001
-            # ``process`` already landed the row and notified. Keep draining: one bad archive
-            # must not starve the queue.
+            # ``process`` already landed the row and notified; rollback keeps ``db`` usable
+            # before the next ``claim_next`` if a failure left the session dirty.
+            db.rollback()
             sentry_sdk.capture_exception()
         handled += 1
     return handled

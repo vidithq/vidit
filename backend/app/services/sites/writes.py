@@ -11,6 +11,7 @@ from app.models.event import Event
 from app.models.media import Media
 from app.models.site import EventSiteLink, Site, SiteContour, SiteVersion
 from app.models.source import EventSource, Source
+from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.site import (
     SiteCreate,
@@ -21,6 +22,7 @@ from app.schemas.site import (
     SiteSourceFiledRead,
     SiteVersionCreate,
 )
+from app.services import uploads
 from app.services.event_filters import site_linkable_events
 from app.services.events.errors import (
     NothingChangedError,
@@ -125,7 +127,12 @@ def _event_file(db: Session, media_id: uuid.UUID) -> Media:
 
 
 def _stage_site_source(
-    db: Session, *, site_id: uuid.UUID, author: User, body: SiteSourceCreate
+    db: Session,
+    *,
+    site_id: uuid.UUID,
+    author: User,
+    body: SiteSourceCreate,
+    staged_uploads: dict[uuid.UUID, Upload] | None = None,
 ) -> Source:
     """Stage one site source, refused when no link reopens it. Flushed, not committed."""
     source = file_source(
@@ -142,6 +149,7 @@ def _stage_site_source(
         uploader=author,
         upload_id=body.upload_id,
         copy_of=_event_file(db, body.media_id) if body.media_id else None,
+        staged_uploads=staged_uploads,
     )
     checks = [LinkCheck(link.url, archived=link.snapshot_url is not None) for link in source.links]
     if not can_reopen(checks):
@@ -303,11 +311,18 @@ def save_version(db: Session, *, site: Site, user: User, body: SiteVersionCreate
     if not state_moves and not links_move:
         raise NothingChangedError(f"Nothing changed since version {locked.version_no}.")
 
+    # Batch-lock all upload rows in id order to prevent AB-BA deadlocks across concurrent writes.
+    upload_ids = sorted({source.upload_id for source in body.added_sources if source.upload_id})
+    staged_uploads = (
+        uploads.take_uploads(db, uploader=user, upload_ids=upload_ids) if upload_ids else {}
+    )
     if state_moves:
         _file_version(db, site=locked, editor=user, note=body.note)
     locked.name, locked.kind = body.name, body.kind
     added = [
-        _stage_site_source(db, site_id=site.id, author=user, body=source)
+        _stage_site_source(
+            db, site_id=site.id, author=user, body=source, staged_uploads=staged_uploads
+        )
         for source in body.added_sources
     ]
     now = datetime.now(UTC)

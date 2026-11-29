@@ -303,6 +303,29 @@ def test_list_invite_codes_carries_redeemer_onboarding_stats(admin_user, regular
         db.commit()
 
 
+def test_list_invite_codes_matches_mixed_case_user_x_handle(admin_user, regular_user, db):
+    handle = f"Mixed{uuid.uuid4().hex[:8]}"
+    regular_user.x_handle = handle
+    invite = _redeem(db, regular_user)
+    mention = BotMention(
+        mention_post_id=uuid.uuid4().int >> 66,
+        author_x_handle=handle.lower(),
+        status="done",
+        outcome="created",
+        created_event_count=2,
+    )
+    db.add(mention)
+    db.commit()
+    try:
+        rows = client.get("/api/v1/admin/invite-codes", headers=login_as(client, admin_user)).json()
+        row = next(r for r in rows if r["code"] == invite.code)
+        assert row["redeemer"]["bot_detection_count"] == 2
+    finally:
+        db.expire_all()
+        db.query(BotMention).filter(BotMention.id == mention.id).delete()
+        db.commit()
+
+
 def _redeem(db, user: User) -> InviteCode:
     """Bind a fresh invite code to ``user`` so the onboarding list carries them."""
     invite = InviteCode(
