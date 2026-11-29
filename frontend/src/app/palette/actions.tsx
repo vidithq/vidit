@@ -21,6 +21,7 @@ import {
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { Dialog } from "@/components/ui/Dialog";
 import { IconLink } from "@/components/ui/IconLink";
 import { ItemSearch } from "@/components/ui/ItemSearch";
 import { Popover } from "@/components/ui/Popover";
@@ -99,6 +100,22 @@ function PaletteCopyButton({ variant }: { variant?: "secondary" }) {
       copied={copied}
       onClick={() => void copy("48.500000, 37.800000")}
     />
+  );
+}
+
+function PaletteDialog() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button action="show" variant="secondary" onClick={() => setOpen(true)}>
+        Open dialog
+      </Button>
+      {open && (
+        <Dialog title="Analyst connections" onClose={() => setOpen(false)}>
+          <p className="text-neutral-400">Neutral modal shell with a standard header and close icon.</p>
+        </Dialog>
+      )}
+    </>
   );
 }
 
@@ -323,6 +340,10 @@ export const ACTIONS: PaletteCategory = {
           </Variant>
         </>
       ),
+    },
+    {
+      entry: "Dialog", tier: "low",
+      demo: <PaletteDialog />,
     },
     {
       entry: "ConfirmDialog", tier: "high",

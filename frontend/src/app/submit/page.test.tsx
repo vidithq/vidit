@@ -20,6 +20,7 @@ vi.mock("@/hooks/useRequireAuth", () => import("@/test/requireAuthStub"));
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => signedInAs("ana", ANA),
+  useOptionalAuth: () => signedInAs("ana", ANA),
 }));
 
 /** Whether `/conflicts` has answered. */
@@ -204,7 +205,7 @@ describe("the submit form's Linked sites", () => {
 });
 
 describe("the submit chooser", () => {
-  it("links the six paths, Geolocation and Request to the one form", () => {
+  it("links the seven paths, Geolocation and Request to the one form", () => {
     query = "";
     render(<SubmitPage />);
 
@@ -214,6 +215,7 @@ describe("the submit chooser", () => {
       ["Request", submitHref("single")],
       ["From an X post", submitHref("xpost")],
       ["Bulk import", submitHref("bulk")],
+      ["OSA file", submitHref("osa")],
       ["Site", NEW_SITE_HREF],
       ["Case", newCaseHref()],
     ]);
@@ -226,5 +228,15 @@ describe("the submit chooser", () => {
     const request = screen.getByRole("link", { name: /^Request/ });
     expect(within(request).getByText("Needs")).toBeInTheDocument();
     expect(within(request).getByText("Source")).toBeInTheDocument();
+  });
+
+  it("renders the OSA import panel with pinned submit action on mode=osa", () => {
+    query = "mode=osa";
+    render(<SubmitPage />);
+
+    expect(screen.getByRole("heading", { name: "Import an OSA file" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    const actions = screen.getByRole("complementary", { name: "Actions" });
+    expect(within(actions).getByRole("button", { name: "Import OSA file" })).toBeDisabled();
   });
 });

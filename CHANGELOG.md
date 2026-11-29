@@ -6,7 +6,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ### Added
 
-- OSA 0.3.0 export menus (`.osa.json` and `.osa.zip`) appear on event pages, case pages, search selections, the map, and the feed, and `/import` uploads `.osa.json` and `.osa.zip` files with optional conflict tagging, import summaries, and validation errors.
+- OSA 0.3.0 export menus (`.osa.json` and `.osa.zip`) appear on event pages, case pages, search selections, the map, and the feed, and `/submit?mode=osa` uploads `.osa.json` and `.osa.zip` files with optional conflict tagging, import summaries, and validation errors.
 - Event, source, and case pages display populated OSA 0.3.0 fields (confidence, radius, footprint and proof-point map overlays, additional dates, topics, licenses, origin, publisher, withdrawal notices, and collected case sources) and edit them behind optional disclosures.
 - OSA 0.3.0 exchange endpoints export single events (`GET /events/{id}/osa`), filtered event sets (`GET /events/osa`), and cases (`GET /cases/{id}/osa`) as `.osa.json` or `.osa.zip`, and import OSA 0.3.0 JSON or ZIP payloads via `POST /osa/import` using a session cookie or a Bearer API token.
 - Cases carry OSA 0.3.0 metadata (`topics`, `license`, `origin`, `withdrawn`, `osa_id`), direct `case_tags` and `case_conflicts` links, and ordered collected sources via `POST /cases/{id}/sources` and `DELETE /cases/{id}/sources/{source_id}` with orphan-source cleanup.
@@ -22,6 +22,7 @@ What shipped in each release, newest first. The format follows [Keep a Changelog
 
 ### Changed
 
+- Profile Cases sections place **See all** in the top-right header row beside the heading whenever at least one case is listed, matching Recent submissions, and modal dialogs share a neutral `<Dialog>` shell with a standard header and icon close button.
 - Breaking: sources link to events via `event_sources` with `role` and nullable OSA `capture_device` (replacing `level` and `kind`), accept media-only evidence and OSA metadata, store `posted_at_precision` and `archive_provider` on links, and rename filters and stats.
 - External link icons on analyst profiles and organization pages sit in a row under the identity metadata line instead of the top-right header action bar.
 - Breaking: collections are renamed to cases across the API, schemas, database and web app (`/cases`, `/events/{id}/cases`, `/users/{username}/cases`, `/admin/cases/{id}/moderation`, `type=case`, `kind=case`); `/collections` web URLs redirect permanently (301) to `/cases`.

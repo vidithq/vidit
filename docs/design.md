@@ -267,6 +267,7 @@ Each job has exactly one primitive. Use it everywhere and change it in that one 
 | Toggle a setting | [`<ToggleRow>`](../frontend/src/components/ui/ToggleRow.tsx) on [`<Switch>`](../frontend/src/components/ui/Switch.tsx) | [Build on shared primitives](#build-on-shared-primitives) |
 | Remove (minor, at once) | [`<RemoveButton>`](../frontend/src/components/ui/RemoveButton.tsx), `<Pill onRemove>` for a pill: the cross, `ACTION_ICONS.remove` | [Destructive actions](#destructive-actions) |
 | Delete or revoke (important) | [`<ConfirmButton>`](../frontend/src/components/ui/ConfirmButton.tsx): the trash, `ACTION_ICONS.delete` | [Destructive actions](#destructive-actions) |
+| Open a modal dialog | [`<Dialog>`](../frontend/src/components/ui/Dialog.tsx) | [Controls](#controls) |
 | Confirm a destructive action | `<ConfirmButton>` in place; [`<ConfirmDialog>`](../frontend/src/components/ui/ConfirmDialog.tsx) when it needs input | [Destructive actions](#destructive-actions) |
 | Open a menu of actions | [`<ActionMenu>`](../frontend/src/components/ui/ActionMenu.tsx) | [Build on shared primitives](#build-on-shared-primitives) |
 | Open a popover | [`<Popover>`](../frontend/src/components/ui/Popover.tsx), `PopoverPanel` for a caller that owns its trigger | [Build on shared primitives](#build-on-shared-primitives) |
@@ -284,7 +285,7 @@ Each job has exactly one primitive. Use it everywhere and change it in that one 
 
 `npm run lint` ([`eslint.config.mjs`](../frontend/eslint.config.mjs)) fails on:
 
-- a cross, a trash or a look-alike imported from `lucide-react` outside `Button.tsx`. The close glyph `X` is allowed in the four files where it closes or marks a state and removes nothing.
+- a cross, a trash or a look-alike imported from `lucide-react` outside `Button.tsx`. The close glyph `X` is allowed in the five files where it closes or marks a state and removes nothing.
 - a native `<select>`, `<textarea>` or date, time or instant `<input>` outside `Input.tsx`;
 - `confirm()`;
 - an import of a retired primitive: `AccountPicker`, `OptionPicker`, `ChipBucket`, `Disclosure`.
@@ -363,7 +364,7 @@ The whole item is one click: a stretched link, or a stretched button when the li
 - Every icon control is the ghost icon button, with its name as a tooltip. A control that navigates is [`<IconLink>`](../frontend/src/components/ui/IconLink.tsx), so a button never nests inside an anchor. An icon action that stands as its own item on a field's line is the outlined icon button.
 - [`<Switch>`](../frontend/src/components/ui/Switch.tsx) is the one boolean toggle.
 - [`<SegmentedControl>`](../frontend/src/components/ui/SegmentedControl.tsx) picks a view or a mode, never a vocabulary value. A vocabulary field is an `<OptionSearch>`. `<Select>` picks a position in a list the form itself holds.
-- [`<ConfirmDialog>`](../frontend/src/components/ui/ConfirmDialog.tsx) is a step that carries input, or a final choice that destroys nothing. A destructive action confirms in place through `<ConfirmButton>` (see [Destructive actions](#destructive-actions)). It keeps the dialog only when it needs input or comes from a menu, which closes on the pick. **Cancel** takes the initial focus, so Enter on open sends nothing.
+- [`<Dialog>`](../frontend/src/components/ui/Dialog.tsx) is the neutral modal shell with a title header and icon close button. [`<ConfirmDialog>`](../frontend/src/components/ui/ConfirmDialog.tsx) composes it for a step that carries input, or a final choice that destroys nothing. A destructive action confirms in place through `<ConfirmButton>` (see [Destructive actions](#destructive-actions)). It keeps the dialog only when it needs input or comes from a menu, which closes on the pick. **Cancel** takes the initial focus, so Enter on open sends nothing.
 
 #### Outbound links
 
@@ -391,7 +392,7 @@ flowchart LR
   same tab, in the app`"]:::shared
   known["`**a** in a new tab
   one click`"]:::shared
-  unknown["`**MediaOverlay** dialog variant
+  unknown["`**Dialog**
   centred Card, the full URL is the link, Cancel`"]:::shared
 
   surfaces --> link --> kind
@@ -497,7 +498,6 @@ A fact lives in one guide, and the others link to it:
 | The statuses and the path from detection to geolocation | `/guide#statuses` |
 | What makes a detection, what it carries, the parsing rules | `/import` |
 | Each way in: archive, pasted post, @ViditBot | `/import#archive`, `#paste`, `#bot` |
-| Importing an OSA 0.3.0 document or package | `/import#osa` |
 | What a proof is and how to build one | `/methodology` |
 
 The `/methodology` proof example has its step numbers baked into the image. Reordering the first four steps means re-baking it.
@@ -1326,7 +1326,7 @@ No other icon marks a removal, and [`eslint.config.mjs`](../frontend/eslint.conf
 
 ### Forms
 
-[`/submit`](../frontend/src/app/submit/page.tsx) opens on a chooser. Geolocation and Request open one form, whose two publish buttons unlock from its content and count what they still miss. A pasted post already imported reads *Already imported*, linked to the row where its state reads (the review, the request or the event). The draft survives the chooser and a reload. The submit and edit forms write through one controller:
+[`/submit`](../frontend/src/app/submit/page.tsx) opens on a chooser (including OSA file import at `?mode=osa`). Geolocation and Request open one form, whose two publish buttons unlock from its content and count what they still miss. A pasted post already imported reads *Already imported*, linked to the row where its state reads (the review, the request or the event). The draft survives the chooser and a reload. The submit and edit forms write through one controller:
 
 ```mermaid
 flowchart TB

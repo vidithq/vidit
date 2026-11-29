@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Archive, ArrowRight, MapPin, MapPinPlus, Megaphone, Play } from "lucide-react";
+import { Archive, ArrowRight, FileJson, MapPin, MapPinPlus, Megaphone, Play } from "lucide-react";
 
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { XGlyph } from "@/components/ui/BrandGlyphs";
@@ -128,6 +128,22 @@ const BULK_PREVIEW = (
   </Plate>
 );
 
+const OSA_PREVIEW = (
+  <Plate>
+    <span className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-400">
+      <FileJson size={18} strokeWidth={1.6} />
+    </span>
+    <Into />
+    <MiniCard className="w-[52%] space-y-2">
+      <div className="flex items-center justify-between gap-1">
+        <Pill tone="neutral">OSA</Pill>
+        <StatusBadge status="geolocated" />
+      </div>
+      <Bars widths={["w-full", "w-2/3"]} />
+    </MiniCard>
+  </Plate>
+);
+
 const SITE_PREVIEW = (
   <MapPlate>
     <svg viewBox="0 0 200 100" className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid meet">
@@ -199,6 +215,14 @@ export const SUBMIT_PATHS = [
     preview: BULK_PREVIEW,
   },
   {
+    href: submitHref("osa"),
+    icon: <FileJson {...GLYPH} />,
+    title: "OSA file",
+    note: "You exported work from another tool.",
+    needs: ["OSA JSON or ZIP"],
+    preview: OSA_PREVIEW,
+  },
+  {
     href: NEW_SITE_HREF,
     icon: <MapPinPlus {...GLYPH} />,
     title: "Site",
@@ -216,7 +240,7 @@ export const SUBMIT_PATHS = [
   },
 ];
 
-/** The `/submit` chooser: one previewed `IconTile` per path, a 3x2 grid of equal tiles from `lg` up. */
+/** The `/submit` chooser: one previewed `IconTile` per path, in a 3-column grid from `lg` up. */
 export function SubmitChooser() {
   return (
     <div

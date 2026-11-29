@@ -20,7 +20,6 @@ describe("/import", () => {
       screen.getByRole("heading", { name: "Import your work from X" }),
     ).toBeInTheDocument();
     for (const heading of [
-      "Import an OSA file",
       "What makes a detection",
       "What the detection carries",
       "Tag @ViditBot on X",
@@ -33,7 +32,7 @@ describe("/import", () => {
     }
 
     // The anchors the two redirect stubs and the import panels target.
-    for (const id of ["osa", "detection", "bot", "paste", "archive"]) {
+    for (const id of ["detection", "bot", "paste", "archive"]) {
       expect(container.querySelector(`#${id}`)).not.toBeNull();
     }
   });

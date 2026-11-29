@@ -3,9 +3,7 @@
 import type { ReactNode } from "react";
 
 import { Button, type ButtonAction } from "./Button";
-import { Card } from "./Card";
-import { cn } from "@/lib/cn";
-import { MediaOverlay } from "./MediaLightbox";
+import { Dialog } from "./Dialog";
 import { ErrorNotice } from "./ErrorNotice";
 import type { ReadableError } from "@/lib/errors";
 
@@ -48,38 +46,34 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   return (
-    <MediaOverlay variant="dialog" label={title} onClose={busy ? () => {} : onCancel}>
-      <Card
-        className={cn(
-          "w-[min(28rem,calc(100vw-3rem))] space-y-3 text-sm",
-          tone === "danger" ? "border-red-500/40" : "border-orange-500/40",
-        )}
-      >
-        <h2 className="text-base font-semibold text-neutral-100">{title}</h2>
-        <div className="space-y-2 text-neutral-400">{children}</div>
-        {error && (
-          <ErrorNotice error={error} />
-        )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button
-            action="cancel"
-            variant="ghost"
-            data-overlay-close=""
-            onClick={onCancel}
-            disabled={busy}
-          >
-            Cancel
-          </Button>
-          <Button
-            action={confirmAction}
-            variant={tone === "danger" ? "danger" : "primary"}
-            onClick={onConfirm}
-            disabled={busy || confirmDisabled}
-          >
-            {busy && busyLabel ? busyLabel : confirmLabel}
-          </Button>
-        </div>
-      </Card>
-    </MediaOverlay>
+    <Dialog
+      title={title}
+      onClose={busy ? () => {} : onCancel}
+      tone={tone}
+      showClose={false}
+      className="space-y-3"
+    >
+      <div className="space-y-2 text-neutral-400">{children}</div>
+      {error && <ErrorNotice error={error} />}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          action="cancel"
+          variant="ghost"
+          data-overlay-close=""
+          onClick={onCancel}
+          disabled={busy}
+        >
+          Cancel
+        </Button>
+        <Button
+          action={confirmAction}
+          variant={tone === "danger" ? "danger" : "primary"}
+          onClick={onConfirm}
+          disabled={busy || confirmDisabled}
+        >
+          {busy && busyLabel ? busyLabel : confirmLabel}
+        </Button>
+      </div>
+    </Dialog>
   );
 }
