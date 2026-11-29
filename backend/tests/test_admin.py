@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.routing import APIRoute
-from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.dependencies import LAST_SEEN_THROTTLE
@@ -976,66 +975,6 @@ def test_search_users_excludes_soft_deleted(admin_user, regular_user, db):
     assert response.status_code == 200
     rows = response.json()
     assert all(r["id"] != str(regular_user.id) for r in rows)
-
-
-def test_login_runs_bcrypt_for_unknown_email(monkeypatch):
-    # The unknown-email branch must still pay one bcrypt, else a missing user answers measurably
-    # faster than a wrong password (timing oracle). Assert verify_password was called.
-    calls: list[tuple[str, str]] = []
-
-    from app.services import auth as auth_service
-
-    real_verify = auth_service.verify_password
-
-    def tracking_verify(plain: str, hashed: str) -> bool:
-        calls.append((plain, hashed))
-        return real_verify(plain, hashed)
-
-    monkeypatch.setattr(auth_service, "verify_password", tracking_verify)
-
-    fresh = TestClient(app)
-    response = fresh.post(
-        "/api/v1/auth/login",
-        json={"email": f"nobody-{uuid.uuid4().hex}@example.com", "password": "whatever"},
-    )
-    assert response.status_code == 401
-    assert response.json()["detail"] == "Invalid email or password"
-    assert len(calls) == 1
-    assert calls[0][1] == auth_service.DUMMY_PASSWORD_HASH
-
-
-def test_login_runs_bcrypt_for_soft_deleted_user(monkeypatch, admin_user, regular_user):
-    calls: list[tuple[str, str]] = []
-
-    from app.services import auth as auth_service
-
-    real_verify = auth_service.verify_password
-
-    def tracking_verify(plain: str, hashed: str) -> bool:
-        calls.append((plain, hashed))
-        return real_verify(plain, hashed)
-
-    monkeypatch.setattr(auth_service, "verify_password", tracking_verify)
-
-    fresh = TestClient(app)
-    fresh.delete(
-        f"/api/v1/admin/users/{regular_user.id}",
-        headers=login_as(fresh, admin_user),
-    )
-    fresh.cookies.clear()
-    # Right and wrong password against a soft-deleted user both return the same opaque 401
-    # and both pay one bcrypt against the dummy hash.
-    for password in ("password123", "wrong-password"):
-        response = fresh.post(
-            "/api/v1/auth/login",
-            json={"email": regular_user.email, "password": password},
-        )
-        assert response.status_code == 401
-        assert response.json()["detail"] == "Invalid email or password"
-
-    assert len(calls) == 2
-    for _, hashed in calls:
-        assert hashed == auth_service.DUMMY_PASSWORD_HASH
 
 
 def test_create_unguarded_invite_code_route_is_gone(regular_user):

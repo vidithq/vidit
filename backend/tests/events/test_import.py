@@ -15,6 +15,7 @@ import pytest
 from app.models.event import STATUS_DETECTED, Event
 from app.services.tweet_ingest import REFUSAL_MESSAGES, WARNING_MESSAGES
 from app.services.tweet_ingest.syndication import _cache_clear
+from tests._fixtures import mock_http_client_factory
 from tests.conftest import login_as
 from tests.events._helpers import client
 
@@ -89,7 +90,6 @@ def _url(tweet_id: str, handle: str = HANDLE) -> str:
 def _mock_syndication(monkeypatch):
     """Serve the fixture bodies, 404 elsewhere; yields the tweet ids asked for."""
     asked: list[str] = []
-    real_client = httpx.Client
 
     def handler(request: httpx.Request) -> httpx.Response:
         tweet_id = request.url.params.get("id", "")
@@ -103,10 +103,7 @@ def _mock_syndication(monkeypatch):
         body = BODIES.get(tweet_id)
         return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
 
-    def make_client(**_kwargs):
-        return real_client(transport=httpx.MockTransport(handler))
-
-    monkeypatch.setattr(httpx, "Client", make_client)
+    monkeypatch.setattr(httpx, "Client", mock_http_client_factory(handler))
     return asked
 
 

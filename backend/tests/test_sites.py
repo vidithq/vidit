@@ -10,16 +10,13 @@ import uuid
 from datetime import UTC, date, datetime
 
 import pytest
-from geoalchemy2.shape import from_shape
-from shapely.geometry import Point
 
 from app.models.event import STATUS_CLOSED, STATUS_GEOLOCATED, Event
 from app.models.media import Media
 from app.models.site import EventSiteLink, Site, SiteContour, SiteVersion
 from app.models.source import EventSource, Source, SourceLink
 from app.models.user import User
-from app.services.auth import hash_password
-from tests._fixtures import client, error_code, fake_sha256
+from tests._fixtures import client, error_code, fake_sha256, make_event
 from tests.conftest import login_as
 from tests.events._helpers import stage_file
 
@@ -55,32 +52,6 @@ def _source(captured: str = "2025-01-01", url: str = COPERNICUS, **extra) -> dic
     return {"captured_at": f"{captured}T10:00:00Z", "links": [{"url": url}], **extra}
 
 
-@pytest.fixture
-def users(db):
-    """A factory of throwaway analysts; their sites go with them, their events are reaped first."""
-    made: list[uuid.UUID] = []
-
-    def make(*, is_admin: bool = False) -> User:
-        user = User(
-            username=f"site{uuid.uuid4().hex[:8]}",
-            email=f"site-{uuid.uuid4().hex}@example.com",
-            password_hash=hash_password("password123"),
-            is_admin=is_admin,
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-        made.append(user.id)
-        return user
-
-    yield make
-
-    db.expire_all()
-    db.query(Event).filter(Event.owner_id.in_(made)).delete(synchronize_session=False)
-    db.query(User).filter(User.id.in_(made)).delete(synchronize_session=False)
-    db.commit()
-
-
 def _event(
     db,
     owner: User,
@@ -90,21 +61,16 @@ def _event(
     occurred_date: date | None = date(2025, 3, 1),
     status: str = STATUS_GEOLOCATED,
 ) -> Event:
-    now = datetime.now(UTC)
-    event = Event(
-        owner_id=owner.id,
-        title=f"Event {uuid.uuid4().hex[:8]}",
-        coords=from_shape(Point(lng, lat), srid=4326),
+    return make_event(
+        db,
+        author=owner,
+        lng=lng,
+        lat=lat,
         occurred_date=occurred_date,
         status=status,
-        geolocated_at=now,
-        closed_at=now if status == STATUS_CLOSED else None,
-        before_closed_status=STATUS_GEOLOCATED if status == STATUS_CLOSED else None,
+        before_closed_status=STATUS_GEOLOCATED,
+        source_url=None,
     )
-    db.add(event)
-    db.commit()
-    db.refresh(event)
-    return event
 
 
 def _post_site(user: User, zone: dict, *, name: str = "Site Alpha", **source) -> object:
@@ -179,8 +145,8 @@ def _on_map(site_id: str, as_of: str, bbox: str = BBOX) -> dict | None:
     return next((row for row in response.json() if row["id"] == site_id), None)
 
 
-def test_create_site_with_its_first_source_and_contour(users):
-    owner = users()
+def test_create_site_with_its_first_source_and_contour(make_user):
+    owner = make_user("site")
     body = _create_site(owner, _square(0.01), note="  Runway visible.  ", title="Pass 1")
 
     assert (body["name"], body["kind"]) == ("Site Alpha", "airbase")
@@ -212,8 +178,8 @@ def test_create_site_with_its_first_source_and_contour(users):
     assert body["latest_link_effect"] is None
 
 
-def test_a_zone_over_the_size_caps_is_refused_wherever_a_contour_is_accepted(users):
-    owner = users()
+def test_a_zone_over_the_size_caps_is_refused_wherever_a_contour_is_accepted(make_user):
+    owner = make_user("site")
     # Half a side of 0.15 degrees is about 1,090 km2; 0.14 is about 950 km2.
     too_large = _square(0.15, lng=LNG + 0.9)
     too_wide = {
@@ -285,9 +251,9 @@ def test_a_zone_over_the_size_caps_is_refused_wherever_a_contour_is_accepted(use
     ],
 )
 def test_create_refuses_an_invalid_site_or_a_source_no_reader_can_reopen(
-    db, users, change, status, code
+    db, make_user, change, status, code
 ):
-    owner = users()
+    owner = make_user("site")
     body = {"name": "Bad", "kind": "depot", "contour": _square(0.01), "source": _source(), **change}
     response = client.post(SITES, json=body, headers=login_as(client, owner))
     assert response.status_code == status, response.text
@@ -297,8 +263,8 @@ def test_create_refuses_an_invalid_site_or_a_source_no_reader_can_reopen(
     assert db.query(Site).filter(Site.owner_id == owner.id).count() == 0
 
 
-def test_an_unlisted_publication_with_an_archived_copy_is_accepted(users):
-    owner = users()
+def test_an_unlisted_publication_with_an_archived_copy_is_accepted(make_user):
+    owner = make_user("site")
     url = "https://news.example/strike-imagery"
     snapshot = "https://web.archive.org/web/20250101000000/https://news.example/strike-imagery"
     response = client.post(
@@ -321,8 +287,8 @@ def test_an_unlisted_publication_with_an_archived_copy_is_accepted(users):
     assert response.json()["last_source"]["provider"] is None
 
 
-def test_overlap_check_reports_both_shares(users):
-    owner = users()
+def test_overlap_check_reports_both_shares(make_user):
+    owner = make_user("site")
     lng = LNG + 0.3
     existing = _create_site(owner, _square(0.01, lng=lng))
 
@@ -340,8 +306,8 @@ def test_overlap_check_reports_both_shares(users):
     assert existing["id"] in {row["id"] for row in created["overlapping_sites"]}
 
 
-def test_any_analyst_files_a_source_and_a_repeat_is_flagged(users):
-    owner, analyst = users(), users()
+def test_any_analyst_files_a_source_and_a_repeat_is_flagged(make_user):
+    owner, analyst = make_user("site"), make_user("site")
     site = _create_site(owner, _square(0.01, lng=LNG - 0.6), captured="2025-01-01")
 
     repeat = _file(analyst, site["id"], _source("2025-01-01", note="Same pass, closer crop"))
@@ -367,8 +333,8 @@ def test_any_analyst_files_a_source_and_a_repeat_is_flagged(users):
     assert error_code(refused) == "imagery_not_reopenable"
 
 
-def test_a_source_takes_a_staged_upload_or_the_file_of_a_published_event(db, users):
-    owner = users()
+def test_a_source_takes_a_staged_upload_or_the_file_of_a_published_event(db, make_user):
+    owner = make_user("site")
     site = _create_site(owner, _square(0.01, lat=LAT - 0.7))
     upload_id = stage_file(owner)
     staged = _file(owner, site["id"], _source(upload_id=upload_id))
@@ -405,8 +371,8 @@ def test_a_source_takes_a_staged_upload_or_the_file_of_a_published_event(db, use
     assert both.status_code == 422
 
 
-def test_only_the_owner_redraws_a_contour_on_a_live_source_of_the_site(users):
-    owner, analyst = users(), users()
+def test_only_the_owner_redraws_a_contour_on_a_live_source_of_the_site(make_user):
+    owner, analyst = make_user("site"), make_user("site")
     site = _create_site(owner, _square(0.01, lng=LNG + 0.9))
     other = _create_site(analyst, _square(0.01, lng=LNG - 0.9))
     filed = _file(analyst, site["id"], _source("2025-02-01")).json()
@@ -441,8 +407,8 @@ def test_only_the_owner_redraws_a_contour_on_a_live_source_of_the_site(users):
     assert len(_read(site["id"])["contours"]) == 2
 
 
-def test_the_zone_valid_on_a_date_is_the_contour_of_the_latest_source_on_or_before_it(users):
-    owner = users()
+def test_the_zone_valid_on_a_date_is_the_contour_of_the_latest_source_on_or_before_it(make_user):
+    owner = make_user("site")
     site = _create_site(owner, _square(0.01), captured="2025-01-01")
     grown = _grow(owner, site["id"], _square(0.05), "2025-06-01")
     # Drawn last from older imagery: it holds from its capture date, not from today.
@@ -468,8 +434,8 @@ def test_the_zone_valid_on_a_date_is_the_contour_of_the_latest_source_on_or_befo
     assert _on_map(site["id"], "2025-07-01", edge) is not None
 
 
-def test_the_owner_saves_one_version_and_the_version_is_read_in_full(db, users):
-    owner, analyst = users(), users()
+def test_the_owner_saves_one_version_and_the_version_is_read_in_full(db, make_user):
+    owner, analyst = make_user("site"), make_user("site")
     site = _create_site(owner, _square(0.01, lat=LAT + 0.2), name="Depot North")
     path = f"{SITES}/{site['id']}/versions"
     first_source = site["sources"][0]["id"]
@@ -538,8 +504,8 @@ def test_the_owner_saves_one_version_and_the_version_is_read_in_full(db, users):
         assert error_code(response) == "site_version_not_found"
 
 
-def test_every_write_to_the_state_files_a_version_and_a_link_files_none(db, users):
-    owner, analyst = users(), users()
+def test_every_write_to_the_state_files_a_version_and_a_link_files_none(db, make_user):
+    owner, analyst = make_user("site"), make_user("site")
     site = _create_site(owner, _square(0.01, lng=LNG - 0.2))
     filed = _file(analyst, site["id"], _source("2025-03-01"))
     assert filed.status_code == 201
@@ -561,8 +527,8 @@ def test_every_write_to_the_state_files_a_version_and_a_link_files_none(db, user
     assert error_code(capped) == "version_limit"
 
 
-def test_only_the_filer_removes_a_source_once_it_carries_no_contour(db, users):
-    owner, analyst = users(), users()
+def test_only_the_filer_removes_a_source_once_it_carries_no_contour(db, make_user):
+    owner, analyst = make_user("site"), make_user("site")
     site = _create_site(owner, _square(0.01, lat=LAT - 0.3))
     first = site["sources"][0]["id"]
     theirs = _file(analyst, site["id"], _source("2025-02-01")).json()["id"]
@@ -624,8 +590,8 @@ def _link_rows(db, event: Event) -> list[EventSiteLink]:
     )
 
 
-def test_the_owner_links_their_events_on_create_and_on_save(db, users):
-    owner, stranger = users(), users()
+def test_the_owner_links_their_events_on_create_and_on_save(db, make_user):
+    owner, stranger = make_user("site"), make_user("site")
     lat = LAT + 0.35
     mine, other = _event(db, owner, lat=lat), _event(db, owner, lat=lat)
     theirs = _event(db, stranger, lat=lat)
@@ -670,8 +636,8 @@ def test_the_owner_links_their_events_on_create_and_on_save(db, users):
     ) == ("nothing_changed")
 
 
-def test_only_the_event_owner_links_and_unlinks(db, users):
-    owner, stranger = users(), users()
+def test_only_the_event_owner_links_and_unlinks(db, make_user):
+    owner, stranger = make_user("site"), make_user("site")
     site = _create_site(stranger, _square(0.01))
     event = _event(db, owner)
 
@@ -702,8 +668,8 @@ def test_only_the_event_owner_links_and_unlinks(db, users):
     assert body["latest_link_effect"] is None
 
 
-def test_an_effect_change_rewrites_the_link(db, users):
-    owner = users()
+def test_an_effect_change_rewrites_the_link(db, make_user):
+    owner = make_user("site")
     site = _create_site(owner, _square(0.01))
     event = _event(db, owner)
     first = _link(owner, event, site["id"], "damage").json()
@@ -716,8 +682,8 @@ def test_an_effect_change_rewrites_the_link(db, users):
     assert _read(site["id"])["version_no"] == 1
 
 
-def test_link_refuses_an_unpublished_event_or_an_unknown_site(db, users):
-    owner = users()
+def test_link_refuses_an_unpublished_event_or_an_unknown_site(db, make_user):
+    owner = make_user("site")
     site = _create_site(owner, _square(0.01))
     closed = _event(db, owner, status=STATUS_CLOSED)
     response = _link(owner, closed, site["id"])
@@ -731,8 +697,8 @@ def test_link_refuses_an_unpublished_event_or_an_unknown_site(db, users):
     assert _link(owner, published, site["id"], "launch").status_code == 422
 
 
-def test_a_closed_or_withheld_event_drops_out_of_the_site(db, users):
-    owner, analyst = users(), users()
+def test_a_closed_or_withheld_event_drops_out_of_the_site(db, make_user):
+    owner, analyst = make_user("site"), make_user("site")
     site = _create_site(owner, _square(0.01))
     retracted = _event(db, analyst)
     withheld = _event(db, analyst)
@@ -752,8 +718,8 @@ def test_a_closed_or_withheld_event_drops_out_of_the_site(db, users):
     assert client.get(f"/api/v1/events/{withheld.id}/site-links").status_code == 404
 
 
-def test_inside_zone_is_measured_against_the_zone_valid_on_the_occurred_date(db, users):
-    owner = users()
+def test_inside_zone_is_measured_against_the_zone_valid_on_the_occurred_date(db, make_user):
+    owner = make_user("site")
     site = _create_site(owner, _square(0.01), captured="2025-01-01")
     grown = _grow(owner, site["id"], _square(0.05), "2025-06-01")
     # 0.03 degrees east of the centre: outside the small zone, inside the grown one.
@@ -785,8 +751,8 @@ def test_inside_zone_is_measured_against_the_zone_valid_on_the_occurred_date(db,
     ]
 
 
-def test_the_latest_link_effect_is_the_latest_dated_linked_event(db, users):
-    owner, linker = users(), users()
+def test_the_latest_link_effect_is_the_latest_dated_linked_event(db, make_user):
+    owner, linker = make_user("site"), make_user("site")
     lng = LNG + 0.6
     site = _create_site(owner, _square(0.01, lng=lng), captured="2025-01-01")
 
@@ -800,8 +766,8 @@ def test_the_latest_link_effect_is_the_latest_dated_linked_event(db, users):
     }
 
 
-def test_map_read_carries_the_owner_and_the_latest_link_effect_on_as_of(db, users):
-    owner, analyst = users(), users()
+def test_map_read_carries_the_owner_and_the_latest_link_effect_on_as_of(db, make_user):
+    owner, analyst = make_user("site"), make_user("site")
     lng = LNG + 0.45
     site = _create_site(owner, _square(0.01, lng=lng), captured="2025-01-01")
 
@@ -834,8 +800,8 @@ def test_map_read_carries_the_owner_and_the_latest_link_effect_on_as_of(db, user
     assert _on_map(site["id"], "2025-02-01")["latest_link_effect"] is None
 
 
-def test_a_site_picture_is_the_first_image_in_source_order_never_a_graphic_one(db, users):
-    owner = users()
+def test_a_site_picture_is_the_first_image_in_source_order_never_a_graphic_one(db, make_user):
+    owner = make_user("site")
     lat = LAT - 0.6
     site = _create_site(owner, _square(0.01, lat=lat), captured="2025-01-01")
     second = _file(owner, site["id"], _source("2025-02-01", upload_id=stage_file(owner)))
@@ -869,8 +835,8 @@ def test_a_site_picture_is_the_first_image_in_source_order_never_a_graphic_one(d
     assert pictures() == {None}
 
 
-def test_site_suggestions_near_a_point_by_distance_and_by_name(users):
-    owner = users()
+def test_site_suggestions_near_a_point_by_distance_and_by_name(make_user):
+    owner = make_user("site")
     lat = LAT - 0.45
     site = _create_site(owner, _square(0.01, lat=lat), name=f"Depot {uuid.uuid4().hex[:6]}")
     headers = login_as(client, owner)
@@ -900,8 +866,8 @@ def test_site_suggestions_near_a_point_by_distance_and_by_name(users):
     assert client.get(path, params={"q": "Depot"}).status_code == 401
 
 
-def test_site_suggestions_reach_10_km_by_default(users):
-    owner = users()
+def test_site_suggestions_reach_10_km_by_default(make_user):
+    owner = make_user("site")
     lat = LAT - 0.35
     site = _create_site(owner, _square(0.01, lat=lat), name=f"Depot {uuid.uuid4().hex[:6]}")
     headers = login_as(client, owner)
@@ -914,8 +880,8 @@ def test_site_suggestions_reach_10_km_by_default(users):
         assert (site["id"] in {row["id"] for row in near_point.json()}) is suggested
 
 
-def test_a_reported_site_is_withheld_from_every_public_read_and_restored(db, users):
-    owner, admin = users(), users(is_admin=True)
+def test_a_reported_site_is_withheld_from_every_public_read_and_restored(db, make_user):
+    owner, admin = make_user("site"), make_user("site", is_admin=True)
     lat = LAT + 0.55
     site = _create_site(owner, _square(0.01, lat=lat), name=f"Radar {uuid.uuid4().hex[:6]}")
     event = _event(db, owner, lat=lat)
@@ -983,8 +949,8 @@ def test_a_reported_site_is_withheld_from_every_public_read_and_restored(db, use
     assert error_code(unknown) == "site_not_found"
 
 
-def test_erasing_the_owner_takes_the_site_and_sweeps_its_source_files(db, users, monkeypatch):
-    owner, admin = users(), users(is_admin=True)
+def test_erasing_the_owner_takes_the_site_and_sweeps_its_source_files(db, make_user, monkeypatch):
+    owner, admin = make_user("site"), make_user("site", is_admin=True)
     site = _create_site(owner, _square(0.01, lat=LAT - 0.55), upload_id=stage_file(owner))
     stored = site["sources"][0]["media"]["storage_url"]
     swept: list = []

@@ -25,14 +25,26 @@ from app.services.approval_requests import REFUSAL_MESSAGE
 from tests._fixtures import TINY_JPEG, error_code
 from tests.conftest import login_as
 from tests.events._helpers import (
+    age_declines as _age_declines,
+)
+from tests.events._helpers import (
     approve,
     client,
     notifications_of,
     published_geo,
 )
-from tests.events.test_approval_requests import _age_declines
-from tests.events.test_versions import _form, _kept, _save_version
-from tests.events.test_versions import _published as _published_with_floor
+from tests.events._helpers import (
+    kept_sources as _kept,
+)
+from tests.events._helpers import (
+    published_with_floor as _published_with_floor,
+)
+from tests.events._helpers import (
+    save_version as _save_version,
+)
+from tests.events._helpers import (
+    version_form as _form,
+)
 
 _EVENTS = "/api/v1/events"
 _ORGS = "/api/v1/organizations"

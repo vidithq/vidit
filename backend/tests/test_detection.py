@@ -9,8 +9,6 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
-from geoalchemy2.shape import from_shape
-from shapely.geometry import Point
 
 from app.cache import points_cache
 from app.config import settings
@@ -19,7 +17,6 @@ from app.models.event import (
     STATUS_GEOLOCATED,
     DetectedVia,
     Event,
-    EventDetection,
     EventVersion,
 )
 from app.models.media import Media
@@ -49,6 +46,7 @@ from app.services.tweet_ingest import (
 from app.services.tweet_ingest.resolve import LinkSource
 from tests._fixtures import (
     TINY_JPEG,
+    make_event,
     storage_key,
     store_bytes,
     stored_bytes,
@@ -192,32 +190,15 @@ def _img() -> ParsedMedia:
 
 def _publish_the_default_pair(db, owner: User) -> None:
     """A ``geolocated`` row at the post and coordinate ``_detection()`` defaults to."""
-    db.add(
-        Event(
-            owner_id=owner.id,
-            title="Human submit",
-            coords=from_shape(Point(34.5, 48.5), srid=4326),
-            event_sources=[
-                EventSource(
-                    role="direct",
-                    position=0,
-                    source=Source(
-                        capture_device="smartphone",
-                        links=[
-                            SourceLink(
-                                url="https://example.com/footage",
-                                posted_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
-                            )
-                        ],
-                    ),
-                )
-            ],
-            occurred_date=date(2025, 11, 12),
-            status=STATUS_GEOLOCATED,
-            geolocated_at=datetime.now(UTC),
-            detection=EventDetection(from_url="https://x.com/own/status/1", from_post_id=1),
-        )
+    geo = make_event(
+        db,
+        author=owner,
+        title="Human submit",
+        occurred_date=date(2025, 11, 12),
+        source_url="https://example.com/footage",
+        detected_from_url="https://x.com/own/status/1",
     )
+    geo.detection.from_post_id = 1
     db.commit()
 
 
@@ -528,26 +509,13 @@ def test_a_corrected_source_url_still_matches_its_own_re_import(db, owner):
     After the owner corrects the URL only the filed version still holds the original.
     """
     original = "https://t.me/chan/original"
-    geo = Event(
-        owner_id=owner.id,
+    geo = make_event(
+        db,
+        author=owner,
         title="Human submit",
-        coords=from_shape(Point(34.5, 48.5), srid=4326),
-        event_sources=[
-            EventSource(
-                role="direct",
-                position=0,
-                source=Source(
-                    capture_device="smartphone",
-                    links=[SourceLink(url="https://t.me/chan/corrected")],
-                ),
-            )
-        ],
         occurred_date=date(2025, 11, 12),
-        status=STATUS_GEOLOCATED,
-        geolocated_at=datetime.now(UTC),
+        source_url="https://t.me/chan/corrected",
     )
-    db.add(geo)
-    db.commit()
     db.add(
         EventVersion(
             event_id=geo.id,

@@ -15,7 +15,6 @@ from sqlalchemy.exc import IntegrityError
 from app.database import SessionLocal
 from app.models.audit_log import AuditLog
 from app.models.case import Case, CaseEvent, CaseSource
-from app.models.conflict import Conflict
 from app.models.content_report import ContentReport
 from app.models.event import (
     STATUS_CLOSED,
@@ -26,7 +25,6 @@ from app.models.event import (
 )
 from app.models.media import Media
 from app.models.source import EventSource, Source, SourceLink
-from app.models.tag import Tag, event_tags
 from app.models.user import User
 from app.schemas.case import DESCRIPTION_MAX_LENGTH, MAX_CREATE_EVENTS
 from app.services import cases as cases_service
@@ -1324,29 +1322,6 @@ def test_mosaic_drops_a_withheld_or_closed_item(db, owner):
     assert _tile_urls(case) == ["https://media.example.com/shown.jpg"]
 
 
-@pytest.fixture
-def make_tag(db):
-    """A factory for tags, swept with their event associations.
-
-    ``tags`` is keyed on a unique name; the sweep clears ``event_tags`` before the events go."""
-    created: list[uuid.UUID] = []
-
-    def _make(name: str) -> Tag:
-        tag = Tag(name=f"{name}-{uuid.uuid4().hex[:8]}")
-        db.add(tag)
-        db.commit()
-        db.refresh(tag)
-        created.append(tag.id)
-        return tag
-
-    yield _make
-
-    if created:
-        db.execute(event_tags.delete().where(event_tags.c.tag_id.in_(created)))
-        db.execute(Tag.__table__.delete().where(Tag.id.in_(created)))
-        db.commit()
-
-
 def _tag_names(payload: dict) -> list[str]:
     return [tag["name"] for tag in payload["tags"]]
 
@@ -1748,29 +1723,6 @@ def test_profile_cases_page_by_cursor(db, owner):
     assert len(second.json()) == 1
     assert "link" not in second.headers
     assert {item["title"] for item in first.json() + second.json()} == set(titles)
-
-
-@pytest.fixture
-def make_conflict(db):
-    created: list[uuid.UUID] = []
-
-    def _make(name: str, wikidata_id: str | None = None) -> Conflict:
-        conflict = Conflict(
-            name=f"{name}-{uuid.uuid4().hex[:6]}",
-            wikidata_id=wikidata_id,
-            origin="manual",
-        )
-        db.add(conflict)
-        db.commit()
-        db.refresh(conflict)
-        created.append(conflict.id)
-        return conflict
-
-    yield _make
-
-    if created:
-        db.execute(Conflict.__table__.delete().where(Conflict.id.in_(created)))
-        db.commit()
 
 
 def test_case_sources_attach_order_create_and_detach(db, owner, stranger):

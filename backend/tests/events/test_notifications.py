@@ -12,10 +12,20 @@ from app.models.event import Event
 from app.models.notification import Notification, NotificationDelivery
 from app.models.user import User
 from app.services import notification_delivery
-from app.services.auth import hash_password
 from tests.conftest import login_as
-from tests.events._helpers import client, notifications_of
-from tests.events.test_requests import _geolocate_fulfilment, _kept, _make_request
+from tests.events._helpers import (
+    client,
+    notifications_of,
+)
+from tests.events._helpers import (
+    geolocate_fulfilment as _geolocate_fulfilment,
+)
+from tests.events._helpers import (
+    kept_sources as _kept,
+)
+from tests.events._helpers import (
+    make_request as _make_request,
+)
 
 _FEED = "/api/v1/notifications"
 _UNREAD = "/api/v1/notifications/unread-count"
@@ -49,17 +59,8 @@ def _notify(db, *, recipient: User, actor: User, event: Event | None = None, **k
 
 
 @pytest.fixture
-def third_user(db):
-    user = User(
-        username=f"thd{uuid.uuid4().hex[:8]}",
-        email=f"third-{uuid.uuid4().hex}@example.com",
-        password_hash=hash_password("password123"),
-    )
-    db.add(user)
-    db.commit()
-    yield user
-    db.query(User).filter(User.id == user.id).delete(synchronize_session=False)
-    db.commit()
+def third_user(make_user):
+    return make_user("thd")
 
 
 def test_fulfilment_by_another_analyst_notifies_the_requester(db, author, second_user, conflict):

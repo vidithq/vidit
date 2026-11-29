@@ -2,7 +2,9 @@ import uuid
 
 import bcrypt
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.services.auth import create_access_token
 from app.services.auth_cookies import (
     CSRF_COOKIE,
@@ -10,7 +12,7 @@ from app.services.auth_cookies import (
     SESSION_COOKIE,
 )
 from tests._fixtures import client
-from tests.conftest import DEFAULT_PASSWORD
+from tests.conftest import DEFAULT_PASSWORD, login_as
 
 
 @pytest.fixture
@@ -248,3 +250,63 @@ def test_logout_clears_cookies_with_prod_attributes(monkeypatch, user_with_passw
         # Browsers reject ``SameSite=None`` without ``Secure``.
         assert "samesite=none" in header.lower()
         assert "secure" in header.lower()
+
+
+def test_login_runs_bcrypt_for_unknown_email(monkeypatch):
+    # The unknown-email branch must still pay one bcrypt, else a missing user answers measurably
+    # faster than a wrong password (timing oracle). Assert verify_password was called.
+    calls: list[tuple[str, str]] = []
+
+    from app.services import auth as auth_service
+
+    real_verify = auth_service.verify_password
+
+    def tracking_verify(plain: str, hashed: str) -> bool:
+        calls.append((plain, hashed))
+        return real_verify(plain, hashed)
+
+    monkeypatch.setattr(auth_service, "verify_password", tracking_verify)
+
+    fresh = TestClient(app)
+    response = fresh.post(
+        "/api/v1/auth/login",
+        json={"email": f"nobody-{uuid.uuid4().hex}@example.com", "password": "whatever"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid email or password"
+    assert len(calls) == 1
+    assert calls[0][1] == auth_service.DUMMY_PASSWORD_HASH
+
+
+def test_login_runs_bcrypt_for_soft_deleted_user(monkeypatch, admin_user, regular_user):
+    calls: list[tuple[str, str]] = []
+
+    from app.services import auth as auth_service
+
+    real_verify = auth_service.verify_password
+
+    def tracking_verify(plain: str, hashed: str) -> bool:
+        calls.append((plain, hashed))
+        return real_verify(plain, hashed)
+
+    monkeypatch.setattr(auth_service, "verify_password", tracking_verify)
+
+    fresh = TestClient(app)
+    fresh.delete(
+        f"/api/v1/admin/users/{regular_user.id}",
+        headers=login_as(fresh, admin_user),
+    )
+    fresh.cookies.clear()
+    # Right and wrong password against a soft-deleted user both return the same opaque 401
+    # and both pay one bcrypt against the dummy hash.
+    for password in (DEFAULT_PASSWORD, "wrong-password"):
+        response = fresh.post(
+            "/api/v1/auth/login",
+            json={"email": regular_user.email, "password": password},
+        )
+        assert response.status_code == 401
+        assert response.json()["detail"] == "Invalid email or password"
+
+    assert len(calls) == 2
+    for _, hashed in calls:
+        assert hashed == auth_service.DUMMY_PASSWORD_HASH

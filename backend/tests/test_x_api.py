@@ -22,11 +22,7 @@ from app.services.x_api import (
     webhook_bearer_request,
     webhook_user_request,
 )
-
-
-def _client(handler) -> httpx.Client:
-    return httpx.Client(transport=httpx.MockTransport(handler))
-
+from tests._fixtures import mock_http_client as _client
 
 # ── fetch_mentions ─────────────────────────────────────────────────────────
 

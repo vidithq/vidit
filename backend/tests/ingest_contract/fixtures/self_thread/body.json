@@ -2,7 +2,7 @@
   "description": "Archive-only typology: a self-thread the analyst posted. The head tweet carries the footage video; the reply carries the coordinate. stitch rejoins them on the reply edge, resolve_thread finds the coord in the reply and keeps the head video as proof (no source declared). Represented as raw X-export tweet entries (not a syndication body) because this shape only exists in an archive.",
   "thread": [
     {
-      "id_str": "9200000000000000001",
+      "id_str": "9120000000000000001",
       "created_at": "Mon Mar 09 08:00:00 +0000 2026",
       "full_text": "Footage I filmed at the front this morning",
       "extended_entities": {
@@ -28,10 +28,10 @@
       }
     },
     {
-      "id_str": "9200000000000000002",
+      "id_str": "9120000000000000002",
       "created_at": "Mon Mar 09 08:05:00 +0000 2026",
-      "in_reply_to_status_id_str": "9200000000000000001",
-      "in_reply_to_user_id_str": "9200000000000000009",
+      "in_reply_to_status_id_str": "9120000000000000001",
+      "in_reply_to_user_id_str": "9120000000000000009",
       "full_text": "Geolocated it: 49.842900, 24.031100 by the warehouse",
       "extended_entities": {
         "media": [

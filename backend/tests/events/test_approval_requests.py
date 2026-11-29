@@ -22,6 +22,9 @@ from app.services.approval_requests import REFUSAL_MESSAGE
 from tests._fixtures import error_code
 from tests.conftest import login_as
 from tests.events._helpers import (
+    age_declines as _age_declines,
+)
+from tests.events._helpers import (
     approve,
     client,
     notifications_of,
@@ -78,14 +81,6 @@ def _kinds(db, user: User) -> list[tuple[str, uuid.UUID | None, uuid.UUID | None
     db.expire_all()
     rows = db.query(Notification).filter(Notification.user_id == user.id).all()
     return [(r.kind, r.actor_id, r.event_id) for r in rows]
-
-
-def _age_declines(db, geo: Event) -> None:
-    """Move every decline on ``geo`` past the cooldown, so the same request can go again."""
-    db.query(ApprovalRequest).filter(
-        ApprovalRequest.event_id == geo.id, ApprovalRequest.status == "declined"
-    ).update({"resolved_at": datetime.now(UTC) - timedelta(days=8)})
-    db.commit()
 
 
 # ── The target's audience ───────────────────────────────────────────

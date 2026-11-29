@@ -20,6 +20,7 @@ from app.services.tweet_ingest.records import ChaseResult, SourceLink, SourcePos
 from app.services.tweet_ingest.syndication import (
     extract_source_links,
 )
+from tests._fixtures import mock_http_client
 
 
 def test_extract_source_links_expands_dedupes_skips_tco():
@@ -77,7 +78,7 @@ def _client(
         body = bodies.get(tweet_id)
         return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
 
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return mock_http_client(handler)
 
 
 def test_acquire_thread_joins_the_same_authors_parent():

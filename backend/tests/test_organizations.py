@@ -523,7 +523,12 @@ def test_a_site_admin_names_an_org_manager_for_an_organization_left_without_one(
     db, org, site_admin, org_manager, make_user
 ):
     headers = login_as(client, site_admin)
-    assert client.delete(f"/api/v1/admin/users/{org_manager.id}?hard=true", headers=headers)
+    assert (
+        client.delete(
+            f"/api/v1/admin/users/{org_manager.id}?hard=true", headers=headers
+        ).status_code
+        == 200
+    )
     heir = make_user()
     path = f"{_ADMIN_CREATE}/{org['slug']}/managers"
 
@@ -539,8 +544,10 @@ def test_a_site_admin_names_an_org_manager_for_an_organization_left_without_one(
     audit = db.query(AuditLog).filter_by(action="organization_manager_appointed").all()
     assert [a.target["user_id"] for a in audit] == [str(heir.id)]
 
-    login_as(client, heir)
-    assert client.post(path, json={"username": heir.username}).status_code == 403
+    headers = login_as(client, heir)
+    forbidden = client.post(path, json={"username": heir.username}, headers=headers)
+    assert forbidden.status_code == 403
+    assert forbidden.json()["detail"] == "Admin access required"
 
 
 def test_the_approval_request_audience_shows_to_managers_only(org, org_manager, make_user):

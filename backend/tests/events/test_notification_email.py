@@ -14,8 +14,18 @@ from app.models.user_preferences import UserPreferences
 from app.services import email, notification_delivery, unsubscribe_tokens
 from app.services.preferences import email_unsubscribe_token
 from tests.conftest import login_as
-from tests.events._helpers import client
-from tests.events.test_requests import _geolocate_fulfilment, _kept, _make_request
+from tests.events._helpers import (
+    client,
+)
+from tests.events._helpers import (
+    geolocate_fulfilment as _geolocate_fulfilment,
+)
+from tests.events._helpers import (
+    kept_sources as _kept,
+)
+from tests.events._helpers import (
+    make_request as _make_request,
+)
 
 
 def _email_off(db, user: User, kind: str) -> None:

@@ -16,8 +16,6 @@ from __future__ import annotations
 
 import threading
 import time
-import uuid
-from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,16 +29,17 @@ from app.models.event import (
     Event,
     EventGeolocator,
 )
-from app.models.media import Media
-from app.models.source import EventSource, Source, SourceLink
 from app.models.user import User
-from app.services.auth import create_access_token, hash_password
+from app.services.auth import create_access_token
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
 from app.services.events import form as events_form
-from tests._fixtures import fake_sha256
 from tests.conftest import TEST_CSRF_TOKEN, login_as
 from tests.events._helpers import (
+    REQUEST_POST_URL as _POST_URL,
+)
+from tests.events._helpers import (
     client,
+    make_request,
     source_spec,
     sources_field,
     staged_proof,
@@ -53,66 +52,10 @@ _WAIT_S = 30
 # under the lock timeout, which is how long a stuck loop stays stuck.
 _PROBE_S = LOCK_TIMEOUT_MS / 1000 / 2
 
-_POST_URL = "https://example.com/post"
-
 
 @pytest.fixture
-def third_user(db):
-    """Either racer can win and become ``owner_id``, so teardown needs the full owner_id
-    / requested_by_id sweep from conftest."""
-    user = User(
-        username=f"race{uuid.uuid4().hex[:8]}",
-        email=f"race-{uuid.uuid4().hex}@example.com",
-        password_hash=hash_password("password123"),
-    )
-    db.add(user)
-    db.commit()
-    user_id = user.id
-    yield user
-    db.expire_all()
-    db.query(EventGeolocator).filter(EventGeolocator.user_id == user_id).delete(
-        synchronize_session=False
-    )
-    db.query(Event).filter(Event.owner_id == user_id).delete(synchronize_session=False)
-    db.query(Event).filter(Event.requested_by_id == user_id).delete(synchronize_session=False)
-    db.query(User).filter(User.id == user_id).delete(synchronize_session=False)
-    db.commit()
-
-
-def _make_requested_with_media(db, *, author):
-    """A ``requested`` event with one filed source; a local copy of
-    ``test_requests.py::_make_request``."""
-    now = datetime.now(UTC)
-    request = Event(
-        owner_id=author.id,
-        requested_by_id=author.id,
-        title="Race target",
-        status=STATUS_REQUESTED,
-        requested_at=now,
-    )
-    request.event_sources = [
-        EventSource(
-            role="direct",
-            position=0,
-            source=Source(
-                capture_device=None,
-                links=[
-                    SourceLink(url=_POST_URL, posted_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC))
-                ],
-                media=Media(
-                    sha256=fake_sha256(),
-                    storage_url=(
-                        f"http://localhost:8000/local-storage/request_uploads/{uuid.uuid4()}/x.jpg"
-                    ),
-                    kind="image",
-                ),
-            ),
-        )
-    ]
-    db.add(request)
-    db.commit()
-    db.refresh(request)
-    return request
+def third_user(make_user):
+    return make_user("race")
 
 
 def _fulfilment_body(conflict, request: Event, fulfiller: User, *, title: str) -> dict[str, object]:
@@ -135,7 +78,7 @@ def _fulfilment_body(conflict, request: Event, fulfiller: User, *, title: str) -
 def test_concurrent_geolocate_exactly_one_wins(db, author, second_user, third_user, conflict):
     """Two analysts fulfil one open request at once: exactly one 200, the other a clean
     ``409 version_mismatch``, never a 500 or two winners."""
-    request = _make_requested_with_media(db, author=author)
+    request = make_request(db, author=author, title="Race target")
     request_id = request.id
     body_second = _fulfilment_body(conflict, request, second_user, title="Fulfilled by second_user")
     body_third = _fulfilment_body(conflict, request, third_user, title="Fulfilled by third_user")
@@ -214,7 +157,7 @@ def test_a_writer_queued_on_the_row_lock_leaves_the_loop_serving(
     must block only its own worker thread: the loop keeps answering ``/health`` while
     the holder resumes and commits, and the waiter loses on ``version_mismatch``. With a
     handler back on the loop, the stall lasts until ``lock_timeout``."""
-    request = _make_requested_with_media(db, author=author)
+    request = make_request(db, author=author, title="Race target")
     request_id = request.id
     holder_body = _fulfilment_body(conflict, request, second_user, title="By holder")
     waiter_body = _fulfilment_body(conflict, request, third_user, title="By waiter")
@@ -298,7 +241,7 @@ def test_a_lock_wait_past_the_timeout_answers_409(db, author, second_user, confl
     """A geolocate behind a lock nobody releases answers the typed ``lock_timeout`` 409
     at ``LOCK_TIMEOUT_MS``, not a 500, and writes nothing. It runs in a thread the
     test stops waiting for after ``_WAIT_S``."""
-    request = _make_requested_with_media(db, author=author)
+    request = make_request(db, author=author, title="Race target")
     request_id = request.id
     headers = login_as(client, second_user)
     payload = _fulfilment_body(conflict, request, second_user, title="Never lands")

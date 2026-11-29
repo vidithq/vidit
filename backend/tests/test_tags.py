@@ -1,15 +1,11 @@
 import uuid
-from datetime import UTC, date, datetime
 
 import pytest
-from geoalchemy2.shape import from_shape
-from shapely.geometry import Point
 
 from app.models.event import Event
-from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.user import User
-from tests._fixtures import client, make_event
+from tests._fixtures import client, make_event, source
 from tests.conftest import login_as
 
 
@@ -115,46 +111,10 @@ def test_list_tags_shows_the_tags_of_live_events(free_tag, make_user, db, carrie
         author=make_user(),
         deleted=deleted,
         tags=[free_tag] if carrier == "event" else None,
-        sources=[
-            EventSource(
-                role="direct",
-                position=0,
-                source=Source(
-                    capture_device=None,
-                    links=[SourceLink(url="https://example.com")],
-                    tags=[free_tag] if carrier == "source" else [],
-                ),
-            )
-        ],
+        sources=[source("https://example.com", tags=[free_tag] if carrier == "source" else [])],
     )
     names = {row["name"] for row in client.get("/api/v1/tags").json()}
     assert (free_tag.name in names) is listed
-
-
-def _live_event(owner: User, tags: list[Tag], source_tags: list[Tag] = (), **fields) -> Event:
-    geo = Event(
-        owner_id=owner.id,
-        title="t",
-        coords=from_shape(Point(0, 0), srid=4326),
-        occurred_date=date(2026, 1, 1),
-        created_at=datetime.now(UTC),
-        geolocated_at=datetime.now(UTC),
-        tags=tags,
-        **fields,
-    )
-    if source_tags:
-        geo.event_sources = [
-            EventSource(
-                role="direct",
-                position=0,
-                source=Source(
-                    capture_device=None,
-                    links=[SourceLink(url="https://example.com")],
-                    tags=list(source_tags),
-                ),
-            )
-        ]
-    return geo
 
 
 @pytest.fixture
@@ -174,11 +134,27 @@ def seed(db):
         made.extend(rows)
         return rows
 
-    def event(owner: User, tags: list[Tag], source_tags: list[Tag] = (), **fields) -> None:
-        row = _live_event(owner, tags, source_tags, **fields)
-        db.add(row)
-        db.commit()
-        made.append(row)
+    def event(
+        owner: User,
+        tags: list[Tag],
+        source_tags: list[Tag] = (),
+        *,
+        deleted: bool = False,
+    ) -> None:
+        made.append(
+            make_event(
+                db,
+                author=owner,
+                lat=0.0,
+                lng=0.0,
+                title="t",
+                tags=tags,
+                sources=(
+                    [source("https://example.com", tags=list(source_tags))] if source_tags else []
+                ),
+                deleted=deleted,
+            )
+        )
 
     yield tags, event
     for row in reversed(made):
@@ -226,7 +202,7 @@ def test_suggested_tags_skip_orphans_and_deleted_events(authed_user, seed):
     user, headers = authed_user
     tags, event = seed
     orphan, on_deleted, live = tags("orphan", "deleted", "live")
-    event(user, [on_deleted], deleted_at=datetime.now(UTC))
+    event(user, [on_deleted], deleted=True)
     event(user, [live])
 
     names = _suggested(headers)

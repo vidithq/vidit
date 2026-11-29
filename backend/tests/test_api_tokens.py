@@ -8,70 +8,25 @@ import uuid
 from datetime import timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from app.database import SessionLocal
-from app.main import RATE_LIMITED_CODE, app
+from app.main import RATE_LIMITED_CODE
 from app.models.api_token import ApiToken
 from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.ratelimit import authenticated_read_key
 from app.services import admin as admin_service
 from app.services import api_tokens
-from app.services.auth import hash_password
-from tests.conftest import login_as
-
-client = TestClient(app)
+from tests._fixtures import client, error_code
+from tests.conftest import DEFAULT_PASSWORD, login_as
 
 TOKENS = "/api/v1/auth/tokens"
 ME = "/api/v1/auth/me"
-PASSWORD = "password123"
-
-
-@pytest.fixture(autouse=True)
-def _clear_cookies():
-    client.cookies.clear()
-    yield
-    client.cookies.clear()
-
-
-@pytest.fixture
-def db():
-    session = SessionLocal()
-    try:
-        yield session
-    finally:
-        session.close()
-
-
-@pytest.fixture
-def make_user(db):
-    created: list[uuid.UUID] = []
-
-    def _make(**kw) -> User:
-        user = User(
-            username=f"tok{uuid.uuid4().hex[:8]}",
-            email=f"{uuid.uuid4().hex}@example.com",
-            password_hash=hash_password(PASSWORD),
-            **kw,
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-        created.append(user.id)
-        return user
-
-    yield _make
-    db.expire_all()
-    db.query(AuditLog).filter(AuditLog.actor_id.in_(created)).delete(synchronize_session=False)
-    db.query(User).filter(User.id.in_(created)).delete(synchronize_session=False)
-    db.commit()
 
 
 @pytest.fixture
 def user(make_user):
-    return make_user()
+    return make_user("tok")
 
 
 def _mint(user: User, name: str = "workstation") -> dict:
@@ -83,10 +38,6 @@ def _mint(user: User, name: str = "workstation") -> dict:
 
 def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
-
-
-def _code(response) -> str:
-    return response.json()["detail"]["code"]
 
 
 # ── Lifecycle ────────────────────────────────────────────────────────────
@@ -121,7 +72,7 @@ def test_an_account_holds_at_most_ten_tokens(user):
         _mint(user, f"t{index}")
     response = client.post(TOKENS, json={"name": "one more"}, headers=login_as(client, user))
     assert response.status_code == 409
-    assert _code(response) == "token_limit"
+    assert error_code(response) == "token_limit"
 
 
 def test_revoke_is_immediate(user):
@@ -134,14 +85,14 @@ def test_revoke_is_immediate(user):
 
     revoked = client.get(ME, headers=_bearer(created["token"]))
     assert revoked.status_code == 401
-    assert _code(revoked) == "invalid_token"
+    assert error_code(revoked) == "invalid_token"
 
 
 def test_revoking_another_accounts_token_is_a_404(user, make_user):
     created = _mint(make_user())
     response = client.delete(f"{TOKENS}/{created['id']}", headers=login_as(client, user))
     assert response.status_code == 404
-    assert _code(response) == "token_not_found"
+    assert error_code(response) == "token_not_found"
 
 
 def test_last_used_moves_at_most_once_a_minute(user, db):
@@ -190,7 +141,7 @@ def test_a_token_acts_as_its_account_without_csrf(user):
 def test_an_unknown_or_malformed_token_is_a_401(value):
     response = client.get(ME, headers=_bearer(value))
     assert response.status_code == 401
-    assert _code(response) == "invalid_token"
+    assert error_code(response) == "invalid_token"
 
 
 @pytest.mark.parametrize(
@@ -206,7 +157,7 @@ def test_an_unknown_or_malformed_token_is_a_401(value):
 def test_a_bad_token_on_a_public_read_is_not_read_as_anonymous(path):
     response = client.get(path, headers=_bearer("vdt_" + "b" * 40))
     assert response.status_code == 401
-    assert _code(response) == "invalid_token"
+    assert error_code(response) == "invalid_token"
 
 
 def test_the_token_never_reaches_the_logs(user, caplog):
@@ -226,7 +177,7 @@ def test_a_token_cannot_manage_tokens(user, method, path):
     kwargs = {"json": {"name": "child"}} if method == "post" else {}
     response = getattr(client, method)(path, headers=_bearer(token), **kwargs)
     assert response.status_code == 403
-    assert _code(response) == "token_cannot_manage_tokens"
+    assert error_code(response) == "token_cannot_manage_tokens"
 
 
 @pytest.mark.parametrize("path", ["/api/v1/admin/detection-stats", "/api/v1/admin/users?q=a"])
@@ -235,7 +186,7 @@ def test_a_token_cannot_reach_admin_routes(make_user, path):
     token = _mint(admin)["token"]
     response = client.get(path, headers=_bearer(token))
     assert response.status_code == 403
-    assert _code(response) == "token_not_allowed"
+    assert error_code(response) == "token_not_allowed"
 
 
 def test_a_cookie_and_a_token_together_are_refused(user):
@@ -246,7 +197,7 @@ def test_a_cookie_and_a_token_together_are_refused(user):
         client.patch("/api/v1/users/me", json={"bio": "x"}, headers=headers),
     ):
         assert response.status_code == 400
-        assert _code(response) == "ambiguous_auth"
+        assert error_code(response) == "ambiguous_auth"
 
 
 # ── Tokens die with the credential ───────────────────────────────────────
@@ -256,7 +207,7 @@ def test_a_password_change_revokes_every_token(user):
     token = _mint(user)["token"]
     response = client.post(
         "/api/v1/auth/change-password",
-        json={"current_password": PASSWORD, "new_password": "brandnewpassword2"},
+        json={"current_password": DEFAULT_PASSWORD, "new_password": "brandnewpassword2"},
         headers=login_as(client, user),
     )
     assert response.status_code == 204
@@ -307,18 +258,6 @@ def test_a_hard_deleted_account_takes_its_tokens(make_user, db):
 # ── Rate limits ──────────────────────────────────────────────────────────
 
 
-@pytest.fixture
-def live_limiter():
-    limiter = app.state.limiter
-    limiter.reset()
-    limiter.enabled = True
-    try:
-        yield limiter
-    finally:
-        limiter.enabled = False
-        limiter.reset()
-
-
 def test_bearer_requests_meet_the_per_ip_limit(live_limiter, user):
     token = _mint(user)["token"]
     headers = {**_bearer(token), "X-Forwarded-For": "203.0.113.90"}
@@ -328,7 +267,7 @@ def test_bearer_requests_meet_the_per_ip_limit(live_limiter, user):
         assert response.status_code == 201, f"request {index}: {response.text}"
     over = client.post("/api/v1/cases", json=body, headers=headers)
     assert over.status_code == 429
-    assert _code(over) == RATE_LIMITED_CODE
+    assert error_code(over) == RATE_LIMITED_CODE
 
 
 def test_every_token_of_an_account_shares_its_read_quota(user):

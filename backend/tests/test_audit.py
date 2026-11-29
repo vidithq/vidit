@@ -21,36 +21,14 @@ from app.models.audit_log import (
     ACTION_REGISTER_RESENT,
     AuditLog,
 )
-from app.models.invite_code import InviteCode
 from app.models.pending_registration import PendingRegistration
 from app.models.user import User
 from app.services import auth as auth_service
 
 
 @pytest.fixture
-def fresh_invite(db):
-    code = f"audit-invite-{uuid.uuid4().hex}"
-    invite = InviteCode(code=code)
-    db.add(invite)
-    db.commit()
-    yield invite
-    db.delete(invite)
-    db.commit()
-
-
-@pytest.fixture
-def existing_user(db):
-    user = User(
-        username=f"u{uuid.uuid4().hex[:12]}",
-        email=f"{uuid.uuid4().hex}@example.com",
-        password_hash=auth_service.hash_password("originalpassword1"),
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    yield user
-    db.query(User).filter(User.id == user.id).delete()
-    db.commit()
+def existing_user(make_user):
+    return make_user(password="originalpassword1")
 
 
 def _null_actor_rows(db, action: str) -> int:

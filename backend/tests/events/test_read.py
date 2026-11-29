@@ -9,14 +9,12 @@ import uuid
 from datetime import UTC, date, datetime
 
 import pytest
-from geoalchemy2.shape import from_shape
-from shapely.geometry import Point
 
 from app.models.conflict import Conflict
-from app.models.event import STATUS_DETECTED, STATUS_REQUESTED, Event, EventDetection
+from app.models.event import STATUS_DETECTED, STATUS_REQUESTED
 from app.models.tag import Tag
 from app.services.event_filters import EventFilters, parse_bbox
-from tests._fixtures import fake_sha256, make_event
+from tests._fixtures import fake_sha256, make_detection, make_event
 from tests.events._helpers import WORLD_BBOX, client
 
 # The parsed twin of ``WORLD_BBOX``, which the cache-key builder keys on.
@@ -426,16 +424,7 @@ def test_points_returns_compact_shape(db, author):
 
 def test_points_null_event_date_serialises_as_null(db, author):
     """A dateless geolocation reaches the map as ``null`` (``.isoformat()`` on None 500ed)."""
-    geo = Event(
-        owner_id=author.id,
-        title="Dateless geo",
-        coords=from_shape(Point(34.5, 48.5), srid=4326),
-        occurred_date=None,
-        geolocated_at=datetime.now(UTC),
-    )
-    db.add(geo)
-    db.commit()
-    db.refresh(geo)
+    geo = make_event(db, author=author, title="Dateless geo", occurred_date=None, source_url=None)
 
     response = client.get(f"/api/v1/events/points?bbox={WORLD_BBOX}")
     assert response.status_code == 200
@@ -454,18 +443,7 @@ def test_points_excludes_soft_deleted(db, author):
 
 
 def test_detected_row_renders_marked_across_surfaces(db, author):
-    geo = Event(
-        owner_id=author.id,
-        title="Detected geo",
-        coords=from_shape(Point(34.5, 48.5), srid=4326),
-        occurred_date=date(2026, 5, 1),
-        status=STATUS_DETECTED,
-        detected_at=datetime.now(UTC),
-        detection=EventDetection(from_url="https://x.com/a/status/1"),
-    )
-    db.add(geo)
-    db.commit()
-    db.refresh(geo)
+    geo = make_detection(db, author=author, title="Detected geo", source_url=None)
 
     # /points: the compact map payload marks it with the detected flag.
     points = client.get(f"/api/v1/events/points?bbox={WORLD_BBOX}").json()

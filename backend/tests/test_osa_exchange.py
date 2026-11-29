@@ -28,7 +28,7 @@ from app.models.user import User
 from app.services.osa.export import OSA_DOCUMENT_SCHEMA
 from app.services.osa.extensions import INTERNAL_OSA_KEY, build_osa_extensions
 from app.services.osa.package import build_osa_zip
-from tests._fixtures import case_description, client, storage_key, stored_keys
+from tests._fixtures import case_description, client, make_event, storage_key, stored_keys
 from tests.conftest import login_as
 from tests.events._helpers import filed_source, published_geo, staged_proof
 
@@ -206,16 +206,16 @@ def test_export_single_event_visibility_and_exportability(
     client.cookies.clear()
 
     # Coordinate-less request returns 422 event_not_exportable to its owner.
-    req = Event(
-        owner_id=regular_user.id,
+    req = make_event(
+        db,
+        author=regular_user,
+        lat=None,
+        lng=None,
+        occurred_date=None,
         title="Needs geolocation",
-        coords=None,
         status=STATUS_REQUESTED,
-        version_no=0,
-        requested_at=datetime.now(UTC),
+        source_url=None,
     )
-    db.add(req)
-    db.commit()
     unexportable = client.get(f"/api/v1/events/{req.id}/osa", headers=bearer)
     assert unexportable.status_code == 422
     assert unexportable.json()["detail"]["code"] == "event_not_exportable"

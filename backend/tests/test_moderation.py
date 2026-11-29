@@ -13,49 +13,28 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
-from geoalchemy2.shape import from_shape
-from shapely.geometry import Point
 from sqlalchemy.exc import IntegrityError
 
 from app.models.audit_log import AuditLog
 from app.models.case import Case
 from app.models.content_report import ContentReport
 from app.models.event import Event
-from app.models.source import EventSource, Source, SourceLink
-from tests._fixtures import audit_row, case_description, client
+from app.models.source import EventSource, Source
+from tests._fixtures import audit_row, case_description, client, make_event, source
 from tests.conftest import login_as
 
 
 @pytest.fixture
 def event(db, regular_user):
-    row = Event(
-        owner_id=regular_user.id,
+    return make_event(
+        db,
+        author=regular_user,
         title=f"Moderated {uuid.uuid4().hex[:8]}",
-        coords=from_shape(Point(34.5, 48.5), srid=4326),
-        event_sources=[
-            EventSource(
-                role="direct",
-                position=0,
-                source=Source(
-                    capture_device=None,
-                    links=[SourceLink(url="https://example.com/source")],
-                ),
-            ),
-            EventSource(
-                role="context",
-                position=1,
-                source=Source(
-                    capture_device=None,
-                    links=[SourceLink(url="https://example.com/context")],
-                ),
-            ),
+        sources=[
+            source("https://example.com/source"),
+            source("https://example.com/context", role="context"),
         ],
-        geolocated_at=datetime.now(UTC),
     )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
-    return row
 
 
 @pytest.fixture

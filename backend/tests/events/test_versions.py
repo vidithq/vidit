@@ -32,9 +32,12 @@ from app.models.notification import Notification
 from app.models.source import SourceLink
 from app.services import versions as versions_service
 from app.services.sanitize import extract_image_srcs
-from tests._fixtures import fake_sha256, make_event, storage_key, stored_keys, stored_path
+from tests._fixtures import make_event, storage_key, stored_keys, stored_path
 from tests.conftest import login_as
 from tests.events._helpers import (
+    SOURCE_URL,
+    STORED_PROOF_URL,
+    WAYBACK,
     client,
     filed_source,
     source_spec,
@@ -43,75 +46,27 @@ from tests.events._helpers import (
     stage_proof,
     staged_proof,
 )
-
-# A stored proof image on the dev media host the sanitiser admits.
-STORED_PROOF_URL = "http://localhost:8000/local-storage/proof/u/stored.jpg"
+from tests.events._helpers import (
+    keep_source as _keep,
+)
+from tests.events._helpers import (
+    kept_sources as _kept,
+)
+from tests.events._helpers import (
+    proof_html as _proof_html,
+)
+from tests.events._helpers import (
+    published_with_floor as _published,
+)
+from tests.events._helpers import (
+    save_version as _save_version,
+)
+from tests.events._helpers import (
+    version_form as _form,
+)
 
 # A second stored image on the same host, standing in for another event's.
 OTHER_EVENT_PROOF_URL = "http://localhost:8000/local-storage/proof/u/other-event.jpg"
-
-SOURCE_URL = "https://example.com/source"
-WAYBACK = f"https://web.archive.org/web/20260811120000/{SOURCE_URL}"
-
-
-def _proof_html(src: str) -> str:
-    return f'<p>Cross-reference.</p><img src="{src}">'
-
-
-def _published(
-    db, author, conflict, *, proof_url=STORED_PROOF_URL, status=STATUS_GEOLOCATED, **kwargs
-):
-    """A row (``geolocated`` unless ``status`` says otherwise) carrying the whole published
-    floor an edit has to keep."""
-    geo = make_event(
-        db,
-        author=author,
-        status=status,
-        with_media=True,
-        proof=_proof_html(proof_url),
-        conflicts=[conflict],
-        **kwargs,
-    )
-    db.add(Media(sha256=fake_sha256(), event_id=geo.id, storage_url=proof_url, kind="image"))
-    db.commit()
-    db.refresh(geo)
-    return geo
-
-
-def _keep(source_id, media_id, url=SOURCE_URL, **kw):
-    """A stored source re-posted by ``id`` with its own file, as the edit form sends it."""
-    return source_spec(url, id=str(source_id), media_id=str(media_id), **kw)
-
-
-def _kept(geo, **kw) -> list[dict]:
-    """The ``sources`` list re-posting the one stored source of a :func:`_published` row."""
-    [source] = geo.sources
-    return sources_field(_keep(source.id, source.media.id, **kw))
-
-
-def _form(conflict, sources, **overrides):
-    """The full JSON edit payload, keeping the stored proof image; override per test."""
-    payload = {
-        "title": "Corrected title",
-        "lat": 50.0,
-        "lng": 30.0,
-        "occurred_date": "2026-05-02",
-        "proof": _proof_html(STORED_PROOF_URL),
-        "conflict_ids": [str(conflict.id)],
-        "sources": sources,
-    }
-    payload.update(overrides)
-    return payload
-
-
-def _save_version(geo_id, user, *, data=None, **kwargs):
-    if data is not None:
-        kwargs["json"] = data
-    return client.post(
-        f"/api/v1/events/{geo_id}/versions",
-        headers=login_as(client, user),
-        **kwargs,
-    )
 
 
 def _publish(user, conflict, sources) -> dict:

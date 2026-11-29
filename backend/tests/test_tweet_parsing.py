@@ -204,7 +204,7 @@ def test_scan_coords_reads_no_pair(text):
 
 def test_every_regex_digit_parses():
     # ``scan_coords`` converts its groups unguarded: every character ``\d`` matches must read.
-    digits = [chr(code) for code in range(sys.maxunicode + 1) if re.fullmatch(r"\d", chr(code))]
+    digits = re.findall(r"\d", "".join(map(chr, range(sys.maxunicode + 1))))
     assert len(digits) > 10
     for digit in digits:
         assert int(digit * 2) == int(digit) * 11

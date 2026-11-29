@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +97,10 @@ def secondary_sources_of(detection: Detection) -> list[dict[str, Any]]:
     ]
 
 
+def media_roles(media: list[Any]) -> list[list[str]]:
+    return [[m.kind, m.origin] for m in media]
+
+
 def assert_resolution_matches(typology: str, path: str, resolution: Resolution) -> None:
     """Assert one entry's resolution answers the typology's expectation.
 
@@ -133,12 +137,22 @@ def assert_resolution_matches(typology: str, path: str, resolution: Resolution) 
         assert detection.source_url == expected["source_url"], typology
         assert secondary_sources_of(detection) == expected["secondary_sources"], typology
         assert detection.warnings == expected["warnings"], typology
-        assert [[m.kind, m.origin] for m in detection.source_media] == [
+        assert media_roles(detection.source_media) == [
             list(pair) for pair in expected["source_media"]
         ], typology
-        assert [[m.kind, m.origin] for m in detection.proof_media] == [
+        assert media_roles(detection.proof_media) == [
             list(pair) for pair in expected["proof_media"]
         ], typology
+        expected_posted = expected["source_posted_at"]
+        if expected_posted is None:
+            assert detection.source_posted_at is None, typology
+        else:
+            assert detection.source_posted_at == datetime.fromisoformat(expected_posted), typology
+        expected_date = expected["occurred_date"]
+        if expected_date is None:
+            assert detection.occurred_date is None, typology
+        else:
+            assert detection.occurred_date == date.fromisoformat(expected_date), typology
 
 
 def is_self_thread(body: dict[str, Any]) -> bool:

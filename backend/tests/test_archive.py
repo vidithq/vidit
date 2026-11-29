@@ -20,7 +20,7 @@ from app.services.tweet_ingest import (
     resolve_threads,
     stitch,
 )
-from tests._fixtures import single_detection, write_archive_js
+from tests._fixtures import mock_http_client_factory, single_detection, write_archive_js
 
 ARCHIVE = Path(__file__).parent / "data" / "synthetic_archive"
 
@@ -338,16 +338,6 @@ def test_a_link_written_inside_prose_is_a_candidate(tmp_path):
     assert single_detection([record]).source_url == "https://www.instagram.com/reel/FAKEREEL01/"
 
 
-def _cdn_client_factory(handler):
-    """An ``httpx.Client`` factory on a ``MockTransport`` handler, so ``fetch_cdn_media`` stays offline."""
-    real = httpx.Client
-
-    def make_client(**_kwargs):
-        return real(transport=httpx.MockTransport(handler))
-
-    return make_client
-
-
 def test_fetch_cdn_media_caps_oversized_stream(monkeypatch):
     """An oversized CDN response is dropped fail-soft (media-incomplete), not buffered."""
     import app.services.tweet_ingest.archive as archive_mod
@@ -356,7 +346,7 @@ def test_fetch_cdn_media_caps_oversized_stream(monkeypatch):
     monkeypatch.setattr(
         httpx,
         "Client",
-        _cdn_client_factory(lambda _req: httpx.Response(200, content=b"x" * 64)),
+        mock_http_client_factory(lambda _req: httpx.Response(200, content=b"x" * 64)),
     )
     parsed = ParsedMedia(kind="video", remote_url="https://video.twimg.com/big.mp4")
     assert archive_mod.fetch_cdn_media(parsed) is None
@@ -368,7 +358,7 @@ def test_fetch_cdn_media_returns_within_cap(monkeypatch):
     monkeypatch.setattr(
         httpx,
         "Client",
-        _cdn_client_factory(lambda _req: httpx.Response(200, content=b"tiny-mp4-bytes")),
+        mock_http_client_factory(lambda _req: httpx.Response(200, content=b"tiny-mp4-bytes")),
     )
     parsed = ParsedMedia(kind="video", remote_url="https://video.twimg.com/ok.mp4")
     assert archive_mod.fetch_cdn_media(parsed) == (b"tiny-mp4-bytes", "video/mp4")
@@ -385,7 +375,7 @@ def test_fetch_cdn_media_retries_a_throttled_cdn(monkeypatch, retry_sleeps):
         seen.append(request)
         return httpx.Response(200, content=b"tiny-mp4-bytes") if seen[1:] else httpx.Response(503)
 
-    monkeypatch.setattr(httpx, "Client", _cdn_client_factory(handler))
+    monkeypatch.setattr(httpx, "Client", mock_http_client_factory(handler))
     parsed = ParsedMedia(kind="video", remote_url="https://video.twimg.com/ok.mp4")
 
     assert archive_mod.fetch_cdn_media(parsed) == (b"tiny-mp4-bytes", "video/mp4")
@@ -398,7 +388,7 @@ def test_fetch_cdn_media_degrades_once_the_retries_are_spent(monkeypatch, retry_
     import app.services.tweet_ingest.archive as archive_mod
     from app.services.tweet_ingest import retry
 
-    monkeypatch.setattr(httpx, "Client", _cdn_client_factory(lambda _req: httpx.Response(503)))
+    monkeypatch.setattr(httpx, "Client", mock_http_client_factory(lambda _req: httpx.Response(503)))
     parsed = ParsedMedia(kind="video", remote_url="https://video.twimg.com/ok.mp4")
 
     assert archive_mod.fetch_cdn_media(parsed) is None

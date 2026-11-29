@@ -1,4 +1,4 @@
-"""AST-level architectural invariants for ``backend/app/`` and ``backend/scripts/``.
+"""AST-level architectural and test-hygiene invariants.
 
 Pure static checks requiring no database session:
 1. Acyclic module dependency graph (Tarjan SCCs of size 1 only).
@@ -11,16 +11,28 @@ Pure static checks requiring no database session:
 7. No private (``_``-prefixed) imports from ``app.*`` in ``backend/scripts/``.
 8. No duplicate ``(code, status_code)`` pairs on ``CodedError`` subclasses outside the
    explicit shared-vocabulary allowlist.
+9. Every ``ErrorCode`` family appears in the OpenAPI schema.
+10. No ``tests/**/test_*.py`` module imports another ``test_*.py`` module.
+11. Shared root fixtures (``make_user``, ``db``, ``client``, ``fresh_invite``,
+    ``live_limiter``) are defined only in ``tests/conftest.py``.
+12. All ``id_str`` values across ``tests/ingest_contract/fixtures/**/body.json`` are
+    globally unique.
 """
 
 from __future__ import annotations
 
 import ast
+import json
 from collections import defaultdict
 from pathlib import Path
 
+from app.main import app
+
 APP_ROOT = Path(__file__).resolve().parent.parent / "app"
 SCRIPTS_ROOT = APP_ROOT.parent / "scripts"
+TESTS_ROOT = APP_ROOT.parent / "tests"
+
+SHARED_ROOT_FIXTURES = frozenset({"make_user", "db", "client", "fresh_invite", "live_limiter"})
 
 LAYERS: dict[str, int] = {
     "app.core": 0,
@@ -372,3 +384,113 @@ def test_no_duplicate_coded_error_pairs_outside_allowlist() -> None:
         if len(classes) > 1 and pair[0] not in DUPLICATE_CODED_ERROR_ALLOWLIST
     }
     assert duplicates == {}, f"Duplicate (code, status_code) CodedError classes: {duplicates}"
+
+
+def test_the_spec_lists_every_error_code_family() -> None:
+    schemas = app.openapi()["components"]["schemas"]
+    codes = set(schemas["ErrorCode"]["enum"])
+    assert {
+        "ambiguous_auth",
+        "event_not_found",
+        "invalid_token",
+        "snapshot_url_too_long",
+        "link_has_no_file",
+        "upstream_unreadable",
+        "lock_timeout",
+        "read_quota_exceeded",
+        "archive_no_tweets",
+    } <= codes
+    detail = schemas["CodedErrorResponse"]["properties"]["detail"]["$ref"]
+    assert schemas[detail.rsplit("/", 1)[1]]["properties"]["code"] == {
+        "$ref": "#/components/schemas/ErrorCode"
+    }
+
+
+def _is_fixture_decorator(decorator: ast.expr) -> bool:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if isinstance(target, ast.Name):
+        return target.id == "fixture"
+    if isinstance(target, ast.Attribute):
+        return target.attr == "fixture"
+    return False
+
+
+def _has_test_segment(dotted: str) -> bool:
+    return any(part.startswith("test_") for part in dotted.split("."))
+
+
+def test_tests_never_import_other_test_modules() -> None:
+    violations: list[str] = []
+    for path in sorted(TESTS_ROOT.rglob("test_*.py")):
+        rel = path.relative_to(APP_ROOT.parent)
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if (
+                        alias.name.startswith("tests.") and _has_test_segment(alias.name)
+                    ) or alias.name.split(".")[0].startswith("test_"):
+                        violations.append(f"{rel}:{node.lineno}: import {alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                in_tests = node.level > 0 or mod == "tests" or mod.startswith("tests.")
+                if (in_tests and _has_test_segment(mod)) or (
+                    node.level == 0 and mod.split(".")[0].startswith("test_")
+                ):
+                    violations.append(f"{rel}:{node.lineno}: from {mod} import ...")
+                elif in_tests:
+                    for alias in node.names:
+                        if alias.name.startswith("test_"):
+                            violations.append(
+                                f"{rel}:{node.lineno}: from {'.' * node.level}{mod} import {alias.name}"
+                            )
+    assert violations == [], f"Cross-test-module imports found: {violations}"
+
+
+def test_shared_fixtures_live_in_root_conftest_only() -> None:
+    root_conftest = TESTS_ROOT / "conftest.py"
+    violations: list[str] = []
+    for path in sorted(TESTS_ROOT.rglob("*.py")):
+        if path == root_conftest:
+            continue
+        rel = path.relative_to(APP_ROOT.parent)
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name in SHARED_ROOT_FIXTURES
+                and any(_is_fixture_decorator(dec) for dec in node.decorator_list)
+            ):
+                violations.append(f"{rel}:{node.lineno}: {node.name}")
+    assert violations == [], f"Duplicate shared fixture definitions: {violations}"
+
+
+def _walk_tweet_ids(obj: object) -> list[str]:
+    found: list[str] = []
+    if isinstance(obj, dict):
+        raw = obj.get("id_str")
+        if isinstance(raw, str):
+            found.append(raw)
+        for value in obj.values():
+            found.extend(_walk_tweet_ids(value))
+    elif isinstance(obj, list):
+        for value in obj:
+            found.extend(_walk_tweet_ids(value))
+    return found
+
+
+def test_ingest_contract_fixture_tweet_ids_are_globally_unique() -> None:
+    seen: dict[str, Path] = {}
+    collisions: list[str] = []
+    fixtures_root = TESTS_ROOT / "ingest_contract" / "fixtures"
+    for path in sorted(fixtures_root.rglob("body.json")):
+        rel = path.relative_to(fixtures_root)
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        for tweet_id in _walk_tweet_ids(payload):
+            previous = seen.get(tweet_id)
+            if previous is not None:
+                collisions.append(f"{tweet_id}: {previous} vs {rel}")
+            else:
+                seen[tweet_id] = rel
+    assert len(seen) > 0
+    assert collisions == [], f"Colliding ingest_contract fixture id_str values: {collisions}"

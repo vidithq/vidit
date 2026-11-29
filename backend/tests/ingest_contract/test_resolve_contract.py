@@ -7,7 +7,7 @@ every detection against ``expected.json``. Offline; the archive integration live
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,42 +24,12 @@ from tests._fixtures import single_detection
 
 from . import loader
 
-_COORD_PLACES = 6
-
-
-def _roles(media: list[Any]) -> list[list[str]]:
-    return [[m.kind, m.origin] for m in media]
-
 
 @pytest.mark.parametrize("typology", loader.typology_names())
 def test_typology_resolves_to_expected(typology: str, tmp_path: Path) -> None:
     """One detection per coordinate, each with the source, dates, title and media split the expectation names."""
-    expected = loader.load_expected(typology)
     resolution = resolve_threads([loader.thread_for(typology, tmp_path)])
-
-    assert [
-        [round(d.coordinate.lat, _COORD_PLACES), round(d.coordinate.lng, _COORD_PLACES)]
-        for d in resolution.detections
-    ] == [[round(lat, _COORD_PLACES), round(lng, _COORD_PLACES)] for lat, lng in expected["coords"]]
-    for detection in resolution.detections:
-        assert detection.source_url == expected["source_url"]
-        assert loader.secondary_sources_of(detection) == expected["secondary_sources"]
-        assert detection.title == expected["title"]
-        assert detection.warnings == expected["warnings"]
-        assert _roles(detection.source_media) == [list(pair) for pair in expected["source_media"]]
-        assert _roles(detection.proof_media) == [list(pair) for pair in expected["proof_media"]]
-
-        expected_posted = expected["source_posted_at"]
-        if expected_posted is None:
-            assert detection.source_posted_at is None
-        else:
-            assert detection.source_posted_at == datetime.fromisoformat(expected_posted)
-
-        expected_date = expected["occurred_date"]
-        if expected_date is None:
-            assert detection.occurred_date is None
-        else:
-            assert detection.occurred_date == date.fromisoformat(expected_date)
+    loader.assert_resolution_matches(typology, "resolve", resolution)
 
 
 def test_marker_lines_reach_the_proof_as_typed(tmp_path: Path) -> None:
@@ -99,8 +69,12 @@ def test_x_status_link_chase_fills_source_from_chased_tweet(
     detection = single_detection(records)
     assert detection.source_url == expected["source_url"]
     assert detection.source_posted_at == datetime.fromisoformat(expected["source_posted_at"])
-    assert _roles(detection.source_media) == [list(pair) for pair in expected["source_media"]]
-    assert _roles(detection.proof_media) == [list(pair) for pair in expected["proof_media"]]
+    assert loader.media_roles(detection.source_media) == [
+        list(pair) for pair in expected["source_media"]
+    ]
+    assert loader.media_roles(detection.proof_media) == [
+        list(pair) for pair in expected["proof_media"]
+    ]
 
 
 _TG_URL = "https://t.me/somechannel/12345"
@@ -132,8 +106,8 @@ def test_chased_telegram_fills_source_date_and_media() -> None:
     detection = single_detection([_telegram_record(footage)])
     assert detection.source_url == _TG_URL
     assert detection.source_posted_at == datetime.fromisoformat("2026-03-04T09:00:00+00:00")
-    assert _roles(detection.source_media) == [["video", "quote"]]
-    assert _roles(detection.proof_media) == [["image", "op"]]
+    assert loader.media_roles(detection.source_media) == [["video", "quote"]]
+    assert loader.media_roles(detection.proof_media) == [["image", "op"]]
 
 
 def test_chased_telegram_sensitive_is_date_only() -> None:
@@ -142,7 +116,7 @@ def test_chased_telegram_sensitive_is_date_only() -> None:
     assert detection.source_url == _TG_URL
     assert detection.source_posted_at == datetime.fromisoformat("2026-03-04T09:00:00+00:00")
     assert detection.source_media == []
-    assert _roles(detection.proof_media) == [["image", "op"]]
+    assert loader.media_roles(detection.proof_media) == [["image", "op"]]
 
 
 def test_two_candidate_links_leave_the_source_empty() -> None:
