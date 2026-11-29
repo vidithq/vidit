@@ -17,6 +17,7 @@ from app.services.evidence_intake import attach_evidence_and_commit
 from app.services.sanitize import extract_image_srcs, sanitize_html
 
 from .errors import ConflictRequiredError, InvalidProofError, ProofImageRequiredError
+from .queries import reload_event_detail
 from .sources import PlannedSource, apply_sources, check_publish_floor, plan_sources, planned_floor
 
 
@@ -108,7 +109,8 @@ def commit_form(
     uploader: User,
     sweep_context: str,
 ) -> Event:
-    """Write sources onto ``geo``, promote proof images, and commit."""
+    """Write sources onto ``geo``, promote proof images, commit, and reload detail relations."""
+    event_id = geo.id
     removed, _applied_sources = apply_sources(db, geo, prepared.sources)
     attach_evidence_and_commit(
         db,
@@ -120,5 +122,4 @@ def commit_form(
         sweep_context=sweep_context,
         removed=removed,
     )
-    db.refresh(geo)
-    return geo
+    return reload_event_detail(db, event_id)

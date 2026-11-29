@@ -1,4 +1,4 @@
-// ESLint flat config — the v9+ replacement for `.eslintrc.json`.
+// ESLint flat config: the v9+ replacement for `.eslintrc.json`.
 //
 // `eslint-config-next` from v16 onwards ships as a first-class flat
 // config array exported from `eslint-config-next/core-web-vitals`,
@@ -280,18 +280,6 @@ const config = [
     ],
   },
   ...nextCoreWebVitals,
-  {
-    // Downgrade `react-hooks/set-state-in-effect` from error to warning.
-    // The Next 16 preset adds this rule as an error; it flags ~15 useEffect
-    // sites that set state inside the effect (auth gating, data-load
-    // bootstrap, etc.) — all idiomatic React 18 patterns. Refactoring them
-    // to compute-at-render or move-to-event-handler is meaningful work and
-    // doesn't belong in the same PR as the framework bump. Tracked in
-    // issue #475.
-    rules: {
-      "react-hooks/set-state-in-effect": "warn",
-    },
-  },
   {
     rules: restrictImports(),
   },

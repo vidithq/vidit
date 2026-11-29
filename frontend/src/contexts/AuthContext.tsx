@@ -31,6 +31,33 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+type AuthProbeResult =
+  | { kind: "user"; user: User }
+  | { kind: "signedOut" }
+  | { kind: "transientError" };
+
+async function probeSession(retryOnTransient = true): Promise<AuthProbeResult> {
+  // No JS-visible session cookie: skip /auth/me, whose 401 reads as "site is broken" in the
+  // console and pads Sentry breadcrumbs. `hasSessionCookie` tracks the HttpOnly session's
+  // lifecycle (see `lib/auth.ts`).
+  if (!hasSessionCookie()) return { kind: "signedOut" };
+  try {
+    const me = await apiFetch<User>("/auth/me");
+    return { kind: "user", user: me };
+  } catch (err) {
+    // Only 401/403 means logged out. Anything else (5xx, network, CORS preflight) is
+    // transient, and nulling the user would bounce analysts out of a working session on
+    // gated pages: retry once after a delay.
+    const isAuthFailure =
+      err instanceof ApiError && (err.status === 401 || err.status === 403);
+    if (!isAuthFailure && retryOnTransient) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return probeSession(false);
+    }
+    return isAuthFailure ? { kind: "signedOut" } : { kind: "transientError" };
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUserState] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -50,51 +77,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     if (takeEndedSession()) setSessionEnded(true);
   }, [setUser]);
-  // Self-reference for the retry branch: `react-hooks` v7 flags a raw `fetchUser(false)` inside
-  // its own `useCallback` as a TDZ access, so the call goes through a ref (assigned after,
-  // read 500ms later).
-  const fetchUserRef = useRef<((retryOnTransient?: boolean) => Promise<void>) | null>(null);
 
-  const fetchUser = useCallback(async (retryOnTransient = true) => {
-    // No JS-visible session cookie: skip /auth/me, whose 401 reads as "site is broken" in the
-    // console and pads Sentry breadcrumbs. `hasSessionCookie` tracks the HttpOnly session's
-    // lifecycle (see `lib/auth.ts`). No `stateVersion` check: this branch is synchronous, so
-    // nothing can race it.
-    if (!hasSessionCookie()) {
-      settleSignedOut();
+  const applyProbe = useCallback(
+    (version: number, result: AuthProbeResult) => {
+      if (version !== stateVersion.current) return;
+      if (result.kind === "user") setUser(result.user);
+      else if (result.kind === "signedOut") settleSignedOut();
       setLoading(false);
-      return;
-    }
+    },
+    [setUser, settleSignedOut],
+  );
+
+  const fetchUser = useCallback(async () => {
     const version = stateVersion.current;
-    try {
-      const me = await apiFetch<User>("/auth/me");
-      if (version !== stateVersion.current) return;
-      setUser(me);
-      setLoading(false);
-    } catch (err) {
-      if (version !== stateVersion.current) return;
-      // Only 401/403 means logged out. Anything else (5xx, network, CORS preflight) is
-      // transient, and nulling the user would bounce analysts out of a working session on
-      // gated pages: retry once after a delay.
-      const isAuthFailure =
-        err instanceof ApiError && (err.status === 401 || err.status === 403);
-      if (!isAuthFailure && retryOnTransient) {
-        setTimeout(() => fetchUserRef.current?.(false), 500);
-        return;
-      }
-      if (isAuthFailure) settleSignedOut();
-      setLoading(false);
-    }
-  }, [setUser, settleSignedOut]);
+    const result = await probeSession();
+    applyProbe(version, result);
+  }, [applyProbe]);
 
   useEffect(() => {
-    // Assigned in an effect: `react-hooks` v7 forbids ref writes during render.
-    fetchUserRef.current = fetchUser;
-  }, [fetchUser]);
-
-  useEffect(() => {
-    fetchUser();
-  }, [fetchUser]);
+    let active = true;
+    const version = stateVersion.current;
+    void probeSession().then((result) => {
+      if (active) applyProbe(version, result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [applyProbe]);
 
   // A 401 on any call that needs the session (`lib/session.ts`) re-reads /auth/me once, however
   // many calls failed together. A 401 there too ends the session: the reader is signed out and
@@ -139,6 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     stateVersion.current += 1;
     setUser(me);
     setSessionEnded(false);
+    setLoading(false);
   };
 
   const logout = async () => {
@@ -149,6 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     stateVersion.current += 1;
     setUser(null);
+    setLoading(false);
     markSessionHeld(false);
     // The display cache belongs to the account leaving; the next one on this browser starts clean.
     clearDisplay();

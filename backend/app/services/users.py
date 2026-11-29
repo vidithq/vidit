@@ -10,10 +10,9 @@ from __future__ import annotations
 import uuid
 from typing import Any, Literal, Protocol
 
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.errors import CodedError
+from app.errors import CodedError, OrganizationNotFoundError
 from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.user import UserUpdate
@@ -91,6 +90,13 @@ def apply_profile_update(owner: ProfileOwner, body: UserUpdate) -> None:
         owner.external_links = {k: v for k, v in links.items() if v is not None}
 
 
+def update_profile(db: Session, *, user: User, body: UserUpdate) -> User:
+    apply_profile_update(user, body)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 def _sweep_replaced_avatar(url: str | None) -> None:
     """Delete the object a replaced ``avatar_url`` pointed at, if we minted it."""
     key = avatar_key_of(url)
@@ -108,7 +114,7 @@ def _lock_owner[Owner: ProfileOwner](db: Session, owner: Owner) -> Owner:
     if isinstance(owner, Organization):
         locked = lock_row(db, Organization, Organization.id == owner.id).first()
         if locked is None:
-            raise HTTPException(status_code=404, detail="Organization not found")
+            raise OrganizationNotFoundError("Organization not found")
         return locked
     raise TypeError(f"Unsupported profile owner: {type(owner).__name__}")
 

@@ -11,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.errors import CodedError
+from app.errors import CodedError, NotAuthenticatedError
 from app.models.user import User
 from app.services import api_tokens
 from app.services.auth_cookies import SESSION_COOKIE, TOKEN_USER_ID_ATTR, extract_bearer_token
@@ -134,9 +134,20 @@ bearer_scheme = HTTPBearer(
 INVALID_TOKEN_CODE = "invalid_token"
 
 
+class InvalidSessionError(CodedError):
+    code = "invalid_session"
+    status_code = 401
+
+
+class AdminRequiredError(CodedError):
+    code = "admin_required"
+    status_code = 403
+
+
 def _token_user(db: Session, raw: str) -> User:
     token = api_tokens.authenticate(db, raw)
     if token is None:
+        # Framework HTTPException kept to attach the RFC 6750 ``WWW-Authenticate: Bearer`` header.
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": INVALID_TOKEN_CODE, "message": "The API token is invalid or revoked."},
@@ -166,28 +177,25 @@ def get_current_user(
     if bearer is not None:
         return _resolve_bearer_user(request, db, bearer.credentials)
     if not session_cookie:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-        )
+        raise NotAuthenticatedError("Not authenticated")
     # One opaque 401 for every decode failure so a probe can't tell whether a
     # leaked token is live.
     payload = decode_session_token(session_cookie)
     if payload is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise InvalidSessionError("Invalid token")
     user_id = session_subject(payload)
     token_version = payload.get("tv")
     if user_id is None or not isinstance(token_version, int):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise InvalidSessionError("Invalid token")
 
     user = db.query(User).filter(User.id == user_id).first()
     # Soft-deleted accounts are rejected like deactivated ones, at the next request.
     if user is None or not user.is_live:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+        raise InvalidSessionError("User not found")
     # A JWT minted before the last invalidation event (logout / password change
     # / reset / soft-delete) has a stale ``tv``; opaque 401 as above.
     if token_version != user.token_version:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise InvalidSessionError("Invalid token")
     # Stamped here, not at login: a session lasts ``jwt_expire_minutes`` and
     # register-confirm opens one without a login row.
     _touch_last_seen(db, user)
@@ -208,7 +216,7 @@ def get_current_user_optional(
         return _resolve_bearer_user(request, db, bearer.credentials)
     try:
         return get_current_user(request, db, session_cookie, None)
-    except HTTPException:
+    except (NotAuthenticatedError, InvalidSessionError):
         return None
 
 
@@ -258,7 +266,7 @@ def enforce_api_token_allowlist(request: Request) -> None:
 def require_admin(current_user: CurrentUser) -> User:
     """403, not 404, for non-admins: the route exists."""
     if not current_user.is_admin:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+        raise AdminRequiredError("Admin access required")
     return current_user
 
 

@@ -568,6 +568,33 @@ describe("the search page's states", () => {
     expect(await screen.findByText("No matches.")).toBeInTheDocument();
     expect(screen.queryByText(/Did you mean/)).not.toBeInTheDocument();
   });
+
+  it("marks the search busy again when cleared and re-entered with the same query", async () => {
+    searchSections.mockResolvedValueOnce(sections([eventHit()]));
+    render(<SearchPage />);
+    await screen.findByText("Kakhovka spillway");
+    const filtersButton = within(rail()).getByRole("button", { name: "Filters" });
+    expect(filtersButton).toHaveAttribute("aria-busy", "false");
+
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "" } });
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/search", { scroll: false }));
+
+    let resolveSecond!: (value: SearchSections) => void;
+    searchSections.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSecond = resolve;
+      }),
+    );
+    fireEvent.change(input, { target: { value: "kakhovka" } });
+    await waitFor(() => expect(searchSections).toHaveBeenCalledTimes(2));
+
+    expect(filtersButton).toHaveAttribute("aria-busy", "true");
+
+    act(() => resolveSecond(sections([eventHit()])));
+    await screen.findByText("Kakhovka spillway");
+    expect(filtersButton).toHaveAttribute("aria-busy", "false");
+  });
 });
 
 describe("the search page's filter panel", () => {

@@ -103,7 +103,7 @@ def _apply_notification_overrides(
 def update_preferences(
     db: Session, *, user: User, body: UserPreferencesUpdate
 ) -> UserPreferencesRead:
-    """Apply a partial update. The caller commits.
+    """Apply a partial update and commit.
 
     A display field sent as ``null`` clears the stored value. An email switch
     set to its default drops the override, so only differences are stored.
@@ -125,7 +125,9 @@ def update_preferences(
     if body.approval_request_audience is not None:
         row.approval_request_audience = body.approval_request_audience
 
-    return _build_read(row)
+    result = _build_read(row)
+    db.commit()
+    return result
 
 
 def email_unsubscribe_token(user_id: uuid.UUID, kind: NotificationKind) -> str:
@@ -136,7 +138,7 @@ def email_unsubscribe_token(user_id: uuid.UUID, kind: NotificationKind) -> str:
 
 def unsubscribe_email(db: Session, token: str) -> None:
     """Turn off the email switch the token names. Idempotent, and silent for an account that is
-    gone. The caller commits."""
+    gone."""
     user_id, kind = unsubscribe_tokens.verify(_EMAIL_UNSUBSCRIBE_PURPOSE, token)
     if kind not in NOTIFICATION_KINDS:
         raise InvalidUnsubscribeTokenError("This unsubscribe link is not valid.")
@@ -145,3 +147,4 @@ def unsubscribe_email(db: Session, token: str) -> None:
         return
     row = _locked_row(db, user)
     _apply_notification_overrides(row, {cast(NotificationKind, kind): False})
+    db.commit()

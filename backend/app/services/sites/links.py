@@ -119,7 +119,7 @@ def _link(db: Session, *, event_id: uuid.UUID, site_id: uuid.UUID) -> EventSiteL
 
 
 def link_event(
-    db: Session, *, event: Event, user: User, site_id: uuid.UUID, effect: LinkEffect
+    db: Session, *, event_id: uuid.UUID, user: User, site_id: uuid.UUID, effect: LinkEffect
 ) -> EventSiteLinkRead:
     """Link the caller's event to a site, or update its link effect. Files no version.
 
@@ -127,7 +127,7 @@ def link_event(
     without deadlock.
     """
     site = lock_row(db, Site, Site.id == site_id, *visible_sites()).first()
-    locked_event = lock_live_event(db, event.id)
+    locked_event = lock_live_event(db, event_id)
     _require_event_owner(locked_event, user)
     _require_linkable(db, [locked_event.id])
     if site is None:
@@ -139,12 +139,18 @@ def link_event(
     else:
         link.effect = effect
     db.commit()
-    return _link_read(site, link, site_images(db, [site.id]))
+    reloaded_site, reloaded_link = (
+        db.query(Site, EventSiteLink)
+        .join(EventSiteLink, EventSiteLink.site_id == Site.id)
+        .filter(EventSiteLink.event_id == event_id, EventSiteLink.site_id == site_id)
+        .one()
+    )
+    return _link_read(reloaded_site, reloaded_link, site_images(db, [site_id]))
 
 
-def unlink_event(db: Session, *, event: Event, user: User, site_id: uuid.UUID) -> None:
+def unlink_event(db: Session, *, event_id: uuid.UUID, user: User, site_id: uuid.UUID) -> None:
     """Idempotent; files no version."""
-    locked_event = lock_live_event(db, event.id)
+    locked_event = lock_live_event(db, event_id)
     _require_event_owner(locked_event, user)
     db.query(EventSiteLink).filter(
         EventSiteLink.event_id == locked_event.id, EventSiteLink.site_id == site_id

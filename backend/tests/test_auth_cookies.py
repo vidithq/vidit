@@ -273,7 +273,10 @@ def test_login_runs_bcrypt_for_unknown_email(monkeypatch):
         json={"email": f"nobody-{uuid.uuid4().hex}@example.com", "password": "whatever"},
     )
     assert response.status_code == 401
-    assert response.json()["detail"] == "Invalid email or password"
+    assert response.json()["detail"] == {
+        "code": "invalid_credentials",
+        "message": "Invalid email or password",
+    }
     assert len(calls) == 1
     assert calls[0][1] == auth_service.DUMMY_PASSWORD_HASH
 
@@ -305,7 +308,10 @@ def test_login_runs_bcrypt_for_soft_deleted_user(monkeypatch, admin_user, regula
             json={"email": regular_user.email, "password": password},
         )
         assert response.status_code == 401
-        assert response.json()["detail"] == "Invalid email or password"
+        assert response.json()["detail"] == {
+            "code": "invalid_credentials",
+            "message": "Invalid email or password",
+        }
 
     assert len(calls) == 2
     for _, hashed in calls:

@@ -1,7 +1,7 @@
 import uuid
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 
 from app.core.constants import MAX_PAGE_SIZE
@@ -64,7 +64,6 @@ def mark_notifications_read(
 ) -> None:
     """Mark the listed notifications read. Ids that are not yours change nothing."""
     notifications_service.mark_read(db, user=current_user, ids=body.ids)
-    db.commit()
 
 
 @router.delete("/{notification_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -73,9 +72,7 @@ def delete_notification(
     request: Request, notification_id: uuid.UUID, db: DB, current_user: CurrentUser
 ) -> None:
     """Delete one of your notifications. 404 when it is not yours."""
-    if not notifications_service.delete(db, user=current_user, notification_id=notification_id):
-        raise HTTPException(status_code=404, detail="Notification not found")
-    db.commit()
+    notifications_service.delete(db, user=current_user, notification_id=notification_id)
 
 
 @router.get("/unsubscribe", status_code=status.HTTP_303_SEE_OTHER)
@@ -98,5 +95,4 @@ def unsubscribe_email(
 ) -> Response:
     """Turn off one kind of notification email, named by a signed token."""
     preferences_service.unsubscribe_email(db, token)
-    db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

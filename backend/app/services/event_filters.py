@@ -1,6 +1,6 @@
 """The event filter set every listing surface shares, and the event predicates.
 
-The bbox, media and status validators raise ``HTTPException(422)`` directly: they are the input
+The bbox, media and status validators raise typed 422 errors directly: they are the input
 boundary for query parameters.
 """
 
@@ -12,7 +12,6 @@ from dataclasses import dataclass, fields, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal, get_args
 
-from fastapi import HTTPException
 from geoalchemy2.functions import ST_MakeEnvelope, ST_Within
 from sqlalchemy import (
     ColumnElement,
@@ -31,6 +30,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import aliased
 
+from app.errors import CodedError
 from app.models.approval import EventApproval
 from app.models.conflict import Conflict
 from app.models.event import (
@@ -52,6 +52,16 @@ from app.models.source import CAPTURE_DEVICES, EventSource, Source, SourceRole
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas import USERNAME_PATTERN
+
+
+class InvalidFilterError(CodedError):
+    code = "invalid_filter"
+    status_code = 422
+
+
+class InvalidBboxError(CodedError):
+    code = "invalid_bbox"
+    status_code = 422
 
 
 def visible_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
@@ -180,9 +190,7 @@ def parse_optional_iso_date(raw: str | None, *, field: str) -> date | None:
     try:
         return date.fromisoformat(candidate)
     except ValueError as exc:
-        raise HTTPException(
-            status_code=422, detail=f"{field} must be an ISO-8601 date (YYYY-MM-DD)"
-        ) from exc
+        raise InvalidFilterError(f"{field} must be an ISO-8601 date (YYYY-MM-DD)") from exc
 
 
 # Accepted ``media`` filter values (the ``Media.kind`` domain); a typo returns 422.
@@ -244,9 +252,7 @@ def view_predicate(view: str):
 
 def _check_domain(field: str, values: list[str] | None, domain: frozenset[str]) -> None:
     if values and not set(values) <= domain:
-        raise HTTPException(
-            status_code=422, detail=f"{field} must be one of: {', '.join(sorted(domain))}"
-        )
+        raise InvalidFilterError(f"{field} must be one of: {', '.join(sorted(domain))}")
 
 
 def validate_media_types(media: list[str] | None) -> None:
@@ -265,7 +271,7 @@ def validate_status_filter(status: list[str] | None) -> None:
 def parse_bbox(bbox: str) -> tuple[float, float, float, float]:
     """Parse ``south,west,north,east`` into validated floats.
 
-    Raises ``HTTPException(422)`` on malformed input instead of falling back to an unfiltered
+    Raises ``InvalidBboxError`` (422) on malformed input instead of falling back to an unfiltered
     query: on a map endpoint a swallowed typo returns every point on Earth.
     Hand-kept FE mirror: ``frontend/src/lib/viewport.ts``.
     """
@@ -273,22 +279,17 @@ def parse_bbox(bbox: str) -> tuple[float, float, float, float]:
         # A count other than four fails the unpacking with the same ``ValueError``.
         south, west, north, east = (float(p) for p in bbox.split(","))
     except ValueError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail="bbox must be four comma-separated numbers: south,west,north,east",
+        raise InvalidBboxError(
+            "bbox must be four comma-separated numbers: south,west,north,east"
         ) from exc
     if not (LAT_MIN <= south <= LAT_MAX and LAT_MIN <= north <= LAT_MAX):
-        raise HTTPException(
-            status_code=422, detail=f"bbox latitudes must be in [{LAT_MIN:g}, {LAT_MAX:g}]"
-        )
+        raise InvalidBboxError(f"bbox latitudes must be in [{LAT_MIN:g}, {LAT_MAX:g}]")
     if not (LNG_MIN <= west <= LNG_MAX and LNG_MIN <= east <= LNG_MAX):
-        raise HTTPException(
-            status_code=422, detail=f"bbox longitudes must be in [{LNG_MIN:g}, {LNG_MAX:g}]"
-        )
+        raise InvalidBboxError(f"bbox longitudes must be in [{LNG_MIN:g}, {LNG_MAX:g}]")
     if south > north:
-        raise HTTPException(status_code=422, detail="bbox south must be <= north")
+        raise InvalidBboxError("bbox south must be <= north")
     if west > east:
-        raise HTTPException(status_code=422, detail="bbox west must be <= east")
+        raise InvalidBboxError("bbox west must be <= east")
     return south, west, north, east
 
 
@@ -531,9 +532,7 @@ class EventFilters:
         for field in ("author", "approved_by", "approved_by_org"):
             value = getattr(self, field)
             if value is not None and not re.fullmatch(USERNAME_PATTERN, value):
-                raise HTTPException(
-                    status_code=422, detail=f"{field} must match {USERNAME_PATTERN}"
-                )
+                raise InvalidFilterError(f"{field} must match {USERNAME_PATTERN}")
 
     def active_beyond(self, *kept: str) -> bool:
         """True when a filter other than the ``kept`` field names narrows the view.

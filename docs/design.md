@@ -20,7 +20,7 @@ flowchart LR
     direction TB
     settings["`**Settings Display**
     theme and accent hue saved to account`"]:::spec
-    attr["`**attributePreference.ts**
+    attr["`**preferences.ts**
     caches choice, stamps data-theme and data-palette`"]:::core
     globals["`**globals.css**
     remaps neutral-* and orange-* Tailwind scales`"]:::core
@@ -172,7 +172,7 @@ flowchart BT
     imagery["`**SatelliteOverlays** (NASA GIBS daily imagery & fires, previous UTC day)`"]:::shared
     grid["`**CoordinateGrid**`"]:::shared
     sites["`**SiteLayers** & **layers.ts** (site zones, drawn zone)`"]:::shared
-    pins["`**Map.tsx** (event points, clusters, stacks, site rings)`"]:::core
+    pins["`**Map.tsx** (event points, clusters, site rings)`"]:::core
     basemap --> imagery --> grid --> sites --> pins
   end
 ```
@@ -181,7 +181,7 @@ flowchart BT
 
 - **Sparse labels & Latin priority:** low-zoom views label only countries and capitals; labels prefer Latin names and fall back to local script.
 - **Overlays & resilience:** military, airport, and fire overlays take non-accent `MAP_LAYER_COLORS`; an unreachable tile server shows an inline warning without blocking map interaction; `carryOverlays` preserves active overlays across style swaps.
-- **Points & stacks:** single pins show compact `<Item>` hover previews on fine pointers only; unexpandable co-located events draw a counted badge that fans out on hover/tap; clusters and points crossfade only during zoom transitions.
+- **Points:** single pins show compact `<Item>` hover previews on fine pointers only; clusters and points crossfade only during zoom transitions.
 - **Go to coordinates:** parses lat/lng pairs or Google Maps URLs, keeping invalid input in place with `validate_coordinates` reasons.
 
 **Sites layer.** `SiteLayers` and shared `layers.ts` render [site](#sites) zones below event pins at the end of the date filter window, and join event clusters below zoom 10:

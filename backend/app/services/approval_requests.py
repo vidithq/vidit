@@ -222,7 +222,6 @@ def _member_of(user_id: uuid.UUID):
 
 
 def _require_requester(db: Session, *, geo: Event, requester: User) -> None:
-    # Mirrored by the frontend's lib/approvalRequests.canRequestApproval; change both.
     if geo.status != STATUS_GEOLOCATED:
         raise EventNotReviewableError("Only a published geolocation can be reviewed")
     if not is_geolocator(db, geo=geo, user_id=requester.id):
@@ -512,17 +511,30 @@ def _check_organization_target(
     return org
 
 
+def _reload_request(db: Session, request_id: uuid.UUID) -> ApprovalRequest:
+    return (
+        db.query(ApprovalRequest)
+        .options(
+            joinedload(ApprovalRequest.requester),
+            joinedload(ApprovalRequest.target_user),
+            joinedload(ApprovalRequest.target_organization),
+        )
+        .filter(ApprovalRequest.id == request_id)
+        .one()
+    )
+
+
 def request_approval(
     db: Session,
     *,
-    geo: Event,
+    event_id: uuid.UUID,
     requester: User,
     username: str | None = None,
     organization: str | None = None,
 ) -> ApprovalRequest:
     """Ask the analyst ``username``, or the organization with slug ``organization``, to approve
-    the live version of ``geo``, and notify the analyst or every live member."""
-    geo = lock_live_event(db, geo.id)
+    the live version of ``event_id``, and notify the analyst or every live member."""
+    geo = lock_live_event(db, event_id)
     _require_requester(db, geo=geo, requester=requester)
     target_user_id: uuid.UUID | None = None
     organization_id: uuid.UUID | None = None
@@ -549,6 +561,8 @@ def request_approval(
         assert organization_id is not None
         recipient_ids = list(db.scalars(live_member_ids(organization_id)))
     db.add(row)
+    db.flush()
+    request_id = row.id
     notifications.notify_approval_request_received(
         db,
         event=geo,
@@ -557,13 +571,15 @@ def request_approval(
         organization_id=organization_id,
     )
     db.commit()
-    return row
+    return _reload_request(db, request_id)
 
 
-def decline(db: Session, *, geo: Event, request_id: uuid.UUID, user: User) -> ApprovalRequest:
+def decline(
+    db: Session, *, event_id: uuid.UUID, request_id: uuid.UUID, user: User
+) -> ApprovalRequest:
     """Decline a request addressed to ``user``, or to an organization ``user`` is a member of,
     and tell the requester."""
-    geo = lock_live_event(db, geo.id)
+    geo = lock_live_event(db, event_id)
     row = (
         db.query(ApprovalRequest)
         .filter(ApprovalRequest.id == request_id, ApprovalRequest.event_id == geo.id)
@@ -590,4 +606,4 @@ def decline(db: Session, *, geo: Event, request_id: uuid.UUID, user: User) -> Ap
         organization_id=row.target_organization_id,
     )
     db.commit()
-    return row
+    return _reload_request(db, request_id)

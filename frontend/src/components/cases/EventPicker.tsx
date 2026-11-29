@@ -24,7 +24,7 @@ import type { EventListItem } from "@/types";
 import { PageLoading } from "@/components/ui/PageShell";
 
 /** The rows in the order the case's page reads them: event date, earliest
- *  first, undated last, then id. Mirrors `services/cases.chronological_key`,
+ *  first, undated last, then id. Mirrors `services/case_reads.py::chronological_key`,
  *  except its middle keys (`event_time`, `created_at`), which are not on the
  *  card shapes the picker reads, so same-date rows can swap places on save. */
 function chronological(events: PickableEvent[]): PickableEvent[] {

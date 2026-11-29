@@ -54,6 +54,9 @@ from app.services.organizations import (
     NotOrganizationMemberError,
     is_organization_member,
 )
+from app.services.organizations import (
+    get_by_slug as get_organization_by_slug,
+)
 from app.services.pagination import keyset_before
 from app.services.row_locks import lock_live_event, lock_row
 
@@ -240,16 +243,18 @@ def list_approvals(
 def approve(
     db: Session,
     *,
-    geo: Event,
+    event_id: uuid.UUID,
     reviewer: User,
     version_no: int,
-    organization: Organization | None = None,
+    organization_slug: str | None = None,
 ) -> EventApproval:
-    """Approve the live version of ``geo`` as ``reviewer``, or for ``organization`` with
-    ``reviewer`` as the acting member. Resolve the approval requests that target received for
-    the event, and notify the owner and those requesters."""
-    geo = lock_live_event(db, geo.id)
-    # Mirrored by the frontend's lib/approvals.canApprove; change both.
+    """Approve the live version of ``event_id`` as ``reviewer``, or for ``organization_slug``
+    with ``reviewer`` as the acting member. Resolve the approval requests that target received
+    for the event, and notify the owner and those requesters."""
+    geo = lock_live_event(db, event_id)
+    organization = (
+        get_organization_by_slug(db, organization_slug) if organization_slug is not None else None
+    )
     if geo.status != STATUS_GEOLOCATED:
         raise EventNotApprovableError("Only a published geolocation can be approved")
     if organization is not None and not is_organization_member(
@@ -270,7 +275,6 @@ def approve(
         EventApproval.event_id == geo.id, EventApproval.version_no == version_no
     )
     if organization is None:
-        # Mirrored by the frontend's lib/approvals.canApprove; change both.
         mine = same_version.filter(
             EventApproval.reviewer_id == reviewer.id, EventApproval.organization_id.is_(None)
         )
@@ -289,6 +293,8 @@ def approve(
         organization_id=organization.id if organization is not None else None,
     )
     db.add(row)
+    db.flush()
+    approval_id = row.id
     requester_ids = db.scalars(
         update(ApprovalRequest)
         .where(ApprovalRequest.event_id == geo.id, target, ApprovalRequest.status == "open")
@@ -297,7 +303,16 @@ def approve(
     ).all()
     notifications.notify_approval_received(db, event=geo, approval=row, requester_ids=requester_ids)
     db.commit()
-    return row
+    return (
+        db.query(EventApproval)
+        .options(
+            joinedload(EventApproval.reviewer),
+            joinedload(EventApproval.organization),
+            joinedload(EventApproval.event),
+        )
+        .filter(EventApproval.id == approval_id)
+        .one()
+    )
 
 
 def delete_as_admin(db: Session, *, approval_id: uuid.UUID, actor: User) -> None:

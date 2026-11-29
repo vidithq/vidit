@@ -69,4 +69,29 @@ describe("useMapHoverIntent", () => {
     expect(onTargetChange).toHaveBeenCalledWith(null);
     expect(onIntent).not.toHaveBeenCalled();
   });
+
+  it("clears the active preview and cancels a pending timer when resetKey changes", () => {
+    const onIntent = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ resetKey }) => useMapHoverIntent<{ id: string }>({ resetKey, onIntent }),
+      { initialProps: { resetKey: "a" } },
+    );
+
+    act(() => result.current.setHover({ id: "e1" }));
+    act(() => {
+      vi.advanceTimersByTime(PREVIEW_INTENT_MS);
+    });
+    expect(result.current.hover).toEqual({ id: "e1" });
+
+    rerender({ resetKey: "b" });
+    expect(result.current.hover).toBeNull();
+
+    act(() => result.current.setHover({ id: "e2" }));
+    rerender({ resetKey: "c" });
+    act(() => {
+      vi.advanceTimersByTime(PREVIEW_INTENT_MS);
+    });
+    expect(result.current.hover).toBeNull();
+    expect(onIntent).toHaveBeenCalledTimes(1);
+  });
 });

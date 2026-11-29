@@ -20,7 +20,12 @@ from app.models.invite_code import InviteCode
 from app.models.user import User
 from app.schemas.invite_code import SponsoredInviteCodeList, SponsoredInviteCodeRead
 from app.services.email_layout import app_url
-from app.services.invite_codes import invite_code_status, mint_invite_code, revoke_invite_code
+from app.services.invite_codes import (
+    InviteCodeNotFoundError,
+    invite_code_status,
+    mint_invite_code,
+    revoke_invite_code,
+)
 from app.services.row_locks import lock_row
 
 DAILY_MINT_LIMIT = 5
@@ -39,11 +44,6 @@ class InviteMintingDisabledError(SponsoredInviteError):
 class InviteQuotaExceededError(SponsoredInviteError):
     code = "invite_quota_exceeded"
     status_code = 429
-
-
-class InviteCodeNotFoundError(SponsoredInviteError):
-    code = "invite_code_not_found"
-    status_code = 404
 
 
 class InviteCodeNotActiveError(SponsoredInviteError):
@@ -142,5 +142,4 @@ def revoke_own(db: Session, *, sponsor: User, invite_code_id: uuid.UUID) -> Spon
     if status != "active":
         raise InviteCodeNotActiveError(f"This invite code is {status}, so it cannot be revoked.")
     revoked = revoke_invite_code(db, actor_id=sponsor.id, invite=invite)
-    assert revoked is not None
     return _read(revoked)

@@ -27,8 +27,7 @@ class Settings(BaseSettings):
     # 95 MiB, not 100: a max-size video plus multipart overhead must stay under
     # Cloudflare's free-plan 100 MB request cap.
     max_video_size: int = 95 * 1024 * 1024
-    # Per-event cap on inline proof images. Lives here (not the events router)
-    # so the body-size middleware reads it without a ``main → routers`` import.
+    # Per-event cap on inline proof images displayed in a proof body.
     max_proof_images_per_event: int = 10
     # Approval requests one analyst may send in a trailing 24 hours, resolved ones included, so
     # declining and asking again does not lift the cap.
@@ -56,7 +55,7 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
     # Trusted proxy hops in front of the backend. The rate-limit key
-    # (``services.audit.rate_limit_key``) picks the ``X-Forwarded-For`` entry at
+    # (``app.ratelimit.rate_limit_key``) picks the ``X-Forwarded-For`` entry at
     # ``-trusted_proxy_hops``: 1 for one reverse proxy in front of the backend,
     # plus one per extra trusted proxy.
     trusted_proxy_hops: int = 1

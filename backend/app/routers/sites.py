@@ -109,8 +109,7 @@ def save_site_version(
 ) -> SiteRead:
     """Edit your site in one transaction: name, kind, added and removed sources, contour changes
     and your linked events."""
-    site = sites_service.resolve_site(db, site_id=site_id, viewer=None)
-    site = sites_service.save_version(db, site=site, user=current_user, body=body)
+    site = sites_service.save_version(db, site_id=site_id, user=current_user, body=body)
     return sites_service.build_site_read(db, site)
 
 
@@ -166,8 +165,7 @@ def file_site_source(
     request: Request, site_id: uuid.UUID, body: SiteSourceCreate, db: DB, current_user: CurrentUser
 ) -> SiteSourceFiledRead:
     """File a dated satellite source on a site, filing a version."""
-    site = sites_service.resolve_site(db, site_id=site_id, viewer=None)
-    return sites_service.file_site_source(db, site=site, author=current_user, body=body)
+    return sites_service.file_site_source(db, site_id=site_id, author=current_user, body=body)
 
 
 @router.delete("/{site_id}/sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -176,5 +174,4 @@ def remove_site_source(
     request: Request, site_id: uuid.UUID, source_id: uuid.UUID, db: DB, current_user: CurrentUser
 ) -> None:
     """Remove a source you filed from the site, filing a version."""
-    site = sites_service.resolve_site(db, site_id=site_id, viewer=None)
-    sites_service.remove_site_source(db, site=site, user=current_user, source_id=source_id)
+    sites_service.remove_site_source(db, site_id=site_id, user=current_user, source_id=source_id)

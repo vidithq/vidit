@@ -80,9 +80,12 @@ export default function HomePage() {
   } = useMapState();
 
   const [points, setPoints] = useState<MapPoint[]>([]);
-  const [loading, setLoading] = useState(false);
   // The last points read failed: an empty map must not read as a map with nothing on it.
   const [pointsError, setPointsError] = useState<ReadableError | null>(null);
+  // Bumped by Retry, to run the same points read again.
+  const [pointsAttempt, setPointsAttempt] = useState(0);
+  // Key of the latest settled points read: loading is derived from key mismatch instead of a synchronous effect setState.
+  const [settledPointsKey, setSettledPointsKey] = useState<string | null>(null);
   // The `?bbox=` loaded; `/events/points` serves one viewport, so nothing fetches until the first bounds.
   const [bbox, setBbox] = useState<string | null>(null);
   // The padded region those points cover; a viewport inside it needs no request.
@@ -100,44 +103,42 @@ export default function HomePage() {
   const [sites, setSites] = useState<SiteListItem[]>([]);
   // The zone a site shows is the one valid at the end of the event date window.
   const asOf = sitesAsOf(filters.eventTo, todayUtc());
-  const abortRef = useRef<AbortController | null>(null);
   // Keyed on the serialized filters: the Show pick and the date windows apply in memory, so
   // changing them must not refetch.
   const serverFilters = pointsQuery(filters);
+  const pointsKey = bbox ? `${bbox}|${serverFilters}|${pointsAttempt}` : null;
+  const loading = pointsKey !== null && settledPointsKey !== pointsKey;
 
-  const fetchPoints = useCallback(() => {
-    if (!bbox) return;
-    if (abortRef.current) abortRef.current.abort();
+  const retryPoints = useCallback(() => {
+    setPointsAttempt((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!bbox || !pointsKey) return;
     const controller = new AbortController();
-    abortRef.current = controller;
-
     const params = new URLSearchParams(serverFilters);
     // Required: the endpoint 422s without it, and the viewport bounds the payload.
     params.set("bbox", bbox);
 
-    setLoading(true);
     apiFetch<MapPoint[]>(`/events/points?${params.toString()}`, {
       signal: controller.signal,
     })
       .then((next) => {
+        if (controller.signal.aborted) return;
         setPoints(next);
         setPointsError(null);
+        setSettledPointsKey(pointsKey);
       })
       .catch((err: unknown) => {
         // Coverage is claimed at request time: drop the claim on a real failure so the next move-end retries. Skip when superseded.
-        if (abortRef.current !== controller) return;
+        if (controller.signal.aborted) return;
         coveredRef.current = null;
         setPointsError(readError(err));
-      })
-      .finally(() => {
-        // A superseded request must not clear the spinner its replacement raised.
-        if (abortRef.current === controller) setLoading(false);
+        setSettledPointsKey(pointsKey);
       });
-  }, [bbox, serverFilters]);
 
-  useEffect(() => {
-    fetchPoints();
-  }, [fetchPoints]);
+    return () => controller.abort();
+  }, [bbox, serverFilters, pointsKey]);
 
   // Debounced so scrubbing the event date window settles into one request per resting date.
   useDebouncedEffect(
@@ -258,7 +259,7 @@ export default function HomePage() {
 
       {pointsError && (
         <div className="absolute inset-x-4 bottom-24 z-1000 mx-auto max-w-sm shadow-lg sm:bottom-8">
-          <ErrorNotice error={pointsError} onRetry={fetchPoints} />
+          <ErrorNotice error={pointsError} onRetry={retryPoints} />
         </div>
       )}
 

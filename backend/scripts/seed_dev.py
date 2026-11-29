@@ -31,7 +31,7 @@ def _ensure_mock_admin(db: Session) -> None:
         user.is_admin = True
         user.is_active = True
     else:
-        print(f"Creating mock admin user: {_ADMIN_EMAIL} / {_ADMIN_PASSWORD}")
+        print(f"Creating mock admin user: {_ADMIN_EMAIL}")
         user = User(
             id=uuid.uuid4(),
             username=_ADMIN_USERNAME,
@@ -42,9 +42,7 @@ def _ensure_mock_admin(db: Session) -> None:
         )
         db.add(user)
     db.commit()
-    print("Mock admin ready at http://localhost:3000/login:")
-    print(f"  Email: {_ADMIN_EMAIL}")
-    print(f"  Password: {_ADMIN_PASSWORD}")
+    print(f"Mock admin ready at http://localhost:3000/login ({_ADMIN_EMAIL}; see README.md).")
 
 
 def _get_or_create_owner(db: Session) -> User:

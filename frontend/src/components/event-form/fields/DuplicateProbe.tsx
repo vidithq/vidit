@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
@@ -51,9 +51,11 @@ export function DuplicateProbe({
   }, [lat, lng, sourceUrl, eventDate]);
 
   // Not debounced: an unprobeable edit drops the warning on the keystroke.
-  useEffect(() => {
-    if (query === null) setHits([]);
-  }, [query]);
+  const [lastQuery, setLastQuery] = useState(query);
+  if (query !== lastQuery) {
+    setLastQuery(query);
+    if (query === null && hits.length > 0) setHits([]);
+  }
 
   useDebouncedEffect(
     () => {

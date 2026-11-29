@@ -470,7 +470,7 @@ def test_add_event_surfaces_a_violation_that_is_not_the_duplicate(db, owner):
         other.close()
 
     with pytest.raises(cases_service.CaseNotFoundError):
-        cases_service.add_event(db, case=case, event_id=event.id, user=owner)
+        cases_service.add_event(db, case_id=case_id, event_id=event.id, user=owner)
     db.rollback()
 
     with pytest.raises(IntegrityError):
@@ -1859,3 +1859,445 @@ def test_deleting_case_preserves_source_still_linked_to_event(db, owner):
     assert client.delete(f"/api/v1/cases/{case_id}", headers=headers).status_code == 204
     db.expire_all()
     assert db.query(Source).filter(Source.id == shared_source_id).first() is not None
+
+
+def test_case_detail_and_osa_filter_out_moderated_event_and_site_sources(
+    db, owner, stranger, admin_user
+):
+    """Moderating or soft-deleting an originating event, or hiding a site or removing its source,
+    immediately removes that CaseSource from CaseDetail, profile counts, and OSA exports."""
+    import io
+
+    import osa
+    from geoalchemy2.shape import from_shape
+    from shapely.geometry import Polygon
+
+    from app.models.site import Site, SiteContour
+
+    event = _make_event(db, author=owner, occurred_date=date(2026, 5, 1))
+    event_src_id = event.sources[0].id
+
+    site = Site(owner_id=owner.id, name="Depot site", kind="airbase")
+    db.add(site)
+    db.flush()
+    site_src = Source(
+        site_id=site.id,
+        author_id=owner.id,
+        title="Satellite pass",
+        capture_device="satellite",
+        captured_at=datetime(2026, 5, 1, 10, 0, tzinfo=UTC),
+    )
+    site_src.links = [
+        SourceLink(
+            url="https://browser.dataspace.copernicus.eu/?zoom=14&lat=10&lng=30&datasetId=S2_L2A_CDAS"
+        )
+    ]
+    db.add(site_src)
+    db.flush()
+    zone = Polygon([(30.0, 10.0), (30.1, 10.0), (30.1, 10.1), (30.0, 10.1), (30.0, 10.0)])
+    db.add(
+        SiteContour(
+            site_id=site.id,
+            source_id=site_src.id,
+            author_id=owner.id,
+            zone=from_shape(zone, srid=4326),
+        )
+    )
+    standalone_src = Source(title="Case standalone lead")
+    standalone_src.links = [SourceLink(url="https://example.com/standalone-lead")]
+    db.add(standalone_src)
+    db.flush()
+
+    case = _make_case(db, owner=owner)
+    _add(db, case, _make_event(db, author=owner, occurred_date=date(2026, 5, 2)))
+    db.add_all(
+        [
+            CaseSource(case_id=case.id, source_id=event_src_id, position=0),
+            CaseSource(case_id=case.id, source_id=site_src.id, position=1),
+            CaseSource(case_id=case.id, source_id=standalone_src.id, position=2),
+        ]
+    )
+    db.commit()
+
+    site_src_id = site_src.id
+    standalone_src_id = standalone_src.id
+
+    # Baseline: all three sources visible in detail, profile list, and OSA export.
+    client.cookies.clear()
+    baseline = client.get(f"/api/v1/cases/{case.id}").json()
+    assert baseline["source_count"] == 3
+    assert [s["id"] for s in baseline["sources"]] == [
+        str(event_src_id),
+        str(site_src_id),
+        str(standalone_src_id),
+    ]
+
+    # Hide the originating event: event source drops out for anonymous and owner, stays for admin.
+    event.hidden_at = datetime.now(UTC)
+    db.commit()
+
+    anon_detail = client.get(f"/api/v1/cases/{case.id}").json()
+    assert anon_detail["source_count"] == 2
+    assert [s["id"] for s in anon_detail["sources"]] == [str(site_src_id), str(standalone_src_id)]
+
+    owner_detail = client.get(f"/api/v1/cases/{case.id}", headers=login_as(client, owner)).json()
+    assert owner_detail["source_count"] == 2
+    assert [s["id"] for s in owner_detail["sources"]] == [str(site_src_id), str(standalone_src_id)]
+    client.cookies.clear()
+
+    profile_cases = client.get(f"/api/v1/users/{owner.username}/cases").json()
+    assert profile_cases[0]["source_count"] == 2
+
+    osa_json = client.get(f"/api/v1/cases/{case.id}/osa").json()
+    osa.validate(osa_json)
+    assert [ref["id"] for ref in osa_json["cases"][0]["sources"]] == [
+        str(site_src_id),
+        str(standalone_src_id),
+    ]
+    assert str(event_src_id) not in {s["id"] for s in osa_json["sources"]}
+
+    osa_zip_resp = client.get(f"/api/v1/cases/{case.id}/osa?format=zip")
+    assert osa_zip_resp.status_code == 200
+    osa_zip_doc = osa.read_package(io.BytesIO(osa_zip_resp.content))
+    assert str(event_src_id) not in {s["id"] for s in osa_zip_doc["sources"]}
+
+    # Standalone source endpoint also refuses the moderated event source despite CaseSource link.
+    assert client.get(f"/api/v1/sources/{event_src_id}/osa").status_code == 404
+    assert (
+        client.get(
+            f"/api/v1/sources/{event_src_id}/osa", headers=login_as(client, owner)
+        ).status_code
+        == 404
+    )
+    client.cookies.clear()
+
+    # Admin still sees withheld event source on the case, until soft-deleted.
+    admin_detail = client.get(
+        f"/api/v1/cases/{case.id}", headers=login_as(client, admin_user)
+    ).json()
+    assert str(event_src_id) in {s["id"] for s in admin_detail["sources"]}
+
+    event.deleted_at = datetime.now(UTC)
+    db.commit()
+    admin_after_delete = client.get(
+        f"/api/v1/cases/{case.id}", headers=login_as(client, admin_user)
+    ).json()
+    assert str(event_src_id) not in {s["id"] for s in admin_after_delete["sources"]}
+    client.cookies.clear()
+
+    # Hide the originating site: site source drops out for anonymous and owner.
+    site.hidden_at = datetime.now(UTC)
+    db.commit()
+    after_site_hide = client.get(f"/api/v1/cases/{case.id}").json()
+    assert after_site_hide["source_count"] == 1
+    assert [s["id"] for s in after_site_hide["sources"]] == [str(standalone_src_id)]
+
+    # Restore site, then mark its source removed: removed site source stays filtered out.
+    site.hidden_at = None
+    site_src.removed_at = datetime.now(UTC)
+    db.commit()
+    after_src_remove = client.get(f"/api/v1/cases/{case.id}").json()
+    assert after_src_remove["source_count"] == 1
+    assert [s["id"] for s in after_src_remove["sources"]] == [str(standalone_src_id)]
+    assert (
+        client.get(f"/api/v1/cases/{case.id}", headers=login_as(client, stranger)).json()[
+            "source_count"
+        ]
+        == 1
+    )
+    client.cookies.clear()
+
+    # Admin case reads also exclude soft-removed site sources (matching build_site_read),
+    # while direct source OSA export with allow_removed_for_owner=True still succeeds.
+    admin_headers = login_as(client, admin_user)
+    admin_after_src_remove = client.get(f"/api/v1/cases/{case.id}", headers=admin_headers).json()
+    assert admin_after_src_remove["source_count"] == 1
+    assert [s["id"] for s in admin_after_src_remove["sources"]] == [str(standalone_src_id)]
+    assert (
+        client.get(f"/api/v1/sources/{site_src_id}/osa", headers=admin_headers).status_code == 200
+    )
+    client.cookies.clear()
+
+
+def test_editing_event_source_copy_on_write_protects_shared_case_source(
+    db, owner, stranger, conflict
+):
+    """Editing an event's source must not silently overwrite a Source row shared by a CaseSource."""
+    from tests.events._helpers import filed_source, staged_proof
+
+    sources = filed_source(owner, "https://example.com/original-video")
+    sources[0]["title"] = "Original title"
+    proof = staged_proof(owner)
+    created_resp = client.post(
+        "/api/v1/events",
+        json={
+            "title": "Shared source event",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-05-01",
+            "sources": sources,
+            "proof": proof,
+            "conflict_ids": [str(conflict.id)],
+        },
+        headers=login_as(client, owner),
+    )
+    assert created_resp.status_code == 201, created_resp.text
+    event_body = created_resp.json()
+    event_id = event_body["id"]
+    orig_source = event_body["sources"][0]
+    orig_source_id = orig_source["id"]
+    orig_media_id = orig_source["media"]["id"]
+    orig_media_url = orig_source["media"]["storage_url"]
+    client.cookies.clear()
+
+    # Seed passive OSA 0.5.0 fields and an osa_id on the shared source to verify fork preservation.
+    orig_osa_id = uuid.uuid4()
+    orig_extensions = {
+        "azimut:verified": True,
+        "_osa": {
+            "license": "CC-BY-4.0",
+            "publisher": {"name": "Field Desk", "platform": "telegram"},
+        },
+    }
+    orig_row = db.query(Source).filter(Source.id == uuid.UUID(orig_source_id)).one()
+    orig_row.osa_id = orig_osa_id
+    orig_row.osa_extensions = orig_extensions
+    db.commit()
+
+    # Stranger attaches the public event's source to their own case.
+    stranger_case = _make_case(db, owner=stranger, title="Stranger case")
+    attach_resp = client.post(
+        f"/api/v1/cases/{stranger_case.id}/sources",
+        json={"source_id": orig_source_id},
+        headers=login_as(client, stranger),
+    )
+    assert attach_resp.status_code == 201, attach_resp.text
+    client.cookies.clear()
+
+    # 1) Editing only the event's title leaves the shared source ID and row untouched.
+    owner_headers = login_as(client, owner)
+    unchanged_src_edit = client.post(
+        f"/api/v1/events/{event_id}/versions",
+        json={
+            "title": "Renamed event only",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-05-01",
+            "version_no": 1,
+            "conflict_ids": [str(conflict.id)],
+            "sources": [
+                {
+                    "id": orig_source_id,
+                    "title": "Original title",
+                    "role": orig_source["role"],
+                    "capture_device": orig_source["capture_device"],
+                    "media_id": orig_media_id,
+                    "links": [
+                        {
+                            "url": orig_source["links"][0]["url"],
+                            "posted_at": orig_source["links"][0]["posted_at"],
+                            "posted_at_precision": orig_source["links"][0]["posted_at_precision"],
+                        }
+                    ],
+                }
+            ],
+        },
+        headers=owner_headers,
+    )
+    assert unchanged_src_edit.status_code == 200, unchanged_src_edit.text
+    assert unchanged_src_edit.json()["sources"][0]["id"] == orig_source_id
+
+    # 2) Modifying the source's title and URL forks a new Source row for the event, leaving the
+    #    stranger's CaseSource pointing at the untouched original Source and Media rows.
+    edited_src_resp = client.post(
+        f"/api/v1/events/{event_id}/versions",
+        json={
+            "title": "Renamed event only",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-05-01",
+            "version_no": 2,
+            "conflict_ids": [str(conflict.id)],
+            "sources": [
+                {
+                    "id": orig_source_id,
+                    "title": "Edited title on event",
+                    "role": orig_source["role"],
+                    "capture_device": orig_source["capture_device"],
+                    "media_id": orig_media_id,
+                    "links": [{"url": "https://example.com/updated-video"}],
+                }
+            ],
+        },
+        headers=owner_headers,
+    )
+    assert edited_src_resp.status_code == 200, edited_src_resp.text
+    forked_source = edited_src_resp.json()["sources"][0]
+    assert forked_source["id"] != orig_source_id
+    assert forked_source["title"] == "Edited title on event"
+    assert [link["url"] for link in forked_source["links"]] == ["https://example.com/updated-video"]
+    assert forked_source["media"]["storage_url"] == orig_media_url
+
+    db.expire_all()
+    forked_row = db.query(Source).filter(Source.id == uuid.UUID(forked_source["id"])).one()
+    reloaded_orig = db.query(Source).filter(Source.id == uuid.UUID(orig_source_id)).one()
+    assert forked_row.osa_extensions == orig_extensions
+    assert forked_row.osa_id is None
+    assert reloaded_orig.osa_id == orig_osa_id
+    assert reloaded_orig.osa_extensions == orig_extensions
+
+    client.cookies.clear()
+    case_detail = client.get(f"/api/v1/cases/{stranger_case.id}").json()
+    assert len(case_detail["sources"]) == 1
+    preserved = case_detail["sources"][0]
+    assert preserved["id"] == orig_source_id
+    assert preserved["title"] == "Original title"
+    assert [link["url"] for link in preserved["links"]] == ["https://example.com/original-video"]
+    assert preserved["media"]["id"] == orig_media_id
+    assert preserved["media"]["storage_url"] == orig_media_url
+
+
+def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(
+    db, owner, stranger, admin_user, conflict
+):
+    """Hard-deleting an event or user must purge event sources even when attached to a public case
+    so moderated or GDPR-erased footage never resurfaces and its stored media is swept."""
+    from tests._fixtures import storage_key, stored_path
+    from tests.events._helpers import filed_source, staged_proof
+
+    sources = filed_source(owner, "https://example.com/gdpr-clip")
+    proof = staged_proof(owner)
+    created_resp = client.post(
+        "/api/v1/events",
+        json={
+            "title": "Event slated for hard delete",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-05-01",
+            "sources": sources,
+            "proof": proof,
+            "conflict_ids": [str(conflict.id)],
+        },
+        headers=login_as(client, owner),
+    )
+    assert created_resp.status_code == 201, created_resp.text
+    event_body = created_resp.json()
+    event_id = event_body["id"]
+    source_id = uuid.UUID(event_body["sources"][0]["id"])
+    media_id = uuid.UUID(event_body["sources"][0]["media"]["id"])
+    media_key = storage_key(event_body["sources"][0]["media"]["storage_url"])
+    assert stored_path(media_key).exists()
+    client.cookies.clear()
+
+    # Stranger attaches the event's source to a public case.
+    stranger_case = _make_case(db, owner=stranger, title="Public collection")
+    attach_resp = client.post(
+        f"/api/v1/cases/{stranger_case.id}/sources",
+        json={"source_id": str(source_id)},
+        headers=login_as(client, stranger),
+    )
+    assert attach_resp.status_code == 201, attach_resp.text
+    client.cookies.clear()
+
+    # Hide first (typical moderation flow), then hard-delete the event.
+    admin_headers = login_as(client, admin_user)
+    assert (
+        client.patch(
+            f"/api/v1/admin/events/{event_id}/moderation",
+            json={"hidden": True},
+            headers=admin_headers,
+        ).status_code
+        == 200
+    )
+    hard_del = client.delete(f"/api/v1/admin/events/{event_id}?hard=true", headers=admin_headers)
+    assert hard_del.status_code == 200, hard_del.text
+    client.cookies.clear()
+
+    # The source, its media row, its case link, and its stored file are all gone.
+    db.expire_all()
+    assert db.query(Source).filter(Source.id == source_id).first() is None
+    assert db.query(Media).filter(Media.id == media_id).first() is None
+    assert (
+        db.query(CaseSource)
+        .filter(CaseSource.case_id == stranger_case.id, CaseSource.source_id == source_id)
+        .first()
+        is None
+    )
+    assert not stored_path(media_key).exists()
+
+    public_case = client.get(f"/api/v1/cases/{stranger_case.id}").json()
+    assert public_case["source_count"] == 0
+    assert public_case["sources"] == []
+    assert client.get(f"/api/v1/sources/{source_id}/osa").status_code == 404
+
+    # Hard-deleting a user purges their event sources even on a stranger's case, while sparing
+    # a stranger's standalone case source that the deleted user had also attached to their own case.
+    stranger_headers = login_as(client, stranger)
+    standalone_resp = client.post(
+        f"/api/v1/cases/{stranger_case.id}/sources",
+        json={
+            "source": {
+                "title": "Stranger standalone lead",
+                "links": [{"url": "https://example.com/stranger-lead"}],
+            }
+        },
+        headers=stranger_headers,
+    )
+    assert standalone_resp.status_code == 201, standalone_resp.text
+    stranger_standalone_id = uuid.UUID(standalone_resp.json()["id"])
+    client.cookies.clear()
+
+    owner_headers = login_as(client, owner)
+    owner_case = _make_case(db, owner=owner, title="Owner case")
+    assert (
+        client.post(
+            f"/api/v1/cases/{owner_case.id}/sources",
+            json={"source_id": str(stranger_standalone_id)},
+            headers=owner_headers,
+        ).status_code
+        == 201
+    )
+    second_sources = filed_source(owner, "https://example.com/owner-second-clip")
+    second_proof = staged_proof(owner)
+    second_event_resp = client.post(
+        "/api/v1/events",
+        json={
+            "title": "Owner second event",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-05-02",
+            "sources": second_sources,
+            "proof": second_proof,
+            "conflict_ids": [str(conflict.id)],
+        },
+        headers=login_as(client, owner),
+    )
+    assert second_event_resp.status_code == 201, second_event_resp.text
+    owner_event_source_id = uuid.UUID(second_event_resp.json()["sources"][0]["id"])
+    owner_media_key = storage_key(second_event_resp.json()["sources"][0]["media"]["storage_url"])
+    assert stored_path(owner_media_key).exists()
+    client.cookies.clear()
+
+    assert (
+        client.post(
+            f"/api/v1/cases/{stranger_case.id}/sources",
+            json={"source_id": str(owner_event_source_id)},
+            headers=login_as(client, stranger),
+        ).status_code
+        == 201
+    )
+    client.cookies.clear()
+
+    user_hard_del = client.delete(
+        f"/api/v1/admin/users/{owner.id}?hard=true", headers=login_as(client, admin_user)
+    )
+    assert user_hard_del.status_code == 200, user_hard_del.text
+    client.cookies.clear()
+
+    db.expire_all()
+    assert db.query(Source).filter(Source.id == owner_event_source_id).first() is None
+    assert not stored_path(owner_media_key).exists()
+    assert db.query(Source).filter(Source.id == stranger_standalone_id).first() is not None
+    after_user_del = client.get(f"/api/v1/cases/{stranger_case.id}").json()
+    assert after_user_del["source_count"] == 1
+    assert [s["id"] for s in after_user_del["sources"]] == [str(stranger_standalone_id)]

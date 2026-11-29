@@ -104,7 +104,7 @@ make test        # backend pytest
 
 - Docker (for PostgreSQL + PostGIS; local dev runs `postgis/postgis:16-3.4`, see [`docs/engineering.md`](docs/engineering.md#local-environment))
 - Python 3.12+ and [uv](https://github.com/astral-sh/uv)
-- Node.js 20+ and npm
+- Node.js 22+ and npm
 
 ### Secrets
 

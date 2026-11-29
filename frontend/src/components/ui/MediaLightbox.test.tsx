@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { mediaItem } from "@/test/media";
@@ -43,11 +43,11 @@ describe("MediaLightbox", () => {
     expect(onClose).toHaveBeenCalledTimes(3);
   });
 
-  it("plays a video in the shared player, which owns its own download", () => {
+  it("plays a video in the shared player, which owns its own download", async () => {
     render(<MediaLightbox source={VIDEO} onClose={vi.fn()} />);
     const dialog = screen.getByRole("dialog");
 
-    expect(dialog.querySelector("media-controller")).not.toBeNull();
+    await waitFor(() => expect(dialog.querySelector("media-controller")).not.toBeNull());
     expect(dialog.querySelector("video[controls]")).toBeNull();
     // The bar carries the download, so no corner copy. Close stays.
     expect(

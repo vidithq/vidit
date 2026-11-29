@@ -392,3 +392,30 @@ def test_get_storage_caches_per_settings_and_switches_when_settings_change(
     assert third is not first
     assert isinstance(third, LocalStorage)
     assert third.root == dir_b.resolve()
+
+
+def test_local_storage_iter_chunks_streams_and_rejects_escaping_keys(tmp_path: Path):
+    backend = LocalStorage(tmp_path / "root")
+    payload = b"0123456789abcdef" * 10
+    backend.put(payload, "uploads/sample.bin", "application/octet-stream")
+
+    chunks = list(backend.iter_chunks("uploads/sample.bin", chunk_size=32))
+    assert len(chunks) == 5
+    assert b"".join(chunks) == payload
+
+    with pytest.raises(ValueError):
+        list(backend.iter_chunks("../outside.bin"))
+
+    with pytest.raises(FileNotFoundError):
+        list(backend.iter_chunks("uploads/missing.bin"))
+
+
+def test_local_storage_read_probes_do_not_create_missing_parent_dirs(tmp_path: Path):
+    backend = LocalStorage(tmp_path / "root")
+
+    assert backend.head_size("missing/nested/file.jpg") is None
+    assert not (tmp_path / "root" / "missing").exists()
+
+    with pytest.raises(FileNotFoundError):
+        backend.get_to_path("other/nested/file.jpg", tmp_path / "out.jpg")
+    assert not (tmp_path / "root" / "other").exists()

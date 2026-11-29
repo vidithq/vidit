@@ -5,12 +5,15 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import posixpath
 import re
+import tempfile
 import zipfile
 import zlib
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import osa
@@ -20,14 +23,21 @@ from app.services.storage import safe_storage_extension
 
 from .errors import InvalidOsaArchiveError, InvalidOsaDocumentError, OsaArchiveTooLargeError
 
+logger = logging.getLogger(__name__)
+
 MAX_OSA_JSON_BYTES = 10 * 1024 * 1024
 MAX_OSA_ZIP_BYTES = 100 * 1024 * 1024
 MAX_OSA_ZIP_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
+MAX_OSA_EXPORT_MEDIA_BYTES = 500 * 1024 * 1024
 MAX_OSA_ZIP_FILES = 500
 _MAX_ZIP_COMPRESSION_RATIO = 100
 _MIN_RATIO_CHECK_BYTES = 1024 * 1024
 _ZIP_CHUNK_BYTES = 64 * 1024
 _ZIP_MAGIC = b"PK\x03\x04"
+
+
+class MediaStreamError(Exception):
+    """Raised by a media chunk iterator when a stored blob cannot be read."""
 
 
 @dataclass(frozen=True)
@@ -258,3 +268,90 @@ def build_osa_zip(
                 compress_type=zipfile.ZIP_STORED,
             )
     return buf.getvalue()
+
+
+def _append_streamed_media_entry(
+    archive: zipfile.ZipFile,
+    *,
+    sha256: str,
+    mime: str,
+    open_chunks: Callable[[], Iterator[bytes]],
+    running_total: int,
+    max_media_bytes: int,
+) -> int:
+    """Verify one media blob's digest through a temporary spool file, then stream it into ``archive``."""
+    hasher = hashlib.sha256()
+    item_size = 0
+    with tempfile.TemporaryFile() as spool:
+        chunks: Iterator[bytes] | None = None
+        try:
+            chunks = open_chunks()
+            for chunk in chunks:
+                if not chunk:
+                    continue
+                item_size += len(chunk)
+                if running_total + item_size > max_media_bytes:
+                    raise OsaArchiveTooLargeError(
+                        f"OSA archive media exceeds the {max_media_bytes} byte limit"
+                    )
+                hasher.update(chunk)
+                spool.write(chunk)
+        except MediaStreamError:
+            return running_total
+        finally:
+            close = getattr(chunks, "close", None)
+            if close is not None:
+                close()
+
+        if hasher.hexdigest() != sha256:
+            logger.warning("Skipping media %s during OSA zip export: sha256 mismatch", sha256)
+            return running_total
+
+        ext = safe_storage_extension(mime)
+        info = zipfile.ZipInfo(f"files/{sha256}{ext}")
+        info.external_attr = 0o600 << 16
+        spool.seek(0)
+        with archive.open(info, mode="w", force_zip64=item_size >= zipfile.ZIP64_LIMIT) as dest:
+            while chunk := spool.read(_ZIP_CHUNK_BYTES):
+                dest.write(chunk)
+    return running_total + item_size
+
+
+def write_osa_zip_to_temp_file(
+    document: Mapping[str, Any],
+    media_streams: Mapping[str, tuple[Callable[[], Iterator[bytes]], str]],
+    *,
+    max_media_bytes: int = MAX_OSA_EXPORT_MEDIA_BYTES,
+) -> Path:
+    """Stream an OSA 0.5.0 document and verified media blobs into a temporary ``.osa.zip`` on disk.
+
+    Each media stream is verified and copied in fixed-size chunks so large exports never buffer
+    full media payloads in memory. The caller owns unlinking the returned path; any failure while
+    building removes the temporary file before re-raising.
+    """
+    doc_bytes = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".osa.zip", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            with zipfile.ZipFile(tmp, mode="w", compression=zipfile.ZIP_STORED) as archive:
+                archive.writestr(
+                    osa.PACKAGE_DOCUMENT,
+                    doc_bytes,
+                    compress_type=zipfile.ZIP_DEFLATED,
+                )
+                total_media_bytes = 0
+                for sha256, (open_chunks, mime) in sorted(media_streams.items()):
+                    total_media_bytes = _append_streamed_media_entry(
+                        archive,
+                        sha256=sha256,
+                        mime=mime,
+                        open_chunks=open_chunks,
+                        running_total=total_media_bytes,
+                        max_media_bytes=max_media_bytes,
+                    )
+    except BaseException:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
+    return tmp_path

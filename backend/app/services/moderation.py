@@ -5,10 +5,10 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.cache import points_cache
-from app.errors import CodedError, EventNotFoundError
+from app.errors import CodedError, EventNotFoundError, VersionNotFoundError
 from app.models.audit_log import (
     ACTION_CASE_ERASED,
     ACTION_EVENT_MARKED_GRAPHIC,
@@ -31,6 +31,7 @@ from app.services.evidence_intake import (
     sweep_unreferenced,
 )
 from app.services.reports import (
+    REPORT_LOADS,
     TARGETS,
     ReportAlreadyResolvedError,
     ReportNotFoundError,
@@ -39,11 +40,6 @@ from app.services.reports import (
 )
 from app.services.row_locks import lock_row
 from app.services.sites.errors import SiteNotFoundError
-
-
-class VersionNotFoundError(CodedError):
-    code = "version_not_found"
-    status_code = 404
 
 
 def move_takedown(
@@ -171,8 +167,10 @@ def resolve_report(
     if hidden_changed:
         points_cache.invalidate()
     if case_sweep:
-        sweep_unreferenced(db, case_sweep, context=f"report {report.id} case erase")
-    return report
+        sweep_unreferenced(db, case_sweep, context=f"report {report_id} case erase")
+    return (
+        db.query(ContentReport).options(*REPORT_LOADS).filter(ContentReport.id == report_id).one()
+    )
 
 
 def set_event_moderation(
@@ -234,9 +232,15 @@ def redact_version(
             "removed_media_count": len(removed_proofs) + len(freed_sources),
         },
     )
+    row_id = row.id
     db.commit()
 
-    context = f"event {event.id} version {version_no} redaction"
+    context = f"event {event_id} version {version_no} redaction"
     sweep_unreferenced(db, removed_proofs, context=context)
     sweep_snapshot_media(freed_sources, context=context)
-    return row
+    return (
+        db.query(EventVersion)
+        .options(joinedload(EventVersion.edited_by))
+        .filter(EventVersion.id == row_id)
+        .one()
+    )

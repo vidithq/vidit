@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import Annotated
+from pathlib import Path
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile
+from starlette.types import Receive, Scope, Send
 
 from app.dependencies import DB, CurrentUser, OptionalUser
+from app.errors import EventNotFoundError
 from app.ratelimit import authenticated_read_quota, limiter
 from app.routers._filters import FiltersWithStatus
 from app.schemas.osa import OsaImportResult
@@ -21,19 +26,50 @@ from app.services.osa import (
     InvalidOsaDocumentError,
     OsaArchiveTooLargeError,
     OsaExportFormat,
+    OsaSourceNotFoundError,
     UnsupportedOsaMediaTypeError,
 )
 
 router = APIRouter()
 
 
+def _unlink_temp_file(path: Path) -> None:
+    path.unlink(missing_ok=True)
+
+
+class _TempFileResponse(FileResponse):
+    """``FileResponse`` that always unlinks its temporary file, even if streaming aborts early."""
+
+    def __init__(self, temp_path: Path, **kwargs: Any) -> None:
+        self._temp_path = temp_path
+        super().__init__(
+            path=temp_path,
+            background=BackgroundTask(_unlink_temp_file, temp_path),
+            **kwargs,
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            _unlink_temp_file(self._temp_path)
+
+
 def _export_response(payload: ExportPayload) -> Response:
+    headers = {
+        "Content-Disposition": f'attachment; filename="{payload.filename}"',
+    }
+    if payload.file_path is not None:
+        return _TempFileResponse(
+            payload.file_path,
+            media_type=payload.media_type,
+            headers=headers,
+        )
+    assert payload.content is not None
     return Response(
         content=payload.content,
         media_type=payload.media_type,
-        headers={
-            "Content-Disposition": f'attachment; filename="{payload.filename}"',
-        },
+        headers=headers,
     )
 
 
@@ -83,7 +119,7 @@ def export_event_osa(
         fmt=format,
     )
     if payload is None:
-        raise HTTPException(status_code=404, detail="Event not found")
+        raise EventNotFoundError("Event not found")
     return _export_response(payload)
 
 
@@ -125,7 +161,7 @@ def export_source_osa(
         fmt=format,
     )
     if payload is None:
-        raise HTTPException(status_code=404, detail="Source not found")
+        raise OsaSourceNotFoundError("Source not found")
     return _export_response(payload)
 
 

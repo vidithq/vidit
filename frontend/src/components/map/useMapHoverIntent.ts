@@ -12,23 +12,26 @@ import { PREVIEW_INTENT_MS } from "./MapPreviewCard";
  */
 export function useMapHoverIntent<T>({
   enabled = true,
+  resetKey,
   onTargetChange,
   onIntent,
 }: {
   enabled?: boolean;
+  resetKey?: unknown;
   onTargetChange?: (target: T | null) => void;
   onIntent?: (target: T) => void;
 } = {}) {
-  const [target, setTarget] = useState<T | null>(null);
-  const [visible, setVisible] = useState(false);
+  const [state, setState] = useState<{ target: T; key: unknown; visible: boolean } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resetKeyRef = useRef(resetKey);
   const onTargetChangeRef = useRef(onTargetChange);
   const onIntentRef = useRef(onIntent);
 
   useEffect(() => {
+    resetKeyRef.current = resetKey;
     onTargetChangeRef.current = onTargetChange;
     onIntentRef.current = onIntent;
-  }, [onTargetChange, onIntent]);
+  }, [resetKey, onTargetChange, onIntent]);
 
   const setHover = useCallback(
     (raw: T | null) => {
@@ -37,13 +40,19 @@ export function useMapHoverIntent<T>({
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
-      setTarget(next);
-      setVisible(false);
       onTargetChangeRef.current?.(next);
-      if (!next) return;
+      if (!next) {
+        setState(null);
+        return;
+      }
+      const key = resetKeyRef.current;
+      setState({ target: next, key, visible: false });
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
-        setVisible(true);
+        if (resetKeyRef.current !== key) return;
+        setState((cur) =>
+          cur && cur.target === next && cur.key === key ? { ...cur, visible: true } : cur,
+        );
         onIntentRef.current?.(next);
       }, PREVIEW_INTENT_MS);
     },
@@ -52,13 +61,16 @@ export function useMapHoverIntent<T>({
 
   useEffect(
     () => () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
     },
-    [],
+    [resetKey],
   );
 
   return {
-    hover: visible ? target : null,
+    hover: state && state.visible && state.key === resetKey ? state.target : null,
     setHover,
   };
 }

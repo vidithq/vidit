@@ -10,8 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import Protocol
 
-from fastapi import HTTPException, status
-
+from app.errors import NotAuthorizedError
 from app.models.user import User
 
 
@@ -30,4 +29,4 @@ def ensure_owner(row: _HasOwnerId, user: User) -> None:
     Soft-delete and 404 handling belong to the caller that fetched the row.
     """
     if row.owner_id != user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
+        raise NotAuthorizedError("Not authorized")

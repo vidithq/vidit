@@ -95,8 +95,7 @@ def update_organization(
     """Edit an organization's bio, links and approval request audience. Org managers and site
     admins only."""
     org = organizations_service.get_managed(db, slug, current_user)
-    organizations_service.apply_update(org, body)
-    db.commit()
+    org = organizations_service.update_organization(db, org, body)
     return organizations_service.build_read(db, org, viewer=current_user)
 
 
@@ -155,7 +154,6 @@ def create_organization_invite(
     """Invite an analyst in mutual follow with you. Org managers only."""
     org = organizations_service.get_by_slug(db, slug)
     row = organizations_service.invite(db, org, inviter=current_user, username=body.username)
-    db.commit()
     return OrganizationInviteRead.model_validate(row)
 
 
@@ -167,7 +165,6 @@ def cancel_organization_invite(
     """Withdraw a pending invite. Org managers and site admins only."""
     org = organizations_service.get_managed(db, slug, current_user)
     organizations_service.cancel_invite(db, org, username=username)
-    db.commit()
 
 
 @router.post("/{slug}/invites/accept", status_code=status.HTTP_204_NO_CONTENT)
@@ -178,7 +175,6 @@ def accept_organization_invite(
     """Accept your pending invite and join as a member."""
     org = organizations_service.get_by_slug(db, slug)
     organizations_service.accept_invite(db, org, user=current_user)
-    db.commit()
 
 
 @router.post("/{slug}/invites/decline", status_code=status.HTTP_204_NO_CONTENT)
@@ -189,7 +185,6 @@ def decline_organization_invite(
     """Decline your pending invite."""
     org = organizations_service.get_by_slug(db, slug)
     organizations_service.decline_invite(db, org, user=current_user)
-    db.commit()
 
 
 @router.patch("/{slug}/members/{username}", response_model=OrganizationMemberRead)
@@ -204,9 +199,7 @@ def update_organization_member(
 ) -> OrganizationMemberRead:
     """Change a member's role. Org managers and site admins only; the last org manager keeps the role."""
     org = organizations_service.get_managed(db, slug, current_user, lock=True)
-    result = organizations_service.change_role(db, org, username=username, role=body.role)
-    db.commit()
-    return result
+    return organizations_service.change_role(db, org, username=username, role=body.role)
 
 
 @router.delete("/{slug}/members/{username}", status_code=status.HTTP_204_NO_CONTENT)
@@ -217,4 +210,3 @@ def remove_organization_member(
     """Remove a member, or leave with your own username. The last org manager cannot leave."""
     org = organizations_service.get_by_slug(db, slug, lock=True)
     organizations_service.remove_member(db, org, actor=current_user, username=username)
-    db.commit()

@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session, aliased
 
+from app.errors import CodedError
 from app.models.event import Event, feed_at
 from app.models.follow import Follow
 from app.models.user import User
@@ -29,9 +30,16 @@ FeedScope = Literal["following", "all"]
 FollowDirection = Literal["followers", "following"]
 
 
+class CannotFollowSelfError(CodedError):
+    code = "cannot_follow_self"
+    status_code = 400
+
+
 def follow_user(db: Session, *, follower_id: uuid.UUID, followed_user: User) -> bool:
     """Two requests can race past the existence check. The INSERT runs in a SAVEPOINT so the
     loser's ``IntegrityError`` rolls back without poisoning the outer transaction."""
+    if follower_id == followed_user.id:
+        raise CannotFollowSelfError("Cannot follow yourself")
     if is_following(db, follower_id=follower_id, followed_id=followed_user.id):
         return False
     try:
@@ -40,6 +48,7 @@ def follow_user(db: Session, *, follower_id: uuid.UUID, followed_user: User) -> 
     except IntegrityError:
         return False
     notifications.notify_new_follower(db, follower_id=follower_id, followed_id=followed_user.id)
+    db.commit()
     return True
 
 
@@ -48,6 +57,7 @@ def unfollow_user(db: Session, *, follower_id: uuid.UUID, followed_user: User) -
     if follow is None:
         return False
     db.delete(follow)
+    db.commit()
     return True
 
 

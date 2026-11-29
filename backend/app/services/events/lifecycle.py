@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -32,6 +33,7 @@ from app.services.row_locks import lock_live_event
 from .coordinates import _optional_point, validate_coordinates
 from .errors import EventStateError, NothingChangedError, VersionMismatchError
 from .form import commit_form, prepare_form, write_form
+from .queries import reload_event_detail
 from .sources import comparable
 
 # The states ``save_version`` accepts. The first two are version 0 and leave it published.
@@ -97,9 +99,11 @@ def create_with_evidence(
     db.flush()
     credit_geolocator(db, geo, current_user)
     geolocator_credit.invite_on_publish(db, geo=geo, usernames=geolocator_invites)
-    commit_form(db, geo, prepared, uploader=current_user, sweep_context="event create rollback")
+    reloaded = commit_form(
+        db, geo, prepared, uploader=current_user, sweep_context="event create rollback"
+    )
     points_cache.invalidate()
-    return geo
+    return reloaded
 
 
 def submit_request(
@@ -135,14 +139,14 @@ def submit_request(
 def update_request(
     db: Session,
     *,
-    geo: Event,
+    event_id: uuid.UUID,
     current_user: User,
     form: EventWriteBase,
     lat: float | None = None,
     lng: float | None = None,
 ) -> Event:
     """Correct an open request in place (owner-only, only while ``requested``); no version."""
-    geo = lock_live_event(db, geo.id)
+    geo = lock_live_event(db, event_id)
     ensure_owner(geo, current_user)
     if geo.status != STATUS_REQUESTED:
         raise EventStateError("Only an open request can be edited")
@@ -162,7 +166,7 @@ def update_request(
 def save_version(
     db: Session,
     *,
-    geo: Event,
+    event_id: uuid.UUID,
     current_user: User,
     form: EventWriteBase,
     lat: float,
@@ -172,7 +176,7 @@ def save_version(
     geolocator_invites: Sequence[str] = (),
 ) -> Event:
     """Write the posted form onto the event and file the state it supersedes as a version."""
-    geo = lock_live_event(db, geo.id)
+    geo = lock_live_event(db, event_id)
     if geo.status not in _WRITABLE:
         raise EventStateError("Only a request, a detection or a geolocated event can be edited")
     if expected_version is not None and expected_version != geo.version_no:
@@ -233,7 +237,7 @@ def save_version(
         geolocator_credit.invite_on_publish(db, geo=geo, usernames=geolocator_invites)
     if fulfils_request:
         notifications.notify_request_fulfilled(db, event=geo, fulfiller=current_user)
-    commit_form(
+    reloaded = commit_form(
         db,
         geo,
         prepared,
@@ -241,12 +245,12 @@ def save_version(
         sweep_context=f"event {geo.id} save_version rollback",
     )
     points_cache.invalidate()
-    return geo
+    return reloaded
 
 
-def close(db: Session, *, geo: Event, current_user: User, close_reason: str) -> Event:
+def close(db: Session, *, event_id: uuid.UUID, current_user: User, close_reason: str) -> Event:
     """Close an event (owner-only, any live state). Nothing reopens a closed row."""
-    geo = lock_live_event(db, geo.id)
+    geo = lock_live_event(db, event_id)
     ensure_owner(geo, current_user)
     if geo.status == STATUS_CLOSED:
         raise EventStateError("This event is already closed")
@@ -256,4 +260,4 @@ def close(db: Session, *, geo: Event, current_user: User, close_reason: str) -> 
     geo.close_reason = close_reason
     db.commit()
     points_cache.invalidate()
-    return geo
+    return reload_event_detail(db, event_id)

@@ -119,16 +119,19 @@ def create_report(
     return report
 
 
+REPORT_LOADS = (
+    joinedload(ContentReport.event).joinedload(Event.owner),
+    joinedload(ContentReport.case).joinedload(Case.owner),
+    joinedload(ContentReport.site).joinedload(Site.owner),
+)
+
+
 def list_reports(db: Session, *, page: int, per_page: int) -> tuple[list[ContentReport], int]:
     """``ix_content_reports_queue`` carries the three order expressions in this order."""
     total = db.query(func.count(ContentReport.id)).scalar() or 0
     rows = (
         db.query(ContentReport)
-        .options(
-            joinedload(ContentReport.event).joinedload(Event.owner),
-            joinedload(ContentReport.case).joinedload(Case.owner),
-            joinedload(ContentReport.site).joinedload(Site.owner),
-        )
+        .options(*REPORT_LOADS)
         .order_by(
             ContentReport.resolved_at.isnot(None),
             ContentReport.created_at.desc(),

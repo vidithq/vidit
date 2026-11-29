@@ -3,11 +3,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
@@ -18,6 +17,7 @@ from app.database import bound_lock_waits
 from app.dependencies import INVALID_TOKEN_CODE, enforce_api_token_allowlist
 from app.errors import CodedError, declared_codes
 from app.middleware.csrf import AMBIGUOUS_AUTH_CODE, CSRFMiddleware
+from app.middleware.gzip import SelectiveGZipMiddleware
 from app.middleware.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
 from app.observability import configure_logging, init_sentry
 from app.ratelimit import AUTHENTICATED_READ_SCOPE, limiter
@@ -190,7 +190,7 @@ async def validation_error_handler(_request: Request, exc: RequestValidationErro
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 
 
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+app.add_middleware(SelectiveGZipMiddleware, minimum_size=1000)
 
 
 # Body-size cap (HTTP layer). Starlette buffers the whole multipart body
@@ -335,7 +335,7 @@ if settings.storage_backend == "local":
     ) -> Response:
         parsed = archive_jobs.parse_staging_key(key)
         if parsed is None:
-            raise HTTPException(status_code=400, detail="Not a staging key")
+            raise archive_jobs.StagedUploadInvalidError("Not a staging key")
         # Rebuilt from the parsed UUIDs, never the raw key: no user path
         # fragment reaches the filesystem.
         owner_id, object_id = parsed

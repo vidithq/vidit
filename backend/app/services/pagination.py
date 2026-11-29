@@ -17,12 +17,17 @@ from datetime import date, datetime, time
 from typing import Any
 
 import orjson
-from fastapi import HTTPException
 from sqlalchemy import tuple_
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.constants import MAX_PAGE_SIZE
+from app.errors import CodedError
+
+
+class InvalidCursorError(CodedError):
+    code = "invalid_cursor"
+    status_code = 422
 
 
 def page_size(requested: int) -> int:
@@ -38,8 +43,8 @@ def _decode(cursor: str) -> Any:
     return orjson.loads(base64.urlsafe_b64decode(padded))
 
 
-def _malformed_cursor() -> HTTPException:
-    return HTTPException(status_code=422, detail="cursor is malformed")
+def _malformed_cursor() -> InvalidCursorError:
+    return InvalidCursorError("cursor is malformed")
 
 
 def _decode_parts(cursor: str | None, parsers: tuple[Callable[[str], Any], ...]) -> Any:

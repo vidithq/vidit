@@ -130,11 +130,11 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 | `lib/archive.ts` keep-allowlist, root discovery | `tweet_ingest/archive_zip.py` | client trims files the server needs, or uploads an export it refuses |
 | `lib/mediaUrls.ts::displayUrlsFor` | `storage.derivative_key` (`_hero`, `_thumb`) | source image requests a nonexistent derivative (403) |
 | `lib/viewport.ts` | `event_filters.parse_bbox` field order and bounds | map bbox is refused or filters the wrong area |
-| `lib/pagination.ts` | `pagination.next_link` `Link` header shape | paging stops after page one |
+| `lib/pagination.ts` | `routers/_pagination.py::next_link` `Link` header shape | paging stops after page one |
 | `lib/sources.ts::isImportableLink` URL scheme and plain-URL dispatch (`IMPORTABLE_LINK_PATTERNS` from `api-constants.ts`) | `tweet_ingest/urls.is_importable_link` (`x_status_id`, `telegram_post_url`, `tiktok_post_id`, `tiktok_short_url`) | form offers an import the server refuses (`unsupported_link`), or hides one it accepts |
 | `lib/sources.ts::SOURCE_ERROR_MESSAGES` sentences (keys are `ErrorCode` members) | source refusals of `events/errors`, upload refusals of `uploads`, `conflict_required`, `invalid_coordinates` | refused write states another cause or cap than the server's |
 | `lib/events.ts::batchCompletionBlockers` | `events/readiness.py::detection_ready_predicate` | queue labels a row ready that the server refuses |
-| `lib/events.ts::missingEventFields`, `missingEventRequestFields` | `events/sources.py::check_publish_floor`, `sources._clean_links`, `events/form.py::_require_conflict`, `_require_proof_image` | form calls a submission ready that the server refuses, or blocks one it accepts |
+| `lib/events.ts::missingEventFields`, `missingEventRequestFields` | `events/sources.py::check_publish_floor`, `events/sources.py::_clean_links`, `events/form.py::_require_conflict`, `_require_proof_image` | form calls a submission ready that the server refuses, or blocks one it accepts |
 | `lib/events.ts::changedFields`, `hasVersionChanges` (`EventSnapshotRead` + `COMPARED_VERSION_FIELDS`) | `versions.COMPARED_FIELDS`, `events/sources.comparable` | version pages or no-change checks disagree with the server |
 | `lib/proofHtml.ts::htmlText` | `sanitize.html_text` | description counter disagrees with the server cap |
 | `lib/proofHtml.ts::proofImageSrcs`, `proofHasImage` | `sanitize.extract_image_srcs`, `events/form.py::_require_proof_image` | form calls a proof ready that the server refuses |
@@ -176,11 +176,11 @@ Workflow definitions live in [`.github/workflows/`](../.github/workflows/):
 
 Dependabot ([`.github/dependabot.yml`](../.github/dependabot.yml)) opens grouped weekly version PRs (`pip`, `npm`, `github-actions`) with release cooldowns; security advisories open immediately. The Probot DCO app enforces `Signed-off-by` commits ([`CONTRIBUTING.md`](../CONTRIBUTING.md#contributor-sign-off)). All third-party actions are SHA-pinned with `# vX.Y.Z` comments, workflows declare minimal top-level `permissions:`, and no workflow uses `pull_request_target`.
 
-## Backend test shards
+### Backend test shards
 
 The backend suite runs across three parallel CI runners (`backend-test-shard` matrix with `fail-fast: false`) aggregated by the required `Backend tests` check (`backend-test`, `if: always()`). `pytest-split` distributes tests across the three shards using `least_duration` without a committed durations file. Inside each shard, `pytest -n 4 --dist worksteal` spreads slow parameterized tests (such as `test_rate_limits.py`) across all four workers.
 
-## Narrow-viewport smoke tests
+### Narrow-viewport smoke tests
 
 `frontend-e2e` validates phone layouts in headless Chromium because Vitest's jsdom has no layout engine. [`frontend/playwright.config.ts`](../frontend/playwright.config.ts) runs every spec under [`frontend/e2e/`](../frontend/e2e/) against `next start` at `375x812` and `320x568` (specs testing touch gestures enable `hasTouch` and dispatch raw touch events via CDP `Input.dispatchTouchEvent`).
 

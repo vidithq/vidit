@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 
 import { FileManager, type FileManagerItem } from "@/components/ui/FileManager";
@@ -34,16 +34,43 @@ interface MediaManagerProps {
   isGraphic?: boolean;
 }
 
+// Ref-counted blob URLs keyed by File so StrictMode remounts create fresh URLs and unmount revokes them.
+const objectUrls = new Map<File, { url: string; refs: number }>();
+const serverObjectUrl = () => null;
+
+function useObjectUrl(file: File | null): string | null {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!file) return () => {};
+      const existing = objectUrls.get(file);
+      if (existing) {
+        existing.refs += 1;
+      } else {
+        objectUrls.set(file, { url: URL.createObjectURL(file), refs: 1 });
+      }
+      onStoreChange();
+      return () => {
+        const entry = objectUrls.get(file);
+        if (!entry) return;
+        entry.refs -= 1;
+        if (entry.refs === 0) {
+          objectUrls.delete(file);
+          URL.revokeObjectURL(entry.url);
+        }
+      };
+    },
+    [file],
+  );
+  const getSnapshot = useCallback(
+    () => (file ? (objectUrls.get(file)?.url ?? null) : null),
+    [file],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, serverObjectUrl);
+}
+
 export function MediaManager({ file, onRemove, onAdd, isGraphic = false }: MediaManagerProps) {
   const picked = file instanceof File ? file : null;
-  const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
-  useEffect(() => {
-    if (!picked) return;
-    const url = URL.createObjectURL(picked);
-    setPreview({ file: picked, url });
-    return () => URL.revokeObjectURL(url);
-  }, [picked]);
-  const pickedUrl = picked && preview?.file === picked ? preview.url : null;
+  const pickedUrl = useObjectUrl(picked);
 
   let item: FileManagerItem | null = null;
   if (file && !(file instanceof File)) {

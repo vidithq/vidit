@@ -20,17 +20,34 @@ import json
 import logging
 import re
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.dependencies import DB
+from app.errors import CodedError
 from app.services.bot import enqueue_mentions
 from app.services.x_api import Mention
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+class WebhookNotConfiguredError(CodedError):
+    code = "webhook_not_configured"
+    status_code = 503
+
+
+class InvalidCrcTokenError(CodedError):
+    code = "invalid_crc_token"
+    status_code = 400
+
+
+class InvalidWebhookSignatureError(CodedError):
+    code = "invalid_webhook_signature"
+    status_code = 401
+
 
 _SIGNATURE_HEADER = "x-twitter-webhooks-signature"
 _SIGNATURE_PREFIX = "sha256="
@@ -63,9 +80,9 @@ def crc_challenge(crc_token: str) -> dict[str, str]:
     or slow answer deactivates the webhook). Pure HMAC, no DB. Tokens outside
     X's URL-safe shape are rejected (see ``_CRC_TOKEN_RE``)."""
     if not settings.x_api_consumer_secret:
-        raise HTTPException(status_code=503, detail="X webhook credentials not configured")
+        raise WebhookNotConfiguredError("X webhook credentials not configured")
     if not _CRC_TOKEN_RE.fullmatch(crc_token):
-        raise HTTPException(status_code=400, detail="Malformed crc_token")
+        raise InvalidCrcTokenError("Malformed crc_token")
     return {"response_token": _sign(settings.x_api_consumer_secret, crc_token.encode())}
 
 
@@ -125,7 +142,7 @@ async def receive_account_activity(request: Request, db: DB) -> dict:
     if not settings.x_api_consumer_secret or not settings.x_bot_user_id:
         # An empty x_bot_user_id would silently drop every event; 503 so a
         # misconfigured deployment is loud.
-        raise HTTPException(status_code=503, detail="X webhook credentials not configured")
+        raise WebhookNotConfiguredError("X webhook credentials not configured")
     # The body-size middleware already 413'd anything over ``MAX_BODY_BYTES``.
     raw = await request.body()
     provided = request.headers.get(_SIGNATURE_HEADER, "")
@@ -134,7 +151,7 @@ async def receive_account_activity(request: Request, db: DB) -> dict:
     if not hmac.compare_digest(
         provided.encode("utf-8", "surrogateescape"), expected.encode("ascii")
     ):
-        raise HTTPException(status_code=401, detail="Invalid webhook signature")
+        raise InvalidWebhookSignatureError("Invalid webhook signature")
     try:
         payload = json.loads(raw)
     except ValueError:

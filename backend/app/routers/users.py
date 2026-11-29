@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, File, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.constants import MAX_PAGE_SIZE
@@ -37,7 +37,7 @@ def _get_live_user_or_404(db: Session, username: str) -> User:
     """Unknown and soft-deleted both 404 so the URL space isn't a soft-delete oracle."""
     user = users_service.get_live_by_username(db, username)
     if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise users_service.UserNotFoundError("User not found")
     return user
 
 
@@ -47,9 +47,7 @@ def update_my_profile(
     request: Request, body: UserUpdate, db: DB, current_user: CurrentUser
 ) -> User:
     """Edit your own profile."""
-    users_service.apply_profile_update(current_user, body)
-    db.commit()
-    return current_user
+    return users_service.update_profile(db, user=current_user, body=body)
 
 
 # Ahead of the ``/{username}`` routes so ``/me/avatar`` isn't read as a
@@ -84,9 +82,7 @@ def update_my_preferences(
     request: Request, body: UserPreferencesUpdate, db: DB, current_user: CurrentUser
 ) -> UserPreferencesRead:
     """Change some of your preferences; omitted fields keep their value."""
-    result = preferences_service.update_preferences(db, user=current_user, body=body)
-    db.commit()
-    return result
+    return preferences_service.update_preferences(db, user=current_user, body=body)
 
 
 @router.get("/me/invite-codes", response_model=SponsoredInviteCodeList)
@@ -167,7 +163,7 @@ def get_user_cases(
         cursor=decode_cursor(cursor),
     )
     rows = paged(request, response, window, size, lambda r: encode_cursor(r.created_at, r.id))
-    return cases_service.build_case_reads(db, rows)
+    return cases_service.build_case_reads(db, rows, viewer=current_user)
 
 
 @router.get("/{username}/organizations", response_model=list[OrganizationMembershipRead])
@@ -243,10 +239,7 @@ def get_user_following(
 def follow_user(request: Request, username: str, db: DB, current_user: CurrentUser) -> None:
     """Follow another analyst."""
     target = _get_live_user_or_404(db, username)
-    if target.id == current_user.id:
-        raise HTTPException(status_code=400, detail="Cannot follow yourself")
     social.follow_user(db, follower_id=current_user.id, followed_user=target)
-    db.commit()
 
 
 @router.delete("/{username}/follow", status_code=status.HTTP_204_NO_CONTENT)
@@ -255,4 +248,3 @@ def unfollow_user(request: Request, username: str, db: DB, current_user: Current
     """Unfollow an analyst."""
     target = _get_live_user_or_404(db, username)
     social.unfollow_user(db, follower_id=current_user.id, followed_user=target)
-    db.commit()

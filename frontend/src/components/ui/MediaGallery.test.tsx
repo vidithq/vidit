@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { mediaItem } from "@/test/media";
@@ -27,10 +27,10 @@ describe("MediaGallery", () => {
 
   // A video tile is the shared player: its bar owns play, scrub, download and
   // expand (`onExpand`). The bar download shares the name, hence the count.
-  it("plays a video tile in the shared player, with no floating tile controls", () => {
+  it("plays a video tile in the shared player, with no floating tile controls", async () => {
     const { container } = render(<MediaGallery media={VIDEO} alt="A clip" />);
 
-    expect(container.querySelector("media-controller")).not.toBeNull();
+    await waitFor(() => expect(container.querySelector("media-controller")).not.toBeNull());
     expect(container.querySelector("video[controls]")).toBeNull();
     expect(screen.queryByRole("button", { name: /^View image/ })).toBeNull();
     expect(
@@ -38,11 +38,11 @@ describe("MediaGallery", () => {
     ).not.toBeNull();
   });
 
-  it("opens the viewer from a video tile's expand control", () => {
+  it("opens the viewer from a video tile's expand control", async () => {
     render(<MediaGallery media={VIDEO} alt="A clip" />);
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand video" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Expand video" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 

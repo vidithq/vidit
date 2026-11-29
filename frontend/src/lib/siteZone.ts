@@ -97,7 +97,7 @@ function foldsBack(a: Position, b: Position, c: Position): boolean {
 /** True when the closed ring is not a simple polygon, the shape the API refuses as `invalid_zone`:
  *  two edges that do not follow each other share a point (a crossing, a corner on another edge,
  *  or a collinear overlap), or two that do follow each other fold back. A corner repeated in a row
- *  counts once. Mirrors backend shapely `is_valid` in `services/sites.zone_shape`; change both. */
+ *  counts once. Mirrors backend shapely `is_valid` in `services/sites/reads.py::zone_shape`; change both. */
 export function zoneSelfIntersects(vertices: Position[]): boolean {
   const ring = vertices.filter((v, i) => {
     const previous = vertices[(i + vertices.length - 1) % vertices.length];

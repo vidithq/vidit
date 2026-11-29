@@ -69,6 +69,7 @@ from app.services.case_reads import (
     build_case_reads,
     has_showable_item,
     visible_cases,
+    visible_source_predicate,
 )
 from app.services.event_filters import (
     EventFilters,
@@ -418,7 +419,12 @@ def _case_candidates(parsed: _Query | None, filters: EventFilters) -> Select[Any
         criteria.append(
             or_(
                 has_showable_item(*taxonomy_predicates(tag=filters.tag)),
-                Case.sources.any(Source.tags.any(Tag.name.in_(filters.tag))),
+                Case.sources.any(
+                    and_(
+                        visible_source_predicate(None),
+                        Source.tags.any(Tag.name.in_(filters.tag)),
+                    )
+                ),
             )
         )
     if filters.author:

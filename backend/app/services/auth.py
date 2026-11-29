@@ -7,11 +7,12 @@ import uuid
 from datetime import UTC, datetime
 from urllib.parse import urlencode
 
-from fastapi import BackgroundTasks, HTTPException
+from fastapi import BackgroundTasks
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import SessionLocal
+from app.errors import CodedError, NotAuthenticatedError
 from app.models.audit_log import (
     ACTION_FAILED_LOGIN,
     ACTION_LOGIN,
@@ -39,6 +40,21 @@ from app.services.security import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class InvalidCredentialsError(CodedError):
+    code = "invalid_credentials"
+    status_code = 401
+
+
+class InvalidResetTokenError(CodedError):
+    code = "invalid_reset_token"
+    status_code = 400
+
+
+class IncorrectPasswordError(CodedError):
+    code = "incorrect_password"
+    status_code = 400
 
 
 def _token_link(path: str, token: str) -> str:
@@ -131,7 +147,7 @@ def login(db: Session, *, email_address: str, password: str) -> tuple[User, str]
             user_id=user.id if user is not None and user.is_live else None,
         )
         db.commit()
-        raise HTTPException(status_code=401, detail="Invalid email or password")
+        raise InvalidCredentialsError("Invalid email or password")
 
     maybe_promote_admin(user)
     jwt_token = sign_in(db, user, action=ACTION_LOGIN)
@@ -199,13 +215,13 @@ def forgot_password(db: Session, *, email_address: str, background_tasks: Backgr
 def reset_password(db: Session, *, raw_token: str, new_password: str) -> None:
     row = password_reset_tokens.consume(db, raw_token)
     if row is None:
-        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+        raise InvalidResetTokenError("Invalid or expired reset token")
 
     user = lock_row(db, User, User.id == row.user_id).first()
     if user is None or not user.is_live:
         # ``consume`` already burned the token; roll back so it isn't persisted without rotating.
         db.rollback()
-        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+        raise InvalidResetTokenError("Invalid or expired reset token")
 
     set_password(db, user, new_password, action=ACTION_PASSWORD_RESET_COMPLETED)
 
@@ -220,9 +236,9 @@ def change_password(
 ) -> str:
     locked = lock_row(db, User, User.id == user.id).first()
     if locked is None or not locked.is_live:
-        raise HTTPException(status_code=401, detail="Not authenticated")
+        raise NotAuthenticatedError("Not authenticated")
     if not verify_password(current_password, locked.password_hash):
-        raise HTTPException(status_code=400, detail="Current password is incorrect")
+        raise IncorrectPasswordError("Current password is incorrect")
 
     notice = email.password_changed_email(to=locked.email)
     what = f"password changed notification for user_id={locked.id}"

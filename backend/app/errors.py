@@ -48,3 +48,23 @@ class EventNotFoundError(EventError):
 
     code = "event_not_found"
     status_code = 404
+
+
+class NotAuthenticatedError(CodedError):
+    code = "not_authenticated"
+    status_code = 401
+
+
+class NotAuthorizedError(CodedError):
+    code = "not_authorized"
+    status_code = 403
+
+
+class OrganizationNotFoundError(CodedError):
+    code = "organization_not_found"
+    status_code = 404
+
+
+class VersionNotFoundError(CodedError):
+    code = "version_not_found"
+    status_code = 404

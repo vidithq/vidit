@@ -16,11 +16,13 @@ const UNPLACED: CSSProperties = { position: "fixed", visibility: "hidden" };
  * can't clip it. Callers spread `wrapperProps` / `anchorProps` / `popoverProps` on their own
  * markup.
  *
- * `shown` holds it open whatever the pointer does (a copy's confirmation). */
+ * `shown` holds it open whatever the pointer does (a copy's confirmation); `hidden` suppresses
+ * it while another popup owns the control (a button's open menu), so measurement, ResizeObserver
+ * and dismiss listeners attach only when the popover actually mounts. */
 export function usePinnedPopover<
   Popover extends HTMLElement = HTMLSpanElement,
   Anchor extends HTMLElement = HTMLButtonElement,
->({ shown = false }: { shown?: boolean } = {}) {
+>({ shown = false, hidden = false }: { shown?: boolean; hidden?: boolean } = {}) {
   const [pinned, setPinned] = useState(false);
   const [hovered, setHovered] = useState(false);
   const wrapperRef = useRef<HTMLSpanElement>(null);
@@ -28,7 +30,7 @@ export function usePinnedPopover<
   const popoverRef = useRef<Popover>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const open = pinned || hovered || shown;
+  const open = !hidden && (pinned || hovered || shown);
 
   // The one dismissal, used by the effect below and by callers (a menu item that acts and closes).
   const close = useCallback(() => {

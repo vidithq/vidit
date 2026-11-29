@@ -1,4 +1,5 @@
 import { render, screen, fireEvent } from "@testing-library/react";
+import Image from "next/image";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GraphicContentGate } from "./GraphicContentGate";
@@ -13,7 +14,7 @@ describe("GraphicContentGate", () => {
   it("hides the media behind a confirmation until the reader answers", () => {
     render(
       <GraphicContentGate>
-        <img src="/media/a.jpg" alt="A street corner" />
+        <Image src="/media/a.jpg" alt="A street corner" width={100} height={100} />
       </GraphicContentGate>,
     );
 
@@ -29,10 +30,10 @@ describe("GraphicContentGate", () => {
     render(
       <>
         <GraphicContentGate>
-          <img src="/media/a.jpg" alt="First" />
+          <Image src="/media/a.jpg" alt="First" width={100} height={100} />
         </GraphicContentGate>
         <GraphicContentGate variant="compact">
-          <img src="/media/b.jpg" alt="Second" />
+          <Image src="/media/b.jpg" alt="Second" width={100} height={100} />
         </GraphicContentGate>
       </>,
     );
@@ -50,14 +51,14 @@ describe("GraphicContentGate", () => {
   it("starts revealed for an instance mounted after the confirmation", () => {
     render(
       <GraphicContentGate>
-        <img src="/media/a.jpg" alt="First" />
+        <Image src="/media/a.jpg" alt="First" width={100} height={100} />
       </GraphicContentGate>,
     );
     fireEvent.click(screen.getByRole("button", { name: REVEAL }));
 
     render(
       <GraphicContentGate variant="compact">
-        <img src="/media/c.jpg" alt="Later" />
+        <Image src="/media/c.jpg" alt="Later" width={100} height={100} />
       </GraphicContentGate>,
     );
 
@@ -74,7 +75,7 @@ describe("GraphicContentGate", () => {
 
     render(
       <FreshGate>
-        <img src="/media/a.jpg" alt="Blocked storage" />
+        <Image src="/media/a.jpg" alt="Blocked storage" width={100} height={100} />
       </FreshGate>,
     );
 

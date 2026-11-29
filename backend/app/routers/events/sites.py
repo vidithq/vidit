@@ -8,7 +8,7 @@ from app.dependencies import DB, CurrentUser, OptionalUser
 from app.ratelimit import authenticated_read_quota, limiter
 from app.schemas.site import EventSiteLinkCreate, EventSiteLinkRead
 from app.services import sites as sites_service
-from app.services.events.queries import resolve_live_event, resolve_readable_event
+from app.services.events.queries import resolve_readable_event
 
 router = APIRouter()
 
@@ -34,9 +34,8 @@ def link_site(
     current_user: CurrentUser,
 ) -> EventSiteLinkRead:
     """Link your published event to a site, or change the effect of its link (idempotent)."""
-    geo = resolve_live_event(db, event_id)
     return sites_service.link_event(
-        db, event=geo, user=current_user, site_id=body.site_id, effect=body.effect
+        db, event_id=event_id, user=current_user, site_id=body.site_id, effect=body.effect
     )
 
 
@@ -50,5 +49,4 @@ def unlink_site(
     current_user: CurrentUser,
 ) -> None:
     """Remove your event's link to a site (owner only). Idempotent (204)."""
-    geo = resolve_live_event(db, event_id)
-    sites_service.unlink_event(db, event=geo, user=current_user, site_id=site_id)
+    sites_service.unlink_event(db, event_id=event_id, user=current_user, site_id=site_id)

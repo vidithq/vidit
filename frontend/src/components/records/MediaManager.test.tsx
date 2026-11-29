@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Media } from "@/types";
 import { MediaManager } from "./MediaManager";
@@ -23,5 +23,19 @@ describe("MediaManager", () => {
 
     expect(screen.getByText("File unavailable")).toBeInTheDocument();
     expect(container.querySelector("video")).toBeNull();
+  });
+
+  it("creates an object URL preview for a staged File and revokes it on unmount", () => {
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:staged-photo");
+    const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const staged = new File(["bytes"], "photo.jpg", { type: "image/jpeg" });
+
+    const { unmount } = render(<MediaManager file={staged} />);
+    const img = screen.getByAltText("photo.jpg");
+    expect(img).toHaveAttribute("src", "blob:staged-photo");
+    expect(createUrl).toHaveBeenCalledWith(staged);
+
+    unmount();
+    expect(revokeUrl).toHaveBeenCalledWith("blob:staged-photo");
   });
 });

@@ -58,9 +58,10 @@ function place(
  * `maxHeight` caps the height at the room on the chosen side, and the side is chosen against the
  * cap rather than the measured height, so a list that grows as it filters does not flip.
  *
- * Measured on every frame while open, since the anchor moves without a scroll or a resize event
- * when the page shifts around it. Undefined until measured for each opening, which also keeps a
- * portal out of the server render. The object stays the same while the numbers do.
+ * Measured synchronously on open, then updated on scroll (capture phase across scrolling
+ * ancestors), window resize, and ResizeObserver changes to the anchor or floating element,
+ * coalesced to one animation frame per burst. Undefined until measured for each opening, which
+ * also keeps a portal out of the server render. The object stays the same while the numbers do.
  */
 export function useAnchoredPosition({
   open,
@@ -79,7 +80,7 @@ export function useAnchoredPosition({
   useLayoutEffect(() => {
     if (!open) return;
     let last: Placement | undefined;
-    let frame = 0;
+    let frame: number | null = null;
     const update = (commit: (apply: () => void) => void) => {
       const anchor = anchorRef.current;
       if (!anchor) return;
@@ -93,15 +94,36 @@ export function useAnchoredPosition({
       last = next;
       commit(() => setStyle({ position: "fixed", ...next }));
     };
+
     update((apply) => apply());
-    // Flushed at once, so a follow paints in the frame it was measured in, not one frame late.
-    const follow = () => {
-      update(flushSync);
-      frame = requestAnimationFrame(follow);
+
+    const schedule = () => {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        // Flushed at once, so a reposition paints in the frame it was measured in.
+        update(flushSync);
+      });
     };
-    frame = requestAnimationFrame(follow);
+
+    const scrollOptions: AddEventListenerOptions = { capture: true, passive: true };
+    window.addEventListener("scroll", schedule, scrollOptions);
+    window.addEventListener("resize", schedule, { passive: true });
+
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(schedule);
+      const anchor = anchorRef.current;
+      const floating = floatingRef?.current;
+      if (anchor) observer.observe(anchor);
+      if (floating && floating !== anchor) observer.observe(floating);
+    }
+
     return () => {
-      cancelAnimationFrame(frame);
+      if (frame !== null) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule, scrollOptions);
+      window.removeEventListener("resize", schedule);
+      observer?.disconnect();
       setStyle(undefined);
     };
   }, [open, anchorRef, floatingRef, align, matchWidth, maxHeight]);

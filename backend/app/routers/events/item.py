@@ -2,9 +2,10 @@
 
 import uuid
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
+from app.errors import VersionNotFoundError
 from app.models.event import EventVersion
 from app.ratelimit import authenticated_read_quota, limiter
 from app.routers._pagination import paged
@@ -43,10 +44,9 @@ def update_event_request(
     db: DB,
 ):
     """Correct an open request, overwriting it in place (owner-only)."""
-    geo = events_service.resolve_live_event(db, event_id)
     edited = events_service.update_request(
         db,
-        geo=geo,
+        event_id=event_id,
         current_user=current_user,
         form=body,
         lat=body.lat,
@@ -65,10 +65,9 @@ def save_event_version(
     db: DB,
 ):
     """Publish a request or a detection, or correct a published event, filing a version."""
-    geo = events_service.resolve_live_event(db, event_id)
     edited = events_service.save_version(
         db,
-        geo=geo,
+        event_id=event_id,
         current_user=current_user,
         form=body,
         lat=body.lat,
@@ -120,7 +119,7 @@ def get_event_version(
     geo = events_service.resolve_readable_event(db, event_id, current_user)
     row = versions_service.get_version(db, EventVersion, geo.id, version_no)
     if row is None:
-        raise HTTPException(status_code=404, detail="Version not found")
+        raise VersionNotFoundError("Version not found")
     return events_service.build_version_read(row)
 
 
@@ -143,8 +142,7 @@ def close_event(
     db: DB,
 ):
     """Close an event: withdraw, reject or retract it (owner-only)."""
-    geo = events_service.resolve_live_event(db, event_id)
     closed = events_service.close(
-        db, geo=geo, current_user=current_user, close_reason=body.close_reason
+        db, event_id=event_id, current_user=current_user, close_reason=body.close_reason
     )
     return events_service.serialize_event(db, closed)

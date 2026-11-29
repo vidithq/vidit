@@ -1,4 +1,5 @@
 import { render, screen, fireEvent } from "@testing-library/react";
+import Image from "next/image";
 import { describe, expect, it, vi } from "vitest";
 
 import { FileManager, type FileManagerItem } from "./FileManager";
@@ -12,7 +13,7 @@ describe("FileManager", () => {
   it("renders a non-viewable item's content directly, with no view button", () => {
     const item: FileManagerItem = {
       key: "a",
-      content: <img alt="plain" src="/a.jpg" />,
+      content: <Image alt="plain" src="/a.jpg" width={100} height={100} />,
     };
     render(<FileManager {...baseProps} item={item} />);
     expect(screen.getByAltText("plain")).toBeInTheDocument();
@@ -22,8 +23,8 @@ describe("FileManager", () => {
   it("opens the lightbox with the item's viewContent on tile click, and closes on the close button", () => {
     const item: FileManagerItem = {
       key: "a",
-      content: <img alt="thumb" src="/a-thumb.jpg" />,
-      viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
+      content: <Image alt="thumb" src="/a-thumb.jpg" width={100} height={100} />,
+      viewContent: <Image alt="enlarged" src="/a-hero.jpg" width={400} height={400} />,
       viewLabel: "View image",
     };
     render(<FileManager {...baseProps} item={item} />);
@@ -42,8 +43,8 @@ describe("FileManager", () => {
   it("closes the lightbox on Escape", () => {
     const item: FileManagerItem = {
       key: "a",
-      content: <img alt="thumb" src="/a-thumb.jpg" />,
-      viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
+      content: <Image alt="thumb" src="/a-thumb.jpg" width={100} height={100} />,
+      viewContent: <Image alt="enlarged" src="/a-hero.jpg" width={400} height={400} />,
     };
     render(<FileManager {...baseProps} item={item} />);
     fireEvent.click(screen.getByRole("button", { name: "View" }));
@@ -57,8 +58,8 @@ describe("FileManager", () => {
     const onRemove = vi.fn();
     const item: FileManagerItem = {
       key: "a",
-      content: <img alt="thumb" src="/a-thumb.jpg" />,
-      viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
+      content: <Image alt="thumb" src="/a-thumb.jpg" width={100} height={100} />,
+      viewContent: <Image alt="enlarged" src="/a-hero.jpg" width={400} height={400} />,
       onRemove,
       removeLabel: "Remove media",
     };
@@ -75,8 +76,8 @@ describe("FileManager", () => {
   it("covers a gated item and keeps its lightbox shut until the reader confirms", () => {
     const item: FileManagerItem = {
       key: "a",
-      content: <img alt="thumb" src="/a-thumb.jpg" />,
-      viewContent: <img alt="enlarged" src="/a-hero.jpg" />,
+      content: <Image alt="thumb" src="/a-thumb.jpg" width={100} height={100} />,
+      viewContent: <Image alt="enlarged" src="/a-hero.jpg" width={400} height={400} />,
       viewLabel: "View image",
       gated: true,
     };

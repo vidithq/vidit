@@ -128,7 +128,7 @@ Non-2xx responses return one of three shapes under `detail`. The frontend client
 |---|---|---|
 | Typed envelope | `{"detail": {"code": "<stable_id>", "message": "<prose>", "errors": [...]}}` | Service [`CodedError`](../backend/app/errors.py) subclasses, auth/allowlist guards, body-size cap, and rate limiter (`errors` is optional and present on structured failures such as `invalid_osa_document`) |
 | Validation array | `{"detail": [{"loc": [...], "msg": "...", "type": "..."}]}` | FastAPI `RequestValidationError` (422); `validation_error_handler` strips `input` so rejected passwords are never echoed |
-| Plain string | `{"detail": "CSRF token missing or invalid"}` | Direct `HTTPException` or CSRF middleware |
+| Plain string | `{"detail": "CSRF token missing or invalid"}` | CSRF middleware |
 
 **`ErrorCode` catalog rule.** Branch on `code`, not on `message`. [`app/main.py::error_codes()`](../backend/app/main.py) collects every declared `CodedError` code (including `instance_codes`), `ArchiveIntakeError` code, and HTTP-layer auth/throttle code into the OpenAPI `ErrorCode` enum and `CodedErrorResponse` schema. Adding a typed error in the backend automatically exposes it to `frontend/src/lib/api-types.ts`.
 

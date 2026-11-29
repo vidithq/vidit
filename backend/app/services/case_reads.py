@@ -7,18 +7,20 @@ from collections.abc import Sequence
 from datetime import date, datetime, time
 from typing import Any, NamedTuple
 
-from sqlalchemy import ColumnElement, func, select, union
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select, union
+from sqlalchemy.orm import Session, aliased
 
 from app.models.case import Case, CaseEvent, CaseSource
-from app.models.event import Event
+from app.models.event import STATUS_GEOLOCATED, Event
 from app.models.media import Media
-from app.models.source import EventSource, source_tags
+from app.models.site import Site
+from app.models.source import EventSource, Source, source_tags
 from app.models.tag import Tag, event_tags
 from app.models.user import User
 from app.schemas.case import CaseCoverTile, CaseRead
 from app.schemas.tag import TagRead
-from app.services.event_filters import collectable_events
+from app.services.event_filters import collectable_events, credited_to, visible_events
+from app.services.sites.reads import visible_sites
 from app.services.thumbnails import has_thumbnail, thumbnail_candidates, thumbnail_loads
 
 # Stand-ins for a missing date and hour: keep order NULLS LAST and keyset comparisons single-tuple.
@@ -58,12 +60,12 @@ def cursor_values(event: Event) -> tuple[date, time, datetime, uuid.UUID]:
     )
 
 
-def visible_cases() -> tuple[ColumnElement[bool], ...]:
+def visible_cases(model: Any = Case) -> tuple[ColumnElement[bool], ...]:
     """Not withheld, not deleted by its owner pending a report, and owned by a live account."""
     return (
-        Case.hidden_at.is_(None),
-        Case.deleted_at.is_(None),
-        Case.owner.has(User.deleted_at.is_(None)),
+        model.hidden_at.is_(None),
+        model.deleted_at.is_(None),
+        model.owner.has(User.deleted_at.is_(None)),
     )
 
 
@@ -102,13 +104,99 @@ def stats_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Cas
     }
 
 
-def source_counts_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
-    """Count collected sources linked to each case."""
+def visible_source_predicate(
+    viewer: User | None,
+    *,
+    allow_removed_for_owner: bool = False,
+) -> ColumnElement[bool]:
+    """SQL predicate for a ``Source`` row readable by ``viewer``.
+
+    A source originated by an event or a site keeps that record's visibility rules even when
+    attached to a public case, so hiding or soft-deleting the originating event or site
+    immediately filters the source out of every case read and export.
+    """
+    has_event = exists().where(EventSource.source_id == Source.id)
+    if viewer is not None and viewer.is_admin:
+        live_event = exists().where(
+            EventSource.source_id == Source.id,
+            EventSource.event_id == Event.id,
+            Event.deleted_at.is_(None),
+        )
+        admin_visible = or_(~has_event, live_event)
+        return (
+            admin_visible
+            if allow_removed_for_owner
+            else and_(Source.removed_at.is_(None), admin_visible)
+        )
+
+    event_cond = and_(
+        *visible_events(),
+        or_(Event.status == STATUS_GEOLOCATED, credited_to([viewer.id]))
+        if viewer is not None
+        else Event.status == STATUS_GEOLOCATED,
+    )
+    via_event = exists().where(
+        EventSource.source_id == Source.id,
+        EventSource.event_id == Event.id,
+        event_cond,
+    )
+
+    site_public = and_(*visible_sites())
+    site_owner = (
+        and_(Site.hidden_at.is_(None), Site.owner_id == viewer.id) if viewer is not None else None
+    )
+    live_site = or_(site_public, site_owner) if site_owner is not None else site_public
+    site_cond = (
+        or_(
+            and_(Source.removed_at.is_(None), live_site),
+            and_(Source.removed_at.is_not(None), site_owner),
+        )
+        if allow_removed_for_owner and site_owner is not None
+        else and_(Source.removed_at.is_(None), live_site)
+    )
+    via_site = and_(
+        Source.site_id.is_not(None),
+        exists().where(Site.id == Source.site_id, site_cond),
+    )
+
+    # Explicit aliases prevent SQLAlchemy from correlating against outer Case / CaseSource joins.
+    case_source_alias = aliased(CaseSource)
+    case_alias = aliased(Case)
+    case_visible = and_(*visible_cases(case_alias))
+    case_cond = (
+        or_(
+            case_visible,
+            and_(
+                case_alias.hidden_at.is_(None),
+                case_alias.deleted_at.is_(None),
+                case_alias.owner_id == viewer.id,
+            ),
+        )
+        if viewer is not None
+        else case_visible
+    )
+    via_standalone_case = and_(
+        Source.site_id.is_(None),
+        ~has_event,
+        exists().where(
+            case_source_alias.source_id == Source.id,
+            case_source_alias.case_id == case_alias.id,
+            case_cond,
+        ),
+    )
+    return or_(via_event, via_site, via_standalone_case)
+
+
+def source_counts_for(
+    db: Session, case_ids: Sequence[uuid.UUID], *, viewer: User | None = None
+) -> dict[uuid.UUID, int]:
+    """Count visible collected sources linked to each case."""
     if not case_ids:
         return {}
     rows = (
         db.query(CaseSource.case_id, func.count(CaseSource.source_id))
-        .filter(CaseSource.case_id.in_(case_ids))
+        .join(Source, Source.id == CaseSource.source_id)
+        .filter(CaseSource.case_id.in_(case_ids), visible_source_predicate(viewer))
         .group_by(CaseSource.case_id)
         .all()
     )
@@ -174,14 +262,17 @@ def cover_tiles_for(
     return tiles
 
 
-def tags_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[TagRead]]:
-    """Union of collected sources' tags and collectable events'/sources' tags, ordered by name."""
+def tags_for(
+    db: Session, case_ids: Sequence[uuid.UUID], *, viewer: User | None = None
+) -> dict[uuid.UUID, list[TagRead]]:
+    """Union of visible collected sources' tags and collectable events'/sources' tags, ordered by name."""
     if not case_ids:
         return {}
     collected_source_tags = (
         select(CaseSource.case_id, source_tags.c.tag_id)
+        .join(Source, Source.id == CaseSource.source_id)
         .join(source_tags, source_tags.c.source_id == CaseSource.source_id)
-        .where(CaseSource.case_id.in_(case_ids))
+        .where(CaseSource.case_id.in_(case_ids), visible_source_predicate(viewer))
     )
     event_item_tags = (
         select(CaseEvent.case_id, event_tags.c.tag_id)
@@ -209,12 +300,14 @@ def tags_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, list
     return tags
 
 
-def build_case_reads(db: Session, cases: Sequence[Case]) -> list[CaseRead]:
+def build_case_reads(
+    db: Session, cases: Sequence[Case], *, viewer: User | None = None
+) -> list[CaseRead]:
     case_ids = [case.id for case in cases]
     stats = stats_for(db, case_ids)
-    source_counts = source_counts_for(db, case_ids)
+    source_counts = source_counts_for(db, case_ids, viewer=viewer)
     tiles = cover_tiles_for(db, case_ids)
-    tags = tags_for(db, case_ids)
+    tags = tags_for(db, case_ids, viewer=viewer)
     reads: list[CaseRead] = []
     for case in cases:
         row_stats = stats.get(case.id, EMPTY_STATS)
