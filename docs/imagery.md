@@ -41,7 +41,7 @@ flowchart LR
   warnings --> read
 ```
 
-The list, the shape checks and the credits live in [`services/imagery.py`](../backend/app/services/imagery.py). The event form reads them through [`POST /sources/check`](api.md#post-sourcescheck), every [`SourceRead`](api.md#get-eventsid) carries the warnings, and the import's [context hosts](ingestion.md#context-hosts) take their imagery rows from the same list.
+The list, the shape checks and the credits live in [`services/imagery.py`](../backend/app/services/imagery.py). The event form reads them through `POST /sources/check` ([OpenAPI contract](api.md#openapi-contract)), every `SourceRead` carries the [warnings](api.md#imagery-warnings), and the import's [context hosts](ingestion.md#context-hosts) take their imagery rows from the same list.
 
 ## Providers
 
@@ -107,6 +107,6 @@ A short link stops working when its service closes, so the source stores the exp
 
 `source_warnings` reads a source's kind, its `captured_at` and each link with whether it carries an archived copy. It answers nothing for a kind other than `satellite` and `aircraft`. Each link adds at most one warning: a short link, a provider no reader can reopen, or a permalink of the wrong shape. The source adds `provider_unknown` when a link sits on an unlisted host without an archived copy and no other link reopens the image, then `capture_date_missing` without a capture date. [`api.md`](api.md#imagery-warnings) lists the codes.
 
-A warning never blocks the write or the publication of an event. Vidit encourages the rigour without requiring it. A [site's source](data-model.md#sites) is the exception: a site's sources are only worth what a reader can reopen, so `services/sites` refuses a site source when `can_reopen` finds no link to a reopenable provider and no unlisted link with an archived copy ([`imagery_not_reopenable`](api.md#post-sitesidsources)).
+A warning never blocks the write or the publication of an event. Vidit encourages the rigour without requiring it. A [site's source](api.md#sites) is the exception: a site's sources are only worth what a reader can reopen, so `services/sites` refuses a site source when `can_reopen` finds no link to a reopenable provider and no unlisted link with an archived copy (`imagery_not_reopenable`, see [`api.md`](api.md#imagery-warnings)).
 
 The source model has no credit field, so the form shows each provider's credit as help beside its link instead of warning about a missing credit.

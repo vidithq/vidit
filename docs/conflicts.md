@@ -1,6 +1,6 @@
 # Conflict referential sync
 
-The conflicts an event can be tagged with are not user-created. They live in the [`conflicts`](data-model.md#conflicts) table, fed from two external sources by [`conflict_sync.py`](../backend/app/services/conflict_sync.py) and [`seed_conflicts.py`](../backend/scripts/seed_conflicts.py).
+The conflicts an event can be tagged with are not user-created. They live in the [`conflicts`](data-model.md#schema-overview) table, fed from two external sources by [`conflict_sync.py`](../backend/app/services/conflict_sync.py) and [`seed_conflicts.py`](../backend/scripts/seed_conflicts.py).
 
 ```mermaid
 flowchart LR
@@ -69,6 +69,6 @@ Each paragraph below takes one node of the diagram, and the two runners are name
 
 ## See also
 
-- [`data-model.md`](data-model.md#conflicts) for the `conflicts` / `event_conflicts` columns.
-- [`api.md`](api.md#get-conflicts) for the referential on the wire.
+- [`data-model.md`](data-model.md#schema-overview) and [`models/conflict.py`](../backend/app/models/conflict.py) for the `conflicts` and `event_conflicts` tables.
+- [`api.md`](api.md#openapi-contract) for the OpenAPI reference of `GET /conflicts`.
 - [`engineering.md`](engineering.md#backend-roles) for the other backend roles and their schedules.

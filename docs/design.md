@@ -72,7 +72,7 @@ The interface stays spare by default and reveals detail on demand, without dashb
 
 ## Theme
 
-Dark is the default theme (`data-theme="light"` selects light), using uniform backgrounds, opaque panels, and one warm accent. [`attributePreference.ts`](../frontend/src/lib/attributePreference.ts) caches display choices per account in `localStorage` and stamps attributes on `<html>`, while [`globals.css`](../frontend/src/app/globals.css) remaps `neutral-*`, `red`, `amber`, and sets `color-scheme`. Two canvas consumers read hex from [`lib/palette.ts`](../frontend/src/lib/palette.ts): the basemap and map markers. Account preferences ([`PATCH /users/me/preferences`](api.md#patch-usersmepreferences)) override browser-cached values on sign-in.
+Dark is the default theme (`data-theme="light"` selects light), using uniform backgrounds, opaque panels, and one warm accent. [`preferences.ts`](../frontend/src/lib/preferences.ts) caches display choices per account in `localStorage` and stamps attributes on `<html>`, while [`globals.css`](../frontend/src/app/globals.css) remaps `neutral-*`, `red`, `amber`, and sets `color-scheme`. Two canvas consumers read hex from [`lib/palette.ts`](../frontend/src/lib/palette.ts): the basemap and map markers. Account preferences (`PATCH /users/me/preferences`, see [OpenAPI contract](api.md#openapi-contract)) override browser-cached values on sign-in.
 
 ## Colour palette
 

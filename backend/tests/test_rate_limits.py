@@ -1,22 +1,21 @@
-"""Behavioral tests for the shared slowapi limiter.
+"""Behavioral and invariant tests for the shared slowapi limiter.
 
 conftest's autouse `_disable_rate_limiter` turns the limiter off; these
 re-enable it via `live_limiter`. Each test keys its bucket on a unique
 X-Forwarded-For IP, so buckets don't bleed between tests.
 
-The docs/api.md -> Rate limits tests compare that section with the limits the routes
-carry, so a decorator the docs miss, or a documented limit no route carries, fails here.
-`_READ_LIMITS` and `_DOCUMENTED_LIMITS` send N+1 requests to the limits they pin.
+Code-level invariant tests inspect `app.routes` and `app.ratelimit` directly so every
+decorated limit parses cleanly, uses a known scope, and protects critical public,
+auth, upload, and write endpoints. `_READ_LIMITS` and `_DOCUMENTED_LIMITS` send N+1
+requests to the limits they pin.
 """
 
 from __future__ import annotations
 
-import fnmatch
-import re
 import uuid
-from pathlib import Path
 from typing import Any, NamedTuple
 
+import limits as rate_limits
 import pytest
 from fastapi.routing import APIRoute
 from slowapi.wrappers import Limit
@@ -197,80 +196,79 @@ def test_quota_registers_after_the_per_ip_limit(route):
     assert scopes == ["", AUTHENTICATED_READ_SCOPE]
 
 
-# docs/api.md -> Rate limits is the one statement of each limit: its table and its quota list
-# must name exactly the routes the code decorates, with the same limits.
+_VALID_SCOPES = frozenset({"", AUTHENTICATED_READ_SCOPE})
 
-_API_DOC = Path(__file__).resolve().parents[2] / "docs" / "api.md"
-_METHOD = re.compile(r"^(GET|POST|PUT|PATCH|DELETE)$")
-_DOC_LIMIT = re.compile(r"(\d+)/(min|hour)")
-
-
-def _rate_limit_section() -> tuple[str, str]:
-    text = _API_DOC.read_text()
-    section = text.split("\n## Rate limits\n", 1)[1].split("\n## ", 1)[0]
-    table, quota = section.split("\n### Per-user read quota\n", 1)
-    return table, quota
-
-
-def _doc_routes(cell: str, default_method: str | None = None) -> list[tuple[str, str]]:
-    """The (method, path pattern) pairs a cell names: `PUT`/`DELETE /x` names two, and a bare
-    path takes `default_method`. Path parameters become `{}`, `*` stays a wildcard."""
-    routes: list[tuple[str, str]] = []
-    pending: list[str] = []
-    for token in re.findall(r"`([^`]+)`", cell):
-        if _METHOD.match(token):
-            pending.append(token)
-            continue
-        method, _, path = token.rpartition(" ")
-        methods = [*pending, method] if method else [default_method or ""]
-        pending = []
-        pattern = "/api/v1" + re.sub(r"\{[^}]+\}", "{}", path)
-        routes.extend((m, pattern) for m in methods)
-    return routes
-
-
-def _code_key(method: str, path: str) -> tuple[str, str]:
-    return method, re.sub(r"\{[^}]+\}", "{}", path)
-
-
-def _match(patterns: dict[tuple[str, str], Any], key: tuple[str, str]) -> list[tuple[str, str]]:
-    return [p for p in patterns if p[0] == key[0] and fnmatch.fnmatchcase(key[1], p[1])]
-
-
-@pytest.mark.skipif(not _API_DOC.is_file(), reason="the docs tree is not checked out")
-def test_rate_limit_table_matches_the_decorators():
-    table, _ = _rate_limit_section()
-    documented: dict[tuple[str, str], list[str]] = {}
-    for row in table.splitlines():
-        cells = [c.strip() for c in row.strip("|").split("|")]
-        if not row.startswith("| `") or len(cells) != 2:
-            continue
-        unit = {"min": "minute", "hour": "hour"}
-        limits = [f"{n} per 1 {unit[u]}" for n, u in _DOC_LIMIT.findall(cells[1])]
-        for key in _doc_routes(cells[0]):
-            documented[key] = limits
-
-    code = {
-        _code_key(*key): [str(lim.limit) for lim in limits if lim.scope != AUTHENTICATED_READ_SCOPE]
-        for key, limits in _route_limits().items()
+_CRITICAL_LIMITED_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/api/v1/auth/login"),
+        ("POST", "/api/v1/auth/register"),
+        ("POST", "/api/v1/auth/confirm-registration"),
+        ("POST", "/api/v1/auth/resend-confirmation"),
+        ("POST", "/api/v1/auth/forgot-password"),
+        ("POST", "/api/v1/auth/reset-password"),
+        ("POST", "/api/v1/auth/change-password"),
+        ("POST", "/api/v1/auth/tokens"),
+        ("POST", "/api/v1/reports"),
+        ("GET", "/api/v1/events"),
+        ("GET", "/api/v1/events/points"),
+        ("GET", "/api/v1/search"),
+        ("POST", "/api/v1/uploads"),
+        ("POST", "/api/v1/uploads/from-link"),
+        ("POST", "/api/v1/uploads/from-proof"),
+        ("POST", "/api/v1/events"),
+        ("POST", "/api/v1/events/requests"),
+        ("POST", "/api/v1/events/{event_id}/versions"),
+        ("POST", "/api/v1/events/import-from-tweet"),
+        ("POST", "/api/v1/events/import-archive/presign"),
+        ("POST", "/api/v1/events/import-archive"),
+        ("POST", "/api/v1/osa/import"),
+        ("POST", "/api/v1/cases"),
+        ("POST", "/api/v1/sites"),
     }
-    undocumented = [key for key in code if len(_match(documented, key)) != 1]
-    assert undocumented == [], "limited routes missing from the docs/api.md table"
-    unknown = [p for p in documented if not any(_match({p: None}, key) for key in code)]
-    assert unknown == [], "docs/api.md table rows that no route carries"
-    wrong = {key: code[key] for key in code if documented[_match(documented, key)[0]] != code[key]}
-    assert wrong == {}, "limits that differ from docs/api.md"
+)
 
 
-@pytest.mark.skipif(not _API_DOC.is_file(), reason="the docs tree is not checked out")
-def test_read_quota_list_matches_the_decorators():
-    _, quota = _rate_limit_section()
-    paragraph = next(line for line in quota.splitlines() if line.startswith("`GET "))
-    documented = sorted(_doc_routes(paragraph, default_method="GET"))
-    count = re.search(r"these (\d+) read paths", quota)
-    assert count is not None
-    assert documented == sorted(_code_key(*key) for key in _QUOTA_ROUTES)
-    assert int(count.group(1)) == len(documented)
+def test_decorated_route_limits_parse_and_use_known_scopes():
+    mounted_endpoints = {
+        f"{route.endpoint.__module__}.{route.endpoint.__name__}"
+        for route in app.routes
+        if isinstance(route, APIRoute)
+    }
+    orphaned = set(app.state.limiter._route_limits) - mounted_endpoints
+    assert orphaned == set(), f"rate limits registered on unmounted handlers: {sorted(orphaned)}"
+
+    quota_items = rate_limits.parse_many(AUTHENTICATED_READ_LIMIT)
+    assert len(quota_items) == 1
+    assert quota_items[0].amount > 0 and quota_items[0].multiples > 0
+
+    decorated = _route_limits()
+    assert decorated
+    for route_key, route_limits in decorated.items():
+        assert route_limits, f"route {route_key} has an empty limit list"
+        for lim in route_limits:
+            assert lim.scope in _VALID_SCOPES, f"route {route_key} uses unknown scope {lim.scope!r}"
+            parsed = rate_limits.parse_many(str(lim.limit))
+            assert parsed, f"route {route_key} has unparseable limit {lim.limit!r}"
+            assert all(item.amount > 0 and item.multiples > 0 for item in parsed)
+
+
+def test_critical_routes_carry_explicit_rate_limits():
+    mounted_routes = {
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in route.methods
+    }
+    missing_mounted = _CRITICAL_LIMITED_ROUTES - mounted_routes
+    assert missing_mounted == set(), f"critical routes not mounted: {sorted(missing_mounted)}"
+
+    decorated = _route_limits()
+    unprotected = sorted(
+        route
+        for route in _CRITICAL_LIMITED_ROUTES
+        if not any(lim.scope == "" for lim in decorated.get(route, ()))
+    )
+    assert unprotected == [], f"critical routes missing an explicit rate limit: {unprotected}"
 
 
 # Two cheap 404 reads on different routers: alternating proves one shared budget.
