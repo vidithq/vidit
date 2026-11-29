@@ -130,32 +130,6 @@ describe("sourceCreatePayload", () => {
     expect(capturePositionInvalid({ ...draft, captureLng: "37.9" })).toBe(false);
     expect(capturePositionInvalid({ ...draft, captureLat: "", captureLng: "" })).toBe(false);
   });
-
-  it("posts OSA publisher, license, and media attribution and clears stored values on blank", () => {
-    const withMeta = source({
-      ...STORED,
-      publisher: { name: "Channel One", platform: "Telegram", url: "https://t.me/channelone" },
-      license: "CC-BY-4.0",
-      media: { ...FILE, credit: "Agency", license: "CC-BY-SA-4.0" },
-    });
-    const draft = sourceDraftFrom(withMeta);
-    expect(sourceCreatePayload(draft)).toMatchObject({
-      publisher: { name: "Channel One", platform: "Telegram", url: "https://t.me/channelone" },
-      license: "CC-BY-4.0",
-      media_credit: "Agency",
-      media_license: "CC-BY-SA-4.0",
-    });
-    expect(sourcesChanged([withMeta], [draft])).toBe(false);
-
-    const cleared = { ...draft, publisherName: "", license: "", mediaCredit: "", mediaLicense: "" };
-    expect(sourceCreatePayload(cleared)).toMatchObject({
-      publisher: null,
-      license: null,
-      media_credit: null,
-      media_license: null,
-    });
-    expect(sourcesChanged([withMeta], [cleared])).toBe(true);
-  });
 });
 
 describe("isEvidenceRole", () => {

@@ -22,21 +22,8 @@ import { LinkedSitesField, useSiteLinksDraft, type SiteLinksDraft } from "@/comp
 import type { DraftSiteLink } from "@/lib/sites";
 import { SourcesField } from "@/components/sources/SourcesField";
 import { useIncompleteForm } from "@/hooks/useIncompleteForm";
-import { cleanNumber, coordinatePair } from "@/lib/coordinates";
+import { cleanNumber } from "@/lib/coordinates";
 import { hhmm } from "@/lib/format";
-import {
-  buildEventTimesPayload,
-  buildProofPointsPayload,
-  parsePositiveRadius,
-  proofPointDraftsFrom,
-  secondaryEventTimes,
-  timeDraftsFrom,
-  type EventProofPoint,
-  type EventTimeDraft,
-  type LocationFootprint,
-  type OsaConfidence,
-  type ProofPointDraft,
-} from "@/lib/osaFields";
 import { storedProofImages } from "@/lib/proof";
 import {
   missingEventFields,
@@ -62,17 +49,10 @@ export interface EventFormDraft {
   /** The subject point, as raw input strings parsed at post time. */
   lat: string;
   lng: string;
-  locationConfidence: OsaConfidence | null;
-  locationRadiusM: string;
-  locationFootprint: LocationFootprint | null;
   sources: SourceDraft[];
   eventDate: string;
   eventTime: string;
-  extraTimes: EventTimeDraft[];
   proof: string | null;
-  proofPoints: ProofPointDraft[];
-  topics: string[];
-  license: string;
   tagIds: string[];
   conflictIds: string[];
   siteLinks: DraftSiteLink[];
@@ -131,17 +111,10 @@ function seedFields(row: EventDetail | null): EventFormFields {
     title: row?.title ?? "",
     lat: row?.coords ? String(row.coords.lat) : "",
     lng: row?.coords ? String(row.coords.lng) : "",
-    locationConfidence: row?.location_confidence ?? null,
-    locationRadiusM: row?.location_radius_m != null ? String(row.location_radius_m) : "",
-    locationFootprint: row?.location_footprint ?? null,
     sources: row && row.sources.length > 0 ? row.sources.map(sourceDraftFrom) : [newSourceDraft()],
     eventDate: row?.occurred_date ?? "",
     eventTime: seedEventTime(row),
-    extraTimes: row ? timeDraftsFrom(row, row.sources) : [],
     proof: row?.proof ?? null,
-    proofPoints: row ? proofPointDraftsFrom(row.proof_points, row.sources) : [],
-    topics: row?.topics ? [...row.topics] : [],
-    license: row?.license ?? "",
     tagIds: row?.tags.map((t) => t.id) ?? [],
     conflictIds: row?.conflicts.map((c) => c.id) ?? [],
   };
@@ -223,59 +196,25 @@ export function useEventForm(
     const now = Date.now();
     setFields({
       ...stored,
-      locationConfidence: stored.locationConfidence ?? null,
-      locationRadiusM: stored.locationRadiusM ?? "",
-      locationFootprint: stored.locationFootprint ?? null,
-      extraTimes: stored.extraTimes ?? [],
-      proofPoints: stored.proofPoints ?? [],
-      topics: stored.topics ?? [],
-      license: stored.license ?? "",
       sources: stored.sources.map((source) => restoredSourceDraft(source, now)),
     });
     siteLinks.setLinks(links);
   };
 
-  const shared = (): Omit<EventWriteInput, "lat" | "lng"> => {
-    const radius = parsePositiveRadius(fields.locationRadiusM);
-    const license = fields.license.trim() || null;
-    const hadExtraTimes = seed ? secondaryEventTimes(seed).length > 0 : false;
-    const hasExtraTimes = fields.extraTimes.some((t) => t.value.trim().length > 0);
-    const hadProofPoints = (seed?.proof_points?.length ?? 0) > 0;
-    const builtProofPoints = buildProofPointsPayload(fields.proofPoints, sources.length);
-    return {
-      title: title.trim(),
-      sources: sources.map(sourceCreatePayload),
-      ...((fields.locationConfidence !== null || seed?.location_confidence != null) && {
-        location_confidence: fields.locationConfidence,
-      }),
-      ...((radius !== null || seed?.location_radius_m != null) && {
-        location_radius_m: radius,
-      }),
-      ...((fields.locationFootprint !== null || seed?.location_footprint != null) && {
-        location_footprint: fields.locationFootprint,
-      }),
-      occurred_date: fields.eventDate || undefined,
-      // An untouched time goes back at the row's own precision, not as the input's truncation:
-      // an absent value clears it.
-      occurred_time:
-        seed && eventTime === seededEventTime
-          ? (seed.occurred_time ?? undefined)
-          : eventTime || undefined,
-      ...((hasExtraTimes || hadExtraTimes) && {
-        times: buildEventTimesPayload(fields.eventDate, eventTime, fields.extraTimes, sources.length),
-      }),
-      proof,
-      ...((builtProofPoints.length > 0 || hadProofPoints) && {
-        proof_points: builtProofPoints,
-      }),
-      ...((fields.topics.length > 0 || (seed?.topics?.length ?? 0) > 0) && {
-        topics: fields.topics,
-      }),
-      ...((license !== null || seed?.license != null) && { license }),
-      tag_ids: fields.tagIds,
-      conflict_ids: conflictIds,
-    };
-  };
+  const shared = (): Omit<EventWriteInput, "lat" | "lng"> => ({
+    title: title.trim(),
+    sources: sources.map(sourceCreatePayload),
+    occurred_date: fields.eventDate || undefined,
+    // An untouched time goes back at the row's own precision, not as the input's truncation:
+    // an absent value clears it.
+    occurred_time:
+      seed && eventTime === seededEventTime
+        ? (seed.occurred_time ?? undefined)
+        : eventTime || undefined,
+    proof,
+    tag_ids: fields.tagIds,
+    conflict_ids: conflictIds,
+  });
 
   return {
     fields,
@@ -464,17 +403,6 @@ function eventFormSlots(
             selectedConflictIds={form.fields.conflictIds}
             setSelectedConflictIds={form.set("conflictIds")}
             conflictInvalid={invalidKeys.has("conflict_tag")}
-            extraTimes={form.fields.extraTimes}
-            setExtraTimes={form.set("extraTimes")}
-            proofPoints={form.fields.proofPoints}
-            setProofPoints={form.set("proofPoints")}
-            topics={form.fields.topics}
-            setTopics={form.set("topics")}
-            license={form.fields.license}
-            setLicense={form.set("license")}
-            locationFootprint={form.fields.locationFootprint}
-            onClearFootprint={() => form.set("locationFootprint")(null)}
-            sourceCount={form.fields.sources.length}
           />
         ),
         invalid: invalidKeys.has("conflict_tag"),
@@ -487,27 +415,8 @@ function eventFormSlots(
               setLat={form.set("lat")}
               lng={form.fields.lng}
               setLng={form.set("lng")}
-              confidence={form.fields.locationConfidence}
-              setConfidence={form.set("locationConfidence")}
-              radiusM={form.fields.locationRadiusM}
-              setRadiusM={form.set("locationRadiusM")}
-              footprint={form.fields.locationFootprint}
-              proofPoints={form.fields.proofPoints.flatMap((p): EventProofPoint[] => {
-                const pair = coordinatePair(p.lat, p.lng);
-                return pair
-                  ? [
-                      {
-                        id: p.key,
-                        role: p.role,
-                        lat: pair.lat,
-                        lng: pair.lng,
-                        label: p.label.trim() || null,
-                        confidence: p.confidence,
-                        source_id: null,
-                      },
-                    ]
-                  : [];
-              })}
+              footprint={row?.location_footprint ?? null}
+              proofPoints={row?.proof_points ?? []}
               invalid={invalidKeys.has("coordinates")}
             />
             {afterLocation}

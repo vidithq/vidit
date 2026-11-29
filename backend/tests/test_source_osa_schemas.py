@@ -1,4 +1,4 @@
-"""Unit tests for OSA 0.3.0 source schemas, model constraints, and archive/precision rules."""
+"""Unit tests for OSA 0.4.0 source schemas, model constraints, and archive/precision rules."""
 
 from __future__ import annotations
 

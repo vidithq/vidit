@@ -138,6 +138,7 @@ _READ_LIMITS = [
     ("/api/v1/users/no-such-user/following", 120),
     (f"/api/v1/cases/{uuid.UUID(int=0)}", 120),
     (f"/api/v1/cases/{uuid.UUID(int=0)}/osa", 30),
+    (f"/api/v1/sources/{uuid.UUID(int=0)}/osa", 60),
     (f"/api/v1/cases/{uuid.UUID(int=0)}/events", 120),
     ("/api/v1/users/no-such-user/organizations", 120),
     (f"/api/v1/sites?bbox={WORLD_BBOX}", 60),

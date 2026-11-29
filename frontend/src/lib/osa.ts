@@ -49,6 +49,8 @@ export type OsaEventsExportParams = EventFilterParams & {
 const CODED_MESSAGES: Partial<Record<ErrorCode, string>> = {
   event_not_exportable:
     "This event cannot be exported to OSA without coordinates and at least one source.",
+  source_not_exportable:
+    "This source cannot be exported to OSA without at least one link or media file.",
   no_exportable_events: "No exportable events match the current view.",
   invalid_osa_archive: "That archive is not a valid OSA package.",
   invalid_osa_document: "The OSA document failed validation.",
@@ -92,6 +94,10 @@ export function buildEventOsaPath(eventId: string, format: OsaExportFormat): str
 
 export function buildCaseOsaPath(caseId: string, format: OsaExportFormat): string {
   return `/cases/${encodeURIComponent(caseId)}/osa?format=${format}`;
+}
+
+export function buildSourceOsaPath(sourceId: string, format: OsaExportFormat): string {
+  return `/sources/${encodeURIComponent(sourceId)}/osa?format=${format}`;
 }
 
 export function buildEventsOsaPath(
@@ -212,6 +218,10 @@ export function downloadEventOsa(eventId: string, format: OsaExportFormat): Prom
 
 export function downloadCaseOsa(caseId: string, format: OsaExportFormat): Promise<string> {
   return downloadOsa(buildCaseOsaPath(caseId, format), `case-${caseId}.osa.${format}`);
+}
+
+export function downloadSourceOsa(sourceId: string, format: OsaExportFormat): Promise<string> {
+  return downloadOsa(buildSourceOsaPath(sourceId, format), `source-${sourceId}.osa.${format}`);
 }
 
 export function downloadEventsOsa(

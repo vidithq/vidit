@@ -1,13 +1,16 @@
-"""Shared OSA 0.3.0 Pydantic types, validators, and time-grammar helpers."""
+"""Shared OSA 0.4.0 Pydantic types, validators, and time helpers."""
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import uuid
 from datetime import UTC, date, datetime, time
+from importlib.resources import files
 from typing import Annotated, Any, Literal, get_args
 
+import osa
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -33,16 +36,32 @@ from app.models.event import (
     TimeRole,
 )
 from app.models.source import (
-    CAPTURE_DEVICES,
     SOURCE_URL_MAX_LENGTH,
     ArchiveProvider,
     SourceRole,
 )
 from app.services.sanitize import safe_link_href
 
-OSA_TOOL_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
-OSA_TOPIC_PATTERN = r"^Q[1-9][0-9]*$"
-OSA_LICENSE_PATTERN = re.compile(r"^([A-Za-z0-9.+-]+|https?://[^\s/?#]+[^\s]*)$")
+
+def _load_osa_schema(name: str) -> dict[str, Any]:
+    return json.loads((files("osa") / "schemas" / name).read_text(encoding="utf-8"))
+
+
+_COMMON_DEFS: dict[str, Any] = _load_osa_schema("common.schema.json")["$defs"]
+_MEDIA_PROPS: dict[str, Any] = _load_osa_schema("media.schema.json")["properties"]
+_EXT_KEY_PATTERN_STR: str = next(
+    iter(_load_osa_schema("document.schema.json")["patternProperties"])
+)
+
+OSA_TOOL_PATTERN: str = _COMMON_DEFS["tool"]["pattern"]
+OSA_TOPIC_PATTERN: str = _COMMON_DEFS["topics"]["items"]["pattern"]
+OSA_LICENSE_PATTERN = re.compile(_COMMON_DEFS["license"]["pattern"])
+OSA_URL_PATTERN = re.compile(_COMMON_DEFS["url"]["pattern"])
+OSA_SHA256_PATTERN = re.compile(_COMMON_DEFS["sha256"]["pattern"])
+OSA_TOOL_RE = re.compile(OSA_TOOL_PATTERN)
+OSA_TOPIC_RE = re.compile(OSA_TOPIC_PATTERN)
+OSA_MIME_PATTERN = re.compile(_MEDIA_PROPS["mime"]["pattern"])
+OSA_EXT_KEY_PATTERN = re.compile(_EXT_KEY_PATTERN_STR)
 OSA_WITHDRAWN_REASON_MAX_LENGTH = 2000
 
 OSA_CONFIDENCES: tuple[OsaConfidence, ...] = get_args(OsaConfidence)
@@ -51,16 +70,9 @@ TIME_ROLES: tuple[TimeRole, ...] = get_args(TimeRole)
 PROOF_POINT_ROLES: tuple[ProofPointRole, ...] = get_args(ProofPointRole)
 SOURCE_ROLES: tuple[SourceRole, ...] = get_args(SourceRole)
 ARCHIVE_PROVIDERS: tuple[ArchiveProvider, ...] = get_args(ArchiveProvider)
-OSA_CAPTURE_DEVICES = CAPTURE_DEVICES
 EVENT_TIME_VALUE_MAX_LENGTH = 128
 PROOF_POINT_LABEL_MAX_LENGTH = 500
 MAX_FOOTPRINT_VERTICES = 10_000
-
-_OSA_DATE_RE = re.compile(r"([0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?)[~?%]?")
-_OSA_INSTANT_RE = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
-    r"(\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])"
-)
 
 
 def as_utc(value: datetime) -> datetime:
@@ -142,33 +154,8 @@ class OsaWithdrawn(BaseModel):
     ]
 
 
-def _osa_bound_kind(bound: str) -> Literal["date", "instant"] | None:
-    """Return 'date', 'instant', or None for one OSA time bound."""
-    try:
-        if match := _OSA_DATE_RE.fullmatch(bound):
-            date.fromisoformat((match[1] + "-01-01")[:10])
-            return "date"
-        if _OSA_INSTANT_RE.fullmatch(bound):
-            datetime.fromisoformat(bound)
-            return "instant"
-    except ValueError:
-        return None
-    return None
-
-
-def is_osa_time_value(value: str) -> bool:
-    """Return whether ``value`` matches the OSA 0.3.0 time-statement grammar."""
-    bounds = value.split("/")
-    if len(bounds) == 1:
-        return _osa_bound_kind(value) is not None
-    if len(bounds) != 2:
-        return False
-    kinds = {_osa_bound_kind(bound) for bound in bounds if bound != ".."}
-    return len(kinds) == 1 and None not in kinds
-
-
 def time_value_from_occurred(occurred_date: date | None, occurred_time: time | None) -> str | None:
-    """Format an event's date and optional UTC time as an OSA 0.3.0 time value."""
+    """Format an event's date and optional UTC time as an OSA 0.4.0 time value."""
     if occurred_date is None:
         return None
     if occurred_time is None:
@@ -178,17 +165,17 @@ def time_value_from_occurred(occurred_date: date | None, occurred_time: time | N
 
 def extract_occurred_date_time(value: str) -> tuple[date | None, time | None]:
     """Extract a full calendar date and optional naive UTC time from an OSA time value."""
-    bounds = [bound for bound in value.split("/") if bound != ".."]
-    if not bounds:
+    if not osa.is_time_value(value):
         return None, None
-    bound = bounds[0]
-    if _OSA_INSTANT_RE.fullmatch(bound):
+    bound = next((part for part in value.split("/") if part != ".."), None)
+    if bound is None:
+        return None, None
+    if "T" in bound:
         instant = datetime.fromisoformat(bound).astimezone(UTC)
         return instant.date(), instant.time().replace(tzinfo=None, microsecond=0)
-    if match := _OSA_DATE_RE.fullmatch(bound):
-        raw = match[1]
-        if len(raw) == 10:
-            return date.fromisoformat(raw), None
+    raw = bound.rstrip("~?%")
+    if len(raw) == 10:
+        return date.fromisoformat(raw), None
     return None, None
 
 
@@ -277,7 +264,7 @@ class EventTimeCreate(BaseModel):
     @field_validator("value")
     @classmethod
     def _valid_time_value(cls, value: str) -> str:
-        if not is_osa_time_value(value):
+        if not osa.is_time_value(value):
             raise ValueError(
                 "time value must be an OSA date, RFC 3339 instant with offset, "
                 "or interval of two dates or two instants"

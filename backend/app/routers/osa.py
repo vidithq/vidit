@@ -1,4 +1,4 @@
-"""OSA 0.3.0 export and import routes."""
+"""OSA 0.4.0 export and import routes."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def export_events_osa(
     q: str | None = Query(None, max_length=200),
     conflict_id: list[uuid.UUID] | None = Query(None),
 ) -> Response:
-    """Export matching events as an OSA 0.3.0 JSON document or ``.osa.zip`` package."""
+    """Export matching events as an OSA 0.4.0 JSON document or ``.osa.zip`` package."""
     payload = osa_service.export_filtered_events(
         db,
         filters=filters,
@@ -78,7 +78,7 @@ def export_event_osa(
     current_user: OptionalUser,
     format: OsaExportFormat = Query("json"),
 ) -> Response:
-    """Export one event as an OSA 0.3.0 JSON document or ``.osa.zip`` package."""
+    """Export one event as an OSA 0.4.0 JSON document or ``.osa.zip`` package."""
     payload = osa_service.export_single_event(
         db,
         event_id=event_id,
@@ -100,13 +100,35 @@ def export_case_osa(
     current_user: OptionalUser,
     format: OsaExportFormat = Query("json"),
 ) -> Response:
-    """Export one case, its events, and its collected sources as OSA 0.3.0 JSON or ZIP."""
+    """Export one case, its events, and its collected sources as OSA 0.4.0 JSON or ZIP."""
     payload = osa_service.export_single_case(
         db,
         case_id=case_id,
         viewer=current_user,
         fmt=format,
     )
+    return _export_response(payload)
+
+
+@router.get("/sources/{source_id}/osa")
+@authenticated_read_quota
+@limiter.limit("60/minute")
+def export_source_osa(
+    request: Request,
+    source_id: uuid.UUID,
+    db: DB,
+    current_user: OptionalUser,
+    format: OsaExportFormat = Query("json"),
+) -> Response:
+    """Export one source as an OSA 0.4.0 JSON document or ``.osa.zip`` package."""
+    payload = osa_service.export_source_osa(
+        db,
+        source_id=source_id,
+        viewer=current_user,
+        fmt=format,
+    )
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Source not found")
     return _export_response(payload)
 
 
@@ -175,7 +197,7 @@ def import_osa(
         description="Optional conflict UUID attached to imported events.",
     ),
 ) -> OsaImportResult:
-    """Import an OSA 0.3.0 JSON document or ``.osa.zip`` package into your account."""
+    """Import an OSA 0.4.0 JSON document or ``.osa.zip`` package into your account."""
     resolved_conflict_id = conflict_id
 
     if payload.content_type == "application/json":

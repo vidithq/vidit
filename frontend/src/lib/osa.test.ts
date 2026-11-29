@@ -6,9 +6,11 @@ import {
   buildCaseOsaPath,
   buildEventOsaPath,
   buildEventsOsaPath,
+  buildSourceOsaPath,
   downloadCaseOsa,
   downloadEventOsa,
   downloadEventsOsa,
+  downloadSourceOsa,
   importOsaFile,
   isEventOsaExportable,
   isOsaImportFile,
@@ -54,11 +56,13 @@ describe("parseContentDispositionFilename", () => {
 });
 
 describe("OSA path builders", () => {
-  it("builds event and case export paths", () => {
+  it("builds event, case, and source export paths", () => {
     expect(buildEventOsaPath("e1", "json")).toBe("/events/e1/osa?format=json");
     expect(buildEventOsaPath("e1", "zip")).toBe("/events/e1/osa?format=zip");
     expect(buildCaseOsaPath("c1", "json")).toBe("/cases/c1/osa?format=json");
     expect(buildCaseOsaPath("c1", "zip")).toBe("/cases/c1/osa?format=zip");
+    expect(buildSourceOsaPath("s1", "json")).toBe("/sources/s1/osa?format=json");
+    expect(buildSourceOsaPath("s1", "zip")).toBe("/sources/s1/osa?format=zip");
   });
 
   it("serializes browse filters, search query, bbox, conflictIds, and selection ids", () => {
@@ -116,7 +120,7 @@ describe("OSA download helpers", () => {
   it("downloads with credentials and uses the Content-Disposition filename", async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     fetchMock.mockResolvedValue(
-      new Response('{"osa_version":"0.3.0"}', {
+      new Response('{"$schema":"https://open-geolocation.org/osa/schemas/0.4.0/document.schema.json"}', {
         status: 200,
         headers: {
           "Content-Type": "application/json",
@@ -142,6 +146,7 @@ describe("OSA download helpers", () => {
     );
 
     expect(await downloadCaseOsa("c1", "zip")).toBe("case-c1.osa.zip");
+    expect(await downloadSourceOsa("s1", "json")).toBe("source-s1.osa.json");
     expect(await downloadEventsOsa("json", { ids: ["e1"] })).toBe("vidit-events.osa.json");
   });
 
@@ -188,9 +193,11 @@ describe("importOsaFile", () => {
       ),
     );
 
-    const file = new File(['{"osa_version":"0.3.0"}'], "sample.osa.json", {
-      type: "application/json",
-    });
+    const file = new File(
+      ['{"$schema":"https://open-geolocation.org/osa/schemas/0.4.0/document.schema.json"}'],
+      "sample.osa.json",
+      { type: "application/json" },
+    );
     const result = await importOsaFile(file, { conflictId: "conf-1" });
 
     expect(result.events?.created).toBe(1);

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CoordinatePair } from "@/lib/coordinates";
@@ -89,9 +89,7 @@ describe("LocationPicker", () => {
     });
   });
 
-  it("edits optional confidence and radius and passes footprint and proof points to the map", () => {
-    const setConfidence = vi.fn();
-    const setRadiusM = vi.fn();
+  it("passes stored footprint and proof points to the map", () => {
     const footprint: LocationFootprint = {
       type: "Polygon",
       coordinates: [[[37.8, 48.0], [37.9, 48.0], [37.9, 48.1], [37.8, 48.0]]],
@@ -99,25 +97,7 @@ describe("LocationPicker", () => {
     const proofPoints: EventProofPoint[] = [
       { id: "pp1", role: "landmark", label: "Bridge", lat: 48.05, lng: 37.85, confidence: null, source_id: null },
     ];
-    render(
-      <LocationPicker
-        {...baseProps}
-        confidence="probable"
-        setConfidence={setConfidence}
-        radiusM="250"
-        setRadiusM={setRadiusM}
-        footprint={footprint}
-        proofPoints={proofPoints}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText("Location confidence"), {
-      target: { value: "certain" },
-    });
-    expect(setConfidence).toHaveBeenCalledWith("certain");
-    fireEvent.change(screen.getByLabelText("Radius (m)"), {
-      target: { value: "500" },
-    });
-    expect(setRadiusM).toHaveBeenCalledWith("500");
+    render(<LocationPicker {...baseProps} footprint={footprint} proofPoints={proofPoints} />);
     expect(lastMap().footprint).toEqual(footprint);
     expect(lastMap().proofPoints).toEqual(proofPoints);
   });

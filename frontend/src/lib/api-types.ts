@@ -819,7 +819,7 @@ export interface paths {
         };
         /**
          * Export Case Osa
-         * @description Export one case, its events, and its collected sources as OSA 0.3.0 JSON or ZIP.
+         * @description Export one case, its events, and its collected sources as OSA 0.4.0 JSON or ZIP.
          */
         get: operations["export_case_osa_api_v1_cases__case_id__osa_get"];
         put?: never;
@@ -1064,7 +1064,7 @@ export interface paths {
         };
         /**
          * Export Events Osa
-         * @description Export matching events as an OSA 0.3.0 JSON document or ``.osa.zip`` package.
+         * @description Export matching events as an OSA 0.4.0 JSON document or ``.osa.zip`` package.
          */
         get: operations["export_events_osa_api_v1_events_osa_get"];
         put?: never;
@@ -1418,7 +1418,7 @@ export interface paths {
         };
         /**
          * Export Event Osa
-         * @description Export one event as an OSA 0.3.0 JSON document or ``.osa.zip`` package.
+         * @description Export one event as an OSA 0.4.0 JSON document or ``.osa.zip`` package.
          */
         get: operations["export_event_osa_api_v1_events__event_id__osa_get"];
         put?: never;
@@ -1936,7 +1936,7 @@ export interface paths {
         put?: never;
         /**
          * Import Osa
-         * @description Import an OSA 0.3.0 JSON document or ``.osa.zip`` package into your account.
+         * @description Import an OSA 0.4.0 JSON document or ``.osa.zip`` package into your account.
          */
         post: operations["import_osa_api_v1_osa_import_post"];
         delete?: never;
@@ -2229,6 +2229,26 @@ export interface paths {
          * @description The imagery provider each link opens, and the warnings the source would carry.
          */
         post: operations["check_source_api_v1_sources_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/osa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Source Osa
+         * @description Export one source as an OSA 0.4.0 JSON document or ``.osa.zip`` package.
+         */
+        get: operations["export_source_osa_api_v1_sources__source_id__osa_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3800,7 +3820,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "duplicate_case_osa_id" | "duplicate_osa_id" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_footprint" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_error" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "duplicate_case_osa_id" | "duplicate_osa_id" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "invalid_avatar" | "invalid_coordinates" | "invalid_description" | "invalid_file" | "invalid_footprint" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_source_url" | "invalid_state" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "sponsored_invite_error" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseRequest
          * @description Body for ``POST /events/{id}/close``. The reason is required because a
@@ -10830,6 +10850,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceCheckRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_source_osa_api_v1_sources__source_id__osa_get: {
+        parameters: {
+            query?: {
+                format?: "json" | "zip";
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

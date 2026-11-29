@@ -1,4 +1,4 @@
-"""OSA 0.3.0 export, import, Markdown conversion, and package handling."""
+"""OSA 0.4.0 export, import, Markdown conversion, and package handling."""
 
 from .errors import (
     EventNotExportableError,
@@ -8,6 +8,7 @@ from .errors import (
     OsaArchiveTooLargeError,
     OsaConflictNotFoundError,
     OsaError,
+    SourceNotExportableError,
     UnsupportedOsaMediaTypeError,
 )
 from .export import (
@@ -17,6 +18,7 @@ from .export import (
     export_filtered_events,
     export_single_case,
     export_single_event,
+    export_source_osa,
 )
 from .importing import import_osa_payload
 from .markdown import html_to_osa_markdown, osa_markdown_to_html
@@ -43,12 +45,14 @@ __all__ = [
     "OsaError",
     "OsaExportFormat",
     "ParsedOsaInput",
+    "SourceNotExportableError",
     "UnsupportedOsaMediaTypeError",
     "build_osa_document",
     "build_osa_zip",
     "export_filtered_events",
     "export_single_case",
     "export_single_event",
+    "export_source_osa",
     "html_to_osa_markdown",
     "import_osa_payload",
     "is_zip_payload",

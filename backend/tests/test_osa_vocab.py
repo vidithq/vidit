@@ -1,4 +1,4 @@
-"""Vocabulary parity tests between Vidit enums and OSA 0.3.0 JSON schemas."""
+"""Vocabulary parity tests between Vidit enums and OSA 0.4.0 JSON schemas."""
 
 from __future__ import annotations
 

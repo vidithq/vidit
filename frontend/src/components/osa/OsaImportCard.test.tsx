@@ -75,9 +75,11 @@ describe("OsaImportCard", () => {
     });
     const { container } = render(<OsaImportCard />);
 
-    const file = new File(['{"osa_version":"0.3.0"}'], "sample.osa.json", {
-      type: "application/json",
-    });
+    const file = new File(
+      ['{"$schema":"https://open-geolocation.org/osa/schemas/0.4.0/document.schema.json"}'],
+      "sample.osa.json",
+      { type: "application/json" },
+    );
     pickFile(container, file);
     fireEvent.click(screen.getByRole("button", { name: /Add Russo-Ukrainian war/ }));
     fireEvent.click(screen.getByRole("button", { name: "Import OSA file" }));

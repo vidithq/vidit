@@ -1,4 +1,4 @@
-"""Integration tests for OSA 0.3.0 export/import endpoints and Bearer token exchange."""
+"""Integration tests for OSA 0.4.0 export/import endpoints and Bearer token exchange."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from app.models.event import (
 )
 from app.models.source import Source, SourceLink
 from app.models.user import User
+from app.services.osa.export import OSA_DOCUMENT_SCHEMA
 from tests._fixtures import case_description, client
 from tests.conftest import login_as
 from tests.events._helpers import filed_source, published_geo, staged_proof
@@ -247,7 +248,7 @@ def test_export_case_with_events_and_uncited_sources_and_empty_case(db, regular_
     assert zip_resp.status_code == 200
     osa.read_package(io.BytesIO(zip_resp.content))
 
-    # Empty case exports cleanly under OSA 0.3.0.
+    # Empty case exports cleanly under OSA 0.4.0.
     empty_case = Case(
         owner_id=regular_user.id,
         title="Empty dossier",
@@ -432,7 +433,7 @@ def test_import_json_without_media_lands_as_detected_and_invalid_returns_422(db,
     src_id = str(uuid.uuid4())
     ev_id = str(uuid.uuid4())
     doc = {
-        "$schema": "https://open-geolocation.org/osa/schemas/0.3.0/document.schema.json",
+        "$schema": OSA_DOCUMENT_SCHEMA,
         "producer": {"tool": "azimut", "version": "1.0.0"},
         "created_at": "2026-05-01T12:00:00Z",
         "events": [
@@ -489,3 +490,149 @@ def test_import_json_without_media_lands_as_detected_and_invalid_returns_422(db,
     )
     assert wrong_ct.status_code == 415
     assert wrong_ct.json()["detail"]["code"] == "unsupported_osa_media_type"
+
+
+# Standalone source export and import
+
+
+def test_export_standalone_source_json_zip_visibility_and_unexportable(
+    db, regular_user, second_user, admin_user, conflict
+):
+    created = _create_full_published_event(db, regular_user, conflict)
+    source_id = created["sources"][0]["id"]
+
+    # Public source on a visible published event exports as valid OSA 0.4.0 JSON and ZIP.
+    json_resp = client.get(f"/api/v1/sources/{source_id}/osa")
+    assert json_resp.status_code == 200, json_resp.text
+    assert json_resp.headers["content-type"].startswith("application/json")
+    assert f"source-{source_id}.osa.json" in json_resp.headers["content-disposition"]
+    doc = json_resp.json()
+    osa.validate(doc)
+    assert doc["$schema"] == OSA_DOCUMENT_SCHEMA
+    assert doc["events"] == []
+    assert "cases" not in doc
+    assert len(doc["sources"]) == 1
+    assert doc["sources"][0]["title"] == "Dashcam footage"
+
+    zip_resp = client.get(f"/api/v1/sources/{source_id}/osa?format=zip")
+    assert zip_resp.status_code == 200, zip_resp.text
+    assert zip_resp.headers["content-type"].startswith("application/zip")
+    assert f"source-{source_id}.osa.zip" in zip_resp.headers["content-disposition"]
+    pkg_doc = osa.read_package(io.BytesIO(zip_resp.content))
+    assert pkg_doc["events"] == []
+    assert len(pkg_doc["sources"]) == 1
+
+    # Source attached only to a private detected event is hidden from anonymous and strangers,
+    # readable by its owner and admins.
+    detected = published_geo(db, regular_user, status=STATUS_DETECTED)
+    detected.version_no = 0
+    detected.geolocated_at = None
+    detected.detected_at = datetime.now(UTC)
+    db.commit()
+    detected_src_id = detected.event_sources[0].source_id
+
+    assert client.get(f"/api/v1/sources/{detected_src_id}/osa").status_code == 404
+    assert (
+        client.get(
+            f"/api/v1/sources/{detected_src_id}/osa",
+            headers=login_as(client, second_user),
+        ).status_code
+        == 404
+    )
+    client.cookies.clear()
+
+    owner_resp = client.get(
+        f"/api/v1/sources/{detected_src_id}/osa",
+        headers=login_as(client, regular_user),
+    )
+    assert owner_resp.status_code == 200, owner_resp.text
+    osa.validate(owner_resp.json())
+    client.cookies.clear()
+
+    admin_resp = client.get(
+        f"/api/v1/sources/{detected_src_id}/osa",
+        headers=login_as(client, admin_user),
+    )
+    assert admin_resp.status_code == 200, admin_resp.text
+    client.cookies.clear()
+
+    # Source attached to a visible case exports publicly.
+    case_src = Source(title="Case-only lead", capture_device="satellite")
+    case_src.links = [SourceLink(url="https://example.com/case-lead")]
+    db.add(case_src)
+    db.flush()
+    case = Case(
+        owner_id=regular_user.id,
+        title="Source visibility case",
+        **case_description("Case holding one collected source."),
+    )
+    db.add(case)
+    db.flush()
+    db.add(CaseSource(case_id=case.id, source_id=case_src.id, position=0))
+    db.commit()
+
+    case_src_resp = client.get(f"/api/v1/sources/{case_src.id}/osa")
+    assert case_src_resp.status_code == 200, case_src_resp.text
+    osa.validate(case_src_resp.json())
+
+    # Unattached source returns 404 to non-admins; a bare source with neither links nor media
+    # returns 422 source_not_exportable when visible to an admin.
+    bare_src = Source(title="Bare source")
+    db.add(bare_src)
+    db.commit()
+    assert client.get(f"/api/v1/sources/{bare_src.id}/osa").status_code == 404
+    bare_admin = client.get(
+        f"/api/v1/sources/{bare_src.id}/osa",
+        headers=login_as(client, admin_user),
+    )
+    assert bare_admin.status_code == 422
+    assert bare_admin.json()["detail"]["code"] == "source_not_exportable"
+    client.cookies.clear()
+
+
+def test_import_standalone_source_document_creates_and_reuses(db, regular_user):
+    standalone_id = str(uuid.uuid4())
+    doc = {
+        "$schema": OSA_DOCUMENT_SCHEMA,
+        "producer": {"tool": "azimut", "version": "1.0.0"},
+        "created_at": "2026-05-01T12:00:00Z",
+        "events": [],
+        "sources": [
+            {
+                "id": standalone_id,
+                "title": "Standalone lead",
+                "links": [{"url": "https://example.com/standalone/1"}],
+                "graphic": False,
+            }
+        ],
+    }
+
+    resp = client.post("/api/v1/osa/import", json=doc, headers=login_as(client, regular_user))
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["events"] == {"created": 0, "updated": 0, "skipped": 0}
+    assert body["cases"] == {"created": 0, "updated": 0, "skipped": 0}
+    assert body["sources"] == {"created": 1, "reused": 0}
+
+    created_row = db.query(Source).filter(Source.osa_id == uuid.UUID(standalone_id)).one()
+    assert created_row.title == "Standalone lead"
+
+    # Attach the source to a case owned by regular_user and re-import to verify reuse.
+    case = Case(
+        owner_id=regular_user.id,
+        title="Standalone reuse case",
+        **case_description("Holds standalone source."),
+    )
+    db.add(case)
+    db.flush()
+    db.add(CaseSource(case_id=case.id, source_id=created_row.id, position=0))
+    db.commit()
+
+    doc["sources"][0]["title"] = "Updated standalone lead"
+    reimport = client.post("/api/v1/osa/import", json=doc, headers=login_as(client, regular_user))
+    assert reimport.status_code == 200, reimport.text
+    assert reimport.json()["sources"] == {"created": 0, "reused": 1}
+    db.expire_all()
+    refreshed = db.get(Source, created_row.id)
+    assert refreshed is not None
+    assert refreshed.title == "Updated standalone lead"

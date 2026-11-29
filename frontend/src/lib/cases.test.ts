@@ -132,34 +132,7 @@ describe("case writes", () => {
     ]);
   });
 
-  it("writes optional OSA metadata on create/update and adds/removes collected sources", async () => {
-    await createCase("March strikes", textHtml("Summary."), ["e1"], {
-      tagIds: ["t1"],
-      conflictIds: ["cf1"],
-      topics: ["Q110999040"],
-      license: "CC-BY-4.0",
-    });
-    expect(JSON.parse(lastCall()[1].body as string)).toEqual({
-      title: "March strikes",
-      description: textHtml("Summary."),
-      event_ids: ["e1"],
-      tag_ids: ["t1"],
-      conflict_ids: ["cf1"],
-      topics: ["Q110999040"],
-      license: "CC-BY-4.0",
-    });
-
-    await updateCase("c1", "March strikes", textHtml("Summary."), {
-      topics: [],
-      license: null,
-    });
-    expect(JSON.parse(lastCall()[1].body as string)).toEqual({
-      title: "March strikes",
-      description: textHtml("Summary."),
-      topics: [],
-      license: null,
-    });
-
+  it("adds and removes collected sources on a case", async () => {
     await addCaseSource("c1", { source_id: "s1" });
     expect(lastCall()).toEqual([
       "/cases/c1/sources",

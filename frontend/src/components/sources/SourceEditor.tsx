@@ -6,7 +6,6 @@ import { Download } from "lucide-react";
 import { CoordinateInputs } from "@/components/event-form/CoordinateInputs";
 import { MediaManager } from "@/components/event-form/MediaManager";
 import { LockedHint } from "@/components/event-form/fields/LockedHint";
-import { OsaLicenseField } from "@/components/osa/OsaMetadata";
 import {
   ArchiveBox,
   ArchiveSnapshotField,
@@ -68,18 +67,6 @@ export interface SourceEditorInvalid {
 function holdsDetails(draft: SourceDraft): boolean {
   const position = draft.captureLat.trim() !== "" || draft.captureLng.trim() !== "";
   return draft.capturedAt !== "" || position || draft.tagIds.length > 0 || draft.isGraphic;
-}
-
-/** Whether a field under **More source details** holds a value. */
-function holdsMoreDetails(draft: SourceDraft): boolean {
-  return (
-    (draft.publisherName ?? "").trim() !== "" ||
-    (draft.publisherPlatform ?? "").trim() !== "" ||
-    (draft.publisherUrl ?? "").trim() !== "" ||
-    (draft.license ?? "").trim() !== "" ||
-    (draft.mediaCredit ?? "").trim() !== "" ||
-    (draft.mediaLicense ?? "").trim() !== ""
-  );
 }
 
 /**
@@ -150,7 +137,6 @@ export function SourceEditor({
   const positionInvalid = capturePositionInvalid(draft);
   // Opens on a source that already says more than the essentials; the analyst closes it.
   const [detailsOpen, setDetailsOpen] = useState(() => holdsDetails(draft));
-  const [moreOpen, setMoreOpen] = useState(() => holdsMoreDetails(draft));
 
   // A picked file previews from its object URL until the staged copy answers.
   const pending = file?.state === "uploading" ? file.file : null;
@@ -375,76 +361,6 @@ export function SourceEditor({
             onToggle={() => update({ isGraphic: !draft.isGraphic })}
             disabled={draft.graphicLocked}
             aria-label={`${name} graphic content`}
-          />
-        </div>
-      </div>
-
-      <SectionEyebrow
-        as="h3"
-        margin="none"
-        title="More source details"
-        toggle={{
-          open: moreOpen,
-          onToggle: () => setMoreOpen((open) => !open),
-          controls: id("more-details"),
-        }}
-      />
-      <div id={id("more-details")} hidden={!moreOpen} className="space-y-4">
-        <div className="space-y-1.5">
-          <FieldLabel label="Publisher name" htmlFor={id("publisher_name")} />
-          <Input
-            id={id("publisher_name")}
-            aria-label={`${name} publisher name`}
-            value={draft.publisherName ?? ""}
-            onChange={(e) => update({ publisherName: e.target.value })}
-            placeholder="Channel, account or outlet"
-          />
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <FieldLabel label="Publisher platform" htmlFor={id("publisher_platform")} />
-            <Input
-              id={id("publisher_platform")}
-              aria-label={`${name} publisher platform`}
-              value={draft.publisherPlatform ?? ""}
-              onChange={(e) => update({ publisherPlatform: e.target.value })}
-              placeholder="Telegram, X, YouTube"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <FieldLabel label="Publisher URL" htmlFor={id("publisher_url")} />
-            <Input
-              id={id("publisher_url")}
-              type="url"
-              aria-label={`${name} publisher URL`}
-              value={draft.publisherUrl ?? ""}
-              onChange={(e) => update({ publisherUrl: e.target.value })}
-              placeholder="https://t.me/channel"
-            />
-          </div>
-        </div>
-        <OsaLicenseField
-          id={id("license")}
-          label={`${SOURCE_FIELDS.license.label}`}
-          value={draft.license ?? ""}
-          onChange={(license) => update({ license })}
-        />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <FieldLabel {...SOURCE_FIELDS.media_credit} htmlFor={id("media_credit")} />
-            <Input
-              id={id("media_credit")}
-              aria-label={`${name} media credit`}
-              value={draft.mediaCredit ?? ""}
-              onChange={(e) => update({ mediaCredit: e.target.value })}
-              placeholder="Photographer or agency"
-            />
-          </div>
-          <OsaLicenseField
-            id={id("media_license")}
-            label={SOURCE_FIELDS.media_license.label}
-            value={draft.mediaLicense ?? ""}
-            onChange={(mediaLicense) => update({ mediaLicense })}
           />
         </div>
       </div>

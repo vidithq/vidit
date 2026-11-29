@@ -67,9 +67,29 @@ describe("SourceBlock", () => {
   it("shows no file area on a context source without a file", () => {
     const block = renderBlock({ role: "context", capture_device: null });
     expect(within(block).queryByText("No file")).toBeNull();
-    // The card starts with its rows.
     expect(rowLabels(block)[0]).toBe("Role");
-    expect(block.firstElementChild?.textContent).toContain("Role");
+    // Header is followed directly by the rows, with no file container between them.
+    expect(block.children[1]?.textContent).toContain("Role");
+  });
+
+  it("shows the OSA export menu when the source has a persisted id and links or media", () => {
+    const block = renderBlock({ id: "src-1" });
+    expect(within(block).getByRole("button", { name: "Export Source 1" })).toBeInTheDocument();
+  });
+
+  it("omits the OSA export menu when the source has no id, is a snapshot, or has no content", () => {
+    const { unmount: u1 } = render(<SourceBlock source={source({ id: "" })} index={0} alt={ALT} />);
+    expect(screen.queryByRole("button", { name: "Export Source 1" })).toBeNull();
+    u1();
+
+    const { unmount: u2 } = render(
+      <SourceBlock source={source({ id: "v1-0" })} index={0} alt={ALT} />,
+    );
+    expect(screen.queryByRole("button", { name: "Export Source 1" })).toBeNull();
+    u2();
+
+    render(<SourceBlock source={source({ links: [], media: null })} index={0} alt={ALT} />);
+    expect(screen.queryByRole("button", { name: "Export Source 1" })).toBeNull();
   });
 
   it("keeps the file area of a context source that has a file", () => {
