@@ -340,3 +340,19 @@ def test_every_token_of_an_account_shares_its_read_quota(user):
 
     assert key(first) == key(second) == f"user:{user.id}"
     assert key("vdt_" + "c" * 40) != f"user:{user.id}"
+
+
+def test_allowlisted_bearer_read_skips_redundant_user_id_of_lookup(live_limiter, monkeypatch, user):
+    token = _mint(user)["token"]
+
+    def _fail(_raw: str):
+        raise AssertionError("api_tokens.user_id_of should not run when _api_token_user_id is set")
+
+    monkeypatch.setattr(api_tokens, "user_id_of", _fail)
+
+    request = Request({"type": "http", "headers": [(b"authorization", f"Bearer {token}".encode())]})
+    request.state._api_token_user_id = user.id
+    assert authenticated_read_key(request) == f"user:{user.id}"
+
+    response = client.get("/api/v1/events", headers=_bearer(token))
+    assert response.status_code == 200

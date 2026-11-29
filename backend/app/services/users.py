@@ -69,6 +69,16 @@ def x_handle_holder(
     return None
 
 
+def assert_x_handle_free(
+    db: Session, x_handle: str, *, exclude_user_id: uuid.UUID | None = None
+) -> None:
+    holder = x_handle_holder(db, x_handle, exclude_user_id=exclude_user_id)
+    if holder == "analyst":
+        raise XHandleConflictError("x_handle is already linked to another account")
+    if holder == "organization":
+        raise XHandleConflictError("x_handle is already linked to an organization")
+
+
 def apply_profile_update(owner: ProfileOwner, body: UserUpdate) -> None:
     """Apply the fields ``body`` sets. ``external_links`` replaces the whole
     object, and per-platform nulls are dropped so the JSONB stays sparse."""

@@ -15,6 +15,12 @@ from botocore.exceptions import ClientError
 from fastapi import UploadFile
 
 from app.config import settings
+from app.core.constants import (
+    ALLOWED_IMAGE_TYPES,
+    ALLOWED_VIDEO_TYPES,
+    GIF_CONTENT_TYPE,
+    GIF_FRAME_CONTENT_TYPE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,18 +56,6 @@ class StorageDeleteError(RuntimeError):
             + ("…" if len(errors) > 5 else "")
         )
 
-
-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
-ALLOWED_VIDEO_TYPES = {"video/mp4", "video/webm"}
-
-# A source file or a proof image may be a GIF, never stored as is: each frame is
-# stored as its own PNG (``evidence_processing.split_gif``). More frames than
-# ``MAX_GIF_FRAMES`` make a clip, refused for an MP4 upload. An avatar takes none.
-GIF_CONTENT_TYPE = "image/gif"
-GIF_FRAME_CONTENT_TYPE = "image/png"
-# The allowlists, ``GIF_CONTENT_TYPE`` and this cap are generated into the frontend's
-# ``lib/api-constants.ts``.
-MAX_GIF_FRAMES = 6
 
 # Extension comes from the validated MIME, never ``file.filename`` (attacker
 # controlled: a long suffix can pass S3's 1024-byte key limit, an RTL override

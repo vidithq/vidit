@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from app import ratelimit
 from app.main import app
 from app.models.audit_log import (
     ACTION_FAILED_LOGIN,
@@ -23,8 +24,6 @@ from app.models.audit_log import (
 from app.models.invite_code import InviteCode
 from app.models.pending_registration import PendingRegistration
 from app.models.user import User
-from app.routers import auth as auth_router
-from app.services import audit
 from app.services import auth as auth_service
 
 
@@ -174,7 +173,7 @@ def test_confirm_registration_writes_event_with_user_id(
     def _capture(*, to: str, raw_token: str) -> None:
         captured["token"] = raw_token
 
-    monkeypatch.setattr(auth_router, "_send_registration_confirmation_best_effort", _capture)
+    monkeypatch.setattr(auth_service, "send_registration_confirmation_best_effort", _capture)
 
     email_addr = f"reg-{uuid.uuid4().hex}@example.com"
     username = f"u{uuid.uuid4().hex[:12]}"
@@ -331,7 +330,7 @@ def test_rate_limit_key_takes_rightmost_xff_not_client_host():
         client_host="203.0.113.7",
     )
     # Same bucket: the spoof can neither mint a fresh one nor pin a third party's.
-    assert audit.rate_limit_key(spoofed) == audit.rate_limit_key(clean) == "203.0.113.7"
+    assert ratelimit.rate_limit_key(spoofed) == ratelimit.rate_limit_key(clean) == "203.0.113.7"
 
 
 _NO_CLIENT = "rate-limit:no-client"
@@ -360,7 +359,7 @@ def test_rate_limit_key(monkeypatch, xff, client_host, hops, key):
 
     monkeypatch.setattr(_settings, "trusted_proxy_hops", hops)
     headers = {"x-forwarded-for": xff} if xff is not None else {}
-    assert audit.rate_limit_key(_FakeRequest(headers=headers, client_host=client_host)) == key
+    assert ratelimit.rate_limit_key(_FakeRequest(headers=headers, client_host=client_host)) == key
 
 
 def test_hsts_header_on_csrf_rejection(client, existing_user):

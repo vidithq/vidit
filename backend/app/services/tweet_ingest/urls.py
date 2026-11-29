@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlparse
 
-from app.services.imagery import PROVIDERS, ImageryKind
+from app.core.constants import ImageryKind
+from app.core.urls import host_matches
+from app.services.imagery import PROVIDERS
 
 from .errors import InvalidTweetUrl
 
@@ -86,7 +88,7 @@ class ContextHost:
 
 
 # Hosts that never carry the filmed act, each with the path prefix it covers (``""`` for the
-# whole host). A host matches itself and its subdomains (:func:`_host_matches_base`). Closed on
+# whole host). A host matches itself and its subdomains (:func:`host_matches`). Closed on
 # purpose: a news site can host the only copy of the footage, so no open-ended rule demotes a
 # link to context. Every imagery provider (``services/imagery.PROVIDERS``) comes first, with its
 # first capture device and titled with its name; ``docs/ingestion.md`` lists the rest.
@@ -115,7 +117,7 @@ def context_host(url: str) -> ContextHost | None:
     except ValueError:
         return None
     for base, prefix, entry in CONTEXT_HOSTS:
-        if _host_matches_base(host, base) and path.startswith(prefix):
+        if host_matches(host, base) and path.startswith(prefix):
             return entry
     return None
 
@@ -269,16 +271,11 @@ def canonical_tweet_url(tweet_id: str, handle: str) -> str:
 TWITTER_MEDIA_HOSTS = frozenset({"pbs.twimg.com", "video.twimg.com"})
 
 # Telegram's CDN (apex plus ``cdnN`` shards) and ``telesco.pe``, matched by
-# dot-boundary suffix (:func:`_host_matches_base`) so ``evil-cdn-telegram.org`` fails.
+# dot-boundary suffix (:func:`host_matches`) so ``evil-cdn-telegram.org`` fails.
 TELEGRAM_MEDIA_BASE_HOSTS = frozenset({"cdn-telegram.org", "telesco.pe"})
 
 # TikTok's global, EU and US CDNs, matched by dot-boundary suffix like Telegram's.
 TIKTOK_MEDIA_BASE_HOSTS = frozenset({"tiktokcdn.com", "tiktokcdn-eu.com", "tiktokcdn-us.com"})
-
-
-def _host_matches_base(host: str, base: str) -> bool:
-    """Whether ``host`` is ``base`` or a subdomain of it (dot-boundary, not substring)."""
-    return host == base or host.endswith("." + base)
 
 
 def is_trusted_media_url(url: str) -> bool:
@@ -298,6 +295,5 @@ def is_trusted_media_url(url: str) -> bool:
     if host in TWITTER_MEDIA_HOSTS:
         return True
     return any(
-        _host_matches_base(host, base)
-        for base in TELEGRAM_MEDIA_BASE_HOSTS | TIKTOK_MEDIA_BASE_HOSTS
+        host_matches(host, base) for base in TELEGRAM_MEDIA_BASE_HOSTS | TIKTOK_MEDIA_BASE_HOSTS
     )

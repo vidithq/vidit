@@ -68,6 +68,11 @@ def published_events() -> ColumnElement[bool]:
     return Event.status == STATUS_GEOLOCATED
 
 
+def located_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    """Live ``geolocated`` or ``detected`` events carrying a coordinate."""
+    return Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)), Event.coords.isnot(None)
+
+
 def credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElement[bool]:
     """The predicate for an event credited to any of ``user_ids``: owned, or geolocated with them.
 

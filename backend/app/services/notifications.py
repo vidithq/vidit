@@ -296,9 +296,6 @@ def notify_re_approve_requested(
     one, and every live member outside the event's current and former geolocators of an
     organization whose approval of it stood.
     """
-    # Imported here: services/organizations imports this module.
-    from app.services.organizations import live_member_ids
-
     recipients: list[tuple[uuid.UUID, uuid.UUID | None]] = []
     for reviewer_id, organization_id in db.execute(
         select(EventApproval.reviewer_id, EventApproval.organization_id).where(
@@ -310,10 +307,16 @@ def notify_re_approve_requested(
             assert reviewer_id is not None  # ck_event_approvals_reviewer
             recipients.append((reviewer_id, None))
         else:
-            recipients.extend(
-                (member_id, organization_id)
-                for member_id in db.scalars(live_member_ids(organization_id))
+            member_ids = (
+                select(OrganizationMember.user_id)
+                .join(User, User.id == OrganizationMember.user_id)
+                .where(
+                    OrganizationMember.organization_id == organization_id,
+                    OrganizationMember.state == "active",
+                    User.deleted_at.is_(None),
+                )
             )
+            recipients.extend((member_id, organization_id) for member_id in db.scalars(member_ids))
     credited = set(db.scalars(ever_credited_ids(event.id)))
     recipients = [(r, org) for r, org in recipients if org is None or r not in credited]
     for recipient_id, organization_id in recipients:
@@ -365,7 +368,7 @@ def list_feed(
         joinedload(Notification.organization),
     )
     if cursor is not None:
-        query = query.filter(keyset_before(Notification.created_at, Notification.id, cursor))
+        query = query.filter(keyset_before((Notification.created_at, Notification.id), cursor))
     return (
         query.order_by(Notification.created_at.desc(), Notification.id.desc())
         .limit(limit + 1)

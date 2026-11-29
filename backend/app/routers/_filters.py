@@ -4,6 +4,7 @@ one dependency for every read that lists events.
 Mirrored by the surfaces of ``frontend/src/components/filters/model.ts::DIMENSIONS``; change both.
 """
 
+from dataclasses import replace
 from typing import Annotated
 
 from fastapi import Depends, Query
@@ -13,6 +14,7 @@ from app.services.event_filters import (
     EventFilters,
     validate_media_types,
     validate_source_filters,
+    validate_status_filter,
 )
 
 
@@ -69,3 +71,16 @@ def event_filters(
 
 
 Filters = Annotated[EventFilters, Depends(event_filters)]
+
+
+def event_filters_with_status(
+    filters: Filters,
+    # Multi-value, any-match; a single value parses to a one-item list.
+    status: list[str] | None = Query(None),
+) -> EventFilters:
+    """``event_filters`` plus ``status`` validation."""
+    validate_status_filter(status)
+    return replace(filters, status=status)
+
+
+FiltersWithStatus = Annotated[EventFilters, Depends(event_filters_with_status)]

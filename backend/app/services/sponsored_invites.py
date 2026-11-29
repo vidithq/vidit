@@ -15,12 +15,12 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.errors import CodedError
+from app.models.audit_log import ACTION_INVITE_SPONSORED
 from app.models.invite_code import InviteCode
 from app.models.user import User
 from app.schemas.invite_code import SponsoredInviteCodeList, SponsoredInviteCodeRead
-from app.services.admin import mint_invite_code, revoke_invite_code
-from app.services.auth import invite_code_status
 from app.services.email_layout import app_url
+from app.services.invite_codes import invite_code_status, mint_invite_code, revoke_invite_code
 from app.services.row_locks import lock_row
 
 DAILY_MINT_LIMIT = 5
@@ -99,7 +99,7 @@ def mint(db: Session, *, sponsor: User, x_handle: str) -> SponsoredInviteCodeRea
     invite = mint_invite_code(
         db,
         actor_id=sponsor.id,
-        action="invite_sponsored",
+        action=ACTION_INVITE_SPONSORED,
         x_handle=x_handle,
         created_by_id=sponsor.id,
     )

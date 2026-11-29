@@ -2,13 +2,18 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 
-from app.cache import points_cache
+from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, AdminUser, Cursor
+from app.models.audit_log import (
+    ACTION_MAINTENANCE_COMPLETION_DIGESTS,
+    ACTION_MAINTENANCE_REAP_PENDING,
+    ACTION_MAINTENANCE_REAP_RESET_TOKENS,
+)
 from app.models.case import Case
 from app.models.site import Site
 from app.models.user import User
 from app.ratelimit import limiter
-from app.routers.events._common import build_version_read
+from app.routers._pagination import paged
 from app.schemas.admin import (
     AdminCaseHideResponse,
     AdminCaseModerationUpdate,
@@ -38,17 +43,14 @@ from app.schemas.organization import (
 from app.schemas.report import ContentReportList, ContentReportRead, ContentReportUpdate
 from app.services import admin as admin_service
 from app.services import approvals as approvals_service
+from app.services import invite_codes as invite_codes_service
 from app.services import maintenance as maintenance_service
+from app.services import moderation as moderation_service
 from app.services import organizations as organizations_service
 from app.services import registration as registration_service
 from app.services import reports as reports_service
-from app.services.pagination import (
-    MAX_PAGE_SIZE,
-    decode_cursor,
-    encode_cursor,
-    page_size,
-    paged,
-)
+from app.services.events.queries import build_version_read
+from app.services.pagination import decode_cursor, encode_cursor, page_size
 
 router = APIRouter()
 
@@ -68,13 +70,13 @@ def detection_stats(db: DB, current_user: AdminUser) -> AdminDetectionStatsRead:
 def create_invite_code(
     request: Request, body: AdminInviteCodeCreate, db: DB, current_user: AdminUser
 ) -> AdminInviteCodeRead:
-    invite = admin_service.create_invite_code(
+    invite = invite_codes_service.create_invite_code(
         db,
         actor_id=current_user.id,
         expires_in_days=body.expires_in_days,
         x_handle=body.x_handle,
     )
-    return admin_service.serialize_invite_code(db, invite)
+    return invite_codes_service.serialize_invite_code(db, invite)
 
 
 @router.get("/invite-codes", response_model=list[AdminInviteCodeRead])
@@ -88,13 +90,13 @@ def list_invite_codes(
 ) -> list[AdminInviteCodeRead]:
     """Invite codes, newest first, capped at 100 per page (``Link: rel="next"`` cursor)."""
     size = page_size(limit)
-    window = admin_service.list_invite_codes(
+    window = invite_codes_service.list_invite_codes(
         db,
         limit=size,
         cursor=decode_cursor(cursor),
     )
     rows = paged(request, response, window, size, lambda r: encode_cursor(r.created_at, r.id))
-    return admin_service.serialize_invite_codes(db, rows)
+    return invite_codes_service.serialize_invite_codes(db, rows)
 
 
 @router.post(
@@ -106,12 +108,12 @@ def revoke_invite_code(
     request: Request, invite_code_id: uuid.UUID, db: DB, current_user: AdminUser
 ) -> AdminInviteCodeRead:
     """Retire a code while keeping its row. The list still shows it."""
-    invite = admin_service.revoke_invite_code(
+    invite = invite_codes_service.revoke_invite_code(
         db, actor_id=current_user.id, invite_code_id=invite_code_id
     )
     if invite is None:
         raise HTTPException(status_code=404, detail="Invite code not found")
-    return admin_service.serialize_invite_code(db, invite)
+    return invite_codes_service.serialize_invite_code(db, invite)
 
 
 @router.delete(
@@ -123,7 +125,7 @@ def delete_invite_code(
     request: Request, invite_code_id: uuid.UUID, db: DB, current_user: AdminUser
 ) -> Response:
     """Drop the row of a code no account was created from. 409 once it was."""
-    deleted = admin_service.delete_invite_code(
+    deleted = invite_codes_service.delete_invite_code(
         db, actor_id=current_user.id, invite_code_id=invite_code_id
     )
     if not deleted:
@@ -181,7 +183,7 @@ def delete_approval(
 
 @router.get("/organizations", response_model=list[AdminOrganizationRead])
 def list_organizations(db: DB, current_user: AdminUser) -> list[AdminOrganizationRead]:
-    """Every organization with its live member and org manager counts, those without an org manager first."""
+    """Every organization with live member and org manager counts, un-managed first."""
     return organizations_service.list_for_admin(db)
 
 
@@ -206,9 +208,7 @@ def restore_user_admin(
     request: Request, user_id: uuid.UUID, db: DB, current_user: AdminUser
 ) -> AdminUserRestoreResponse:
     """Undo a soft delete: the account and the events its soft delete hid come back."""
-    result = admin_service.restore_user(db, actor_id=current_user.id, user_id=user_id)
-    points_cache.invalidate()
-    return result
+    return admin_service.restore_user(db, actor_id=current_user.id, user_id=user_id)
 
 
 @router.delete(
@@ -220,9 +220,7 @@ def purge_detected_events_admin(
     request: Request, user_id: uuid.UUID, db: DB, current_user: AdminUser
 ) -> AdminPurgeDetectedResponse:
     """Hard-delete every detection the user owns, keeping the account and everything else."""
-    result = admin_service.purge_detected_events(db, actor_id=current_user.id, user_id=user_id)
-    points_cache.invalidate()
-    return result
+    return admin_service.purge_detected_events(db, actor_id=current_user.id, user_id=user_id)
 
 
 @router.delete(
@@ -235,9 +233,7 @@ def delete_user_admin(
 ) -> AdminUserDeleteResponse:
     """Remove a user account: soft by default, `?hard=true` for GDPR erasure."""
     delete_user = admin_service.hard_delete_user if hard else admin_service.soft_delete_user
-    result = delete_user(db, actor_id=current_user.id, user_id=user_id)
-    points_cache.invalidate()
-    return result
+    return delete_user(db, actor_id=current_user.id, user_id=user_id)
 
 
 @router.delete(
@@ -250,9 +246,7 @@ def delete_event_admin(
 ) -> AdminEventDeleteResponse:
     """Remove an event: soft by default, `?hard=true` for GDPR erasure."""
     delete_event = admin_service.hard_delete_event if hard else admin_service.soft_delete_event
-    result = delete_event(db, actor_id=current_user.id, event_id=event_id)
-    points_cache.invalidate()
-    return result
+    return delete_event(db, actor_id=current_user.id, event_id=event_id)
 
 
 @router.patch(
@@ -268,7 +262,7 @@ def set_case_moderation(
     current_user: AdminUser,
 ) -> AdminCaseHideResponse:
     """Set a case's moderation state: withhold it, or restore it."""
-    case = admin_service.set_takedown(
+    case = moderation_service.set_takedown(
         db, Case, case_id, hidden=body.hidden, actor_id=current_user.id
     )
     return AdminCaseHideResponse(case_id=case.id, title=case.title, hidden_at=case.hidden_at)
@@ -284,7 +278,7 @@ def set_site_moderation(
     current_user: AdminUser,
 ) -> AdminSiteModerationRead:
     """Withhold a site from every read but an admin's, or restore it."""
-    site = admin_service.set_takedown(
+    site = moderation_service.set_takedown(
         db, Site, site_id, hidden=body.hidden, actor_id=current_user.id
     )
     return AdminSiteModerationRead(site_id=site.id, name=site.name, hidden_at=site.hidden_at)
@@ -315,14 +309,12 @@ def resolve_report(
     current_user: AdminUser,
 ) -> ContentReportRead:
     """Close one report with a verdict, applying it to what the report names."""
-    report, hidden_changed = reports_service.resolve_report(
+    report = moderation_service.resolve_report(
         db,
         report_id=report_id,
         resolution=body.resolution,
         actor_id=current_user.id,
     )
-    if hidden_changed:
-        points_cache.invalidate()
     return ContentReportRead.model_validate(report)
 
 
@@ -336,15 +328,13 @@ def set_event_moderation(
     current_user: AdminUser,
 ) -> AdminEventModerationRead:
     """Set an event's moderation state directly, with no report behind it."""
-    event, hidden_changed = reports_service.set_event_moderation(
+    event = moderation_service.set_event_moderation(
         db,
         event_id=event_id,
         is_graphic=body.is_graphic,
         hidden=body.hidden,
         actor_id=current_user.id,
     )
-    if hidden_changed:
-        points_cache.invalidate()
     return AdminEventModerationRead.model_validate(event)
 
 
@@ -357,7 +347,7 @@ def redact_event_version(
     request: Request, event_id: uuid.UUID, version_no: int, db: DB, current_user: AdminUser
 ) -> EventVersionRead:
     """Blank one filed version of an event's history."""
-    row = admin_service.redact_version(
+    row = moderation_service.redact_version(
         db,
         actor_id=current_user.id,
         event_id=event_id,
@@ -378,7 +368,7 @@ def maintenance_reap_password_reset_tokens(
     result = maintenance_service.run_logged(
         db,
         actor_id=current_user.id,
-        action="maintenance_reap_password_reset_tokens",
+        action=ACTION_MAINTENANCE_REAP_RESET_TOKENS,
         job=maintenance_service.reap_password_reset_tokens,
     )
     return AdminMaintenanceResponse(**result)
@@ -393,7 +383,7 @@ def maintenance_reap_pending_registrations(
     result = maintenance_service.run_logged(
         db,
         actor_id=current_user.id,
-        action="maintenance_reap_pending_registrations",
+        action=ACTION_MAINTENANCE_REAP_PENDING,
         job=registration_service.reap_pending_registrations,
     )
     return AdminMaintenanceResponse(**result)
@@ -408,7 +398,7 @@ def maintenance_send_completion_digests(
     result = maintenance_service.run_logged(
         db,
         actor_id=current_user.id,
-        action="maintenance_send_completion_digests",
+        action=ACTION_MAINTENANCE_COMPLETION_DIGESTS,
         job=maintenance_service.send_completion_digests,
     )
     return AdminMaintenanceResponse(**result)

@@ -4,9 +4,11 @@ import uuid
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
 from app.models.user import User
 from app.ratelimit import authenticated_read_quota, limiter
+from app.routers._pagination import paged
 from app.schemas.case import CaseRead
 from app.schemas.invite_code import (
     SponsoredInviteCodeCreate,
@@ -23,11 +25,9 @@ from app.services import preferences as preferences_service
 from app.services import social, sponsored_invites, user_stats
 from app.services import users as users_service
 from app.services.pagination import (
-    MAX_PAGE_SIZE,
     decode_cursor,
     encode_cursor,
     page_size,
-    paged,
 )
 
 router = APIRouter()

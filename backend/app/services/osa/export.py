@@ -23,6 +23,7 @@ from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.config import settings
+from app.core.urls import safe_link_href
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, STATUS_GEOLOCATED, Event
@@ -30,7 +31,6 @@ from app.models.media import Media
 from app.models.source import Source
 from app.models.tag import Tag
 from app.models.user import User
-from app.routers.events._common import DETAIL_LOADS, readable_events
 from app.schemas.osa import (
     OSA_CONFIDENCES,
     OSA_LICENSE_PATTERN,
@@ -57,7 +57,8 @@ from app.services.event_filters import (
     validate_status_filter,
     visible_events,
 )
-from app.services.sanitize import extract_image_srcs, safe_link_href
+from app.services.events.queries import DETAIL_LOADS, SOURCE_RELATIONS, readable_events
+from app.services.sanitize import extract_image_srcs
 from app.services.source_archive import provider_of as snapshot_provider
 from app.services.storage import content_type_of_key, get_storage, read_stored_bytes
 
@@ -829,11 +830,7 @@ def export_single_case(
             joinedload(Case.owner),
             selectinload(Case.case_sources)
             .joinedload(CaseSource.source)
-            .options(
-                selectinload(Source.links),
-                selectinload(Source.tags),
-                selectinload(Source.media),
-            ),
+            .options(*SOURCE_RELATIONS),
         )
         .filter(Case.id == resolved.id)
         .one()

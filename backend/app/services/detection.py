@@ -45,10 +45,10 @@ from app.models.source import (
     SourceRole,
 )
 from app.models.user import User
+from app.schemas.event import EventRequestWrite
 from app.schemas.source import SourceCreate, SourceLinkCreate
 from app.services import uploads
 from app.services.events import ImportProvenance, stamp_provenance, submit_request
-from app.services.events.form import EventForm
 from app.services.events.sources import delete_orphan_sources
 from app.services.evidence_intake import (
     EvidenceIntakeError,
@@ -895,9 +895,9 @@ async def open_request(
     )
     try:
         [staged] = await uploads.stage_upload(db, uploader=owner, file=upload)
-        form = EventForm(
+        form = EventRequestWrite(
             title=draft.title,
-            proof_data=html_from_text(draft.proof_text),
+            proof=html_from_text(draft.proof_text),
             occurred_date=draft.occurred_date,
             occurred_time=None,
             tag_ids=[],

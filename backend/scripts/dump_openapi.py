@@ -16,6 +16,14 @@ from typing import get_args
 
 sys.path.append(str(Path(__file__).parent.parent))
 
+from app.core.constants import (
+    ALLOWED_IMAGE_TYPES,
+    ALLOWED_VIDEO_TYPES,
+    GIF_CONTENT_TYPE,
+    MAX_EVENT_GEOLOCATORS,
+    MAX_GIF_FRAMES,
+    MAX_PAGE_SIZE,
+)
 from app.main import app
 from app.models.api_token import LABEL_MAX_LENGTH
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGTH, EventStatus
@@ -38,18 +46,10 @@ from app.schemas.site import MAX_ZONE_AREA_KM2, SITE_SOURCE_NOTE_MAX_LENGTH
 from app.schemas.user import BIO_MAX_LEN, SOCIAL_HANDLE_PATTERNS, SOCIAL_PROFILE_HOSTS
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER
 from app.services.cases import COVER_TILES
-from app.services.geolocator_credit import MAX_EVENT_GEOLOCATORS
-from app.services.pagination import MAX_PAGE_SIZE
 from app.services.sanitize import _TEXT_TAGS
 from app.services.sites import DEFAULT_MARGIN_M
 from app.services.source_archive import PROVIDER_HOSTS
-from app.services.storage import (
-    ALLOWED_IMAGE_TYPES,
-    ALLOWED_VIDEO_TYPES,
-    GIF_CONTENT_TYPE,
-    LOCAL_STORAGE_URL_PREFIX,
-    MAX_GIF_FRAMES,
-)
+from app.services.storage import LOCAL_STORAGE_URL_PREFIX
 from app.services.tweet_ingest.archive_zip import MAX_UPLOAD_BYTES
 
 HEADER = """/**

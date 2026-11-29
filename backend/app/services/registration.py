@@ -27,14 +27,16 @@ from app.models.invite_code import InviteCode
 from app.models.pending_registration import PendingRegistration
 from app.models.user import User
 from app.schemas.admin import InviteCodeStatus
-from app.services.auth import (
+from app.services.invite_codes import (
     consume_invite_code,
+    invite_code_status,
+    validate_invite_code,
+)
+from app.services.security import (
     hash_password,
     hash_token,
-    invite_code_status,
     maybe_promote_admin,
     mint_token,
-    validate_invite_code,
 )
 from app.services.users import x_handle_holder
 

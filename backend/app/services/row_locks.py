@@ -3,6 +3,7 @@ import uuid
 from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Query, Session
 
+from app.errors import EventNotFoundError
 from app.models.event import Event
 from app.services.event_filters import visible_events
 
@@ -26,7 +27,5 @@ def lock_live_event(db: Session, event_id: uuid.UUID) -> Event:
     """Lock an event under ``SELECT ... FOR UPDATE`` and re-check public visibility under lock."""
     geo = lock_row(db, Event, Event.id == event_id, *visible_events()).first()
     if geo is None:
-        from app.services.events.errors import EventNotFoundError
-
         raise EventNotFoundError("Event not found")
     return geo

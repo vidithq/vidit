@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-from app.services.evidence_intake import EvidenceIntakeError
-
-
-class EventError(EvidenceIntakeError):
-    code: str = "event_error"
+from app.errors import EventError
 
 
 class InvalidCoordinatesError(EventError):
@@ -65,13 +61,6 @@ class SourceNotFoundError(EventError):
 
 class SourceMediaNotFoundError(EventError):
     code = "source_media_not_found"
-
-
-class EventNotFoundError(EventError):
-    """The targeted row is gone (hard- or soft-deleted)."""
-
-    code = "event_not_found"
-    status_code = 404
 
 
 class EventStateError(EventError):

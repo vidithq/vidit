@@ -1,4 +1,4 @@
-"""``services.auth.validate_invite_code``: which invite codes are usable.
+"""``services.invite_codes.validate_invite_code``: which invite codes are usable.
 
 The gate ``POST /auth/register`` runs before minting a pending registration.
 """
@@ -10,7 +10,7 @@ import pytest
 
 from app.models.invite_code import InviteCode
 from app.models.user import User
-from app.services.auth import validate_invite_code
+from app.services.invite_codes import validate_invite_code
 
 
 @pytest.fixture

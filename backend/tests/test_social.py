@@ -17,6 +17,7 @@ from shapely.geometry import Point
 from sqlalchemy import event, text
 from sqlalchemy.exc import IntegrityError
 
+from app.core.constants import MAX_PAGE_SIZE
 from app.database import engine
 from app.models.event import (
     STATUS_CLOSED,
@@ -33,7 +34,7 @@ from app.models.tag import Tag
 from app.models.user import User
 from app.services import social as social_service
 from app.services.event_filters import EventFilters
-from app.services.pagination import MAX_PAGE_SIZE, encode_cursor
+from app.services.pagination import encode_cursor
 from tests._fixtures import client, fake_sha256, make_detection, make_event
 from tests.conftest import login_as
 

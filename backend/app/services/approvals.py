@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.errors import CodedError
 from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest
+from app.models.audit_log import ACTION_APPROVAL_DELETED
 from app.models.event import (
     STATUS_GEOLOCATED,
     Event,
@@ -42,7 +43,7 @@ from app.schemas.notification import NotificationEventRef
 from app.schemas.organization import OrganizationRef
 from app.schemas.user import AuthorRef
 from app.services import notifications
-from app.services.admin import log_admin_event
+from app.services.audit import log_admin_event
 from app.services.event_filters import (
     ever_credited_ids,
     owner_username_matches,
@@ -276,7 +277,7 @@ def delete_as_admin(db: Session, *, approval_id: uuid.UUID, actor: User) -> None
     log_admin_event(
         db,
         actor_id=actor.id,
-        action="approval_deleted",
+        action=ACTION_APPROVAL_DELETED,
         target={
             "event_id": str(row.event_id),
             "approval_id": str(row.id),
@@ -313,7 +314,7 @@ def list_for_organization(
         .filter(EventApproval.organization_id == org.id, _reviewer_shown())
     )
     if cursor is not None:
-        query = query.filter(keyset_before(EventApproval.created_at, EventApproval.id, cursor))
+        query = query.filter(keyset_before((EventApproval.created_at, EventApproval.id), cursor))
     return (
         query.order_by(EventApproval.created_at.desc(), EventApproval.id.desc())
         .limit(limit + 1)

@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from typing import Final, Literal, TypedDict
 from urllib.parse import parse_qsl, urlencode, urlparse
 
-from app.services.imagery import ImageryKind
+from app.core.constants import ImageryKind
 
 from .extract import (
     ParsedCoord,

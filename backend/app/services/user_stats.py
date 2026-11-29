@@ -13,13 +13,13 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.urls import platform_host
 from app.models.conflict import Conflict, event_conflicts
 from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, Event
 from app.models.media import Media
 from app.models.source import EventSource, Source, SourceLink
 from app.schemas.user import ActivityBucket, TagCount, UserStatsRead
 from app.services.event_filters import credited_to, visible_events
-from app.services.sanitize import platform_host
 
 # Work the profile vouches for. ``requested`` (open call for help) and
 # ``closed`` (duplicate, rejection, retraction) are not documented work.

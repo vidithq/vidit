@@ -24,8 +24,8 @@ from app.models.api_token import ApiToken
 from app.models.audit_log import ACTION_API_TOKEN_CREATED, ACTION_API_TOKEN_REVOKED
 from app.models.user import User
 from app.services import audit
-from app.services.auth import hash_token
 from app.services.row_locks import lock_row
+from app.services.security import hash_token
 
 logger = logging.getLogger(__name__)
 

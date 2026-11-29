@@ -25,7 +25,7 @@ from io import BytesIO
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from app.services.storage import ALLOWED_IMAGE_TYPES, MAX_GIF_FRAMES
+from app.core.constants import ALLOWED_IMAGE_TYPES, MAX_GIF_FRAMES
 
 logger = logging.getLogger(__name__)
 

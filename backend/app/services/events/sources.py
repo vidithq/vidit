@@ -17,6 +17,7 @@ from geoalchemy2.elements import WKBElement
 from sqlalchemy import delete, exists
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.urls import safe_link_href
 from app.models.case import CaseSource
 from app.models.event import Event
 from app.models.media import Media
@@ -46,7 +47,7 @@ from app.schemas.source import (
 from app.services import uploads, versions
 from app.services.evidence_intake import StoredObject, media_objects
 from app.services.imagery import LinkCheck, source_warnings
-from app.services.sanitize import extract_image_srcs, safe_link_href
+from app.services.sanitize import extract_image_srcs
 from app.services.source_archive import (
     SnapshotRejected,
     _normalised_target,

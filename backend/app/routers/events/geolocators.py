@@ -6,9 +6,9 @@ from fastapi import APIRouter, Request, status
 
 from app.dependencies import DB, CurrentUser
 from app.ratelimit import limiter
-from app.routers.events._common import resolve_live_event
 from app.schemas.event import GeolocatorInviteCreate, GeolocatorInviteRead
 from app.services import geolocator_credit
+from app.services.events.queries import resolve_live_event
 
 router = APIRouter()
 

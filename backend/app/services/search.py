@@ -65,23 +65,24 @@ from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.search import SearchResponse, SearchSection, SearchType
 from app.services import organizations
-from app.services.cases import (
+from app.services.case_reads import (
     build_case_reads,
     has_showable_item,
     visible_cases,
 )
 from app.services.event_filters import (
     EventFilters,
-    collectable_events,
     credited_to,
     date_histogram,
+    located_events,
     owner_username_matches,
     taxonomy_predicates,
     visible_events,
 )
-from app.services.geolocator_credit import CREDIT_LOAD, live_geolocators
+from app.services.events.queries import CREDIT_LOAD
+from app.services.geolocator_credit import live_geolocators
 from app.services.pagination import encode_ranked_cursor
-from app.services.sites import last_sources, live_sources, site_images, visible_sites
+from app.services.sites.reads import last_sources, live_sources, site_images, visible_sites
 from app.services.thumbnails import pick_thumbnail, thumbnail_loads
 
 # ``ts_headline`` sentinels: STX / ETX, not an ASCII marker like ``[[HL]]``,
@@ -292,12 +293,6 @@ def _matching(
     return stmt
 
 
-def _located_hits() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
-    """The located events search lists: a live ``geolocated`` or ``detected`` row with a
-    subject coordinate. Closed rows stay out."""
-    return Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)), Event.coords.isnot(None)
-
-
 def _case_tsvector():
     """The ``tsvector`` of ``coalesce(title, '') || ' ' || coalesce(description_text, '')``.
 
@@ -338,10 +333,9 @@ _NO_RANK = cast(literal_column("0"), DOUBLE_PRECISION)
 
 
 def _searchable_events() -> ColumnElement[bool]:
-    """The events search lists: the located ones (:func:`_located_hits`) and the open requests.
-    A request may carry an approximate guess, yet it is no located row."""
+    """The events search lists: the located ones (:func:`located_events`) and open requests."""
     return or_(
-        and_(*_located_hits()),
+        and_(*located_events()),
         Event.status == STATUS_REQUESTED,
     )
 
@@ -458,10 +452,8 @@ def _organization_candidates(parsed: _Query) -> Select[Any]:
 
 def _candidates(
     db: Session, *, query: str, types: frozenset[str], filters: EventFilters
-) -> list[Select[Any]]:
-    """One select per type that may match: events when ``query`` or a filter is set, a type
-    other than ``event`` when it answers every active filter (:data:`_TYPE_FILTERS`) and
-    ``query`` or one of its own filters is set."""
+) -> tuple[list[Select[Any]], _Query | None]:
+    """One select per type that may match plus the parsed whole query for highlights."""
     terms = _event_terms(db, query)
     parsed = terms.query_parsed if query else None
     selects: list[Select[Any]] = []
@@ -481,31 +473,27 @@ def _candidates(
         selects.append(_user_candidates(parsed, query))
     if parsed is not None and offered("organization"):
         selects.append(_organization_candidates(parsed))
-    return selects
+    return selects, parsed
 
 
 def _union(
     db: Session, *, query: str, types: frozenset[str], filters: EventFilters
-) -> Subquery | None:
-    """Every candidate of ``types`` as one ``(type, id, rank, created_at)`` relation, or ``None``
-    when nothing can match: an empty ``query`` with no active filter matches nothing."""
+) -> tuple[Subquery | None, _Query | None]:
+    """Every candidate of ``types`` as one ``(type, id, rank, created_at)`` relation and parsed query."""
     if not query and not filters.active:
-        return None
-    selects = _candidates(db, query=query, types=types, filters=filters)
+        return None, None
+    selects, parsed = _candidates(db, query=query, types=types, filters=filters)
     if not selects:
-        return None
-    return union_all(*selects).subquery("candidates")
+        return None, parsed
+    return union_all(*selects).subquery("candidates"), parsed
 
 
 def _ranking(candidates: Any) -> tuple[ColumnElement[Any], ...]:
-    """``rank``, then ``created_at``, then ``id``, all descending: a total order, so a walk by
-    cursor never repeats or skips a hit."""
+    """``rank``, then ``created_at``, then ``id``, all descending."""
     return candidates.rank.desc(), candidates.created_at.desc(), candidates.id.desc()
 
 
 def _next_cursor(rows: Sequence[Row[Any]], limit: int) -> str | None:
-    """The cursor after the first ``limit`` of ``rows``, read one past the cut, or ``None`` when
-    no row lies past it."""
     if len(rows) <= limit:
         return None
     last = rows[limit - 1]
@@ -521,13 +509,11 @@ def search(
     filters: EventFilters | None = None,
     after: tuple[float, datetime, uuid.UUID] | None = None,
 ) -> SearchResponse:
-    """One ranked list across ``types``. Each type ranks on its own text with the same
-    ``ts_rank``. With an empty ``query`` and an active filter every hit ranks 0, so the list
-    browses newest first."""
+    """One ranked list across ``types``."""
     filters = filters or EventFilters()
     q = query.strip()
     empty = SearchResponse(hits=[], total=0, cursor=None, query=query)
-    union = _union(db, query=q, types=types, filters=filters)
+    union, parsed = _union(db, query=q, types=types, filters=filters)
     if union is None:
         return empty
     counted = select(union, func.count().over().label("total_count")).subquery("counted")
@@ -539,7 +525,7 @@ def search(
         return empty
     return SearchResponse.model_validate(
         {
-            "hits": _hydrate(db, [(row.type, row.id) for row in rows[:limit]], query=q),
+            "hits": _hydrate(db, [(row.type, row.id) for row in rows[:limit]], parsed=parsed),
             "total": int(rows[0].total_count),
             "cursor": _next_cursor(rows, limit),
             "query": query,
@@ -555,12 +541,10 @@ def search_sections(
     limit: int,
     filters: EventFilters | None = None,
 ) -> list[SearchSection]:
-    """The top ``limit`` hits of each type of ``types`` that has one, in :data:`SEARCH_TYPES`
-    order, read in one query. Each section's ``cursor`` continues that type's list in
-    :func:`search`."""
+    """The top ``limit`` hits of each type of ``types`` that has one."""
     filters = filters or EventFilters()
     q = query.strip()
-    union = _union(db, query=q, types=types, filters=filters)
+    union, parsed = _union(db, query=q, types=types, filters=filters)
     if union is None:
         return []
     ranked = select(
@@ -580,7 +564,7 @@ def search_sections(
         by_type.setdefault(row.type, []).append(row)
     present = [type_ for type_ in SEARCH_TYPES if type_ in by_type]
     served = [(row.type, row.id) for type_ in present for row in by_type[type_][:limit]]
-    hits = _hydrate(db, served, query=q)
+    hits = _hydrate(db, served, parsed=parsed)
     sections = [
         SearchSection.model_validate(
             {
@@ -604,14 +588,13 @@ def _headline(column: Any, parsed: _Query | None, opts: str = _HEADLINE_OPTS_FUL
 
 
 def _bio_highlight(raw: str | None) -> str | None:
-    """A bio headline only when the bio contributed a match; ``ts_headline`` returns the text
-    unmarked otherwise."""
     return raw if raw is not None and HIGHLIGHT_START in raw else None
 
 
-def _hydrate(db: Session, page: list[tuple[str, uuid.UUID]], *, query: str) -> list[dict]:
+def _hydrate(
+    db: Session, page: list[tuple[str, uuid.UUID]], *, parsed: _Query | None
+) -> list[dict]:
     """The hits of ``page``, in its order. A row deleted between the two reads drops out."""
-    parsed = _parse(db, query)[0] if query else None
     ids: dict[str, list[uuid.UUID]] = {}
     for type_, id_ in page:
         ids.setdefault(type_, []).append(id_)
@@ -748,20 +731,21 @@ def _organization_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None)
     ]
 
 
-def collectable_matches(
-    db: Session, *columns: Any, query: str, filters: EventFilters, user: User
+def matching_events(
+    db: Session,
+    *columns: Any,
+    criteria: Sequence[ColumnElement[bool]] = (),
+    query: str,
+    view: str | None,
+    filters: EventFilters,
 ) -> SAQuery:
-    """``columns`` (``Event.id`` when none) of each of ``user``'s located events search lists
-    for ``query`` and ``filters`` that a case can hold. Unordered and unlimited, so the
-    set does not depend on how many hits a page has loaded."""
+    """Pure FTS and filter query over events matching ``query``, ``filters``, and ``criteria``."""
     q = query.strip()
     stmt = _matching(
         db.query(*(columns or (Event.id,))),
-        *_located_hits(),
-        credited_to([user.id]),
-        collectable_events(),
+        *criteria,
         terms=_event_terms(db, q),
-        view="located",
+        view=view,
         filters=filters,
     )
     return stmt if q or filters.active else stmt.filter(false())
@@ -841,17 +825,17 @@ def _respelled(db: Session, query: str) -> str | None:
 def spelling_suggestion(
     db: Session, *, query: str, types: frozenset[str], filters: EventFilters | None = None
 ) -> str | None:
-    """A respelling of ``query`` that finds results in ``types`` and ``filters``, for a search
-    that found none: each unknown word becomes the closest word of the catalogue (``Khan Younis``
-    to ``Khan Yunis``). ``None`` when a filter other than ``status`` is active, when no word has a
-    close match, or when the respelling finds nothing either."""
+    """A respelling of ``query`` that finds results in ``types`` and ``filters``."""
     if (filters is not None and filters.active_beyond("status")) or not query.strip():
         return None
     candidate = _respelled(db, query.strip())
     if candidate is None:
         return None
-    found = search(db, query=candidate, types=types, limit=1, filters=filters)
-    return candidate if found.total else None
+    union, _ = _union(db, query=candidate, types=types, filters=filters or EventFilters())
+    if union is None:
+        return None
+    has_hit = db.execute(select(1).select_from(union).limit(1)).scalar_one_or_none()
+    return candidate if has_hit is not None else None
 
 
 def suggest_authors(db: Session, *, query: str, limit: int = 8) -> list[str]:

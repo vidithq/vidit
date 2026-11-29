@@ -4,8 +4,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 
+from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, CurrentUser, Cursor
 from app.ratelimit import limiter
+from app.routers._pagination import paged
 from app.schemas.notification import (
     NotificationRead,
     NotificationReadUpdate,
@@ -15,11 +17,9 @@ from app.services import notifications as notifications_service
 from app.services import preferences as preferences_service
 from app.services.email_layout import app_url
 from app.services.pagination import (
-    MAX_PAGE_SIZE,
     decode_cursor,
     encode_cursor,
     page_size,
-    paged,
 )
 
 router = APIRouter()

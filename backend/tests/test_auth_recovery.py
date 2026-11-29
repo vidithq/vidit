@@ -14,7 +14,7 @@ from app.database import SessionLocal
 from app.models.password_reset_token import (
     PasswordResetToken,
 )
-from app.routers import auth as auth_router
+from app.services import auth as auth_service
 from app.services import email, password_reset_tokens
 
 # ── Helpers ───────────────────────────────────────────────────────────────
@@ -127,7 +127,7 @@ def test_forgot_password_dispatches_work_to_background_task(client, make_user, m
     response = client.post("/api/v1/auth/forgot-password", json={"email": user.email})
 
     assert response.status_code == 204
-    assert scheduled == [auth_router._process_forgot_password]
+    assert scheduled == [auth_service.process_forgot_password]
 
 
 def test_forgot_password_swallows_email_send_failure(client, monkeypatch, make_user, db):
@@ -136,7 +136,7 @@ def test_forgot_password_swallows_email_send_failure(client, monkeypatch, make_u
     def _boom(_email: email.Email) -> None:
         raise email.EmailSendError("simulated outage")
 
-    monkeypatch.setattr(auth_router.email, "send", _boom)
+    monkeypatch.setattr(auth_service.email, "send", _boom)
 
     response = client.post(
         "/api/v1/auth/forgot-password",

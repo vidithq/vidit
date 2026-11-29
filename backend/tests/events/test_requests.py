@@ -29,6 +29,7 @@ from app.models.media import Media
 from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.user import User
+from app.schemas.event import EventRequestWrite
 from app.schemas.source import SourceCreate
 from app.services.events import (
     EventStateError,
@@ -36,7 +37,6 @@ from app.services.events import (
     stamp_provenance,
     update_request,
 )
-from app.services.events.form import EventForm
 from app.services.sanitize import extract_image_srcs
 from tests._fixtures import fake_sha256, make_event
 from tests.conftest import login_as
@@ -726,9 +726,9 @@ def test_edit_request_loses_the_race_to_a_fulfilment(db, author):
             db,
             geo=request,
             current_user=author,
-            form=EventForm(
+            form=EventRequestWrite(
                 title="Raced edit",
-                proof_data=None,
+                proof=None,
                 occurred_date=None,
                 occurred_time=None,
                 tag_ids=[],

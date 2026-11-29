@@ -12,43 +12,65 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time
 from typing import Any, NamedTuple
 
-from sqlalchemy import ColumnElement, and_, exists, func, or_, select, union
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.errors import CodedError
+from app.errors import CodedError, EventNotFoundError
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.content_report import ContentReport
 from app.models.event import STATUS_GEOLOCATED, Event
-from app.models.media import Media
 from app.models.site import Site
-from app.models.source import EventSource, Source, source_tags
-from app.models.tag import Tag, event_tags
+from app.models.source import EventSource, Source
 from app.models.user import User
 from app.schemas.case import (
     DESCRIPTION_MAX_LENGTH,
-    CaseCoverTile,
+    MAX_CREATE_EVENTS,
     CaseDetail,
     CaseMembershipRead,
-    CaseRead,
+    EventFilterSchema,
+    SearchMatch,
 )
 from app.schemas.source import SourceCreate
-from app.schemas.tag import TagRead
-from app.services import sites as sites_service
-from app.services.event_filters import collectable_events, credited_to, visible_events
-from app.services.events.errors import EventNotFoundError, SourceNotFoundError
+from app.services import search as search_service
+from app.services.case_reads import (
+    COVER_TILES as COVER_TILES,
+)
+from app.services.case_reads import (
+    EMPTY_STATS,
+    build_case_reads,
+    chronological_key,
+    cover_tiles_for,
+    stats_for,
+    visible_cases,
+)
+from app.services.case_reads import (
+    cursor_values as cursor_values,
+)
+from app.services.case_reads import (
+    has_showable_item as has_showable_item,
+)
+from app.services.event_filters import (
+    EventFilters,
+    collectable_events,
+    credited_to,
+    located_events,
+    visible_events,
+)
+from app.services.events.errors import SourceNotFoundError
+from app.services.events.queries import CARD_LOADS, SOURCE_RELATIONS
 from app.services.events.sources import (
     build_source_read,
     create_standalone_source,
     delete_orphan_sources,
 )
 from app.services.evidence_intake import StoredObject, media_objects, sweep_unreferenced
-from app.services.geolocator_credit import CARD_LOADS
 from app.services.pagination import keyset_after, keyset_before
 from app.services.permissions import ensure_owner
 from app.services.row_locks import lock_row
 from app.services.sanitize import html_text, sanitize_html
-from app.services.thumbnails import has_thumbnail, thumbnail_candidates, thumbnail_loads
+from app.services.sites.reads import visible_sites
 
 
 class CaseNotFoundError(CodedError):
@@ -76,13 +98,6 @@ class TooManyEventsError(CodedError):
     status_code = 422
 
 
-# Stand-ins for a missing date and hour: they make the order NULLS LAST and
-# keep the keyset a single row comparison (comparing against NULL is unknown
-# and would drop the page cut). A real 9999-12-31 event ties with an undated
-# one; the ``created_at, id`` tail breaks the tie.
-NO_DATE = date(9999, 12, 31)
-NO_TIME = time(23, 59, 59, 999999)
-
 # Rows the add-to-case popover lists, unpaged. Past the cap the older
 # cases are absent from it silently.
 MAX_POPOVER_CASES = 100
@@ -90,237 +105,10 @@ MAX_POPOVER_CASES = 100
 _CASE_READ_LOADS = (joinedload(Case.owner),)
 
 _CASE_SOURCE_LOADS = (
-    selectinload(Case.case_sources)
-    .joinedload(CaseSource.source)
-    .options(selectinload(Source.links), selectinload(Source.tags), selectinload(Source.media))
+    selectinload(Case.case_sources).joinedload(CaseSource.source).options(*SOURCE_RELATIONS)
 )
 
 _CASE_DETAIL_LOADS = (*_CASE_READ_LOADS, _CASE_SOURCE_LOADS)
-
-
-# Mirrored by frontend EventPicker.tsx (its date and id keys only); change both.
-def chronological_key() -> tuple[Any, ...]:
-    """The ascending sort key of a case's items. The ``ORDER BY``, the keyset predicate and
-    the cursor (:func:`cursor_values`) must agree on it."""
-    return (
-        func.coalesce(Event.occurred_date, NO_DATE),
-        func.coalesce(Event.occurred_time, NO_TIME),
-        Event.created_at,
-        Event.id,
-    )
-
-
-def cursor_values(event: Event) -> tuple[date, time, datetime, uuid.UUID]:
-    return (
-        event.occurred_date or NO_DATE,
-        event.occurred_time or NO_TIME,
-        event.created_at,
-        event.id,
-    )
-
-
-class CaseStats(NamedTuple):
-    event_count: int
-    first_date: date | None
-    last_date: date | None
-
-
-_EMPTY_STATS = CaseStats(event_count=0, first_date=None, last_date=None)
-
-
-def visible_cases() -> tuple[ColumnElement[bool], ...]:
-    """Not withheld, not deleted by its owner pending a report, and owned by a live account."""
-    return (
-        Case.hidden_at.is_(None),
-        Case.deleted_at.is_(None),
-        Case.owner.has(User.deleted_at.is_(None)),
-    )
-
-
-def has_showable_item(*criteria: ColumnElement[bool]) -> ColumnElement[bool]:
-    """Correlated EXISTS: this case holds at least one showable event, matching
-    ``criteria`` when given."""
-    return (
-        select(1)
-        .select_from(CaseEvent)
-        .join(Event, Event.id == CaseEvent.event_id)
-        .where(CaseEvent.case_id == Case.id, collectable_events(), *criteria)
-        .correlate(Case)
-        .exists()
-    )
-
-
-def stats_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, CaseStats]:
-    """A case with nothing showable is absent; default to :data:`_EMPTY_STATS`."""
-    if not case_ids:
-        return {}
-    rows = (
-        db.query(
-            CaseEvent.case_id,
-            func.count(Event.id),
-            func.min(Event.occurred_date),
-            func.max(Event.occurred_date),
-        )
-        .select_from(CaseEvent)
-        .join(Event, Event.id == CaseEvent.event_id)
-        .filter(CaseEvent.case_id.in_(case_ids), collectable_events())
-        .group_by(CaseEvent.case_id)
-        .all()
-    )
-    return {
-        case_id: CaseStats(event_count=count, first_date=first_date, last_date=last_date)
-        for case_id, count, first_date, last_date in rows
-    }
-
-
-def source_counts_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
-    """Count collected sources linked to each case."""
-    if not case_ids:
-        return {}
-    rows = (
-        db.query(CaseSource.case_id, func.count(CaseSource.source_id))
-        .filter(CaseSource.case_id.in_(case_ids))
-        .group_by(CaseSource.case_id)
-        .all()
-    )
-    return {case_id: count for case_id, count in rows}
-
-
-# Tiles in the profile card's mosaic; a fifth would be too small to read.
-# Generated into the frontend's ``lib/api-constants.ts``.
-COVER_TILES = 4
-
-
-def _tile_media(event: Event) -> Media | None:
-    """:func:`services.thumbnails.pick_thumbnail`, except a tile prefers an image over a source
-    clip, since a tile never plays. Every other card surface names the item's own footage."""
-    candidates = thumbnail_candidates(event)
-    if not candidates:
-        return None
-    return next((row for row in candidates if row.kind == "image"), candidates[0])
-
-
-def cover_tiles_for(
-    db: Session, case_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, list[CaseCoverTile]]:
-    """The mosaic of each case: up to :data:`COVER_TILES` collectable items in
-    chronological order, one tile each from :func:`_tile_media`. A graphic item is skipped, so
-    no reader meets it on a card they did not open.
-
-    A tile carries ``role`` because proof images have no display derivative
-    (``services/storage.upload_proof_image``), so a client reads the original.
-    """
-    if not case_ids:
-        return {}
-    ranked = (
-        select(
-            CaseEvent.case_id.label("case_id"),
-            CaseEvent.event_id.label("event_id"),
-            func.row_number()
-            .over(
-                partition_by=CaseEvent.case_id,
-                order_by=chronological_key(),
-            )
-            .label("rank"),
-        )
-        .select_from(CaseEvent)
-        .join(Event, Event.id == CaseEvent.event_id)
-        .where(
-            CaseEvent.case_id.in_(case_ids),
-            collectable_events(),
-            ~Event.is_graphic,
-            has_thumbnail(),
-        )
-        .subquery()
-    )
-    rows = (
-        db.query(ranked.c.case_id, Event)
-        .select_from(ranked)
-        .join(Event, Event.id == ranked.c.event_id)
-        .options(*thumbnail_loads())
-        .filter(ranked.c.rank <= COVER_TILES)
-        .order_by(ranked.c.case_id, ranked.c.rank)
-        .all()
-    )
-    tiles: dict[uuid.UUID, list[CaseCoverTile]] = {}
-    for case_id, event in rows:
-        media = _tile_media(event)
-        if media is None:
-            continue
-        tiles.setdefault(case_id, []).append(
-            CaseCoverTile(
-                url=media.storage_url,
-                kind=media.kind,
-                role=media.role,
-            )
-        )
-    return tiles
-
-
-def tags_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[TagRead]]:
-    """The union of each case's collected sources' tags and the tags of its collectable events and
-    their sources, ordered by name. A case with nothing tagged is absent."""
-    if not case_ids:
-        return {}
-    collected_source_tags = (
-        select(CaseSource.case_id, source_tags.c.tag_id)
-        .join(source_tags, source_tags.c.source_id == CaseSource.source_id)
-        .where(CaseSource.case_id.in_(case_ids))
-    )
-    event_item_tags = (
-        select(CaseEvent.case_id, event_tags.c.tag_id)
-        .join(Event, Event.id == CaseEvent.event_id)
-        .join(event_tags, event_tags.c.event_id == Event.id)
-        .where(CaseEvent.case_id.in_(case_ids), collectable_events())
-    )
-    event_source_tags = (
-        select(CaseEvent.case_id, source_tags.c.tag_id)
-        .join(Event, Event.id == CaseEvent.event_id)
-        .join(EventSource, EventSource.event_id == Event.id)
-        .join(source_tags, source_tags.c.source_id == EventSource.source_id)
-        .where(CaseEvent.case_id.in_(case_ids), collectable_events())
-    )
-    all_case_tags = union(collected_source_tags, event_item_tags, event_source_tags).subquery()
-    rows = (
-        db.query(all_case_tags.c.case_id, Tag)
-        .join(Tag, Tag.id == all_case_tags.c.tag_id)
-        .order_by(all_case_tags.c.case_id, Tag.name)
-        .all()
-    )
-    tags: dict[uuid.UUID, list[TagRead]] = {}
-    for case_id, tag in rows:
-        tags.setdefault(case_id, []).append(TagRead.model_validate(tag, from_attributes=True))
-    return tags
-
-
-def build_case_reads(db: Session, cases: Sequence[Case]) -> list[CaseRead]:
-    case_ids = [case.id for case in cases]
-    stats = stats_for(db, case_ids)
-    source_counts = source_counts_for(db, case_ids)
-    tiles = cover_tiles_for(db, case_ids)
-    tags = tags_for(db, case_ids)
-    reads: list[CaseRead] = []
-    for case in cases:
-        row_stats = stats.get(case.id, _EMPTY_STATS)
-        reads.append(
-            CaseRead(
-                id=case.id,
-                owner=case.owner,
-                title=case.title,
-                description=case.description,
-                description_text=case.description_text,
-                cover=tiles.get(case.id, []),
-                tags=tags.get(case.id, []),
-                event_count=row_stats.event_count,
-                source_count=source_counts.get(case.id, 0),
-                first_date=row_stats.first_date,
-                last_date=row_stats.last_date,
-                created_at=case.created_at,
-                updated_at=case.updated_at,
-                hidden_at=case.hidden_at,
-            )
-        )
-    return reads
 
 
 def build_case_detail(db: Session, case: Case) -> CaseDetail:
@@ -492,7 +280,7 @@ def visible_source_ids(
         case_cond,
     )
 
-    site_public = and_(*sites_service.visible_sites())
+    site_public = and_(*visible_sites())
     site_owner = (
         and_(Site.hidden_at.is_(None), Site.owner_id == viewer.id) if viewer is not None else None
     )
@@ -540,12 +328,7 @@ def _resolve_attachable_sources(
 ) -> dict[uuid.UUID, Source]:
     if not source_ids:
         return {}
-    rows = (
-        db.query(Source)
-        .options(selectinload(Source.links), selectinload(Source.tags), selectinload(Source.media))
-        .filter(Source.id.in_(source_ids))
-        .all()
-    )
+    rows = db.query(Source).options(*SOURCE_RELATIONS).filter(Source.id.in_(source_ids)).all()
     by_id = {row.id: row for row in rows}
     visible = set(by_id) if user.is_admin else visible_source_ids(db, list(by_id), user)
     for source_id in source_ids:
@@ -695,12 +478,7 @@ def add_source(
 
 
 def _load_source(db: Session, source_id: uuid.UUID) -> Source:
-    return (
-        db.query(Source)
-        .options(selectinload(Source.links), selectinload(Source.tags), selectinload(Source.media))
-        .filter(Source.id == source_id)
-        .one()
-    )
+    return db.query(Source).options(*SOURCE_RELATIONS).filter(Source.id == source_id).one()
 
 
 def remove_source(db: Session, *, case: Case, source_id: uuid.UUID, user: User) -> None:
@@ -884,7 +662,7 @@ def list_owned_cases(
     if not include_empty:
         query = query.filter(has_showable_item())
     if cursor is not None:
-        query = query.filter(keyset_before(Case.created_at, Case.id, cursor))
+        query = query.filter(keyset_before((Case.created_at, Case.id), cursor))
     return query.order_by(Case.created_at.desc(), Case.id.desc()).limit(limit + 1).all()
 
 
@@ -915,8 +693,105 @@ def list_memberships(db: Session, *, owner: User, event_id: uuid.UUID) -> list[C
             id=case.id,
             title=case.title,
             cover=tiles.get(case.id, []),
-            event_count=stats.get(case.id, _EMPTY_STATS).event_count,
+            event_count=stats.get(case.id, EMPTY_STATS).event_count,
             in_case=case.id in member_ids,
         )
         for case in cases
     ]
+
+
+class BulkAddOutcome(NamedTuple):
+    added: int
+    already_in_case: int
+    not_collectable: int
+
+
+def _to_event_filters(schema: EventFilterSchema) -> EventFilters:
+    filters = EventFilters(**schema.model_dump())
+    filters.validate()
+    return filters
+
+
+def collectable_matches(
+    db: Session, *columns: Any, query: str, filters: EventFilters, user: User
+) -> SAQuery:
+    """``columns`` (``Event.id`` when none) of ``user``'s located collectable matches."""
+    return search_service.matching_events(
+        db,
+        *columns,
+        criteria=(*located_events(), credited_to([user.id]), collectable_events()),
+        query=query,
+        view="located",
+        filters=filters,
+    )
+
+
+def count_matches(db: Session, *, match: SearchMatch, user: User) -> int:
+    filters = _to_event_filters(match.filters)
+    return collectable_matches(db, query=match.q, filters=filters, user=user).count()
+
+
+def list_matches(
+    db: Session,
+    *,
+    match: SearchMatch,
+    user: User,
+    limit: int,
+    after: tuple[datetime, uuid.UUID] | None = None,
+) -> list[Event]:
+    """One window of the events :func:`count_matches` counts, newest first, over-fetched by one
+    row for ``pagination.paged``."""
+    filters = _to_event_filters(match.filters)
+    query = collectable_matches(
+        db,
+        Event,
+        query=match.q,
+        filters=filters,
+        user=user,
+    ).options(*CARD_LOADS)
+    if after is not None:
+        query = query.filter(keyset_before((Event.created_at, Event.id), after))
+    return query.order_by(Event.created_at.desc(), Event.id.desc()).limit(limit + 1).all()
+
+
+def _too_many() -> TooManyEventsError:
+    return TooManyEventsError(
+        f"Add at most {MAX_CREATE_EVENTS} events at once; narrow the selection"
+    )
+
+
+def add_events(
+    db: Session,
+    *,
+    case: Case,
+    user: User,
+    event_ids: Sequence[uuid.UUID] | None = None,
+    match: SearchMatch | None = None,
+    exclude_event_ids: Sequence[uuid.UUID] = (),
+) -> BulkAddOutcome:
+    """Put ``event_ids``, or the events ``match`` names, on ``case``. One transaction."""
+    case = lock_owned_live_case(db, case=case, user=user)
+    if match is not None:
+        filters = _to_event_filters(match.filters)
+        if len(exclude_event_ids) > MAX_CREATE_EVENTS:
+            raise _too_many()
+        resolved = collectable_matches(db, query=match.q, filters=filters, user=user)
+        if exclude_event_ids:
+            resolved = resolved.filter(Event.id.notin_(exclude_event_ids))
+        matched_ids = [event_id for (event_id,) in resolved.limit(MAX_CREATE_EVENTS + 1)]
+        if len(matched_ids) > MAX_CREATE_EVENTS:
+            raise _too_many()
+        ids, not_collectable = filter_collectable_existing(db, event_ids=matched_ids, user=user)
+    else:
+        requested = list(event_ids or ())
+        if len(requested) > MAX_CREATE_EVENTS:
+            raise _too_many()
+        ids, not_collectable = split_collectable(db, event_ids=requested, user=user)
+
+    added = insert_memberships(db, case_id=case.id, event_ids=ids)
+    db.commit()
+    return BulkAddOutcome(
+        added=added,
+        already_in_case=len(ids) - added,
+        not_collectable=not_collectable,
+    )

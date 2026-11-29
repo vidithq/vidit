@@ -20,6 +20,11 @@ from app.database import integrity_error_constraint
 from app.errors import CodedError
 from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest
+from app.models.audit_log import (
+    ACTION_ORGANIZATION_CREATED,
+    ACTION_ORGANIZATION_DELETED,
+    ACTION_ORGANIZATION_MANAGER_APPOINTED,
+)
 from app.models.event import Event
 from app.models.organization import (
     Organization,
@@ -36,8 +41,7 @@ from app.schemas.organization import (
     OrganizationRead,
     OrganizationUpdate,
 )
-from app.services import admin as admin_service
-from app.services import notifications, social
+from app.services import audit, notifications, social
 from app.services.row_locks import lock_row
 from app.services.storage import avatar_key_of, sweep_keys
 from app.services.users import (
@@ -299,10 +303,10 @@ def create_organization(db: Session, *, actor: User, body: OrganizationCreate) -
                 joined_at=datetime.now(UTC),
             )
         )
-        admin_service.log_admin_event(
+        audit.log_admin_event(
             db,
             actor_id=actor.id,
-            action="organization_created",
+            action=ACTION_ORGANIZATION_CREATED,
             target={
                 "organization_id": str(org.id),
                 "slug": org.slug,
@@ -338,10 +342,10 @@ def appoint_manager(
         member.joined_at = datetime.now(UTC)
     member.role = "manager"
     db.flush()
-    admin_service.log_admin_event(
+    audit.log_admin_event(
         db,
         actor_id=actor.id,
-        action="organization_manager_appointed",
+        action=ACTION_ORGANIZATION_MANAGER_APPOINTED,
         target={"organization_id": str(org.id), "slug": org.slug, "user_id": str(user.id)},
     )
     db.commit()
@@ -391,9 +395,7 @@ def delete_organization(db: Session, *, actor: User, slug: str) -> None:
     db.delete(org)
     db.flush()
     notifications.notify_organization_approval_removed(db, organization_name=name, events=affected)
-    admin_service.log_admin_event(
-        db, actor_id=actor.id, action="organization_deleted", target=target
-    )
+    audit.log_admin_event(db, actor_id=actor.id, action=ACTION_ORGANIZATION_DELETED, target=target)
     db.commit()
     sweep_keys([avatar_key] if avatar_key else [], context=f"organization {slug} delete")
 

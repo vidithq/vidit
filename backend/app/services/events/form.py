@@ -1,10 +1,8 @@
-"""The event form every write verb takes, and the steps they share: check it, write it, commit."""
+"""Shared validation, field writing, and evidence persistence for event write forms."""
 
 from __future__ import annotations
 
-import uuid
 from dataclasses import dataclass
-from datetime import date, time
 
 from geoalchemy2.elements import WKBElement
 from sqlalchemy.orm import Session
@@ -13,31 +11,13 @@ from app.models.conflict import Conflict
 from app.models.event import Event
 from app.models.tag import Tag
 from app.models.user import User
-from app.schemas.source import SourceCreate
+from app.schemas.event import EventWriteBase
 from app.services import uploads
 from app.services.evidence_intake import attach_evidence_and_commit
+from app.services.sanitize import extract_image_srcs, sanitize_html
 
-from .rules import (
-    _require_conflict,
-    _require_proof_image,
-    _resolve_conflicts,
-    _resolve_tags,
-    _sanitize_proof,
-)
+from .errors import ConflictRequiredError, InvalidProofError, ProofImageRequiredError
 from .sources import PlannedSource, apply_sources, check_publish_floor, plan_sources, planned_floor
-
-
-@dataclass(frozen=True)
-class EventForm:
-    """The fields every event write posts, parsed."""
-
-    title: str
-    proof_data: str | None
-    occurred_date: date | None
-    occurred_time: time | None
-    tag_ids: list[uuid.UUID]
-    conflict_ids: list[uuid.UUID]
-    sources: list[SourceCreate]
 
 
 @dataclass(frozen=True)
@@ -48,8 +28,35 @@ class PreparedForm:
     sources: list[PlannedSource]
 
 
+def _sanitize_proof(proof_data: str | None) -> str | None:
+    if proof_data is None:
+        return None
+    try:
+        return sanitize_html(proof_data)
+    except ValueError as exc:
+        raise InvalidProofError(str(exc)) from exc
+
+
+def _require_conflict(conflicts: list[Conflict]) -> None:
+    if not conflicts:
+        raise ConflictRequiredError("A conflict is required")
+
+
+def _require_proof_image(proof: str | None) -> None:
+    if proof is None or not extract_image_srcs(proof):
+        raise ProofImageRequiredError("At least one proof image is required")
+
+
+def _resolve_tags(db: Session, tag_ids: list) -> list[Tag]:
+    return db.query(Tag).filter(Tag.id.in_(tag_ids)).order_by(Tag.name).all() if tag_ids else []
+
+
+def _resolve_conflicts(db: Session, conflict_ids: list) -> list[Conflict]:
+    return db.query(Conflict).filter(Conflict.id.in_(conflict_ids)).all() if conflict_ids else []
+
+
 def prepare_form(
-    db: Session, form: EventForm, *, geo: Event | None, uploader: User, publication: bool
+    db: Session, form: EventWriteBase, *, geo: Event | None, uploader: User, publication: bool
 ) -> PreparedForm:
     """Run every check of ``form`` before anything is written, ``geo`` being the event it
     replaces (None on a create).
@@ -57,7 +64,7 @@ def prepare_form(
     ``publication`` adds the floors a publish holds: a proof image, in the posted proof or else
     the stored one, and a conflict.
     """
-    proof = _sanitize_proof(form.proof_data)
+    proof = _sanitize_proof(form.proof)
     if publication:
         _require_proof_image(proof if proof is not None or geo is None else geo.proof)
     tags = _resolve_tags(db, form.tag_ids)
@@ -79,7 +86,7 @@ def prepare_form(
 def write_form(
     db: Session,
     geo: Event,
-    form: EventForm,
+    form: EventWriteBase,
     prepared: PreparedForm,
     coords: WKBElement | None,
 ) -> None:

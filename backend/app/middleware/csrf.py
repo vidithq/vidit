@@ -13,7 +13,6 @@ from __future__ import annotations
 import secrets
 
 from fastapi.responses import JSONResponse
-from fastapi.security.utils import get_authorization_scheme_param
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
@@ -22,6 +21,7 @@ from app.services.auth_cookies import (
     CSRF_HEADER,
     SAFE_METHODS,
     SESSION_COOKIE,
+    extract_bearer_token,
 )
 
 # Endpoints that issue a session cookie or are called by a user who can't
@@ -50,8 +50,10 @@ AMBIGUOUS_AUTH_CODE = "ambiguous_auth"
 
 class CSRFMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        scheme, _credentials = get_authorization_scheme_param(request.headers.get("Authorization"))
-        if scheme.lower() == "bearer" and SESSION_COOKIE in request.cookies:
+        if (
+            extract_bearer_token(request.headers.get("Authorization")) is not None
+            and SESSION_COOKIE in request.cookies
+        ):
             return JSONResponse(
                 status_code=400,
                 content={

@@ -19,7 +19,7 @@ from app.main import app
 from app.models.invite_code import InviteCode
 from app.models.pending_registration import PendingRegistration
 from app.models.user import User
-from app.routers import auth as auth_router
+from app.services import auth as auth_service
 from app.services import registration
 from app.services.auth_cookies import CSRF_COOKIE, SESSION_COOKIE
 
@@ -244,7 +244,7 @@ def test_register_schedules_email_send_via_background_tasks(
     assert response.status_code == 202
     assert len(scheduled) == 1, f"expected exactly one BG task, got {len(scheduled)}"
     func, _args, kwargs = scheduled[0]
-    assert func is auth_router._send_registration_confirmation_best_effort
+    assert func is auth_service.send_registration_confirmation_best_effort
     assert kwargs.get("to") and kwargs.get("raw_token")
 
 
@@ -503,7 +503,7 @@ def test_consume_invite_code_does_not_over_consume_under_race(db, invite_code):
     """
     import threading
 
-    from app.services.auth import consume_invite_code
+    from app.services.invite_codes import consume_invite_code
 
     # Real users so the ``invite_codes.used_by_id`` FK does not fail the test.
     users = [

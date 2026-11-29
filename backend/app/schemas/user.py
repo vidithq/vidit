@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.services.sanitize import PLATFORM_HOSTS
+from app.core.urls import PLATFORM_HOSTS
 
 # Per-field caps: generous but keeping payloads predictable. ``BIO_MAX_LEN`` is generated
 # into the frontend's ``lib/api-constants.ts``.

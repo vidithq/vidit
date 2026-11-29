@@ -25,9 +25,9 @@ import re
 from typing import Literal, get_args
 from urllib.parse import urlparse
 
+from app.core.urls import normalised_host
 from app.errors import CodedError
 from app.models.source import SOURCE_URL_MAX_LENGTH, ArchiveProvider
-from app.services.sanitize import normalised_host
 
 # Hosts a snapshot may live on. The allowlist is the abuse bound: the catalog
 # renders the URL as an outbound link. archive.today serves one set of

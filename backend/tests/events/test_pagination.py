@@ -9,8 +9,8 @@ from datetime import UTC, datetime, timedelta
 
 import orjson
 
+from app.core.constants import MAX_PAGE_SIZE
 from app.models.event import STATUS_DETECTED
-from app.services.pagination import MAX_PAGE_SIZE
 from tests._fixtures import make_event
 from tests.conftest import login_as
 from tests.events._helpers import client

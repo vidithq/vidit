@@ -1,14 +1,39 @@
+"""Conflict referential reads and per-analyst/platform suggestions."""
+
+from __future__ import annotations
+
+import logging
 import uuid
 
-from sqlalchemy import Subquery, func, select
+from sqlalchemy import Subquery, select
 from sqlalchemy.orm import Session
 
+from app.core.constants import REFERENTIAL_MAX_ROWS
 from app.models.conflict import CONFLICT_ESCAPE_NAME, Conflict, event_conflicts
 from app.models.event import Event
 from app.services.event_filters import visible_events
+from app.services.referentials import own_then_platform_suggestions, warn_if_truncated
+
+logger = logging.getLogger(__name__)
 
 SUGGESTED_CONFLICTS_DEFAULT_LIMIT = 3
 SUGGESTED_CONFLICTS_MAX_LIMIT = 20
+
+
+def list_conflicts(db: Session, *, used: bool = False) -> list[Conflict]:
+    """Return the conflicts referential, ongoing first then by name."""
+    query = db.query(Conflict)
+    if used:
+        query = (
+            query.join(event_conflicts, event_conflicts.c.conflict_id == Conflict.id)
+            .join(Event, Event.id == event_conflicts.c.event_id)
+            .filter(*visible_events())
+            .distinct()
+        )
+    rows = (
+        query.order_by(Conflict.is_ongoing.desc(), Conflict.name).limit(REFERENTIAL_MAX_ROWS).all()
+    )
+    return warn_if_truncated(rows, label="GET /conflicts", logger=logger)
 
 
 def _live_uses() -> Subquery:
@@ -22,30 +47,16 @@ def _live_uses() -> Subquery:
     )
 
 
-def _most_used(
-    db: Session, uses: Subquery, limit: int, owner_id: uuid.UUID | None
-) -> list[Conflict]:
-    query = db.query(Conflict).join(uses, uses.c.conflict_id == Conflict.id)
-    if owner_id is not None:
-        query = query.filter(uses.c.owner_id == owner_id)
-    return (
-        query.group_by(Conflict.id).order_by(func.count().desc(), Conflict.name).limit(limit).all()
-    )
-
-
 def suggested_conflicts(
     db: Session, user_id: uuid.UUID, limit: int = SUGGESTED_CONFLICTS_DEFAULT_LIMIT
 ) -> list[Conflict]:
-    """The conflicts to offer in one click: the user's most used, then the platform's.
-
-    Excludes ``Other``. Uses count live visible events; ties rank by name. Platform-wide uses fill
-    the list up to ``limit``.
-    """
+    """The conflicts to offer in one click: the user's most used, then the platform's."""
     uses = _live_uses()
-    own = _most_used(db, uses, limit, user_id)
-    if len(own) >= limit:
-        return own[:limit]
-    taken = {conflict.id for conflict in own}
-    platform = _most_used(db, uses, limit + len(own), None)
-    fill = [conflict for conflict in platform if conflict.id not in taken]
-    return own + fill[: limit - len(own)]
+    return own_then_platform_suggestions(
+        db,
+        model=Conflict,
+        uses=uses,
+        fk_col=uses.c.conflict_id,
+        user_id=user_id,
+        limit=limit,
+    )

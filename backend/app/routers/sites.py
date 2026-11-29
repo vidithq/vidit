@@ -13,6 +13,7 @@ from fastapi import APIRouter, Query, Request, Response, status
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
 from app.models.site import SiteVersion
 from app.ratelimit import authenticated_read_quota, limiter
+from app.routers._pagination import paged
 from app.schemas.site import (
     SiteCreate,
     SiteCreatedRead,
@@ -34,7 +35,6 @@ from app.services.pagination import (
     decode_ordinal_cursor,
     encode_ordinal_cursor,
     page_size,
-    paged,
 )
 from app.services.versions import HISTORY_PAGE_SIZE
 

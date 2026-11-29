@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.cache import points_cache
 from app.config import settings
+from app.core.urls import safe_link_href
 from app.database import integrity_error_constraint
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict
@@ -26,7 +27,6 @@ from app.models.event import (
     STATUS_GEOLOCATED,
     STATUS_REQUESTED,
     Event,
-    EventGeolocator,
 )
 from app.models.media import Media
 from app.models.source import (
@@ -49,7 +49,8 @@ from app.schemas.osa import (
 )
 from app.services import versions
 from app.services.cases import sync_case_sources
-from app.services.events.rules import _credit_geolocator
+from app.services.events.lifecycle import credit_geolocator
+from app.services.events.queries import CREDIT_LOAD, SOURCE_LOAD, SOURCE_RELATIONS
 from app.services.events.sources import delete_orphan_sources, publish_floor_missing
 from app.services.evidence_intake import (
     StoredObject,
@@ -59,7 +60,7 @@ from app.services.evidence_intake import (
 )
 from app.services.evidence_processing import EvidenceProcessingError
 from app.services.row_locks import lock_row
-from app.services.sanitize import html_text, safe_link_href
+from app.services.sanitize import html_text
 from app.services.storage import (
     ALLOWED_IMAGE_TYPES,
     ALLOWED_VIDEO_TYPES,
@@ -275,7 +276,7 @@ def _lock_reusable_sources(
             ~other_event,
             ~other_case,
         )
-        .options(selectinload(Source.links), selectinload(Source.tags), selectinload(Source.media))
+        .options(*SOURCE_RELATIONS)
         .order_by(Source.id)
         .all()
     )
@@ -300,14 +301,8 @@ def _lock_existing_events(
             selectinload(Event.media),
             selectinload(Event.tags),
             selectinload(Event.conflicts),
-            selectinload(Event.geolocators).joinedload(EventGeolocator.user),
-            selectinload(Event.event_sources)
-            .joinedload(EventSource.source)
-            .options(
-                selectinload(Source.links),
-                selectinload(Source.tags),
-                selectinload(Source.media),
-            ),
+            CREDIT_LOAD,
+            SOURCE_LOAD,
         )
         .order_by(Event.id)
         .all()
@@ -822,7 +817,7 @@ async def import_osa_payload(
 
             db.flush()
             if newly_published:
-                _credit_geolocator(db, geo, current_user)
+                credit_geolocator(db, geo, current_user)
 
             with db.no_autoflush:
                 for media_row in new_proof_media_rows:

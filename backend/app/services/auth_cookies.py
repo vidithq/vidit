@@ -20,6 +20,7 @@ import secrets
 from typing import Any
 
 from fastapi import Response
+from fastapi.security.utils import get_authorization_scheme_param
 
 from app.config import settings
 
@@ -27,8 +28,17 @@ SESSION_COOKIE = "vidit_session"
 CSRF_COOKIE = "vidit_csrf"
 CSRF_HEADER = "X-CSRF-Token"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+TOKEN_USER_ID_ATTR = "_api_token_user_id"
 
 _HTTPONLY = {SESSION_COOKIE: True, CSRF_COOKIE: False}
+
+
+def extract_bearer_token(authorization: str | None) -> str | None:
+    """Return Bearer credentials from an ``Authorization`` header, or ``None`` if absent."""
+    scheme, credentials = get_authorization_scheme_param(authorization)
+    if scheme.lower() != "bearer":
+        return None
+    return credentials
 
 
 def _attributes(name: str) -> dict[str, Any]:

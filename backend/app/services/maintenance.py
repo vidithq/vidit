@@ -18,7 +18,7 @@ from app.models.event import STATUS_DETECTED, Event
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
 from app.services import email as email_service
-from app.services.admin import log_admin_event
+from app.services.audit import log_admin_event
 from app.services.event_filters import visible_events
 
 logger = logging.getLogger(__name__)

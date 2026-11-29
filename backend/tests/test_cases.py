@@ -30,7 +30,6 @@ from app.models.tag import Tag, event_tags
 from app.models.user import User
 from app.schemas.case import DESCRIPTION_MAX_LENGTH, MAX_CREATE_EVENTS
 from app.services import cases as cases_service
-from app.services import cases_bulk
 from app.services.sanitize import html_from_text
 from tests._fixtures import case_description, client, fake_sha256, make_event
 from tests.conftest import login_as
@@ -1600,7 +1599,7 @@ def test_bulk_add_caps_the_ids(db, owner):
 
 
 def test_bulk_add_caps_a_match(db, owner, monkeypatch):
-    monkeypatch.setattr(cases_bulk, "MAX_CREATE_EVENTS", 1)
+    monkeypatch.setattr(cases_service, "MAX_CREATE_EVENTS", 1)
     token = f"bulk{uuid.uuid4().hex[:10]}"
     case = _make_case(db, owner=owner)
     for _ in range(2):
@@ -1668,7 +1667,7 @@ def test_bulk_add_by_match_leaves_out_the_excluded_events(db, owner):
 
 
 def test_bulk_add_applies_the_exclusions_before_the_cap(db, owner, monkeypatch):
-    monkeypatch.setattr(cases_bulk, "MAX_CREATE_EVENTS", 1)
+    monkeypatch.setattr(cases_service, "MAX_CREATE_EVENTS", 1)
     token = f"bulk{uuid.uuid4().hex[:10]}"
     case = _make_case(db, owner=owner)
     events = [_titled(db, _make_event(db, author=owner), f"Strike near {token}") for _ in range(2)]

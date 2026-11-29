@@ -11,6 +11,7 @@ from pydantic import (
     field_validator,
 )
 
+from app.core.constants import MAX_EVENT_GEOLOCATORS
 from app.models.archive_import_job import ArchiveImportJobStatus
 from app.models.event import (
     TITLE_MAX_LENGTH,
@@ -25,7 +26,6 @@ from app.schemas.media import MediaRead
 from app.schemas.source import LIST_PARSE_CEILING, CoordsRead, SourceCreate, SourceRead
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
-from app.services.geolocator_credit import MAX_EVENT_GEOLOCATORS
 
 # ``GET /events?sort=``: ``created_at`` then ``id``, descending or ascending.
 EventListSort = Literal["newest", "oldest", "occurred"]

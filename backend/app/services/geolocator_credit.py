@@ -18,8 +18,9 @@ from datetime import UTC, datetime
 from typing import cast
 
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload
 
+from app.core.constants import MAX_EVENT_GEOLOCATORS
 from app.errors import CodedError
 from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest
@@ -30,25 +31,7 @@ from app.schemas.user import AuthorRef
 from app.services import notifications
 from app.services.permissions import ensure_owner
 from app.services.row_locks import lock_live_event
-from app.services.thumbnails import thumbnail_loads
 from app.services.users import get_live_by_username
-
-# Every relationship ``build_event_read`` and ``build_event_list`` read for the credit line.
-CREDIT_LOAD = selectinload(Event.geolocators).joinedload(EventGeolocator.user)
-
-# Every relationship ``build_event_list`` reads. Safe under ``LIMIT``: the one ``joinedload`` is
-# the many-to-one owner.
-CARD_LOADS = (
-    joinedload(Event.owner),
-    selectinload(Event.tags),
-    selectinload(Event.conflicts),
-    *thumbnail_loads(),
-    CREDIT_LOAD,
-)
-
-# Geolocators plus pending invitations, per event, the owner included. Bounds the byline every
-# card prints. Generated into the frontend's ``lib/api-constants.ts``.
-MAX_EVENT_GEOLOCATORS = 10
 
 
 class GeolocatorCreditError(CodedError):

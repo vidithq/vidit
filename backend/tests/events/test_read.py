@@ -525,7 +525,7 @@ def test_points_filters_media(db, author):
 
 
 def _points_key(**filters) -> str:
-    from app.routers.events.read import _points_cache_key
+    from app.services.events.queries import _points_cache_key
 
     return _points_cache_key(WORLD_BOUNDS, EventFilters(**filters))
 

@@ -8,7 +8,7 @@ abuse floor. FTS plumbing is in ``services/search.py``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -16,15 +16,12 @@ from sqlalchemy.orm import Session
 
 from app.dependencies import DB
 from app.ratelimit import authenticated_read_quota, limiter
-from app.routers._filters import event_filters
+from app.routers._filters import FiltersWithStatus
 from app.schemas import USERNAME_PATTERN
 from app.schemas.event import DateHistogram
 from app.schemas.search import AuthorSuggestions, SearchResponse, SearchSections
 from app.services import search as search_service
-from app.services.event_filters import (
-    EventFilters,
-    validate_status_filter,
-)
+from app.services.event_filters import EventFilters
 from app.services.pagination import decode_ranked_cursor
 
 router = APIRouter()
@@ -38,6 +35,7 @@ class _SearchRequest:
 
 
 def _search_request(
+    filters: FiltersWithStatus,
     q: str = Query("", description="Free-text query"),
     type: list[str] | None = Query(
         None,
@@ -45,8 +43,6 @@ def _search_request(
             "Repeatable: 'event', 'site', 'case', 'user', 'organization'. Omitted, every type"
         ),
     ),
-    status: list[str] | None = Query(None),
-    filters: EventFilters = Depends(event_filters),
 ) -> _SearchRequest:
     """The query, the types and the filters every search read takes, 422 on a value outside its
     domain."""
@@ -56,11 +52,10 @@ def _search_request(
             status_code=422,
             detail=f"type must be one of: {', '.join(search_service.SEARCH_TYPES)}",
         )
-    validate_status_filter(status)
     return _SearchRequest(
         q=q,
         types=frozenset(type or search_service.SEARCH_TYPES),
-        filters=replace(filters, status=status),
+        filters=filters,
     )
 
 

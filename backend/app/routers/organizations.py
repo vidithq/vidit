@@ -2,9 +2,11 @@ import asyncio
 
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile, status
 
+from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
 from app.models.user import User
 from app.ratelimit import authenticated_read_quota, limiter
+from app.routers._pagination import paged
 from app.schemas.approval import OrganizationApprovalRead
 from app.schemas.approval_request import OrganizationApprovalRequestRead
 from app.schemas.organization import (
@@ -21,11 +23,9 @@ from app.services import approvals as approvals_service
 from app.services import organizations as organizations_service
 from app.services import users as users_service
 from app.services.pagination import (
-    MAX_PAGE_SIZE,
     decode_cursor,
     encode_cursor,
     page_size,
-    paged,
 )
 
 router = APIRouter()

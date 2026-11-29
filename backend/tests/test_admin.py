@@ -983,15 +983,15 @@ def test_login_runs_bcrypt_for_unknown_email(monkeypatch):
     # faster than a wrong password (timing oracle). Assert verify_password was called.
     calls: list[tuple[str, str]] = []
 
-    from app.routers import auth as auth_router
+    from app.services import auth as auth_service
 
-    real_verify = auth_router.verify_password
+    real_verify = auth_service.verify_password
 
     def tracking_verify(plain: str, hashed: str) -> bool:
         calls.append((plain, hashed))
         return real_verify(plain, hashed)
 
-    monkeypatch.setattr(auth_router, "verify_password", tracking_verify)
+    monkeypatch.setattr(auth_service, "verify_password", tracking_verify)
 
     fresh = TestClient(app)
     response = fresh.post(
@@ -1001,21 +1001,21 @@ def test_login_runs_bcrypt_for_unknown_email(monkeypatch):
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid email or password"
     assert len(calls) == 1
-    assert calls[0][1] == auth_router.DUMMY_PASSWORD_HASH
+    assert calls[0][1] == auth_service.DUMMY_PASSWORD_HASH
 
 
 def test_login_runs_bcrypt_for_soft_deleted_user(monkeypatch, admin_user, regular_user):
     calls: list[tuple[str, str]] = []
 
-    from app.routers import auth as auth_router
+    from app.services import auth as auth_service
 
-    real_verify = auth_router.verify_password
+    real_verify = auth_service.verify_password
 
     def tracking_verify(plain: str, hashed: str) -> bool:
         calls.append((plain, hashed))
         return real_verify(plain, hashed)
 
-    monkeypatch.setattr(auth_router, "verify_password", tracking_verify)
+    monkeypatch.setattr(auth_service, "verify_password", tracking_verify)
 
     fresh = TestClient(app)
     fresh.delete(
@@ -1035,7 +1035,7 @@ def test_login_runs_bcrypt_for_soft_deleted_user(monkeypatch, admin_user, regula
 
     assert len(calls) == 2
     for _, hashed in calls:
-        assert hashed == auth_router.DUMMY_PASSWORD_HASH
+        assert hashed == auth_service.DUMMY_PASSWORD_HASH
 
 
 def test_create_unguarded_invite_code_route_is_gone(regular_user):

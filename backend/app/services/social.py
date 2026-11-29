@@ -21,7 +21,7 @@ from app.services.event_filters import (
     published_credited_to,
     published_events,
 )
-from app.services.geolocator_credit import CARD_LOADS
+from app.services.events.queries import CARD_LOADS
 from app.services.pagination import keyset_before
 
 FeedScope = Literal["following", "all"]
@@ -120,7 +120,7 @@ def get_feed(
         filters=filters,
     ).options(*CARD_LOADS)
     if cursor is not None:
-        query = query.filter(keyset_before(key, Event.id, cursor))
+        query = query.filter(keyset_before((key, Event.id), cursor))
     return query.order_by(key.desc(), Event.id.desc()).limit(size + 1).all()
 
 
@@ -160,7 +160,7 @@ def list_follows(
         .filter(filter_col == user_id, User.deleted_at.is_(None))
     )
     if cursor is not None:
-        query = query.filter(keyset_before(Follow.created_at, join_col, cursor))
+        query = query.filter(keyset_before((Follow.created_at, join_col), cursor))
     return query.order_by(Follow.created_at.desc(), join_col.desc()).limit(limit + 1).all()
 
 

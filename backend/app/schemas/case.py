@@ -9,7 +9,6 @@ from app.models.media import MediaKind, MediaRole
 from app.schemas.source import LIST_PARSE_CEILING, SourceCreate, SourceRead
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
-from app.services.event_filters import EventFilters
 
 # Measured on the plain-text projection (``services/sanitize.html_text``), not the markup.
 # Generated into the frontend's ``lib/api-constants.ts``.
@@ -126,6 +125,28 @@ class CaseMembershipRead(BaseModel):
     in_case: bool
 
 
+class EventFilterSchema(BaseModel):
+    """Pydantic representation of event filter fields for ``SearchMatch``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: list[str] | None = None
+    conflict: list[str] | None = None
+    capture_device: list[str] | None = None
+    role: list[str] | None = None
+    tag: list[str] | None = None
+    occurred_date_from: str | None = None
+    occurred_date_to: str | None = None
+    submitted_from: str | None = None
+    submitted_to: str | None = None
+    author: str | None = None
+    media: list[str] | None = None
+    approved: bool = False
+    approved_by: str | None = None
+    approved_by_org: str | None = None
+    has_coords: bool | None = None
+
+
 class SearchMatch(BaseModel):
     """What one search names: ``q`` and the event filters of ``GET /search``, as a JSON body,
     under the query parameters' names."""
@@ -133,7 +154,7 @@ class SearchMatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     q: str = ""
-    filters: EventFilters = Field(default_factory=EventFilters)
+    filters: EventFilterSchema = Field(default_factory=EventFilterSchema)
 
 
 class CollectableCount(BaseModel):
