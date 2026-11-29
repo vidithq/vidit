@@ -2064,14 +2064,28 @@ def test_editing_event_source_copy_on_write_protects_shared_case_source(
     orig_row.osa_extensions = orig_extensions
     db.commit()
 
-    # Stranger attaches the public event's source to their own case.
-    stranger_case = _make_case(db, owner=stranger, title="Stranger case")
+    # Owner attaches their own event's source to their own case (shared directly).
+    owner_case = _make_case(db, owner=owner, title="Owner case")
     attach_resp = client.post(
+        f"/api/v1/cases/{owner_case.id}/sources",
+        json={"source_id": orig_source_id},
+        headers=login_as(client, owner),
+    )
+    assert attach_resp.status_code == 201, attach_resp.text
+    assert attach_resp.json()["id"] == orig_source_id
+    client.cookies.clear()
+
+    # Stranger attaching the same source receives their own standalone copy instead of sharing.
+    stranger_case = _make_case(db, owner=stranger, title="Stranger case")
+    stranger_attach = client.post(
         f"/api/v1/cases/{stranger_case.id}/sources",
         json={"source_id": orig_source_id},
         headers=login_as(client, stranger),
     )
-    assert attach_resp.status_code == 201, attach_resp.text
+    assert stranger_attach.status_code == 201, stranger_attach.text
+    stranger_copy_id = stranger_attach.json()["id"]
+    assert stranger_copy_id != orig_source_id
+    assert stranger_attach.json()["media"]["storage_url"] == orig_media_url
     client.cookies.clear()
 
     # 1) Editing only the event's title leaves the shared source ID and row untouched.
@@ -2108,7 +2122,7 @@ def test_editing_event_source_copy_on_write_protects_shared_case_source(
     assert unchanged_src_edit.json()["sources"][0]["id"] == orig_source_id
 
     # 2) Modifying the source's title and URL forks a new Source row for the event, leaving the
-    #    stranger's CaseSource pointing at the untouched original Source and Media rows.
+    #    owner's CaseSource pointing at the untouched original Source and Media rows.
     edited_src_resp = client.post(
         f"/api/v1/events/{event_id}/versions",
         json={
@@ -2141,13 +2155,17 @@ def test_editing_event_source_copy_on_write_protects_shared_case_source(
     db.expire_all()
     forked_row = db.query(Source).filter(Source.id == uuid.UUID(forked_source["id"])).one()
     reloaded_orig = db.query(Source).filter(Source.id == uuid.UUID(orig_source_id)).one()
+    stranger_copy_row = db.query(Source).filter(Source.id == uuid.UUID(stranger_copy_id)).one()
     assert forked_row.osa_extensions == orig_extensions
     assert forked_row.osa_id is None
     assert reloaded_orig.osa_id == orig_osa_id
     assert reloaded_orig.osa_extensions == orig_extensions
+    assert stranger_copy_row.owner_id == stranger.id
+    assert stranger_copy_row.is_standalone is True
+    assert stranger_copy_row.copied_from_source_id == uuid.UUID(orig_source_id)
 
     client.cookies.clear()
-    case_detail = client.get(f"/api/v1/cases/{stranger_case.id}").json()
+    case_detail = client.get(f"/api/v1/cases/{owner_case.id}").json()
     assert len(case_detail["sources"]) == 1
     preserved = case_detail["sources"][0]
     assert preserved["id"] == orig_source_id
@@ -2160,8 +2178,8 @@ def test_editing_event_source_copy_on_write_protects_shared_case_source(
 def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(
     db, owner, stranger, admin_user, conflict
 ):
-    """Hard-deleting an event or user must purge event sources even when attached to a public case
-    so moderated or GDPR-erased footage never resurfaces and its stored media is swept."""
+    """Hard-deleting an event or user purges their event sources even when attached to their own
+    case, while cross-owner case attachments stay isolated as the other analyst's own copies."""
     from tests._fixtures import storage_key, stored_path
     from tests.events._helpers import filed_source, staged_proof
 
@@ -2189,14 +2207,15 @@ def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(
     assert stored_path(media_key).exists()
     client.cookies.clear()
 
-    # Stranger attaches the event's source to a public case.
-    stranger_case = _make_case(db, owner=stranger, title="Public collection")
+    # Owner attaches the event's source directly to their own case.
+    owner_case = _make_case(db, owner=owner, title="Owner collection")
     attach_resp = client.post(
-        f"/api/v1/cases/{stranger_case.id}/sources",
+        f"/api/v1/cases/{owner_case.id}/sources",
         json={"source_id": str(source_id)},
-        headers=login_as(client, stranger),
+        headers=login_as(client, owner),
     )
     assert attach_resp.status_code == 201, attach_resp.text
+    assert attach_resp.json()["id"] == str(source_id)
     client.cookies.clear()
 
     # Hide first (typical moderation flow), then hard-delete the event.
@@ -2219,19 +2238,20 @@ def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(
     assert db.query(Media).filter(Media.id == media_id).first() is None
     assert (
         db.query(CaseSource)
-        .filter(CaseSource.case_id == stranger_case.id, CaseSource.source_id == source_id)
+        .filter(CaseSource.case_id == owner_case.id, CaseSource.source_id == source_id)
         .first()
         is None
     )
     assert not stored_path(media_key).exists()
 
-    public_case = client.get(f"/api/v1/cases/{stranger_case.id}").json()
+    public_case = client.get(f"/api/v1/cases/{owner_case.id}").json()
     assert public_case["source_count"] == 0
     assert public_case["sources"] == []
     assert client.get(f"/api/v1/sources/{source_id}/osa").status_code == 404
 
-    # Hard-deleting a user purges their event sources even on a stranger's case, while sparing
-    # a stranger's standalone case source that the deleted user had also attached to their own case.
+    # Hard-deleting a user purges their own event sources and cases, while sparing a stranger's
+    # standalone source and any copy the stranger made under their own ownership.
+    stranger_case = _make_case(db, owner=stranger, title="Public collection")
     stranger_headers = login_as(client, stranger)
     standalone_resp = client.post(
         f"/api/v1/cases/{stranger_case.id}/sources",
@@ -2248,15 +2268,13 @@ def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(
     client.cookies.clear()
 
     owner_headers = login_as(client, owner)
-    owner_case = _make_case(db, owner=owner, title="Owner case")
-    assert (
-        client.post(
-            f"/api/v1/cases/{owner_case.id}/sources",
-            json={"source_id": str(stranger_standalone_id)},
-            headers=owner_headers,
-        ).status_code
-        == 201
+    owner_copy_resp = client.post(
+        f"/api/v1/cases/{owner_case.id}/sources",
+        json={"source_id": str(stranger_standalone_id)},
+        headers=owner_headers,
     )
+    assert owner_copy_resp.status_code == 201
+    assert owner_copy_resp.json()["id"] != str(stranger_standalone_id)
     second_sources = filed_source(owner, "https://example.com/owner-second-clip")
     second_proof = staged_proof(owner)
     second_event_resp = client.post(
@@ -2280,9 +2298,9 @@ def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(
 
     assert (
         client.post(
-            f"/api/v1/cases/{stranger_case.id}/sources",
+            f"/api/v1/cases/{owner_case.id}/sources",
             json={"source_id": str(owner_event_source_id)},
-            headers=login_as(client, stranger),
+            headers=login_as(client, owner),
         ).status_code
         == 201
     )
@@ -2301,3 +2319,141 @@ def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(
     after_user_del = client.get(f"/api/v1/cases/{stranger_case.id}").json()
     assert after_user_del["source_count"] == 1
     assert [s["id"] for s in after_user_del["sources"]] == [str(stranger_standalone_id)]
+
+
+def test_case_create_and_patch_enforce_single_owner_source_reuse(db, owner, stranger):
+    """POST /cases and PATCH /cases/{id} attach own sources directly, copy others' sources onto
+    new standalone rows reusing stored media, preserve existing attachments, and reject private or
+    site sources."""
+    import io
+
+    from geoalchemy2.shape import from_shape
+    from shapely.geometry import Polygon
+
+    from app.models.event import STATUS_DETECTED
+    from app.models.site import Site, SiteContour
+    from tests._fixtures import TINY_JPEG
+
+    upload = client.post(
+        "/api/v1/uploads",
+        files={"file": ("clip.jpg", io.BytesIO(TINY_JPEG), "image/jpeg")},
+        headers=login_as(client, stranger),
+    )
+    assert upload.status_code == 201
+    stranger_src = client.post(
+        "/api/v1/sources",
+        json={
+            "title": "Stranger standalone",
+            "capture_device": "drone",
+            "links": [{"url": "https://t.me/stranger/42"}],
+            "upload_id": upload.json()[0]["id"],
+        },
+        headers=login_as(client, stranger),
+    )
+    assert stranger_src.status_code == 201
+    stranger_src_id = stranger_src.json()["id"]
+    stranger_media_url = stranger_src.json()["media"]["storage_url"]
+    client.cookies.clear()
+
+    own_src = client.post(
+        "/api/v1/sources",
+        json={"title": "Own standalone", "links": [{"url": "https://t.me/owner/1"}]},
+        headers=login_as(client, owner),
+    )
+    assert own_src.status_code == 201
+    own_src_id = own_src.json()["id"]
+    client.cookies.clear()
+
+    # Private draft event source and site source cannot be attached.
+    private_ev = _make_event(
+        db, author=stranger, occurred_date=date(2026, 5, 1), status=STATUS_DETECTED
+    )
+    private_src_id = private_ev.sources[0].id
+    site = Site(owner_id=owner.id, name="Airfield", kind="airbase")
+    db.add(site)
+    db.flush()
+    site_src = Source(
+        site_id=site.id,
+        author_id=owner.id,
+        title="Sat pass",
+        capture_device="satellite",
+        captured_at=datetime(2026, 5, 1, tzinfo=UTC),
+        links=[SourceLink(url="https://example.com/sat")],
+    )
+    db.add(site_src)
+    db.flush()
+    sq = Polygon([(30.0, 10.0), (30.1, 10.0), (30.1, 10.1), (30.0, 10.1)])
+    db.add(SiteContour(site_id=site.id, source_id=site_src.id, zone=from_shape(sq, srid=4326)))
+    hidden_src = Source(
+        owner_id=stranger.id,
+        is_standalone=True,
+        hidden_at=datetime.now(UTC),
+        title="Hidden",
+        links=[SourceLink(url="https://example.com/hidden")],
+    )
+    db.add(hidden_src)
+    db.commit()
+
+    owner_headers = login_as(client, owner)
+    for bad_id in (private_src_id, site_src.id, hidden_src.id):
+        refused = client.post(
+            "/api/v1/cases",
+            json={
+                "title": "Bad case",
+                "description": _description("Should fail."),
+                "source_ids": [str(bad_id)],
+            },
+            headers=owner_headers,
+        )
+        assert refused.status_code == 400
+        assert refused.json()["detail"]["code"] == "source_not_found"
+
+    # Create case with own source + stranger's source.
+    created = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Mixed case",
+            "description": _description("Own and copied sources."),
+            "source_ids": [own_src_id, stranger_src_id],
+        },
+        headers=owner_headers,
+    )
+    assert created.status_code == 201, created.text
+    case_body = created.json()
+    assert len(case_body["sources"]) == 2
+    assert case_body["sources"][0]["id"] == own_src_id
+    copied_src = case_body["sources"][1]
+    assert copied_src["id"] != stranger_src_id
+    assert copied_src["title"] == "Stranger standalone"
+    assert copied_src["media"]["storage_url"] == stranger_media_url
+
+    db.expire_all()
+    copied_row = db.get(Source, uuid.UUID(copied_src["id"]))
+    assert copied_row is not None
+    assert copied_row.owner_id == owner.id
+    assert copied_row.is_standalone is True
+    assert copied_row.copied_from_source_id == uuid.UUID(stranger_src_id)
+
+    # PATCH preserving already-attached copied source does not re-copy, and can add another source.
+    stranger_src_2 = client.post(
+        "/api/v1/sources",
+        json={"title": "Second stranger", "links": [{"url": "https://t.me/stranger/43"}]},
+        headers=login_as(client, stranger),
+    ).json()
+    client.cookies.clear()
+    owner_headers = login_as(client, owner)
+    patched = client.patch(
+        f"/api/v1/cases/{case_body['id']}",
+        json={
+            "title": "Mixed case updated",
+            "description": _description("Updated sources."),
+            "source_ids": [copied_src["id"], stranger_src_2["id"]],
+        },
+        headers=owner_headers,
+    )
+    assert patched.status_code == 200, patched.text
+    updated_sources = patched.json()["sources"]
+    assert len(updated_sources) == 2
+    assert updated_sources[0]["id"] == copied_src["id"]
+    assert updated_sources[1]["id"] != stranger_src_2["id"]
+    assert updated_sources[1]["title"] == "Second stranger"

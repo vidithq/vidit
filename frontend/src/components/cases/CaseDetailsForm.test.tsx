@@ -82,6 +82,7 @@ describe("CaseDetailsForm", () => {
       "March strikes",
       textHtml("Strikes on the corridor through March."),
       [],
+      [],
     );
   });
 
@@ -189,6 +190,7 @@ describe("CaseDetailsForm", () => {
       "Kupiansk rail corridor",
       textHtml("Three days of strikes."),
       [],
+      [],
     );
   });
 
@@ -246,5 +248,42 @@ describe("CaseDetailsForm", () => {
 
     expect(await screen.findByTestId("map")).toHaveAttribute("data-points", "2");
     expect(screen.getAllByText("4 events")).toHaveLength(1);
+  });
+
+  it("seeds initialSources and submits remaining sourceIds after removal", async () => {
+    await renderForm({
+      initialTitle: "Kupiansk rail corridor",
+      initialDescription: textHtml("Three days of strikes."),
+      initialSources: [
+        {
+          id: "s1",
+          title: "Depot drone",
+          links: [],
+          capture_device: "drone",
+          media: null,
+          is_graphic: false,
+        },
+        {
+          id: "s2",
+          title: "Bridge dashcam",
+          links: [],
+          capture_device: "dashcam",
+          media: null,
+          is_graphic: false,
+        },
+      ],
+      submitLabel: "Save case",
+    });
+
+    expect(screen.getByRole("heading", { name: "Sources (2)" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Depot drone" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save case" }));
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      "Kupiansk rail corridor",
+      textHtml("Three days of strikes."),
+      [],
+      ["s2"],
+    );
   });
 });

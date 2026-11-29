@@ -9,14 +9,14 @@ from __future__ import annotations
 import copy
 import json
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from geoalchemy2.elements import WKBElement
 from sqlalchemy import delete, exists, or_, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.urls import safe_link_href
 from app.models.case import CaseSource
@@ -27,6 +27,7 @@ from app.models.source import (
     MAX_LINKS_PER_SOURCE,
     MAX_SOURCES_PER_EVENT,
     ArchiveProvider,
+    CaptureDevice,
     EventSource,
     PostedAtPrecision,
     Source,
@@ -46,6 +47,7 @@ from app.schemas.source import (
     SourceWarning,
 )
 from app.services import uploads, versions
+from app.services.case_reads import visible_source_predicate
 from app.services.evidence_intake import StoredObject, media_objects
 from app.services.imagery import LinkCheck, source_warnings
 from app.services.sanitize import extract_image_srcs
@@ -69,6 +71,13 @@ from .errors import (
     TooManySourcesError,
 )
 
+# Relations loaded on every ``Source`` when serving or copying source details.
+SOURCE_RELATIONS = (
+    selectinload(Source.links),
+    selectinload(Source.tags),
+    selectinload(Source.media),
+)
+
 
 @dataclass(frozen=True)
 class _CleanLink:
@@ -86,12 +95,18 @@ class PlannedSource:
     """One posted source, checked: what it becomes and where its file comes from."""
 
     spec: SourceCreate
+    title: str
+    capture_device: CaptureDevice | None
+    captured_at: datetime | None
+    capture_position_coords: tuple[float, float] | None
     # Blanks and repeats dropped, snapshots checked.
     links: list[_CleanLink]
     tags: list[Tag]
     capture_position: WKBElement | None
-    # The stored event-source link this one updates, or None to create a new source.
+    # The stored event-source link this one updates, or None to create or attach a source.
     stored_link: EventSource | None
+    # An existing source referenced by ``spec.source_id``, or None.
+    attached: Source | None
     # Where the file comes from: kept in place, a staged upload, or a copy of a stored file.
     keeps_media: bool
     upload: Upload | None
@@ -102,17 +117,108 @@ class PlannedSource:
         return self.stored_link.source if self.stored_link is not None else None
 
     @property
+    def origin(self) -> Source | None:
+        return self.stored if self.stored is not None else self.attached
+
+    @property
     def has_file(self) -> bool:
         return self.keeps_media or self.upload is not None or self.copy_of is not None
 
     @property
     def is_graphic(self) -> bool:
-        """The posted flag, ratcheted: a stored source or the copied file's source keeps it."""
+        """The posted flag, ratcheted: a stored, attached, or copied file's source keeps it."""
         return (
             self.spec.is_graphic
             or (self.stored is not None and self.stored.is_graphic)
+            or (self.attached is not None and self.attached.is_graphic)
             or (self.copy_of is not None and self.copy_of.source.is_graphic)
         )
+
+
+def resolve_attachable_sources(
+    db: Session, *, source_ids: Sequence[uuid.UUID], user: User
+) -> dict[uuid.UUID, Source]:
+    """Load non-site, live, unhidden sources visible to ``user``, raising on any missing id."""
+    unique_ids = list(dict.fromkeys(source_ids))
+    if not unique_ids:
+        return {}
+    rows = (
+        db.query(Source)
+        .options(*SOURCE_RELATIONS)
+        .filter(
+            Source.id.in_(unique_ids),
+            Source.site_id.is_(None),
+            Source.deleted_at.is_(None),
+            Source.hidden_at.is_(None),
+            visible_source_predicate(user),
+        )
+        .all()
+    )
+    by_id = {row.id: row for row in rows}
+    for source_id in unique_ids:
+        if source_id not in by_id:
+            raise SourceNotFoundError(f"Source {source_id} not found")
+    return by_id
+
+
+def copy_source_for_owner(
+    db: Session,
+    *,
+    source: Source,
+    owner_id: uuid.UUID,
+    is_standalone: bool = True,
+) -> Source:
+    """Clone ``source`` onto a new row owned by ``owner_id``, reusing stored media without re-upload."""
+    shape = versions.point_shape(source.capture_position)
+    position = (
+        _optional_point(shape["lat"], shape["lng"], field="capture_position")
+        if shape is not None
+        else None
+    )
+    copied = Source(
+        owner_id=owner_id,
+        is_standalone=is_standalone,
+        copied_from_source_id=source.id,
+        title=source.title,
+        capture_device=source.capture_device,
+        captured_at=source.captured_at,
+        capture_position=position,
+        is_graphic=source.is_graphic,
+        osa_extensions=(
+            copy.deepcopy(source.osa_extensions) if source.osa_extensions is not None else None
+        ),
+    )
+    copied.links = [
+        SourceLink(
+            url=link.url,
+            posted_at=link.posted_at,
+            posted_at_precision=link.posted_at_precision,
+            snapshot_url=link.snapshot_url,
+            archive_provider=link.archive_provider,
+            archived_at=link.archived_at,
+        )
+        for link in source.links
+    ]
+    copied.tags = list(source.tags)
+    db.add(copied)
+    _attach_file(db, copied, upload=None, copy_of=source.media)
+    db.flush()
+    return copied
+
+
+def _clean_links_from_stored(links: Sequence[SourceLink]) -> list[_CleanLink]:
+    return [
+        _CleanLink(
+            url=link.url,
+            posted_at=link.posted_at,
+            posted_at_precision=link.posted_at_precision,
+            snapshot_url=link.snapshot_url,
+            archive_provider=link.archive_provider,
+            archived_at=link.archived_at,
+            archived_at_set=True,
+        )
+        for link in links
+    ]
 
 
 def _clean_links(links: list[SourceLinkCreate], *, require_link: bool = True) -> list[_CleanLink]:
@@ -164,17 +270,35 @@ def plan_sources(
         raise TooManySourcesError(f"An event holds at most {MAX_SOURCES_PER_EVENT} sources")
     stored_by_id = {es.source_id: es for es in geo.event_sources} if geo is not None else {}
     seen_ids: set[uuid.UUID] = set()
+    attach_ids: list[uuid.UUID] = []
     for spec in specs:
-        if spec.id is None:
-            continue
-        if spec.id not in stored_by_id or spec.id in seen_ids:
-            raise SourceNotFoundError(f"No source {spec.id} on this event")
-        seen_ids.add(spec.id)
+        if spec.id is not None:
+            if spec.id not in stored_by_id or spec.id in seen_ids:
+                raise SourceNotFoundError(f"No source {spec.id} on this event")
+            seen_ids.add(spec.id)
+        elif spec.source_id is not None:
+            if spec.source_id in seen_ids:
+                raise SourceNotFoundError(f"Duplicate source {spec.source_id} on this event")
+            seen_ids.add(spec.source_id)
+            attach_ids.append(spec.source_id)
 
+    attached_by_id = resolve_attachable_sources(db, source_ids=attach_ids, user=uploader)
     staged = uploads.take_uploads(
         db, uploader=uploader, upload_ids=[s.upload_id for s in specs if s.upload_id]
     )
-    files = _readable_files(db, [s.media_id for s in specs if s.media_id], geo=geo)
+    event_media_ids: list[uuid.UUID] = []
+    for spec in specs:
+        if spec.media_id is None:
+            continue
+        attached = attached_by_id.get(spec.source_id) if spec.source_id is not None else None
+        if (
+            attached is not None
+            and attached.media is not None
+            and spec.media_id == attached.media.id
+        ):
+            continue
+        event_media_ids.append(spec.media_id)
+    files = _readable_files(db, event_media_ids, geo=geo)
     tag_ids = {tag_id for spec in specs for tag_id in spec.tag_ids}
     tags_by_id = (
         {tag.id: tag for tag in db.query(Tag).filter(Tag.id.in_(tag_ids)).order_by(Tag.name)}
@@ -184,31 +308,80 @@ def plan_sources(
 
     planned: list[PlannedSource] = []
     for spec in specs:
+        fields = spec.model_fields_set
         stored_link = stored_by_id.get(spec.id) if spec.id is not None else None
         stored = stored_link.source if stored_link is not None else None
+        attached = attached_by_id.get(spec.source_id) if spec.source_id is not None else None
         keeps_media = False
         copy_of: Media | None = None
+        media_fields_explicit = "media_id" in fields or "upload_id" in fields
         if spec.media_id is not None:
-            media = files[spec.media_id]
-            keeps_media = stored is not None and media.source_id == stored.id
-            copy_of = None if keeps_media else media
+            if (
+                attached is not None
+                and attached.media is not None
+                and spec.media_id == attached.media.id
+            ):
+                keeps_media = True
+            else:
+                media = files[spec.media_id]
+                keeps_media = stored is not None and media.source_id == stored.id
+                copy_of = None if keeps_media else media
+        elif attached is not None and not media_fields_explicit:
+            keeps_media = attached.media is not None
         upload = staged.get(spec.upload_id) if spec.upload_id else None
-        cleaned_links = _clean_links(spec.links, require_link=False)
+
+        if attached is not None and "links" not in fields:
+            cleaned_links = _clean_links_from_stored(attached.links)
+        else:
+            cleaned_links = _clean_links(spec.links, require_link=False)
         has_file = keeps_media or upload is not None or copy_of is not None
         if (spec.links and not cleaned_links) or (not cleaned_links and not has_file):
             raise SourceLinkRequiredError("Every source needs a URL or a file")
-        position = spec.capture_position
+
+        title = spec.title if ("title" in fields or attached is None) else attached.title
+        capture_device = (
+            spec.capture_device
+            if ("capture_device" in fields or attached is None)
+            else attached.capture_device
+        )
+        captured_at = (
+            spec.captured_at
+            if ("captured_at" in fields or attached is None)
+            else attached.captured_at
+        )
+        if "capture_position" in fields or attached is None:
+            position = spec.capture_position
+            capture_position_coords = (position.lat, position.lng) if position else None
+            capture_position = _optional_point(
+                position.lat if position else None,
+                position.lng if position else None,
+                field="capture_position",
+            )
+        else:
+            shape = versions.point_shape(attached.capture_position)
+            capture_position_coords = (shape["lat"], shape["lng"]) if shape is not None else None
+            capture_position = (
+                _optional_point(shape["lat"], shape["lng"], field="capture_position")
+                if shape is not None
+                else None
+            )
+        if "tag_ids" in fields or attached is None:
+            resolved_tags = [tag for tag_id, tag in tags_by_id.items() if tag_id in spec.tag_ids]
+        else:
+            resolved_tags = list(attached.tags)
+
         planned.append(
             PlannedSource(
                 spec=spec,
+                title=title,
+                capture_device=capture_device,
+                captured_at=captured_at,
+                capture_position_coords=capture_position_coords,
                 links=cleaned_links,
-                tags=[tag for tag_id, tag in tags_by_id.items() if tag_id in spec.tag_ids],
-                capture_position=_optional_point(
-                    position.lat if position else None,
-                    position.lng if position else None,
-                    field="capture_position",
-                ),
+                tags=resolved_tags,
+                capture_position=capture_position,
                 stored_link=stored_link,
+                attached=attached,
                 keeps_media=keeps_media,
                 upload=upload,
                 copy_of=copy_of,
@@ -379,16 +552,14 @@ def _source_content_changed(
     """Whether ``planned`` mutates any field, link, tag, or media owned by ``source``."""
     shape = versions.point_shape(source.capture_position)
     old_pos = (shape["lat"], shape["lng"]) if shape else None
-    pos = planned.spec.capture_position
-    new_pos = (pos.lat, pos.lng) if pos else None
     media_changed = not planned.keeps_media and (
         source.media is not None or planned.upload is not None or planned.copy_of is not None
     )
     return (
-        source.title != planned.spec.title
-        or source.capture_device != planned.spec.capture_device
-        or _instant(source.captured_at) != _instant(planned.spec.captured_at)
-        or old_pos != new_pos
+        source.title != planned.title
+        or source.capture_device != planned.capture_device
+        or _instant(source.captured_at) != _instant(planned.captured_at)
+        or old_pos != planned.capture_position_coords
         or source.is_graphic != planned.is_graphic
         or {tag.id for tag in source.tags} != {tag.id for tag in planned.tags}
         or sorted(_link_key(link) for link in source.links)
@@ -404,9 +575,12 @@ def apply_sources(
     applied sources in list order.
 
     Stored sources the list leaves out are detached from ``geo`` and deleted if no other event
-    or case cites them. Unshared kept sources are updated in place; a kept source shared with a
-    case, site, or another event is left untouched when its own fields did not change and forked
-    (copy-on-write) onto a new ``Source`` row when modified so shared references stay isolated.
+    or case cites them and they are not standalone. Unshared kept sources are updated in place;
+    a kept source shared with a case, site, standalone source, or another event is left untouched
+    when its own fields did not change and forked (copy-on-write) onto a new ``Source`` row when
+    modified. Attached ``source_id`` rows owned by ``geo.owner_id`` are linked directly when
+    unchanged and copied on write when edited; attached rows owned by another analyst are copied
+    onto a new standalone row owned by ``geo.owner_id``, reusing stored media without re-upload.
 
     Two flushes: the replaced files and links go first, since ``uq_media_source_id`` and
     ``uq_source_links_source_url`` would trip on an insert ahead of its delete. The dropped
@@ -414,15 +588,42 @@ def apply_sources(
     """
     kept = {p.stored.id for p in planned if p.stored is not None}
     shared = _shared_source_ids(db, event_id=geo.id, source_ids=kept)
+    attached_ids = {p.attached.id for p in planned if p.attached is not None}
     removed: list[StoredObject] = []
     dropped_source_ids: list[uuid.UUID] = []
+    deferred_orphan_ids: list[uuid.UUID] = []
     links_by_source: dict[int, list[SourceLink]] = {}
     fork_indices: set[int] = set()
     unchanged_shared_indices: set[int] = set()
+    direct_attach_indices: set[int] = set()
+    copy_attach_indices: set[int] = set()
     with db.no_autoflush:
+        for index, p in enumerate(planned):
+            if p.attached is None:
+                continue
+            new_links = _link_rows(p.attached, p.links)
+            links_by_source[index] = new_links
+            if p.attached.owner_id == geo.owner_id and not _source_content_changed(
+                p.attached, p, new_links
+            ):
+                direct_attach_indices.add(index)
+            else:
+                copy_attach_indices.add(index)
+
+        direct_attached_ids = {
+            attached.id
+            for index in direct_attach_indices
+            if (attached := planned[index].attached) is not None
+        }
         for es in list(geo.event_sources):
             if es.source_id not in kept:
-                dropped_source_ids.append(es.source_id)
+                if es.source_id in direct_attached_ids:
+                    geo.event_sources.remove(es)
+                    continue
+                if es.source_id in attached_ids:
+                    deferred_orphan_ids.append(es.source_id)
+                else:
+                    dropped_source_ids.append(es.source_id)
                 if es.source.media is not None:
                     removed += media_objects([es.source.media])
                 geo.event_sources.remove(es)
@@ -449,6 +650,13 @@ def apply_sources(
     applied: list[Source] = []
     with db.no_autoflush:
         for index, p in enumerate(planned):
+            if index in direct_attach_indices:
+                attached = p.attached
+                assert attached is not None
+                es = EventSource(event=geo, source=attached, role=p.spec.role, position=index)
+                db.add(es)
+                applied.append(attached)
+                continue
             es = p.stored_link
             if index in unchanged_shared_indices:
                 assert es is not None
@@ -457,13 +665,22 @@ def apply_sources(
                 applied.append(es.source)
                 continue
             forking = index in fork_indices
-            original_media = p.stored.media if forking and p.stored is not None else None
+            copying_attached = index in copy_attach_indices
+            origin = p.stored if forking else (p.attached if copying_attached else None)
+            original_media = origin.media if origin is not None else None
             if es is None or forking:
+                cross_owner_copy = (
+                    copying_attached and origin is not None and origin.owner_id != geo.owner_id
+                )
                 source = Source(
                     owner_id=geo.owner_id,
+                    is_standalone=cross_owner_copy,
+                    copied_from_source_id=(
+                        origin.id if copying_attached and origin is not None else None
+                    ),
                     osa_extensions=(
-                        copy.deepcopy(p.stored.osa_extensions)
-                        if forking and p.stored is not None
+                        copy.deepcopy(origin.osa_extensions)
+                        if origin is not None and origin.osa_extensions is not None
                         else None
                     ),
                 )
@@ -477,14 +694,14 @@ def apply_sources(
                 es.role = p.spec.role
                 es.position = index
             applied.append(source)
-            source.title = p.spec.title
-            source.capture_device = p.spec.capture_device
-            source.captured_at = p.spec.captured_at
+            source.title = p.title
+            source.capture_device = p.capture_device
+            source.captured_at = p.captured_at
             source.capture_position = p.capture_position
             source.is_graphic = p.is_graphic
             source.links = links_by_source[index]
             source.tags = list(p.tags)
-            if forking and p.keeps_media:
+            if (forking or copying_attached) and p.keeps_media:
                 _attach_file(db, source, upload=None, copy_of=original_media)
             elif not p.keeps_media:
                 _attach_file(
@@ -494,6 +711,8 @@ def apply_sources(
                     copy_of=p.copy_of,
                 )
     db.flush()
+    if deferred_orphan_ids:
+        delete_orphan_sources(db, deferred_orphan_ids)
     db.expire(geo, ["event_sources", "sources"])
     return removed, applied
 
@@ -565,6 +784,8 @@ def create_standalone_source(
 ) -> Source:
     """Create a source outside an event write (such as a collected case source or standalone source).
     Staged and flushed; the caller links it to its parent (if any) and commits."""
+    if spec.source_id is not None:
+        raise SourceNotFoundError("source_id is only supported on event writes")
     if spec.media_id is not None:
         raise SourceMediaNotFoundError("media_id is only supported on event writes")
     cleaned_links = _clean_links(spec.links, require_link=False)
@@ -636,12 +857,14 @@ def comparable(
     entries: list[str] = []
     for item in sources:
         if isinstance(item, PlannedSource):
-            spec = item.spec
-            stored = item.stored
-            position = spec.capture_position
-            point = [position.lat, position.lng] if position else None
-            if item.keeps_media and stored is not None and stored.media is not None:
-                file: str | None = stored.media.storage_url
+            origin = item.origin
+            point = (
+                [item.capture_position_coords[0], item.capture_position_coords[1]]
+                if item.capture_position_coords is not None
+                else None
+            )
+            if item.keeps_media and origin is not None and origin.media is not None:
+                file: str | None = origin.media.storage_url
             elif item.copy_of is not None:
                 file = item.copy_of.storage_url
             elif item.upload is not None:
@@ -649,10 +872,11 @@ def comparable(
             else:
                 file = None
             value = {
-                "title": spec.title,
-                "role": spec.role,
-                "capture_device": spec.capture_device,
-                "captured_at": _instant(spec.captured_at),
+                "attached_source_id": str(item.attached.id) if item.attached is not None else None,
+                "title": item.title,
+                "role": item.spec.role,
+                "capture_device": item.capture_device,
+                "captured_at": _instant(item.captured_at),
                 "capture_position": point,
                 "is_graphic": item.is_graphic,
                 "links": sorted(
@@ -674,6 +898,7 @@ def comparable(
             point = [shape["lat"], shape["lng"]] if shape else None
             file = source.media.storage_url if source.media is not None else None
             value = {
+                "attached_source_id": None,
                 "title": source.title,
                 "role": item.role,
                 "capture_device": source.capture_device,

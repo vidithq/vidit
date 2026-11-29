@@ -143,13 +143,7 @@ export default function CasePage() {
             error={sequenceError}
             onHover={setHoveredEventId}
           />
-          <CaseSources
-            caseId={caseRecord.id}
-            caseTitle={caseRecord.title}
-            sources={caseRecord.sources ?? []}
-            isOwner={isOwner}
-            onChanged={refetch}
-          />
+          <CaseSources sources={caseRecord.sources ?? []} />
         </>
       }
       side={

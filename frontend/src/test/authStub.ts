@@ -35,6 +35,8 @@ export const useAuth = vi.fn(() => ({
   dismissSessionEnded,
 }));
 
+export const useOptionalAuth = () => useAuth();
+
 export const useAdmin = vi.fn(() => ({
   isAdmin: authState.isAdmin,
   loading: authState.adminLoading,

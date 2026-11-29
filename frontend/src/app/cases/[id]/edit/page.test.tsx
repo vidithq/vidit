@@ -139,12 +139,13 @@ describe("EditCasePage", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save case" }));
 
-    // Both fields ride every write, so a rename cannot leave the old description.
+    // Both fields and source_ids ride every write atomically.
     await waitFor(() =>
       expect(updateCase).toHaveBeenCalledWith(
         "c1",
         "Kupiansk rail corridor, March",
         textHtml("Three days of strikes on the eastern approach."),
+        [],
       ),
     );
     expect(push).toHaveBeenCalledWith("/cases/c1");

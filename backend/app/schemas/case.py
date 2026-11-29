@@ -74,7 +74,9 @@ class CaseSourceAdd(BaseModel):
     def _exactly_one(self) -> Self:
         if (self.source_id is None) == (self.source is None):
             raise ValueError("send exactly one of source_id or source")
-        if self.source is not None and self.source.id is not None:
+        if self.source is not None and (
+            self.source.id is not None or self.source.source_id is not None
+        ):
             raise ValueError("new case source must not carry an id; use source_id to attach")
         return self
 

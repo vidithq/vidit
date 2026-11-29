@@ -4840,6 +4840,14 @@ export interface components {
          */
         OsaImportResult: {
             cases?: components["schemas"]["OsaImportCounts"];
+            /** Created Case Ids */
+            created_case_ids?: string[];
+            /** Created Event Ids */
+            created_event_ids?: string[];
+            /** Created Source Ids */
+            created_source_ids?: string[];
+            /** Draft Event Ids */
+            draft_event_ids?: string[];
             events?: components["schemas"]["OsaImportCounts"];
             sources?: components["schemas"]["OsaSourceImportCounts"];
             /** Warnings */
@@ -5888,12 +5896,15 @@ export interface components {
          * @description One source block of an event form.
          *
          *     A write posts the event's whole list and the stored sources follow it. ``id`` names a
-         *     stored source of this event to update in place; a source without one is created, and a
-         *     stored source the list leaves out is detached (and deleted if no other event cites it).
+         *     stored source of this event to update in place; ``source_id`` attaches an existing visible
+         *     source (reusing an owned source when unchanged, or copying onto a new row on edit or when
+         *     owned by another analyst). A source without either is created, and a stored source the list
+         *     leaves out is detached (and deleted if no other event or case cites it and it is not
+         *     standalone).
          *
          *     The file is one of ``upload_id`` (a staged file from ``POST /uploads``) and ``media_id``
-         *     (a stored file of this event: this source's own keeps it, another source's is copied onto
-         *     this one as a new media row on the same stored object). Neither means no file.
+         *     (a stored file of this event or of the source named by ``source_id``). Neither means no file
+         *     unless omitted on a minimal ``source_id`` payload.
          */
         SourceCreate: {
             /** Capture Device */
@@ -5914,6 +5925,8 @@ export interface components {
             media_id?: string | null;
             /** Role */
             role?: ("direct" | "indirect" | "context") | null;
+            /** Source Id */
+            source_id?: string | null;
             /** Tag Ids */
             tag_ids?: string[];
             /**

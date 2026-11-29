@@ -143,6 +143,7 @@ describe("NewCasePage", () => {
         "March strikes",
         textHtml("Strikes on the corridor through March."),
         [],
+        [],
       ),
     );
     expect(push).toHaveBeenCalledWith("/cases/c9");
@@ -169,6 +170,7 @@ describe("NewCasePage", () => {
         "March strikes",
         textHtml("Strikes on the corridor through March."),
         ["e1"],
+        [],
       ),
     );
     await waitFor(() => expect(push).toHaveBeenCalledWith("/events/e1"));
@@ -193,6 +195,7 @@ describe("NewCasePage", () => {
       "March strikes",
       textHtml("Strikes on the corridor through March."),
       ["e1"],
+      [],
     );
   });
 
@@ -257,7 +260,7 @@ describe("NewCasePage with a search selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create and add" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c9"));
-    expect(createCase).toHaveBeenCalledWith("March strikes", expect.any(String), ["e8"]);
+    expect(createCase).toHaveBeenCalledWith("March strikes", expect.any(String), ["e8"], []);
     expect(addEventsToCase).not.toHaveBeenCalled();
     // Spent: Back to this page opens the plain form.
     expect(window.sessionStorage.length).toBe(0);
@@ -294,7 +297,7 @@ describe("NewCasePage with a search selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create and add" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c9"));
-    expect(createCase).toHaveBeenCalledWith("March strikes", expect.any(String), []);
+    expect(createCase).toHaveBeenCalledWith("March strikes", expect.any(String), [], []);
     expect(addEventsToCase).toHaveBeenCalledWith("c9", { match, excludeEventIds: ["m1"] });
   });
 

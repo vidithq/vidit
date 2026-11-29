@@ -388,6 +388,7 @@ def list_sources(
             Source.deleted_at.is_(None),
             Source.hidden_at.is_(None),
             Source.owner_id == viewer.id,
+            visible_source_predicate(viewer),
         ]
     else:
         criteria = list(public_sources_criteria(viewer))

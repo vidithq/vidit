@@ -481,3 +481,462 @@ def test_search_sources_by_title_url_filters_and_browse_uses_gin_index(db, make_
     finally:
         db.execute(satext("RESET enable_seqscan"))
     assert "ix_sources_search_fts" in plan, plan
+
+
+def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(db, make_user, conflict):
+    """Attaching an existing source on events reuses own unchanged sources with zero duplication,
+    copies on write when edited, and always copies another analyst's source onto a standalone row
+    sharing the stored media object."""
+    from tests.events._helpers import staged_proof
+
+    alice = make_user("reusealice")
+    bob = make_user("reusebob")
+    tag = _tag(db, f"reusetag-{uuid.uuid4().hex[:8]}")
+
+    upload = _stage_jpeg(alice)
+    alice_src = _create_source(
+        alice,
+        title="Alice drone clip",
+        capture_device="drone",
+        captured_at="2026-06-01T09:30:00Z",
+        capture_position={"lat": 48.02, "lng": 37.79},
+        is_graphic=False,
+        links=[
+            {
+                "url": "https://t.me/reuse/1",
+                "snapshot_url": "https://archive.ph/Reuse1",
+            }
+        ],
+        tag_ids=[str(tag.id)],
+        upload_id=upload["id"],
+    )
+    alice_src_id = alice_src["id"]
+    alice_media_id = alice_src["media"]["id"]
+    alice_media_url = alice_src["media"]["storage_url"]
+    orig_archived_at = alice_src["links"][0]["archived"]["archived_at"]
+
+    # 1) Minimal API payload attaching own source satisfies publish floor with zero duplication.
+    ev1 = client.post(
+        "/api/v1/events",
+        json={
+            "title": "Event 1 minimal attach",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-06-01",
+            "proof": staged_proof(alice),
+            "conflict_ids": [str(conflict.id)],
+            "sources": [{"source_id": alice_src_id, "role": "direct"}],
+        },
+        headers=login_as(client, alice),
+    )
+    assert ev1.status_code == 201, ev1.text
+    ev1_src = ev1.json()["sources"][0]
+    assert ev1_src["id"] == alice_src_id
+    assert ev1_src["title"] == "Alice drone clip"
+    assert ev1_src["media"]["id"] == alice_media_id
+    assert ev1_src["links"][0]["archived"]["archived_at"] == orig_archived_at
+
+    # 2) Full form payload unchanged also reuses alice_src with zero duplication.
+    ev2 = client.post(
+        "/api/v1/events",
+        json={
+            "title": "Event 2 full form unchanged",
+            "lat": 48.6,
+            "lng": 37.9,
+            "occurred_date": "2026-06-02",
+            "proof": staged_proof(alice),
+            "conflict_ids": [str(conflict.id)],
+            "sources": [
+                {
+                    "id": None,
+                    "source_id": alice_src_id,
+                    "title": "Alice drone clip",
+                    "role": "indirect",
+                    "capture_device": "drone",
+                    "captured_at": "2026-06-01T09:30:00Z",
+                    "capture_position": {"lat": 48.02, "lng": 37.79},
+                    "is_graphic": False,
+                    "links": [
+                        {
+                            "url": "https://t.me/reuse/1",
+                            "posted_at": None,
+                            "posted_at_precision": "instant",
+                            "snapshot_url": "https://archive.ph/Reuse1",
+                        }
+                    ],
+                    "tag_ids": [str(tag.id)],
+                    "media_id": alice_media_id,
+                    "upload_id": None,
+                }
+            ],
+        },
+        headers=login_as(client, alice),
+    )
+    assert ev2.status_code == 201, ev2.text
+    assert ev2.json()["sources"][0]["id"] == alice_src_id
+
+    # 3) Full form payload with an edit forks (copy-on-write) without mutating alice_src.
+    ev3 = client.post(
+        "/api/v1/events",
+        json={
+            "title": "Event 3 edited attach",
+            "lat": 48.7,
+            "lng": 37.7,
+            "occurred_date": "2026-06-03",
+            "proof": staged_proof(alice),
+            "conflict_ids": [str(conflict.id)],
+            "sources": [
+                {
+                    "source_id": alice_src_id,
+                    "title": "Alice drone clip cropped",
+                    "role": "direct",
+                    "capture_device": "drone",
+                    "captured_at": "2026-06-01T09:30:00Z",
+                    "capture_position": {"lat": 48.02, "lng": 37.79},
+                    "is_graphic": False,
+                    "links": [
+                        {
+                            "url": "https://t.me/reuse/1",
+                            "snapshot_url": "https://archive.ph/Reuse1",
+                        }
+                    ],
+                    "tag_ids": [str(tag.id)],
+                    "media_id": alice_media_id,
+                }
+            ],
+        },
+        headers=login_as(client, alice),
+    )
+    assert ev3.status_code == 201, ev3.text
+    ev3_src = ev3.json()["sources"][0]
+    assert ev3_src["id"] != alice_src_id
+    assert ev3_src["title"] == "Alice drone clip cropped"
+    assert ev3_src["media"]["storage_url"] == alice_media_url
+    db.expire_all()
+    ev3_row = db.get(Source, uuid.UUID(ev3_src["id"]))
+    assert ev3_row is not None
+    assert ev3_row.owner_id == alice.id
+    assert ev3_row.copied_from_source_id == uuid.UUID(alice_src_id)
+    assert ev3_row.is_standalone is False
+    assert db.get(Source, uuid.UUID(alice_src_id)).title == "Alice drone clip"
+    client.cookies.clear()
+
+    # 4) Another analyst attaching alice_src always creates a new standalone copy reusing media.
+    bob_ev = client.post(
+        "/api/v1/events",
+        json={
+            "title": "Bob event reusing Alice source",
+            "lat": 48.8,
+            "lng": 37.6,
+            "occurred_date": "2026-06-04",
+            "proof": staged_proof(bob),
+            "conflict_ids": [str(conflict.id)],
+            "sources": [{"source_id": alice_src_id, "role": "direct"}],
+        },
+        headers=login_as(client, bob),
+    )
+    assert bob_ev.status_code == 201, bob_ev.text
+    bob_src = bob_ev.json()["sources"][0]
+    assert bob_src["id"] != alice_src_id
+    assert bob_src["title"] == "Alice drone clip"
+    assert bob_src["media"]["storage_url"] == alice_media_url
+    assert bob_src["media"]["sha256"] == alice_src["media"]["sha256"]
+    assert [t["id"] for t in bob_src["tags"]] == [str(tag.id)]
+    db.expire_all()
+    bob_row = db.get(Source, uuid.UUID(bob_src["id"]))
+    assert bob_row is not None
+    assert bob_row.owner_id == bob.id
+    assert bob_row.is_standalone is True
+    assert bob_row.copied_from_source_id == uuid.UUID(alice_src_id)
+    client.cookies.clear()
+
+    # 5) Request create, request update, and version save with source_id work and detect change.
+    req_resp = client.post(
+        "/api/v1/events/requests",
+        json={
+            "title": "Request with reused source",
+            "sources": [{"source_id": alice_src_id, "role": "direct"}],
+        },
+        headers=login_as(client, alice),
+    )
+    assert req_resp.status_code == 201, req_resp.text
+    req_id = req_resp.json()["id"]
+    assert req_resp.json()["sources"][0]["id"] == alice_src_id
+
+    extra_alice_src = _create_source(
+        alice,
+        title="Second angle",
+        links=[{"url": "https://t.me/reuse/2"}],
+    )
+    req_upd = client.put(
+        f"/api/v1/events/{req_id}/request",
+        json={
+            "title": "Request with two sources",
+            "sources": [
+                {
+                    "id": alice_src_id,
+                    "title": "Alice drone clip",
+                    "role": "direct",
+                    "capture_device": "drone",
+                    "captured_at": "2026-06-01T09:30:00Z",
+                    "capture_position": {"lat": 48.02, "lng": 37.79},
+                    "links": [
+                        {
+                            "url": "https://t.me/reuse/1",
+                            "snapshot_url": "https://archive.ph/Reuse1",
+                        }
+                    ],
+                    "tag_ids": [str(tag.id)],
+                    "media_id": alice_media_id,
+                },
+                {"source_id": extra_alice_src["id"], "role": "context"},
+            ],
+        },
+        headers=login_as(client, alice),
+    )
+    assert req_upd.status_code == 200, req_upd.text
+    assert [s["id"] for s in req_upd.json()["sources"]] == [alice_src_id, extra_alice_src["id"]]
+
+    # Attaching a source on POST /events/{id}/versions is recognized as a real change.
+    ver_resp = client.post(
+        f"/api/v1/events/{ev1.json()['id']}/versions",
+        json={
+            "title": "Event 1 minimal attach",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-06-01",
+            "version_no": 1,
+            "conflict_ids": [str(conflict.id)],
+            "sources": [
+                {
+                    "id": alice_src_id,
+                    "title": "Alice drone clip",
+                    "role": "direct",
+                    "capture_device": "drone",
+                    "captured_at": "2026-06-01T09:30:00Z",
+                    "capture_position": {"lat": 48.02, "lng": 37.79},
+                    "links": [
+                        {
+                            "url": "https://t.me/reuse/1",
+                            "snapshot_url": "https://archive.ph/Reuse1",
+                        }
+                    ],
+                    "tag_ids": [str(tag.id)],
+                    "media_id": alice_media_id,
+                },
+                {"source_id": extra_alice_src["id"], "role": "context"},
+            ],
+        },
+        headers=login_as(client, alice),
+    )
+    assert ver_resp.status_code == 200, ver_resp.text
+    assert [s["id"] for s in ver_resp.json()["sources"]] == [alice_src_id, extra_alice_src["id"]]
+
+    # Replacing a source with a different source_id that holds identical content is still a change.
+    twin_upload = _stage_jpeg(alice)
+    twin_src = _create_source(
+        alice,
+        title="Alice drone clip",
+        capture_device="drone",
+        captured_at="2026-06-01T09:30:00Z",
+        capture_position={"lat": 48.02, "lng": 37.79},
+        links=[{"url": "https://t.me/reuse/1"}],
+        tag_ids=[str(tag.id)],
+        upload_id=twin_upload["id"],
+    )
+    swap_resp = client.post(
+        f"/api/v1/events/{ev1.json()['id']}/versions",
+        json={
+            "title": "Event 1 minimal attach",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-06-01",
+            "version_no": 2,
+            "conflict_ids": [str(conflict.id)],
+            "sources": [{"source_id": twin_src["id"], "role": "direct"}],
+        },
+        headers=login_as(client, alice),
+    )
+    assert swap_resp.status_code == 200, swap_resp.text
+    assert [s["id"] for s in swap_resp.json()["sources"]] == [twin_src["id"]]
+
+    # Fulfilling another analyst's request while attaching the fulfiller's own source reuses it.
+    bob_own_upload = _stage_jpeg(bob)
+    bob_own_src = _create_source(
+        bob,
+        title="Bob own angle",
+        links=[{"url": "https://t.me/reuse/bob-own"}],
+        upload_id=bob_own_upload["id"],
+    )
+    fulfill_resp = client.post(
+        f"/api/v1/events/{req_id}/versions",
+        json={
+            "title": "Fulfilled request",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-06-05",
+            "proof": staged_proof(bob),
+            "conflict_ids": [str(conflict.id)],
+            "sources": [{"source_id": bob_own_src["id"], "role": "direct"}],
+        },
+        headers=login_as(client, bob),
+    )
+    assert fulfill_resp.status_code == 200, fulfill_resp.text
+    assert fulfill_resp.json()["sources"][0]["id"] == bob_own_src["id"]
+    client.cookies.clear()
+
+
+def test_event_source_reuse_rejections_and_visibility(db, make_user, conflict):
+    """Rejects both id and source_id, duplicate source_id, duplicate against id on geo, wrong
+    media_id, site sources, hidden sources, deleted sources, and other analysts' private drafts."""
+    from tests.events._helpers import staged_proof
+
+    alice = make_user("rej_alice")
+    bob = make_user("rej_bob")
+    upload = _stage_jpeg(alice)
+    alice_src = _create_source(
+        alice,
+        title="Valid source",
+        links=[{"url": "https://t.me/rej/1"}],
+        upload_id=upload["id"],
+    )
+    alice_src_id = alice_src["id"]
+
+    # Both id and source_id rejected at schema layer (422).
+    both_resp = client.post(
+        "/api/v1/events/requests",
+        json={
+            "title": "Invalid both",
+            "sources": [{"id": alice_src_id, "source_id": alice_src_id, "role": "direct"}],
+        },
+        headers=login_as(client, alice),
+    )
+    assert both_resp.status_code == 422
+
+    # Duplicate source_id on one event rejected.
+    dup_resp = client.post(
+        "/api/v1/events/requests",
+        json={
+            "title": "Duplicate attach",
+            "sources": [
+                {"source_id": alice_src_id, "role": "direct"},
+                {"source_id": alice_src_id, "role": "context"},
+            ],
+        },
+        headers=login_as(client, alice),
+    )
+    assert dup_resp.status_code == 400
+    assert error_code(dup_resp) == "source_not_found"
+
+    # Duplicate against already-attached id on geo rejected.
+    base_ev = client.post(
+        "/api/v1/events",
+        json={
+            "title": "Base event",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-06-01",
+            "proof": staged_proof(alice),
+            "conflict_ids": [str(conflict.id)],
+            "sources": [{"source_id": alice_src_id, "role": "direct"}],
+        },
+        headers=login_as(client, alice),
+    ).json()
+    dup_on_edit = client.post(
+        f"/api/v1/events/{base_ev['id']}/versions",
+        json={
+            "title": "Dup on edit",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-06-01",
+            "version_no": 1,
+            "conflict_ids": [str(conflict.id)],
+            "sources": [
+                {
+                    "id": alice_src_id,
+                    "title": "Valid source",
+                    "role": "direct",
+                    "links": [{"url": "https://t.me/rej/1"}],
+                    "media_id": alice_src["media"]["id"],
+                },
+                {"source_id": alice_src_id, "role": "context"},
+            ],
+        },
+        headers=login_as(client, alice),
+    )
+    assert dup_on_edit.status_code == 400
+    assert error_code(dup_on_edit) == "source_not_found"
+
+    # Bogus media_id on attached source rejected with source_media_not_found.
+    bad_media = client.post(
+        "/api/v1/events/requests",
+        json={
+            "title": "Bad media",
+            "sources": [
+                {
+                    "source_id": alice_src_id,
+                    "role": "direct",
+                    "links": [{"url": "https://t.me/rej/1"}],
+                    "media_id": str(uuid.uuid4()),
+                }
+            ],
+        },
+        headers=login_as(client, alice),
+    )
+    assert bad_media.status_code == 400
+    assert error_code(bad_media) == "source_media_not_found"
+    client.cookies.clear()
+
+    # Private draft source, hidden source, deleted source, and site source all rejected.
+    det = make_event(
+        db,
+        author=alice,
+        title="Private draft",
+        status=STATUS_DETECTED,
+        source_url="https://t.me/rej/private",
+    )
+    private_src_id = det.event_sources[0].source_id
+    hidden_src = Source(
+        owner_id=alice.id,
+        is_standalone=True,
+        hidden_at=datetime.now(UTC),
+        title="Hidden",
+        links=[SourceLink(url="https://t.me/rej/hidden")],
+    )
+    deleted_src = Source(
+        owner_id=alice.id,
+        is_standalone=True,
+        deleted_at=datetime.now(UTC),
+        title="Deleted",
+        links=[SourceLink(url="https://t.me/rej/deleted")],
+    )
+    site = Site(owner_id=alice.id, name="Site rej", kind="airbase")
+    db.add_all([hidden_src, deleted_src, site])
+    db.flush()
+    site_src = Source(
+        site_id=site.id,
+        author_id=alice.id,
+        capture_device="satellite",
+        captured_at=datetime(2026, 5, 1, tzinfo=UTC),
+        title="Sat",
+        links=[SourceLink(url="https://example.com/sat-rej")],
+    )
+    db.add(site_src)
+    db.flush()
+    sq = Polygon([(30.0, 10.0), (30.1, 10.0), (30.1, 10.1), (30.0, 10.1)])
+    db.add(SiteContour(site_id=site.id, source_id=site_src.id, zone=from_shape(sq, srid=4326)))
+    db.commit()
+
+    bob_headers = login_as(client, bob)
+    for bad_id in (private_src_id, hidden_src.id, deleted_src.id, site_src.id):
+        resp = client.post(
+            "/api/v1/events/requests",
+            json={
+                "title": "Unattachable",
+                "sources": [{"source_id": str(bad_id), "role": "direct"}],
+            },
+            headers=bob_headers,
+        )
+        assert resp.status_code == 400
+        assert error_code(resp) == "source_not_found"
+    client.cookies.clear()

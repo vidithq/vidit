@@ -88,8 +88,13 @@ function NewCasePageBody() {
   const create = useMutation(
     // The held rows, a loaded selection's included, ride the create, so a refusal on any of them
     // shows here and no case opens.
-    async (title: string, description: CaseDescription, eventIds: string[]) => {
-      const id = createdId ?? (await createCase(title, description, eventIds)).id;
+    async (
+      title: string,
+      description: CaseDescription,
+      eventIds: string[],
+      sourceIds: string[],
+    ) => {
+      const id = createdId ?? (await createCase(title, description, eventIds, sourceIds)).id;
       setCreatedId(id);
       if (match) {
         try {
@@ -141,7 +146,9 @@ function NewCasePageBody() {
           : undefined
       }
       onEventsChange={setHeldCount}
-      onSubmit={(title, description, eventIds) => void create.run(title, description, eventIds)}
+      onSubmit={(title, description, eventIds, sourceIds) =>
+        void create.run(title, description, eventIds, sourceIds)
+      }
       onCancel={() => router.push(origin)}
     />
   );

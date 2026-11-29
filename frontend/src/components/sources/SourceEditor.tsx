@@ -22,6 +22,7 @@ import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { Input, Select } from "@/components/ui/Input";
 import { LinkListInput } from "@/components/sources/LinkListInput";
 import { OptionSearch } from "@/components/ui/OptionSearch";
+import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
@@ -467,11 +468,25 @@ export function SourceEditor({
     />
   ) : undefined;
 
+  const headerActions =
+    draft.copiedFromUsername || actions ? (
+      <>
+        {draft.copiedFromUsername && (
+          <Pill tone="neutral">
+            Copied from {draft.copiedFromUsername}, media reused
+          </Pill>
+        )}
+        {actions}
+      </>
+    ) : undefined;
+
   const split = wide && siteSource;
 
   return (
     <Card as="section" aria-label={name} dense className="@container">
-      {(titleInput || actions) && <SourceHeader titleField={titleInput} actions={actions} />}
+      {(titleInput || headerActions) && (
+        <SourceHeader titleField={titleInput} actions={headerActions} />
+      )}
       {/* A wide site source sets the file left of the required capture time (3:2, `DetailCard
           leadBeside`) once the card is 42rem wide, with links and note spanning both columns
           below; event and standalone sources stack the file, the top fields row, and the rest

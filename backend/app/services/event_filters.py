@@ -48,6 +48,7 @@ from app.models.event import (
 )
 from app.models.media import Media
 from app.models.organization import Organization
+from app.models.site import Site
 from app.models.source import CAPTURE_DEVICES, EventSource, Source, SourceRole
 from app.models.tag import Tag
 from app.models.user import User
@@ -71,6 +72,11 @@ def visible_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
     withheld row to lift the takedown.
     """
     return Event.deleted_at.is_(None), Event.hidden_at.is_(None)
+
+
+def visible_sites() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    """Not withheld, and owned by a non-deleted account, like ``case_reads.visible_cases``."""
+    return Site.hidden_at.is_(None), Site.owner.has(User.deleted_at.is_(None))
 
 
 COLLECTABLE_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED, STATUS_DETECTED)
