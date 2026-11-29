@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
-import { eventListPath } from "@/lib/events";
+import { eventListPath } from "@/lib/eventMeta";
 import { userPath, type PublicProfile } from "@/lib/users";
 import type { EventListItem } from "@/types";
 import { CasesSection } from "@/components/cases/CasesSection";

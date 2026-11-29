@@ -3540,6 +3540,10 @@ export interface components {
         /** CodedErrorDetail */
         CodedErrorDetail: {
             code: components["schemas"]["ErrorCode"];
+            /** Errors */
+            errors?: {
+                [key: string]: unknown;
+            }[] | null;
             /** Message */
             message: string;
         };
@@ -8184,11 +8188,11 @@ export interface operations {
         parameters: {
             query?: {
                 format?: "json" | "zip";
-                status?: string[] | null;
                 bbox?: string | null;
                 ids?: string[] | null;
                 q?: string | null;
                 conflict_id?: string[] | null;
+                status?: string[] | null;
                 conflict?: string[] | null;
                 capture_device?: string[] | null;
                 role?: string[] | null;

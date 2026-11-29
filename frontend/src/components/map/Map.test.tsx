@@ -1,7 +1,10 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { createExpression, featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import type { FeatureCollection } from "geojson";
 import { describe, expect, it, vi } from "vitest";
+
+import { apiFetch } from "@/test/apiStub";
+vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
 import { mapStub } from "@/test/maplibreStub";
 
@@ -11,7 +14,12 @@ vi.mock("./webgl", () => ({ guardedMaplibre: {}, supportsMaplibreWebGL: () => tr
 vi.mock("./maplibreWorker", () => ({}));
 
 import Map from "./Map";
+import PointMap from "./PointMap";
+import { PREVIEW_INTENT_MS } from "./MapPreviewCard";
 import { SiteLayers } from "./SiteLayers";
+import SiteMap from "./SiteMap";
+import ZoneDrawMap from "./ZoneDrawMap";
+import { eventDetail } from "@/test/eventDetail";
 import {
   CLUSTER_LAYER,
   POINT_LAYERS,
@@ -161,5 +169,65 @@ describe("<Map> sites", () => {
     render(<Map zoom={5} />);
     expect(mapStub.sources.find((s) => s.id === "points")).toBeUndefined();
     expect(mapStub.layers).toEqual([]);
+  });
+
+  it("keeps EventClusterLayers mounted and preserves its detail cache when catalog points filter to empty", async () => {
+    vi.useFakeTimers();
+    apiFetch.mockResolvedValue(eventDetail(EVENT_ID, "Strike"));
+    const onPointClick = vi.fn();
+
+    const { rerender } = render(
+      <Map points={[EVENT]} sites={[]} onPointClick={onPointClick} zoom={12} />,
+    );
+    const hoverFeature = {
+      geometry: { type: "Point", coordinates: [37.9, 48.6] },
+      properties: { id: EVENT_ID, detected: 0 },
+    };
+
+    mapStub.fire("mousemove", { onLayer: true, features: [hoverFeature] });
+    await act(async () => {
+      vi.advanceTimersByTime(PREVIEW_INTENT_MS);
+    });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+
+    mapStub.sources.length = 0;
+    rerender(<Map points={[]} sites={[]} onPointClick={onPointClick} zoom={12} />);
+    expect(mapStub.sources.find((s) => s.id === "points")).toBeDefined();
+
+    rerender(<Map points={[EVENT]} sites={[]} onPointClick={onPointClick} zoom={12} />);
+    mapStub.fire("mousemove", { onLayer: true, features: [hoverFeature] });
+    await act(async () => {
+      vi.advanceTimersByTime(PREVIEW_INTENT_MS);
+    });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips cluster layers on PointMap pick mode, SiteMap without events, and ZoneDrawMap", () => {
+    render(<PointMap point={null} onPick={vi.fn()} />);
+    expect(mapStub.sources.find((s) => s.id === "points")).toBeUndefined();
+
+    mapStub.sources.length = 0;
+    render(
+      <SiteMap
+        zone={null}
+        previousZone={null}
+        contourId={null}
+        contours={[]}
+        emphasis={null}
+        events={[]}
+        bounds={{ north: 11, south: 10, east: 31, west: 30 }}
+        onEventClick={vi.fn()}
+      />,
+    );
+    expect(mapStub.sources.find((s) => s.id === "points")).toBeUndefined();
+
+    mapStub.sources.length = 0;
+    render(
+      <ZoneDrawMap
+        state={{ vertices: [], closed: false, selected: null }}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(mapStub.sources.find((s) => s.id === "points")).toBeUndefined();
   });
 });

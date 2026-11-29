@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -23,6 +23,7 @@ export default function FollowButton({
   onChange,
 }: FollowButtonProps) {
   const [following, setFollowing] = useState(initialFollowing);
+  const pendingWasFollowingRef = useRef(initialFollowing);
   const { user } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -38,7 +39,10 @@ export default function FollowButton({
       }
     },
     {
-      onError: () => (following ? "Couldn't unfollow, try again" : "Couldn't follow, try again"),
+      onError: () =>
+        pendingWasFollowingRef.current
+          ? "Couldn't unfollow, try again"
+          : "Couldn't follow, try again",
     },
   );
 
@@ -50,6 +54,7 @@ export default function FollowButton({
       return;
     }
     const wasFollowing = following;
+    pendingWasFollowingRef.current = wasFollowing;
     setFollowing(!wasFollowing);
     onChange?.(!wasFollowing);
     void toggle.run(wasFollowing);

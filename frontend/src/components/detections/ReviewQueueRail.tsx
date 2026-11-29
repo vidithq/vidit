@@ -17,7 +17,8 @@ import { Overlay } from "@/components/ui/Overlay";
 import { PageLoading } from "@/components/ui/PageShell";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { LABEL_TEXT } from "@/components/ui/form-styles";
-import { batchCompletionBlockers, type DetectionReadiness } from "@/lib/events";
+import type { DetectionReadiness } from "@/lib/eventMeta";
+import { batchCompletionBlockers } from "@/lib/events";
 import type { EventDetail } from "@/types";
 
 export interface ReviewQueueProps {

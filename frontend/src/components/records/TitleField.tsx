@@ -5,7 +5,7 @@ import { FieldHelp } from "@/components/ui/FieldHelp";
 import type { Concept } from "@/lib/fieldHelp";
 import { PAGE_TITLE_TEXT } from "@/components/ui/PageShell";
 import { cn } from "@/lib/cn";
-import { EVENT_TITLE_MAX_LEN } from "@/lib/events";
+import { EVENT_TITLE_MAX_LEN } from "@/lib/api-constants";
 
 interface TitleFieldProps {
   value: string;

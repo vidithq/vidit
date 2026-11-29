@@ -146,7 +146,10 @@ export default function Map({
     [presetId, basemap, mapAssets],
   );
 
-  const hasClusterFeatures = (points !== undefined && points.length > 0) || (sites !== undefined && sites.length > 0);
+  const hasClusterFeatures =
+    Boolean(onPointClick) ||
+    (points !== undefined && points.length > 0) ||
+    (sites !== undefined && sites.length > 0);
 
   if (webglMissing) {
     return (

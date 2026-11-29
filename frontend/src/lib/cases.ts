@@ -1,6 +1,6 @@
 import { apiFetch, apiFetchPage } from "./api";
 import type { components } from "./api-types";
-import { EVENT_TITLE_MAX_LEN, eventListPath } from "./events";
+import { eventListPath } from "./eventMeta";
 import { countLabel, formatDate } from "./format";
 import { eventFilterFields, hitsOf, search, type EventFilterParams } from "./search";
 import { safeNext } from "./navigation";
@@ -18,6 +18,7 @@ import {
   BULK_ADD_MAX_EVENTS,
   CASE_DESCRIPTION_MAX_LEN,
   COLLECTABLE_STATUSES as BACKEND_COLLECTABLE_STATUSES,
+  EVENT_TITLE_MAX_LEN,
 } from "./api-constants";
 
 /** The cases surface: routes, the caps, and the meta line and item pins

@@ -8,7 +8,7 @@ import { OptionSearch } from "@/components/ui/OptionSearch";
 import { useMutation } from "@/hooks/useMutation";
 import { ApiError, apiFetch } from "@/lib/api";
 import { TAG_NAME_MAX_LEN } from "@/lib/api-constants";
-import { EVENT_FIELDS } from "@/lib/events";
+import { EVENT_FIELDS } from "@/lib/eventMeta";
 import type { Tag } from "@/types";
 
 const tagOption = (t: Tag) => ({ value: t.id, label: t.name });

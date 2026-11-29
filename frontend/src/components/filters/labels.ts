@@ -1,14 +1,13 @@
 import type { Conflict, EventStatus, Media, Tag } from "@/types";
 import type { ActiveFilter } from "./ActiveFilterPills";
 import { accountName } from "@/lib/accounts";
-import { EVENT_STATUS_META } from "@/lib/events";
+import { EVENT_STATUS_META } from "@/lib/eventMeta";
 import { formatDate } from "@/lib/format";
 import type { Option } from "@/components/ui/OptionSearch";
 import { conflictLabel, sortConflicts } from "@/lib/conflicts";
 import { searchTypeLabel } from "@/components/items";
 import {
-  CAPTURE_DEVICE_LABELS,
-  CAPTURE_DEVICES,
+  CAPTURE_DEVICE_OPTIONS,
   ROLE_LABELS,
   SOURCE_ROLES,
 } from "@/lib/sources";
@@ -69,7 +68,7 @@ export function dimensionOptions(
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((t) => ({ value: t.name, label: t.name }));
     case "captureDevice":
-      return CAPTURE_DEVICES.map((value) => ({ value, label: CAPTURE_DEVICE_LABELS[value] }));
+      return [...CAPTURE_DEVICE_OPTIONS];
     case "role":
       return SOURCE_ROLES.map((value) => ({ value, label: ROLE_LABELS[value] }));
     case "media":

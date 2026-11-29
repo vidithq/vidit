@@ -32,12 +32,14 @@ import { cleanNumber } from "@/lib/coordinates";
 import { hhmm } from "@/lib/format";
 import { storedProofImages } from "@/lib/proofHtml";
 import {
+  type MissingField,
+  type MissingFieldKey,
+} from "@/lib/eventMeta";
+import {
   missingEventFields,
   missingEventRequestFields,
   parseGuessCoords,
   type EventWriteInput,
-  type MissingField,
-  type MissingFieldKey,
 } from "@/lib/events";
 import {
   newSourceDraft,

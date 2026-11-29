@@ -2,7 +2,35 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // jsdom cannot mount the draw canvas (WebGL).
-vi.mock("@/components/map/ZoneDrawMap", () => import("@/test/zoneDrawMapStub"));
+vi.mock("@/components/map/ZoneDrawMap", () => ({
+  default: ({
+    onChange,
+  }: {
+    onChange?: (state: {
+      vertices: [number, number][];
+      closed: boolean;
+      selected: number | null;
+    }) => void;
+  }) => (
+    <div data-testid="draw-map">
+      <button
+        type="button"
+        onClick={() =>
+          onChange?.({
+            vertices: [
+              [30, 10],
+              [30.01, 10],
+            ],
+            closed: false,
+            selected: null,
+          })
+        }
+      >
+        Draw open
+      </button>
+    </div>
+  ),
+}));
 
 import { push } from "@/test/navigationStub";
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
@@ -67,5 +95,46 @@ describe("SiteEditForm", () => {
       "s1",
       expect.objectContaining({ version_no: 3, name: "Depot South", note: "Renamed after the fire" }),
     );
+  });
+
+  it("clears an abandoned open contour draft when switching sources so Save is unblocked", async () => {
+    const twoSources = siteRow({
+      name: "Depot North",
+      version_no: 3,
+      sources: [
+        siteSource({
+          id: "src1",
+          captured_at: "2026-05-22T09:00:00Z",
+          created_at: "2026-05-23T00:00:00Z",
+        }),
+        siteSource({
+          id: "src2",
+          captured_at: "2026-05-20T09:00:00Z",
+          created_at: "2026-05-21T00:00:00Z",
+        }),
+      ],
+      contours: [siteContour({ source_id: "src1", captured_at: "2026-05-22T09:00:00Z" })],
+    });
+
+    render(<SiteEditForm site={twoSources} owner={OWNER} initialSource="src1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Draw open" }));
+    expect(screen.getByRole("button", { name: /A closed contour/ })).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Show the zone of the source of 20 May 2026 on the map",
+      }),
+    );
+
+    expect(screen.queryByRole("button", { name: /missing/ })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: "Depot East" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save version 4" }));
+    const panel = screen.getByRole("dialog", { name: "Version note" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save version 4" }));
+
+    await waitFor(() => expect(saveSiteVersion).toHaveBeenCalledTimes(1));
   });
 });

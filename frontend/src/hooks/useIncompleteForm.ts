@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { MissingFieldKey } from "@/lib/events";
+import type { MissingFieldKey } from "@/lib/eventMeta";
 
 /** A required field a form is still missing (`MissingField` for the event forms); `key` drives
  * the in-form highlight. */

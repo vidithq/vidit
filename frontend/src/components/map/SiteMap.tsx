@@ -173,7 +173,7 @@ export default function SiteMap({
   return (
     <Map
       points={points}
-      onPointClick={onEventClick}
+      onPointClick={points.length > 0 ? onEventClick : undefined}
       fitBounds={bounds}
       fitMaxZoom={SITE_FIT_MAX_ZOOM}
       dimmedIds={dimmed}

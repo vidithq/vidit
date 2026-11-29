@@ -157,7 +157,49 @@ for (const f of readdirSync(paletteDir, { recursive: true })) {
   collectPaletteEntries(sf, f);
 }
 
+function collectExportedSymbols(sf, out) {
+  for (const stmt of sf.statements) {
+    const isExported = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+    if (isExported) {
+      if ((ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) && stmt.name) {
+        out.add(stmt.name.text);
+      } else if (ts.isVariableStatement(stmt)) {
+        for (const decl of stmt.declarationList.declarations) {
+          if (ts.isIdentifier(decl.name)) out.add(decl.name.text);
+        }
+      }
+    } else if (ts.isExportDeclaration(stmt) && !stmt.isTypeOnly && stmt.exportClause) {
+      if (ts.isNamedExports(stmt.exportClause)) {
+        for (const el of stmt.exportClause.elements) {
+          if (!el.isTypeOnly) out.add(el.name.text);
+        }
+      }
+    }
+  }
+}
+
+const componentExports = new Set(shared.map(([name]) => name));
+for (const f of readdirSync(join(src, "components"), { recursive: true })) {
+  const rel = f.split(sep).join("/");
+  if (!/\.tsx?$/.test(rel) || /\.test\.tsx?$/.test(rel)) continue;
+  const text = readFileSync(join(src, "components", rel), "utf8");
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true);
+  collectExportedSymbols(sf, componentExports);
+}
+
 const entryOf = (name) => entries.find((e) => new RegExp(`\\b${name}\\b`).test(e.name));
+
+for (const entry of entries) {
+  const parts = entry.name
+    .split("/")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  for (const part of parts) {
+    if (!componentExports.has(part)) {
+      errors.push(`${entry.name}: "${part}" is not exported from components/ (${entry.file})`);
+    }
+  }
+}
 
 for (const [name, tier] of shared) {
   const entry = entryOf(name);

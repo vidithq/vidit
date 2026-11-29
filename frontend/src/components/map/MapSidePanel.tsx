@@ -7,7 +7,7 @@ import { ArrowRight, X } from "lucide-react";
 import type { ApiResource } from "@/hooks/useApiResource";
 import { cn } from "@/lib/cn";
 import { formatCoordinates } from "@/lib/coordinates";
-import { EVENT_FIELDS } from "@/lib/events";
+import { EVENT_FIELDS } from "@/lib/eventMeta";
 import type { Concept } from "@/lib/fieldHelp";
 import type { Source } from "@/lib/sources";
 import { TEXT_LINK } from "@/components/ui/styles";

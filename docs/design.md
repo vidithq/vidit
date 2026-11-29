@@ -263,7 +263,7 @@ Each UI job has one primitive. Use it everywhere; lint fails on raw HTML control
 
 Compose new UI from existing `ui/`, `records/`, and style tokens (`cn` merges class overrides cleanly); adding a new shared primitive is a maintainer decision ([`AGENTS.md`](../AGENTS.md#conventions)).
 
-- **Labels:** place `<FieldHelp>` outside `<label>` so accessible names contain only the label text. Event and source field metadata share canonical key order (`EVENT_FIELDS` in `lib/events.ts`, `SOURCE_FIELDS` in `lib/sources.ts`).
+- **Labels:** place `<FieldHelp>` outside `<label>` so accessible names contain only the label text. Event and source field metadata share canonical key order (`EVENT_FIELDS` in `lib/eventMeta.ts`, `SOURCE_FIELDS` in `lib/sources.ts`).
 - **Usernames:** display Vidit usernames bare without `@`; reserve `@` for linked X or GitHub accounts and X post authors.
 - **Tooltips & floating elements:** touch taps never leave `<Tooltip>` open, except where the tooltip carries the sole label (approval stamp, count badge). Popovers, menus, comboboxes, and `<FloatingHint>` bubbles use [`useAnchoredPosition`](../frontend/src/hooks/useAnchoredPosition.ts) in a portal with unified z-index tokens (`PORTAL_Z.overlay` / `PORTAL_Z.floating` in `styles.ts`) so overflow ancestors never clip them and map panes never overlap them.
 - **Missing conditions:** place red `<CountBadge>` beside a button rather than inside it so clicking remains interactive.

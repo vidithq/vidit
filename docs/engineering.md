@@ -358,7 +358,11 @@ The root [`conftest.py`](../backend/tests/conftest.py) defines the fixtures that
 | `client` | The one `TestClient`; its cookie jar is cleared before and after every test. |
 | `make_user` | A factory for users. Each user it makes is deleted after the test, with the rows that reference it. `admin_user`, `regular_user`, `author`, `second_user`, `live_user` and `soft_deleted_user` call it. Pass `username` to set the exact name a search test matches. |
 | `sent_emails` | The list of emails `email.send` received, in order, in place of a delivery. |
-| `free_tag`, `conflict` | A tag and a conflict, deleted after the test. |
+| `make_tag`, `free_tag` | A factory for tags (`make_tag`) and a single tag (`free_tag`), deleted after the test with their `event_tags` links. |
+| `make_conflict`, `conflict` | A factory for conflicts (`make_conflict`) and a single conflict (`conflict`), deleted after the test. |
+| `fresh_invite` | An unused `InviteCode` row, deleted after the test along with any pending registrations referencing it. |
+| `live_limiter` | Enables slowapi's rate limiter for the test and resets it before and after. |
+| `low_read_quota` | Lowers the shared authenticated read quota to 5 per hour for the test while keeping slowapi's path live. |
 
 Build event rows with `make_event` and `make_detection`, and their sources with `source`, from [`tests/_fixtures.py`](../backend/tests/_fixtures.py). Read the audit row a call wrote with `audit_row`. An event, case or site owned by a `make_user` user goes with that user, so the test needs no teardown of its own. The coordinate parser runs on every test run against the sanitized posts in [`tests/typology/fixtures.json`](../backend/tests/typology/fixtures.json). A migration gets a test only while it is the head revision; validate the whole chain as [Migration house style](#migration-house-style) describes.
 
@@ -538,7 +542,7 @@ Every other frontend copy of a backend rule is a behaviour (a predicate, a path 
 | the local refusals of `components/event/useGeolocatorsByline.tsx::inviteRefusal` | the `MAX_EVENT_GEOLOCATORS` count of `geolocator_credit` (the owner and pending invitations included) and the `already_geolocator`, `already_invited` and `too_many_geolocators` checks of `_stage_invite` | the byline holds back an invitation the API accepts, or lets through one it refuses (409, and a publish that carries it publishes nothing) |
 | `lib/osa.ts::isEventOsaExportable` and `components/event/useEventActions.tsx` (`canExport`) | `services/osa/export.py::_can_export_event` and exportability checks (published or owner/admin, coordinates, plus at least one source link or media file) | the event menu offers an OSA export the server refuses, or hides one it accepts |
 | `components/event/Approvals.tsx::deleteErrorMessage` | `approvals.ApprovalNotFoundError` (`approval_not_found`) | deleting an already-removed approval displays stale wording |
-| `lib/palette.ts::PALETTES`, `lib/theme.ts::isThemeId` and the `data-palette` / `data-theme` blocks in `app/globals.css` | `schemas/preferences.PaletteId`, `ThemeId` (the id types are generated; the lists and CSS are not) | Settings offers no control for a value the API accepts, or the value repaints nothing |
+| `lib/palette.ts::PALETTES`, `lib/theme.ts::THEME_IDS` and the `data-palette` / `data-theme` blocks in `app/globals.css` | `schemas/preferences.PaletteId`, `ThemeId` (the id types are generated; the lists and CSS are not) | Settings offers no control for a value the API accepts, or the value repaints nothing |
 | the default `orange-*` scale in `app/globals.css`, the `/icon/android-192` rewrite in `next.config.mjs` | `services/email_layout.py` accent hex and `_LOGO_PATH` | emails wear another accent than the site, or show a broken header image |
 | `lib/proofHtml.ts::isSafeLinkHref`, `isSafeImageSrc` (`NEXT_PUBLIC_MEDIA_HOST`); `components/records/ProofBody.tsx` and `components/editor/RichTextEditor.tsx` schema | `core/urls.py::safe_link_href`, `sanitize.py` nh3 attribute allowlist, `_safe_image_src` (CDN host pin) | a security fix lands on one side only |
 | `lib/notifications.ts::unsubscribeTokenKind` (the `<user>.<kind>.<signature>` token shape) | `unsubscribe_tokens.sign`, `verify` | the unsubscribe page reads the wrong kind from a valid link, or rejects one the server signed |

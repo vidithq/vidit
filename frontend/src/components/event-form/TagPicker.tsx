@@ -6,7 +6,7 @@ import { TagsField } from "@/components/records/TagsField";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { OptionSearch } from "@/components/ui/OptionSearch";
 import { CONFLICT_OTHER_NAME, conflictOption, sortConflicts } from "@/lib/conflicts";
-import { EVENT_FIELDS } from "@/lib/events";
+import { EVENT_FIELDS } from "@/lib/eventMeta";
 import type { Conflict, Tag } from "@/types";
 
 interface TagPickerProps {

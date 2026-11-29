@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { strToU8, unzipSync, zipSync } from "fflate";
 
-import { MAX_UPLOAD_LABEL, isZipFile, stripArchive } from "./archive";
+import { isZipFile, stripArchive } from "./archive";
+import { MAX_UPLOAD_LABEL } from "./archiveExport";
 
 function zipFile(entries: Record<string, Uint8Array>): File {
   return new File([zipSync(entries)], "archive.zip", { type: "application/zip" });

@@ -2,7 +2,7 @@ import { Bot, MapPin, Megaphone, X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { EventStatus } from "@/types";
 import { Pill } from "@/components/ui/Pill";
-import { EVENT_STATUS_META } from "@/lib/events";
+import { EVENT_STATUS_META } from "@/lib/eventMeta";
 
 /**
  * The event lifecycle status as a coloured pill: one badge for all four states on the shared

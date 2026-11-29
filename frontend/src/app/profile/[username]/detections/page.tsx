@@ -17,11 +17,11 @@ import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import {
-  batchCompletionBlockers,
   detectionsReviewPath,
   type DetectionReadiness,
   type PaginatedEventDetails,
-} from "@/lib/events";
+} from "@/lib/eventMeta";
+import { batchCompletionBlockers } from "@/lib/events";
 import { detectionsQueueHref, profileHref } from "@/lib/routes";
 
 export default function DetectionsPage() {

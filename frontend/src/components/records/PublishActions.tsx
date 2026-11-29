@@ -10,7 +10,7 @@ import { ACCENT_SURFACE, ARMED_RING } from "@/components/ui/styles";
 import { ARM_MS, useConfirmAction } from "@/hooks/useConfirmAction";
 import { cn } from "@/lib/cn";
 import type { ReadableError } from "@/lib/errors";
-import { missingSummary } from "@/lib/events";
+import { missingSummary } from "@/lib/eventMeta";
 import type { Concept } from "@/lib/fieldHelp";
 
 const ARMED_LABEL = "Confirm";

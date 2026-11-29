@@ -132,6 +132,22 @@ export function isOsaImportFile(file: Pick<File, "name" | "type">): boolean {
   );
 }
 
+function formatIssuePath(raw: unknown): string {
+  if (typeof raw === "string") return raw || "$";
+  if (!Array.isArray(raw) || raw.length === 0) return "$";
+  let path = "$";
+  for (const part of raw) {
+    if (typeof part === "number" || (typeof part === "string" && /^\d+$/.test(part))) {
+      path += `[${part}]`;
+    } else if (typeof part === "string" && part.length > 0) {
+      path += /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(part)
+        ? `.${part}`
+        : `[${JSON.stringify(part)}]`;
+    }
+  }
+  return path;
+}
+
 function parseValidationIssues(body: unknown): OsaValidationIssue[] {
   if (!body || typeof body !== "object" || !("detail" in body)) return [];
   const detail = (body as { detail: unknown }).detail;
@@ -146,7 +162,7 @@ function parseValidationIssues(body: unknown): OsaValidationIssue[] {
     if (!message) continue;
     issues.push({
       code: typeof rec.code === "string" ? rec.code : "invalid",
-      path: typeof rec.path === "string" ? rec.path : "$",
+      path: formatIssuePath(rec.path),
       message,
     });
   }

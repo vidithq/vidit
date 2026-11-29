@@ -323,7 +323,7 @@ export function siteSourcePayload(draft: SourceDraft, note: string): SiteSourceC
 
 /** The site source a satellite source of an event becomes, its file shared: the offer the link
  *  dialog makes. Null when the source cannot be filed (no file, no capture time, or flagged
- *  graphic). Mirrors backend `services/sites._event_file`; change both. */
+ *  graphic). Mirrors backend `services/sites/writes.py::_event_file`; change both. */
 export function siteSourceFromEventSource(source: {
   title: string;
   capture_device: string | null;

@@ -75,7 +75,12 @@ export const CAPTURE_DEVICE_LABELS: Record<CaptureDevice, string> = {
   body_cam: "Body / helmet cam",
 };
 
-export const CAPTURE_DEVICES = Object.keys(CAPTURE_DEVICE_LABELS) as CaptureDevice[];
+const CAPTURE_DEVICES = Object.keys(CAPTURE_DEVICE_LABELS) as CaptureDevice[];
+
+export const CAPTURE_DEVICE_OPTIONS = CAPTURE_DEVICES.map((value) => ({
+  value,
+  label: CAPTURE_DEVICE_LABELS[value],
+}));
 
 /** Keyed by the generated union of the capture devices the provider check covers. */
 const IMAGERY_DEVICES: Record<ImageryDevice, true> = { satellite: true, aircraft: true };

@@ -6,7 +6,7 @@ import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { DetailRow } from "@/components/ui/DetailRow";
 import { META_LINE } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
-import { EVENT_FIELDS } from "@/lib/events";
+import { EVENT_FIELDS } from "@/lib/eventMeta";
 import type { Concept } from "@/lib/fieldHelp";
 
 /**

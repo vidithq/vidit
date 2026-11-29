@@ -2,9 +2,8 @@
 
 import type { EventDetail, EventVersion } from "@/types";
 import { useVersionHistory } from "@/hooks/useVersionPage";
+import { EVENT_STATUS_META, VERSION_ZERO_META } from "@/lib/eventMeta";
 import {
-  EVENT_STATUS_META,
-  VERSION_ZERO_META,
   eventVersioned,
   eventVersions,
   eventVersionsPath,

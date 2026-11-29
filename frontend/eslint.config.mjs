@@ -79,18 +79,49 @@ const UPWARD_COMPONENT_PATTERNS = [
       "../../components/*",
       "../../components/**",
     ],
-    message: "Lower layers (lib, hooks, contexts, proxy, opengraph-image) must not import from components/.",
+    message:
+      "Lower layers (types, lib, hooks, contexts, proxy, opengraph-image) must not import from components/.",
+  },
+];
+
+const UPWARD_TYPES_PATTERNS = [
+  ...UPWARD_COMPONENT_PATTERNS,
+  {
+    group: [
+      "@/hooks/*",
+      "@/hooks/**",
+      "@/contexts/*",
+      "@/contexts/**",
+      "@/app/*",
+      "@/app/**",
+    ],
+    message: "types/ must not depend on hooks/, contexts/, components/, or app/.",
   },
 ];
 
 const UI_DOMAIN_PATHS = [
   "@/lib/api",
   "@/lib/events",
+  "@/lib/eventMeta",
   "@/lib/sites",
   "@/lib/cases",
   "@/lib/sources",
   "@/lib/conflicts",
   "@/lib/search",
+  "@/lib/osa",
+  "@/lib/approvals",
+  "@/lib/approvalRequests",
+  "@/lib/organizations",
+  "@/lib/users",
+  "@/lib/reports",
+  "@/lib/notifications",
+  "@/lib/admin",
+  "@/lib/inviteCodes",
+  "@/lib/apiTokens",
+  "@/lib/archive",
+  "@/lib/archiveImport",
+  "@/lib/feed",
+  "@/lib/geolocatorCredit",
   "@/hooks/useMutation",
   "@/hooks/useCursorList",
 ].map((name) => ({
@@ -102,6 +133,14 @@ const UI_DOMAIN_PATTERNS = [
   {
     group: ["@/contexts/*", "@/contexts/**"],
     message: "components/ui primitives must not depend on app contexts.",
+  },
+  {
+    group: ["@/components/records/*", "@/components/records/**"],
+    message: "components/ui primitives must not import from components/records/.",
+  },
+  {
+    group: ["@/app/*", "@/app/**", "../../app/*", "../../app/**"],
+    message: "components/ui primitives must not import from app/.",
   },
 ];
 
@@ -262,10 +301,15 @@ const config = [
       RAW_FIELD_RULES,
       LOCALE_FORMAT_RULES,
       USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
       OBJECT_URL_RULES,
       CLIENT_STORAGE_RULES,
       BUTTON_ACTION_RULES,
     ),
+  },
+  {
+    files: ["src/types/**/*.{ts,tsx}"],
+    rules: restrictImports({ patterns: UPWARD_TYPES_PATTERNS }),
   },
   {
     files: [
@@ -341,20 +385,14 @@ const config = [
     rules: restrictImports({ paths: SITE_LAYERS_FORBIDDEN_PATHS }),
   },
   {
-    files: ["src/lib/**/*.{ts,tsx}"],
-    rules: restrictSyntax(
-      RAW_FIELD_RULES,
-      LOCALE_FORMAT_RULES,
-      USE_EFFECT_DEPS_RULES,
-      RAW_FETCH_RULES,
-      OBJECT_URL_RULES,
-      CLIENT_STORAGE_RULES,
-      BUTTON_ACTION_RULES,
-    ),
-  },
-  {
-    // The one home of network transport in src/lib.
-    files: ["src/lib/api.ts"],
+    // Intentional direct fetch sites (API transport, external media/map fetches, OG server reads).
+    files: [
+      "src/lib/api.ts",
+      "src/components/ui/MediaDownloadButton.tsx",
+      "src/components/map/mapAssets.ts",
+      "src/components/map/gibs.ts",
+      "src/app/_og/data.ts",
+    ],
     rules: restrictSyntax(
       RAW_FIELD_RULES,
       LOCALE_FORMAT_RULES,
@@ -412,6 +450,7 @@ const config = [
       RAW_FIELD_RULES,
       LOCALE_FORMAT_RULES,
       USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
       CLIENT_STORAGE_RULES,
       BUTTON_ACTION_RULES,
     ),
@@ -422,6 +461,7 @@ const config = [
     rules: restrictSyntax(
       LOCALE_FORMAT_RULES,
       USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
       OBJECT_URL_RULES,
       CLIENT_STORAGE_RULES,
       BUTTON_ACTION_RULES,
@@ -434,6 +474,7 @@ const config = [
       RAW_FIELD_RULES,
       LOCALE_FORMAT_RULES,
       USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
       OBJECT_URL_RULES,
       BUTTON_ACTION_RULES,
     ),

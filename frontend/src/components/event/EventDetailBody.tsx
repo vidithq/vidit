@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import type { EventDetail } from "@/types";
 import { formatDate, hhmm } from "@/lib/format";
 import { conflictLabel } from "@/lib/conflicts";
-import { EVENT_FIELDS, provenanceLabel } from "@/lib/events";
+import { EVENT_FIELDS, provenanceLabel } from "@/lib/eventMeta";
 import { creditProps } from "@/lib/geolocatorCredit";
 import { LocationCard } from "@/components/records/LocationCard";
 import { renderProof } from "@/components/records/ProofBody";

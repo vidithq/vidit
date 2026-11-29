@@ -20,7 +20,7 @@ import { WARNING_CALLOUT } from "@/components/ui/styles";
 import { useMutation } from "@/hooks/useMutation";
 import { cn } from "@/lib/cn";
 import type { components } from "@/lib/api-types";
-import { nothingChangedMessage } from "@/lib/events";
+import { nothingChangedMessage } from "@/lib/versions";
 import { formatDate } from "@/lib/format";
 import { CONTOUR_REQUIREMENT, zoneVertices } from "@/lib/siteZone";
 import { positionsBounds } from "@/lib/viewport";
@@ -110,6 +110,12 @@ export function SiteEditForm({
       else next[key] = value;
       return next;
     });
+  const pickSource = (nextKey: string) => {
+    if (nextKey !== pickedKey && drafts[pickedKey] === "open") {
+      setDraft(pickedKey, undefined);
+    }
+    setPicked(nextKey);
+  };
 
   const changes = Object.entries(drafts).filter(([key]) => key !== ADDED || adding);
   const contours: SiteVersionCreate["contours"] = changes.flatMap(([key, value]) =>
@@ -261,7 +267,7 @@ export function SiteEditForm({
                   variant="secondary"
                   onClick={() => {
                     setAdding(true);
-                    setPicked(ADDED);
+                    pickSource(ADDED);
                   }}
                 >
                   Add a source
@@ -279,7 +285,7 @@ export function SiteEditForm({
                     <ShowOnMap
                       name={addedName}
                       shown={pickedKey === ADDED}
-                      onShow={() => setPicked(ADDED)}
+                      onShow={() => pickSource(ADDED)}
                     />
                     <RemoveButton
                       label="Discard the new source"
@@ -305,7 +311,7 @@ export function SiteEditForm({
                     source,
                     contour: zone && zone !== "open" ? { zone } : null,
                     shown: source.id === pickedKey,
-                    onShow: () => setPicked(source.id),
+                    onShow: () => pickSource(source.id),
                     controls: sourceControls(source),
                   })}
                   className={cn(

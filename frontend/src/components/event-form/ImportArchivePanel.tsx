@@ -19,8 +19,8 @@ import { useLeaveGuard } from "@/hooks/useLeaveGuard";
 import { useMutation } from "@/hooks/useMutation";
 import { useDetectionsCount } from "@/contexts/DetectionsContext";
 import { ApiError } from "@/lib/api";
-import { MAX_UPLOAD_LABEL, NOT_A_ZIP_MESSAGE, isZipFile, stripArchive } from "@/lib/archive";
-import { ARCHIVE_EXPORT_STEPS, X_ARCHIVE_HELP } from "@/lib/archiveExport";
+import { NOT_A_ZIP_MESSAGE, isZipFile, stripArchive } from "@/lib/archive";
+import { ARCHIVE_EXPORT_STEPS, MAX_UPLOAD_LABEL, X_ARCHIVE_HELP } from "@/lib/archiveExport";
 import {
   ImportPollLost,
   awaitImportJob,

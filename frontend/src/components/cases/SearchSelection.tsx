@@ -51,7 +51,6 @@ export function useSearchSelection(match: SearchMatchParams, hits: SearchEventHi
     COLLECTABLE_STATUSES.includes(hit.status) &&
     creditedAuthors(hit).some((a) => a.id === user.id);
   const isSelected = (id: string) => picked.kind === "all" || picked.ids.has(id);
-  const active = picked.kind === "all" || picked.ids.size > 0;
 
   const gutter = hits.some(canSelect);
   const [counted, setCounted] = useState<{ key: string; total: number } | null>(null);

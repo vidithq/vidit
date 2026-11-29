@@ -7,7 +7,7 @@ import { CoordinateInputs } from "@/components/records/CoordinateInputs";
 import { LocationCard } from "@/components/records/LocationCard";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { coordinatePair, pairInputs, type CoordinatePair } from "@/lib/coordinates";
-import { EVENT_FIELDS } from "@/lib/events";
+import { EVENT_FIELDS } from "@/lib/eventMeta";
 
 const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
 

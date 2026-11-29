@@ -18,6 +18,7 @@ const mapMethods = {
   getCanvas: () => canvas,
   flyTo: vi.fn(),
   getZoom: vi.fn(() => 4),
+  getCenter: vi.fn(() => ({ toArray: () => [0, 0] })),
   project: vi.fn(([x, y]: [number, number]) => ({ x, y })),
   getLayer: vi.fn((): unknown => undefined),
   getLayersOrder: vi.fn((): string[] => []),

@@ -26,7 +26,7 @@ import {
   LABEL_TEXT,
 } from "@/components/ui/form-styles";
 import { accountKey, type Account } from "@/lib/accounts";
-import { EVENT_FIELDS } from "@/lib/events";
+import { EVENT_FIELDS } from "@/lib/eventMeta";
 import { accountItem } from "@/components/items";
 import { SOURCE_FIELDS } from "@/lib/sources";
 import { Variant, type PaletteCategory } from "./shared";

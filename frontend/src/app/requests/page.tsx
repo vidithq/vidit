@@ -5,7 +5,7 @@ import { Suspense, useCallback, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useCursorList } from "@/hooks/useCursorList";
 import { LoadMoreRow } from "@/components/ui/LoadMoreRow";
-import { eventListPath, type EventListSort } from "@/lib/events";
+import { eventListPath, type EventListSort } from "@/lib/eventMeta";
 import { formatOpenAge } from "@/lib/format";
 import type { EventListItem } from "@/types";
 import {

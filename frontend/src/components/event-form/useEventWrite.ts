@@ -2,7 +2,7 @@
 
 import { sourcesBlockWrite } from "@/components/sources/SourcesField";
 import { useMutation } from "@/hooks/useMutation";
-import type { MissingField } from "@/lib/events";
+import type { MissingField } from "@/lib/eventMeta";
 import { sourceWriteError } from "@/lib/sources";
 
 import type { EventFormState } from "./EventFormFields";

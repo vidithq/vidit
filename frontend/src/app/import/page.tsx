@@ -18,8 +18,7 @@ import {
   MockPost,
   MockPostLink,
 } from "./MockPost";
-import { MAX_UPLOAD_LABEL } from "@/lib/archive";
-import { ARCHIVE_EXPORT_STEPS, X_ARCHIVE_HELP } from "@/lib/archiveExport";
+import { ARCHIVE_EXPORT_STEPS, MAX_UPLOAD_LABEL, X_ARCHIVE_HELP } from "@/lib/archiveExport";
 import { IMPORT_ENTRIES, IMPORT_GLYPH } from "@/components/event-form/importEntries";
 import { staticPageMetadata } from "../_og/metadata";
 import { Shot } from "../_shots/Shot";

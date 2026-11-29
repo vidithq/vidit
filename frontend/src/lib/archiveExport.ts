@@ -1,5 +1,12 @@
 import { Clock, Download, Settings, type LucideIcon } from "lucide-react";
 
+import { MAX_ARCHIVE_UPLOAD_BYTES } from "./api-constants";
+
+/** `MAX_ARCHIVE_UPLOAD_BYTES` for user-facing copy. The presigned POST pins the cap as S3
+ *  `content-length-range`, so an over-cap body gets an unretryable 400; checking client-side
+ *  fails before a multi-GB upload starts. */
+export const MAX_UPLOAD_LABEL = `${MAX_ARCHIVE_UPLOAD_BYTES / 1024 ** 3} GB`;
+
 export interface ArchiveExportStep {
   icon: LucideIcon;
   title: string;

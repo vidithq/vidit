@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/Button";
 import { CharCounter } from "@/components/ui/CharCounter";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { Input } from "@/components/ui/Input";
-import { VERSION_NOTE_MAX_LEN } from "@/lib/events";
+import { VERSION_NOTE_MAX_LEN } from "@/lib/api-constants";
 
 export function VersionNotePanel({
   note,

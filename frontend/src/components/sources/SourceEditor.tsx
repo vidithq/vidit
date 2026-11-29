@@ -27,8 +27,7 @@ import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
 import { safeHostname } from "@/lib/format";
 import {
-  CAPTURE_DEVICE_LABELS,
-  CAPTURE_DEVICES,
+  CAPTURE_DEVICE_OPTIONS,
   capturePositionInvalid,
   draftUrls,
   isImportableLink,
@@ -52,10 +51,6 @@ import { SourceImageryCheck } from "./SourceImageryCheck";
 import { FieldError } from "@/components/ui/ErrorNotice";
 
 const ROLE_OPTIONS = SOURCE_ROLES.map((value) => ({ value, label: ROLE_LABELS[value] }));
-const CAPTURE_DEVICE_OPTIONS = CAPTURE_DEVICES.map((value) => ({
-  value,
-  label: CAPTURE_DEVICE_LABELS[value],
-}));
 
 /** Which of the editor's fields a publish attempt flagged. */
 export interface SourceEditorInvalid {

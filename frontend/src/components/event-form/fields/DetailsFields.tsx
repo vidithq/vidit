@@ -8,7 +8,7 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { DateTimeInput } from "@/components/ui/DateTimeInput";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { TagPicker } from "@/components/event-form/TagPicker";
-import { EVENT_FIELDS, provenanceLabel } from "@/lib/events";
+import { EVENT_FIELDS, provenanceLabel } from "@/lib/eventMeta";
 import { LockedHint } from "@/components/records/LockedHint";
 import { LockedUrl } from "./LockedUrl";
 

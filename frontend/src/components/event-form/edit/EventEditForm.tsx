@@ -26,11 +26,11 @@ import {
 import { useDetectionsCount } from "@/contexts/DetectionsContext";
 import {
   hasVersionChanges,
-  nothingChangedMessage,
   saveVersion,
   updateEventRequest,
   type EventVersionFormState,
 } from "@/lib/events";
+import { nothingChangedMessage } from "@/lib/versions";
 import { sourcesChanged } from "@/lib/sources";
 import { eventHref } from "@/lib/routes";
 import type { EventDetail } from "@/types";

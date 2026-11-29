@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 
-import { CLOSE_REASON_MAX_LEN, closeEvent } from "@/lib/events";
+import { CLOSE_REASON_MAX_LEN } from "@/lib/api-constants";
+import { closeEvent } from "@/lib/events";
 import { useMutation } from "@/hooks/useMutation";
 import type { EventDetail, EventStatus } from "@/types";
 import { FIELD_HELP, type Concept } from "@/lib/fieldHelp";

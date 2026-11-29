@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import type { HorizontalScrollerHandle } from "@/components/ui/HorizontalScroller";
 import { isSnapshotUrl, SNAPSHOT_HINT } from "@/components/sources/ArchivedCopies";
-import type { MissingFieldKey } from "@/lib/events";
+import type { MissingFieldKey } from "@/lib/eventMeta";
 import {
   draftUrls,
   fileRunning,

@@ -157,3 +157,8 @@ export function versionChangeSummary(
   if (version.changed === null) return null;
   return version.changed.length === 0 ? "No versioned field changed" : version.changed.join(", ");
 }
+
+/** Word for word the sentence `services/events.save_version` raises with
+ *  `nothing_changed`; the form prefers the server's message when it has one. */
+export const nothingChangedMessage = (versionNo: number): string =>
+  `Nothing changed since version ${versionNo}.`;
