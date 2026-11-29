@@ -4,8 +4,8 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
-import { EventLocation } from "@/components/event/EventLocation";
-import { pointsBounds } from "@/components/map/bounds";
+import { LocationCard } from "@/components/records/LocationCard";
+import { pointsBounds } from "@/lib/viewport";
 import { Button } from "@/components/ui/Button";
 import { DetailRow } from "@/components/ui/DetailRow";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -96,7 +96,7 @@ export function CaseCoverage({
   return (
     <section>
       <SectionEyebrow title="Coverage" />
-      <EventLocation
+      <LocationCard
         map={
           <Map
             points={points}
@@ -164,7 +164,7 @@ export function HeldCoverage({ events }: { events: PickableEvent[] }) {
     <section>
       <SectionEyebrow title="Coverage" />
       {bounds ? (
-        <EventLocation map={<Map points={points} fitBounds={bounds} embedded />} />
+        <LocationCard map={<Map points={points} fitBounds={bounds} embedded />} />
       ) : (
         <EmptyState>The map shows the events you add.</EmptyState>
       )}

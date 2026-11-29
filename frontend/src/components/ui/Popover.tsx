@@ -1,66 +1,168 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEventHandler,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { useAnchoredPosition } from "@/hooks/useAnchoredPosition";
 import { useDismiss } from "@/hooks/useDismiss";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
-import { ACCENT_SURFACE, TOOLTIP_SURFACE } from "./styles";
+import { ACCENT_SURFACE, PORTAL_Z, TOOLTIP_SURFACE } from "./styles";
+
+/** Shared fixed portal container for anchored popovers and action menus. */
+export function AnchoredPortal({
+  ref,
+  id,
+  role,
+  label,
+  tabIndex,
+  position,
+  onKeyDown,
+  className,
+  children,
+}: {
+  ref: Ref<HTMLDivElement>;
+  id?: string;
+  role: "dialog" | "menu";
+  label?: string;
+  tabIndex?: number;
+  position?: CSSProperties;
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
+  className?: string;
+  children: ReactNode;
+}) {
+  return createPortal(
+    <div
+      ref={ref}
+      id={id}
+      role={role}
+      aria-label={label}
+      tabIndex={tabIndex}
+      onKeyDown={onKeyDown}
+      style={position}
+      className={cn("fixed rounded-md", PORTAL_Z.floating, TOOLTIP_SURFACE, className)}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+export interface PopoverTriggerProps {
+  open: boolean;
+  triggerProps: {
+    id: string;
+    "aria-haspopup": "dialog";
+    "aria-expanded": boolean;
+    "aria-controls": string | undefined;
+    onClick: () => void;
+  };
+}
 
 /**
- * An icon button that opens a small panel anchored under it, for a control too small to sit in
- * the page (the byline's account picker). The panel floats over the page, so nothing moves when it
- * opens. It is fixed to the viewport from a portal, starts at the trigger's left edge, shifts
- * sideways to stay inside the viewport, and follows the trigger on scroll. A field with
- * `autoFocus` takes focus, or else the panel does. Escape closes it and returns focus to the
- * trigger; an outside click closes it.
+ * A button that opens a small panel anchored under it. The panel floats over the page in a
+ * portal, shifts to stay inside the viewport, follows the trigger on scroll, and closes on
+ * Escape or outside click.
  */
 export function Popover({
   label,
   icon,
   compact = false,
+  align = "start",
+  wide = false,
+  panelClassName,
+  locked = false,
+  onOpen,
+  onClose,
+  renderTrigger,
   children,
 }: {
-  /** The trigger's accessible name and tooltip, and the panel's name. */
+  /** The trigger's accessible name (when using default trigger) and the panel's name. */
   label: string;
-  icon: ReactNode;
-  /** A 24px trigger on a desktop that takes no more height than a 20px line: a byline's. The
-   *  phone keeps its tap floor, its overhang held off the line by the same margins. */
+  icon?: ReactNode;
   compact?: boolean;
+  align?: "start" | "end";
+  wide?: boolean;
+  panelClassName?: string;
+  /** Keeps user dismissal (Escape, outside click, trigger toggle) blocked while a write runs. */
+  locked?: boolean;
+  onOpen?: () => void;
+  onClose?: () => void;
+  renderTrigger?: (props: PopoverTriggerProps) => ReactNode;
   /** The panel's content, handed the close. */
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const triggerId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
 
-  // By id rather than the ref: the content calls it, and a ref read there trips the compiler.
-  const close = (restoreFocus = true) => {
+  // By id rather than a ref: the content calls it, and passing a trigger ref trips the compiler.
+  const finishClose = (restoreFocus: boolean) => {
     setOpen(false);
+    onClose?.();
     if (restoreFocus) document.getElementById(triggerId)?.focus();
   };
 
+  const dismiss = (restoreFocus: boolean) => {
+    if (locked) return;
+    finishClose(restoreFocus);
+  };
+
+  const close = () => finishClose(true);
+
+  const toggle = () => {
+    if (open) {
+      dismiss(false);
+    } else {
+      onOpen?.();
+      setOpen(true);
+    }
+  };
+
+  const triggerProps: PopoverTriggerProps["triggerProps"] = {
+    id: triggerId,
+    "aria-haspopup": "dialog",
+    "aria-expanded": open,
+    "aria-controls": open ? panelId : undefined,
+    onClick: toggle,
+  };
+
   return (
-    <div className="inline-flex">
-      <Button
-        ref={triggerRef}
-        id={triggerId}
-        icon
-        variant="ghost"
-        aria-label={label}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        onClick={() => (open ? close(false) : setOpen(true))}
-        className={cn(compact && "-my-2 sm:-my-0.5 sm:size-6", open && ACCENT_SURFACE)}
-      >
-        {icon}
-      </Button>
+    <div ref={anchorRef} className="inline-flex">
+      {renderTrigger ? (
+        renderTrigger({ open, triggerProps })
+      ) : (
+        <Button
+          icon
+          variant="ghost"
+          aria-label={label}
+          {...triggerProps}
+          className={cn(compact && "-my-2 sm:-my-0.5 sm:size-6", open && ACCENT_SURFACE)}
+        >
+          {icon}
+        </Button>
+      )}
       {open && (
-        <PopoverPanel id={panelId} label={label} anchorRef={triggerRef} onClose={close}>
+        <PopoverPanel
+          id={panelId}
+          label={label}
+          anchorRef={anchorRef}
+          onClose={dismiss}
+          align={align}
+          wide={wide}
+          className={panelClassName}
+        >
           {children(close)}
         </PopoverPanel>
       )}
@@ -69,12 +171,9 @@ export function Popover({
 }
 
 /**
- * The panel of a `<Popover>`, for a caller that owns its trigger (a write that asks one more
- * thing before it runs, the edit form's version note, the map's basemap control). Mount it while
- * open. `useAnchoredPosition` places it under `anchorRef`, or above it when the room below is
- * short, starting at the anchor's left edge, or ending at its right edge with `align="end"`. It
- * takes focus when no field in it took it. Escape calls `onClose(true)`, so focus can return to
- * the anchor; a press outside the panel and the anchor calls `onClose(false)`.
+ * The panel of a `<Popover>`, for a caller that mounts it conditionally around a non-trigger open
+ * state. Places itself under or above `anchorRef`, shifts to stay inside the viewport, and takes
+ * focus when no field inside it took focus.
  */
 export function PopoverPanel({
   id,
@@ -94,8 +193,6 @@ export function PopoverPanel({
   align?: "start" | "end";
   /** 24rem instead of 18rem, for a row of choices that needs the room. */
   wide?: boolean;
-  /** Caller-wins extras: a panel opened from a surface above `z-50` (the map's filter panel, a
-   *  sheet) lifts itself over it. */
   className?: string;
   children: ReactNode;
 }) {
@@ -110,23 +207,21 @@ export function PopoverPanel({
     if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
   }, []);
 
-  return createPortal(
-    <div
+  return (
+    <AnchoredPortal
       ref={panelRef}
       id={id}
       role="dialog"
-      aria-label={label}
+      label={label}
       tabIndex={-1}
-      style={position}
+      position={position}
       className={cn(
-        "fixed z-50 outline-none max-w-[calc(100vw-1rem)] space-y-2 rounded-md p-2",
+        "outline-none max-w-[calc(100vw-1rem)] space-y-2 p-2",
         wide ? "w-96" : "w-72",
-        TOOLTIP_SURFACE,
         className,
       )}
     >
       {children}
-    </div>,
-    document.body,
+    </AnchoredPortal>
   );
 }

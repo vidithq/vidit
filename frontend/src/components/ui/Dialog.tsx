@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
 import { Card } from "./Card";
-import { MediaOverlay } from "./MediaLightbox";
+import { Overlay } from "./Overlay";
 
 type DialogTone = "neutral" | "accent" | "danger";
 
@@ -17,7 +17,7 @@ const TONE_BORDER: Record<DialogTone, string> = {
 };
 
 /**
- * The shared modal dialog shell: centred `<Card dense>` over the blurred `MediaOverlay` backdrop,
+ * The shared modal dialog shell: centred `<Card dense>` over the blurred `Overlay` backdrop,
  * neutral border by default (`tone="accent"` or `"danger"` for confirmation steps), with a
  * standard header row carrying the title and an icon-only close button.
  */
@@ -27,7 +27,6 @@ export function Dialog({
   onClose,
   tone = "neutral",
   showClose = true,
-  widthClass = "w-[min(28rem,calc(100vw-3rem))]",
   className,
   children,
 }: {
@@ -38,13 +37,12 @@ export function Dialog({
   tone?: DialogTone;
   /** Renders the top-right icon close button. Set false when a footer Cancel button owns dismissal. */
   showClose?: boolean;
-  widthClass?: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <MediaOverlay variant="dialog" label={label} onClose={onClose}>
-      <Card dense className={cn(widthClass, "text-sm", TONE_BORDER[tone], className)}>
+    <Overlay variant="dialog" label={label} onClose={onClose}>
+      <Card dense className={cn("w-[min(28rem,calc(100vw-3rem))] text-sm", TONE_BORDER[tone], className)}>
         <div className="flex items-center justify-between gap-3">
           <h2 className="min-w-0 truncate text-base font-semibold text-neutral-100">{title}</h2>
           {showClose && (
@@ -62,6 +60,6 @@ export function Dialog({
         </div>
         {children}
       </Card>
-    </MediaOverlay>
+    </Overlay>
   );
 }

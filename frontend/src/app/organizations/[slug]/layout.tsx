@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 
 import { pluralNoun } from "@/lib/format";
 import { ogCount } from "@/lib/og";
-import { organizationPath, type Organization } from "@/lib/organizations";
+import { organizationPath } from "@/lib/organizations";
 
-import { ogFetch } from "../../_og/data";
+import { fetchOrganizationOgData } from "../../_og/data";
 import { portfolioMetadata } from "../../_og/metadata";
 
 // The server half of `/organizations/{slug}`: the page is a client component, so its share
@@ -16,7 +16,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const read = await ogFetch<Organization>(organizationPath(slug));
+  const read = await fetchOrganizationOgData(slug);
 
   // A failed upstream gets no tags (site-wide defaults inherit): "not found" would freeze into crawlers.
   if (read.status === "failed") return {};

@@ -1,13 +1,12 @@
 import { render, screen, fireEvent } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GraphicContentGate } from "./GraphicContentGate";
 
 const REVEAL = "Show graphic content (18 or older)";
 
 afterEach(() => {
-  // Reset the sessionStorage acknowledgement between tests.
-  window.sessionStorage.clear();
+  vi.restoreAllMocks();
 });
 
 describe("GraphicContentGate", () => {
@@ -64,5 +63,24 @@ describe("GraphicContentGate", () => {
 
     expect(screen.queryByRole("button", { name: REVEAL })).toBeNull();
     expect(screen.getByAltText("Later").closest("[inert]")).toBeNull();
+  });
+
+  it("reveals in memory when sessionStorage.setItem throws QuotaExceededError", async () => {
+    vi.resetModules();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    const { GraphicContentGate: FreshGate } = await import("./GraphicContentGate");
+
+    render(
+      <FreshGate>
+        <img src="/media/a.jpg" alt="Blocked storage" />
+      </FreshGate>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: REVEAL }));
+
+    expect(screen.queryByRole("button", { name: REVEAL })).toBeNull();
+    expect(screen.getByAltText("Blocked storage").closest("[inert]")).toBeNull();
   });
 });

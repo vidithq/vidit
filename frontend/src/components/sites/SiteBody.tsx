@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 
-import { EventSection } from "@/components/event/EventLayout";
+import { SectionHeader } from "@/components/records/SectionHeader";
 import { SourceBlocks } from "@/components/sources/SourceBlock";
 import { PageColumns } from "@/components/ui/PageShell";
 import { contourOfSource, latestSource, sortSources, type Site, type SiteSource } from "@/lib/sites";
@@ -58,13 +58,13 @@ export function SiteBody({
       }
       side={
         <>
-          <EventSection
+          <SectionHeader
             name="location"
             concept="site_location"
             besideScroller
             slot={{ content: <SiteLocation ref={zoneRef} site={site} source={picked} /> }}
           />
-          <EventSection
+          <SectionHeader
             name="details"
             concept="site_details"
             slot={{ content: <SiteDetails site={site} /> }}

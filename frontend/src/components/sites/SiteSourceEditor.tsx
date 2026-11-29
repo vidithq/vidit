@@ -4,12 +4,12 @@ import { useState, type ReactNode } from "react";
 
 import { SourceEditor } from "@/components/sources/SourceEditor";
 import { sourceDraftUpdaters, sourcesBlockWrite } from "@/components/sources/SourcesField";
-import { PublishActions, usePublishAction } from "@/components/event-form/PublishActions";
+import { PublishActions, type PublishAction } from "@/components/records/PublishActions";
 import type { ButtonAction } from "@/components/ui/Button";
 import { CharCounter } from "@/components/ui/CharCounter";
 import { FieldLabel } from "@/components/ui/FieldLabel";
-import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { Textarea } from "@/components/ui/Input";
+import type { ReadableError } from "@/lib/errors";
 import {
   SITE_SOURCE_NOTE_MAX_LEN,
   newSiteSourceDraft,
@@ -102,25 +102,24 @@ export function SiteSourceEditor({
  * hidden announcer under it.
  */
 export function SiteWriteActions({
+  action,
   label,
   busyLabel,
-  action,
+  icon,
   missing,
-  attempt,
   busy,
   error,
-  onWrite,
+  form,
 }: {
+  action: PublishAction;
   label: string;
   busyLabel: string;
-  action: ButtonAction;
+  icon: ButtonAction;
   missing: string[];
-  attempt: number;
   busy: boolean;
-  error: string | null;
-  onWrite: () => void;
+  error: ReadableError | string | null;
+  form?: string;
 }) {
-  const write = usePublishAction({ check: () => true, write: onWrite });
   return (
     <div className="max-w-sm">
       <PublishActions
@@ -128,17 +127,17 @@ export function SiteWriteActions({
         error={error}
         buttons={[
           {
-            action: write,
+            action,
             label,
             busyLabel,
             busy,
             variant: "primary",
-            icon: action,
+            icon,
+            form,
             missing: missing.map((m) => ({ label: m })),
           },
         ]}
       />
-      <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing : []} />
     </div>
   );
 }

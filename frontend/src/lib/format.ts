@@ -8,6 +8,14 @@ export function formatOpenAge(since: string): string {
   return `Open ${countLabel(days, "day")}`;
 }
 
+/** Short UTC month label (`"Jan"`, `"Feb"`, ...) for a 0-based month index. */
+export function formatMonthShort(monthIndex: number): string {
+  return new Date(Date.UTC(2000, monthIndex, 1)).toLocaleDateString("en-GB", {
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
 /** `2026-03` → "Mar 2026"; an unparsable key renders as-is. */
 export function formatMonth(period: string): string {
   const [year, month] = period.split("-");
@@ -98,13 +106,42 @@ export function pluralNoun(count: number, noun: string): string {
   return count === 1 ? noun : `${noun}s`;
 }
 
+/** Format a number with US thousands grouping and optional decimal precision. */
+export function formatNumber(
+  value: number,
+  options?: Intl.NumberFormatOptions,
+): string {
+  return value.toLocaleString("en-US", options);
+}
+
 /** `count` with thousands grouped and its noun: *1 result*, *1,284 results*. */
 export function countLabel(count: number, noun: string): string {
-  return `${count.toLocaleString("en-US")} ${pluralNoun(count, noun)}`;
+  return `${formatNumber(count)} ${pluralNoun(count, noun)}`;
 }
 
 /** A distance or radius in metres, switching to kilometres from 1,000 m up. */
 export function formatDistance(metres: number): string {
   if (metres < 1000) return `${Math.round(metres)} m`;
   return `${(metres / 1000).toFixed(1)} km`;
+}
+
+/** Bytes below 1 KB, then KB, then MB with one decimal below 100 MB. */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  const mb = bytes / (1024 * 1024);
+  return `${formatNumber(mb, { maximumFractionDigits: mb < 100 ? 1 : 0 })} MB`;
+}
+
+/** Split a sentinel-wrapped highlight string into alternating text and mark segments. The
+ *  backend (`services/search.py`) wraps matches in STX / ETX (U+0002 / U+0003), control bytes
+ *  absent from user text, and strips them from the source first, so a user can't plant
+ *  markers to corrupt parity. */
+export function splitHighlights(s: string): Array<{
+  text: string;
+  highlighted: boolean;
+}> {
+  // STX flips parity to highlighted, ETX flips it back. Empty segments are kept so parity holds.
+  const parts = s.split(/[\u0002\u0003]/);
+  return parts.map((text, i) => ({ text, highlighted: i % 2 === 1 }));
 }

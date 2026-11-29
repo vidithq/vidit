@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Search as SearchIcon } from "lucide-react";
 
-import type { Conflict, Tag } from "@/types";
 import { ActionIcon, Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ChoiceRow } from "@/components/ui/ChoiceRow";
@@ -15,12 +14,10 @@ import { FieldLabel } from "@/components/ui/FieldLabel";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { Input, Select } from "@/components/ui/Input";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { LinkListInput } from "@/components/ui/LinkListInput";
 import { OptionSearch } from "@/components/ui/OptionSearch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { SwatchPicker } from "@/components/ui/SwatchPicker";
 import { Switch } from "@/components/ui/Switch";
-import { TagPicker } from "@/components/ui/TagPicker";
 import {
   FORM_INVALID_FIELD,
   FORM_INVALID_LABEL,
@@ -28,13 +25,11 @@ import {
   FORM_LABEL_COMPACT,
   LABEL_TEXT,
 } from "@/components/ui/form-styles";
-import { ArchiveBox, ArchiveSnapshotField, linkDescription } from "@/components/sources/ArchivedCopies";
 import { accountKey, type Account } from "@/lib/accounts";
-import { safeHostname } from "@/lib/format";
 import { EVENT_FIELDS } from "@/lib/events";
-import { accountItem } from "@/lib/items";
+import { accountItem } from "@/components/items";
 import { SOURCE_FIELDS } from "@/lib/sources";
-import { MOCK_CONFLICTS, Variant, type PaletteCategory } from "./shared";
+import { Variant, type PaletteCategory } from "./shared";
 
 const FIELD = "w-64 max-w-full";
 
@@ -44,74 +39,6 @@ const MOCK_ACCOUNTS: Account[] = [
   { kind: "analyst", username: "bo-demo" },
   { kind: "organization", slug: "open-source-watch", name: "Open Source Watch" },
 ];
-
-function PaletteLinkList({ wide }: { wide?: boolean }) {
-  const [links, setLinks] = useState<string[]>(["https://t.me/channel/12345"]);
-  const describes = (row: string, index: number) =>
-    linkDescription(0, safeHostname(row), index, links.length);
-  return (
-    <LinkListInput<string>
-      rows={links}
-      onChange={setLinks}
-      urlOf={(url) => url}
-      withUrl={(_, url) => url}
-      blank={() => ""}
-      max={3}
-      itemLabel="Link"
-      placeholder="https://x.com/user/status/12345"
-      heading={
-        wide ? (
-          <>
-            Links <FieldHelp concept="source_links" />
-          </>
-        ) : undefined
-      }
-      columns={
-        wide
-          ? [
-              {
-                header: "Posted (UTC)",
-                width: "13rem",
-                cell: ({ index }) => (
-                  <DateTimeInput
-                    type="datetime-local"
-                    variant="compact"
-                    aria-label={`Posted (UTC), link ${index + 1}`}
-                    value=""
-                    onChange={() => {}}
-                  />
-                ),
-              },
-              {
-                header: "Archive",
-                width: "auto",
-                cell: ({ index, row, expanded, toggle }) => (
-                  <ArchiveBox
-                    describes={describes(row, index)}
-                    snapshot={index === 0 ? "https://archive.ph/abcde" : ""}
-                    expanded={expanded}
-                    onToggle={toggle}
-                  />
-                ),
-              },
-            ]
-          : undefined
-      }
-      expansion={
-        wide
-          ? ({ index, row }) => (
-              <ArchiveSnapshotField
-                link={row}
-                describes={describes(row, index)}
-                value=""
-                onChange={() => {}}
-              />
-            )
-          : undefined
-      }
-    />
-  );
-}
 
 function PaletteOptionSearch() {
   const tagOptions = [
@@ -180,31 +107,6 @@ function PaletteItemSearch() {
         </Card>
       </Variant>
     </>
-  );
-}
-
-function PaletteTagPicker() {
-  const [tags, setTags] = useState<Tag[]>([
-    { id: "f1", name: "donetsk" },
-    { id: "f2", name: "armor" },
-    { id: "f3", name: "drone" },
-    { id: "f4", name: "artillery" },
-  ]);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [conflicts, setConflicts] = useState<string[]>([]);
-  return (
-    <div className="w-full max-w-2xl">
-      <TagPicker
-        tags={tags}
-        setTags={setTags}
-        suggestedTags={tags}
-        selectedTagIds={selected}
-        setSelectedTagIds={setSelected}
-        conflicts={MOCK_CONFLICTS}
-        selectedConflictIds={conflicts}
-        setSelectedConflictIds={setConflicts}
-      />
-    </div>
   );
 }
 
@@ -325,7 +227,7 @@ export const INPUTS: PaletteCategory = {
   title: "Inputs, labels and search",
   entries: [
     {
-      entry: "Input / FORM_INVALID_FIELD", tier: "low",
+      entry: "Input", tier: "low",
       demo: (
         <>
           <div className={FIELD}>
@@ -347,20 +249,20 @@ export const INPUTS: PaletteCategory = {
           <Variant label="compact" className={FIELD}>
             <Input variant="compact" placeholder="Compact" />
           </Variant>
-          <Variant label="locked" className={FIELD}>
-            <Input variant="locked" value="Locked" readOnly />
-          </Variant>
           <Variant label="invalid" className={FIELD}>
             <Input invalid placeholder="Invalid field" />
           </Variant>
-          <Variant label="FORM_INVALID_FIELD" className={FIELD}>
-            <div
-              className={`rounded-md border border-neutral-700 bg-neutral-900 p-3 text-xs text-neutral-400 ${FORM_INVALID_FIELD}`}
-            >
-              A section card flagged as missing.
-            </div>
-          </Variant>
         </>
+      ),
+    },
+    {
+      entry: "FORM_INVALID_FIELD", tier: "high",
+      demo: (
+        <div
+          className={`w-64 max-w-full rounded-md border border-neutral-700 bg-neutral-900 p-3 text-xs text-neutral-400 ${FORM_INVALID_FIELD}`}
+        >
+          A section card flagged as missing.
+        </div>
       ),
     },
     {
@@ -409,22 +311,8 @@ export const INPUTS: PaletteCategory = {
         </>
       ),
     },
-    {
-      entry: "LinkListInput", tier: "high",
-      demo: (
-        <>
-          <Variant label="columns" className="w-full">
-            <PaletteLinkList wide />
-          </Variant>
-          <Variant label="narrow" className="w-full max-w-sm">
-            <PaletteLinkList />
-          </Variant>
-        </>
-      ),
-    },
     { entry: "OptionSearch", tier: "high", demo: <PaletteOptionSearch /> },
     { entry: "ItemSearch", tier: "high", demo: <PaletteItemSearch /> },
-    { entry: "TagPicker", tier: "high", demo: <PaletteTagPicker /> },
     { entry: "SegmentedControl", tier: "high", demo: <PaletteSegmentedControl /> },
     { entry: "Switch", tier: "high", demo: <PaletteSwitch /> },
     { entry: "ChoiceRow", tier: "high", demo: <PaletteChoiceRow /> },
@@ -439,13 +327,12 @@ export const INPUTS: PaletteCategory = {
       ),
     },
     {
-      entry: "LABEL_TEXT / FORM_INVALID_LABEL", tier: "low",
-      demo: (
-        <div className="space-y-2">
-          <span className={LABEL_TEXT}>LABEL_TEXT</span>
-          <label className={`${FORM_LABEL} ${FORM_INVALID_LABEL}`}>FORM_INVALID_LABEL</label>
-        </div>
-      ),
+      entry: "LABEL_TEXT", tier: "high",
+      demo: <span className={LABEL_TEXT}>LABEL_TEXT</span>,
+    },
+    {
+      entry: "FORM_INVALID_LABEL", tier: "low",
+      demo: <label className={`${FORM_LABEL} ${FORM_INVALID_LABEL}`}>FORM_INVALID_LABEL</label>,
     },
     {
       entry: "FieldLabel", tier: "high",

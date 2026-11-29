@@ -1,13 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The page's URL: what it reads on load and what it writes back on each change.
-const nav = vi.hoisted(() => ({ query: "", replace: vi.fn() }));
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/requests",
-  useRouter: () => ({ push: vi.fn(), replace: nav.replace, back: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(nav.query),
-}));
+import { navState, replace } from "@/test/navigationStub";
+import { CONFLICTS, TAGS } from "@/test/taxonomy";
+
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
@@ -15,7 +12,7 @@ vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 import { apiFetchPage } from "@/test/apiStub";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
-import type { Conflict, EventListItem, Tag } from "@/types";
+import type { EventListItem } from "@/types";
 
 import RequestsPage from "./page";
 import { histogram, seedOpenFilterGroups, sheetButton } from "@/test/filters";
@@ -39,35 +36,18 @@ const REQUEST: EventListItem = {
   conflicts: [],
 };
 
-const TAGS: Tag[] = [{ id: "t1", name: "Drone" }];
-const CONFLICTS: Conflict[] = [
-  {
-    id: "c1",
-    name: "Russian invasion of Ukraine",
-    wikidata_id: null,
-    start_year: 2022,
-    end_year: null,
-    is_ongoing: true,
-    tier: "major",
-  },
-];
-
 const lastPath = () => apiFetchPage.mock.calls.at(-1)?.[0] as string;
 const lastQuery = () => new URLSearchParams(lastPath().split("?")[1]);
 
 beforeEach(seedOpenFilterGroups);
 
 beforeEach(() => {
-  nav.query = "";
+  navState.pathname = "/requests";
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   useApiResource.mockImplementation((path: string | null) => ({
     data: path === "/tags" ? TAGS : path?.startsWith("/conflicts") ? CONFLICTS : null,
   }));
   apiFetchPage.mockResolvedValue({ items: [REQUEST], nextCursor: null });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 const rail = () => screen.getByRole("complementary", { name: "Filters" });
@@ -94,22 +74,22 @@ describe("RequestsPage", () => {
   it("writes each filter change to the URL and reads its filters off it", async () => {
     render(<RequestsPage />);
     await screen.findByText(REQUEST.title);
-    expect(nav.replace).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
 
     pickOption(line("Media")!, "Video");
     await waitFor(() =>
-      expect(nav.replace).toHaveBeenLastCalledWith("/requests?media=video", { scroll: false }),
+      expect(replace).toHaveBeenLastCalledWith("/requests?media=video", { scroll: false }),
     );
     cleanup();
 
-    nav.query = "tag=Drone&author=ana";
-    nav.replace.mockReset();
+    navState.search = "tag=Drone&author=ana";
+    replace.mockReset();
     render(<RequestsPage />);
     await screen.findByText(REQUEST.title);
     expect(lastQuery().getAll("tag")).toEqual(["Drone"]);
     expect(lastQuery().get("author")).toBe("ana");
     expect(within(rail()).getByRole("button", { name: "Remove ana" })).toBeInTheDocument();
-    expect(nav.replace).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it("sends the location guess as has_coords and the media as media", async () => {

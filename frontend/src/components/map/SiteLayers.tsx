@@ -1,23 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import type { ExpressionSpecification, MapLayerMouseEvent } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 
-import { usePalette } from "@/hooks/usePalette";
-import { paletteMapColors } from "@/lib/palette";
+import { paletteMapColors, usePalette } from "@/lib/palette";
 import { isCoarsePointer } from "@/lib/pointer";
-import type { Zone } from "@/lib/sites";
 import {
-  CLUSTER_LAYER,
   SITE_POINT_LAYER,
   SITE_POINT_MAX_ZOOM,
   SITE_RING_WIDTH_PX,
   SITE_ZONE_FILL_OPACITY,
   presentTapLayers,
+  useUnderEventPins,
+  type MapSite,
 } from "./layers";
-import { MapPreviewCard, PREVIEW_INTENT_MS } from "./MapPreviewCard";
+import { MapPreviewCard } from "./MapPreviewCard";
+import { useMapHoverIntent } from "./useMapHoverIntent";
 
 const FILL = "sites-zone-fill";
 const LINE = "sites-zone-line";
@@ -25,37 +25,6 @@ const SITE_LAYERS = [FILL, SITE_POINT_LAYER];
 const ZONE_LAYERS = [FILL, LINE];
 
 const SELECTED: ExpressionSpecification = ["==", ["get", "selected"], 1];
-
-export interface MapSite {
-  id: string;
-  zone: Zone;
-  centroid: { lat: number; lng: number };
-}
-
-/** Keeps `layerIds` under the event pins: a layer mounted after the pins (a toggled layer) lands on
- * top of the style, so it is moved down on every style change that leaves it above them. */
-export function useUnderEventPins(layerIds: readonly string[]) {
-  const { current: map } = useMap();
-  const key = layerIds.join("|");
-  useEffect(() => {
-    if (!map) return;
-    const raw = map.getMap();
-    const ids = key.split("|");
-    const order = () => {
-      if (!raw.getLayer(CLUSTER_LAYER)) return;
-      const stack = raw.getLayersOrder();
-      const bottom = stack.indexOf(CLUSTER_LAYER);
-      for (const id of ids) {
-        if (stack.indexOf(id) > bottom) raw.moveLayer(id, CLUSTER_LAYER);
-      }
-    };
-    order();
-    raw.on("styledata", order);
-    return () => {
-      raw.off("styledata", order);
-    };
-  }, [map, key]);
-}
 
 /** A hovered site: its id and the pointer in map-container px. */
 interface HoverTarget {
@@ -89,10 +58,8 @@ export function SiteLayers({
 }) {
   const { current: map } = useMap();
   const accent = paletteMapColors(usePalette()).base;
-  const [hover, setHover] = useState<HoverTarget | null>(null);
-  // The hover whose intent delay ran out; a new hover object restarts the delay.
-  const [shownHover, setShownHover] = useState<HoverTarget | null>(null);
   const hoveredIdRef = useRef<string | null>(null);
+  const { hover, setHover } = useMapHoverIntent<HoverTarget>({ enabled: !!renderPreview });
 
   useUnderEventPins(ZONE_LAYERS);
 
@@ -141,15 +108,9 @@ export function SiteLayers({
       map.off("mouseleave", SITE_LAYERS, leave);
       map.off("movestart", clearHover);
     };
-  }, [map, onSelect]);
+  }, [map, onSelect, setHover]);
 
-  // The card waits out the event pins' hover intent, so a sweep across the map flashes nothing.
-  useEffect(() => {
-    if (!hover) return;
-    const timer = setTimeout(() => setShownHover(hover), PREVIEW_INTENT_MS);
-    return () => clearTimeout(timer);
-  }, [hover]);
-  const preview = hover && shownHover === hover && renderPreview ? renderPreview(hover.id) : null;
+  const preview = hover && renderPreview ? renderPreview(hover.id) : null;
 
   const zones = useMemo<FeatureCollection>(
     () => ({

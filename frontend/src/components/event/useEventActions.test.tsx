@@ -1,7 +1,8 @@
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ANA } from "@/test/auth";
+import { ANA, userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 import { useEventActions, type ActionSurface } from "./useEventActions";
 import type { Approval } from "@/lib/approvals";
 import type { EventDetail, EventStatus } from "@/types";
@@ -13,12 +14,9 @@ type BeforeClosedStatus = NonNullable<EventDetail["before_closed_status"]>;
 
 const mocks = vi.hoisted(() => ({
   approvals: [] as unknown[],
-  viewer: null as { id: string; username: string } | null,
 }));
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: mocks.viewer }),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 const CO_GEOLOCATOR = { id: "u2", username: "bo" };
@@ -26,14 +24,15 @@ const ANALYST = { id: "u3", username: "cy" };
 
 beforeEach(() => {
   mocks.approvals = [];
-  mocks.viewer = ANA;
+  authState.user = userRow(ANA);
   apiFetch.mockImplementation((path: string) =>
     Promise.resolve(
       path === "/events/e1/approvals?all_versions=true"
         ? {
             items: mocks.approvals,
             // What the server says: signed in and outside the credit.
-            viewer_can_approve: mocks.viewer !== null && ![ANA.id, CO_GEOLOCATOR.id].includes(mocks.viewer.id),
+            viewer_can_approve:
+              authState.user !== null && ![ANA.id, CO_GEOLOCATOR.id].includes(authState.user.id),
           }
         : [],
     ),
@@ -79,7 +78,7 @@ function Harness({
 }
 
 function renderAs(viewer: Viewer, props: Parameters<typeof Harness>[0]) {
-  mocks.viewer = viewer;
+  authState.user = viewer ? userRow(viewer) : null;
   return render(<Harness {...props} />);
 }
 
@@ -179,7 +178,7 @@ describe("the event actions per reader", () => {
       });
       return <>{actions?.pinned}</>;
     }
-    mocks.viewer = ANA;
+    authState.user = userRow(ANA);
     const { rerender } = render(<Custom overrides={{ coords: null }} />);
     expect(within(row()).queryByRole("button", { name: "Export" })).toBeNull();
 
@@ -322,7 +321,7 @@ describe("panels the row opens", () => {
       });
       return <>{panels}</>;
     }
-    mocks.viewer = ANA;
+    authState.user = userRow(ANA);
     render(<Withheld />);
     expect(screen.getByRole("status")).toHaveTextContent(
       "Withheld since 28 Oct 2026, 09:30 UTC. Only admins read this event until it is restored.",

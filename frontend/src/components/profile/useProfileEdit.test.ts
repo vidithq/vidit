@@ -295,4 +295,37 @@ describe("useProfileEdit", () => {
     act(() => result.current.setDraftBio("x".repeat(BIO_MAX_LEN + 1)));
     expect(result.current.bioOver).toBe(true);
   });
+
+  it("clears linkErrors on cancelEditing and when switching usernames", async () => {
+    const fieldRefusal = Object.assign(new Error("Invalid URL"), {
+      readable: {
+        title: null,
+        message: "Invalid URL",
+        fields: { website: "Enter a valid http(s) URL" },
+      },
+    });
+    (updateMyProfile as Mock).mockRejectedValue(fieldRefusal);
+
+    const { result, rerender } = setup();
+    act(() => result.current.startEditing());
+    await act(async () => {
+      await result.current.saveEdits();
+    });
+    expect(result.current.linkErrors).toEqual({ website: "Enter a valid http(s) URL" });
+
+    act(() => result.current.cancelEditing());
+    expect(result.current.linkErrors).toEqual({});
+
+    act(() => result.current.startEditing());
+    await act(async () => {
+      await result.current.saveEdits();
+    });
+    expect(result.current.linkErrors).toEqual({ website: "Enter a valid http(s) URL" });
+
+    rerender({
+      username: "other",
+      profile: profileFixture({ username: "other" }),
+    });
+    expect(result.current.linkErrors).toEqual({});
+  });
 });

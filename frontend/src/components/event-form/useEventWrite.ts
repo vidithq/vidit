@@ -6,7 +6,7 @@ import type { MissingField } from "@/lib/events";
 import { sourceWriteError } from "@/lib/sources";
 
 import type { EventFormState } from "./EventFormFields";
-import { usePublishAction, type PublishAction } from "./PublishActions";
+import { usePublishAction, type PublishAction } from "@/components/records/PublishActions";
 
 /** What a failed write prints when the server names no reason, one sentence per write kind. */
 export const WRITE_FALLBACK = {
@@ -32,6 +32,18 @@ interface EventWrite {
   reset: () => void;
 }
 
+/** The slice of `EventFormState` read by `useEventWrite`. */
+export interface EventWriteForm {
+  publishMissing: EventFormState["publishMissing"];
+  requestMissing: EventFormState["requestMissing"];
+  taxonomy: Pick<EventFormState["taxonomy"], "blockedMessage">;
+  fields: Pick<EventFormState["fields"], "sources">;
+  proofUploading: EventFormState["proofUploading"];
+  siteLinks: { links: readonly unknown[] };
+  flagIncomplete: EventFormState["flagIncomplete"];
+  clearIncomplete: EventFormState["clearIncomplete"];
+}
+
 /**
  * One write of an event form: the mutation, the gate every click runs, and the click's arming
  * (`usePublishAction`). The gate runs in one order on every form:
@@ -49,7 +61,7 @@ interface EventWrite {
  * A refusal at 2, 4, 5 or 6 prints in the banner.
  */
 export function useEventWrite<R>(
-  form: EventFormState,
+  form: EventWriteForm,
   {
     floor,
     post,

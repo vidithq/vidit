@@ -1,23 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
-import type { MapMouseEvent } from "maplibre-gl";
+import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import type { Feature, FeatureCollection } from "geojson";
 
-import { usePalette } from "@/hooks/usePalette";
 import { useBasemapBrightness } from "./basemapSettings";
-import { SITE_MAP_COLORS, paletteMapColors } from "@/lib/palette";
+import { SITE_MAP_COLORS, paletteMapColors, usePalette } from "@/lib/palette";
 import {
   MIN_ZONE_VERTICES,
   edgeMidpoints,
   insertVertex,
   moveVertex,
   type DrawState,
+  type Position,
 } from "@/lib/siteZone";
 import type { CoordinatePair } from "@/lib/coordinates";
 import type { Zone } from "@/lib/sites";
 import type { MapBounds } from "@/lib/viewport";
+import { EMPTY_GEOJSON, dashedZonePaint, presentLayers } from "./layers";
 import Map from "./Map";
 import { useLayerDrag } from "./useLayerDrag";
 
@@ -38,6 +39,11 @@ export type DrawChange = (next: DrawState, transient?: boolean) => void;
 // One list for both, so a press on a corner over an edge's dot grabs the corner alone.
 const DRAG_LAYERS = [VERTICES, MIDPOINTS];
 
+function positionOf(e: MapMouseEvent | MapTouchEvent): Position {
+  const { lng, lat } = e.lngLat.wrap();
+  return [lng, lat];
+}
+
 function DrawInteractions({ state, onChange }: { state: DrawState; onChange: DrawChange }) {
   const { current: map } = useMap();
   // The handlers read the latest state through a ref, so a drag keeps one set of listeners.
@@ -47,6 +53,15 @@ function DrawInteractions({ state, onChange }: { state: DrawState; onChange: Dra
     stateRef.current = state;
   }, [state]);
 
+  const commit = useCallback(
+    (next: DrawState, transient?: boolean) => {
+      // Keep `stateRef` synchronous across back-to-back grab and drag events before React commits.
+      stateRef.current = next;
+      onChange(next, transient);
+    },
+    [onChange],
+  );
+
   // Only a closed ring's corners drag: an open ring's first corner closes it on click.
   useLayerDrag(DRAG_LAYERS, {
     grab: (e) => {
@@ -54,12 +69,12 @@ function DrawInteractions({ state, onChange }: { state: DrawState; onChange: Dra
       const properties = e.features?.[0]?.properties;
       if (!current.closed) return false;
       if (typeof properties?.index === "number") {
-        onChange({ ...current, selected: properties.index });
+        commit({ ...current, selected: properties.index });
         dragRef.current = properties.index;
         return true;
       }
       if (typeof properties?.edge === "number") {
-        onChange(insertVertex(current, properties.edge, [e.lngLat.lng, e.lngLat.lat]));
+        commit(insertVertex(current, properties.edge, positionOf(e)));
         dragRef.current = properties.edge + 1;
         return true;
       }
@@ -68,7 +83,7 @@ function DrawInteractions({ state, onChange }: { state: DrawState; onChange: Dra
     drag: (e) => {
       const index = dragRef.current;
       if (index === null) return;
-      onChange(moveVertex(stateRef.current, index, [e.lngLat.lng, e.lngLat.lat]), true);
+      commit(moveVertex(stateRef.current, index, positionOf(e)), true);
     },
     canGrab: () => stateRef.current.closed,
   });
@@ -79,24 +94,25 @@ function DrawInteractions({ state, onChange }: { state: DrawState; onChange: Dra
       const current = stateRef.current;
       const { vertices, closed } = current;
       if (closed) {
-        const hit = map.queryRenderedFeatures(e.point, { layers: DRAG_LAYERS });
-        if (hit.length === 0 && current.selected !== null) onChange({ ...current, selected: null });
+        const layers = presentLayers(map, DRAG_LAYERS);
+        const hit = layers.length > 0 ? map.queryRenderedFeatures(e.point, { layers }) : [];
+        if (hit.length === 0 && current.selected !== null) commit({ ...current, selected: null });
         return;
       }
       if (vertices.length >= MIN_ZONE_VERTICES) {
         const first = map.project(vertices[0]);
         if (Math.hypot(first.x - e.point.x, first.y - e.point.y) <= CLOSE_SNAP_PX) {
-          onChange({ ...current, closed: true, selected: null });
+          commit({ ...current, closed: true, selected: null });
           return;
         }
       }
-      onChange({ ...current, vertices: [...vertices, [e.lngLat.lng, e.lngLat.lat]] });
+      commit({ ...current, vertices: [...vertices, positionOf(e)] });
     };
     map.on("click", click);
     return () => {
       map.off("click", click);
     };
-  }, [map, onChange]);
+  }, [map, commit]);
 
   return null;
 }
@@ -162,13 +178,13 @@ function DrawLayers({ state, reference }: { state: DrawState; reference: Zone | 
         data={
           reference
             ? { type: "Feature", properties: {}, geometry: reference }
-            : { type: "FeatureCollection", features: [] }
+            : EMPTY_GEOJSON
         }
       >
         <Layer
           id={REFERENCE_LINE}
           type="line"
-          paint={{ "line-color": colors.zone, "line-width": 1.5, "line-dasharray": [3, 2] }}
+          paint={dashedZonePaint(colors.zone)}
         />
       </Source>
       <Source id="draw-shape" type="geojson" data={shape}>
@@ -241,7 +257,6 @@ export default function ZoneDrawMap({
 }) {
   return (
     <Map
-      points={[]}
       fitBounds={bounds}
       fitMaxZoom={DRAW_FIT_MAX_ZOOM}
       center={center ? { lat: center.lat, lng: center.lng } : undefined}

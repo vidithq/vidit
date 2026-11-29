@@ -47,6 +47,7 @@ function outcome(overrides: Partial<TweetImportOutcome> = {}): TweetImportOutcom
 function renderPanel() {
   return render(
     <ImportPostPanel
+      username="ana"
       shell={({ actions, body }) => (
         <>
           <aside aria-label="Actions">{actions}</aside>
@@ -103,7 +104,7 @@ describe("ImportPostPanel", () => {
     paste();
 
     await waitFor(() => expect(importFromPost).toHaveBeenCalledWith(POST_URL));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/events/d1/edit?queue=1"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana/detections?id=d1"));
   });
 
   it("stays put and names the warnings, with the review one click away", async () => {
@@ -126,7 +127,7 @@ describe("ImportPostPanel", () => {
     expect(screen.getByText("No footage link in the post. Add one at review")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review the detection" })).toHaveAttribute(
       "href",
-      "/events/d1/edit?queue=1"
+      "/profile/ana/detections?id=d1"
     );
     expect(push).not.toHaveBeenCalled();
   });
@@ -164,7 +165,7 @@ describe("ImportPostPanel", () => {
     expect(useApiResource).toHaveBeenLastCalledWith("/events/d9");
     expect(screen.getByRole("link", { name: "Review the detection" })).toHaveAttribute(
       "href",
-      "/events/d9/edit?queue=1"
+      "/profile/ana/detections?id=d9"
     );
     expect(push).not.toHaveBeenCalled();
   });
@@ -212,7 +213,7 @@ describe("ImportPostPanel", () => {
     expect(useApiResource).not.toHaveBeenCalledWith("/events/d9");
     expect(screen.getByRole("link", { name: "Review the detection" })).toHaveAttribute(
       "href",
-      "/events/d4/edit?queue=1"
+      "/profile/ana/detections?id=d4"
     );
   });
 

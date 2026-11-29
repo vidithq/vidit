@@ -14,35 +14,24 @@ import {
   loadFireDetections,
   type FireDetections,
 } from "./gibs";
+import { EMPTY_GEOJSON, useStyleOrder } from "./layers";
 
 const IMAGERY = "daily-imagery";
 const FIRES = "fire-detections";
 /** Bottom to top, these draw directly above the basemap and under every other overlay. */
 const SATELLITE_LAYERS = [IMAGERY, FIRES];
 
-const EMPTY: FireDetections = { type: "FeatureCollection", features: [] };
-
 /** Keeps the satellite layers, in their order, right above the basemap: under the coordinate grid,
  *  the sites and the event pins, whichever mounted first. */
 function useAboveBasemap() {
-  const { current: map } = useMap();
-  useEffect(() => {
-    if (!map) return;
-    const raw = map.getMap();
+  useStyleOrder((raw) => {
     const isOverlayLayer = (id: string) => {
       const source = raw.getLayer(id)?.source;
       return source !== undefined && isOverlaySource(source, raw.getSource(source)?.type ?? "");
     };
-    const order = () => {
-      const move = aboveBasemap(raw.getLayersOrder(), SATELLITE_LAYERS, isOverlayLayer);
-      if (move) for (const id of move.layers) raw.moveLayer(id, move.before);
-    };
-    order();
-    raw.on("styledata", order);
-    return () => {
-      raw.off("styledata", order);
-    };
-  }, [map]);
+    const move = aboveBasemap(raw.getLayersOrder(), SATELLITE_LAYERS, isOverlayLayer);
+    if (move) for (const id of move.layers) raw.moveLayer(id, move.before);
+  });
 }
 
 // The events that start or end a tile or data load; `idle` ends every load, a failed one included.
@@ -81,7 +70,7 @@ export function SatelliteOverlays({
   onLoadingChange: (loading: boolean) => void;
 }) {
   const date = useMemo(() => gibsDate(new Date()), []);
-  const [detections, setDetections] = useState<FireDetections>(EMPTY);
+  const [detections, setDetections] = useState<FireDetections>(EMPTY_GEOJSON);
   // Whether the day's detections have arrived or failed: a failure stops the loading state too.
   const [settled, setSettled] = useState(false);
   useAboveBasemap();

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { BulkAddToCasePanel } from "@/components/cases/BulkAddToCasePanel";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { Button, ICON_TAP_STEP } from "@/components/ui/Button";
-import { PopoverPanel } from "@/components/ui/Popover";
+import { Popover } from "@/components/ui/Popover";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/cn";
 import { downloadEventsOsa } from "@/lib/osa";
@@ -101,15 +101,8 @@ export function useSearchSelection(match: SearchMatchParams, hits: SearchEventHi
 /** Add to case, for `PageShell`'s `stickyActions`. The page mounts it while a loaded row
  *  is selectable and marks it idle while nothing is selected, so the header keeps its height. */
 export function SearchSelectionActions({ selection }: { selection: SearchSelection }) {
-  const anchorRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
   const { username } = selection;
   if (!username) return null;
-
-  const close = (restoreFocus: boolean) => {
-    setOpen(false);
-    if (restoreFocus) anchorRef.current?.focus();
-  };
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -124,26 +117,23 @@ export function SearchSelectionActions({ selection }: { selection: SearchSelecti
           )
         }
       />
-      <Button
-        action="collect"
-        ref={anchorRef}
-        variant="primary"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+      <Popover
+        label="Add to case"
+        renderTrigger={({ triggerProps }) => (
+          <Button action="collect" variant="primary" {...triggerProps}>
+            Add to case
+          </Button>
+        )}
       >
-        Add to case
-      </Button>
-      {open && (
-        <PopoverPanel label="Add to case" anchorRef={anchorRef} onClose={close}>
+        {() => (
           <BulkAddToCasePanel
             username={username}
             target={selection.target}
             rows={selection.rows}
             count={selection.count}
           />
-        </PopoverPanel>
-      )}
+        )}
+      </Popover>
     </div>
   );
 }

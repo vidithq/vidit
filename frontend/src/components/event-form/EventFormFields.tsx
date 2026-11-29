@@ -9,22 +9,28 @@ import {
   type SetStateAction,
 } from "react";
 
+import Link from "next/link";
 import type { EventLayoutSlots } from "@/components/event/EventLayout";
 import { EventShell } from "@/components/event/EventShell";
+import { LazyRichTextEditor } from "@/components/editor/LazyRichTextEditor";
+import type { RecordSlot } from "@/components/records/SectionHeader";
+import { TitleField } from "@/components/records/TitleField";
+import { Card } from "@/components/ui/Card";
+import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
+import { TEXT_LINK } from "@/components/ui/styles";
 
-import { TitleField } from "@/components/event-form/TitleField";
-import { useTaxonomy, type TaxonomyState } from "@/components/event-form/TaxonomyFields";
+import { useTaxonomy, type TaxonomyState } from "@/hooks/useTaxonomy";
 import { DetailsFields } from "@/components/event-form/fields/DetailsFields";
 import { LocationPicker } from "@/components/event-form/fields/LocationPicker";
-import { PROOF_GUIDE_LINK, ProofEditorPanel } from "@/components/event-form/fields/ProofEditorPanel";
 import { LinkedSitesField, useSiteLinksDraft, type SiteLinksDraft } from "@/components/sites/LinkedSitesField";
 import type { DraftSiteLink } from "@/lib/sites";
 import { SourcesField } from "@/components/sources/SourcesField";
 import { useIncompleteForm } from "@/hooks/useIncompleteForm";
+import { cn } from "@/lib/cn";
 import { cleanNumber } from "@/lib/coordinates";
 import { hhmm } from "@/lib/format";
-import { storedProofImages } from "@/lib/proof";
+import { storedProofImages } from "@/lib/proofHtml";
 import {
   missingEventFields,
   missingEventRequestFields,
@@ -330,6 +336,12 @@ export function EventFormShell({
   );
 }
 
+const PROOF_GUIDE_LINK = (
+  <Link href="/methodology" className={`ml-1 text-[11px] ${TEXT_LINK}`}>
+    Methodology guide
+  </Link>
+);
+
 /**
  * The fields every event write fills in, as `EventShell`'s slots. The submit form and the edit
  * form compose it and keep no copy of a field, so labels, help and red outlines stay one thing.
@@ -377,17 +389,25 @@ function eventFormSlots(
       // The image floor binds at the publish; a request may stay imageless.
       proof: {
         content: (
-          <ProofEditorPanel
-            key={row?.id ?? "new"}
-            proof={form.fields.proof}
-            onChange={form.set("proof")}
-            onUploadingChange={form.setProofUploading}
-            invalid={proofInvalid}
-          />
+          <Card
+            dense
+            className={cn(
+              "focus-within:border-orange-500",
+              proofInvalid && FORM_INVALID_FIELD,
+            )}
+          >
+            <LazyRichTextEditor
+              key={row?.id ?? "new"}
+              bare
+              initialContent={form.fields.proof}
+              onChange={form.set("proof")}
+              onUploadingChange={form.setProofUploading}
+            />
+          </Card>
         ),
         invalid: proofInvalid,
         aside: PROOF_GUIDE_LINK,
-      },
+      } satisfies RecordSlot,
       details: {
         content: (
           <DetailsFields

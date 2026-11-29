@@ -3,15 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Organization, OrganizationMember } from "@/lib/organizations";
 import { signedInAs, signedOut } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
+import { navState } from "@/test/navigationStub";
 
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ slug: "osw" }),
-  usePathname: () => "/organizations/osw",
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
-}));
-
-const useAuth = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => useAuth() }));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
@@ -114,6 +110,8 @@ function signIn(username: string | null) {
 
 describe("OrganizationPage", () => {
   beforeEach(() => {
+    navState.params = { slug: "osw" };
+    navState.pathname = "/organizations/osw";
     apiFetch.mockResolvedValue(undefined);
   });
 
@@ -321,5 +319,30 @@ describe("OrganizationPage", () => {
     expect(screen.queryByText("Invites")).toBeNull();
     expect(useApiResource).not.toHaveBeenCalledWith("/organizations/osw/approval-requests");
     expect(useApiResource).not.toHaveBeenCalledWith("/organizations/osw/invites");
+  });
+
+  it("hides the empty invite notice while loading or when the invite read failed", () => {
+    signIn("lead");
+    const org = { ...ORG, viewer_role: "manager" as const, viewer_can_manage: true };
+    const refetch = serve(org);
+
+    useApiResource.mockImplementation((path: string | null) => {
+      if (path === "/organizations/osw") return { data: org, error: null, loading: false, refetch };
+      if (path === "/organizations/osw/invites") return { data: null, error: null, loading: true, refetch };
+      return { data: [], error: null, loading: false, refetch };
+    });
+    const { rerender } = render(<OrganizationPage />);
+    expect(screen.queryByText("No pending invite.")).toBeNull();
+
+    useApiResource.mockImplementation((path: string | null) => {
+      if (path === "/organizations/osw") return { data: org, error: null, loading: false, refetch };
+      if (path === "/organizations/osw/invites") {
+        return { data: null, error: { title: null, message: "Could not load invites.", fields: {} }, loading: false, refetch };
+      }
+      return { data: [], error: null, loading: false, refetch };
+    });
+    rerender(<OrganizationPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load invites.");
+    expect(screen.queryByText("No pending invite.")).toBeNull();
   });
 });

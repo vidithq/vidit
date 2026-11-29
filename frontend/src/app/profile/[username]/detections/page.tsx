@@ -9,7 +9,7 @@ import {
   ReviewQueueSheetBar,
   type ReviewQueueProps,
 } from "@/components/detections/ReviewQueueRail";
-import { useTaxonomy } from "@/components/event-form/TaxonomyFields";
+import { useTaxonomy } from "@/hooks/useTaxonomy";
 import { EventEditForm } from "@/components/event-form/edit/EventEditForm";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";

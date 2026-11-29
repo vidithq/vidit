@@ -26,13 +26,22 @@ import { WARNING_CALLOUT } from "@/components/ui/styles";
 
 const ACK_KEY = "vidit_graphic_ack";
 
-// Used only when `sessionStorage` is unreachable.
+// Used only when `sessionStorage` is unreachable or refuses writes (e.g. QuotaExceededError).
 let memoryAck = false;
+let memoryOnly = false;
 
 const listeners = new Set<() => void>();
 
+/** Clears the in-memory graphic-content acknowledgement latch between tests. */
+export function resetGraphicContentGate(): void {
+  memoryAck = false;
+  memoryOnly = false;
+  listeners.clear();
+}
+
 function isAcknowledged(): boolean {
   if (typeof window === "undefined") return false;
+  if (memoryOnly) return memoryAck;
   try {
     return window.sessionStorage.getItem(ACK_KEY) === "1";
   } catch {
@@ -56,8 +65,10 @@ function acknowledge(): void {
   memoryAck = true;
   try {
     window.sessionStorage.setItem(ACK_KEY, "1");
+    memoryOnly = false;
   } catch {
     // Storage refused: the in-memory flag carries the reveal.
+    memoryOnly = true;
   }
   // Copied: a listener may unsubscribe during the walk.
   for (const notify of [...listeners]) notify();

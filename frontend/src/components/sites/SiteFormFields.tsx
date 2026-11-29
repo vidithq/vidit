@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-import { TitleField } from "@/components/event-form/TitleField";
+import { TitleField } from "@/components/records/TitleField";
 import { Card } from "@/components/ui/Card";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { OptionSearch } from "@/components/ui/OptionSearch";
@@ -16,16 +16,19 @@ export function SiteNameField({
   value,
   onChange,
   invalid,
+  form,
 }: {
   value: string;
   onChange: (value: string) => void;
   invalid: boolean;
+  form?: string;
 }) {
   return (
     <TitleField
       value={value}
       onChange={onChange}
       invalid={invalid}
+      form={form}
       label="Name"
       placeholder="Name, e.g. Northern fuel depot"
       concept="site_name"
@@ -93,7 +96,7 @@ export function ContourDraft({
   const report = useRef(onChange);
   useEffect(() => {
     report.current = onChange;
-  });
+  }, [onChange]);
   const { state } = history;
   useEffect(() => {
     const baseline = JSON.stringify(live ? zoneVertices(live) : []);

@@ -4,15 +4,17 @@ import { useState } from "react";
 import { Archive, MapPin } from "lucide-react";
 
 import { Button, buttonClasses } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { Dot } from "@/components/ui/Dot";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { FieldLabel } from "@/components/ui/FieldLabel";
+import { FloatingHint } from "@/components/ui/FloatingHint";
 import { Input } from "@/components/ui/Input";
 import { Pill } from "@/components/ui/Pill";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { WithheldBanner } from "@/components/ui/WithheldBanner";
+import { usePinnedPopover } from "@/hooks/usePinnedPopover";
 import { FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { StatusBadge } from "@/components/event/StatusBadge";
@@ -35,6 +37,22 @@ function PaletteChips() {
         ))}
       </div>
     </Variant>
+  );
+}
+
+function PaletteFloatingHint() {
+  const { open, wrapperProps, anchorProps, popoverProps } = usePinnedPopover<HTMLSpanElement>();
+  return (
+    <span {...wrapperProps} className="inline-flex">
+      <Button {...anchorProps} action="show" variant="secondary">
+        Floating hint
+      </Button>
+      {open && (
+        <FloatingHint {...popoverProps} role="tooltip" className="px-2.5 py-1.5 text-xs">
+          Portaled hint bubble
+        </FloatingHint>
+      )}
+    </span>
   );
 }
 
@@ -80,8 +98,12 @@ export const FEEDBACK: PaletteCategory = {
       demo: <div className={`${FORM_SUCCESS_BANNER} max-w-sm`}>Saved.</div>,
     },
     {
-      entry: "WithheldBanner", tier: "high",
-      demo: <WithheldBanner since="2026-10-28T09:30:00Z" noun="case" />,
+      entry: "Callout", tier: "high",
+      demo: (
+        <Callout role="status" className="max-w-sm">
+          Heads up, check this before saving.
+        </Callout>
+      ),
     },
     {
       entry: "EmptyState", tier: "high",
@@ -200,6 +222,10 @@ export const FEEDBACK: PaletteCategory = {
           </a>
         </Tooltip>
       ),
+    },
+    {
+      entry: "FloatingHint", tier: "low",
+      demo: <PaletteFloatingHint />,
     },
   ],
 };

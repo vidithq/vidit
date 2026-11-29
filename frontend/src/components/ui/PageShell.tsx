@@ -300,8 +300,8 @@ export function PageShell({
 /** The page title's type: the `h1`, and a form's Title field in its place (`TitleField`). */
 export const PAGE_TITLE_TEXT = "text-xl leading-7 font-medium";
 
-/** The 65:35 split of `PageColumns`, for a grid that places its own cells (`EventLayout`). */
-export const PAGE_COLUMNS_SPLIT = "lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]";
+/** The 65:35 split of `PageColumns`. */
+const PAGE_COLUMNS_SPLIT = "lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]";
 
 /**
  * A main column and a side column, 65:35 from `lg` up. Below `lg` the side column follows the main

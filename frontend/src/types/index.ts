@@ -38,6 +38,10 @@ export type DetectedVia = NonNullable<components["schemas"]["EventRead"]["detect
  *  `detected` is 1 for a machine detection, 0 for geolocated. Every point has coordinates. */
 export type MapPoint = [string, number, number, string | null, string, 0 | 1];
 
+/** Index of `occurred_date` in the `MapPoint` tuple. */
+export const POINT_OCCURRED_DATE = 3;
+/** Index of `added_date` in the `MapPoint` tuple. */
+export const POINT_ADDED_DATE = 4;
 /** Index of the ``detected`` flag in the `MapPoint` tuple. */
 export const POINT_DETECTED_FLAG = 5;
 
@@ -76,7 +80,7 @@ export type ArchivedLink = components["schemas"]["ArchivedLinkRead"];
 export type EventListItem = components["schemas"]["EventList"];
 
 /** Each hit's `*_highlight` field wraps matches in STX / ETX bytes (U+0002 / U+0003); see
- * `lib/search.ts::splitHighlights`. Rendered as `<mark>` client side, so no raw HTML crosses
+ * `lib/format.ts::splitHighlights`. Rendered as `<mark>` client side, so no raw HTML crosses
  * the API (XSS-safe). */
 export type SearchEventHit = components["schemas"]["SearchEventHit"];
 

@@ -37,50 +37,189 @@ const RETIRED_PRIMITIVES = {
   "@/components/ui/Disclosure": "Collapse a section with the <SectionEyebrow> toggle.",
 };
 
-const restrictRemovalIcons = (names, message) => ({
+const retiredPrimitivePaths = Object.entries(RETIRED_PRIMITIVES).map(([name, message]) => ({
+  name,
+  message,
+}));
+
+const removalIconPaths = (names, message) =>
+  names.length > 0
+    ? [
+        {
+          name: "lucide-react",
+          importNames: names.flatMap((n) => [n, `${n}Icon`, `Lucide${n}`]),
+          message,
+        },
+      ]
+    : [];
+
+const restrictImports = ({ removalNames = REMOVAL_ICONS, paths = [], patterns = [] } = {}) => ({
   "no-restricted-imports": [
     "error",
     {
       paths: [
-        ...(names.length > 0
-          ? [
-              {
-                name: "lucide-react",
-                importNames: names.flatMap((n) => [n, `${n}Icon`, `Lucide${n}`]),
-                message,
-              },
-            ]
-          : []),
-        ...Object.entries(RETIRED_PRIMITIVES).map(([name, message]) => ({ name, message })),
+        ...removalIconPaths(removalNames, REMOVAL_MESSAGE),
+        ...retiredPrimitivePaths,
+        ...paths,
       ],
+      ...(patterns.length > 0 ? { patterns } : {}),
     },
   ],
 });
 
+const X_ALLOWED_REMOVAL_ICONS = REMOVAL_ICONS.filter((n) => n !== "X");
+
+const UPWARD_COMPONENT_PATTERNS = [
+  {
+    group: [
+      "@/components/*",
+      "@/components/**",
+      "../components/*",
+      "../components/**",
+      "../../components/*",
+      "../../components/**",
+    ],
+    message: "Lower layers (lib, hooks, contexts, proxy, opengraph-image) must not import from components/.",
+  },
+];
+
+const UI_DOMAIN_PATHS = [
+  "@/lib/api",
+  "@/lib/events",
+  "@/lib/sites",
+  "@/lib/cases",
+  "@/lib/sources",
+  "@/lib/conflicts",
+  "@/lib/search",
+  "@/hooks/useMutation",
+  "@/hooks/useCursorList",
+].map((name) => ({
+  name,
+  message: "components/ui primitives must remain domain-free.",
+}));
+
+const UI_DOMAIN_PATTERNS = [
+  {
+    group: ["@/contexts/*", "@/contexts/**"],
+    message: "components/ui primitives must not depend on app contexts.",
+  },
+];
+
+const OVERLAY_FORBIDDEN_PATHS = [
+  "./VideoPlayer",
+  "./MediaLightbox",
+  "@/components/ui/VideoPlayer",
+  "@/components/ui/MediaLightbox",
+].map((name) => ({
+  name,
+  message: "Overlay and Dialog must not pull VideoPlayer or MediaLightbox into shared bundles.",
+}));
+
+const SITE_LAYERS_FORBIDDEN_PATHS = ["./SiteLayers", "@/components/map/SiteLayers"].map((name) => ({
+  name,
+  message: "Import shared map layer helpers from ./layers instead of ./SiteLayers.",
+}));
+
+const NON_EVENT_RECORD_PATTERNS = [
+  {
+    group: [
+      "@/components/event/*",
+      "@/components/event/**",
+      "@/components/event-form/*",
+      "@/components/event-form/**",
+      "../event/*",
+      "../event/**",
+      "../event-form/*",
+      "../event-form/**",
+      "../../components/event/*",
+      "../../components/event/**",
+      "../../components/event-form/*",
+      "../../components/event-form/**",
+    ],
+    message:
+      "Import shared record UI primitives from @/components/records/ instead of event/ or event-form/.",
+  },
+];
+
 // A raw element that would bypass the one primitive of its job. Input.tsx owns the native
 // fields the primitives wrap.
-const RAW_FIELDS = {
-  "no-restricted-syntax": [
-    "error",
-    {
-      selector: "JSXOpeningElement[name.name='select']",
-      message: "Pick from a vocabulary with <OptionSearch>; a position in a list the form holds takes <Select>.",
-    },
-    {
-      selector: "JSXOpeningElement[name.name='textarea']",
-      message: "Use <Textarea> from components/ui/Input.tsx.",
-    },
-    {
-      selector:
-        "JSXOpeningElement[name.name='input'] > JSXAttribute[name.name='type'][value.value=/^(date|time|datetime-local|month|week)$/]",
-      message: "Enter a date, a time or an instant with <DateTimeInput>.",
-    },
-    {
-      selector: "CallExpression[callee.name='confirm'], CallExpression[callee.property.name='confirm'][callee.object.name='window']",
-      message: "Confirm a destructive action with <ConfirmButton>, or <ConfirmDialog> when it needs input.",
-    },
-  ],
-};
+const RAW_FIELD_RULES = [
+  {
+    selector: "JSXOpeningElement[name.name='select']",
+    message: "Pick from a vocabulary with <OptionSearch>; a position in a list the form holds takes <Select>.",
+  },
+  {
+    selector: "JSXOpeningElement[name.name='textarea']",
+    message: "Use <Textarea> from components/ui/Input.tsx.",
+  },
+  {
+    selector:
+      "JSXOpeningElement[name.name='input'] > JSXAttribute[name.name='type'][value.value=/^(date|time|datetime-local|month|week)$/]",
+    message: "Enter a date, a time or an instant with <DateTimeInput>.",
+  },
+  {
+    selector: "CallExpression[callee.name='confirm'], CallExpression[callee.property.name='confirm'][callee.object.name='window']",
+    message: "Confirm a destructive action with <ConfirmButton>, or <ConfirmDialog> when it needs input.",
+  },
+];
+
+// Locale formatting lives exclusively in src/lib/format.ts so timezone and grouping rules stay consistent.
+const LOCALE_FORMAT_RULES = [
+  {
+    selector: "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]",
+    message: "Format dates, times and numbers through src/lib/format.ts.",
+  },
+];
+
+// Every useEffect requires an explicit dependency array (0 or 1 argument is forbidden).
+const USE_EFFECT_DEPS_RULES = [
+  {
+    selector:
+      "CallExpression[callee.name='useEffect'][arguments.length<2], CallExpression[callee.object.name='React'][callee.property.name='useEffect'][arguments.length<2]",
+    message: "Pass an explicit dependency array to useEffect.",
+  },
+];
+
+const RAW_FETCH_RULES = [
+  {
+    selector:
+      "CallExpression[callee.name='fetch'], CallExpression[callee.object.name='window'][callee.property.name='fetch'], CallExpression[callee.object.name='globalThis'][callee.property.name='fetch']",
+    message: "Route network calls through src/lib/api.ts instead of raw fetch().",
+  },
+];
+
+const OBJECT_URL_RULES = [
+  {
+    selector: "CallExpression[callee.property.name='createObjectURL']",
+    message: "Use src/lib/files.ts (or MediaManager for staged previews) instead of URL.createObjectURL.",
+  },
+];
+
+const CLIENT_STORAGE_RULES = [
+  {
+    selector: "Identifier[name=/^(localStorage|sessionStorage)$/]",
+    message: "Use src/lib/clientStorage.ts instead of direct localStorage or sessionStorage access.",
+  },
+];
+
+const BUTTON_ACTION_RULES = [
+  {
+    selector:
+      "JSXOpeningElement[name.name='Button']:not(:has(JSXAttribute[name.name='icon'])):not(:has(JSXAttribute[name.name='action']))",
+    message:
+      "Every text <Button> must name an `action` (or `icon` for icon-only buttons). See src/components/ui/Button.tsx.",
+  },
+  {
+    selector:
+      "JSXElement:has(> JSXOpeningElement:has(JSXAttribute[name.name='className'] CallExpression[callee.name='buttonClasses']:not(:has(Property[key.name='icon'][value.value=true])))):not(:has(JSXOpeningElement[name.name='ActionIcon']))",
+    message:
+      "Every text link or element styled with buttonClasses must include <ActionIcon> (or pass `{ icon: true }`). See src/components/ui/Button.tsx.",
+  },
+];
+
+const restrictSyntax = (...groups) => ({
+  "no-restricted-syntax": ["error", ...groups.flat()],
+});
 
 const REMOVAL_MESSAGE =
   "A removal takes ACTION_ICONS.remove (a cross that acts at once) or ACTION_ICONS.delete (a trash behind <ConfirmButton>). See docs/design.md, Destructive actions.";
@@ -114,31 +253,201 @@ const config = [
       "react-hooks/set-state-in-effect": "warn",
     },
   },
-  { rules: { ...restrictRemovalIcons(REMOVAL_ICONS, REMOVAL_MESSAGE), ...RAW_FIELDS } },
+  {
+    rules: restrictImports(),
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      OBJECT_URL_RULES,
+      CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
+    ),
+  },
+  {
+    files: [
+      "src/lib/**/*.{ts,tsx}",
+      "src/hooks/**/*.{ts,tsx}",
+      "src/contexts/**/*.{ts,tsx}",
+      "src/proxy.ts",
+      "src/app/**/opengraph-image.tsx",
+    ],
+    rules: restrictImports({ patterns: UPWARD_COMPONENT_PATTERNS }),
+  },
+  {
+    files: [
+      "src/components/sites/**/*.{ts,tsx}",
+      "src/components/cases/**/*.{ts,tsx}",
+      "src/components/sources/**/*.{ts,tsx}",
+      "src/components/organizations/**/*.{ts,tsx}",
+      "src/app/sites/**/*.{ts,tsx}",
+      "src/app/cases/**/*.{ts,tsx}",
+      "src/app/organizations/**/*.{ts,tsx}",
+    ],
+    rules: restrictImports({ patterns: NON_EVENT_RECORD_PATTERNS }),
+  },
+  {
+    files: ["src/components/ui/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.*"],
+    rules: restrictImports({
+      paths: UI_DOMAIN_PATHS,
+      patterns: UI_DOMAIN_PATTERNS,
+    }),
+  },
   {
     // The cross where it closes or marks a state and removes nothing: the drawer's, the
-    // dialog's and the lightbox's close, a failed step, the closed status badge.
+    // map panel's, the overlay's, the dialog's close, a failed step, the closed status badge.
     files: [
       "src/components/Sidebar.tsx",
-      "src/components/ui/Dialog.tsx",
-      "src/components/ui/MediaLightbox.tsx",
-      "src/components/ui/ProgressSteps.tsx",
       "src/components/event/StatusBadge.tsx",
+      "src/components/map/MapSidePanel.tsx",
     ],
-    rules: restrictRemovalIcons(
-      REMOVAL_ICONS.filter((n) => n !== "X"),
-      REMOVAL_MESSAGE,
-    ),
+    rules: restrictImports({ removalNames: X_ALLOWED_REMOVAL_ICONS }),
+  },
+  {
+    files: ["src/components/ui/ProgressSteps.tsx"],
+    rules: restrictImports({
+      removalNames: X_ALLOWED_REMOVAL_ICONS,
+      paths: UI_DOMAIN_PATHS,
+      patterns: UI_DOMAIN_PATTERNS,
+    }),
+  },
+  {
+    files: ["src/components/ui/Overlay.tsx", "src/components/ui/Dialog.tsx"],
+    rules: restrictImports({
+      removalNames: X_ALLOWED_REMOVAL_ICONS,
+      paths: [...UI_DOMAIN_PATHS, ...OVERLAY_FORBIDDEN_PATHS],
+      patterns: UI_DOMAIN_PATTERNS,
+    }),
   },
   {
     // The one home of the removal icons.
     files: ["src/components/ui/Button.tsx"],
-    rules: restrictRemovalIcons([], REMOVAL_MESSAGE),
+    rules: restrictImports({
+      removalNames: [],
+      paths: UI_DOMAIN_PATHS,
+      patterns: UI_DOMAIN_PATTERNS,
+    }),
   },
   {
-    // The one home of the native fields, and the test stubs that stand in for an editor.
-    files: ["src/components/ui/Input.tsx", "src/test/**"],
-    rules: { "no-restricted-syntax": "off" },
+    files: [
+      "src/components/map/CoordinateGrid.tsx",
+      "src/components/map/PointMap.tsx",
+      "src/components/map/SiteMap.tsx",
+    ],
+    rules: restrictImports({ paths: SITE_LAYERS_FORBIDDEN_PATHS }),
+  },
+  {
+    files: ["src/lib/**/*.{ts,tsx}"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
+      OBJECT_URL_RULES,
+      CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
+    ),
+  },
+  {
+    // The one home of network transport in src/lib.
+    files: ["src/lib/api.ts"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      OBJECT_URL_RULES,
+      CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
+    ),
+  },
+  {
+    // The one home of locale date, time and number formatting.
+    files: ["src/lib/format.ts"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
+      OBJECT_URL_RULES,
+      CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
+    ),
+  },
+  {
+    // Blob downloads live in src/lib/files.ts.
+    files: ["src/lib/files.ts"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
+      CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
+    ),
+  },
+  {
+    // Dedicated client storage helpers.
+    files: [
+      "src/lib/clientStorage.ts",
+      "src/lib/session.ts",
+      "src/lib/cases.ts",
+      "src/lib/navigation.ts",
+    ],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      RAW_FETCH_RULES,
+      OBJECT_URL_RULES,
+      BUTTON_ACTION_RULES,
+    ),
+  },
+  {
+    // Staged file previews create and revoke object URLs per selected media file.
+    files: ["src/components/records/MediaManager.tsx"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
+    ),
+  },
+  {
+    // The one home of the native fields.
+    files: ["src/components/ui/Input.tsx"],
+    rules: restrictSyntax(
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      OBJECT_URL_RULES,
+      CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
+    ),
+  },
+  {
+    // Remaining intentional sessionStorage and first-paint cache access sites.
+    files: ["src/components/ui/GraphicContentGate.tsx", "src/app/layout.tsx"],
+    rules: restrictSyntax(
+      RAW_FIELD_RULES,
+      LOCALE_FORMAT_RULES,
+      USE_EFFECT_DEPS_RULES,
+      OBJECT_URL_RULES,
+      BUTTON_ACTION_RULES,
+    ),
+  },
+  {
+    // Tests may assert locale formatting, client storage, object URLs, and raw fetch stubs while
+    // keeping native field and effect rules active.
+    files: ["**/*.test.*"],
+    rules: restrictSyntax(RAW_FIELD_RULES, USE_EFFECT_DEPS_RULES),
+  },
+  {
+    // Test stubs that stand in for an editor or client storage fixtures.
+    files: ["src/test/**"],
+    rules: restrictSyntax(USE_EFFECT_DEPS_RULES),
   },
 ];
 

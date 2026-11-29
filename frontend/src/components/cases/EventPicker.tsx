@@ -8,16 +8,17 @@ import { Item } from "@/components/ui/Item";
 import { ItemSearch } from "@/components/ui/ItemSearch";
 import { LoadMoreRow } from "@/components/ui/LoadMoreRow";
 import { RemoveButton } from "@/components/ui/RemoveButton";
-import { SectionHeading } from "@/components/ui/SectionHeading";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { apiFetchPage } from "@/lib/api";
 import {
+  dedupeHeldEvents,
   eventCountLabel,
   PICKER_ROW_LIMIT,
   pickerBrowsePath,
   searchPickableEvents,
   type PickableEvent,
 } from "@/lib/cases";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import type { Found } from "@/components/ui/ItemSearch";
 import type { EventListItem } from "@/types";
 import { PageLoading } from "@/components/ui/PageShell";
@@ -106,16 +107,11 @@ export function EventPicker({
   };
 
   const heldIds = new Set(events.map((e) => e.id));
-  const matchedRows = matched?.rows;
-  const held = useMemo(() => {
-    const picked = new Set(events.map((e) => e.id));
-    return chronological([...events, ...(matchedRows ?? []).filter((row) => !picked.has(row.id))]);
-  }, [events, matchedRows]);
-  // Matches not loaded yet count too, so the heading says what the save holds. A pick that is
-  // also a loaded match counts once.
-  const heldCount =
-    events.length +
-    (matched ? matched.total - matched.rows.filter((row) => heldIds.has(row.id)).length : 0);
+  const { events: dedupedHeld, count: heldCount } = useMemo(
+    () => dedupeHeldEvents(events, matched),
+    [events, matched],
+  );
+  const held = useMemo(() => chronological(dedupedHeld), [dedupedHeld]);
   const matchedLoading = !!matched?.walk.loading && held.length === 0;
 
   // The row a pick added, scrolled into view once it renders, so the pick shows wherever the
@@ -138,7 +134,7 @@ export function EventPicker({
 
   const heldHeading = (
     <div className="space-y-1">
-      <SectionHeading title="Events in this case" />
+      <SectionEyebrow variant="heading" title="Events in this case" />
       <p className="text-xs text-neutral-500">
         {eventCountLabel(heldCount)}, ordered by event date, earliest first.
       </p>
@@ -149,7 +145,7 @@ export function EventPicker({
     <>
       <Card as="section">
         <div className="space-y-1">
-          <SectionHeading title="Add events" />
+          <SectionEyebrow variant="heading" title="Add events" />
           <p className="text-xs text-neutral-500">
             Your own geolocated and detected events, {PICKER_ROW_LIMIT} at a
             time.

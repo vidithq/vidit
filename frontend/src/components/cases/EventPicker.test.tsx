@@ -84,10 +84,6 @@ beforeEach(() => {
   mockBrowse([row({ id: "e1" })]);
 });
 
-afterEach(() => {
-  vi.useRealTimers();
-});
-
 describe("EventPicker, the events the case holds", () => {
   it("opens on what it was handed, earliest event first", () => {
     renderPicker({

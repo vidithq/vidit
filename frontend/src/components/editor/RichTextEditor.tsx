@@ -36,7 +36,7 @@ import { GifSplit } from "@/components/ui/GifSplit";
 import { FIELD_TEXT } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
 import { ACCEPTED_EVIDENCE_IMAGE_MIME, GIF_MIME, MAX_GIF_FRAMES } from "@/lib/mediaTypes";
-import { isSafeLinkHref } from "@/lib/proof";
+import { isSafeLinkHref } from "@/lib/proofHtml";
 import { gifFrameCount, gifRefusal } from "@/lib/proofImages";
 import { uploadError, uploadProofImage } from "@/lib/sources";
 

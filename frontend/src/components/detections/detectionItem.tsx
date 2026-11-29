@@ -3,7 +3,7 @@ import { Pill } from "@/components/ui/Pill";
 import { SourceLabel } from "@/components/ui/SourceLabel";
 import { batchCompletionBlockers, type DetectionReadiness } from "@/lib/events";
 import { formatDate } from "@/lib/format";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import { detectionsQueueHref } from "@/lib/routes";
 import { firstSourceUrl } from "@/lib/sources";
 import type { DetectedVia, EventDetail } from "@/types";

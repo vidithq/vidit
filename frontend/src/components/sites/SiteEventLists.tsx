@@ -2,7 +2,7 @@
 
 import { Item } from "@/components/ui/Item";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import { formatDistance, sortLinkedEvents, type SiteLinkedEvent } from "@/lib/sites";
 import { LinkEffectPill } from "./SiteBadges";
 

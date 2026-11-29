@@ -1,6 +1,13 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
+
+import { resetGraphicContentGate } from "@/components/ui/GraphicContentGate";
+import { resetClientStores } from "@/lib/clientStorage";
+import { resetAuthStub } from "@/test/authStub";
+import { resetHistograms } from "@/test/filters";
+import { resetMaplibreStub } from "@/test/maplibreStub";
+import { resetNavigationStub } from "@/test/navigationStub";
 
 // jsdom implements neither observer API. Both are layout-driven, and jsdom does
 // no layout, so a stub that never fires is the honest stand-in: it lets a
@@ -124,7 +131,21 @@ for (const area of ["localStorage", "sessionStorage"] as const) {
   }
 }
 
-// Testing Library's automatic between-test cleanup registers on a global
-// `afterEach`, which only exists under vitest's `globals: true` — hook it
-// explicitly so renders never leak across tests.
-afterEach(cleanup);
+// Testing Library's automatic between-test cleanup registers on a global `afterEach`, which only
+// exists under vitest's `globals: true`. Run all per-test resets explicitly here.
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+  for (const key of Object.keys(document.documentElement.dataset)) {
+    delete document.documentElement.dataset[key];
+  }
+  resetClientStores();
+  resetGraphicContentGate();
+  resetHistograms();
+  resetAuthStub();
+  resetNavigationStub();
+  resetMaplibreStub();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});

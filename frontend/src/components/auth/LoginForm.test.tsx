@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const login = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ login }) }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+import { login } from "@/test/authStub";
+
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import LoginForm from "./LoginForm";
 

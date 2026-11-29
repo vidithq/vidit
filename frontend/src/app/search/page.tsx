@@ -24,7 +24,7 @@ import { GO_TO_ZOOM, formatCoordinates, parsePastedCoordinates } from "@/lib/coo
 import { useMapState } from "@/contexts/MapStateContext";
 import { LinkRow } from "@/components/ui/LinkRow";
 import { Item } from "@/components/ui/Item";
-import { searchHitItem, searchTypeLabel } from "@/lib/items";
+import { searchHitItem, searchTypeLabel } from "@/components/items";
 import type { SearchHit, SearchHitType, SearchResponse, SearchSection } from "@/types";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -44,8 +44,9 @@ import {
   scopeState,
   splitShow,
   type FilterState,
-} from "@/components/filters/model";
-import { useFilterSurface, usePageUrl, type PageUrl } from "@/components/filters/useFilterSurface";
+  type PageUrl,
+} from "@/lib/filters";
+import { useFilterSurface, usePageUrl } from "@/components/filters/useFilterSurface";
 import { useTimelines } from "@/components/filters/useTimelines";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { TEXT_LINK } from "@/components/ui/styles";

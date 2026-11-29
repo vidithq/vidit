@@ -12,7 +12,7 @@ import { Pill } from "@/components/ui/Pill";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { OptionSearch } from "@/components/ui/OptionSearch";
 import { useMutation } from "@/hooks/useMutation";
-import { siteItem } from "@/lib/items";
+import { siteItem } from "@/components/items";
 import {
   LINK_EFFECTS,
   LINK_EFFECT_LABELS,

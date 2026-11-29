@@ -2,24 +2,21 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { signedInAs, signedOut } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
 import { caseRow, eventRow } from "@/test/case";
+import { navState, push, replace } from "@/test/navigationStub";
 import { textHtml } from "@/test/richTextEditorStub";
 
-const push = vi.fn();
-const replace = vi.fn();
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ id: "c1" }),
-  usePathname: () => "/cases/c1/edit",
-  useRouter: () => ({ push, replace, back: vi.fn() }),
-}));
-
-const useAuth = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => useAuth() }));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 vi.mock("@/components/editor/RichTextEditor", () => import("@/test/richTextEditorStub"));
 
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
+const actualApiResource = await vi.importActual<typeof import("@/hooks/useApiResource")>(
+  "@/hooks/useApiResource",
+);
 
 vi.mock("@/lib/cases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/cases")>()),
@@ -67,12 +64,15 @@ function mockBrowse(items: unknown[]) {
 
 /** The page's read: the case it edits, served at its own path only. */
 function mockRead(data: Case | null, error: string | null = null) {
-  useApiResource.mockImplementation((path: string | null) => ({
-    data: path === "/cases/c1" ? data : null,
-    error: path === "/cases/c1" ? error : null,
-    loading: false,
-    refetch: vi.fn(),
-  }));
+  useApiResource.mockImplementation((path: string | null, loader?: never, fallback?: string) => {
+    if (loader) return actualApiResource.useApiResource(path, loader, fallback);
+    return {
+      data: path === "/cases/c1" ? data : null,
+      error: path === "/cases/c1" ? error : null,
+      loading: false,
+      refetch: vi.fn(),
+    };
+  });
 }
 
 /** The case the page opens on, served for `c1` only: the picker's first-block rows and the
@@ -90,6 +90,8 @@ async function renderPage() {
 }
 
 beforeEach(() => {
+  navState.params = { id: "c1" };
+  navState.pathname = "/cases/c1/edit";
   useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
   mockRead(caseRow());
   vi.mocked(updateCase).mockResolvedValue(caseRow());

@@ -1,16 +1,14 @@
 import { render, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { saveDisplay } from "@/lib/preferences";
+import { clearDisplay, saveDisplay } from "@/lib/preferences";
 
 import { apiFetch } from "@/test/apiStub";
-
-const session = vi.hoisted(() => ({ user: null as { id: string } | null }));
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: session.user, loading: false }),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import PreferencesSync from "./PreferencesSync";
 
@@ -30,10 +28,13 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("PreferencesSync", () => {
   beforeEach(() => {
-    window.localStorage.clear();
     window.localStorage.setItem("vidit:palette", "rose");
     window.localStorage.setItem("vidit:theme", "light");
-    session.user = null;
+    authState.user = null;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("leaves the local cache alone while signed out", () => {
@@ -49,7 +50,7 @@ describe("PreferencesSync", () => {
     );
     const { rerender } = render(<PreferencesSync />);
 
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     rerender(<PreferencesSync />);
 
     await waitFor(() => expect(window.localStorage.getItem("vidit:palette")).toBe("blue"));
@@ -62,7 +63,7 @@ describe("PreferencesSync", () => {
   it("writes the browser's own value up where the account saved none", async () => {
     window.localStorage.setItem("vidit:display-owner", "u1");
     apiFetch.mockResolvedValue(serverWith({ palette: "violet" }));
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await waitFor(() => expect(patchBodies()).toEqual([{ display: { theme: "light" } }]));
@@ -73,7 +74,7 @@ describe("PreferencesSync", () => {
 
   it("adopts a cache that carries no owner and tags it with the account", async () => {
     apiFetch.mockResolvedValue(serverWith({}));
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await waitFor(() =>
@@ -86,7 +87,7 @@ describe("PreferencesSync", () => {
     window.localStorage.setItem("vidit:display-owner", "someone-else");
     window.localStorage.setItem("vidit:help-hidden", "1");
     apiFetch.mockResolvedValue(serverWith({ palette: "blue" }));
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await waitFor(() => expect(window.localStorage.getItem("vidit:palette")).toBe("blue"));
@@ -100,7 +101,7 @@ describe("PreferencesSync", () => {
 
   it("touches neither side when the payload carries no stored values", async () => {
     apiFetch.mockResolvedValue([]);
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
@@ -112,7 +113,7 @@ describe("PreferencesSync", () => {
   it("uploads nothing when neither side saved a value", async () => {
     window.localStorage.clear();
     apiFetch.mockResolvedValue(serverWith({}));
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
@@ -130,7 +131,7 @@ describe("PreferencesSync", () => {
             answer = resolve;
           }),
     );
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await saveDisplay("u1", { palette: "emerald" });
@@ -139,5 +140,17 @@ describe("PreferencesSync", () => {
 
     expect(window.localStorage.getItem("vidit:palette")).toBe("emerald");
     expect(window.localStorage.getItem("vidit:theme")).toBe("light");
+  });
+
+  it("does not throw in saveDisplay or clearDisplay when localStorage throws", async () => {
+    const securityError = () => {
+      throw new DOMException("Blocked", "SecurityError");
+    };
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(securityError);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(securityError);
+    apiFetch.mockResolvedValue({});
+
+    await expect(saveDisplay("u1", { palette: "blue" })).resolves.toEqual({});
+    expect(() => clearDisplay()).not.toThrow();
   });
 });

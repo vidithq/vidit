@@ -1,6 +1,4 @@
-import type { ReactNode } from "react";
-
-import { FieldAdornment, LOCKED_FIELD, TRAILING_ROOM } from "@/components/ui/Input";
+import { LOCKED_FIELD } from "@/components/ui/Input";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
@@ -14,37 +12,18 @@ import { cn } from "@/lib/cn";
  * It shows the full URL and truncates rather than wraps, keeping the field one
  * line. Accent orange since it is clickable; the focus ring is the border the
  * default field turns on.
- *
- * `trailing` is `<Input>`'s adornment slot (the archive mark on a published
- * event's source URL): the field's actions are live though the value is frozen.
- * The link truncates before the adornment.
  */
-export function LockedUrl({
-  href,
-  trailing,
-}: {
-  href: string;
-  trailing?: ReactNode;
-}) {
-  const link = (
+export function LockedUrl({ href }: { href: string }) {
+  return (
     <OutboundLink
       href={href}
       className={cn(
         LOCKED_FIELD,
         TEXT_LINK,
         "block truncate outline-hidden focus-visible:border-orange-500",
-        trailing && TRAILING_ROOM,
       )}
     >
       {href}
     </OutboundLink>
-  );
-
-  if (!trailing) return link;
-  return (
-    <div className="relative">
-      {link}
-      <FieldAdornment>{trailing}</FieldAdornment>
-    </div>
   );
 }

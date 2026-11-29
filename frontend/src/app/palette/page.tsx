@@ -9,7 +9,6 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { PageShell } from "@/components/ui/PageShell";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { SectionHeading } from "@/components/ui/SectionHeading";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { ACTIONS } from "./actions";
 import { CONTAINERS } from "./containers";
@@ -133,7 +132,7 @@ export default function PalettePage() {
     >
       {shown.map((tier) => (
         <section key={tier.id} id={tier.id} className="scroll-mt-6 space-y-6">
-          <SectionHeading title={tier.title} />
+          <SectionEyebrow variant="heading" title={tier.title} />
           {tier.categories.map((category) => (
             <section key={category.id} id={category.id} className="scroll-mt-6 space-y-3">
               <SectionEyebrow title={category.title} margin="none" />

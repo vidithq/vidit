@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 
-import { EventSection } from "@/components/event/EventLayout";
-import { EventShell } from "@/components/event/EventShell";
-import { VersionNotePanel } from "@/components/event/VersionNotePanel";
-import { PublishActions, SAVING_LABEL, usePublishAction } from "@/components/event-form/PublishActions";
+import { RecordShell } from "@/components/records/RecordShell";
+import { SectionHeader } from "@/components/records/SectionHeader";
+import { VersionNotePanel } from "@/components/records/VersionNotePanel";
+import { PublishActions, SAVING_LABEL, usePublishAction } from "@/components/records/PublishActions";
 import { SourceBlock } from "@/components/sources/SourceBlock";
 import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Button } from "@/components/ui/Button";
@@ -22,7 +22,8 @@ import { cn } from "@/lib/cn";
 import type { components } from "@/lib/api-types";
 import { nothingChangedMessage } from "@/lib/events";
 import { formatDate } from "@/lib/format";
-import { CONTOUR_REQUIREMENT, positionsBounds, zoneVertices } from "@/lib/siteZone";
+import { CONTOUR_REQUIREMENT, zoneVertices } from "@/lib/siteZone";
+import { positionsBounds } from "@/lib/viewport";
 import {
   contourOfSource,
   saveSiteVersion,
@@ -71,6 +72,7 @@ export function SiteEditForm({
   const router = useRouter();
   const [name, setName] = useState(site.name);
   const [kind, setKind] = useState<SiteKind | "">(site.kind);
+  const formId = useId();
   const [adding, setAdding] = useState(false);
   // The new source leads the row, so adding one scrolls the row back to it.
   const scroller = useRef<HorizontalScrollerHandle>(null);
@@ -199,9 +201,11 @@ export function SiteEditForm({
   const bounds = positionsBounds(site.contours.flatMap((c) => zoneVertices(c.zone)));
 
   return (
-    <EventShell
+    <RecordShell
       title="Edit the site"
-      titleField={<SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} />}
+      titleField={
+        <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
+      }
       backFallback={siteHref(site.id)}
       actions={{
         pinned: (
@@ -216,6 +220,7 @@ export function SiteEditForm({
                 busy: save.loading,
                 variant: "primary",
                 icon: "save",
+                form: formId,
                 missing: missing.map((label) => ({ label })),
                 ask: {
                   label: "Version note",
@@ -234,120 +239,125 @@ export function SiteEditForm({
         ),
         below: <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing : []} />,
       }}
-      panels={
-        <PageColumns
-          main={
-            <>
-              <SourcesRow
-                ref={scroller}
-                count={kept.length + (adding ? 1 : 0)}
-                invalid={flagged && adding && newSource.missing.length > 0}
+      form={{
+        id: formId,
+        noValidate: true,
+        onSubmit: (e) => {
+          e.preventDefault();
+          if (!save.loading) write.attempt();
+        },
+      }}
+    >
+      <PageColumns
+        main={
+          <SourcesRow
+            ref={scroller}
+            count={kept.length + (adding ? 1 : 0)}
+            invalid={flagged && adding && newSource.missing.length > 0}
+            actions={
+              !adding && (
+                <Button
+                  action="add"
+                  variant="secondary"
+                  onClick={() => {
+                    setAdding(true);
+                    setPicked(ADDED);
+                  }}
+                >
+                  Add a source
+                </Button>
+              )
+            }
+          >
+            {adding && (
+              <SiteSourceEditor
+                state={newSource}
+                flagged={flagged}
+                name={addedName}
                 actions={
-                  !adding && (
-                    <Button
-                      action="add"
-                      variant="secondary"
-                      onClick={() => {
-                        setAdding(true);
-                        setPicked(ADDED);
-                      }}
-                    >
-                      Add a source
-                    </Button>
-                  )
-                }
-              >
-                {adding && (
-                  <SiteSourceEditor
-                    state={newSource}
-                    flagged={flagged}
-                    name={addedName}
-                    actions={
-                      <>
-                        <ShowOnMap
-                          name={addedName}
-                          shown={pickedKey === ADDED}
-                          onShow={() => setPicked(ADDED)}
-                        />
-                        <RemoveButton
-                          label="Discard the new source"
-                          onClick={() => {
-                            setAdding(false);
-                            setDraft(ADDED, undefined);
-                          }}
-                        />
-                      </>
-                    }
-                  />
-                )}
-                {sources.map((source, index) => {
-                  const zone = zoneOf(source.id);
-                  return (
-                    <SourceBlock
-                      key={source.id}
-                      source={source}
-                      index={index}
-                      alt={site.name}
-                      wide={sources.length === 1 && !adding}
-                      {...siteSourceExtras({
-                        source,
-                        contour: zone && zone !== "open" ? { zone } : null,
-                        shown: source.id === pickedKey,
-                        onShow: () => setPicked(source.id),
-                        controls: sourceControls(source),
-                      })}
-                      className={cn(
-                        source.id === pickedKey && "border-orange-500/50",
-                        removed.has(source.id) && "opacity-60",
-                      )}
+                  <>
+                    <ShowOnMap
+                      name={addedName}
+                      shown={pickedKey === ADDED}
+                      onShow={() => setPicked(ADDED)}
                     />
-                  );
-                })}
-              </SourcesRow>
-            </>
-          }
-          side={
-            <>
-              <EventSection
-                name="location"
-                concept="site_location"
-                besideScroller
-                slot={{
-                  invalid: flagged && (open || !anyContour),
-                  content: (
-                    <div className="space-y-3">
-                      {pickedKey && (
-                        <ContourDraft
-                          key={pickedKey}
-                          live={liveZone(pickedKey)}
-                          start={pickedZone === "open" ? liveZone(pickedKey) : pickedZone}
-                          reference={liveZone(pickedKey) ?? site.zone}
-                          onChange={(value) => setDraft(pickedKey, value)}
-                          bounds={bounds ? padBounds(bounds) : undefined}
-                          invalid={flagged && (pickedZone === "open" || !anyContour)}
-                        />
-                      )}
-                      {olderThanCurrent && current && (
-                        <p className={cn("rounded-md px-3 py-2 text-xs", WARNING_CALLOUT)}>
-                          This source predates the current contour, from{" "}
-                          {formatDate(current.captured_at)}. A contour drawn on it holds from{" "}
-                          {formatDate(capturedAt)} until then, and the current zone stays as it
-                          is.
-                        </p>
-                      )}
-                    </div>
-                  ),
-                }}
+                    <RemoveButton
+                      label="Discard the new source"
+                      onClick={() => {
+                        setAdding(false);
+                        setDraft(ADDED, undefined);
+                      }}
+                    />
+                  </>
+                }
               />
-              <EventSection
-                name="details"
-                concept="site_details"
-                slot={{ content: <SiteKindCard value={kind} onChange={setKind} invalid={flagged && !kind} /> }}
-              />
-            </>
-          }
-        />
-      }
-    />
+            )}
+            {sources.map((source, index) => {
+              const zone = zoneOf(source.id);
+              return (
+                <SourceBlock
+                  key={source.id}
+                  source={source}
+                  index={index}
+                  alt={site.name}
+                  wide={sources.length === 1 && !adding}
+                  {...siteSourceExtras({
+                    source,
+                    contour: zone && zone !== "open" ? { zone } : null,
+                    shown: source.id === pickedKey,
+                    onShow: () => setPicked(source.id),
+                    controls: sourceControls(source),
+                  })}
+                  className={cn(
+                    source.id === pickedKey && "border-orange-500/50",
+                    removed.has(source.id) && "opacity-60",
+                  )}
+                />
+              );
+            })}
+          </SourcesRow>
+        }
+        side={
+          <>
+            <SectionHeader
+              name="location"
+              concept="site_location"
+              besideScroller
+              slot={{
+                invalid: flagged && (open || !anyContour),
+                content: (
+                  <div className="space-y-3">
+                    {pickedKey && (
+                      <ContourDraft
+                        key={pickedKey}
+                        live={liveZone(pickedKey)}
+                        start={pickedZone === "open" ? liveZone(pickedKey) : pickedZone}
+                        reference={liveZone(pickedKey) ?? site.zone}
+                        onChange={(value) => setDraft(pickedKey, value)}
+                        bounds={bounds ? padBounds(bounds) : undefined}
+                        invalid={flagged && (pickedZone === "open" || !anyContour)}
+                      />
+                    )}
+                    {olderThanCurrent && current && (
+                      <p className={cn("rounded-md px-3 py-2 text-xs", WARNING_CALLOUT)}>
+                        This source predates the current contour, from{" "}
+                        {formatDate(current.captured_at)}. A contour drawn on it holds from{" "}
+                        {formatDate(capturedAt)} until then, and the current zone stays as it
+                        is.
+                      </p>
+                    )}
+                  </div>
+                ),
+              }}
+            />
+            <SectionHeader
+              name="details"
+              concept="site_details"
+              slot={{ content: <SiteKindCard value={kind} onChange={setKind} invalid={flagged && !kind} /> }}
+            />
+          </>
+        }
+      />
+    </RecordShell>
   );
 }

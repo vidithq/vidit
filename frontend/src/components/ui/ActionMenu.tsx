@@ -8,15 +8,15 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
 
 import { useAnchoredPosition } from "@/hooks/useAnchoredPosition";
 import { useDismiss } from "@/hooks/useDismiss";
 import { cn } from "@/lib/cn";
 import { Button, type ButtonAction } from "./Button";
+import { AnchoredPortal } from "./Popover";
 import { Tooltip } from "./Tooltip";
-import { ACCENT_SURFACE, TOOLTIP_SURFACE } from "./styles";
+import { ACCENT_SURFACE } from "./styles";
 
 export type ActionMenuItem = {
   key: string;
@@ -168,64 +168,61 @@ export function ActionMenu({
         {text}
         {icon}
       </Button>
-      {open &&
-        createPortal(
-          <div
-            ref={menuRef}
-            id={menuId}
-            role="menu"
-            aria-label={menuLabel}
-            onKeyDown={onMenuKeyDown}
-            style={position}
-            className={cn(
-              "fixed z-50 max-h-80 space-y-0.5 overflow-y-auto rounded-md p-1",
-              !matchTriggerWidth && "w-56 max-w-[calc(100vw-2rem)]",
-              TOOLTIP_SURFACE,
-            )}
-          >
-            {items.map((item) => {
-              const shared = {
-                role: "menuitem",
-                tabIndex: -1,
-                "aria-current": item.current ? ("page" as const) : undefined,
-                "aria-label": item.iconOnly ? item.label : undefined,
-                className: cn(ITEM, item.iconOnly && "justify-center", item.current && ACCENT_SURFACE),
-              };
-              const content = (
-                <>
-                  {item.icon}
-                  {!item.iconOnly && item.label}
-                </>
-              );
-              const link =
-                item.href !== undefined ? (
-                  <Link key={item.key} href={item.href} {...shared} onClick={() => close(false)}>
-                    {content}
-                  </Link>
-                ) : (
-                  <button
-                    key={item.key}
-                    type="button"
-                    {...shared}
-                    onClick={() => {
-                      close(true);
-                      item.onSelect();
-                    }}
-                  >
-                    {content}
-                  </button>
-                );
-              return item.iconOnly ? (
-                <Tooltip key={item.key} label={item.label}>
-                  {link}
-                </Tooltip>
+      {open && (
+        <AnchoredPortal
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          label={menuLabel}
+          onKeyDown={onMenuKeyDown}
+          position={position}
+          className={cn(
+            "max-h-80 space-y-0.5 overflow-y-auto p-1",
+            !matchTriggerWidth && "w-56 max-w-[calc(100vw-2rem)]",
+          )}
+        >
+          {items.map((item) => {
+            const shared = {
+              role: "menuitem",
+              tabIndex: -1,
+              "aria-current": item.current ? ("page" as const) : undefined,
+              "aria-label": item.iconOnly ? item.label : undefined,
+              className: cn(ITEM, item.iconOnly && "justify-center", item.current && ACCENT_SURFACE),
+            };
+            const content = (
+              <>
+                {item.icon}
+                {!item.iconOnly && item.label}
+              </>
+            );
+            const link =
+              item.href !== undefined ? (
+                <Link key={item.key} href={item.href} {...shared} onClick={() => close(false)}>
+                  {content}
+                </Link>
               ) : (
-                link
+                <button
+                  key={item.key}
+                  type="button"
+                  {...shared}
+                  onClick={() => {
+                    close(true);
+                    item.onSelect();
+                  }}
+                >
+                  {content}
+                </button>
               );
-            })}
-          </div>,
-          document.body,
-        )}
+            return item.iconOnly ? (
+              <Tooltip key={item.key} label={item.label}>
+                {link}
+              </Tooltip>
+            ) : (
+              link
+            );
+          })}
+        </AnchoredPortal>
+      )}
     </div>
   );
 }

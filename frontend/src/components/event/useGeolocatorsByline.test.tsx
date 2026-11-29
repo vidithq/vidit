@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANA, signedInAs } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
 import { MAX_EVENT_GEOLOCATORS } from "@/lib/geolocatorCredit";
 import { eventDetail } from "@/test/eventDetail";
 
@@ -9,15 +10,15 @@ import { apiFetch } from "@/test/apiStub";
 
 const mocks = vi.hoisted(() => ({
   invites: [] as { user: { id: string; username: string }; invited_at: string }[],
+  error: null as { title: string | null; message: string; fields: Record<string, string> } | null,
+  refetch: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 vi.mock("@/hooks/useApiResource", () => ({
-  useApiResource: () => ({ data: mocks.invites, error: null, refetch: vi.fn() }),
+  useApiResource: () => ({ data: mocks.invites, error: mocks.error, refetch: mocks.refetch }),
 }));
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => signedInAs("ana", ANA),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import { GeolocatorsByline, useDraftGeolocatorsByline } from "./useGeolocatorsByline";
 
@@ -39,8 +40,11 @@ function pick(username: string) {
 
 describe("<GeolocatorsByline>", () => {
   beforeEach(() => {
+    useAuth.mockReturnValue(signedInAs("ana", ANA));
     apiFetch.mockResolvedValue(undefined);
     mocks.invites = [{ user: CY, invited_at: "2026-10-15T09:00:00Z" }];
+    mocks.error = null;
+    mocks.refetch.mockReset();
   });
 
   it("shows the owner, a co-geolocator and a pending invitation on one line", () => {
@@ -134,6 +138,34 @@ describe("<GeolocatorsByline>", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(`at most ${MAX_EVENT_GEOLOCATORS} geolocators`);
     expect(apiFetch).not.toHaveBeenCalled();
   });
+
+  it("surfaces invite fetch errors with Retry and clears stale invite errors on query edit or close", async () => {
+    mocks.error = { title: "Server fault", message: "Could not load invites.", fields: {} };
+    render(<GeolocatorsByline event={shared} onChanged={vi.fn()} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load invites.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
+
+    mocks.error = null;
+    apiFetch.mockRejectedValueOnce(new Error("No analyst with that username"));
+    pick("nobody");
+    const dialog = screen.getByRole("dialog", { name: "Invite a geolocator" });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("No analyst with that username");
+
+    // Editing the query clears the stale refusal.
+    const field = within(dialog).getByRole("combobox");
+    fireEvent.change(field, { target: { value: "d" } });
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+
+    // Closing the popover clears any stale refusal before reopening.
+    apiFetch.mockRejectedValueOnce(new Error("No analyst with that username"));
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("No analyst with that username");
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Invite a geolocator" }));
+    expect(within(screen.getByRole("dialog", { name: "Invite a geolocator" })).queryByRole("alert")).toBeNull();
+  });
 });
 
 function Draft({ onInvitees }: { onInvitees: (names: string[]) => void }) {
@@ -143,6 +175,10 @@ function Draft({ onInvitees }: { onInvitees: (names: string[]) => void }) {
 }
 
 describe("useDraftGeolocatorsByline", () => {
+  beforeEach(() => {
+    useAuth.mockReturnValue(signedInAs("ana", ANA));
+  });
+
   it("collects the picks in the byline, sends nothing, and removes a pick at once", () => {
     let invitees: string[] = [];
     render(<Draft onInvitees={(names) => (invitees = names)} />);

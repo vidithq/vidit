@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/events", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/events")>()),
+vi.mock("@/lib/archiveImport", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/archiveImport")>()),
   presignArchiveUpload: vi.fn(),
 }));
 
 import { NOT_A_ZIP_MESSAGE } from "@/lib/archive";
-import { presignArchiveUpload } from "@/lib/events";
+import { presignArchiveUpload } from "@/lib/archiveImport";
 
 import { ImportArchivePanel } from "./ImportArchivePanel";
 

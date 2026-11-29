@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 
 import type { ApiResource } from "@/hooks/useApiResource";
 import { cn } from "@/lib/cn";
@@ -16,7 +16,7 @@ import { CARD_FRAME } from "@/components/ui/Card";
 import { DetailRow } from "@/components/ui/DetailRow";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { EVENT_SECTIONS } from "@/components/event/EventLayout";
+import { RECORD_SECTIONS } from "@/components/records/SectionHeader";
 import { SourceBlocks } from "@/components/sources/SourceBlock";
 import { PageLoading } from "@/components/ui/PageShell";
 
@@ -41,8 +41,8 @@ export interface MapPanelContent {
 }
 
 const EVENT_CONCEPTS = {
-  location: EVENT_SECTIONS.location.concept,
-  details: EVENT_SECTIONS.details.concept,
+  location: RECORD_SECTIONS.location.concept,
+  details: RECORD_SECTIONS.details.concept,
   coordinates: EVENT_FIELDS.coordinates.concept,
 };
 
@@ -68,7 +68,7 @@ export function MapPanelBody({
         <SectionEyebrow
           as="h3"
           margin="none"
-          title={EVENT_SECTIONS.location.title}
+          title={RECORD_SECTIONS.location.title}
           concept={concepts.location}
         />
         <DetailRow
@@ -90,7 +90,7 @@ export function MapPanelBody({
         <SectionEyebrow
           as="h3"
           margin="none"
-          title={EVENT_SECTIONS.details.title}
+          title={RECORD_SECTIONS.details.title}
           concept={concepts.details}
         />
         <div className="space-y-2 text-sm">{details}</div>
@@ -140,9 +140,9 @@ export function MapSidePanel<T>({
         onClick={onClose}
         aria-label="Close detail panel"
         title="Close detail panel"
-        className="absolute top-3 right-3 z-10 text-lg"
+        className="absolute top-3 right-3 z-10"
       >
-        &times;
+        <X size={16} />
       </Button>
 
       {error !== null ? (

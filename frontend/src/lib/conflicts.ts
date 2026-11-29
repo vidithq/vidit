@@ -19,6 +19,10 @@ export function conflictLabel(c: Conflict): string {
   return `${c.name} (${suffix})`;
 }
 
+export function conflictOption(c: Conflict) {
+  return { value: c.id, label: conflictLabel(c) };
+}
+
 // Wikipedia death-toll tier ranking; rows without a tier (historical or
 // manual entries) sort after all tiered ones.
 const TIER_RANK: Record<NonNullable<Conflict["tier"]>, number> = {

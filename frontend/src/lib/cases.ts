@@ -1,10 +1,9 @@
-import { ACTION_ICONS } from "@/components/ui/Button";
-
 import { apiFetch, apiFetchPage } from "./api";
 import type { components } from "./api-types";
 import { EVENT_TITLE_MAX_LEN, eventListPath } from "./events";
 import { countLabel, formatDate } from "./format";
 import { eventFilterFields, hitsOf, search, type EventFilterParams } from "./search";
+import { safeNext } from "./navigation";
 import type { Source } from "./sources";
 import type {
   EventDetail,
@@ -24,7 +23,7 @@ import { BULK_ADD_MAX_EVENTS, CASE_DESCRIPTION_MAX_LEN } from "./api-constants";
 export const CASE_TITLE_MAX_LEN = EVENT_TITLE_MAX_LEN;
 
 /** `CASE_DESCRIPTION_MAX_LEN` counts the plain-text projection of the description HTML
- *  (`lib/proof.tsx::htmlText`), as `services/cases` does, so bolding a word costs no
+ *  (`lib/proofHtml.ts::htmlText`), as `services/cases` does, so bolding a word costs no
  *  characters. */
 export { BULK_ADD_MAX_EVENTS, CASE_DESCRIPTION_MAX_LEN };
 
@@ -42,10 +41,6 @@ export type CaseCoverTile =
 
 export type CaseMembership =
   components["schemas"]["CaseMembershipRead"];
-
-/** The mark that names a case wherever a surface says what kind of thing it is.
- *  The profile card wears none: its mosaic tells cases apart. */
-export const CaseIcon = ACTION_ICONS.collect;
 
 export function caseHref(id: string): string {
   return `/cases/${encodeURIComponent(id)}`;
@@ -331,8 +326,7 @@ export function readSelectionHandoff(token: string): SelectionHandoff | null {
     );
     if (Date.now() - parsed.at > HANDOFF_TTL_MS) return null;
     // An in-app path only, so a planted entry cannot send Cancel off the site.
-    const from =
-      typeof parsed.from === "string" && /^\/(?!\/)/.test(parsed.from) ? parsed.from : "/search";
+    const from = typeof parsed.from === "string" ? safeNext(parsed.from, "/search") : "/search";
     return { target: parsed.target, count: parsed.count, from, rows };
   } catch {
     return null;
@@ -451,4 +445,28 @@ export function casePoints(
         ]
       : [],
   );
+}
+
+/** Merge manual picks with loaded matched search rows, deduplicating overlapping ids.
+ *  A pick that also appears in `matched.rows` counts once in both `events` and `count`. */
+export function dedupeHeldEvents(
+  events: readonly PickableEvent[],
+  matched?: { rows: readonly PickableEvent[]; total: number },
+): { events: PickableEvent[]; count: number } {
+  const seen = new Set(events.map((e) => e.id));
+  if (!matched) return { events: [...events], count: events.length };
+  const extra: PickableEvent[] = [];
+  let overlap = 0;
+  for (const row of matched.rows) {
+    if (seen.has(row.id)) {
+      overlap += 1;
+    } else {
+      seen.add(row.id);
+      extra.push(row);
+    }
+  }
+  return {
+    events: [...events, ...extra],
+    count: events.length + Math.max(0, matched.total - overlap),
+  };
 }

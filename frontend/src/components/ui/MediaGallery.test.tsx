@@ -1,19 +1,11 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { mediaItem } from "@/test/media";
 import { MediaGallery } from "./MediaGallery";
-import type { Media } from "@/types";
 
-const IMAGE: Media = {
-  id: "i",
-  role: "source",
-  storage_url: "/media/a.jpg",
-  kind: "image",
-  sha256: "0".repeat(64),
-  original_filename: "a.jpg",
-};
-
-const VIDEO: Media = { ...IMAGE, id: "v", storage_url: "/media/a.mp4", kind: "video" };
+const IMAGE = mediaItem({ id: "i" });
+const VIDEO = mediaItem({ id: "v", storage_url: "/media/a.mp4", kind: "video" });
 
 describe("MediaGallery", () => {
   it("says so when there is no media", () => {

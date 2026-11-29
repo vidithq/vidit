@@ -6,7 +6,7 @@ import Link from "next/link";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { caseItem, type ItemCase } from "@/lib/items";
+import { caseItem, type ItemCase } from "@/components/items";
 
 /** Past this many cases the picker offers a search over them by title. */
 const FIND_FROM = 6;

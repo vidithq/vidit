@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { setTheme } from "@/lib/theme";
 
@@ -12,7 +12,6 @@ async function load(): Promise<SettingsModule> {
 }
 
 describe("basemap settings", () => {
-  beforeEach(() => window.localStorage.clear());
   afterEach(() => vi.restoreAllMocks());
 
   it("defaults to Auto, Latin labels, sparse density, roads and buildings on, the other layers off, and no overlay", async () => {
@@ -126,8 +125,6 @@ describe("basemap settings", () => {
 });
 
 describe("basemap brightness", () => {
-  beforeEach(() => window.localStorage.clear());
-
   it("follows the theme on Auto and the preset otherwise", async () => {
     const { saveBasemapSettings, useBasemapBrightness } = await load();
     act(() => setTheme("light"));

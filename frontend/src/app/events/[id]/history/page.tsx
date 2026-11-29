@@ -2,30 +2,42 @@
 
 import type { EventDetail, EventVersion } from "@/types";
 import { useVersionHistory } from "@/hooks/useVersionPage";
-import { eventVersionsPath, eventVersions } from "@/lib/events";
-import { EventVersionRow } from "@/components/event/EventVersionRow";
-import { VersionHistory } from "@/components/event/VersionHistory";
+import {
+  EVENT_STATUS_META,
+  VERSION_ZERO_META,
+  eventVersioned,
+  eventVersions,
+  eventVersionsPath,
+} from "@/lib/events";
+import { versionChangeSummary } from "@/lib/versions";
+import { VersionGate } from "@/components/records/VersionGate";
+import { VersionHistory } from "@/components/records/VersionHistory";
+import { VersionRow } from "@/components/records/VersionRow";
 import { PageShell } from "@/components/ui/PageShell";
 
-/**
- * Every version of one event, newest first. Public so any reader can audit
- * corrections. A version's authorship is filed on the version it superseded, so
- * `eventVersions` holds back the oldest row of an unfinished walk until *Load
- * more* brings the page that completes it.
- */
 export default function EventHistoryPage() {
-  const { gate, record: geo, walk } = useVersionHistory<EventDetail, EventVersion>({
+  const history = useVersionHistory<EventDetail, EventVersion>({
     recordPath: (id) => `/events/${id}`,
     versionsPath: eventVersionsPath,
   });
-  if (gate) return gate;
+  if (history.status !== "ready") return <VersionGate state={history} />;
+  const { record: geo, walk } = history;
+  const record = eventVersioned(geo);
+  const initialLabels: Record<number, string> = { 1: "Published" };
+  if (geo.version_zero) {
+    initialLabels[0] = EVENT_STATUS_META[VERSION_ZERO_META[geo.version_zero].status].label;
+  }
 
   return (
-    // Plain-text title: the *Current* row already links to the event.
     <PageShell back title="Version history" subtitle={geo.title}>
       <VersionHistory walk={walk}>
         {eventVersions(geo, walk.items, walk.hasMore).map((version) => (
-          <EventVersionRow key={version.number} event={geo} version={version} />
+          <VersionRow
+            key={version.number}
+            record={record}
+            version={version}
+            summary={versionChangeSummary(version, initialLabels)}
+          />
         ))}
       </VersionHistory>
     </PageShell>

@@ -22,6 +22,7 @@ export default function RichTextEditorStub({
 }: ComponentProps<typeof RichTextEditor>) {
   return (
     <textarea
+      data-testid="rich-text-editor"
       aria-label="Description"
       defaultValue={htmlBodyText(initialContent)}
       data-allow-images={String(allowImages)}

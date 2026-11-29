@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { UserPlus } from "lucide-react";
 
 import type { AuthorRef, EventDetail } from "@/types";
@@ -26,7 +26,7 @@ import {
   type Account,
 } from "@/lib/accounts";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { accountItem } from "@/lib/items";
+import { accountItem } from "@/components/items";
 import { AuthorByline, BYLINE_GAP } from "@/components/ui/AuthorByline";
 import { cn } from "@/lib/cn";
 import { AvatarStack, type AvatarStackItem } from "@/components/ui/AvatarStack";
@@ -94,18 +94,23 @@ function BylineRow({
  *  a refusal prints under the field and keeps it open. */
 function AddGeolocator({
   onAdd,
+  onClearError,
   error,
   note,
 }: {
   onAdd: (account: Account) => boolean | Promise<boolean>;
+  onClearError: () => void;
   error: string | null;
   note: string;
 }) {
+  // Picking settles ItemSearch's query to "" synchronously; ignore that reset so a refusal stays visible.
+  const pickingRef = useRef(false);
   return (
-    <Popover label={ADD_LABEL} icon={<UserPlus size={12} />} compact>
+    <Popover label={ADD_LABEL} icon={<UserPlus size={12} />} compact onClose={onClearError}>
       {(close) => {
         // A local pick closes at once; an invitation once it lands.
         const pick = (account: Account) => {
+          pickingRef.current = true;
           const added = onAdd(account);
           if (added === true) close();
           else if (added instanceof Promise) void added.then((ok) => ok && close());
@@ -120,6 +125,13 @@ function AddGeolocator({
               rowKey={accountKey}
               onPick={pick}
               onSubmitText={(name) => pick(analystAccount({ username: name }))}
+              onQueryChange={() => {
+                if (pickingRef.current) {
+                  pickingRef.current = false;
+                  return;
+                }
+                onClearError();
+              }}
               placeholder="Username"
               emptyText="No analyst with a published geolocation matches. Press Enter to invite this exact username."
               autoFocus
@@ -168,6 +180,10 @@ export function GeolocatorsByline({
   );
   const credited = creditedAuthors(event);
   const [, ...coGeolocators] = credited;
+  const clearInviteError = () => {
+    setRefusal(null);
+    send.reset();
+  };
   const invite = async (account: Account): Promise<boolean> => {
     const name = accountName(account);
     const refused = inviteRefusal(
@@ -207,11 +223,15 @@ export function GeolocatorsByline({
         add={
           <AddGeolocator
             onAdd={invite}
+            onClearError={clearInviteError}
             error={refusal ?? send.error}
             note={`They are credited once they accept. Editing and closing stay with you. ${GEOLOCATOR_CAP_MESSAGE}`}
           />
         }
       />
+      {invites.error && (
+        <ErrorNotice error={invites.error} onRetry={invites.refetch} className="mt-2" />
+      )}
       {change.error && <ErrorNotice error={change.error} className="mt-2" />}
     </>
   );
@@ -269,6 +289,7 @@ export function useDraftGeolocatorsByline(resetKey?: string): {
         add={
           <AddGeolocator
             onAdd={add}
+            onClearError={() => setError(null)}
             error={error}
             note={`Invited when you publish the geolocation, credited once they accept. Publishing or saving a request invites no one. ${GEOLOCATOR_CAP_MESSAGE}`}
           />

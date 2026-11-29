@@ -3,11 +3,10 @@
 import { useState } from "react";
 
 import { idIn, setCaseModeration, type AdminCaseModeration } from "@/lib/admin";
-import { CaseIcon } from "@/lib/cases";
 import { formatInstant } from "@/lib/format";
 import { useMutation } from "@/hooks/useMutation";
 import { ActionReceipt } from "@/components/admin/ActionReceipt";
-import { Button } from "@/components/ui/Button";
+import { ACTION_ICONS, Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -82,7 +81,7 @@ export function CaseModerationPanel() {
           danger={receipt.hidden_at !== null}
           header={
             <>
-              <CaseIcon size={12} className="text-orange-400" />
+              <ACTION_ICONS.collect size={12} className="text-orange-400" />
               <span className="font-medium">{receipt.title}</span>
             </>
           }

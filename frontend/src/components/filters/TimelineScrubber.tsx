@@ -173,9 +173,15 @@ export function TimelineScrubber({
     nudgeHandle(which, delta);
   };
 
-  // Typed edits drive the same window (the string clamp keeps start <= end).
-  const onStartInput = (v: string) => setStart(v && winEnd && v > winEnd ? winEnd : v);
-  const onEndInput = (v: string) => setEnd(v && winStart && v < winStart ? winStart : v);
+  // Typed edits drive the same window (the string clamp keeps start <= end) and pause playback.
+  const onStartInput = (v: string) => {
+    if (playing) setPlaying?.(false);
+    setStart(v && winEnd && v > winEnd ? winEnd : v);
+  };
+  const onEndInput = (v: string) => {
+    if (playing) setPlaying?.(false);
+    setEnd(v && winStart && v < winStart ? winStart : v);
+  };
 
   const resetWindow = () => {
     setStart("");

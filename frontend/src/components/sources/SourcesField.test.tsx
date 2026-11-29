@@ -38,7 +38,7 @@ function Host({
   const [tags, setTags] = useState([{ id: "t1", name: "armor" }]);
   useEffect(() => {
     seen.current = sources;
-  });
+  }, [sources]);
   return (
     <SourcesField
       sources={sources}

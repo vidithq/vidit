@@ -11,8 +11,8 @@ import { SITE_MAP_COLORS } from "@/lib/palette";
 import { formatDistance, type SiteContour, type SiteLinkedEvent, type Zone } from "@/lib/sites";
 import { nearestPointOnZone } from "@/lib/siteZone";
 import type { MapBounds } from "@/lib/viewport";
-import Map, { DIMMED_OPACITY } from "./Map";
-import { useUnderEventPins } from "./SiteLayers";
+import Map from "./Map";
+import { DIMMED_OPACITY, EMPTY_GEOJSON, dashedZonePaint, useUnderEventPins } from "./layers";
 
 const ZONE_FILL = "site-zone-fill";
 const ZONE_LINE = "site-zone-line";
@@ -73,11 +73,7 @@ function ZoneLayers({
       <Source
         id="site-zone"
         type="geojson"
-        data={
-          zone
-            ? { type: "Feature", properties: {}, geometry: zone }
-            : { type: "FeatureCollection", features: [] }
-        }
+        data={zone ? { type: "Feature", properties: {}, geometry: zone } : EMPTY_GEOJSON}
       >
         <Layer id={ZONE_FILL} type="fill" paint={{ "fill-color": color, "fill-opacity": 0.1 }} />
         <Layer id={ZONE_LINE} type="line" paint={{ "line-color": color, "line-width": 2 }} />
@@ -88,18 +84,13 @@ function ZoneLayers({
         data={
           previousZone
             ? { type: "Feature", properties: {}, geometry: previousZone }
-            : { type: "FeatureCollection", features: [] }
+            : EMPTY_GEOJSON
         }
       >
         <Layer
           id={PREVIOUS_LINE}
           type="line"
-          paint={{
-            "line-color": colors.zone,
-            "line-width": 1.5,
-            "line-opacity": 0.8,
-            "line-dasharray": [3, 2],
-          }}
+          paint={dashedZonePaint(colors.zone, 0.8)}
         />
       </Source>
       <Source id="site-connectors" type="geojson" data={connectors}>

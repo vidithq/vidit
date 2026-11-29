@@ -1,13 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { Site } from "@/lib/sites";
+import { siteRow } from "@/test/site";
 import { SiteDetails } from "./SiteFacts";
 
-const SITE = {
-  id: "s1",
-  name: "Depot",
-  kind: "depot",
+const SITE = siteRow({
   owner: { id: "u1", username: "mira", avatar_url: null },
   last_source: {
     id: "i1",
@@ -15,9 +12,7 @@ const SITE = {
     provider: { id: "copernicus_browser", name: "Copernicus Browser" },
   },
   latest_link_effect: { effect: "damage", occurred_date: "2026-09-05", event_id: "e1" },
-  hidden_at: null,
-  created_at: "2026-01-01T10:00:00Z",
-} as unknown as Site;
+});
 
 // Each row's label, in render order.
 const rowLabels = () =>

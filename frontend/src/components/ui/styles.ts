@@ -68,3 +68,10 @@ export const WARNING_CALLOUT =
 // <ActionMenu> list and the <Tooltip> bubble. Colour only.
 export const TOOLTIP_SURFACE =
   "bg-neutral-800 border border-neutral-700 text-neutral-300 shadow-lg";
+
+// Portal z-index scale above Leaflet map panes (`z-[400]`-`z-[1000]`): backdrops sit at
+// `overlay` and floating menus, popovers, comboboxes, and tooltips sit above them at `floating`.
+export const PORTAL_Z = {
+  overlay: "z-1500",
+  floating: "z-[2000]",
+} as const;

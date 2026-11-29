@@ -30,7 +30,7 @@ export function useLayerDrag(layers: string[], handlers: LayerDrag): void {
   const handlersRef = useRef(handlers);
   useEffect(() => {
     handlersRef.current = handlers;
-  });
+  }, [handlers]);
 
   useEffect(() => {
     if (!map) return;

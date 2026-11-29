@@ -1,42 +1,17 @@
-import type { ReactNode } from "react";
 import { render } from "@testing-library/react";
 import { createExpression, featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import type { FeatureCollection } from "geojson";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-// No map in jsdom: `<Source>` mounts its children, `<Layer>` records its props in mount order (the
-// order the style stacks them), and the map is a fake whose every method is a no-op.
+import { mapStub } from "@/test/maplibreStub";
+
 type Props = Record<string, unknown>;
-const layers: Props[] = [];
-const sources: Props[] = [];
-const methods: Record<string, unknown> = {
-  getCanvas: () => document.createElement("canvas"),
-  getLayer: () => undefined,
-  getLayersOrder: () => [],
-};
-const fakeMap: object = new Proxy(methods, {
-  get: (target, key: string) => (key === "getMap" ? () => fakeMap : (target[key] ?? (() => undefined))),
-});
-vi.mock("react-map-gl/maplibre", () => ({
-  default: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  Source: ({ children, ...props }: Props & { children?: ReactNode }) => {
-    sources.push(props);
-    return <>{children}</>;
-  },
-  Layer: (props: Props) => {
-    layers.push(props);
-    return null;
-  },
-  NavigationControl: () => null,
-  AttributionControl: () => null,
-  useControl: () => null,
-  useMap: () => ({ current: fakeMap }),
-}));
+vi.mock("react-map-gl/maplibre", () => import("@/test/maplibreStub"));
 vi.mock("./webgl", () => ({ guardedMaplibre: {}, supportsMaplibreWebGL: () => true, WebGLUnavailableError: Error }));
 vi.mock("./maplibreWorker", () => ({}));
 
 import Map from "./Map";
-import { SiteLayers, type MapSite } from "./SiteLayers";
+import { SiteLayers } from "./SiteLayers";
 import {
   CLUSTER_LAYER,
   POINT_LAYERS,
@@ -47,6 +22,7 @@ import {
   SITE_RING_RADIUS_PX,
   STACK_LAYER,
   clusterRadius,
+  type MapSite,
 } from "./layers";
 import type { MapPoint } from "@/types";
 
@@ -77,7 +53,7 @@ function renderMap() {
 }
 
 const layer = (id: string) => {
-  const found = layers.find((l) => l.id === id);
+  const found = mapStub.layers.find((l) => l.id === id);
   if (!found) throw new Error(`no layer ${id}`);
   return found;
 };
@@ -94,16 +70,11 @@ function shows(id: string, properties: Props): boolean {
 }
 
 function sitePoint(id: string): Props {
-  const points = sources.find((s) => s.id === "points")?.data as FeatureCollection;
+  const points = mapStub.sources.find((s) => s.id === "points")?.data as FeatureCollection;
   const feature = points.features.find((f) => f.properties?.id === id);
   if (!feature?.properties) throw new Error(`no point ${id}`);
   return feature.properties;
 }
-
-beforeEach(() => {
-  layers.length = 0;
-  sources.length = 0;
-});
 
 describe("<Map> sites", () => {
   it("builds layers the style spec accepts", () => {
@@ -112,14 +83,14 @@ describe("<Map> sites", () => {
       version: 8,
       glyphs: "https://example.org/{fontstack}/{range}.pbf",
       sources: { s: { type: "geojson", data: { type: "FeatureCollection", features: [] } } },
-      layers: layers.map((l) => ({ ...l, source: "s" })),
+      layers: mapStub.layers.map((l) => ({ ...l, source: "s" })),
     };
     expect(validateStyleMin(style as never).map((e) => e.message)).toEqual([]);
   });
 
   it("stacks every site layer under the event pins", () => {
     renderMap();
-    const order = layers.map((l) => l.id);
+    const order = mapStub.layers.map((l) => l.id);
     const lowestPin = Math.min(...[CLUSTER_LAYER, STACK_LAYER, ...POINT_LAYERS].map((id) => order.indexOf(id)));
     const siteLayers = ["sites-zone-fill", "sites-zone-line", SITE_POINT_LAYER, SITE_RING_LAYER];
     for (const id of siteLayers) expect(order.indexOf(id)).toBeGreaterThanOrEqual(0);
@@ -182,7 +153,13 @@ describe("<Map> sites", () => {
         <SiteLayers sites={[DEPOT]} />
       </Map>,
     );
-    const points = sources.find((s) => s.id === "points")?.data as FeatureCollection;
+    const points = mapStub.sources.find((s) => s.id === "points")?.data as FeatureCollection;
     expect(points.features.map((f) => f.properties?.id)).toEqual([EVENT_ID]);
+  });
+
+  it("omits cluster and points layers when no points or sites are passed", () => {
+    render(<Map zoom={5} />);
+    expect(mapStub.sources.find((s) => s.id === "points")).toBeUndefined();
+    expect(mapStub.layers).toEqual([]);
   });
 });

@@ -39,7 +39,6 @@ function extent(list: HTMLElement) {
 describe("Combobox list placement", () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.useRealTimers();
   });
 
   it("opens below the field when the room allows", () => {

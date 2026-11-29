@@ -16,6 +16,7 @@ import {
   caseStepHref,
   clearSelectionHandoff,
   createCase,
+  dedupeHeldEvents,
   deleteCase,
   eventCasesPath,
   fetchCaseSequence,
@@ -422,11 +423,6 @@ describe("the selection handoff to /cases/new", () => {
   const token = (href: string) =>
     new URL(href, "http://localhost").searchParams.get("selection") as string;
 
-  beforeEach(() => {
-    window.sessionStorage.clear();
-    vi.useRealTimers();
-  });
-
   it("parks the selection and its rows under a token, so no id list rides the URL", () => {
     // The bulk add's cap, each row with a picture and tags: the entry stays far under the few
     // megabytes `sessionStorage` holds.
@@ -527,5 +523,34 @@ describe("a search match's bulk requests", () => {
     expect(collectableEventsPath(null)).toBe("/cases/collectable-events?limit=20");
     expect(collectableEventsPath("abc")).toBe("/cases/collectable-events?limit=20&cursor=abc");
     expect(JSON.parse(collectableEventsBody({ q: "dam" }))).toEqual({ q: "dam", filters: {} });
+  });
+});
+
+describe("dedupeHeldEvents", () => {
+  const row = (id: string) =>
+    ({
+      id,
+      title: `Event ${id}`,
+      status: "geolocated",
+      media: null,
+      is_graphic: false,
+      occurred_date: "2026-03-14",
+      coords: { lat: 49.71, lng: 37.616 },
+      tags: [],
+    }) as PickableEvent;
+
+  it("deduplicates overlapping events between manual picks and matched rows and subtracts overlap from total", () => {
+    const picked = [row("e1"), row("e2")];
+    const matched = { rows: [row("e2"), row("e3")], total: 5 };
+    const result = dedupeHeldEvents(picked, matched);
+
+    expect(result.events.map((e) => e.id)).toEqual(["e1", "e2", "e3"]);
+    // 2 picked + (5 matched total - 1 overlap) = 6 unique events.
+    expect(result.count).toBe(6);
+  });
+
+  it("returns picks as-is without matched rows", () => {
+    const picked = [row("e1")];
+    expect(dedupeHeldEvents(picked)).toEqual({ events: picked, count: 1 });
   });
 });

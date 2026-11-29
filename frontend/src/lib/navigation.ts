@@ -27,17 +27,17 @@ const MAX_STACK = 50;
  * `useSearchParams()` is null during prerender, so the server pass returns `/map` before
  * touching `window`.
  */
-export function safeNext(raw: string | null): string {
-  if (!raw) return "/map";
-  if (!raw.startsWith("/")) return "/map";
-  if (typeof window === "undefined") return "/map";
+export function safeNext(raw: string | null, fallback = "/map"): string {
+  if (!raw) return fallback;
+  if (!raw.startsWith("/")) return fallback;
+  if (typeof window === "undefined") return fallback;
   let url: URL;
   try {
     url = new URL(raw, window.location.origin);
   } catch {
-    return "/map";
+    return fallback;
   }
-  if (url.origin !== window.location.origin) return "/map";
+  if (url.origin !== window.location.origin) return fallback;
   return url.pathname + url.search + url.hash;
 }
 
@@ -66,10 +66,32 @@ function readStack(): string[] {
 }
 
 function writeStack(stack: string[]): void {
-  window.sessionStorage.setItem(
-    NAV_STACK_KEY,
-    JSON.stringify(stack.slice(-MAX_STACK))
-  );
+  try {
+    window.sessionStorage.setItem(
+      NAV_STACK_KEY,
+      JSON.stringify(stack.slice(-MAX_STACK))
+    );
+  } catch {
+    // Storage blocked: skip persistence without crashing navigation.
+  }
+}
+
+function consumeFlag(key: string): boolean {
+  try {
+    if (window.sessionStorage.getItem(key) !== "1") return false;
+    window.sessionStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function setFlag(key: string): void {
+  try {
+    window.sessionStorage.setItem(key, "1");
+  } catch {
+    // Storage blocked: skip tracking silently.
+  }
 }
 
 /**
@@ -78,16 +100,10 @@ function writeStack(stack: string[]): void {
  */
 export function recordNavigation(leftPath: string): void {
   if (typeof window === "undefined") return;
-  if (window.sessionStorage.getItem(GOING_BACK_KEY) === "1") {
-    window.sessionStorage.removeItem(GOING_BACK_KEY);
-    return;
-  }
+  if (consumeFlag(GOING_BACK_KEY)) return;
   // Same one-shot shape for the page being left: a doorway declared itself, so it never
   // enters the chain.
-  if (window.sessionStorage.getItem(SKIP_RECORD_KEY) === "1") {
-    window.sessionStorage.removeItem(SKIP_RECORD_KEY);
-    return;
-  }
+  if (consumeFlag(SKIP_RECORD_KEY)) return;
   const stack = readStack();
   // Skip a duplicate of the top (effect re-runs, repeated nav).
   if (stack[stack.length - 1] !== leftPath) {
@@ -105,7 +121,7 @@ export function recordNavigation(leftPath: string): void {
  */
 export function skipBackRecord(): void {
   if (typeof window === "undefined") return;
-  window.sessionStorage.setItem(SKIP_RECORD_KEY, "1");
+  setFlag(SKIP_RECORD_KEY);
 }
 
 export function smartBack(
@@ -128,6 +144,6 @@ export function smartBack(
   }
   writeStack(stack);
   // Flag the route change so `PathTracker` doesn't re-push the page being left.
-  window.sessionStorage.setItem(GOING_BACK_KEY, "1");
+  setFlag(GOING_BACK_KEY);
   router.push(target ?? fallback);
 }

@@ -1,7 +1,6 @@
 import { ApiError, apiFetch, errorMessage } from "./api";
 import type { components } from "./api-types";
 import { coordinatePair, LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN } from "./coordinates";
-import type { SourceFloorState } from "./events";
 import type { ErrorCode } from "./errors";
 import { safeHostname, toDatetimeLocalUTC } from "./format";
 import type { FieldName } from "./fieldHelp";
@@ -280,6 +279,13 @@ function fileReference(file: SourceFile | null): Pick<SourceCreate, "upload_id" 
  *  not flicker while it runs. `uploadsRunning` holds the write until it lands. */
 export const holdsFile = (draft: SourceDraft): boolean =>
   draft.file !== null && draft.file.state !== "failed";
+
+export interface SourceFloorState {
+  /** A direct or indirect source carries a file. */
+  hasEvidenceFile: boolean;
+  /** Some source has neither a URL nor a file. */
+  missingLink: boolean;
+}
 
 /** The editors against the evidence floor (`missingEventFields`). */
 export function sourceFloor(drafts: SourceDraft[]): SourceFloorState {

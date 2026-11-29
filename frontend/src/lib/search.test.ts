@@ -7,8 +7,8 @@ import {
   readShowPick,
   searchPageParams,
   searchTypes,
-  splitHighlights,
 } from "./search";
+import { splitHighlights } from "./format";
 import type { SearchHit } from "@/types";
 
 const STX = "";

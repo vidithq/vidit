@@ -18,12 +18,13 @@ import {
   anyActive,
   scopeState,
   type FilterState,
-} from "@/components/filters/model";
-import { useFilterSurface, type PageUrl } from "@/components/filters/useFilterSurface";
+  type PageUrl,
+} from "@/lib/filters";
+import { useFilterSurface } from "@/components/filters/useFilterSurface";
 import { useTimelines } from "@/components/filters/useTimelines";
 import { appendEventFilterParams, readEventFilterParams, searchDatesPath } from "@/lib/search";
 import { Item } from "@/components/ui/Item";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TEXT_LINK } from "@/components/ui/styles";

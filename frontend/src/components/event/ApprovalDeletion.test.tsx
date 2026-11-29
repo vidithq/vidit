@@ -6,18 +6,11 @@ import { allApprovalsPath, type Approval, type ApprovalList } from "@/lib/approv
 import { eventDetail } from "@/test/eventDetail";
 
 import { apiFetch } from "@/test/apiStub";
-
-const mocks = vi.hoisted(() => ({
-  admin: false,
-}));
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "u9", username: "root" } }),
-}));
-vi.mock("@/contexts/AdminContext", () => ({
-  useAdmin: () => ({ isAdmin: mocks.admin, loading: false }),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import { ApiError } from "@/lib/api";
 import { VersionApprovals } from "./Approvals";
@@ -42,7 +35,8 @@ function Panel() {
 let rows: Approval[];
 
 beforeEach(() => {
-  mocks.admin = false;
+  authState.user = userRow({ id: "u9", username: "root" });
+  authState.isAdmin = false;
   rows = [approval];
   apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
     if (init?.method === "DELETE") {
@@ -64,7 +58,7 @@ describe("deleting an approval", () => {
   });
 
   it("puts a delete control on each stamp for a site admin", async () => {
-    mocks.admin = true;
+    authState.isAdmin = true;
     render(<Panel />);
     const control = await trash();
     const stamp = within(screen.getByRole("list", { name: "Approved by" })).getByRole("listitem");
@@ -72,7 +66,7 @@ describe("deleting an approval", () => {
   });
 
   it("deletes from a filed version's stamps", async () => {
-    mocks.admin = true;
+    authState.isAdmin = true;
     const V1 = "/events/e1/approvals?version_no=1";
     rows = [{ ...approval, version_no: 1, current: false }];
     apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
@@ -90,7 +84,7 @@ describe("deleting an approval", () => {
   });
 
   it("arms in place on the first click, with no dialog, and deletes on the second", async () => {
-    mocks.admin = true;
+    authState.isAdmin = true;
     render(<Panel />);
     fireEvent.click(await trash());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -105,7 +99,7 @@ describe("deleting an approval", () => {
   });
 
   it("sends nothing when Escape disarms it", async () => {
-    mocks.admin = true;
+    authState.isAdmin = true;
     render(<Panel />);
     fireEvent.click(await trash());
     fireEvent.keyDown(document, { key: "Escape" });
@@ -114,7 +108,7 @@ describe("deleting an approval", () => {
   });
 
   it("explains an approval that no longer exists under the stamps", async () => {
-    mocks.admin = true;
+    authState.isAdmin = true;
     apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
       init?.method === "DELETE"
         ? Promise.reject(new ApiError("not found", 404, "approval_not_found"))

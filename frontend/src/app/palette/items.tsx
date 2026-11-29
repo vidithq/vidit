@@ -16,7 +16,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { detectionItem } from "@/components/detections/detectionItem";
 import { SUBMIT_PATHS } from "@/components/event-form/SubmitChooser";
 import { NO_ANSWER } from "@/lib/errors";
-import { caseItem, eventItem, searchHitItem, siteItem } from "@/lib/items";
+import { caseItem, eventItem, searchHitItem, siteItem } from "@/components/items";
 import { MOCK_DETAIL, MOCK_MEDIA, MOCK_SOURCE, Variant, type PaletteCategory } from "./shared";
 
 const ITEM_VARIANTS: { value: ItemVariant; label: string }[] = [

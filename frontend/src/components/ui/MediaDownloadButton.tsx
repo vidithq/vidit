@@ -6,6 +6,7 @@ import { Download } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { FLOATING_CONTROL } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
+import { triggerBlobDownload } from "@/lib/files";
 import type { Media } from "@/types";
 
 // A persisted `Media` row (named by `original_filename`) or a plain URL (a proof
@@ -16,7 +17,7 @@ function resolveDownload(source: DownloadSource): {
   url: string;
   filename: string;
 } {
-  const isMedia = "kind" in source;
+  const isMedia = "storage_url" in source;
   const url = isMedia ? source.storage_url : source.src;
   // Each rung falls through on missing or empty ("" from an empty
   // `original_filename` or a trailing slash), which `??` would accept.
@@ -50,16 +51,7 @@ export function MediaDownloadButton({
       const res = await fetch(url);
       if (!res.ok) throw new Error(`download failed: ${res.status}`);
       const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = filename;
-      // Firefox ignores a click on a detached anchor. Revoking is deferred to a
-      // macrotask: revoking in the same tick can cancel the download.
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
+      triggerBlobDownload(blob, filename);
     } catch {
       setFailed(true);
     } finally {

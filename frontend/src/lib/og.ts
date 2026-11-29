@@ -1,7 +1,7 @@
 // Pure helpers behind the share cards (`app/**/opengraph-image.tsx`), kept out of the
 // Satori modules so they stay testable without the `node:fs` font read.
 
-import { pluralNoun } from "@/lib/format";
+import { formatNumber, pluralNoun } from "@/lib/format";
 import type { PublicProfile, UserStats } from "@/lib/users";
 import { MOSAIC_MAX_TILES } from "@/lib/api-constants";
 
@@ -39,7 +39,7 @@ export function ogTruncate(text: string, max: number): string {
 }
 
 export function ogCount(value: number): string {
-  return value.toLocaleString("en-US");
+  return formatNumber(value);
 }
 
 interface OgProfileCount {

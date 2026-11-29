@@ -14,7 +14,7 @@ import { useAnchoredPosition } from "@/hooks/useAnchoredPosition";
 import { cn } from "@/lib/cn";
 import { Input } from "./Input";
 import { Pill } from "./Pill";
-import { TOOLTIP_SURFACE } from "./styles";
+import { PORTAL_Z, TOOLTIP_SURFACE } from "./styles";
 
 const ROW =
   "flex w-full min-h-9 cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-sm text-neutral-200";
@@ -155,7 +155,7 @@ export function Combobox<T>({
             // Keeps focus in the field, so a click on a row lands before the blur closes the list.
             onMouseDown={(e) => e.preventDefault()}
             style={placement}
-            className={cn("z-[2000] overflow-y-auto rounded-md p-1", TOOLTIP_SURFACE)}
+            className={cn(PORTAL_Z.floating, "overflow-y-auto rounded-md p-1", TOOLTIP_SURFACE)}
           >
             {heading && options.length > 0 && <p className={STATUS_ROW}>{heading}</p>}
             <ul id={listId} role="listbox" aria-label={ariaLabel} className="space-y-0.5">

@@ -1,19 +1,23 @@
 "use client";
 
-import type { Surface } from "@/components/filters/model";
-import { storedJson } from "./storedJson";
+import { createClientStore } from "@/lib/clientStorage";
+import type { Surface } from "@/lib/filters";
 
 export const FILTER_GROUPS_KEY = "vidit:filter-groups-open";
 const PANEL_KEY = "vidit:filters-open";
 
 const NONE: readonly string[] = [];
-const openGroups = storedJson<readonly string[]>(FILTER_GROUPS_KEY, NONE, (value) =>
-  Array.isArray(value) ? value.filter((t): t is string => typeof t === "string") : null,
-);
+const openGroups = createClientStore<readonly string[]>({
+  key: FILTER_GROUPS_KEY,
+  format: "json",
+  fallback: NONE,
+  parse: (value) =>
+    Array.isArray(value) ? value.filter((t): t is string => typeof t === "string") : null,
+});
 
 function toggleGroup(title: string) {
-  const open = openGroups.read();
-  openGroups.write(open.includes(title) ? open.filter((t) => t !== title) : [...open, title]);
+  const open = openGroups.get();
+  openGroups.set(open.includes(title) ? open.filter((t) => t !== title) : [...open, title]);
 }
 
 /** The filter panel's open groups, by title, and the toggle of one. Every group starts collapsed,
@@ -22,9 +26,14 @@ export function useOpenGroups(): [readonly string[], (title: string) => void] {
   return [openGroups.useValue(), toggleGroup];
 }
 
-const panelOpen = storedJson<Partial<Record<Surface, boolean>>>(PANEL_KEY, {}, (value) =>
-  value && typeof value === "object" ? (value as Partial<Record<Surface, boolean>>) : null,
-);
+const EMPTY_PANELS: Partial<Record<Surface, boolean>> = {};
+const panelOpen = createClientStore<Partial<Record<Surface, boolean>>>({
+  key: PANEL_KEY,
+  format: "json",
+  fallback: EMPTY_PANELS,
+  parse: (value) =>
+    value && typeof value === "object" ? (value as Partial<Record<Surface, boolean>>) : null,
+});
 
 /** The map's panel starts closed, the map leading with the catalogue; a list's rail starts open. */
 const OPEN_BY_DEFAULT: Record<Surface, boolean> = {
@@ -39,5 +48,5 @@ const OPEN_BY_DEFAULT: Record<Surface, boolean> = {
 export function usePanelOpen(surface: Surface): [boolean, () => void] {
   const stored = panelOpen.useValue()[surface];
   const open = typeof stored === "boolean" ? stored : OPEN_BY_DEFAULT[surface];
-  return [open, () => panelOpen.write({ ...panelOpen.read(), [surface]: !open })];
+  return [open, () => panelOpen.set({ ...panelOpen.get(), [surface]: !open })];
 }

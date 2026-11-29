@@ -1,7 +1,7 @@
 "use client";
 
-import { CoordinateValue } from "@/components/event/CoordinateActions";
-import { EVENT_SECTIONS } from "@/components/event/EventLayout";
+import { CoordinateValue } from "@/components/records/CoordinateActions";
+import { RECORD_SECTIONS } from "@/components/records/SectionHeader";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { ArchivedCopies, linkDescription } from "@/components/sources/ArchivedCopies";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
@@ -283,7 +283,7 @@ export function SourceBlocks<S extends Source>({
   if (!compact) {
     return <SourcesRow count={sources.length}>{sources.length === 0 ? empty : blocks}</SourcesRow>;
   }
-  const { title, concept } = EVENT_SECTIONS.sources;
+  const { title, concept } = RECORD_SECTIONS.sources;
   return (
     <div className="space-y-2">
       <SectionEyebrow as="h3" margin="none" title={title} concept={concept} />

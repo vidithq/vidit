@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   ANALYST_PROFILE,
+  ANALYST_STATS,
   EVENT,
   EVENT_APPROVALS,
   EVENT_ID,
@@ -284,6 +285,8 @@ test.describe("approval stamps on a touch screen", () => {
     const username = EVENT_APPROVALS[0].reviewer!.username;
     // The profile the second tap opens.
     await answerWith(page, `/users/${username}`, { ...ANALYST_PROFILE, username });
+    await answerWith(page, `/users/${username}/stats`, ANALYST_STATS);
+    await answerWith(page, `/users/${username}/cases`, []);
     await page.goto(`/events/${EVENT_ID}`);
 
     const stamps = page.getByRole("list", { name: "Approved by" });

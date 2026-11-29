@@ -4,13 +4,14 @@ import { useMemo, useState, type Ref } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 
-import { EventLocation } from "@/components/event/EventLocation";
+import { LocationCard } from "@/components/records/LocationCard";
 import { GoToCoordinates } from "@/components/map/GoToCoordinates";
 import { DetailRow } from "@/components/ui/DetailRow";
 import type { CoordinatePair } from "@/lib/coordinates";
 import { formatDate } from "@/lib/format";
 import { eventHref } from "@/lib/routes";
-import { formatAreaKm2, positionsBounds, zoneAreaKm2, zoneVertices } from "@/lib/siteZone";
+import { formatAreaKm2, zoneAreaKm2, zoneVertices } from "@/lib/siteZone";
+import { positionsBounds } from "@/lib/viewport";
 import {
   contourBefore,
   contourOn,
@@ -66,7 +67,7 @@ export function SiteLocation({
   );
 
   return (
-    <EventLocation
+    <LocationCard
       ref={ref}
       coords={site.centroid}
       coordinatesConcept="site_coordinates"

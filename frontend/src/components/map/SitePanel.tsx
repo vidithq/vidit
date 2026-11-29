@@ -12,8 +12,8 @@ import { AuthorByline } from "@/components/ui/AuthorByline";
 import { DetailRow } from "@/components/ui/DetailRow";
 import { Item } from "@/components/ui/Item";
 import { SiteKindPill } from "@/components/sites/SiteBadges";
-import { LastSourceValue, LatestEffectValue } from "@/components/sites/SiteFacts";
-import { siteItem } from "@/lib/items";
+import { lastSourceText, LatestEffectValue } from "@/components/sites/SiteFacts";
+import { siteItem } from "@/components/items";
 import { MapSidePanel, type MapPanelContent } from "./MapSidePanel";
 
 /** The site panel's filling, the event panel's blocks: the owner under the name, the latest
@@ -33,9 +33,7 @@ function sitePanelContent(site: Site): MapPanelContent {
         <DetailRow compact label="Kind" concept="site_kind" align="center">
           <SiteKindPill kind={site.kind} />
         </DetailRow>
-        <DetailRow compact label="Last source" concept="site_last_source">
-          <LastSourceValue site={site} />
-        </DetailRow>
+        <DetailRow compact label="Last source" concept="site_last_source" value={lastSourceText(site)} />
         {site.latest_link_effect && (
           <DetailRow compact label="Latest effect" concept="link_effect" align="center">
             <LatestEffectValue effect={site.latest_link_effect} />

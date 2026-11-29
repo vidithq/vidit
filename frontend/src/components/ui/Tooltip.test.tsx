@@ -88,6 +88,23 @@ describe("icon button tooltip", () => {
     expect(bubble("Edit")).toBeDefined();
   });
 
+  it("opens a wrapped control's tooltip on keyboard focus and closes on Escape", () => {
+    render(
+      <nav>
+        <Tooltip label="Edit">
+          <a href="#edit" aria-label="Edit">
+            ✎
+          </a>
+        </Tooltip>
+      </nav>,
+    );
+    const link = screen.getByRole("link", { name: "Edit" });
+    act(() => link.focus());
+    expect(bubble("Edit")).toBeDefined();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(bubble("Edit")).toBeUndefined();
+  });
+
   it("with tapToShow, shows the label on a touch's first tap and follows the link on the second", () => {
     render(
       <Tooltip label="maya approved v2 on 15 Oct 2026" tapToShow>
