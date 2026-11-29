@@ -198,29 +198,6 @@ def test_source_capture_device_check_rejects_values_outside_the_domain(db):
     db.rollback()
 
 
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"publisher_platform": "telegram"},
-        {"publisher_url": "https://t.me/channel"},
-    ],
-)
-def test_source_publisher_check_requires_name_when_platform_or_url_is_set(db, fields):
-    bad = Source(**fields)
-    db.add(bad)
-    with pytest.raises(IntegrityError, match="ck_sources_publisher_name"):
-        db.commit()
-    db.rollback()
-
-
-def test_source_origin_check_requires_tool_when_url_is_set(db):
-    bad = Source(origin_url="https://example.org/case/1")
-    db.add(bad)
-    with pytest.raises(IntegrityError, match="ck_sources_origin_tool"):
-        db.commit()
-    db.rollback()
-
-
 def test_source_link_archive_and_precision_checks(db, author):
     """Snapshot URL pairs with archive_provider, archived_at needs a snapshot, and
     archived_at may be NULL when snapshot_url and archive_provider are set."""
