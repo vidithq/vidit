@@ -72,7 +72,7 @@ function useTooltip(label: string, hidden: boolean, shown = false) {
         if (e.pointerType === "mouse") wrapperProps.onMouseLeave();
       },
       onFocus: (e: FocusEvent) => {
-        if (focusVisible(e.currentTarget)) anchorProps.onFocus();
+        if (e.target instanceof Element && focusVisible(e.target)) anchorProps.onFocus();
       },
       onBlur: anchorProps.onBlur,
     },

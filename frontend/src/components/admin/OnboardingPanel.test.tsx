@@ -136,4 +136,28 @@ describe("<OnboardingPanel>", () => {
     );
     expect(apiFetch).toHaveBeenCalledWith("/admin/invite-codes/c1", { method: "DELETE" });
   });
+
+  it("formats used_at and last_seen_at in UTC rather than local timezone", async () => {
+    apiFetchPage.mockResolvedValue({
+      items: [
+        {
+          ...deletedCode,
+          used_at: "2026-10-02T01:30:00Z",
+          redeemer: {
+            ...deletedCode.redeemer,
+            deleted_at: null,
+            last_seen_at: "2026-10-21T02:15:00Z",
+          },
+        },
+      ],
+      nextCursor: null,
+    });
+    render(<OnboardingPanel />);
+
+    expect(await screen.findByText("21 Oct 2026")).toHaveAttribute(
+      "title",
+      "21 Oct 2026, 02:15 UTC",
+    );
+    expect(screen.getByText("ana")).toHaveAttribute("title", "2 Oct 2026, 01:30 UTC");
+  });
 });

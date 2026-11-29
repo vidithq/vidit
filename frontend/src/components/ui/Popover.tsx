@@ -21,6 +21,7 @@ export function Popover({
   label,
   icon,
   compact = false,
+  onClose,
   children,
 }: {
   /** The trigger's accessible name and tooltip, and the panel's name. */
@@ -29,6 +30,7 @@ export function Popover({
   /** A 24px trigger on a desktop that takes no more height than a 20px line: a byline's. The
    *  phone keeps its tap floor, its overhang held off the line by the same margins. */
   compact?: boolean;
+  onClose?: () => void;
   /** The panel's content, handed the close. */
   children: (close: () => void) => ReactNode;
 }) {
@@ -40,6 +42,7 @@ export function Popover({
   // By id rather than the ref: the content calls it, and a ref read there trips the compiler.
   const close = (restoreFocus = true) => {
     setOpen(false);
+    onClose?.();
     if (restoreFocus) document.getElementById(triggerId)?.focus();
   };
 

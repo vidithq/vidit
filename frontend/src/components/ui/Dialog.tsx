@@ -27,7 +27,6 @@ export function Dialog({
   onClose,
   tone = "neutral",
   showClose = true,
-  widthClass = "w-[min(28rem,calc(100vw-3rem))]",
   className,
   children,
 }: {
@@ -38,13 +37,12 @@ export function Dialog({
   tone?: DialogTone;
   /** Renders the top-right icon close button. Set false when a footer Cancel button owns dismissal. */
   showClose?: boolean;
-  widthClass?: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <MediaOverlay variant="dialog" label={label} onClose={onClose}>
-      <Card dense className={cn(widthClass, "text-sm", TONE_BORDER[tone], className)}>
+      <Card dense className={cn("w-[min(28rem,calc(100vw-3rem))] text-sm", TONE_BORDER[tone], className)}>
         <div className="flex items-center justify-between gap-3">
           <h2 className="min-w-0 truncate text-base font-semibold text-neutral-100">{title}</h2>
           {showClose && (

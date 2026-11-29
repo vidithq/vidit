@@ -30,7 +30,7 @@ import {
 } from "@/lib/events";
 import type { ArchiveImportJob } from "@/types";
 import type { ImportShell } from "./ImportPostPanel";
-import { pluralNoun } from "@/lib/format";
+import { countLabel, formatNumber, pluralNoun } from "@/lib/format";
 import { detectionsQueueHref } from "@/lib/routes";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 
@@ -39,7 +39,7 @@ function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   const mb = n / (1024 * 1024);
-  return `${mb.toLocaleString(undefined, {
+  return `${formatNumber(mb, {
     maximumFractionDigits: mb < 100 ? 1 : 0,
   })} MB`;
 }
@@ -48,17 +48,13 @@ function formatBytes(n: number): string {
 function importSummary(job: ArchiveImportJob): string {
   const parts: string[] = [];
   if (job.created > 0) {
-    parts.push(
-      `${job.created.toLocaleString()} ${pluralNoun(job.created, "detection")} ready for review`
-    );
+    parts.push(`${countLabel(job.created, "detection")} ready for review`);
   }
   if (job.updated > 0) {
-    parts.push(
-      `${job.updated.toLocaleString()} ${pluralNoun(job.updated, "detection")} updated`
-    );
+    parts.push(`${countLabel(job.updated, "detection")} updated`);
   }
   if (job.skipped > 0) {
-    parts.push(`${job.skipped.toLocaleString()} already imported`);
+    parts.push(`${formatNumber(job.skipped)} already imported`);
   }
   return parts.join(" · ");
 }
@@ -334,10 +330,7 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
                   spinner: true,
                   ...(liveJob?.estimated_post_count != null
                     ? {
-                        detail: `~${liveJob.estimated_post_count.toLocaleString()} ${pluralNoun(
-                          liveJob.estimated_post_count,
-                          "post",
-                        )} in your archive.`,
+                        detail: `~${countLabel(liveJob.estimated_post_count, "post")} in your archive.`,
                       }
                     : {}),
                 },
@@ -352,12 +345,12 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
                             ? liveJob.processed_detection_count / liveJob.detection_count
                             : 1,
                         detail:
-                          `${liveJob.processed_detection_count.toLocaleString()} of ${liveJob.detection_count.toLocaleString()} ${pluralNoun(
+                          `${formatNumber(liveJob.processed_detection_count)} of ${formatNumber(liveJob.detection_count)} ${pluralNoun(
                             liveJob.detection_count,
                             "geolocation",
                           )} extracted` +
                           (liveJob.estimated_post_count !== null
-                            ? ` · from ~${liveJob.estimated_post_count.toLocaleString()} posts`
+                            ? ` · from ~${formatNumber(liveJob.estimated_post_count)} posts`
                             : ""),
                       }
                     : { spinner: true, detail: "Reading your posts…" }),

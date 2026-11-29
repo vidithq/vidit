@@ -45,7 +45,10 @@ describe("LoadMoreRow", () => {
     render(<LoadMoreRow walk={refused} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Not found.");
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    const button = screen.getByRole("button", { name: "Show more" });
+    expect(button.querySelector("svg.lucide-chevron-down")).not.toBeNull();
+    expect(button.querySelector("svg.lucide-rotate-cw")).toBeNull();
+    fireEvent.click(button);
     expect(refused.loadMore).toHaveBeenCalledTimes(1);
   });
 

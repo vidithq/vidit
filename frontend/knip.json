@@ -1,6 +1,5 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": ["src/lib/api-types.ts", "scripts/build-og-landmass.mjs"],
-  "ignoreDependencies": ["@eslint/eslintrc"],
   "ignoreExportsUsedInFile": true
 }

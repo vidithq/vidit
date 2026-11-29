@@ -116,7 +116,8 @@ export function InviteAnalystsCard() {
     <Card>
       <SectionEyebrow title="Invite analysts" concept="invite_analysts" margin="none" />
 
-      <ErrorNotice error={mint.error ?? revoke.error ?? error} onRetry={refetch} />
+      <ErrorNotice error={error} onRetry={refetch} />
+      <ErrorNotice error={mint.error ?? revoke.error} />
 
       {mintingEnabled && data && (
         <form onSubmit={onSubmit} noValidate className="space-y-3">

@@ -39,6 +39,7 @@ import { UserOutcomeReceipt, type UserOutcome } from "@/components/admin/ActionR
 import { UserActionsCard } from "@/components/admin/UserActionsCard";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { PageLoading } from "@/components/ui/PageShell";
+import { formatDate, formatInstant } from "@/lib/format";
 
 const COLUMN_COUNT = 11;
 
@@ -54,11 +55,6 @@ function StatHeader({ icon: Icon, label }: { icon: LucideIcon; label: string }) 
       </span>
     </th>
   );
-}
-
-function formatDay(value: string | null): string {
-  if (!value) return "—";
-  return new Date(value).toLocaleDateString();
 }
 
 type InviteAction = "revoke" | "delete";
@@ -168,7 +164,7 @@ function InviteCodeRow({
             <span
               title={
                 invite.used_at
-                  ? new Date(invite.used_at).toLocaleString()
+                  ? formatInstant(invite.used_at)
                   : undefined
               }
             >
@@ -203,11 +199,11 @@ function InviteCodeRow({
         className="py-2 pr-3 text-xs text-neutral-400"
         title={
           redeemer?.last_seen_at
-            ? new Date(redeemer.last_seen_at).toLocaleString()
+            ? formatInstant(redeemer.last_seen_at)
             : undefined
         }
       >
-        {formatDay(redeemer?.last_seen_at ?? null)}
+        {redeemer?.last_seen_at ? formatDate(redeemer.last_seen_at) : "—"}
       </td>
       <td className="py-2 text-right whitespace-nowrap">
         <div className="inline-flex items-center gap-1">

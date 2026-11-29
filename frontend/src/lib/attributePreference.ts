@@ -31,9 +31,12 @@ export function createAttributePreference<T extends string>(config: {
   // Storage can be absent or throw (a private window, blocked site data): the value then lives
   // in memory for the session.
   let memory: T | null = null;
+  // Set when a write throws (e.g. QuotaExceededError) so reads return `memory` instead of stale storage.
+  let memoryOnly = false;
 
   function saved(): T | null {
     if (typeof window === "undefined") return null;
+    if (memoryOnly) return memory;
     try {
       const stored = window.localStorage.getItem(key);
       return isValid(stored) ? stored : null;
@@ -57,8 +60,9 @@ export function createAttributePreference<T extends string>(config: {
     memory = value;
     try {
       window.localStorage.setItem(key, value);
+      memoryOnly = false;
     } catch {
-      // `memory` holds the value.
+      memoryOnly = true;
     }
     apply(value);
     window.dispatchEvent(new Event(event));
@@ -69,8 +73,9 @@ export function createAttributePreference<T extends string>(config: {
     memory = null;
     try {
       window.localStorage.removeItem(key);
+      memoryOnly = false;
     } catch {
-      // `memory` holds the value.
+      memoryOnly = true;
     }
     if (attribute !== undefined) delete document.documentElement.dataset[attribute];
     window.dispatchEvent(new Event(event));

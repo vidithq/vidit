@@ -1,6 +1,6 @@
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { Conflict, Tag } from "@/types";
 import { CONFLICT_OTHER_NAME, conflictLabel, sortConflicts } from "@/lib/conflicts";
 import { useMutation } from "@/hooks/useMutation";
@@ -88,10 +88,16 @@ export function TagsField({
   setSelected: (next: string[]) => void;
   owner?: string;
 }) {
+  const selectedRef = useRef(selected);
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
+
   // A suggestion may not be in the catalogue yet: `/tags` and `/tags/suggested` load apart.
   const pick = (next: string[]) => {
     const added = suggested.filter((t) => next.includes(t.id) && !tags.some((x) => x.id === t.id));
     if (added.length > 0) setTags((prev) => [...prev, ...added]);
+    selectedRef.current = next;
     setSelected(next);
   };
   // A 409 (name exists, case-sensitive) shows a non-blocking message; the existing tag may be
@@ -105,7 +111,10 @@ export function TagsField({
         e instanceof ApiError && e.status === 409 ? "That tag already exists." : undefined,
       onSuccess: (tag) => {
         setTags((prev) => (prev.some((t) => t.id === tag.id) ? prev : [...prev, tag]));
-        setSelected([...selected, tag.id]);
+        const current = selectedRef.current;
+        const next = current.includes(tag.id) ? current : [...current, tag.id];
+        selectedRef.current = next;
+        setSelected(next);
       },
     },
   );

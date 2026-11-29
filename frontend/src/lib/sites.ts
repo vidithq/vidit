@@ -230,12 +230,12 @@ export function ownsSite(site: Pick<Site, "owner">, viewerId: string | null | un
 
 // The order the zone rule reads contours in: the source's capture time, the later contour
 // breaking a tie.
-function contourKey(contour: SiteContour): string {
-  return `${contour.captured_at} ${contour.created_at}`;
-}
-
 function contourOrder(contours: SiteContour[]): SiteContour[] {
-  return [...contours].sort((a, b) => contourKey(a).localeCompare(contourKey(b)));
+  return [...contours].sort(
+    (a, b) =>
+      Date.parse(a.captured_at) - Date.parse(b.captured_at) ||
+      Date.parse(a.created_at) - Date.parse(b.created_at),
+  );
 }
 
 /** The contour valid on a day (`YYYY-MM-DD`): the latest one whose source was captured on or
@@ -263,15 +263,15 @@ export function contourOfSource(contours: SiteContour[], sourceId: string): Site
 
 /** The sources newest first by capture time. */
 export function sortSources(sources: SiteSource[]): SiteSource[] {
-  const key = (source: SiteSource) => source.captured_at ?? source.created_at;
-  return [...sources].sort((a, b) => key(b).localeCompare(key(a)));
+  const epoch = (source: SiteSource) => Date.parse(source.captured_at ?? source.created_at);
+  return [...sources].sort((a, b) => epoch(b) - epoch(a));
 }
 
 /** The linked events newest first by event date. An undated event sits on the day it was
  *  linked, as the API's history places it. */
 export function sortLinkedEvents(events: SiteLinkedEvent[]): SiteLinkedEvent[] {
-  const key = (event: SiteLinkedEvent) => event.occurred_date ?? utcDay(event.linked_at);
-  return [...events].sort((a, b) => key(b).localeCompare(key(a)));
+  const epoch = (event: SiteLinkedEvent) => Date.parse(event.occurred_date ?? utcDay(event.linked_at));
+  return [...events].sort((a, b) => epoch(b) - epoch(a));
 }
 
 /** The source the page opens on: the latest capture, whose zone is the one valid now. */

@@ -169,7 +169,7 @@ function SubmitForm() {
       {body}
     </PageShell>
   );
-  if (mode === "xpost") return <ImportPostPanel shell={importShell} />;
+  if (mode === "xpost") return <ImportPostPanel username={user.username} shell={importShell} />;
   if (mode === "bulk") return <ImportArchivePanel username={user.username} shell={importShell} />;
   if (mode === "osa") return <OsaImportCard shell={importShell} />;
 

@@ -9,9 +9,10 @@ vi.mock("@/components/editor/RichTextEditor", () => ({
 }));
 
 const push = vi.fn();
+const replace = vi.fn();
 let queryParam: string | null = null;
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push, replace: vi.fn(), back: vi.fn() }),
+  useRouter: () => ({ push, replace, back: vi.fn() }),
   useParams: () => ({ id: "d1" }),
   useSearchParams: () => new URLSearchParams(queryParam ? "queue=1" : ""),
 }));
@@ -157,16 +158,11 @@ let row: EventDetail;
 /** The live links `/events/d1/site-links` serves, set per test. */
 let siteLinks: unknown[] = [];
 
-/** The queue being walked: this detection, then two more. */
-let queueItems: EventDetail[] = [];
-
 function resource(path: string) {
   if (path.endsWith("/geolocator-invites")) return [];
   if (path.endsWith("/site-links")) return siteLinks;
   if (path.startsWith("/sites/suggestions")) return [BRAVO];
   if (path.startsWith("/events/d1")) return row;
-  if (path.startsWith("/events/detections"))
-    return { items: queueItems, total: queueItems.length, page: 1, per_page: 100 };
   if (path === "/conflicts") return CONFLICTS;
   return null;
 }
@@ -235,11 +231,8 @@ beforeEach(() => {
   row = detectionFixture();
   auth.user = OWNER;
   queryParam = null;
-  queueItems = [
-    detectionFixture(),
-    detectionFixture({ id: "d2", title: "Second" }),
-    detectionFixture({ id: "d3", title: "Third" }),
-  ];
+  replace.mockClear();
+  push.mockClear();
 });
 
 describe("the detection edit surface", () => {
@@ -288,13 +281,13 @@ describe("the detection edit surface", () => {
     render(<EditEventPage />);
 
     closeDetection("Not a strike.");
-    // Off a review pass, a disposed detection leaves for the queue list.
+    // A disposed detection leaves for the detections workspace.
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith("/profile/ana/detections")
     );
   });
 
-  it("carries no queue position or Skip when it is not a review pass", () => {
+  it("carries no queue position or Skip", () => {
     render(<EditEventPage />);
     expect(screen.queryByText(/Detection \d+ of/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
@@ -341,77 +334,32 @@ describe("the detection edit surface", () => {
 
 });
 
-describe("a review pass over the queue", () => {
+describe("legacy ?queue=1 redirect", () => {
   beforeEach(() => {
     queryParam = "queue=1";
   });
 
-  it("is the same form, proof editor included, plus its position", async () => {
+  it("redirects an own detection to the unified review workspace", async () => {
     render(<EditEventPage />);
-
-    expect(screen.getByText("Detection 1 of 3")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(
-      "Strike near Bakhmut"
-    );
-    expect(await screen.findByTestId("proof-editor")).toBeInTheDocument();
-  });
-
-  it("skips to the next detection's own URL, flag kept", () => {
-    render(<EditEventPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-    expect(saveVersionMock).not.toHaveBeenCalled();
-    // A real address per detection: a reload keeps the place and Back steps one detection.
-    expect(push).toHaveBeenCalledWith("/events/d2/edit?queue=1");
-  });
-
-  it("hands over to the next detection after a publish", async () => {
-    render(<EditEventPage />);
-    await publishDetection();
-
-    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
-    expect(saveVersionMock.mock.calls[0][0]).toBe("d1");
     await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/events/d2/edit?queue=1")
+      expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d1"),
     );
+    expect(screen.queryByRole("heading", { name: "Publish detection" })).toBeNull();
   });
 
-  it("hands over to the next detection after a close", async () => {
-    closeMock.mockResolvedValue(detectionFixture({ status: "closed" }));
+  it("keeps rendering a published geolocation even when ?queue=1 is set", () => {
+    row = publishedFixture();
     render(<EditEventPage />);
-
-    closeDetection("Duplicate of an earlier detection.");
-    await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/events/d2/edit?queue=1")
-    );
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Edit geolocation" })).toBeInTheDocument();
   });
 
-  it("starts where the queue row was clicked", () => {
-    queueItems = [
-      detectionFixture({ id: "d0", title: "Earlier" }),
-      detectionFixture(),
-      detectionFixture({ id: "d2", title: "Second" }),
-    ];
+  it("does not redirect a visitor's open request even when ?queue=1 is set", () => {
+    auth.user = VISITOR;
+    row = requestFixture();
     render(<EditEventPage />);
-    // A deep row opens at its own position rather than restarting at the head.
-    expect(screen.getByText("Detection 2 of 3")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-    expect(push).toHaveBeenCalledWith("/events/d2/edit?queue=1");
-  });
-
-  it("ends the pass on the queue list once this was the last detection", () => {
-    queueItems = [detectionFixture()];
-    render(<EditEventPage />);
-    expect(screen.getByText("Detection 1 of 1")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-    expect(push).toHaveBeenCalledWith("/profile/ana/detections");
-  });
-
-  it("drops the position for a detection the queue no longer holds", () => {
-    queueItems = [detectionFixture({ id: "d9", title: "Someone else's turn" })];
-    render(<EditEventPage />);
-    // Published or closed in another tab: the flag is stale, so the page is a plain edit again.
-    expect(screen.queryByText(/Detection \d+ of/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Geolocate request" })).toBeInTheDocument();
   });
 });
 

@@ -8,6 +8,14 @@ export function formatOpenAge(since: string): string {
   return `Open ${countLabel(days, "day")}`;
 }
 
+/** Short UTC month label (`"Jan"`, `"Feb"`, ...) for a 0-based month index. */
+export function formatMonthShort(monthIndex: number): string {
+  return new Date(Date.UTC(2000, monthIndex, 1)).toLocaleDateString("en-GB", {
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
 /** `2026-03` → "Mar 2026"; an unparsable key renders as-is. */
 export function formatMonth(period: string): string {
   const [year, month] = period.split("-");
@@ -98,9 +106,17 @@ export function pluralNoun(count: number, noun: string): string {
   return count === 1 ? noun : `${noun}s`;
 }
 
+/** Format a number with US thousands grouping and optional decimal precision. */
+export function formatNumber(
+  value: number,
+  options?: Intl.NumberFormatOptions,
+): string {
+  return value.toLocaleString("en-US", options);
+}
+
 /** `count` with thousands grouped and its noun: *1 result*, *1,284 results*. */
 export function countLabel(count: number, noun: string): string {
-  return `${count.toLocaleString("en-US")} ${pluralNoun(count, noun)}`;
+  return `${formatNumber(count)} ${pluralNoun(count, noun)}`;
 }
 
 /** A distance or radius in metres, switching to kilometres from 1,000 m up. */

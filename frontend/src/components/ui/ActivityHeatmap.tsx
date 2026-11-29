@@ -2,7 +2,7 @@
 
 import { Fragment, useState } from "react";
 
-import { formatMonth } from "@/lib/format";
+import { formatMonth, formatMonthShort } from "@/lib/format";
 import type { components } from "@/lib/api-types";
 import { ACCENT_RAMP, CHART_NEUTRAL } from "./styles";
 
@@ -10,12 +10,7 @@ import { ACCENT_RAMP, CHART_NEUTRAL } from "./styles";
 export type ActivityBucket = components["schemas"]["ActivityBucket"];
 
 // Same formatter and locale as the readout below the grid.
-const MONTH_LABELS = Array.from({ length: 12 }, (_, i) =>
-  new Date(Date.UTC(2000, i, 1)).toLocaleDateString("en-GB", {
-    month: "short",
-    timeZone: "UTC",
-  })
-);
+const MONTH_LABELS = Array.from({ length: 12 }, (_, i) => formatMonthShort(i));
 
 // The faintest ramp step is left out: against an empty cell it reads as noise.
 const LEVELS = ACCENT_RAMP.slice(0, 4);

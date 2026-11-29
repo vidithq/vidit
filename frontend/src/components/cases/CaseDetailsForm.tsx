@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useId, useState, type ComponentProps } from "react";
+import { useEffect, useId, useMemo, useState, type ComponentProps } from "react";
 
 import { HeldCoverage } from "@/components/cases/CaseCoverage";
 import { CaseDetails, CaseShell } from "@/components/cases/CaseShell";
@@ -15,6 +15,7 @@ import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import {
   CASE_DESCRIPTION_MAX_LEN,
   CASE_TITLE_MAX_LEN,
+  dedupeHeldEvents,
   type CaseDescription,
   type PickableEvent,
 } from "@/lib/cases";
@@ -163,7 +164,10 @@ export function CaseDetailsForm({
   const descriptionInvalid = descriptionOver || flagged("description");
 
   // What the save holds, for the map and Details: the picks, then the matched rows loaded so far.
-  const held = matched ? [...events, ...matched.rows] : events;
+  const { events: held, count: heldCount } = useMemo(
+    () => dedupeHeldEvents(events, matched),
+    [events, matched],
+  );
   const dates = held.flatMap((event) => (event.occurred_date ? [event.occurred_date] : [])).sort();
   const spanKnown = !matched?.walk.hasMore;
 
@@ -270,7 +274,7 @@ export function CaseDetailsForm({
         <>
           <HeldCoverage events={held} />
           <CaseDetails
-            count={events.length + (matched?.total ?? 0)}
+            count={heldCount}
             first={spanKnown ? (dates[0] ?? null) : null}
             last={spanKnown ? (dates[dates.length - 1] ?? null) : null}
           />

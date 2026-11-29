@@ -59,28 +59,42 @@ const restrictRemovalIcons = (names, message) => ({
 
 // A raw element that would bypass the one primitive of its job. Input.tsx owns the native
 // fields the primitives wrap.
-const RAW_FIELDS = {
-  "no-restricted-syntax": [
-    "error",
-    {
-      selector: "JSXOpeningElement[name.name='select']",
-      message: "Pick from a vocabulary with <OptionSearch>; a position in a list the form holds takes <Select>.",
-    },
-    {
-      selector: "JSXOpeningElement[name.name='textarea']",
-      message: "Use <Textarea> from components/ui/Input.tsx.",
-    },
-    {
-      selector:
-        "JSXOpeningElement[name.name='input'] > JSXAttribute[name.name='type'][value.value=/^(date|time|datetime-local|month|week)$/]",
-      message: "Enter a date, a time or an instant with <DateTimeInput>.",
-    },
-    {
-      selector: "CallExpression[callee.name='confirm'], CallExpression[callee.property.name='confirm'][callee.object.name='window']",
-      message: "Confirm a destructive action with <ConfirmButton>, or <ConfirmDialog> when it needs input.",
-    },
-  ],
-};
+const RAW_FIELD_RULES = [
+  {
+    selector: "JSXOpeningElement[name.name='select']",
+    message: "Pick from a vocabulary with <OptionSearch>; a position in a list the form holds takes <Select>.",
+  },
+  {
+    selector: "JSXOpeningElement[name.name='textarea']",
+    message: "Use <Textarea> from components/ui/Input.tsx.",
+  },
+  {
+    selector:
+      "JSXOpeningElement[name.name='input'] > JSXAttribute[name.name='type'][value.value=/^(date|time|datetime-local|month|week)$/]",
+    message: "Enter a date, a time or an instant with <DateTimeInput>.",
+  },
+  {
+    selector: "CallExpression[callee.name='confirm'], CallExpression[callee.property.name='confirm'][callee.object.name='window']",
+    message: "Confirm a destructive action with <ConfirmButton>, or <ConfirmDialog> when it needs input.",
+  },
+];
+
+// Locale formatting lives exclusively in src/lib/format.ts so timezone and grouping rules stay consistent.
+const LOCALE_FORMAT_RULES = [
+  {
+    selector: "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]",
+    message: "Format dates, times and numbers through src/lib/format.ts.",
+  },
+];
+
+// Every useEffect requires an explicit dependency array (0 or 1 argument is forbidden).
+const USE_EFFECT_DEPS_RULES = [
+  {
+    selector:
+      "CallExpression[callee.name='useEffect'][arguments.length<2], CallExpression[callee.object.name='React'][callee.property.name='useEffect'][arguments.length<2]",
+    message: "Pass an explicit dependency array to useEffect.",
+  },
+];
 
 const REMOVAL_MESSAGE =
   "A removal takes ACTION_ICONS.remove (a cross that acts at once) or ACTION_ICONS.delete (a trash behind <ConfirmButton>). See docs/design.md, Destructive actions.";
@@ -114,7 +128,17 @@ const config = [
       "react-hooks/set-state-in-effect": "warn",
     },
   },
-  { rules: { ...restrictRemovalIcons(REMOVAL_ICONS, REMOVAL_MESSAGE), ...RAW_FIELDS } },
+  {
+    rules: {
+      ...restrictRemovalIcons(REMOVAL_ICONS, REMOVAL_MESSAGE),
+      "no-restricted-syntax": [
+        "error",
+        ...RAW_FIELD_RULES,
+        ...LOCALE_FORMAT_RULES,
+        ...USE_EFFECT_DEPS_RULES,
+      ],
+    },
+  },
   {
     // The cross where it closes or marks a state and removes nothing: the drawer's, the
     // dialog's and the lightbox's close, a failed step, the closed status badge.
@@ -136,9 +160,24 @@ const config = [
     rules: restrictRemovalIcons([], REMOVAL_MESSAGE),
   },
   {
-    // The one home of the native fields, and the test stubs that stand in for an editor.
-    files: ["src/components/ui/Input.tsx", "src/test/**"],
-    rules: { "no-restricted-syntax": "off" },
+    // The one home of the native fields.
+    files: ["src/components/ui/Input.tsx"],
+    rules: { "no-restricted-syntax": ["error", ...LOCALE_FORMAT_RULES, ...USE_EFFECT_DEPS_RULES] },
+  },
+  {
+    // The one home of locale date, time and number formatting.
+    files: ["src/lib/format.ts"],
+    rules: { "no-restricted-syntax": ["error", ...RAW_FIELD_RULES, ...USE_EFFECT_DEPS_RULES] },
+  },
+  {
+    // Tests may assert locale formatting while keeping native field and effect rules active.
+    files: ["**/*.test.*"],
+    rules: { "no-restricted-syntax": ["error", ...RAW_FIELD_RULES, ...USE_EFFECT_DEPS_RULES] },
+  },
+  {
+    // Test stubs that stand in for an editor.
+    files: ["src/test/**"],
+    rules: { "no-restricted-syntax": ["error", ...USE_EFFECT_DEPS_RULES] },
   },
 ];
 

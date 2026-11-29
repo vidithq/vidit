@@ -148,15 +148,13 @@ export function requestWriteButton(
  * edit form's close). A short button dims and stays clickable, so a click still flags the gaps.
  * An arming button reads *Confirm* on the first click, with `ARMED_RING`, and announces its
  * sentence in a live region; the second click writes. An asking button opens its panel on the
- * first click (`PopoverPanel`). The error banner follows the line. `lead` heads the block (a
- * review pass's position and Skip).
+ * first click (`PopoverPanel`). The error banner follows the line.
  */
 export function PublishActions({
   buttons,
   help,
   helpFromSm = false,
   trailing,
-  lead,
   error,
   disabled,
 }: {
@@ -165,7 +163,6 @@ export function PublishActions({
   /** Shows the `?` from `sm` up only, for a line with no room for it on a 320px phone. */
   helpFromSm?: boolean;
   trailing?: ReactNode;
-  lead?: ReactNode;
   error?: string | null;
   /** Holds every button while a write runs. */
   disabled: boolean;
@@ -173,7 +170,6 @@ export function PublishActions({
   const armed = buttons.find((b) => b.action.armed);
   return (
     <div className="space-y-3">
-      {lead}
       {/* Wraps on a 320px phone, where two publish buttons with their icons outgrow the line. */}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {buttons.map((b) => {

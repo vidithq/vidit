@@ -187,14 +187,13 @@ export function useProfileEdit({
   );
   const saving = saveMutation.loading;
   const saveError = saveMutation.error;
-  // Stable `useState` setter, safe to omit from effect deps.
-  const setSaveError = saveMutation.setError;
+  const resetSave = saveMutation.reset;
 
   // Drop edit mode when the profile switches usernames, so unsaved drafts don't leak.
   useEffect(() => {
     setEditing(false);
-    setSaveError(null);
-  }, [username, setSaveError]);
+    resetSave();
+  }, [username, resetSave]);
 
   const startEditing = () => {
     // The edit affordance renders only once the profile loads; the guard keeps the seed read type-safe.
@@ -204,7 +203,7 @@ export function useProfileEdit({
     setRemoveAvatar(false);
     setSavedAvatar(null);
     setDraftLinks(profile.external_links ?? {});
-    setSaveError(null);
+    resetSave();
     setEditing(true);
   };
 
@@ -212,7 +211,7 @@ export function useProfileEdit({
     setEditing(false);
     dropStagedAvatar();
     setRemoveAvatar(false);
-    setSaveError(null);
+    resetSave();
   };
 
   const stageAvatarFile = (file: File | null) => {

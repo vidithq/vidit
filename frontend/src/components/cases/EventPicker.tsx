@@ -11,6 +11,7 @@ import { RemoveButton } from "@/components/ui/RemoveButton";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { apiFetchPage } from "@/lib/api";
 import {
+  dedupeHeldEvents,
   eventCountLabel,
   PICKER_ROW_LIMIT,
   pickerBrowsePath,
@@ -106,16 +107,11 @@ export function EventPicker({
   };
 
   const heldIds = new Set(events.map((e) => e.id));
-  const matchedRows = matched?.rows;
-  const held = useMemo(() => {
-    const picked = new Set(events.map((e) => e.id));
-    return chronological([...events, ...(matchedRows ?? []).filter((row) => !picked.has(row.id))]);
-  }, [events, matchedRows]);
-  // Matches not loaded yet count too, so the heading says what the save holds. A pick that is
-  // also a loaded match counts once.
-  const heldCount =
-    events.length +
-    (matched ? matched.total - matched.rows.filter((row) => heldIds.has(row.id)).length : 0);
+  const { events: dedupedHeld, count: heldCount } = useMemo(
+    () => dedupeHeldEvents(events, matched),
+    [events, matched],
+  );
+  const held = useMemo(() => chronological(dedupedHeld), [dedupedHeld]);
   const matchedLoading = !!matched?.walk.loading && held.length === 0;
 
   // The row a pick added, scrolled into view once it renders, so the pick shows wherever the

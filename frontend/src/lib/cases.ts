@@ -452,3 +452,27 @@ export function casePoints(
       : [],
   );
 }
+
+/** Merge manual picks with loaded matched search rows, deduplicating overlapping ids.
+ *  A pick that also appears in `matched.rows` counts once in both `events` and `count`. */
+export function dedupeHeldEvents(
+  events: readonly PickableEvent[],
+  matched?: { rows: readonly PickableEvent[]; total: number },
+): { events: PickableEvent[]; count: number } {
+  const seen = new Set(events.map((e) => e.id));
+  if (!matched) return { events: [...events], count: events.length };
+  const extra: PickableEvent[] = [];
+  let overlap = 0;
+  for (const row of matched.rows) {
+    if (seen.has(row.id)) {
+      overlap += 1;
+    } else {
+      seen.add(row.id);
+      extra.push(row);
+    }
+  }
+  return {
+    events: [...events, ...extra],
+    count: events.length + Math.max(0, matched.total - overlap),
+  };
+}

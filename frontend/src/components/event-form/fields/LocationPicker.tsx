@@ -42,7 +42,10 @@ export function LocationPicker({
   const [goTo, setGoTo] = useState<CoordinatePair | null>(null);
   if (key !== seen) {
     setSeen(key);
-    if (pair && key !== picked) setGoTo(pair);
+    if (key !== picked) {
+      if (picked !== null) setPicked(null);
+      if (pair) setGoTo(pair);
+    }
   }
 
   const pick = (point: CoordinatePair) => {

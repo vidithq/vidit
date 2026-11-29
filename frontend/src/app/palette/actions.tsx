@@ -45,7 +45,6 @@ const ACTION_LABELS: Record<ButtonAction, string> = {
   copy: "Copy",
   delete: "Delete",
   dismiss: "Dismiss",
-  draw: "Draw a contour on this source",
   export: "Export",
   fileSource: "File the source",
   filter: "Filters",

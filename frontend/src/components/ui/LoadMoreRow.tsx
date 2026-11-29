@@ -45,7 +45,7 @@ export function LoadMoreRow({
       <ErrorNotice error={error} />
       <div ref={sentinel} className="flex justify-center">
         <Button
-          action={loadingMore ? undefined : error ? "retry" : "more"}
+          action={loadingMore ? undefined : "more"}
           variant="secondary"
           onClick={loadMore}
           disabled={loadingMore}

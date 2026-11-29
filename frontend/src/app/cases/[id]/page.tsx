@@ -10,7 +10,7 @@ import { CaseDetails, CaseShell } from "@/components/cases/CaseShell";
 import { CaseSources } from "@/components/cases/CaseSources";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { useReportContent } from "@/components/report/useReportContent";
-import ShareOnX from "@/components/share/ShareOnX";
+import { ShareControl } from "@/components/share/ShareControl";
 import { WithheldBanner } from "@/components/ui/WithheldBanner";
 import { IconLink } from "@/components/ui/IconLink";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
@@ -24,7 +24,6 @@ import { useMutation } from "@/hooks/useMutation";
 import {
   caseEditHref,
   caseHref,
-  caseMetaSegments,
   caseStepHref,
   deleteCase,
   readerStep,
@@ -45,7 +44,7 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
  *
  * Both sections read one sequence, walked once, so pins and rows describe the same caseRecord.
  *
- * Actions: **Share on X** (`<ShareOnX>`, a plain click since a case has no `detected`
+ * Actions: **Share** (`<ShareControl>`, a plain click since a case has no `detected`
  * state), **Report** for every reader but the owner (signed out included, via
  * `useReportContent`), then the owner's **Edit** and **Drop** (red trash under the two-click
  * confirm, landing on the owner's profile). Drop lives only here. A withheld case, which
@@ -114,13 +113,7 @@ function CasePageBody() {
       owner={caseRecord.owner}
       actions={
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <ShareOnX
-            path={caseHref(caseRecord.id)}
-            lines={[
-              caseRecord.title,
-              `by ${caseRecord.owner.username} · ${caseMetaSegments(caseRecord).join(" · ")}`,
-            ]}
-          />
+          <ShareControl path={caseHref(caseRecord.id)} title={caseRecord.title} />
           <OsaExportMenu
             iconOnly
             onExport={(format) => downloadCaseOsa(caseRecord.id, format)}

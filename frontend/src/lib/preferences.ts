@@ -36,7 +36,11 @@ let localChanges = 0;
 const OWNER_KEY = "vidit:display-owner";
 
 function claimCache(userId: string): void {
-  window.localStorage.setItem(OWNER_KEY, userId);
+  try {
+    window.localStorage.setItem(OWNER_KEY, userId);
+  } catch {
+    // Storage unavailable (private window, blocked site data).
+  }
 }
 
 /** Forget the cached display preferences and their owner: on sign-out and on account switch. */
@@ -45,7 +49,11 @@ export function clearDisplay(): void {
   clearPalette();
   clearTheme();
   clearHelpHidden();
-  window.localStorage.removeItem(OWNER_KEY);
+  try {
+    window.localStorage.removeItem(OWNER_KEY);
+  } catch {
+    // Storage unavailable.
+  }
 }
 
 /** Reconcile after sign-in, key by key. A value the account has saved wins and rewrites the
@@ -59,7 +67,12 @@ export async function syncDisplay(userId: string, signal: AbortSignal): Promise<
   if (!stored || signal.aborted || started !== localChanges) return;
 
   // A cache with no owner predates the tag; the first account to sync adopts it.
-  const owner = window.localStorage.getItem(OWNER_KEY);
+  let owner: string | null = null;
+  try {
+    owner = window.localStorage.getItem(OWNER_KEY);
+  } catch {
+    owner = null;
+  }
   if (owner !== null && owner !== userId) clearDisplay();
   claimCache(userId);
 

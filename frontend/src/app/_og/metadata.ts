@@ -8,6 +8,21 @@ const DESCRIPTION_MAX = 180;
 /** Title budget, under what X truncates. */
 const ARTICLE_TITLE_MAX = 90;
 
+// Static pages override `openGraph` and `twitter`, which replaces Next.js's inherited file-based
+// images unless the root image metadata is attached explicitly.
+const ROOT_OG_IMAGE = {
+  url: "/opengraph-image",
+  width: 1200,
+  height: 630,
+  type: "image/png",
+  alt: "Vidit, an open archive of conflict geolocations: the open source platform where OSINT/GEOINT analysts publish, archive and share geolocated events from armed conflicts.",
+};
+
+const ROOT_TWITTER_IMAGE = {
+  ...ROOT_OG_IMAGE,
+  url: "/twitter-image",
+};
+
 export function staticPageMetadata({
   path,
   title,
@@ -29,6 +44,7 @@ export function staticPageMetadata({
       title,
       description: shareDescription,
       locale: "en_US",
+      images: [ROOT_OG_IMAGE],
     },
     twitter: {
       card: "summary_large_image",
@@ -36,6 +52,7 @@ export function staticPageMetadata({
       creator: "@vidithq",
       title,
       description: shareDescription,
+      images: [ROOT_TWITTER_IMAGE],
     },
   };
 }

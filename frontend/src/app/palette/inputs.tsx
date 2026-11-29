@@ -347,9 +347,6 @@ export const INPUTS: PaletteCategory = {
           <Variant label="compact" className={FIELD}>
             <Input variant="compact" placeholder="Compact" />
           </Variant>
-          <Variant label="locked" className={FIELD}>
-            <Input variant="locked" value="Locked" readOnly />
-          </Variant>
           <Variant label="invalid" className={FIELD}>
             <Input invalid placeholder="Invalid field" />
           </Variant>

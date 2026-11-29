@@ -13,7 +13,7 @@ import { useDetectionsCount } from "@/contexts/DetectionsContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { importFromPost } from "@/lib/events";
-import { eventEditHref, eventHref, requestHref } from "@/lib/routes";
+import { detectionsQueueHref, eventHref, requestHref } from "@/lib/routes";
 import type { EventDetail, TweetImportOutcome } from "@/types";
 import { countLabel } from "@/lib/format";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -44,14 +44,21 @@ function firstDetectionId(outcome: TweetImportOutcome): string | undefined {
 }
 
 /** The row an already-imported post points at, opened where its state reads: a detection's
- *  review, a request's page, or the event page once published or closed. */
-function existingRowLink(row: Pick<EventDetail, "id" | "status">): {
+ *  review workspace, a request's page, or the event page once published or closed. */
+function existingRowLink(
+  row: Pick<EventDetail, "id" | "status">,
+  username: string,
+): {
   href: string;
   label: string;
   action: ButtonAction;
 } {
   if (row.status === "detected") {
-    return { href: eventEditHref(row.id, true), label: "Review the detection", action: "review" };
+    return {
+      href: detectionsQueueHref(username, row.id),
+      label: "Review the detection",
+      action: "review",
+    };
   }
   if (row.status === "requested") {
     return { href: requestHref(row.id), label: "Open the request", action: "show" };
@@ -91,7 +98,13 @@ function outcomeLine(outcome: TweetImportOutcome): string {
  * `shell` lays the page out: **Create the detection** for the page's actions,
  * the form for its body.
  */
-export function ImportPostPanel({ shell }: { shell: ImportShell }) {
+export function ImportPostPanel({
+  username,
+  shell,
+}: {
+  username: string;
+  shell: ImportShell;
+}) {
   const formId = useId();
   const router = useRouter();
   const { refresh: refreshDetectionCount } = useDetectionsCount();
@@ -103,7 +116,7 @@ export function ImportPostPanel({ shell }: { shell: ImportShell }) {
       refreshDetectionCount();
       const detectionId = firstDetectionId(result);
       if (detectionId !== undefined && result.warnings.length === 0 && result.created.length > 0) {
-        router.push(eventEditHref(detectionId, true));
+        router.push(detectionsQueueHref(username, detectionId));
         return;
       }
       setOutcome(result);
@@ -119,9 +132,9 @@ export function ImportPostPanel({ shell }: { shell: ImportShell }) {
   );
   const next =
     detectionId !== undefined
-      ? existingRowLink({ id: detectionId, status: "detected" })
+      ? existingRowLink({ id: detectionId, status: "detected" }, username)
       : existing !== null && existing.id === existingId
-        ? existingRowLink(existing)
+        ? existingRowLink(existing, username)
         : null;
   const warnings = outcome?.warnings ?? [];
 

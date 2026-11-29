@@ -29,6 +29,7 @@ import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { FORM_LABEL } from "@/components/ui/form-styles";
 import { profileHref } from "@/lib/routes";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
+import { PageLoading } from "@/components/ui/PageShell";
 
 /** The org manager's invite control and the pending invites.
  *
@@ -113,9 +114,11 @@ export function OrganizationInvites({ slug }: { slug: string }) {
 
       {error && <ErrorNotice error={error} />}
 
-      {pending.length === 0 ? (
+      {invites.loading && !invites.data ? (
+        <PageLoading variant="compact" />
+      ) : !invites.error && invites.data && pending.length === 0 ? (
         <p className="text-xs text-neutral-500">No pending invite.</p>
-      ) : (
+      ) : pending.length > 0 ? (
         <ul className="space-y-2">
           {pending.map((invite) => (
             <li key={invite.user.id}>
@@ -153,7 +156,7 @@ export function OrganizationInvites({ slug }: { slug: string }) {
             </li>
           ))}
         </ul>
-      )}
+      ) : null}
     </Card>
   );
 }

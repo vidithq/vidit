@@ -1,7 +1,7 @@
 import { render, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { saveDisplay } from "@/lib/preferences";
+import { clearDisplay, saveDisplay } from "@/lib/preferences";
 
 import { apiFetch } from "@/test/apiStub";
 
@@ -34,6 +34,10 @@ describe("PreferencesSync", () => {
     window.localStorage.setItem("vidit:palette", "rose");
     window.localStorage.setItem("vidit:theme", "light");
     session.user = null;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("leaves the local cache alone while signed out", () => {
@@ -139,5 +143,17 @@ describe("PreferencesSync", () => {
 
     expect(window.localStorage.getItem("vidit:palette")).toBe("emerald");
     expect(window.localStorage.getItem("vidit:theme")).toBe("light");
+  });
+
+  it("does not throw in saveDisplay or clearDisplay when localStorage throws", async () => {
+    const securityError = () => {
+      throw new DOMException("Blocked", "SecurityError");
+    };
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(securityError);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(securityError);
+    apiFetch.mockResolvedValue({});
+
+    await expect(saveDisplay("u1", { palette: "blue" })).resolves.toEqual({});
+    expect(() => clearDisplay()).not.toThrow();
   });
 });

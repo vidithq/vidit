@@ -93,7 +93,7 @@ export function ContourDraft({
   const report = useRef(onChange);
   useEffect(() => {
     report.current = onChange;
-  });
+  }, [onChange]);
   const { state } = history;
   useEffect(() => {
     const baseline = JSON.stringify(live ? zoneVertices(live) : []);

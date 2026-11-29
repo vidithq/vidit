@@ -26,9 +26,17 @@ export const SITE_POINT_MAX_ZOOM = 10;
 /** Every layer a tap can target (a query returns matches topmost first whatever the order here). */
 const TAP_TARGET_LAYERS = [CLUSTER_LAYER, SITE_RING_LAYER, STACK_LAYER, ...POINT_LAYERS];
 
+/** Filter `layers` to those present in the style: `queryRenderedFeatures` throws on an unknown layer id. */
+export function presentLayers(
+  map: { getLayer(id: string): unknown },
+  layers: readonly string[],
+): string[] {
+  return layers.filter((id) => map.getLayer(id));
+}
+
 /** The tap targets the style holds now: `queryRenderedFeatures` throws on an unknown layer id. */
 export function presentTapLayers(map: { getLayer(id: string): unknown }): string[] {
-  return TAP_TARGET_LAYERS.filter((id) => map.getLayer(id));
+  return presentLayers(map, TAP_TARGET_LAYERS);
 }
 
 const IS_SITE: ExpressionSpecification = ["==", ["get", "kind"], "site"];

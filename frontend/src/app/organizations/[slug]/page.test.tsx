@@ -322,4 +322,29 @@ describe("OrganizationPage", () => {
     expect(useApiResource).not.toHaveBeenCalledWith("/organizations/osw/approval-requests");
     expect(useApiResource).not.toHaveBeenCalledWith("/organizations/osw/invites");
   });
+
+  it("hides the empty invite notice while loading or when the invite read failed", () => {
+    signIn("lead");
+    const org = { ...ORG, viewer_role: "manager" as const, viewer_can_manage: true };
+    const refetch = serve(org);
+
+    useApiResource.mockImplementation((path: string | null) => {
+      if (path === "/organizations/osw") return { data: org, error: null, loading: false, refetch };
+      if (path === "/organizations/osw/invites") return { data: null, error: null, loading: true, refetch };
+      return { data: [], error: null, loading: false, refetch };
+    });
+    const { rerender } = render(<OrganizationPage />);
+    expect(screen.queryByText("No pending invite.")).toBeNull();
+
+    useApiResource.mockImplementation((path: string | null) => {
+      if (path === "/organizations/osw") return { data: org, error: null, loading: false, refetch };
+      if (path === "/organizations/osw/invites") {
+        return { data: null, error: { title: null, message: "Could not load invites.", fields: {} }, loading: false, refetch };
+      }
+      return { data: [], error: null, loading: false, refetch };
+    });
+    rerender(<OrganizationPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load invites.");
+    expect(screen.queryByText("No pending invite.")).toBeNull();
+  });
 });

@@ -72,6 +72,14 @@ describe("DuplicateProbe", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("rejects trailing garbage like 48.5abc via coordinatePair", () => {
+    renderProbe({ lat: "48.5abc" });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(calls).toHaveLength(0);
+  });
+
   it("never probes when both source URL and event date are empty", () => {
     renderProbe({ sourceUrl: "", eventDate: "" });
     act(() => {

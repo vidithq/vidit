@@ -19,6 +19,7 @@ import { useApiResource } from "@/hooks/useApiResource";
 import { cn } from "@/lib/cn";
 import { conflictLabel, sortConflicts } from "@/lib/conflicts";
 import { readError, type ReadableError } from "@/lib/errors";
+import { formatNumber } from "@/lib/format";
 import {
   OsaImportError,
   importOsaFile,
@@ -39,7 +40,7 @@ function formatFileSize(bytes: number): string {
 function summarizeCounts(parts: Array<[number, string]>): string {
   return parts
     .filter(([count]) => count > 0)
-    .map(([count, label]) => `${count.toLocaleString()} ${label}`)
+    .map(([count, label]) => `${formatNumber(count)} ${label}`)
     .join(", ");
 }
 

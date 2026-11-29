@@ -7,13 +7,9 @@ export function requestHref(id: string): string {
   return `/requests/${encodeURIComponent(id)}`;
 }
 
-/** Marks an edit URL as a step of a review pass; every hop carries it so the walk survives a
- *  reload and Back. */
-export const QUEUE_PARAM = "queue";
-
-/** The edit form of an event, a request or a detection; `inQueue` makes it a review pass step. */
-export function eventEditHref(id: string, inQueue = false): string {
-  return `${eventHref(id)}/edit${inQueue ? `?${QUEUE_PARAM}=1` : ""}`;
+/** The edit form of an event, a request or a detection. */
+export function eventEditHref(id: string): string {
+  return `${eventHref(id)}/edit`;
 }
 
 export function profileHref(username: string): string {

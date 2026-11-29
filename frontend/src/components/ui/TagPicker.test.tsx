@@ -263,6 +263,29 @@ describe("TagPicker tags", () => {
       expect(screen.queryByText("That tag already exists.")).not.toBeInTheDocument()
     );
   });
+
+  it("preserves concurrent tag selections made while POST /tags is in flight", async () => {
+    let resolveCreate!: (tag: Tag) => void;
+    apiFetch.mockImplementationOnce(
+      () =>
+        new Promise<Tag>((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+
+    render(<Host initialTags={TAGS} suggestedTags={[TAGS[2]]} />);
+    fireEvent.change(tagField(), { target: { value: "armour" } });
+    fireEvent.click(screen.getByRole("option", { name: 'Create "armour"' }));
+
+    // Select a suggested tag while the POST /tags request is still pending.
+    fireEvent.click(screen.getByRole("button", { name: "Add drone" }));
+    expect(screen.getByRole("button", { name: "Remove drone" })).toBeInTheDocument();
+
+    resolveCreate({ id: "t9", name: "armour" });
+
+    expect(await screen.findByRole("button", { name: "Remove armour" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove drone" })).toBeInTheDocument();
+  });
 });
 
 describe("TagPicker suggested tags", () => {

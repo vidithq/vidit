@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   recordNavigation,
   safeNext,
@@ -136,6 +136,10 @@ describe("redirect-only routes", () => {
     setLocation("/map");
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("leaves the doorway out of the chain, so back reaches the page before it", () => {
     navigate("/profile/ana/detections");
     // Start reviewing, which lands on a route that only redirects.
@@ -170,5 +174,19 @@ describe("redirect-only routes", () => {
     // The second hop is an ordinary forward nav and records normally.
     smartBack(router, "/map");
     expect(current).toBe("/events/d1/edit");
+  });
+
+  it("does not throw when sessionStorage is blocked", () => {
+    const securityError = () => {
+      throw new DOMException("Blocked", "SecurityError");
+    };
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(securityError);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(securityError);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(securityError);
+
+    expect(() => skipBackRecord()).not.toThrow();
+    expect(() => recordNavigation("/profile/ana")).not.toThrow();
+    expect(() => smartBack(router, "/map")).not.toThrow();
+    expect(current).toBe("/map");
   });
 });
