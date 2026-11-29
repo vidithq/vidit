@@ -6,6 +6,7 @@ event: the source's own is kept, another source's is copied by row onto the same
 
 from __future__ import annotations
 
+import copy
 import json
 import uuid
 from collections.abc import Iterable
@@ -14,7 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from geoalchemy2.elements import WKBElement
-from sqlalchemy import delete, exists
+from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.urls import safe_link_href
@@ -307,18 +308,85 @@ def _link_rows(source: Source, links: list[_CleanLink]) -> list[SourceLink]:
     return rows
 
 
-def delete_orphan_sources(db: Session, source_ids: Iterable[uuid.UUID]) -> None:
-    """Delete unreferenced non-site sources with no event or case links left."""
+def delete_orphan_sources(
+    db: Session,
+    source_ids: Iterable[uuid.UUID],
+    *,
+    preserve_case_links: bool = True,
+) -> None:
+    """Delete unreferenced non-site sources with no remaining event links.
+
+    When ``preserve_case_links`` is true (normal edits and detaches), sources still linked to a
+    case stay. Hard-delete paths pass ``preserve_case_links=False`` so ``CaseSource.source_id``
+    and ``Media.source_id`` cascade, preventing erased event sources from resurfacing on cases.
+    """
     ids = list(dict.fromkeys(source_ids))
     if not ids:
         return
-    db.execute(
-        delete(Source).where(
-            Source.id.in_(ids),
-            Source.site_id.is_(None),
-            ~exists().where(EventSource.source_id == Source.id),
-            ~exists().where(CaseSource.source_id == Source.id),
+    stmt = delete(Source).where(
+        Source.id.in_(ids),
+        Source.site_id.is_(None),
+        ~exists().where(EventSource.source_id == Source.id),
+    )
+    if preserve_case_links:
+        stmt = stmt.where(~exists().where(CaseSource.source_id == Source.id))
+    db.execute(stmt)
+
+
+def _shared_source_ids(
+    db: Session, *, event_id: uuid.UUID, source_ids: Iterable[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Ids among ``source_ids`` also referenced by a case, a site, or another event."""
+    ids = list(dict.fromkeys(source_ids))
+    if not ids:
+        return set()
+    in_case = exists().where(CaseSource.source_id == Source.id)
+    in_other_event = exists().where(
+        EventSource.source_id == Source.id,
+        EventSource.event_id != event_id,
+    )
+    return set(
+        db.scalars(
+            select(Source.id).where(
+                Source.id.in_(ids),
+                or_(Source.site_id.is_not(None), in_case, in_other_event),
+            )
         )
+    )
+
+
+def _link_key(link: SourceLink) -> tuple[Any, ...]:
+    return (
+        link.url,
+        _instant(link.posted_at),
+        link.posted_at_precision,
+        link.snapshot_url,
+        link.archive_provider,
+        _instant(link.archived_at),
+    )
+
+
+def _source_content_changed(
+    source: Source, planned: PlannedSource, new_links: list[SourceLink]
+) -> bool:
+    """Whether ``planned`` mutates any field, link, tag, or media owned by ``source``."""
+    shape = versions.point_shape(source.capture_position)
+    old_pos = (shape["lat"], shape["lng"]) if shape else None
+    pos = planned.spec.capture_position
+    new_pos = (pos.lat, pos.lng) if pos else None
+    media_changed = not planned.keeps_media and (
+        source.media is not None or planned.upload is not None or planned.copy_of is not None
+    )
+    return (
+        source.title != planned.spec.title
+        or source.capture_device != planned.spec.capture_device
+        or _instant(source.captured_at) != _instant(planned.spec.captured_at)
+        or old_pos != new_pos
+        or source.is_graphic != planned.is_graphic
+        or {tag.id for tag in source.tags} != {tag.id for tag in planned.tags}
+        or sorted(_link_key(link) for link in source.links)
+        != sorted(_link_key(link) for link in new_links)
+        or media_changed
     )
 
 
@@ -329,18 +397,21 @@ def apply_sources(
     applied sources in list order.
 
     Stored sources the list leaves out are detached from ``geo`` and deleted if no other event
-    cites them; the others are updated in place and new ones created, each at its place in the
-    list. A taken upload becomes the source's ``media`` row and its staged row goes; a copied
-    file becomes a new ``media`` row on the same stored object.
+    or case cites them. Unshared kept sources are updated in place; a kept source shared with a
+    case, site, or another event is left untouched when its own fields did not change and forked
+    (copy-on-write) onto a new ``Source`` row when modified so shared references stay isolated.
 
     Two flushes: the replaced files and links go first, since ``uq_media_source_id`` and
     ``uq_source_links_source_url`` would trip on an insert ahead of its delete. The dropped
     objects are the caller's to sweep after the commit (``evidence_intake.sweep_unreferenced``).
     """
     kept = {p.stored.id for p in planned if p.stored is not None}
+    shared = _shared_source_ids(db, event_id=geo.id, source_ids=kept)
     removed: list[StoredObject] = []
     dropped_source_ids: list[uuid.UUID] = []
     links_by_source: dict[int, list[SourceLink]] = {}
+    fork_indices: set[int] = set()
+    unchanged_shared_indices: set[int] = set()
     with db.no_autoflush:
         for es in list(geo.event_sources):
             if es.source_id not in kept:
@@ -349,9 +420,18 @@ def apply_sources(
                     removed += media_objects([es.source.media])
                 geo.event_sources.remove(es)
         for index, p in enumerate(planned):
-            if p.stored is None:
+            if p.stored is None or p.stored_link is None:
                 continue
-            links_by_source[index] = _link_rows(p.stored, p.links)
+            new_links = _link_rows(p.stored, p.links)
+            links_by_source[index] = new_links
+            if p.stored.id in shared:
+                if _source_content_changed(p.stored, p, new_links):
+                    # Copy-on-write: detach this event from the shared row without mutating it.
+                    fork_indices.add(index)
+                    geo.event_sources.remove(p.stored_link)
+                else:
+                    unchanged_shared_indices.add(index)
+                continue
             p.stored.links.clear()
             if p.stored.media is not None and not p.keeps_media:
                 removed += media_objects([p.stored.media])
@@ -363,12 +443,27 @@ def apply_sources(
     with db.no_autoflush:
         for index, p in enumerate(planned):
             es = p.stored_link
-            if es is None:
-                source = Source()
+            if index in unchanged_shared_indices:
+                assert es is not None
+                es.role = p.spec.role
+                es.position = index
+                applied.append(es.source)
+                continue
+            forking = index in fork_indices
+            original_media = p.stored.media if forking and p.stored is not None else None
+            if es is None or forking:
+                source = Source(
+                    osa_extensions=(
+                        copy.deepcopy(p.stored.osa_extensions)
+                        if forking and p.stored is not None
+                        else None
+                    )
+                )
                 db.add(source)
                 es = EventSource(event=geo, source=source, role=p.spec.role, position=index)
                 db.add(es)
-                links_by_source[index] = _link_rows(source, p.links)
+                if index not in links_by_source:
+                    links_by_source[index] = _link_rows(source, p.links)
             else:
                 source = es.source
                 es.role = p.spec.role
@@ -380,8 +475,10 @@ def apply_sources(
             source.capture_position = p.capture_position
             source.is_graphic = p.is_graphic
             source.links = links_by_source[index]
-            source.tags = p.tags
-            if not p.keeps_media:
+            source.tags = list(p.tags)
+            if forking and p.keeps_media:
+                _attach_file(db, source, upload=None, copy_of=original_media)
+            elif not p.keeps_media:
                 _attach_file(
                     db,
                     source,

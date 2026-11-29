@@ -1,7 +1,7 @@
 """The standard event filter set (``services/event_filters.EventFilters``) as query parameters,
 one dependency for every read that lists events.
 
-Mirrored by the surfaces of ``frontend/src/components/filters/model.ts::DIMENSIONS``; change both.
+Mirrored by the surfaces of ``frontend/src/lib/filters.ts::DIMENSIONS``; change both.
 """
 
 from dataclasses import replace

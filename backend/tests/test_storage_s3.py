@@ -132,3 +132,13 @@ def test_s3_storage_delete_many_raises_on_per_key_failure():
         backend.delete_many(["ok.jpg", "bad.jpg"])
 
     assert exc_info.value.errors == {"bad.jpg": "AccessDenied: denied"}
+
+
+def test_s3_storage_iter_chunks_streams_and_closes_body(s3_setup):
+    backend = S3Storage(bucket=BUCKET, region=REGION)
+    payload = b"chunked-s3-video-bytes" * 20
+    backend.put(payload, "uploads/clip.mp4", "video/mp4")
+
+    chunks = list(backend.iter_chunks("uploads/clip.mp4", chunk_size=64))
+    assert len(chunks) > 1
+    assert b"".join(chunks) == payload

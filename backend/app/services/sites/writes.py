@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.event import Event
 from app.models.media import Media
@@ -206,6 +206,10 @@ def _assert_source_detaches_safely(carries_contour: bool, message: str) -> None:
         raise SourceCarriesContourError(message)
 
 
+def _reload_site(db: Session, site_id: uuid.UUID) -> Site:
+    return db.query(Site).options(joinedload(Site.owner)).filter(Site.id == site_id).one()
+
+
 def create_site(
     db: Session, *, owner: User, body: SiteCreate
 ) -> tuple[Site, list[SiteOverlapRead]]:
@@ -215,37 +219,41 @@ def create_site(
     site = Site(owner_id=owner.id, name=body.name, kind=body.kind)
     db.add(site)
     db.flush()
-    source = _stage_site_source(db, site_id=site.id, author=owner, body=body.source)
+    site_id = site.id
+    source = _stage_site_source(db, site_id=site_id, author=owner, body=body.source)
     db.add(
         SiteContour(
-            site_id=site.id,
+            site_id=site_id,
             source_id=source.id,
             author_id=owner.id,
             zone=zone_shape(db, body.contour),
         )
     )
-    set_links(db, site_id=site.id, current={}, links=body.event_links)
+    set_links(db, site_id=site_id, current={}, links=body.event_links)
     db.commit()
-    return site, overlaps
+    return _reload_site(db, site_id), overlaps
 
 
 def file_site_source(
-    db: Session, *, site: Site, author: User, body: SiteSourceCreate
+    db: Session, *, site_id: uuid.UUID, author: User, body: SiteSourceCreate
 ) -> SiteSourceFiledRead:
-    """File one source on ``site``, filing a version. Any signed-in analyst may."""
-    locked = _lock_visible_site(db, site.id)
+    """File one source on ``site_id``, filing a version. Any signed-in analyst may."""
+    locked = _lock_visible_site(db, site_id)
     _file_version(db, site=locked, editor=author)
-    source = _stage_site_source(db, site_id=site.id, author=author, body=body)
+    source = _stage_site_source(db, site_id=locked.id, author=author, body=body)
+    source_id = source.id
     duplicates = _duplicates(db, source)
     db.commit()
-    (read,) = site_sources(db, Source.id == source.id)
+    (read,) = site_sources(db, Source.id == source_id)
     return SiteSourceFiledRead(**read.model_dump(), duplicate_source_ids=duplicates)
 
 
-def remove_site_source(db: Session, *, site: Site, user: User, source_id: uuid.UUID) -> None:
-    """Remove the caller's source from ``site``'s live state, filing a version."""
-    locked = _lock_visible_site(db, site.id)
-    sources = _live_sources_by_id(db, site.id)
+def remove_site_source(
+    db: Session, *, site_id: uuid.UUID, user: User, source_id: uuid.UUID
+) -> None:
+    """Remove the caller's source from ``site_id``'s live state, filing a version."""
+    locked = _lock_visible_site(db, site_id)
+    sources = _live_sources_by_id(db, locked.id)
     source = _live_source(sources, source_id)
     _require_source_author(source, user)
     carries_contour = (
@@ -261,18 +269,18 @@ def remove_site_source(db: Session, *, site: Site, user: User, source_id: uuid.U
     db.commit()
 
 
-def save_version(db: Session, *, site: Site, user: User, body: SiteVersionCreate) -> Site:
+def save_version(db: Session, *, site_id: uuid.UUID, user: User, body: SiteVersionCreate) -> Site:
     """Apply the owner's edit in one transaction: record, sources, contours, and event links."""
-    locked = _lock_visible_site(db, site.id)
+    locked = _lock_visible_site(db, site_id)
     _require_site_owner(locked, user)
     if body.version_no != locked.version_no:
         raise VersionMismatchError(
             f"This site is at version {locked.version_no}; reload it before saving"
         )
-    sources = _live_sources_by_id(db, site.id)
+    sources = _live_sources_by_id(db, locked.id)
     contours = {
         row.source_id: row
-        for row in db.query(SiteContour).filter(SiteContour.site_id == site.id, live_contours())
+        for row in db.query(SiteContour).filter(SiteContour.site_id == locked.id, live_contours())
     }
     removed = [_live_source(sources, source_id) for source_id in body.removed_source_ids]
     for source in removed:
@@ -304,7 +312,7 @@ def save_version(db: Session, *, site: Site, user: User, body: SiteVersionCreate
     current_links: dict[uuid.UUID, EventSiteLink] = {}
     if body.event_links is not None:
         lock_own_events(db, user=user, links=body.event_links)
-        current_links = own_links(db, site_id=site.id, user=user)
+        current_links = own_links(db, site_id=locked.id, user=user)
     links_move = body.event_links is not None and links_change(current_links, body.event_links)
     record_moves = (body.name, body.kind) != (locked.name, locked.kind)
     state_moves = record_moves or bool(removed or effective or body.added_sources)
@@ -321,7 +329,7 @@ def save_version(db: Session, *, site: Site, user: User, body: SiteVersionCreate
     locked.name, locked.kind = body.name, body.kind
     added = [
         _stage_site_source(
-            db, site_id=site.id, author=user, body=source, staged_uploads=staged_uploads
+            db, site_id=locked.id, author=user, body=source, staged_uploads=staged_uploads
         )
         for source in body.added_sources
     ]
@@ -335,8 +343,10 @@ def save_version(db: Session, *, site: Site, user: User, body: SiteVersionCreate
     db.flush()
     for key, geometry in shapes.items():
         source_id = key if isinstance(key, uuid.UUID) else added[key].id
-        db.add(SiteContour(site_id=site.id, source_id=source_id, author_id=user.id, zone=geometry))
+        db.add(
+            SiteContour(site_id=locked.id, source_id=source_id, author_id=user.id, zone=geometry)
+        )
     if body.event_links is not None:
-        set_links(db, site_id=site.id, current=current_links, links=body.event_links)
+        set_links(db, site_id=locked.id, current=current_links, links=body.event_links)
     db.commit()
-    return locked
+    return _reload_site(db, site_id)

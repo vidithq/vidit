@@ -56,6 +56,11 @@ class OsaConflictNotFoundError(OsaError):
     status_code = 404
 
 
+class OsaSourceNotFoundError(OsaError):
+    code = "osa_source_not_found"
+    status_code = 404
+
+
 class OsaImportConflictError(OsaError):
     code = "osa_import_conflict"
     status_code = 409

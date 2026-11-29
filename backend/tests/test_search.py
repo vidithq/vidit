@@ -83,7 +83,8 @@ def test_whitespace_only_query_returns_an_empty_list():
 def test_invalid_type_returns_422():
     response = client.get("/api/v1/search?q=x&type=bogus")
     assert response.status_code == 422
-    assert "type" in response.json()["detail"].lower()
+    assert response.json()["detail"]["code"] == "invalid_filter"
+    assert "type" in response.json()["detail"]["message"].lower()
 
 
 def test_limit_outside_range_returns_422():
@@ -651,7 +652,10 @@ def _raw_cursor(parts: list) -> str:
 def test_malformed_cursor_returns_422(cursor):
     response = client.get(f"/api/v1/search?q=x&type=event&cursor={cursor}")
     assert response.status_code == 422
-    assert response.json()["detail"] == "cursor is malformed"
+    assert response.json()["detail"] == {
+        "code": "invalid_cursor",
+        "message": "cursor is malformed",
+    }
 
 
 def test_search_strips_planted_sentinel_bytes_from_bio(make_user):

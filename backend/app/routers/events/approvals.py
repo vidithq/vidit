@@ -7,8 +7,8 @@ from fastapi import APIRouter, Query, Request, status
 from app.dependencies import DB, CurrentUser, OptionalUser
 from app.ratelimit import authenticated_read_quota, limiter
 from app.schemas.approval import ApprovalCreate, ApprovalList, ApprovalRead
-from app.services import approvals, organizations
-from app.services.events.queries import resolve_live_event, resolve_readable_event
+from app.services import approvals
+from app.services.events.queries import resolve_readable_event
 
 router = APIRouter()
 
@@ -53,15 +53,11 @@ def approve_event(
 ) -> ApprovalRead:
     """Approve the live version of a published geolocation you are not credited on, as
     yourself or, as one of its members, for an organization."""
-    geo = resolve_live_event(db, event_id)
-    organization = (
-        organizations.get_by_slug(db, body.organization) if body.organization is not None else None
-    )
     row = approvals.approve(
         db,
-        geo=geo,
+        event_id=event_id,
         reviewer=current_user,
         version_no=body.version_no,
-        organization=organization,
+        organization_slug=body.organization,
     )
     return approvals.build_read(row)

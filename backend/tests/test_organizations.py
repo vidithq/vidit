@@ -575,7 +575,10 @@ def test_a_site_admin_names_an_org_manager_for_an_organization_left_without_one(
     headers = login_as(client, heir)
     forbidden = client.post(path, json={"username": heir.username}, headers=headers)
     assert forbidden.status_code == 403
-    assert forbidden.json()["detail"] == "Admin access required"
+    assert forbidden.json()["detail"] == {
+        "code": "admin_required",
+        "message": "Admin access required",
+    }
 
 
 def test_the_approval_request_audience_shows_to_managers_only(org, org_manager, make_user):

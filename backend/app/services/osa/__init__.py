@@ -8,6 +8,7 @@ from .errors import (
     OsaArchiveTooLargeError,
     OsaConflictNotFoundError,
     OsaError,
+    OsaSourceNotFoundError,
     SourceNotExportableError,
     UnsupportedOsaMediaTypeError,
 )
@@ -44,6 +45,7 @@ __all__ = [
     "OsaConflictNotFoundError",
     "OsaError",
     "OsaExportFormat",
+    "OsaSourceNotFoundError",
     "ParsedOsaInput",
     "SourceNotExportableError",
     "UnsupportedOsaMediaTypeError",

@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.dependencies import DB
@@ -21,7 +21,7 @@ from app.schemas import USERNAME_PATTERN
 from app.schemas.event import DateHistogram
 from app.schemas.search import AuthorSuggestions, SearchResponse, SearchSections
 from app.services import search as search_service
-from app.services.event_filters import EventFilters
+from app.services.event_filters import EventFilters, InvalidFilterError
 from app.services.pagination import decode_ranked_cursor
 
 router = APIRouter()
@@ -48,10 +48,7 @@ def _search_request(
     domain."""
     unknown = sorted(set(type or ()) - set(search_service.SEARCH_TYPES))
     if unknown:
-        raise HTTPException(
-            status_code=422,
-            detail=f"type must be one of: {', '.join(search_service.SEARCH_TYPES)}",
-        )
+        raise InvalidFilterError(f"type must be one of: {', '.join(search_service.SEARCH_TYPES)}")
     return _SearchRequest(
         q=q,
         types=frozenset(type or search_service.SEARCH_TYPES),

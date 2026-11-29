@@ -10,10 +10,9 @@ zip never transits the API, so the size limit is a storage-side guard
 import logging
 import uuid
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Request, status
 
 from app.dependencies import DB, CurrentUser
-from app.models.archive_import_job import ArchiveImportJob
 from app.ratelimit import limiter
 from app.schemas.event import (
     ArchiveImportEnqueue,
@@ -78,7 +77,4 @@ def import_archive(request: Request, body: ArchiveImportEnqueue, current_user: C
 def get_import_job(request: Request, job_id: uuid.UUID, current_user: CurrentUser, db: DB):
     """The caller's import job, polled until terminal. Someone else's job id
     reads as 404, same as unknown."""
-    job = db.get(ArchiveImportJob, job_id)
-    if job is None or job.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Import job not found")
-    return job
+    return archive_jobs.get_own_job(db, job_id=job_id, owner_id=current_user.id)

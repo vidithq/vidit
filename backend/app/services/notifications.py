@@ -21,6 +21,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Query, Session, aliased, contains_eager, joinedload
 
 from app.config import settings
+from app.errors import CodedError
 from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest, ApprovalRequestStatus
 from app.models.event import (
@@ -559,9 +560,14 @@ def unread_count(db: Session, *, user: User) -> int:
     )
 
 
-def delete(db: Session, *, user: User, notification_id: uuid.UUID) -> bool:
-    """Delete one row ``user`` owns; False when no such row is theirs. Its deliveries that never
-    left go with it; a row that may have reached the provider stays, its ``notification_id``
+class NotificationNotFoundError(CodedError):
+    code = "notification_not_found"
+    status_code = 404
+
+
+def delete(db: Session, *, user: User, notification_id: uuid.UUID) -> None:
+    """Delete one row ``user`` owns; raise 404 when no such row is theirs. Its deliveries that
+    never left go with it; a row that may have reached the provider stays, its ``notification_id``
     set NULL, so the daily email cap keeps counting it."""
     owned = lock_row(
         db,
@@ -570,7 +576,7 @@ def delete(db: Session, *, user: User, notification_id: uuid.UUID) -> bool:
         Notification.user_id == user.id,
     ).first()
     if owned is None:
-        return False
+        raise NotificationNotFoundError("Notification not found")
     db.query(NotificationDelivery).filter(
         NotificationDelivery.notification_id == notification_id,
         NotificationDelivery.status.in_(("queued", "skipped")),
@@ -578,7 +584,7 @@ def delete(db: Session, *, user: User, notification_id: uuid.UUID) -> bool:
     db.query(Notification).filter(Notification.id == notification_id).delete(
         synchronize_session=False
     )
-    return True
+    db.commit()
 
 
 def mark_read(db: Session, *, user: User, ids: list[uuid.UUID]) -> None:
@@ -589,3 +595,4 @@ def mark_read(db: Session, *, user: User, ids: list[uuid.UUID]) -> None:
         Notification.user_id == user.id,
         Notification.read_at.is_(None),
     ).update({Notification.read_at: datetime.now(UTC)}, synchronize_session=False)
+    db.commit()

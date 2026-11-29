@@ -1,7 +1,7 @@
 """Server-side sanitisation of rich-text HTML (event proofs, case descriptions).
 
 The rules are in ``docs/api.md`` (Rich text). The allowlists and URL predicates
-mirror the front end (`lib/proof.tsx`); a security fix to either side needs the
+mirror the front end (`lib/proofHtml.ts`); a security fix to either side needs the
 other.
 """
 
@@ -82,7 +82,7 @@ _OBJECT_REPLACEMENT = "\ufffc"
 def _safe_image_src(value: str) -> str | None:
     """The src if it is relative or on the configured media host, else ``None``.
 
-    Mirrored by ``isSafeImageSrc`` (`lib/proof.tsx`).
+    Mirrored by ``isSafeImageSrc`` (`lib/proofHtml.ts`).
     """
     # Reject protocol-relative URLs before the relative-path return below
     # (``//attacker.example/pixel.gif`` would exfiltrate viewers' IP/UA).
@@ -218,7 +218,7 @@ class _Reader(HTMLParser):
 def html_text(html: str) -> str:
     """The plain-text projection of a sanitised rich-text body.
 
-    Mirrored by ``lib/proof.tsx::htmlText``; change both.
+    Mirrored by ``lib/proofHtml.ts::htmlText``; change both.
     """
     return "\n".join(_Reader(html).lines)
 

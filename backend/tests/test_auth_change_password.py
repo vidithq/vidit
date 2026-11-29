@@ -110,7 +110,10 @@ def test_change_password_treats_an_over_long_current_password_as_incorrect(
         headers=login_as(client, user),
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == "Current password is incorrect"
+    assert response.json()["detail"] == {
+        "code": "incorrect_password",
+        "message": "Current password is incorrect",
+    }
 
 
 def test_change_password_requires_authentication(client):

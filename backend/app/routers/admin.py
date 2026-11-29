@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 
 from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, AdminUser, Cursor
@@ -111,8 +111,6 @@ def revoke_invite_code(
     invite = invite_codes_service.revoke_invite_code(
         db, actor_id=current_user.id, invite_code_id=invite_code_id
     )
-    if invite is None:
-        raise HTTPException(status_code=404, detail="Invite code not found")
     return invite_codes_service.serialize_invite_code(db, invite)
 
 
@@ -125,11 +123,9 @@ def delete_invite_code(
     request: Request, invite_code_id: uuid.UUID, db: DB, current_user: AdminUser
 ) -> Response:
     """Drop the row of a code no account was created from. 409 once it was."""
-    deleted = invite_codes_service.delete_invite_code(
+    invite_codes_service.delete_invite_code(
         db, actor_id=current_user.id, invite_code_id=invite_code_id
     )
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Invite code not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -63,6 +63,19 @@ class StagedUploadTooLargeError(StagedUploadError):
     status_code = 413
 
 
+class ImportJobNotFoundError(CodedError):
+    code = "import_job_not_found"
+    status_code = 404
+
+
+def get_own_job(db: Session, *, job_id: uuid.UUID, owner_id: uuid.UUID) -> ArchiveImportJob:
+    """Return ``owner_id``'s archive import job or raise 404."""
+    job = db.get(ArchiveImportJob, job_id)
+    if job is None or job.owner_id != owner_id:
+        raise ImportJobNotFoundError("Import job not found")
+    return job
+
+
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _STAGING_KEY_RE = re.compile(
     rf"^{re.escape(STAGING_PREFIX)}(?P<owner>{_UUID})/(?P<name>{_UUID})\.zip$"

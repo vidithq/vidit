@@ -24,7 +24,7 @@ def host_matches(host: str, base: str) -> bool:
 def safe_link_href(value: str) -> str | None:
     """The value if it is an ``http(s)://`` URL with a host, else ``None``.
 
-    Mirrored by ``isSafeLinkHref`` (`lib/proof.tsx`).
+    Mirrored by ``isSafeLinkHref`` (`lib/proofHtml.ts`).
     """
     try:
         parsed = urlparse(value)

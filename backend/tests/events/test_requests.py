@@ -641,7 +641,7 @@ def test_edit_request_loses_the_race_to_a_fulfilment(db, author):
     with pytest.raises(EventStateError):
         update_request(
             db,
-            geo=request,
+            event_id=request_id,
             current_user=author,
             form=EventRequestWrite(
                 title="Raced edit",

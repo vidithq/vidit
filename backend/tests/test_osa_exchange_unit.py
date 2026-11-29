@@ -41,10 +41,12 @@ from app.services.osa.importing import (
 from app.services.osa.markdown import html_to_osa_markdown, osa_markdown_to_html
 from app.services.osa.package import (
     MAX_OSA_JSON_BYTES,
+    MediaStreamError,
     build_osa_zip,
     is_zip_payload,
     read_osa_json_bytes,
     read_osa_zip_bytes,
+    write_osa_zip_to_temp_file,
 )
 
 _NOW = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
@@ -1189,3 +1191,298 @@ def test_coded_error_detail_schema_documents_optional_errors():
         ).body
     )
     assert detailed["detail"]["errors"] == [{"code": "x", "path": [], "message": "bad"}]
+
+
+def test_write_osa_zip_to_temp_file_streams_multiple_media_and_skips_bad_entries():
+    owner = _fake_user("alice")
+    src_bytes = b"source-video-payload" * 200
+    proof_bytes = b"proof-image-payload" * 150
+    src_media = _fake_media(src_bytes, mime="video/mp4", kind="video", filename="clip.mp4")
+    proof_media = _fake_media(
+        proof_bytes,
+        mime="image/png",
+        kind="image",
+        filename="proof.png",
+        url="https://cdn.example.com/proof/proof.png",
+    )
+    src = _fake_source(media=src_media)
+    event = _fake_event(
+        owner,
+        [(src, "direct")],
+        proof_html=f'<p>Check</p><img src="{proof_media.storage_url}">',
+        proof_media=[proof_media],
+    )
+    doc, _ = build_osa_document(events=[event], created_at=_NOW)
+
+    def _chunked(data: bytes, size: int):
+        def _open():
+            for i in range(0, len(data), size):
+                yield data[i : i + size]
+
+        return _open
+
+    def _failing_stream():
+        def _open():
+            yield b"partial"
+            raise MediaStreamError("storage read failed")
+
+        return _open
+
+    zip_path = write_osa_zip_to_temp_file(
+        doc,
+        {
+            src_media.sha256: (_chunked(src_bytes, 64), "video/mp4"),
+            proof_media.sha256: (_chunked(proof_bytes, 50), "image/png"),
+            "0" * 64: (_chunked(b"wrong-digest", 4), "image/jpeg"),
+            "1" * 64: (_failing_stream(), "image/jpeg"),
+        },
+    )
+    try:
+        assert zip_path.exists()
+        assert zip_path.suffix == ".zip"
+        raw = zip_path.read_bytes()
+        osa.read_package(io.BytesIO(raw))
+        parsed = read_osa_zip_bytes(raw)
+        assert parsed.files == {
+            src_media.sha256: src_bytes,
+            proof_media.sha256: proof_bytes,
+        }
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            infos = {info.filename: info for info in zf.infolist()}
+            assert infos[osa.PACKAGE_DOCUMENT].compress_type == zipfile.ZIP_DEFLATED
+            assert infos[f"files/{src_media.sha256}.mp4"].compress_type == zipfile.ZIP_STORED
+            assert infos[f"files/{proof_media.sha256}.png"].compress_type == zipfile.ZIP_STORED
+    finally:
+        zip_path.unlink(missing_ok=True)
+
+
+def test_write_osa_zip_to_temp_file_cleans_up_temp_file_on_failure(monkeypatch):
+    import tempfile
+    from pathlib import Path
+
+    from app.services.osa import package as pkg_mod
+
+    owner = _fake_user("alice")
+    blob = b"A" * 1024
+    src_media = _fake_media(blob, filename="big.jpg")
+    doc, _ = build_osa_document(
+        events=[_fake_event(owner, [(_fake_source(media=src_media), "direct")])],
+        created_at=_NOW,
+    )
+
+    created_paths: list[Path] = []
+    real_ntf = tempfile.NamedTemporaryFile
+
+    def _tracking_ntf(*args, **kwargs):
+        handle = real_ntf(*args, **kwargs)
+        created_paths.append(Path(handle.name))
+        return handle
+
+    monkeypatch.setattr(pkg_mod.tempfile, "NamedTemporaryFile", _tracking_ntf)
+
+    # 1) Exceeding max_media_bytes raises OsaArchiveTooLargeError and unlinks the temp ZIP.
+    with pytest.raises(OsaArchiveTooLargeError):
+        write_osa_zip_to_temp_file(
+            doc,
+            {src_media.sha256: (lambda: iter([blob[:512], blob[512:]]), "image/jpeg")},
+            max_media_bytes=512,
+        )
+    assert len(created_paths) == 1
+    assert not created_paths[0].exists()
+
+    # 2) An unexpected failure mid-build also unlinks the temp ZIP immediately.
+    def _boom():
+        yield b"part"
+        raise RuntimeError("disk fault")
+
+    with pytest.raises(RuntimeError, match="disk fault"):
+        write_osa_zip_to_temp_file(doc, {src_media.sha256: (_boom, "image/jpeg")})
+    assert len(created_paths) == 2
+    assert not created_paths[1].exists()
+
+
+def test_export_response_streams_temp_zip_and_unlinks_after_completion_and_abort(tmp_path):
+    import anyio
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.routers.osa import _export_response
+    from app.services.osa.export import ExportPayload
+
+    # Normal HTTP delivery returns exact headers and content, then unlinks the temp file.
+    zip_file = tmp_path / "normal.osa.zip"
+    zip_file.write_bytes(b"PK\x03\x04payload")
+    mini = FastAPI()
+
+    @mini.get("/download")
+    def _download():
+        return _export_response(
+            ExportPayload(
+                media_type="application/zip",
+                filename="event-123.osa.zip",
+                file_path=zip_file,
+            )
+        )
+
+    with TestClient(mini) as mini_client:
+        resp = mini_client.get("/download")
+    assert resp.status_code == 200
+    assert resp.content == b"PK\x03\x04payload"
+    assert resp.headers["content-type"] == "application/zip"
+    assert resp.headers["content-disposition"] == 'attachment; filename="event-123.osa.zip"'
+    assert not zip_file.exists()
+
+    # Early abort during ASGI streaming also unlinks the temp file.
+    aborted_file = tmp_path / "aborted.osa.zip"
+    aborted_file.write_bytes(b"PK\x03\x04aborted")
+    response = _export_response(
+        ExportPayload(
+            media_type="application/zip",
+            filename="event-456.osa.zip",
+            file_path=aborted_file,
+        )
+    )
+
+    async def _run_aborted_send():
+        async def _receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def _send(message):
+            if message["type"] == "http.response.body":
+                raise ConnectionResetError("client disconnected")
+
+        scope = {"type": "http", "method": "GET", "path": "/download", "headers": []}
+        with pytest.raises(ConnectionResetError):
+            await response(scope, _receive, _send)
+
+    anyio.run(_run_aborted_send)
+    assert not aborted_file.exists()
+
+
+def test_append_streamed_media_entry_closes_iterator_immediately_on_size_limit():
+    """Raising OsaArchiveTooLargeError closes the active generator or iterator immediately."""
+    owner = _fake_user("alice")
+    blob = b"B" * 1024
+    src_media = _fake_media(blob, filename="oversized.jpg")
+    doc, _ = build_osa_document(
+        events=[_fake_event(owner, [(_fake_source(media=src_media), "direct")])],
+        created_at=_NOW,
+    )
+
+    # 1) Generator: hold an external reference so GC cannot run finally: on our behalf.
+    gen_closed = False
+    held_generators: list[object] = []
+
+    def _open_generator():
+        def _gen():
+            nonlocal gen_closed
+            try:
+                yield blob[:512]
+                yield blob[512:]
+            finally:
+                gen_closed = True
+
+        instance = _gen()
+        held_generators.append(instance)
+        return instance
+
+    with pytest.raises(OsaArchiveTooLargeError):
+        write_osa_zip_to_temp_file(
+            doc,
+            {src_media.sha256: (_open_generator, "image/jpeg")},
+            max_media_bytes=512,
+        )
+    assert gen_closed is True
+    assert len(held_generators) == 1
+
+    # 2) Custom iterator with a close() method: close() runs immediately while referenced.
+    class _TrackedIterator:
+        def __init__(self) -> None:
+            self._chunks = iter([blob[:512], blob[512:]])
+            self.closed = False
+
+        def __iter__(self):
+            return self
+
+        def __next__(self) -> bytes:
+            return next(self._chunks)
+
+        def close(self) -> None:
+            self.closed = True
+
+    held_iterators: list[_TrackedIterator] = []
+
+    def _open_custom():
+        iterator = _TrackedIterator()
+        held_iterators.append(iterator)
+        return iterator
+
+    with pytest.raises(OsaArchiveTooLargeError):
+        write_osa_zip_to_temp_file(
+            doc,
+            {src_media.sha256: (_open_custom, "image/jpeg")},
+            max_media_bytes=512,
+        )
+    assert len(held_iterators) == 1
+    assert held_iterators[0].closed is True
+
+
+def test_selective_gzip_middleware_skips_compressed_types_and_compresses_json(tmp_path):
+    """SelectiveGZipMiddleware skips zip, image/*, and video/* while still compressing JSON."""
+    from fastapi import FastAPI, Response
+    from fastapi.testclient import TestClient
+
+    from app.middleware.gzip import SelectiveGZipMiddleware
+    from app.routers.osa import _export_response
+    from app.services.osa.export import ExportPayload
+
+    zip_file = tmp_path / "sample.osa.zip"
+    zip_payload = b"PK\x03\x04" + (b"Z" * 4096)
+    zip_file.write_bytes(zip_payload)
+
+    mini = FastAPI()
+    mini.add_middleware(SelectiveGZipMiddleware, minimum_size=1000)
+
+    @mini.get("/zip")
+    def _zip():
+        return _export_response(
+            ExportPayload(
+                media_type="application/zip",
+                filename="sample.osa.zip",
+                file_path=zip_file,
+            )
+        )
+
+    @mini.get("/image")
+    def _image():
+        return Response(content=b"I" * 4096, media_type="image/jpeg")
+
+    @mini.get("/video")
+    def _video():
+        return Response(content=b"V" * 4096, media_type="video/mp4")
+
+    @mini.get("/json")
+    def _json():
+        return {"text": "compressible json payload " * 100}
+
+    with TestClient(mini) as mini_client:
+        zip_resp = mini_client.get("/zip", headers={"Accept-Encoding": "gzip"})
+        assert zip_resp.status_code == 200
+        assert "content-encoding" not in zip_resp.headers
+        assert int(zip_resp.headers["content-length"]) == len(zip_payload)
+        assert zip_resp.content == zip_payload
+
+        img_resp = mini_client.get("/image", headers={"Accept-Encoding": "gzip"})
+        assert img_resp.status_code == 200
+        assert "content-encoding" not in img_resp.headers
+        assert int(img_resp.headers["content-length"]) == 4096
+
+        vid_resp = mini_client.get("/video", headers={"Accept-Encoding": "gzip"})
+        assert vid_resp.status_code == 200
+        assert "content-encoding" not in vid_resp.headers
+        assert int(vid_resp.headers["content-length"]) == 4096
+
+        json_resp = mini_client.get("/json", headers={"Accept-Encoding": "gzip"})
+        assert json_resp.status_code == 200
+        assert json_resp.headers.get("content-encoding") == "gzip"
+        assert json_resp.json()["text"].startswith("compressible json payload")

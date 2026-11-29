@@ -18,6 +18,7 @@ from sqlalchemy.orm import Query, Session, joinedload
 
 from app.database import integrity_error_constraint
 from app.errors import CodedError
+from app.errors import OrganizationNotFoundError as OrganizationNotFoundError
 from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest
 from app.models.audit_log import (
@@ -57,11 +58,6 @@ from app.services.users import (
 class OrganizationError(CodedError):
     code: str = "organization_error"
     status_code = 400
-
-
-class OrganizationNotFoundError(OrganizationError):
-    code = "organization_not_found"
-    status_code = 404
 
 
 class SlugTakenError(OrganizationError):
@@ -404,6 +400,13 @@ def apply_update(org: Organization, body: OrganizationUpdate) -> None:
         org.approval_request_audience = body.approval_request_audience
 
 
+def update_organization(db: Session, org: Organization, body: OrganizationUpdate) -> Organization:
+    apply_update(org, body)
+    db.commit()
+    db.refresh(org)
+    return org
+
+
 def build_read(db: Session, org: Organization, *, viewer: User | None) -> OrganizationRead:
     """The organization as ``viewer`` reads it. The ``viewer_*`` flags follow the viewer's own
     membership: a site admin's manager powers (:func:`require_manager`) serve the admin panel,
@@ -525,7 +528,18 @@ def invite(db: Session, org: Organization, *, inviter: User, username: str) -> O
         actor_id=inviter.id,
         organization_id=org.id,
     )
-    return row
+    org_id = org.id
+    invitee_id = invitee.id
+    db.commit()
+    return (
+        db.query(OrganizationMember)
+        .options(joinedload(OrganizationMember.user), joinedload(OrganizationMember.invited_by))
+        .filter(
+            OrganizationMember.organization_id == org_id,
+            OrganizationMember.user_id == invitee_id,
+        )
+        .one()
+    )
 
 
 def list_invites(db: Session, org: Organization) -> list[OrganizationInviteRead]:
@@ -549,6 +563,7 @@ def cancel_invite(db: Session, org: Organization, *, username: str) -> None:
     if invitee is None:
         raise InviteNotFoundError("Invite not found")
     db.delete(_locked_invitation(db, org, invitee.id, message="Invite not found"))
+    db.commit()
 
 
 def _locked_invitation(
@@ -572,10 +587,12 @@ def accept_invite(db: Session, org: Organization, *, user: User) -> None:
     row.role = "member"
     row.joined_at = datetime.now(UTC)
     notifications.notify_organization_invite_accepted(db, invite=row, member_id=user.id)
+    db.commit()
 
 
 def decline_invite(db: Session, org: Organization, *, user: User) -> None:
     db.delete(_locked_invitation(db, org, user.id))
+    db.commit()
 
 
 def _member_or_404(db: Session, org: Organization, username: str) -> OrganizationMember:
@@ -600,7 +617,9 @@ def change_role(
         _guard_last_manager(db, org, member)
     member.role = role
     db.flush()
-    return _member_read(member, manager_count=_live_manager_count(db, org.id))
+    result = _member_read(member, manager_count=_live_manager_count(db, org.id))
+    db.commit()
+    return result
 
 
 def remove_member(db: Session, org: Organization, *, actor: User, username: str) -> None:
@@ -611,3 +630,4 @@ def remove_member(db: Session, org: Organization, *, actor: User, username: str)
         require_manager(db, org, actor)
     _guard_last_manager(db, org, member)
     db.delete(member)
+    db.commit()

@@ -175,6 +175,36 @@ def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, c
     assert pkg_doc["events"][0]["id"] == ev["id"]
 
 
+def test_export_single_event_zip_bypasses_gzip_while_json_compresses(db, regular_user, conflict):
+    """Streamed .osa.zip bypasses GZipMiddleware and keeps Content-Length, while JSON compresses."""
+    created = _create_full_published_event(db, regular_user, conflict)
+    event_id = uuid.UUID(created["id"])
+    event = db.get(Event, event_id)
+    assert event is not None
+    # Ensure JSON body exceeds the 1000-byte GZip minimum_size threshold.
+    event.proof = f"{event.proof}<p>{'Matched road landmark along the northern ridge. ' * 30}</p>"
+    db.commit()
+
+    zip_resp = client.get(
+        f"/api/v1/events/{event_id}/osa?format=zip",
+        headers={"Accept-Encoding": "gzip"},
+    )
+    assert zip_resp.status_code == 200, zip_resp.text
+    assert zip_resp.headers["content-type"].startswith("application/zip")
+    assert "content-encoding" not in zip_resp.headers
+    assert "content-length" in zip_resp.headers
+    assert int(zip_resp.headers["content-length"]) == len(zip_resp.content)
+    osa.read_package(io.BytesIO(zip_resp.content))
+
+    json_resp = client.get(
+        f"/api/v1/events/{event_id}/osa",
+        headers={"Accept-Encoding": "gzip"},
+    )
+    assert json_resp.status_code == 200, json_resp.text
+    assert json_resp.headers.get("content-encoding") == "gzip"
+    osa.validate(json_resp.json())
+
+
 def test_export_single_event_visibility_and_exportability(
     db, regular_user, second_user, admin_user
 ):
@@ -1163,3 +1193,37 @@ def test_import_multipart_closes_all_uploaded_file_handles(regular_user, monkeyp
     )
     assert extra.status_code == 422
     assert closed_parts == [["wrong"], ["file", "extra"]]
+
+
+def test_export_zip_streams_multi_media_via_disk_temp_file_and_unlinks(
+    db, regular_user, conflict, monkeypatch
+):
+    from pathlib import Path
+
+    from app.services.osa import export as export_mod
+
+    created = _create_full_published_event(db, regular_user, conflict, title="Streamed ZIP test")
+    event_id = created["id"]
+
+    created_paths: list[Path] = []
+    real_writer = export_mod.write_osa_zip_to_temp_file
+
+    def _spy_writer(*args, **kwargs):
+        path = real_writer(*args, **kwargs)
+        created_paths.append(path)
+        assert path.exists()
+        return path
+
+    monkeypatch.setattr(export_mod, "write_osa_zip_to_temp_file", _spy_writer)
+
+    resp = client.get(f"/api/v1/events/{event_id}/osa?format=zip")
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"].startswith("application/zip")
+    assert resp.headers["content-disposition"] == f'attachment; filename="event-{event_id}.osa.zip"'
+    assert len(created_paths) == 1
+    assert not created_paths[0].exists()
+
+    pkg_doc = osa.read_package(io.BytesIO(resp.content))
+    assert pkg_doc["events"][0]["id"] == event_id
+    assert pkg_doc["sources"][0]["media"]["sha256"]
+    assert pkg_doc["events"][0]["proof"]["media"][0]["sha256"]

@@ -63,8 +63,8 @@ _EVENT_CLEANUP_LOADS = (
 )
 
 
-def _purge_events(db: Session, events: list[Event]) -> tuple[list[StoredObject], list[uuid.UUID]]:
-    """Collect stored objects & source ids of ``events``, delete the events, and flush."""
+def _purge_events(db: Session, events: list[Event]) -> list[StoredObject]:
+    """Collect stored objects of ``events``, delete the events, flush, and purge their sources."""
     objects: list[StoredObject] = []
     source_ids: list[uuid.UUID] = []
     for geo in events:
@@ -73,7 +73,9 @@ def _purge_events(db: Session, events: list[Event]) -> tuple[list[StoredObject],
     for geo in events:
         db.delete(geo)
     db.flush()
-    return objects, source_ids
+    # Cascade case links and media off hard-deleted events so erased sources cannot resurface.
+    delete_orphan_sources(db, source_ids, preserve_case_links=False)
+    return objects
 
 
 def search_users(db: Session, *, query: str, limit: int = 20) -> list[User]:
@@ -176,7 +178,7 @@ def hard_delete_event(
         raise EventNotFoundError("Event not found")
 
     title = geo.title
-    objects, source_ids = _purge_events(db, [geo])
+    objects = _purge_events(db, [geo])
     result = AdminEventDeleteResponse(
         event_id=event_id, title=title, mode="hard", media_count=len(objects)
     )
@@ -185,7 +187,6 @@ def hard_delete_event(
         "title": title,
         "media_count": len(objects),
     }
-    delete_orphan_sources(db, source_ids)
     log_admin_event(db, actor_id=actor_id, action=ACTION_EVENT_HARD_DELETED, target=target)
     db.commit()
     points_cache.invalidate()
@@ -317,9 +318,7 @@ def hard_delete_user(
     objects.extend(case_source_objects)
     avatar_key = avatar_key_of(user.avatar_url)
 
-    event_stored, event_source_ids = _purge_events(db, deleted_events)
-    objects.extend(event_stored)
-    source_ids = [*case_source_ids, *event_source_ids]
+    objects.extend(_purge_events(db, deleted_events))
 
     result = AdminUserDeleteResponse(
         user_id=user.id,
@@ -344,7 +343,7 @@ def hard_delete_user(
     )
     db.delete(user)
     db.flush()
-    delete_orphan_sources(db, source_ids)
+    delete_orphan_sources(db, case_source_ids)
 
     log_admin_event(db, actor_id=actor_id, action=ACTION_USER_HARD_DELETED, target=target)
     db.commit()
@@ -373,7 +372,7 @@ def purge_detected_events(
         .all()
     )
     username = user.username
-    objects, source_ids = _purge_events(db, detections)
+    objects = _purge_events(db, detections)
 
     result = AdminPurgeDetectedResponse(
         user_id=user.id,
@@ -381,7 +380,6 @@ def purge_detected_events(
         deleted_events=len(detections),
         media_count=len(objects),
     )
-    delete_orphan_sources(db, source_ids)
     log_admin_event(
         db,
         actor_id=actor_id,

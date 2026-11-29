@@ -303,7 +303,7 @@ def attach_evidence_and_commit(
         db,
         dropped + (removed or []),
         context=f"{sweep_context} (removed files)",
-        keep=displayed_proof_srcs(event.proof),
+        keep=displayed_srcs,
     )
 
 

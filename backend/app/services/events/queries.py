@@ -10,7 +10,6 @@ from datetime import UTC, date
 from typing import Any
 
 import orjson
-from fastapi import HTTPException
 from geoalchemy2 import Geography
 from geoalchemy2.functions import ST_X, ST_Y
 from sqlalchemy import ColumnElement, cast, func, not_, or_, tuple_
@@ -18,6 +17,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.cache import points_cache
 from app.core.urls import normalised_host
+from app.errors import EventNotFoundError
 from app.models.event import (
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
@@ -107,8 +107,13 @@ _POSSIBLE_DUPLICATES_RADIUS_M = 500.0
 
 def _or_404(geo: Event | None) -> Event:
     if geo is None:
-        raise HTTPException(status_code=404, detail="Event not found")
+        raise EventNotFoundError("Event not found")
     return geo
+
+
+def reload_event_detail(db: Session, event_id: uuid.UUID) -> Event:
+    """Reload one event with every relationship ``build_event_read`` accesses."""
+    return db.query(Event).options(*DETAIL_LOADS).filter(Event.id == event_id).one()
 
 
 def readable_events(current_user: User | None) -> tuple[ColumnElement[bool], ...]:

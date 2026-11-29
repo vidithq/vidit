@@ -128,14 +128,20 @@ def list_invites(db: Session, *, geo: Event, viewer: User) -> list[EventGeolocat
     return query.order_by(EventGeolocator.invited_at).all()
 
 
-def invite(db: Session, *, geo: Event, owner: User, username: str) -> EventGeolocator:
-    """Invite ``username`` to share the credit of ``geo`` and notify them. A former
+def invite(db: Session, *, event_id: uuid.UUID, owner: User, username: str) -> EventGeolocator:
+    """Invite ``username`` to share the credit of ``event_id`` and notify them. A former
     geolocator's row turns ``invited`` and keeps ``departed_at``."""
-    geo = lock_live_event(db, geo.id)
+    geo = lock_live_event(db, event_id)
     ensure_owner(geo, owner)
     row = _stage_invite(db, geo=geo, username=username)
+    invitee_id = row.user_id
     db.commit()
-    return row
+    return (
+        db.query(EventGeolocator)
+        .options(joinedload(EventGeolocator.user))
+        .filter(EventGeolocator.event_id == event_id, EventGeolocator.user_id == invitee_id)
+        .one()
+    )
 
 
 def invite_on_publish(db: Session, *, geo: Event, usernames: Sequence[str]) -> None:
@@ -189,9 +195,9 @@ def _stage_invite(db: Session, *, geo: Event, username: str) -> EventGeolocator:
     return row
 
 
-def withdraw(db: Session, *, geo: Event, owner: User, username: str) -> None:
+def withdraw(db: Session, *, event_id: uuid.UUID, owner: User, username: str) -> None:
     """Withdraw the owner's pending invitation of ``username``."""
-    geo = lock_live_event(db, geo.id)
+    geo = lock_live_event(db, event_id)
     ensure_owner(geo, owner)
     invitee = get_live_by_username(db, username)
     if invitee is None:
@@ -209,11 +215,11 @@ def _end_invitation(db: Session, row: EventGeolocator) -> None:
         db.delete(row)
 
 
-def accept(db: Session, *, geo: Event, user: User) -> None:
+def accept(db: Session, *, event_id: uuid.UUID, user: User) -> None:
     """Turn ``user``'s pending invitation into geolocator credit, in one transaction. The open
     approval requests asking ``user`` to approve the event go, since a geolocator cannot approve it.
     Once the event left ``geolocated`` the invitation stays, and declining it still works."""
-    geo = lock_live_event(db, geo.id)
+    geo = lock_live_event(db, event_id)
     invitation = _invite_row(db, geo.id, user.id)
     _require_published(geo)
     invitation.state = "active"
@@ -229,9 +235,9 @@ def accept(db: Session, *, geo: Event, user: User) -> None:
     db.commit()
 
 
-def decline(db: Session, *, geo: Event, user: User) -> None:
+def decline(db: Session, *, event_id: uuid.UUID, user: User) -> None:
     """Drop ``user``'s pending invitation."""
-    geo = lock_live_event(db, geo.id)
+    geo = lock_live_event(db, event_id)
     _end_invitation(db, _invite_row(db, geo.id, user.id))
     db.commit()
 
@@ -251,8 +257,8 @@ def delete_approvals_on_join(db: Session, *, geo: Event, user: User) -> None:
     )
 
 
-def remove(db: Session, *, geo: Event, actor: User, username: str) -> None:
-    """Take ``username``'s credit off ``geo``: the owner removes a co-geolocator, or one leaves.
+def remove(db: Session, *, event_id: uuid.UUID, actor: User, username: str) -> None:
+    """Take ``username``'s credit off ``event_id``: the owner removes a co-geolocator, or one leaves.
 
     The owner cannot leave (409 ``owner_cannot_leave``); anyone else removing someone else is
     403. A removed analyst's cases drop the event in the same transaction, since a
@@ -262,7 +268,7 @@ def remove(db: Session, *, geo: Event, actor: User, username: str) -> None:
     daily cap. The owner's removal notifies the analyst
     removed.
     """
-    geo = lock_live_event(db, geo.id)
+    geo = lock_live_event(db, event_id)
     target = db.query(User).filter(User.username == username).first()
     credit = _state(db, geo.id, target.id) if target is not None else None
     if target is None or credit is None or credit.state != "active":

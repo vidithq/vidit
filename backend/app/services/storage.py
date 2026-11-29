@@ -4,7 +4,7 @@ import os
 import shutil
 import tempfile
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, NamedTuple, Protocol
@@ -138,6 +138,7 @@ class Storage(Protocol):
     def key_from_url(self, url: str) -> str | None: ...
     def delete_many(self, keys: list[str]) -> None: ...
     def get_to_path(self, key: str, dest: Path) -> None: ...
+    def iter_chunks(self, key: str, chunk_size: int = 64 * 1024) -> Iterator[bytes]: ...
     def presign_staging_upload(
         self, key: str, *, max_bytes: int, content_type: str
     ) -> PresignedUpload: ...
@@ -202,13 +203,18 @@ class LocalStorage:
 
     def head_size(self, key: str) -> int | None:
         try:
-            path = self._path(key)
+            path = self._resolve(key)
         except ValueError:
             return None
         return path.stat().st_size if path.is_file() else None
 
     def get_to_path(self, key: str, dest: Path) -> None:
-        shutil.copyfile(self._path(key), dest)
+        shutil.copyfile(self._resolve(key), dest)
+
+    def iter_chunks(self, key: str, chunk_size: int = 64 * 1024) -> Iterator[bytes]:
+        with self._resolve(key).open("rb") as fh:
+            while chunk := fh.read(chunk_size):
+                yield chunk
 
 
 class S3Storage:
@@ -284,6 +290,14 @@ class S3Storage:
     def get_to_path(self, key: str, dest: Path) -> None:
         """Stream the object to ``dest``; staged zips (4 GB guard) cannot be buffered."""
         self.client.download_file(self.bucket, key, str(dest))
+
+    def iter_chunks(self, key: str, chunk_size: int = 64 * 1024) -> Iterator[bytes]:
+        response = self.client.get_object(Bucket=self.bucket, Key=key)
+        body = response["Body"]
+        try:
+            yield from body.iter_chunks(chunk_size=chunk_size)
+        finally:
+            body.close()
 
     def presign_staging_upload(
         self, key: str, *, max_bytes: int, content_type: str

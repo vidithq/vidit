@@ -37,6 +37,11 @@ class InviteCodeUsedError(CodedError):
     status_code = 409
 
 
+class InviteCodeNotFoundError(CodedError):
+    code = "invite_code_not_found"
+    status_code = 404
+
+
 def invite_code_status(invite: InviteCode) -> InviteCodeStatus:
     """``active``, or the reason the code is not. Revocation outranks expiry outranks
     exhaustion."""
@@ -252,12 +257,12 @@ def revoke_invite_code(
     actor_id: uuid.UUID,
     invite_code_id: uuid.UUID | None = None,
     invite: InviteCode | None = None,
-) -> InviteCode | None:
+) -> InviteCode:
     if invite is None:
         assert invite_code_id is not None
         invite = lock_row(db, InviteCode, InviteCode.id == invite_code_id).first()
     if invite is None:
-        return None
+        raise InviteCodeNotFoundError("Invite code not found")
     # Idempotent: keep the original ``revoked_at`` and skip the audit append.
     if invite.revoked_at is not None:
         return invite
@@ -277,11 +282,11 @@ def delete_invite_code(
     *,
     actor_id: uuid.UUID,
     invite_code_id: uuid.UUID,
-) -> bool:
-    """False when the id is unknown. A redeemed code is the account's origin record."""
+) -> None:
+    """Drop an unused invite code; 404 when unknown, 409 once redeemed."""
     invite = lock_row(db, InviteCode, InviteCode.id == invite_code_id).first()
     if invite is None:
-        return False
+        raise InviteCodeNotFoundError("Invite code not found")
     if invite.used_by_id is not None:
         raise InviteCodeUsedError("A redeemed invite code cannot be deleted")
     log_admin_event(
@@ -292,4 +297,3 @@ def delete_invite_code(
     )
     db.delete(invite)
     db.commit()
-    return True

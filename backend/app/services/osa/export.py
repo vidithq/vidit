@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import importlib.metadata
 import json
 import logging
 import math
 import mimetypes
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -20,11 +20,11 @@ import osa
 from botocore.exceptions import ClientError
 from sqlalchemy import or_
 from sqlalchemy.orm import Query as SAQuery
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.core.urls import safe_link_href
-from app.models.case import Case, CaseEvent, CaseSource
+from app.models.case import Case, CaseEvent
 from app.models.conflict import Conflict
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, STATUS_GEOLOCATED, Event
 from app.models.media import Media
@@ -56,15 +56,15 @@ from app.services.event_filters import (
     parse_bbox,
     visible_events,
 )
-from app.services.events.queries import DETAIL_LOADS, SOURCE_RELATIONS, readable_events
+from app.services.events.queries import DETAIL_LOADS, readable_events
 from app.services.sanitize import extract_image_srcs
 from app.services.source_archive import provider_of as snapshot_provider
-from app.services.storage import content_type_of_key, get_storage, read_stored_bytes
+from app.services.storage import Storage, content_type_of_key, get_storage
 
 from .errors import EventNotExportableError, NoExportableEventsError, SourceNotExportableError
 from .extensions import merge_extensions, split_osa_extensions
 from .markdown import html_to_osa_markdown
-from .package import build_osa_zip
+from .package import MediaStreamError, write_osa_zip_to_temp_file
 
 logger = logging.getLogger(__name__)
 
@@ -91,11 +91,12 @@ PRODUCER_VERSION = _producer_version()
 
 @dataclass(frozen=True)
 class ExportPayload:
-    """Serialized HTTP export payload ready for a FastAPI ``Response``."""
+    """Serialized HTTP export payload ready for a FastAPI ``Response`` or ``FileResponse``."""
 
-    content: bytes
     media_type: str
     filename: str
+    content: bytes | None = None
+    file_path: Path | None = None
 
 
 def format_instant(value: datetime) -> str:
@@ -596,6 +597,7 @@ def build_osa_document(
     events: Sequence[Event] = (),
     cases: Sequence[tuple[Case, Sequence[Event]]] = (),
     sources: Sequence[Source] = (),
+    allowed_case_source_ids: Collection[uuid.UUID] | None = None,
     created_at: datetime | None = None,
 ) -> tuple[dict[str, Any], dict[str, tuple[Media, str]]]:
     """Assemble and validate an OSA 0.5.0 document from loaded ORM records."""
@@ -648,6 +650,8 @@ def build_osa_document(
         case_source_refs: list[dict[str, Any]] = []
         seen_case_sources: set[str] = set()
         for cs in sorted(case.case_sources, key=lambda item: (item.position, item.source_id)):
+            if allowed_case_source_ids is not None and cs.source_id not in allowed_case_source_ids:
+                continue
             src_doc = _serialize_source(cs.source, media_index=media_index)
             if src_doc is None:
                 continue
@@ -698,26 +702,28 @@ def build_osa_document(
     return document, media_index
 
 
-def collect_media_bytes(
+def _media_stream_for_key(storage: Storage, key: str) -> Callable[[], Iterator[bytes]]:
+    def _open() -> Iterator[bytes]:
+        try:
+            yield from storage.iter_chunks(key)
+        except (FileNotFoundError, OSError, ValueError, ClientError) as exc:
+            logger.warning("Skipping missing stored media %s during OSA zip export: %s", key, exc)
+            raise MediaStreamError(str(exc)) from exc
+
+    return _open
+
+
+def _build_media_streams(
     media_index: Mapping[str, tuple[Media, str]],
-) -> dict[str, tuple[bytes, str]]:
-    """Load stored bytes for exported media objects whose digest matches their stored file."""
+) -> dict[str, tuple[Callable[[], Iterator[bytes]], str]]:
     storage = get_storage()
-    loaded: dict[str, tuple[bytes, str]] = {}
+    streams: dict[str, tuple[Callable[[], Iterator[bytes]], str]] = {}
     for sha256, (media, mime) in media_index.items():
         key = storage.key_from_url(media.storage_url)
         if key is None:
             continue
-        try:
-            data = read_stored_bytes(key)
-        except (FileNotFoundError, OSError, ClientError) as exc:
-            logger.warning("Skipping missing stored media %s during OSA zip export: %s", key, exc)
-            continue
-        if hashlib.sha256(data).hexdigest() != sha256:
-            logger.warning("Skipping media %s during OSA zip export: sha256 mismatch", key)
-            continue
-        loaded[sha256] = (data, mime)
-    return loaded
+        streams[sha256] = (_media_stream_for_key(storage, key), mime)
+    return streams
 
 
 def _encode_export(
@@ -728,17 +734,17 @@ def _encode_export(
     stem: str,
 ) -> ExportPayload:
     if fmt == "zip":
-        data = build_osa_zip(document, collect_media_bytes(media_index))
+        zip_path = write_osa_zip_to_temp_file(document, _build_media_streams(media_index))
         return ExportPayload(
-            content=data,
             media_type="application/zip",
             filename=f"{stem}.osa.zip",
+            file_path=zip_path,
         )
     data = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     return ExportPayload(
-        content=data,
         media_type="application/json",
         filename=f"{stem}.osa.json",
+        content=data,
     )
 
 
@@ -822,18 +828,7 @@ def export_single_case(
     fmt: OsaExportFormat,
 ) -> ExportPayload:
     """Export one case, its exportable events, and its collected sources as OSA 0.5.0."""
-    resolved = cases_service.resolve_case(db, case_id=case_id, viewer=viewer)
-    case = (
-        db.query(Case)
-        .options(
-            joinedload(Case.owner),
-            selectinload(Case.case_sources)
-            .joinedload(CaseSource.source)
-            .options(*SOURCE_RELATIONS),
-        )
-        .filter(Case.id == resolved.id)
-        .one()
-    )
+    case = cases_service.resolve_case(db, case_id=case_id, viewer=viewer)
     is_owner_or_admin = viewer is not None and (viewer.is_admin or case.owner_id == viewer.id)
     event_query = (
         db.query(Event)
@@ -844,7 +839,13 @@ def export_single_case(
     if not is_owner_or_admin:
         event_query = event_query.filter(Event.status == STATUS_GEOLOCATED)
     case_events = event_query.order_by(*cases_service.chronological_key()).all()
-    document, media_index = build_osa_document(cases=[(case, case_events)])
+    visible_case_source_ids = cases_service.visible_source_ids(
+        db, [cs.source_id for cs in case.case_sources], viewer
+    )
+    document, media_index = build_osa_document(
+        cases=[(case, case_events)],
+        allowed_case_source_ids=visible_case_source_ids,
+    )
     return _encode_export(document, media_index, fmt=fmt, stem=f"case-{case.id}")
 
 

@@ -38,8 +38,9 @@ def invite_geolocator(
     db: DB,
 ):
     """Invite an analyst to share this published event's credit (owner only)."""
-    geo = resolve_live_event(db, event_id)
-    return geolocator_credit.invite(db, geo=geo, owner=current_user, username=body.username)
+    return geolocator_credit.invite(
+        db, event_id=event_id, owner=current_user, username=body.username
+    )
 
 
 @router.delete(
@@ -51,8 +52,7 @@ def withdraw_geolocator_invite(
     request: Request, event_id: uuid.UUID, username: str, current_user: CurrentUser, db: DB
 ) -> None:
     """Withdraw a pending invitation (owner only)."""
-    geo = resolve_live_event(db, event_id)
-    geolocator_credit.withdraw(db, geo=geo, owner=current_user, username=username)
+    geolocator_credit.withdraw(db, event_id=event_id, owner=current_user, username=username)
 
 
 @router.post("/{event_id}/geolocator-invites/accept", status_code=status.HTTP_204_NO_CONTENT)
@@ -61,8 +61,7 @@ def accept_geolocator_invite(
     request: Request, event_id: uuid.UUID, current_user: CurrentUser, db: DB
 ) -> None:
     """Accept your invitation: you join this event's geolocators."""
-    geo = resolve_live_event(db, event_id)
-    geolocator_credit.accept(db, geo=geo, user=current_user)
+    geolocator_credit.accept(db, event_id=event_id, user=current_user)
 
 
 @router.post("/{event_id}/geolocator-invites/decline", status_code=status.HTTP_204_NO_CONTENT)
@@ -71,8 +70,7 @@ def decline_geolocator_invite(
     request: Request, event_id: uuid.UUID, current_user: CurrentUser, db: DB
 ) -> None:
     """Decline your invitation."""
-    geo = resolve_live_event(db, event_id)
-    geolocator_credit.decline(db, geo=geo, user=current_user)
+    geolocator_credit.decline(db, event_id=event_id, user=current_user)
 
 
 @router.delete(
@@ -84,5 +82,4 @@ def remove_geolocator(
     request: Request, event_id: uuid.UUID, username: str, current_user: CurrentUser, db: DB
 ) -> None:
     """Take a co-geolocator's credit off this event: the owner removes one, or you leave."""
-    geo = resolve_live_event(db, event_id)
-    geolocator_credit.remove(db, geo=geo, actor=current_user, username=username)
+    geolocator_credit.remove(db, event_id=event_id, actor=current_user, username=username)

@@ -60,10 +60,9 @@ def create_approval_request(
 ) -> ApprovalRequestRead:
     """Ask an analyst or an organization to approve the live version of a published event you
     geolocated."""
-    geo = resolve_live_event(db, event_id)
     row = approval_requests.request_approval(
         db,
-        geo=geo,
+        event_id=event_id,
         requester=current_user,
         username=body.username,
         organization=body.organization,
@@ -83,6 +82,5 @@ def decline_approval_request(
     db: DB,
 ) -> ApprovalRequestRead:
     """Decline an approval request addressed to you, or to an organization you belong to."""
-    geo = resolve_live_event(db, event_id)
-    row = approval_requests.decline(db, geo=geo, request_id=request_id, user=current_user)
+    row = approval_requests.decline(db, event_id=event_id, request_id=request_id, user=current_user)
     return approval_requests.build_read(row)

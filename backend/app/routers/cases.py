@@ -53,7 +53,7 @@ def create_case(
         event_ids=body.event_ids,
         source_ids=body.source_ids,
     )
-    return cases_service.build_case_detail(db, case)
+    return cases_service.build_case_detail(db, case, viewer=current_user)
 
 
 # Ahead of the ``/{case_id}`` reads (see ``routers/events/item.py``).
@@ -99,7 +99,7 @@ def get_case(
 ) -> CaseDetail:
     """One case's header, OSA metadata, and collected sources."""
     case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
-    return cases_service.build_case_detail(db, case)
+    return cases_service.build_case_detail(db, case, viewer=current_user)
 
 
 @router.patch("/{case_id}", response_model=CaseDetail)
@@ -112,25 +112,23 @@ def update_case(
     current_user: CurrentUser,
 ) -> CaseDetail:
     """Write your case's title, description, and optional collected sources (owner only, else 403)."""
-    case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
     updated = cases_service.update_case_details(
         db,
-        case=case,
+        case_id=case_id,
         user=current_user,
         title=body.title,
         description=body.description,
         fields_set=set(body.model_fields_set),
         source_ids=body.source_ids,
     )
-    return cases_service.build_case_detail(db, updated)
+    return cases_service.build_case_detail(db, updated, viewer=current_user)
 
 
 @router.delete("/{case_id}", status_code=status.HTTP_204_NO_CONTENT)
 @limiter.limit("30/minute")
 def delete_case(request: Request, case_id: uuid.UUID, db: DB, current_user: CurrentUser) -> None:
     """Drop your case (owner only)."""
-    case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
-    cases_service.delete_case(db, case=case, user=current_user)
+    cases_service.delete_case(db, case_id=case_id, user=current_user)
 
 
 @router.post("/{case_id}/sources", response_model=SourceRead, status_code=status.HTTP_201_CREATED)
@@ -143,10 +141,9 @@ def add_source_to_case(
     current_user: CurrentUser,
 ) -> SourceRead:
     """Attach an existing source or create a new collected source on your case."""
-    case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
     source = cases_service.add_source(
         db,
-        case=case,
+        case_id=case_id,
         user=current_user,
         source_id=body.source_id,
         source_spec=body.source,
@@ -165,8 +162,7 @@ def remove_source_from_case(
     current_user: CurrentUser,
 ) -> None:
     """Detach one collected source from your case (owner only)."""
-    case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
-    cases_service.remove_source(db, case=case, source_id=source_id, user=current_user)
+    cases_service.remove_source(db, case_id=case_id, source_id=source_id, user=current_user)
 
 
 @router.get("/{case_id}/events", response_model=list[EventList])
@@ -210,10 +206,9 @@ def add_events_to_case(
     current_user: CurrentUser,
 ) -> CaseBulkAddResult:
     """Put many of your events on one of your cases, by id or by search, in one write."""
-    case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
     outcome = cases_service.add_events(
         db,
-        case=case,
+        case_id=case_id,
         user=current_user,
         event_ids=body.event_ids,
         match=body.match,
@@ -238,8 +233,7 @@ def add_event_to_case(
     current_user: CurrentUser,
 ) -> None:
     """Put one of your events on one of your cases."""
-    case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
-    cases_service.add_event(db, case=case, event_id=event_id, user=current_user)
+    cases_service.add_event(db, case_id=case_id, event_id=event_id, user=current_user)
 
 
 @router.delete("/{case_id}/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -252,5 +246,4 @@ def remove_event_from_case(
     current_user: CurrentUser,
 ) -> None:
     """Take one event off your case (owner only)."""
-    case = cases_service.resolve_case(db, case_id=case_id, viewer=current_user)
-    cases_service.remove_event(db, case=case, event_id=event_id, user=current_user)
+    cases_service.remove_event(db, case_id=case_id, event_id=event_id, user=current_user)
