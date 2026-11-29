@@ -388,13 +388,16 @@ def _declared_shape(work: Detection | RequestDraft, has_footage: bool) -> list[_
     return shape
 
 
-def _import_sources(detection: Detection, source_media: Media | None) -> list[EventSource]:
+def _import_sources(
+    detection: Detection, source_media: Media | None, *, owner_id: uuid.UUID
+) -> list[EventSource]:
     """The event-source links a detection declares, the footage on the declared one."""
     links = [
         EventSource(
             role=role,
             position=position,
             source=Source(
+                owner_id=owner_id,
                 capture_device=capture_device,
                 title=title,
                 links=[SourceLink(url=url, posted_at=posted_at) for url, posted_at in urls],
@@ -460,7 +463,7 @@ def _persist_one(
 
         source_media, proof_image_urls = _store_media(db, geo, resolved, uploaded_keys)
         # Mirrors and context links already normalized and capped by the resolution.
-        geo.event_sources = _import_sources(detection, source_media)
+        geo.event_sources = _import_sources(detection, source_media, owner_id=owner.id)
         if proof_image_urls:
             geo.proof = html_from_text(detection.proof_text, image_srcs=proof_image_urls)
         db.commit()
@@ -594,7 +597,7 @@ def _upsert_one(
                 row.event_sources = []
                 db.flush()
                 delete_orphan_sources(db, old_source_ids)
-                row.event_sources = _import_sources(detection, copy)
+                row.event_sources = _import_sources(detection, copy, owner_id=row.owner_id)
                 changed = True
         else:
             replaced = media_objects(stored)
@@ -606,7 +609,7 @@ def _upsert_one(
             db.flush()
             delete_orphan_sources(db, old_source_ids)
             source_media, proof_image_urls = _store_media(db, row, resolved, uploaded_keys)
-            row.event_sources = _import_sources(detection, source_media)
+            row.event_sources = _import_sources(detection, source_media, owner_id=row.owner_id)
             changed = True
         proof = html_from_text(detection.proof_text, image_srcs=proof_image_urls)
         if row.proof != proof:

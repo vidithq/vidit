@@ -584,7 +584,7 @@ def import_osa_payload(
                 source = existing_src
                 sources_reused += 1
             else:
-                source = Source(osa_id=src_uuid)
+                source = Source(osa_id=src_uuid, owner_id=current_user.id)
                 db.add(source)
                 sources_created += 1
 

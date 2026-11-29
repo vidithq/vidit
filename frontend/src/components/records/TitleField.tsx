@@ -15,7 +15,8 @@ interface TitleFieldProps {
   form?: string;
   label?: string;
   placeholder?: string;
-  concept?: Concept;
+  concept?: Concept | null;
+  required?: boolean;
   maxLength?: number;
 }
 
@@ -31,6 +32,7 @@ export function TitleField({
   label = "Title",
   placeholder = "Title, e.g. Strike on ammunition depot, Donetsk",
   concept = "title",
+  required = true,
   maxLength = EVENT_TITLE_MAX_LEN,
 }: TitleFieldProps) {
   return (
@@ -41,7 +43,7 @@ export function TitleField({
       <Textarea
         id="title"
         rows={1}
-        required
+        required={required}
         form={form}
         maxLength={maxLength}
         value={value}
@@ -60,7 +62,7 @@ export function TitleField({
           "-my-[5px] -ml-[13px] min-w-0 flex-1 resize-none py-1 field-sizing-content sm:text-xl",
         )}
       />
-      <FieldHelp concept={concept} />
+      {concept !== null && <FieldHelp concept={concept} />}
     </div>
   );
 }

@@ -18,6 +18,7 @@ describe("filter labels", () => {
       "Geolocated",
       "Sites",
       "Cases",
+      "Sources",
       "Analysts",
       "Organizations",
     ]);

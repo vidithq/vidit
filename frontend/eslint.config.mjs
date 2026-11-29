@@ -317,6 +317,7 @@ const config = [
       "src/components/organizations/**/*.{ts,tsx}",
       "src/app/sites/**/*.{ts,tsx}",
       "src/app/cases/**/*.{ts,tsx}",
+      "src/app/sources/**/*.{ts,tsx}",
       "src/app/organizations/**/*.{ts,tsx}",
     ],
     rules: restrictImports({ patterns: NON_EVENT_RECORD_PATTERNS }),

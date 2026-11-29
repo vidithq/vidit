@@ -58,6 +58,7 @@ from app.models.event import (
     STATUS_REQUESTED,
     Event,
 )
+from app.models.media import Media
 from app.models.organization import Organization
 from app.models.site import Site
 from app.models.source import EventSource, Source, SourceLink
@@ -84,6 +85,7 @@ from app.services.events.queries import CREDIT_LOAD
 from app.services.geolocator_credit import live_geolocators
 from app.services.pagination import encode_ranked_cursor
 from app.services.sites.reads import last_sources, live_sources, site_images, visible_sites
+from app.services.sources import SOURCE_ITEM_LOADS, build_source_list_items, public_sources_criteria
 from app.services.thumbnails import pick_thumbnail, thumbnail_loads
 
 # ``ts_headline`` sentinels: STX / ETX, not an ASCII marker like ``[[HL]]``,
@@ -318,10 +320,11 @@ SEARCH_TYPES: tuple[str, ...] = get_args(SearchType)
 
 # The filters each type other than ``event`` answers. ``status`` narrows events alone and never
 # drops another type; any other active filter drops a type that does not answer it. Mirrored by
-# ``frontend/src/components/filters/model.ts::KIND_DIMENSIONS``; change both.
+# ``frontend/src/lib/filters.ts::KIND_DIMENSIONS``; change both.
 _TYPE_FILTERS: dict[str, tuple[str, ...]] = {
     "site": ("status", "author"),
     "case": ("status", "author", "tag"),
+    "source": ("status", "author", "tag", "capture_device", "media"),
     "user": ("status",),
     "organization": ("status",),
 }
@@ -436,6 +439,45 @@ def _case_candidates(parsed: _Query | None, filters: EventFilters) -> Select[Any
     return select(*_candidate("case", Case.id, rank, Case.created_at)).where(*criteria)
 
 
+def _source_tsvector():
+    """Expression-tree-equal to ``ix_sources_search_fts``."""
+    return func.to_tsvector(_TS_CONFIG, func.coalesce(Source.title, literal_column("''")))
+
+
+def _source_candidates(parsed: _Query | None, query: str, filters: EventFilters) -> Select[Any]:
+    """Publicly visible non-site sources matching ``query`` (title FTS or URL substring) and
+    applicable filters."""
+    criteria: list[ColumnElement[bool]] = [*public_sources_criteria(None)]
+    if filters.author:
+        criteria.append(Source.owner.has(owner_username_matches(filters.author)))
+    if filters.tag:
+        criteria.append(Source.tags.any(Tag.name.in_(filters.tag)))
+    if filters.capture_device:
+        criteria.append(Source.capture_device.in_(filters.capture_device))
+    if filters.media:
+        criteria.append(Source.media.has(Media.kind.in_(filters.media)))
+    rank: ColumnElement[Any] = _NO_RANK
+    if parsed is not None:
+        match = _source_tsvector().op("@@")(_tsquery(parsed.typed))
+        needle = _url_needle(query)
+        criteria.append(
+            or_(match, Source.links.any(SourceLink.url.icontains(needle, autoescape=True)))
+            if needle is not None
+            else match
+        )
+        rank = _rank(_source_tsvector(), parsed)
+    return select(*_candidate("source", Source.id, rank, Source.created_at)).where(*criteria)
+
+
+def _browse_sources(types: frozenset[str], filters: EventFilters) -> bool:
+    """Explicitly selecting ``type=source`` browses sources even with an empty query."""
+    return (
+        "source" in types
+        and types != frozenset(SEARCH_TYPES)
+        and not filters.active_beyond(*_TYPE_FILTERS["source"])
+    )
+
+
 def _user_candidates(parsed: _Query, query: str) -> Select[Any]:
     """Live analysts matching on their username and bio, or whose username a word of the query
     names exactly (:func:`_handle_candidates`), which ranks first."""
@@ -475,6 +517,8 @@ def _candidates(
         selects.append(_site_candidates(parsed, filters))
     if offered("case"):
         selects.append(_case_candidates(parsed, filters))
+    if offered("source") or _browse_sources(types, filters):
+        selects.append(_source_candidates(parsed, query, filters))
     if parsed is not None and offered("user"):
         selects.append(_user_candidates(parsed, query))
     if parsed is not None and offered("organization"):
@@ -486,7 +530,7 @@ def _union(
     db: Session, *, query: str, types: frozenset[str], filters: EventFilters
 ) -> tuple[Subquery | None, _Query | None]:
     """Every candidate of ``types`` as one ``(type, id, rank, created_at)`` relation and parsed query."""
-    if not query and not filters.active:
+    if not query and not filters.active and not _browse_sources(types, filters):
         return None, None
     selects, parsed = _candidates(db, query=query, types=types, filters=filters)
     if not selects:
@@ -609,6 +653,7 @@ def _hydrate(
         "event": _event_hits,
         "site": _site_hits,
         "case": _case_hits,
+        "source": _source_hits,
         "user": _user_hits,
         "organization": _organization_hits,
     }
@@ -682,6 +727,25 @@ def _site_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list
 def _case_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list[dict]:
     cases = db.query(Case).options(joinedload(Case.owner)).filter(Case.id.in_(ids))
     return [{"type": "case", **read.model_dump()} for read in build_case_reads(db, list(cases))]
+
+
+def _source_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list[dict]:
+    rows = (
+        db.query(Source, _headline(Source.title, parsed).label("title_highlight"))
+        .options(*SOURCE_ITEM_LOADS)
+        .filter(Source.id.in_(ids))
+        .all()
+    )
+    sources = [source for source, _ in rows]
+    highlights = {source.id: title_highlight for source, title_highlight in rows}
+    return [
+        {
+            "type": "source",
+            **item.model_dump(),
+            "title_highlight": highlights[item.id],
+        }
+        for item in build_source_list_items(db, sources, viewer=None)
+    ]
 
 
 def _user_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list[dict]:

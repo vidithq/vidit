@@ -88,9 +88,18 @@ class Source(Base):
     site_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sites.id", ondelete="CASCADE"), index=True
     )
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    is_standalone: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    copied_from_source_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sources.id", ondelete="SET NULL")
+    )
     author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     note: Mapped[str | None] = mapped_column(Text)
     removed_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
+    hidden_at: Mapped[datetime | None]
     title: Mapped[str] = mapped_column(
         String(SOURCE_TITLE_MAX_LENGTH), default="", server_default=text("''")
     )
@@ -112,7 +121,8 @@ class Source(Base):
     )
     case_sources = relationship("CaseSource", back_populates="source", cascade="all, delete-orphan")
     cases = relationship("Case", secondary="case_sources", back_populates="sources", viewonly=True)
-    author = relationship("User")
+    author = relationship("User", foreign_keys=[author_id])
+    owner = relationship("User", foreign_keys=[owner_id])
     links = relationship(
         "SourceLink",
         back_populates="source",
@@ -140,7 +150,33 @@ class Source(Base):
             "site_id IS NOT NULL OR (author_id IS NULL AND note IS NULL AND removed_at IS NULL)",
             name="ck_sources_site_fields",
         ),
+        CheckConstraint(
+            "site_id IS NULL OR is_standalone IS FALSE",
+            name="ck_sources_site_not_standalone",
+        ),
         Index("ix_sources_author_id", "author_id", postgresql_where=text("author_id IS NOT NULL")),
+        Index("ix_sources_owner_id", "owner_id", postgresql_where=text("owner_id IS NOT NULL")),
+        Index(
+            "ix_sources_copied_from_source_id",
+            "copied_from_source_id",
+            postgresql_where=text("copied_from_source_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_sources_standalone_created",
+            "created_at",
+            "id",
+            postgresql_where=text(
+                "is_standalone IS TRUE AND deleted_at IS NULL AND hidden_at IS NULL"
+            ),
+        ),
+        Index(
+            "ix_sources_search_fts",
+            text(
+                "to_tsvector('simple_unaccent'::regconfig,"
+                " COALESCE(title, ''::character varying)::text)"
+            ),
+            postgresql_using="gin",
+        ),
     )
 
 

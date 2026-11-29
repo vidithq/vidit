@@ -292,8 +292,8 @@ flowchart LR
     l1 ~~~ l2 ~~~ l3
   end
 
-  payloads["`events, feed, search, sites, cases, detections`"]:::spec
-  adapters["`**components/items.tsx** (eventItem, siteItem, caseItem, searchHitItem, detectionItem)`"]:::shared
+  payloads["`events, feed, search, sites, cases, sources, detections`"]:::spec
+  adapters["`**components/items.tsx** (eventItem, siteItem, caseItem, sourceItem, searchHitItem, detectionItem)`"]:::shared
   item["`**Item** (ItemMedia, title, detail, state badge)`"]:::core
   variants["`**compact** (pickers, dialogs), **list** (pages), **card** (feed)`"]:::spec
 
@@ -342,7 +342,7 @@ Render every absolute http(s) URL through [`<OutboundLink>`](../frontend/src/com
 
 #### Source blocks
 
-Reading views render `<SourceBlock>` and forms render `<SourceEditor>` inside `<SourcesRow>`. `<SourceBlock>` renders the title (or position fallback) in a neutral `<SourceHeader>`, omits `Posted` when no link carries a post time, drops empty optional rows, and supports an optional stretched cover link with `z-20` interactive controls. Persisted blocks with links or media offer a compact OSA export menu in the card header, and `<ArchivedCopies>` shows an archive icon per link (accent when archived, muted when absent; never service logos). `<SourceEditor>` edits the title in `<SourceHeader>`, pairs Role and Capture device on one row, and uses `LinkListInput` to hide secondary columns and **Add a link** while a link row is blank.
+Reading views render `<SourceBlock>` and forms render `<SourceEditor>` inside `<SourcesRow>`. `<SourceBlock>` renders the title (or position fallback) in a neutral `<SourceHeader>`, omits `Posted` when no link carries a post time, drops empty optional rows, and links persisted non-site sources to `/sources/[id]` by default via a stretched cover link while keeping interactive controls at `z-20` (`linkToSource={false}` disables the link on `/sources/[id]` and site sources). Persisted blocks with links or media offer a compact OSA export menu in the card header (suppressed with `hideExport` where the page header owns export), and `<ArchivedCopies>` shows an archive icon per link (accent when archived, muted when absent; never service logos). `<SourceEditor>` edits the title in `<SourceHeader>` (or suppresses it with `hideTitleField` when `PageShell`'s `titleField` edits the title), pairs Role and Capture device on one row (`variant="standalone"` omits Role), and uses `LinkListInput` to hide secondary columns and **Add a link** while a link row is blank.
 
 ### Page chrome
 
@@ -513,7 +513,7 @@ flowchart TB
 
 ### Public profile
 
-[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, recent submissions). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `detected` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
+[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, sources, recent submissions). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `detected` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
 
 ### Organization page
 
@@ -526,6 +526,10 @@ A case groups one analyst's `geolocated` and `detected` events ordered by date. 
 ### Sites
 
 [`SiteBody`](../frontend/src/components/sites/SiteBody.tsx), [`SiteLocation`](../frontend/src/components/sites/SiteLocation.tsx), [`SiteEditForm`](../frontend/src/components/sites/SiteEditForm.tsx), and [`SiteSourceEditor`](../frontend/src/components/sites/SiteSourceEditor.tsx) compose `<RecordShell>`, `<SectionHeader>`, `<LocationCard>`, `<PublishActions>`, `<ShareControl>`, `<SourceBlock>`, `<SourceEditor>`, and `components/records/Version*` (`VersionSelector`, `VersionBanner`, `VersionHistory`, `VersionRow`). Only the owner edits a site or redraws contours; any signed-in analyst can file a dated satellite source.
+
+### Sources
+
+[`/sources/[id]`](../frontend/src/app/sources/[id]/page.tsx) reads publicly (while [`proxy.ts`](../frontend/src/proxy.ts) keeps `/sources/new` and `/sources/[id]/edit` behind auth) in a 65:35 `PageColumns` layout: the main column renders `<SourceBlock wide hideHeader hideExport linkToSource={false}>` with `SHA-256` and `Added` rows, and the sticky side column lists `Cited by` (events and cases, expandable past 5) and `Matching copies` (by media hash or normalized URL). Top-right `stickyActions` hold `ShareControl`, `OsaExportMenu`, Report for non-owners, and Edit plus `<ConfirmButton>` Delete for the owner. [`StandaloneSourceForm`](../frontend/src/components/sources/StandaloneSourceForm.tsx) composes `<PageShell column="reading">`, `<TitleField>`, and `<SourceEditor variant="standalone" hideTitleField wide>`, probing `POST /sources/probe` into a non-blocking `WARNING_CALLOUT`. [`SourcesSection`](../frontend/src/components/sources/SourcesSection.tsx) previews an analyst's sources on their profile.
 
 ### Requests board
 
@@ -562,7 +566,7 @@ ESLint enforces `action` or `icon` on every text `<Button>` and `<ActionIcon>` o
 
 ### Forms
 
-`/submit` opens a chooser (including `?mode=osa` import) backed by a draft across reloads. Events reuse [`useEventWrite`](../frontend/src/components/event-form/useEventWrite.ts) and [`PublishActions`](../frontend/src/components/records/PublishActions.tsx):
+`/submit` opens a chooser grouped under **Import** (`OSA file`, `Bulk import`, `From an X post`) and **Create** (`Geolocation`, `Request`, `Source`, `Site`, `Case`), backed by a draft across reloads. Events reuse [`useEventWrite`](../frontend/src/components/event-form/useEventWrite.ts) and [`PublishActions`](../frontend/src/components/records/PublishActions.tsx):
 
 ```mermaid
 flowchart TB

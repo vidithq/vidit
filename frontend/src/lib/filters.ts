@@ -236,6 +236,7 @@ export const KIND_DIMENSIONS: Record<
 > = {
   site: ["author"],
   case: ["tags", "author"],
+  source: ["tags", "captureDevice", "media", "author"],
   user: [],
   organization: [],
 };

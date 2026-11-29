@@ -224,7 +224,8 @@ erDiagram
         UUID id PK
         UUID event_id FK "nullable, NULL once the event is hard-deleted"
         UUID case_id FK "nullable, a second target"
-        UUID site_id FK "nullable, a third target; one target per row"
+        UUID site_id FK "nullable, a third target"
+        UUID source_id FK "nullable, a fourth target; one target per row"
         VARCHAR reason "illegal_content | graphic_not_flagged | copyright | privacy | other"
         TEXT details "nullable, capped at 2000 chars by the schema"
         UUID reporter_id FK "nullable, anonymous reports leave this NULL"
@@ -282,10 +283,15 @@ erDiagram
 
     sources {
         UUID id PK
+        UUID owner_id FK "nullable, non-site source owner"
         UUID site_id FK "nullable, the site that holds it"
         UUID author_id FK "nullable, a site source's analyst"
+        UUID copied_from_source_id FK "nullable, origin source when copied"
+        BOOLEAN is_standalone "published standalone source"
         TEXT note "nullable, a site source's note"
         TIMESTAMPTZ removed_at "nullable, a site source out of the live state"
+        TIMESTAMPTZ deleted_at "nullable, soft-delete"
+        TIMESTAMPTZ hidden_at "nullable, admin takedown"
         VARCHAR title "empty string for none"
         VARCHAR capture_device "nullable, one of the 8 OSA capture devices"
         TIMESTAMPTZ captured_at "nullable, when the media was captured"
@@ -548,6 +554,8 @@ erDiagram
     sources ||--o{ event_sources : "source_id"
     sites |o--o{ sources : "site_id"
     users |o--o{ sources : "author_id"
+    users |o--o{ sources : "owner_id"
+    sources |o--o{ sources : "copied_from_source_id"
     sources ||--o{ source_links : "source_id"
     sources ||--o{ source_tags : "source_id"
     tags ||--o{ source_tags : "tag_id"
@@ -572,6 +580,7 @@ erDiagram
     events |o--o{ content_reports : "event_id"
     cases |o--o{ content_reports : "case_id"
     sites |o--o{ content_reports : "site_id"
+    sources |o--o{ content_reports : "source_id"
     users |o--o{ content_reports : "reporter_id"
     users |o--o{ content_reports : "resolved_by_id"
     users ||--o{ cases : "owner_id"
@@ -615,7 +624,7 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 
 ### Cross-table constraints and non-obvious indexes
 
-- **Single-parent and single-target CHECKs:** `media` enforces `ck_media_one_parent` (`num_nonnulls(source_id, event_id) = 1`) so every stored file belongs either to a source or to an event proof body. `content_reports` enforces `ck_content_reports_one_target` (`num_nonnulls(event_id, case_id, site_id) <= 1`); allowing zero targets lets `ON DELETE SET NULL` preserve a report row after its target is hard-deleted, while API routes always set exactly one target on insert.
+- **Single-parent and single-target CHECKs:** `media` enforces `ck_media_one_parent` (`num_nonnulls(source_id, event_id) = 1`) so every stored file belongs either to a source or to an event proof body. `content_reports` enforces `ck_content_reports_one_target` (`num_nonnulls(event_id, case_id, site_id, source_id) <= 1`); allowing zero targets lets `ON DELETE SET NULL` preserve a report row after its target is hard-deleted, while API routes always set exactly one target on insert. `sources` enforces `ck_sources_site_not_standalone` (`site_id IS NULL OR is_standalone IS FALSE`) so site sources remain scoped to their site.
 - **Event lifecycle CHECKs:** `events` enforces status and origin integrity at the database level: `ck_events_status_valid`, `ck_events_origin_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, `ck_events_version_published` (`version_no = 0` iff `COALESCE(before_closed_status, status) IN ('requested', 'detected')`), and `ck_events_before_closed_status`.
 - **Unique partial indexes:**
   - `uq_events_owner_osa_id` and `uq_cases_owner_osa_id` on `(owner_id, osa_id) WHERE osa_id IS NOT NULL` keep OSA identifiers unique per owner while allowing multiple analysts to import independent copies of the same OSA record.
@@ -626,8 +635,8 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 - **Expression and full-text indexes coupled to query code:**
   - `ix_events_timeline_at_id` (partial expression index on `(feed_at, id)` for visible non-closed events) must match `models/event.py::feed_at` verbatim so PostgreSQL uses the index for `GET /feed`.
   - `ix_content_reports_queue` on `((resolved_at IS NOT NULL), created_at DESC, id DESC)` must match the admin moderation queue `ORDER BY`.
-  - GIN full-text indexes on `users`, `cases`, `organizations`, and `events` use `to_tsvector('simple_unaccent', ...)` expressions that must match [`services/search.py`](../backend/app/services/search.py) verbatim.
-- **Shared source orphan safety and singletons:** Non-site `sources` rows can be linked by both `event_sources` and `case_sources`; `services/events/sources.py::delete_orphan_sources` removes a source only when neither join table references it. `bot_catch_up_cursor` enforces a single-row table via `ck_bot_catch_up_cursor_single_row` (`id = 1`). `follows` enforces `ck_follows_no_self_follow` (`follower_id <> followed_id`).
+  - GIN full-text indexes on `users`, `cases`, `organizations`, `events`, and `sources` (`ix_sources_search_fts`) use `to_tsvector('simple_unaccent', ...)` expressions that must match [`services/search.py`](../backend/app/services/search.py) verbatim.
+- **Shared source orphan safety and singletons:** Non-site `sources` rows can be standalone (`is_standalone = true`) or linked by `event_sources` and `case_sources`; `services/events/sources.py::delete_orphan_sources` removes a non-standalone source only when neither join table references it. `bot_catch_up_cursor` enforces a single-row table via `ck_bot_catch_up_cursor_single_row` (`id = 1`). `follows` enforces `ck_follows_no_self_follow` (`follower_id <> followed_id`).
 
 ---
 

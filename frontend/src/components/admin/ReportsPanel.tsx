@@ -23,7 +23,7 @@ import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { LIST_TILE } from "@/components/ui/form-styles";
 import { TEXT_LINK } from "@/components/ui/styles";
-import { eventHref } from "@/lib/routes";
+import { eventHref, sourceHref } from "@/lib/routes";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { PageLoading } from "@/components/ui/PageShell";
 
@@ -78,12 +78,13 @@ function ReportRow({
   const busy = resolveMutation.loading;
   // Which kind of row this is. A report names one target, so at most one is set; none once the target was deleted.
   const event = report.event ?? null;
-  const reportedCase = report.case;
+  const reportedCase = report.case ?? null;
   const site = report.site ?? null;
+  const reportedSource = report.source ?? null;
   const isEvent = report.event_id !== null;
-  const targetGone = !isEvent && reportedCase === null && site === null;
+  const targetGone = !isEvent && reportedCase === null && site === null && reportedSource === null;
   const ownerDeleted = Boolean(reportedCase?.deleted_at);
-  const noun = isEvent ? "event" : site ? "site" : "case";
+  const noun = isEvent ? "event" : site ? "site" : reportedSource ? "source" : "case";
 
   return (
     <li className={`${LIST_TILE} space-y-2`}>
@@ -122,6 +123,14 @@ function ReportRow({
             <AuthorByline author={site.owner} size="xs" />
           </>
         )}
+        {reportedSource && (
+          <>
+            <Link href={sourceHref(reportedSource.id)} className={TEXT_LINK}>
+              {reportedSource.title.trim() || "Source"}
+            </Link>
+            {reportedSource.owner && <AuthorByline author={reportedSource.owner} size="xs" />}
+          </>
+        )}
         {ownerDeleted && (
           <Pill title="Erased once no open report names it">Deleted by its owner</Pill>
         )}
@@ -140,7 +149,7 @@ function ReportRow({
 
       {open && (
         <div className="flex flex-wrap items-center gap-2">
-          {report.event_id !== null && (
+          {(report.event_id !== null || reportedSource !== null) && (
             <Button
               action="graphic"
               variant="secondary"
@@ -194,11 +203,11 @@ export function ReportsPanel() {
       <header>
         <SectionEyebrow title="Content reports" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
-          Anyone can report an event, a case or a site, signed in or not. Open
-          reports come first. A report is resolved once: mark the event graphic,
-          hide the reported item from every public read, or dismiss the report.
-          Nothing here is deleted, so the queue records what was reported and
-          what was decided.
+          Anyone can report an event, a case, a site or a source, signed in or
+          not. Open reports come first. A report is resolved once: mark an event
+          or source graphic, hide the reported item from every public read, or
+          dismiss the report. Nothing here is deleted, so the queue records what
+          was reported and what was decided.
         </p>
       </header>
 

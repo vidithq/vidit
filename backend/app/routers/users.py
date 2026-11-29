@@ -18,11 +18,13 @@ from app.schemas.invite_code import (
 from app.schemas.organization import OrganizationMembershipRead
 from app.schemas.preferences import UserPreferencesRead, UserPreferencesUpdate
 from app.schemas.profile import UserProfile
+from app.schemas.standalone_source import StandaloneSourceListItem
 from app.schemas.user import AuthorRef, UserRead, UserStatsRead, UserUpdate
 from app.services import cases as cases_service
 from app.services import organizations as organizations_service
 from app.services import preferences as preferences_service
 from app.services import social, sponsored_invites, user_stats
+from app.services import sources as sources_service
 from app.services import users as users_service
 from app.services.pagination import (
     decode_cursor,
@@ -164,6 +166,32 @@ def get_user_cases(
     )
     rows = paged(request, response, window, size, lambda r: encode_cursor(r.created_at, r.id))
     return cases_service.build_case_reads(db, rows, viewer=current_user)
+
+
+@router.get("/{username}/sources", response_model=list[StandaloneSourceListItem])
+@authenticated_read_quota
+@limiter.limit("120/minute")
+def get_user_sources(
+    request: Request,
+    response: Response,
+    username: str,
+    db: DB,
+    current_user: OptionalUser,
+    limit: int = Query(MAX_PAGE_SIZE, ge=1),
+    cursor: Cursor = None,
+) -> list[StandaloneSourceListItem]:
+    """One analyst's non-site sources, newest first (``Link: rel="next"`` cursor)."""
+    user = _get_live_user_or_404(db, username)
+    size = page_size(limit)
+    window = sources_service.list_user_sources(
+        db,
+        owner_id=user.id,
+        viewer=current_user,
+        limit=size,
+        cursor=decode_cursor(cursor),
+    )
+    rows = paged(request, response, window, size, lambda r: encode_cursor(r.created_at, r.id))
+    return sources_service.build_source_list_items(db, rows, viewer=current_user)
 
 
 @router.get("/{username}/organizations", response_model=list[OrganizationMembershipRead])

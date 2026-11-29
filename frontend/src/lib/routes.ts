@@ -33,3 +33,13 @@ export function submitHref(mode?: SubmitMode, intent?: SubmitIntent): string {
   if (!mode) return "/submit";
   return intent ? `/submit?mode=${mode}&intent=${intent}` : `/submit?mode=${mode}`;
 }
+
+export const NEW_SOURCE_HREF = "/sources/new";
+
+export function sourceHref(id: string): string {
+  return `/sources/${encodeURIComponent(id)}`;
+}
+
+export function sourceEditHref(id: string): string {
+  return `${sourceHref(id)}/edit`;
+}

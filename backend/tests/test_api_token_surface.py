@@ -50,6 +50,12 @@ _EXPECTED_ALLOWED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/cases/{case_id}/events"),
         ("PUT", "/api/v1/cases/{case_id}/events/{event_id}"),
         ("POST", "/api/v1/cases/{case_id}/sources"),
+        ("GET", "/api/v1/sources"),
+        ("GET", "/api/v1/sources/{source_id}"),
+        ("GET", "/api/v1/users/{username}/sources"),
+        ("POST", "/api/v1/sources"),
+        ("PATCH", "/api/v1/sources/{source_id}"),
+        ("POST", "/api/v1/sources/probe"),
         ("GET", "/api/v1/events/osa"),
         ("GET", "/api/v1/events/{event_id}/osa"),
         ("GET", "/api/v1/cases/{case_id}/osa"),
@@ -133,12 +139,22 @@ def test_allowlist_excludes_sensitive_prefixes_and_destructive_actions():
     user_routes = {
         route for route in API_TOKEN_ALLOWED_ROUTES if route[1].startswith("/api/v1/users")
     }
-    assert user_routes == {("GET", "/api/v1/users/{username}/cases")}
+    assert user_routes == {
+        ("GET", "/api/v1/users/{username}/cases"),
+        ("GET", "/api/v1/users/{username}/sources"),
+    }
 
     source_routes = {
         route for route in API_TOKEN_ALLOWED_ROUTES if route[1].startswith("/api/v1/sources")
     }
-    assert source_routes == {("GET", "/api/v1/sources/{source_id}/osa")}
+    assert source_routes == {
+        ("GET", "/api/v1/sources"),
+        ("GET", "/api/v1/sources/{source_id}"),
+        ("GET", "/api/v1/sources/{source_id}/osa"),
+        ("POST", "/api/v1/sources"),
+        ("PATCH", "/api/v1/sources/{source_id}"),
+        ("POST", "/api/v1/sources/probe"),
+    }
 
     assert ("POST", "/api/v1/events/{event_id}/close") not in API_TOKEN_ALLOWED_ROUTES
     assert ("POST", "/api/v1/tags") not in API_TOKEN_ALLOWED_ROUTES
@@ -444,6 +460,38 @@ def test_bearer_end_to_end_cases_osa_and_lookups(db, regular_user, second_user, 
     user_cases = client.get(f"/api/v1/users/{regular_user.username}/cases", headers=headers)
     assert user_cases.status_code == 200
     assert any(item["id"] == case_id for item in user_cases.json())
+
+    created_source = client.post(
+        "/api/v1/sources",
+        headers=headers,
+        json={
+            "title": "API standalone source",
+            "links": [{"url": "https://example.com/api-standalone"}],
+        },
+    )
+    assert created_source.status_code == 201, created_source.text
+    standalone_id = created_source.json()["id"]
+    assert client.get(f"/api/v1/sources/{standalone_id}", headers=headers).status_code == 200
+    assert (
+        client.patch(
+            f"/api/v1/sources/{standalone_id}",
+            headers=headers,
+            json={"title": "API standalone source updated"},
+        ).status_code
+        == 200
+    )
+    assert client.get("/api/v1/sources?scope=mine", headers=headers).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/sources/probe",
+            headers=headers,
+            json={"urls": ["https://example.com/api-standalone"]},
+        ).status_code
+        == 200
+    )
+    user_sources = client.get(f"/api/v1/users/{regular_user.username}/sources", headers=headers)
+    assert user_sources.status_code == 200
+    assert any(item["id"] == standalone_id for item in user_sources.json())
 
     single_osa = client.get(f"/api/v1/events/{event_id}/osa", headers=headers)
     assert single_osa.status_code == 200, single_osa.text

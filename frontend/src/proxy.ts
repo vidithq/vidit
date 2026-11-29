@@ -51,8 +51,13 @@ const PUBLIC_PREFIXES = [
   "/unsubscribe",
 ];
 
+// Standalone source detail pages (`/sources/<id>`) read anonymously; `/sources/new` and
+// `/sources/<id>/edit` stay behind the edge auth wall.
+const PUBLIC_SOURCE_DETAIL_RE = /^\/sources\/(?!new(?:\/|$))[^/]+\/?$/;
+
 function isPublic(pathname: string): boolean {
   if (PUBLIC_EXACT.has(pathname)) return true;
+  if (PUBLIC_SOURCE_DETAIL_RE.test(pathname)) return true;
   return PUBLIC_PREFIXES.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`),
   );

@@ -15,6 +15,7 @@ from app.models.case import Case
 from app.models.content_report import ContentReport
 from app.models.event import Event
 from app.models.site import Site
+from app.models.source import Source
 from app.models.user import User
 from app.schemas.report import ContentReportCreate
 from app.services import email
@@ -23,6 +24,7 @@ from app.services.cases import CaseNotFoundError
 from app.services.event_filters import visible_events
 from app.services.sites.errors import SiteNotFoundError
 from app.services.sites.reads import visible_sites
+from app.services.sources import StandaloneSourceNotFoundError, reportable_sources
 
 
 class ReportError(CodedError):
@@ -69,6 +71,13 @@ TARGETS: dict[str, _Target] = {
         "Case not found",
     ),
     "site": _Target(Site, Site.name, visible_sites, SiteNotFoundError, "Site not found"),
+    "source": _Target(
+        Source,
+        Source.title,
+        reportable_sources,
+        StandaloneSourceNotFoundError,
+        "Source not found",
+    ),
 }
 
 
@@ -123,6 +132,7 @@ REPORT_LOADS = (
     joinedload(ContentReport.event).joinedload(Event.owner),
     joinedload(ContentReport.case).joinedload(Case.owner),
     joinedload(ContentReport.site).joinedload(Site.owner),
+    joinedload(ContentReport.source).joinedload(Source.owner),
 )
 
 

@@ -2,8 +2,9 @@ import { ApiError, apiFetch, errorMessage } from "./api";
 import type { components } from "./api-types";
 import { coordinatePair, LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN } from "./coordinates";
 import type { ErrorCode } from "./errors";
-import { safeHostname, toDatetimeLocalUTC } from "./format";
+import { countLabel, safeHostname, toDatetimeLocalUTC } from "./format";
 import type { FieldName } from "./fieldHelp";
+import { userPath } from "./users";
 import type { ArchivedLink, Media } from "@/types";
 import {
   EVIDENCE_ROLES,
@@ -108,6 +109,30 @@ export function captureDeviceLabel(source: Pick<Source, "capture_device" | "medi
 
 /** One entry of an event write's `sources` JSON field. */
 export type SourceCreate = Required<components["schemas"]["SourceCreate"]>;
+type StandaloneSourceCreate = components["schemas"]["StandaloneSourceCreate"];
+type StandaloneSourceUpdate = components["schemas"]["StandaloneSourceUpdate"];
+export type StandaloneSourceListItem = components["schemas"]["StandaloneSourceListItem"];
+export type StandaloneSourceDetail = components["schemas"]["StandaloneSourceDetail"];
+export type SourceMatchingCopy = components["schemas"]["MatchingSourceCopyRead"];
+type SourceProbeRequest = components["schemas"]["SourceProbeRequest"];
+type SourceProbeResponse = components["schemas"]["SourceProbeRead"];
+
+export function sourceDisplayTitle(source: Pick<Source, "title" | "links">): string {
+  const title = source.title.trim();
+  if (title) return title;
+  const host = source.links[0]?.url ? safeHostname(source.links[0].url) : "";
+  return host || "Source";
+}
+
+export function sourceCitationLabel(eventCount = 0, caseCount = 0): string {
+  const events = eventCount || 0;
+  const cases = caseCount || 0;
+  if (events === 0 && cases === 0) return "Uncited";
+  const parts: string[] = [];
+  if (events > 0) parts.push(countLabel(events, "event"));
+  if (cases > 0) parts.push(countLabel(cases, "case"));
+  return parts.join(" · ");
+}
 
 /** `kinds` stays empty until the post answers. */
 export interface LinkPost {
@@ -269,6 +294,14 @@ export function sourceDraftFrom(source: Source): SourceDraft {
     graphicLocked: source.is_graphic,
     links: source.links.length > 0 ? linkDraftsOf(source.links) : [blankLink()],
     file: source.media ? { state: "stored", media: source.media } : null,
+  };
+}
+
+/** An editor seeded from a standalone source for `/sources/[id]/edit`. */
+export function sourceDraftFromStandalone(source: StandaloneSourceDetail): SourceDraft {
+  return {
+    ...sourceDraftFrom(source),
+    role: null,
   };
 }
 
@@ -507,6 +540,7 @@ const SOURCE_ERROR_MESSAGES = {
   too_many_source_links: `A source holds at most ${MAX_LINKS_PER_SOURCE} URLs.`,
   invalid_coordinates: `A position is out of range: latitude runs from ${LAT_MIN} to ${LAT_MAX}, longitude from ${LNG_MIN} to ${LNG_MAX}.`,
   source_not_found: "A source changed since this form loaded. Reload the page and try again.",
+  source_in_use: "Remove this source from its events before deleting it.",
   source_media_not_found:
     "A source file changed since this form loaded. Reload the page and try again.",
   upload_not_found: "A staged file upload was not found. Remove the file and upload it again.",
@@ -529,4 +563,60 @@ export function uploadError(err: unknown): string {
     return SOURCE_ERROR_MESSAGES.too_many_uploads;
   }
   return errorMessage(err, "The upload failed. Try again.");
+}
+
+export function standaloneCreatePayload(draft: SourceDraft): StandaloneSourceCreate {
+  const { id: _id, role: _role, media_id: _mediaId, ...rest } = sourceCreatePayload(draft);
+  return rest;
+}
+
+export function standaloneUpdatePayload(
+  draft: SourceDraft,
+  initial: StandaloneSourceDetail,
+): StandaloneSourceUpdate {
+  const { id: _id, role: _role, media_id: _mediaId, upload_id, ...rest } = sourceCreatePayload(draft);
+  const removeMedia = initial.media !== null && draft.file === null;
+  return {
+    ...rest,
+    ...(upload_id ? { upload_id } : {}),
+    remove_media: removeMedia,
+  };
+}
+
+export function userSourcesPath(username: string, limit = 5): string {
+  return `${userPath(username)}/sources?limit=${limit}`;
+}
+
+export function createStandaloneSource(
+  payload: StandaloneSourceCreate,
+): Promise<StandaloneSourceDetail> {
+  return apiFetch<StandaloneSourceDetail>("/sources", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateStandaloneSource(
+  id: string,
+  payload: StandaloneSourceUpdate,
+): Promise<StandaloneSourceDetail> {
+  return apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteStandaloneSource(id: string): Promise<void> {
+  return apiFetch<void>(`/sources/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function probeStandaloneSource(
+  body: SourceProbeRequest,
+  signal?: AbortSignal,
+): Promise<SourceProbeResponse> {
+  return apiFetch<SourceProbeResponse>("/sources/probe", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
 }

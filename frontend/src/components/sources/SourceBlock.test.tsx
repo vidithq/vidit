@@ -22,7 +22,10 @@ const ARCHIVED = {
   archived_at: "2026-06-02T00:00:00Z",
 };
 
-function renderBlock(overrides: Partial<Source> = {}, props: { href?: string } = {}) {
+function renderBlock(
+  overrides: Partial<Source> = {},
+  props: { href?: string; linkToSource?: boolean } = {},
+) {
   render(<SourceBlock source={source(overrides)} index={0} alt={ALT} {...props} />);
   return screen.getByRole("region", { name: "Source 1" });
 }
@@ -113,16 +116,36 @@ describe("SourceBlock", () => {
     expect(within(block).queryByText("Title")).toBeNull();
   });
 
-  it("shows the source title directly in the neutral card header instead of a Title row", () => {
-    const block = renderBlock({ title: "Drone footage of the strike" });
+  it("shows the source title directly in the neutral card header and links persisted sources by default", () => {
+    const block = renderBlock({ id: "s1", title: "Drone footage of the strike" });
     const heading = within(block).getByRole("heading", { name: "Drone footage of the strike" });
     expect(heading).toBeInTheDocument();
     expect(heading).toHaveClass("text-neutral-200");
     expect(heading).not.toHaveClass("text-orange-400");
     expect(within(heading).queryByRole("link")).toBeNull();
-    expect(within(block).queryByRole("link", { name: "Drone footage of the strike" })).toBeNull();
-    expect(block).not.toHaveClass("hover:border-orange-500/40");
+    expect(within(block).getByRole("link", { name: "Drone footage of the strike" })).toHaveAttribute(
+      "href",
+      "/sources/s1",
+    );
     expect(within(block).queryByText("Title")).toBeNull();
+  });
+
+  it("omits the cover link when linkToSource is false or the source is a snapshot", () => {
+    const { unmount } = render(
+      <SourceBlock
+        source={source({ id: "s1", title: "Static source" })}
+        index={0}
+        alt={ALT}
+        linkToSource={false}
+      />,
+    );
+    const block = screen.getByRole("region", { name: "Source 1" });
+    expect(within(block).queryByRole("link", { name: "Static source" })).toBeNull();
+    expect(block).not.toHaveClass("hover:border-orange-500/40");
+    unmount();
+
+    const snap = renderBlock({ id: "v1-0", title: "Snapshot source" });
+    expect(within(snap).queryByRole("link", { name: "Snapshot source" })).toBeNull();
   });
 
   it("renders a clickable block with stretched cover link and lifted controls when href is set", () => {

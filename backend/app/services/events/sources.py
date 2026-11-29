@@ -314,11 +314,12 @@ def delete_orphan_sources(
     *,
     preserve_case_links: bool = True,
 ) -> None:
-    """Delete unreferenced non-site sources with no remaining event links.
+    """Delete unreferenced non-site, non-standalone sources with no remaining event links.
 
     When ``preserve_case_links`` is true (normal edits and detaches), sources still linked to a
     case stay. Hard-delete paths pass ``preserve_case_links=False`` so ``CaseSource.source_id``
     and ``Media.source_id`` cascade, preventing erased event sources from resurfacing on cases.
+    Standalone sources are never swept as orphans.
     """
     ids = list(dict.fromkeys(source_ids))
     if not ids:
@@ -326,6 +327,7 @@ def delete_orphan_sources(
     stmt = delete(Source).where(
         Source.id.in_(ids),
         Source.site_id.is_(None),
+        Source.is_standalone.is_(False),
         ~exists().where(EventSource.source_id == Source.id),
     )
     if preserve_case_links:
@@ -336,7 +338,7 @@ def delete_orphan_sources(
 def _shared_source_ids(
     db: Session, *, event_id: uuid.UUID, source_ids: Iterable[uuid.UUID]
 ) -> set[uuid.UUID]:
-    """Ids among ``source_ids`` also referenced by a case, a site, or another event."""
+    """Ids among ``source_ids`` also referenced by a case, a site, a standalone source, or another event."""
     ids = list(dict.fromkeys(source_ids))
     if not ids:
         return set()
@@ -349,7 +351,12 @@ def _shared_source_ids(
         db.scalars(
             select(Source.id).where(
                 Source.id.in_(ids),
-                or_(Source.site_id.is_not(None), in_case, in_other_event),
+                or_(
+                    Source.site_id.is_not(None),
+                    Source.is_standalone.is_(True),
+                    in_case,
+                    in_other_event,
+                ),
             )
         )
     )
@@ -453,11 +460,12 @@ def apply_sources(
             original_media = p.stored.media if forking and p.stored is not None else None
             if es is None or forking:
                 source = Source(
+                    owner_id=geo.owner_id,
                     osa_extensions=(
                         copy.deepcopy(p.stored.osa_extensions)
                         if forking and p.stored is not None
                         else None
-                    )
+                    ),
                 )
                 db.add(source)
                 es = EventSource(event=geo, source=source, role=p.spec.role, position=index)
@@ -552,9 +560,11 @@ def file_source(
     return source
 
 
-def create_standalone_source(db: Session, *, spec: SourceCreate, uploader: User) -> Source:
-    """Create a standalone source outside an event write (such as a collected case source).
-    Staged and flushed; the caller links it to its parent and commits."""
+def create_standalone_source(
+    db: Session, *, spec: SourceCreate, uploader: User, is_standalone: bool = False
+) -> Source:
+    """Create a source outside an event write (such as a collected case source or standalone source).
+    Staged and flushed; the caller links it to its parent (if any) and commits."""
     if spec.media_id is not None:
         raise SourceMediaNotFoundError("media_id is only supported on event writes")
     cleaned_links = _clean_links(spec.links, require_link=False)
@@ -571,6 +581,8 @@ def create_standalone_source(db: Session, *, spec: SourceCreate, uploader: User)
     )
     position = spec.capture_position
     source = Source(
+        owner_id=uploader.id,
+        is_standalone=is_standalone,
         title=spec.title,
         capture_device=spec.capture_device,
         captured_at=spec.captured_at,
