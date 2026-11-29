@@ -1,10 +1,20 @@
 import type { DayCount, EventStatus, SearchHitType } from "@/types";
-import type { Account } from "@/lib/accounts";
-import type { Concept } from "@/lib/fieldHelp";
-import { EVENT_STATUSES } from "@/lib/api-constants";
+import type { Account } from "./accounts";
+import { EVENT_STATUSES } from "./api-constants";
+import type { Concept } from "./fieldHelp";
 
-// The filter vocabulary, its rules and its parameters. `labels.ts` names the values and builds the
-// pills; this module imports nothing from it, so `lib/search` can read it without an import cycle.
+// The filter vocabulary, its rules and its parameters. `components/filters/labels.ts` names the
+// values and builds the pills; this module stays pure so `lib/search`, `lib/feed`, hooks, and
+// contexts read it without importing components.
+
+/** How a page URL holds a page's state, in one vocabulary both ways. */
+export interface PageUrl<T> {
+  path: string;
+  read: (params: URLSearchParams) => T;
+  write: (value: T) => URLSearchParams;
+  /** Whether a change from one query string to the next is a new history entry. */
+  pushes?: (from: string, to: string) => boolean;
+}
 
 /** The surfaces that list events behind the filter panel. */
 export type Surface = "map" | "search" | "feed" | "requests";

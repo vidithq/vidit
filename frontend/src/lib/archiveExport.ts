@@ -1,13 +1,17 @@
-import { Clock, Download, Settings } from "lucide-react";
+import { Clock, Download, Settings, type LucideIcon } from "lucide-react";
 
-import type { NumberedStep } from "@/components/ui/NumberedSteps";
+export interface ArchiveExportStep {
+  icon: LucideIcon;
+  title: string;
+  body: string;
+}
 
 export const X_ARCHIVE_HELP =
   "https://help.x.com/en/managing-your-account/how-to-download-your-x-archive";
 
 /** Getting the export out of X, shared by the `/submit` import panel and the public `/import`
  * guide. Each caller appends its own closing step. */
-export const ARCHIVE_EXPORT_STEPS: NumberedStep[] = [
+export const ARCHIVE_EXPORT_STEPS: ArchiveExportStep[] = [
   {
     icon: Settings,
     title: "Request your archive on X",

@@ -7,7 +7,7 @@ import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { FORM_LABEL } from "@/components/ui/form-styles";
 import { ItemSearch } from "@/components/ui/ItemSearch";
 import { accountKey, analystAccount } from "@/lib/accounts";
-import { accountItem } from "@/lib/items";
+import { accountItem } from "@/components/items";
 import { Card } from "@/components/ui/Card";
 import { UserOutcomeReceipt, type UserOutcome } from "@/components/admin/ActionReceipt";
 import { UserActionsCard } from "@/components/admin/UserActionsCard";

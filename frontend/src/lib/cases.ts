@@ -1,5 +1,3 @@
-import { ACTION_ICONS } from "@/components/ui/Button";
-
 import { apiFetch, apiFetchPage } from "./api";
 import type { components } from "./api-types";
 import { EVENT_TITLE_MAX_LEN, eventListPath } from "./events";
@@ -24,7 +22,7 @@ import { BULK_ADD_MAX_EVENTS, CASE_DESCRIPTION_MAX_LEN } from "./api-constants";
 export const CASE_TITLE_MAX_LEN = EVENT_TITLE_MAX_LEN;
 
 /** `CASE_DESCRIPTION_MAX_LEN` counts the plain-text projection of the description HTML
- *  (`lib/proof.tsx::htmlText`), as `services/cases` does, so bolding a word costs no
+ *  (`lib/proofHtml.ts::htmlText`), as `services/cases` does, so bolding a word costs no
  *  characters. */
 export { BULK_ADD_MAX_EVENTS, CASE_DESCRIPTION_MAX_LEN };
 
@@ -42,10 +40,6 @@ export type CaseCoverTile =
 
 export type CaseMembership =
   components["schemas"]["CaseMembershipRead"];
-
-/** The mark that names a case wherever a surface says what kind of thing it is.
- *  The profile card wears none: its mosaic tells cases apart. */
-export const CaseIcon = ACTION_ICONS.collect;
 
 export function caseHref(id: string): string {
   return `/cases/${encodeURIComponent(id)}`;

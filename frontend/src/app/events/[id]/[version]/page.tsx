@@ -9,6 +9,7 @@ import { eventLocation } from "@/components/event/EventLocation";
 import { EventByline } from "@/components/event/EventReadPage";
 import { EventShell } from "@/components/event/EventShell";
 import { EventVersionBanner } from "@/components/event/EventVersionBanner";
+import { VersionGate } from "@/components/event/VersionGate";
 import { VersionSelector } from "@/components/event/VersionSelector";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { eventHref } from "@/lib/routes";
@@ -26,7 +27,7 @@ export default function EventVersionPage() {
     versioned: eventVersioned,
     href: eventHref,
   });
-  if (filed.gate) return filed.gate;
+  if (filed.status !== "ready") return <VersionGate state={filed} />;
   const { record: geo, versioned, number, row, producedBy } = filed;
 
   const version = eventVersion(geo, number, { own: row, producedBy });

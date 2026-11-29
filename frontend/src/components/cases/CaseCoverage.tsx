@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { EventLocation } from "@/components/event/EventLocation";
-import { pointsBounds } from "@/components/map/bounds";
+import { pointsBounds } from "@/lib/viewport";
 import { Button } from "@/components/ui/Button";
 import { DetailRow } from "@/components/ui/DetailRow";
 import { EmptyState } from "@/components/ui/EmptyState";

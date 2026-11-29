@@ -1,5 +1,4 @@
-import { EMPTY_FILTERS, type FilterState } from "@/components/filters/model";
-import type { PageUrl } from "@/components/filters/useFilterSurface";
+import { EMPTY_FILTERS, type FilterState, type PageUrl } from "./filters";
 import { appendEventFilterParams, readEventFilterParams } from "./search";
 
 /** The feed page's URL: the `GET /events` filter vocabulary, with `scope=all` while Following is

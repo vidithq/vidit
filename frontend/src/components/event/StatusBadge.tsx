@@ -1,7 +1,8 @@
 import { Bot, MapPin, Megaphone, X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { EventStatus } from "@/types";
-import { Pill, type PillTone } from "@/components/ui/Pill";
+import { Pill } from "@/components/ui/Pill";
+import { EVENT_STATUS_META } from "@/lib/events";
 
 /**
  * The event lifecycle status as a coloured pill: one badge for all four states on the shared
@@ -21,22 +22,6 @@ import { Pill, type PillTone } from "@/components/ui/Pill";
  * [`lib/fieldHelp.ts`](../../lib/fieldHelp.ts), read by the `?` on the Status row and the status
  * filter.
  */
-/**
- * The reader-facing word and emphasis per status: the one source this badge and the event share
- * card ([`events/[id]/opengraph-image.tsx`](../../app/events/[id]/opengraph-image.tsx)) both read,
- * so a page and its image can't name a row differently. `tone` is the subset both `Pill` and
- * `OgBadge` accept.
- */
-export const EVENT_STATUS_META: Record<
-  EventStatus,
-  { label: string; tone: Extract<PillTone, "accent" | "neutral"> }
-> = {
-  requested: { label: "Requested", tone: "accent" },
-  detected: { label: "Detected", tone: "accent" },
-  geolocated: { label: "Geolocated", tone: "neutral" },
-  closed: { label: "Closed", tone: "neutral" },
-};
-
 /** The glyph half, which the share card (text only) has no use for. */
 const STATUS_ICON: Record<EventStatus, ReactNode> = {
   requested: <Megaphone size={11} />,

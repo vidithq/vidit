@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useMap } from "react-map-gl/maplibre";
+import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
+import type { FeatureCollection } from "geojson";
 
+import { usePalette } from "@/hooks/usePalette";
 import type { CoordinatePair } from "@/lib/coordinates";
+import { paletteMapColors } from "@/lib/palette";
 import type { MapPoint } from "@/types";
-import { POINT_LAYERS } from "./layers";
+import { EMPTY_GEOJSON, POINT_LAYER, POINT_LAYERS, POINT_RADIUS, presentLayers } from "./layers";
 import Map from "./Map";
 import { useLayerDrag } from "./useLayerDrag";
 
@@ -34,7 +37,7 @@ function PickInteractions({ onPick }: { onPick: (pair: CoordinatePair) => void }
     // A click on the pin is no move. Filtered because `queryRenderedFeatures` throws on a layer
     // the style does not hold yet.
     const click = (e: MapMouseEvent) => {
-      const layers = POINT_LAYERS.filter((layer) => map.getLayer(layer));
+      const layers = presentLayers(map, POINT_LAYERS);
       if (layers.length > 0 && map.queryRenderedFeatures(e.point, { layers }).length > 0) return;
       pickRef.current(pairOf(e));
     };
@@ -45,6 +48,47 @@ function PickInteractions({ onPick }: { onPick: (pair: CoordinatePair) => void }
   }, [map]);
 
   return null;
+}
+
+function PickPinLayer({
+  point,
+  detected,
+}: {
+  point: CoordinatePair | null;
+  detected: boolean;
+}) {
+  const marker = paletteMapColors(usePalette());
+  const color = detected ? marker.detected : marker.base;
+  const data = useMemo<FeatureCollection>(
+    () =>
+      point
+        ? {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {},
+                geometry: { type: "Point", coordinates: [point.lng, point.lat] },
+              },
+            ],
+          }
+        : EMPTY_GEOJSON,
+    [point],
+  );
+  return (
+    <Source id="pick-point" type="geojson" data={data}>
+      <Layer
+        id={POINT_LAYER}
+        type="circle"
+        paint={{
+          "circle-radius": POINT_RADIUS,
+          "circle-color": color,
+          "circle-stroke-color": color,
+          "circle-stroke-width": 1,
+        }}
+      />
+    </Source>
+  );
 }
 
 /**
@@ -70,10 +114,10 @@ export default function PointMap({
 }) {
   const lat = point?.lat ?? null;
   const lng = point?.lng ?? null;
-  // [id, lat, lng] and the detected flag; the two date slots are inert.
+  // Form pickers render a lightweight single-pin layer directly without mounting clusters or previews.
   const points = useMemo<MapPoint[]>(
-    () => (lat === null || lng === null ? [] : [[id, lat, lng, "", "", detected ? 1 : 0]]),
-    [id, lat, lng, detected],
+    () => (onPick || lat === null || lng === null ? [] : [[id, lat, lng, "", "", detected ? 1 : 0]]),
+    [onPick, id, lat, lng, detected],
   );
   return (
     <Map
@@ -84,7 +128,12 @@ export default function PointMap({
       pinPreview={!onPick}
       embedded
     >
-      {onPick && <PickInteractions onPick={onPick} />}
+      {onPick && (
+        <>
+          <PickPinLayer point={point} detected={detected} />
+          <PickInteractions onPick={onPick} />
+        </>
+      )}
     </Map>
   );
 }

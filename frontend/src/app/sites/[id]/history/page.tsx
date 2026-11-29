@@ -1,6 +1,7 @@
 "use client";
 
 import { useVersionHistory } from "@/hooks/useVersionPage";
+import { VersionGate } from "@/components/event/VersionGate";
 import { VersionHistory } from "@/components/event/VersionHistory";
 import { VersionRow } from "@/components/event/VersionRow";
 import { PageShell } from "@/components/ui/PageShell";
@@ -28,11 +29,12 @@ function changeSummary(version: SiteVersionEntry): string | null {
  * unfinished walk until *Load more* brings the page that completes it.
  */
 export default function SiteHistoryPage() {
-  const { gate, record: site, walk } = useVersionHistory<Site, SiteVersion>({
+  const history = useVersionHistory<Site, SiteVersion>({
     recordPath: sitePath,
     versionsPath: siteVersionsPath,
   });
-  if (gate) return gate;
+  if (history.status !== "ready") return <VersionGate state={history} />;
+  const { record: site, walk } = history;
 
   const record = siteVersioned(site);
 

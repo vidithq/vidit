@@ -10,7 +10,7 @@ import { Item } from "@/components/ui/Item";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { apiFetch } from "@/lib/api";
-import { siteItem } from "@/lib/items";
+import { siteItem } from "@/components/items";
 import {
   SITE_MARGIN_KM,
   eventSiteLinksPath,

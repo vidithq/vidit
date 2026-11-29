@@ -12,7 +12,7 @@ import {
   splitShow,
   type FilterState,
   type ListField,
-} from "@/components/filters/model";
+} from "./filters";
 import { apiFetch } from "./api";
 import type { components } from "./api-types";
 import type {
@@ -23,7 +23,7 @@ import type {
   SearchSections,
   SearchUserHit,
 } from "@/types";
-import { USERNAME_PATTERN } from "./api-constants";
+import { USERNAME_RE } from "./users";
 
 type SearchOptions = { q: string; types?: SearchHitType[] } & EventFilterParams;
 
@@ -225,9 +225,6 @@ export function profileSearchHref(
   return `/search?${searchPageParams("", { ...filters, author: username, show })}`;
 }
 
-/** The username charset, and the `?author=` gate: anything else would 422. */
-export const USERNAME_RE = new RegExp(USERNAME_PATTERN);
-
 /** Username typeahead for the exact-match author filter and the co-geolocator invite:
  *  `GET /search/authors` (prefix matches first). A query the `?author=` gate refuses suggests
  *  nothing instead of a 422. */
@@ -257,18 +254,4 @@ export function exactProfile(
     (o) => o.slug === named || o.name.toLowerCase() === named,
   );
   return organization ? { kind: "organization", hit: organization } : null;
-}
-
-/** Split a sentinel-wrapped highlight string into alternating text and mark segments. The
- *  backend (`services/search.py`) wraps matches in STX / ETX (U+0002 / U+0003), control bytes
- *  absent from user text, and strips them from the source first, so a user can't plant
- *  markers to corrupt parity. Well-formed pairs make the even/odd split safe, and no HTML
- *  crosses the API boundary (XSS-safe). */
-export function splitHighlights(s: string): Array<{
-  text: string;
-  highlighted: boolean;
-}> {
-  // STX flips parity to highlighted, ETX flips it back. Empty segments are kept so parity holds.
-  const parts = s.split(/[]/);
-  return parts.map((text, i) => ({ text, highlighted: i % 2 === 1 }));
 }

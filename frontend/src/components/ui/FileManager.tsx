@@ -6,7 +6,7 @@ import { Plus, Upload } from "lucide-react";
 import { ICON_TAP_STEP } from "@/components/ui/Button";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { GraphicContentGate } from "@/components/ui/GraphicContentGate";
-import { MediaOverlay } from "@/components/ui/MediaLightbox";
+import { Overlay } from "@/components/ui/Overlay";
 
 export interface FileManagerItem {
   key: string;
@@ -104,13 +104,13 @@ export function FileManager({
   };
 
   const lightbox = viewingItem ? (
-    <MediaOverlay
+    <Overlay
       label={viewingItem.viewLabel ?? "View"}
       actions={viewingItem.viewActions}
       onClose={() => setViewingKey(null)}
     >
       {viewingItem.viewContent}
-    </MediaOverlay>
+    </Overlay>
   ) : null;
 
   const dropzone = onAddFiles ? (

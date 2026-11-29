@@ -3,7 +3,7 @@ import { Card } from "@/components/ui/Card";
 import { SeeAllLink } from "@/components/ui/LoadMoreRow";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { Item } from "@/components/ui/Item";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import { profileSearchHref } from "@/lib/search";
 import type { PublicProfile } from "@/lib/users";
 import type { EventListItem } from "@/types";

@@ -5,13 +5,14 @@ import Link from "next/link";
 import { FileArchive, FileJson, Upload } from "lucide-react";
 
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { FileManager } from "@/components/ui/FileManager";
 import { OptionSearch } from "@/components/ui/OptionSearch";
 import { Pill } from "@/components/ui/Pill";
 import { FORM_LABEL, FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
-import { TEXT_LINK, WARNING_CALLOUT } from "@/components/ui/styles";
+import { TEXT_LINK } from "@/components/ui/styles";
 import type { ImportShell } from "@/components/event-form/ImportPostPanel";
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useDetectionsCount } from "@/contexts/DetectionsContext";
@@ -284,14 +285,14 @@ export function OsaImportCard({ shell }: { shell?: ImportShell } = {}) {
               </div>
 
               {warnings.length > 0 && (
-                <div className={cn(WARNING_CALLOUT, "space-y-1 rounded-md p-3 text-xs")}>
+                <Callout className="space-y-1 rounded-md p-3 text-xs">
                   <p className="font-medium">Warnings</p>
                   <ul className="list-disc space-y-1 pl-4">
                     {warnings.map((warning, index) => (
                       <li key={index}>{warning}</li>
                     ))}
                   </ul>
-                </div>
+                </Callout>
               )}
             </div>
           )}

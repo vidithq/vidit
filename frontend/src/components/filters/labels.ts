@@ -1,11 +1,11 @@
 import type { Conflict, EventStatus, Media, Tag } from "@/types";
-import { EVENT_STATUS_META } from "@/components/event/StatusBadge";
 import type { ActiveFilter } from "./ActiveFilterPills";
 import { accountName } from "@/lib/accounts";
+import { EVENT_STATUS_META } from "@/lib/events";
 import { formatDate } from "@/lib/format";
 import type { Option } from "@/components/ui/OptionSearch";
 import { conflictLabel, sortConflicts } from "@/lib/conflicts";
-import { searchTypeLabel } from "@/lib/items";
+import { searchTypeLabel } from "@/components/items";
 import {
   CAPTURE_DEVICE_LABELS,
   CAPTURE_DEVICES,
@@ -28,7 +28,7 @@ import {
   type FilterPatch,
   type FilterState,
   type Surface,
-} from "./model";
+} from "@/lib/filters";
 
 // The words of the filter model: each value's label, and the removable pill of each active filter.
 

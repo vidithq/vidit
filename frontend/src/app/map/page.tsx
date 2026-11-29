@@ -2,7 +2,13 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
-import { POINT_DETECTED_FLAG, type MapPoint, type EventDetail } from "@/types";
+import {
+  POINT_ADDED_DATE,
+  POINT_DETECTED_FLAG,
+  POINT_OCCURRED_DATE,
+  type EventDetail,
+  type MapPoint,
+} from "@/types";
 import { useApiResource } from "@/hooks/useApiResource";
 import { apiFetch } from "@/lib/api";
 import { readError, type ReadableError } from "@/lib/errors";
@@ -16,7 +22,7 @@ import {
 } from "@/lib/viewport";
 import { DetailSidePanel } from "@/components/map/DetailSidePanel";
 import { MapFilters } from "@/components/map/MapFilters";
-import { inWindow, showScope, splitShow, type FilterState } from "@/components/filters/model";
+import { inWindow, showScope, splitShow, type FilterState } from "@/lib/filters";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { SitePanel, SitePreview } from "@/components/map/SitePanel";
 import { useMapState } from "@/contexts/MapStateContext";
@@ -210,7 +216,9 @@ export default function HomePage() {
   const visiblePoints = useMemo(
     () =>
       statusFiltered.filter(
-        (p) => inWindow(p[3], eventFrom, eventTo) && inWindow(p[4], addedFrom, addedTo),
+        (p) =>
+          inWindow(p[POINT_OCCURRED_DATE], eventFrom, eventTo) &&
+          inWindow(p[POINT_ADDED_DATE], addedFrom, addedTo),
       ),
     [statusFiltered, eventFrom, eventTo, addedFrom, addedTo],
   );

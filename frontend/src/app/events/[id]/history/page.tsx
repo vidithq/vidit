@@ -4,6 +4,7 @@ import type { EventDetail, EventVersion } from "@/types";
 import { useVersionHistory } from "@/hooks/useVersionPage";
 import { eventVersionsPath, eventVersions } from "@/lib/events";
 import { EventVersionRow } from "@/components/event/EventVersionRow";
+import { VersionGate } from "@/components/event/VersionGate";
 import { VersionHistory } from "@/components/event/VersionHistory";
 import { PageShell } from "@/components/ui/PageShell";
 
@@ -14,11 +15,12 @@ import { PageShell } from "@/components/ui/PageShell";
  * more* brings the page that completes it.
  */
 export default function EventHistoryPage() {
-  const { gate, record: geo, walk } = useVersionHistory<EventDetail, EventVersion>({
+  const history = useVersionHistory<EventDetail, EventVersion>({
     recordPath: (id) => `/events/${id}`,
     versionsPath: eventVersionsPath,
   });
-  if (gate) return gate;
+  if (history.status !== "ready") return <VersionGate state={history} />;
+  const { record: geo, walk } = history;
 
   return (
     // Plain-text title: the *Current* row already links to the event.

@@ -4,7 +4,7 @@ import { useCallback } from "react";
 
 import { useCursorList } from "@/hooks/useCursorList";
 import { formatDate } from "@/lib/format";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import {
   organizationApprovalsPath,
   type OrganizationApproval,

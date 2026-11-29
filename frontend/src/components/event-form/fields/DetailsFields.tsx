@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { DateTimeInput } from "@/components/ui/DateTimeInput";
 import { FieldLabel } from "@/components/ui/FieldLabel";
-import { TagPicker } from "@/components/ui/TagPicker";
+import { TagPicker } from "@/components/event-form/TagPicker";
 import { EVENT_FIELDS, provenanceLabel } from "@/lib/events";
 import { LockedHint } from "./LockedHint";
 import { LockedUrl } from "./LockedUrl";

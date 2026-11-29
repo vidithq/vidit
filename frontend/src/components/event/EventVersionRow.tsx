@@ -1,6 +1,4 @@
-import type { EventVersionEntry } from "@/lib/events";
-import { eventVersioned, VERSION_ZERO_META } from "@/lib/events";
-import { EVENT_STATUS_META } from "@/components/event/StatusBadge";
+import { EVENT_STATUS_META, eventVersioned, VERSION_ZERO_META, type EventVersionEntry } from "@/lib/events";
 import { VersionRow } from "@/components/event/VersionRow";
 import type { EventDetail } from "@/types";
 

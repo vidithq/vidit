@@ -3,11 +3,12 @@ import { Archive, ArrowRight, FileJson, MapPin, MapPinPlus, Megaphone, Play } fr
 
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { XGlyph } from "@/components/ui/BrandGlyphs";
+import { ACTION_ICONS } from "@/components/ui/Button";
 import { IconTile } from "@/components/ui/IconTile";
 import { Pill } from "@/components/ui/Pill";
 import { cn } from "@/lib/cn";
-import { CaseIcon, newCaseHref } from "@/lib/cases";
-import { IMPORT_GLYPH } from "@/lib/importEntries";
+import { newCaseHref } from "@/lib/cases";
+import { IMPORT_GLYPH } from "@/components/event-form/importEntries";
 import { submitHref } from "@/lib/routes";
 import { NEW_SITE_HREF } from "@/lib/sites";
 
@@ -232,7 +233,7 @@ export const SUBMIT_PATHS = [
   },
   {
     href: newCaseHref(),
-    icon: <CaseIcon {...GLYPH} />,
+    icon: <ACTION_ICONS.collect {...GLYPH} />,
     title: "Case",
     note: "You want to share a set of events.",
     needs: ["Title", "Description"],

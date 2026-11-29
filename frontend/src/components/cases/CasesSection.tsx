@@ -2,17 +2,16 @@
 
 import Link from "next/link";
 
-import { ActionIcon, buttonClasses } from "@/components/ui/Button";
+import { ACTION_ICONS, ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { SeeAllLink } from "@/components/ui/LoadMoreRow";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Item } from "@/components/ui/Item";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { useApiResource } from "@/hooks/useApiResource";
-import { caseItem } from "@/lib/items";
+import { caseItem } from "@/components/items";
 import { profileSearchHref } from "@/lib/search";
 import {
-  CaseIcon,
   newCaseHref,
   userCasesPath,
   type Case,
@@ -85,7 +84,7 @@ export function CasesSection({
         // Owner only (the visitor case returned above).
         <EmptyState
           variant="plain"
-          icon={CaseIcon}
+          icon={ACTION_ICONS.collect}
           lead="No cases yet."
           cta={
             <Link href={newCaseHref()} className={buttonClasses("secondary")}>

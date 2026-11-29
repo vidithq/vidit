@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SEARCH_DEBOUNCE_MS } from "@/components/ui/ItemSearch";
 import { accountKey, analystAccount, type Account } from "@/lib/accounts";
-import { accountItem } from "@/lib/items";
+import { accountItem } from "@/components/items";
 import { ItemSearch } from "./ItemSearch";
 
 const ANA: Account = { kind: "analyst", username: "ana" };

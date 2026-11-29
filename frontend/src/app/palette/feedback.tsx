@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Archive, MapPin } from "lucide-react";
 
 import { Button, buttonClasses } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { Dot } from "@/components/ui/Dot";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -12,7 +13,6 @@ import { FieldLabel } from "@/components/ui/FieldLabel";
 import { Input } from "@/components/ui/Input";
 import { Pill } from "@/components/ui/Pill";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { WithheldBanner } from "@/components/ui/WithheldBanner";
 import { FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { StatusBadge } from "@/components/event/StatusBadge";
@@ -80,8 +80,12 @@ export const FEEDBACK: PaletteCategory = {
       demo: <div className={`${FORM_SUCCESS_BANNER} max-w-sm`}>Saved.</div>,
     },
     {
-      entry: "WithheldBanner", tier: "high",
-      demo: <WithheldBanner since="2026-10-28T09:30:00Z" noun="case" />,
+      entry: "Callout", tier: "high",
+      demo: (
+        <Callout role="status" className="max-w-sm">
+          Heads up, check this before saving.
+        </Callout>
+      ),
     },
     {
       entry: "EmptyState", tier: "high",

@@ -3,7 +3,8 @@ import Link from "next/link";
 import { formatDate } from "@/lib/format";
 import type { VersionedRecord, VersionEntry } from "@/lib/versions";
 import { AuthorByline } from "@/components/ui/AuthorByline";
-import { TEXT_LINK, WARNING_CALLOUT } from "@/components/ui/styles";
+import { Callout } from "@/components/ui/Callout";
+import { TEXT_LINK } from "@/components/ui/styles";
 
 /**
  * What a record's `/vN` page says first (an event, a site): this is not the record as it
@@ -27,7 +28,7 @@ export function VersionBanner({
   lead?: string;
 }) {
   return (
-    <div className={`rounded-md px-4 py-3 text-sm ${WARNING_CALLOUT}`}>
+    <Callout className="rounded-md">
       {lead}
       {version.editor && (
         <>
@@ -39,6 +40,6 @@ export function VersionBanner({
         View the current version
       </Link>
       .
-    </div>
+    </Callout>
   );
 }

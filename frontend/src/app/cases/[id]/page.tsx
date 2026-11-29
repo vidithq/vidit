@@ -11,7 +11,7 @@ import { CaseSources } from "@/components/cases/CaseSources";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { useReportContent } from "@/components/report/useReportContent";
 import { ShareControl } from "@/components/share/ShareControl";
-import { WithheldBanner } from "@/components/ui/WithheldBanner";
+import { WithheldBanner } from "@/components/WithheldBanner";
 import { IconLink } from "@/components/ui/IconLink";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Card } from "@/components/ui/Card";
@@ -30,7 +30,7 @@ import {
   type CaseDetail,
 } from "@/lib/cases";
 import { downloadCaseOsa } from "@/lib/osa";
-import { renderProof } from "@/lib/proof";
+import { renderProof } from "@/components/event/ProofBody";
 import { profileHref } from "@/lib/routes";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 

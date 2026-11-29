@@ -3,8 +3,10 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 
-import { ProofSection } from "@/components/ui/ProofSection";
+import { Card } from "@/components/ui/Card";
+import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { TEXT_LINK } from "@/components/ui/styles";
+import { cn } from "@/lib/cn";
 
 const RichTextEditor = dynamic(
   () => import("@/components/editor/RichTextEditor"),
@@ -26,7 +28,7 @@ export const PROOF_GUIDE_LINK = (
   </Link>
 );
 
-/** The form's proof card: the event page's `ProofSection` holding the dynamically loaded proof
+/** The form's proof card: the dense `<Card>` holding the dynamically loaded proof
  *  editor. The editor reads `proof` once: on a remount, the current `proof` restores the draft,
  *  staged proof images included. */
 export function ProofEditorPanel({
@@ -36,13 +38,19 @@ export function ProofEditorPanel({
   invalid = false,
 }: ProofEditorPanelProps) {
   return (
-    <ProofSection editor invalid={invalid}>
+    <Card
+      dense
+      className={cn(
+        "focus-within:border-orange-500",
+        invalid && FORM_INVALID_FIELD,
+      )}
+    >
       <RichTextEditor
         bare
         initialContent={proof}
         onChange={onChange}
         onUploadingChange={onUploadingChange}
       />
-    </ProofSection>
+    </Card>
   );
 }

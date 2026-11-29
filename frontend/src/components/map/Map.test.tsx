@@ -36,7 +36,7 @@ vi.mock("./webgl", () => ({ guardedMaplibre: {}, supportsMaplibreWebGL: () => tr
 vi.mock("./maplibreWorker", () => ({}));
 
 import Map from "./Map";
-import { SiteLayers, type MapSite } from "./SiteLayers";
+import { SiteLayers } from "./SiteLayers";
 import {
   CLUSTER_LAYER,
   POINT_LAYERS,
@@ -47,6 +47,7 @@ import {
   SITE_RING_RADIUS_PX,
   STACK_LAYER,
   clusterRadius,
+  type MapSite,
 } from "./layers";
 import type { MapPoint } from "@/types";
 
@@ -184,5 +185,11 @@ describe("<Map> sites", () => {
     );
     const points = sources.find((s) => s.id === "points")?.data as FeatureCollection;
     expect(points.features.map((f) => f.properties?.id)).toEqual([EVENT_ID]);
+  });
+
+  it("omits cluster and points layers when no points or sites are passed", () => {
+    render(<Map zoom={5} />);
+    expect(sources.find((s) => s.id === "points")).toBeUndefined();
+    expect(layers).toEqual([]);
   });
 });

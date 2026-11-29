@@ -1,6 +1,10 @@
-import type { ExpressionSpecification, SymbolLayerSpecification } from "maplibre-gl";
+import { useEffect, useRef } from "react";
+import { useMap } from "react-map-gl/maplibre";
+import type { FeatureCollection } from "geojson";
+import type { ExpressionSpecification, Map as MapLibreMap, SymbolLayerSpecification } from "maplibre-gl";
 
 import type { paletteMapColors } from "@/lib/palette";
+import type { Zone } from "@/lib/sites";
 import type { Brightness } from "./basemap";
 import { CLUSTER_MAX_ZOOM } from "./stack";
 
@@ -22,6 +26,64 @@ export const SITE_RING_LAYER = "sites-cluster-ring";
 /** Below this zoom each site is a point in the event clusters and no zone draws; from it the zones
  *  alone stand for the sites. */
 export const SITE_POINT_MAX_ZOOM = 10;
+
+export const EMPTY_GEOJSON: FeatureCollection<never, never> = {
+  type: "FeatureCollection",
+  features: [],
+};
+
+// Opacity of a pin in `dimmedIds`: behind its neighbours, still on the map.
+export const DIMMED_OPACITY = 0.35;
+
+export interface MapSite {
+  id: string;
+  zone: Zone;
+  centroid: { lat: number; lng: number };
+}
+
+/** Shared paint specification for dashed reference/previous site zones. */
+export function dashedZonePaint(color: string, opacity?: number) {
+  return {
+    "line-color": color,
+    "line-width": 1.5,
+    "line-dasharray": [3, 2] as [number, number],
+    ...(opacity !== undefined ? { "line-opacity": opacity } : {}),
+  };
+}
+
+/** Runs `apply(raw)` on mount and on every `styledata` event to keep overlay layers ordered. */
+export function useStyleOrder(apply: (raw: MapLibreMap) => void) {
+  const { current: map } = useMap();
+  const applyRef = useRef(apply);
+  useEffect(() => {
+    applyRef.current = apply;
+  }, [apply]);
+
+  useEffect(() => {
+    if (!map) return;
+    const raw = map.getMap();
+    const order = () => applyRef.current(raw);
+    order();
+    raw.on("styledata", order);
+    return () => {
+      raw.off("styledata", order);
+    };
+  }, [map]);
+}
+
+/** Keeps `layerIds` under the event pins: a layer mounted after the pins (a toggled layer) lands on
+ *  top of the style, so it is moved down on every style change that leaves it above them. */
+export function useUnderEventPins(layerIds: readonly string[]) {
+  const key = layerIds.join("|");
+  useStyleOrder((raw) => {
+    if (!raw.getLayer(CLUSTER_LAYER)) return;
+    const stack = raw.getLayersOrder();
+    const bottom = stack.indexOf(CLUSTER_LAYER);
+    for (const id of key.split("|")) {
+      if (stack.indexOf(id) > bottom) raw.moveLayer(id, CLUSTER_LAYER);
+    }
+  });
+}
 
 /** Every layer a tap can target (a query returns matches topmost first whatever the order here). */
 const TAP_TARGET_LAYERS = [CLUSTER_LAYER, SITE_RING_LAYER, STACK_LAYER, ...POINT_LAYERS];

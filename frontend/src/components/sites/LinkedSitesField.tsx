@@ -10,7 +10,7 @@ import { useApiResource } from "@/hooks/useApiResource";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { apiFetch } from "@/lib/api";
 import { coordinatePair, type CoordinatePair } from "@/lib/coordinates";
-import { siteItem } from "@/lib/items";
+import { siteItem } from "@/components/items";
 import {
   eventSiteLinksPath,
   saveSiteLinks,

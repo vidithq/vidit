@@ -4,7 +4,7 @@ import { Fragment, useState } from "react";
 
 import { formatMonth, formatMonthShort } from "@/lib/format";
 import type { components } from "@/lib/api-types";
-import { ACCENT_RAMP, CHART_NEUTRAL } from "./styles";
+import { ACCENT_RAMP, CHART_NEUTRAL } from "@/components/ui/styles";
 
 /** One month of the grid. `period` is the backend's zero-filled `YYYY-MM` key. */
 export type ActivityBucket = components["schemas"]["ActivityBucket"];

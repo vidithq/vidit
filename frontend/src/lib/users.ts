@@ -2,7 +2,10 @@ import { apiFetch } from "./api";
 import { parseHttp } from "./format";
 import type { components } from "./api-types";
 import type { ExternalLinks, User } from "@/types";
-import { SOCIAL_HANDLE_PATTERNS, SOCIAL_PROFILE_HOSTS } from "./api-constants";
+import { SOCIAL_HANDLE_PATTERNS, SOCIAL_PROFILE_HOSTS, USERNAME_PATTERN } from "./api-constants";
+
+/** The username charset, and the `?author=` gate: anything else would 422. */
+export const USERNAME_RE = new RegExp(USERNAME_PATTERN);
 
 /** Payload for `PATCH /users/me`. `undefined` omits (preserves the column); `null` or an
  *  empty string clears it (`model_dump(exclude_unset=True)`). `external_links` is replaced

@@ -8,8 +8,9 @@ import { TriangleAlert } from "lucide-react";
 import { EventSection } from "@/components/event/EventLayout";
 import { EventShell } from "@/components/event/EventShell";
 import { SourcesRow } from "@/components/sources/SourcesRow";
+import { Callout } from "@/components/ui/Callout";
 import { PageColumns, PageLoading } from "@/components/ui/PageShell";
-import { TEXT_LINK, WARNING_CALLOUT } from "@/components/ui/styles";
+import { TEXT_LINK } from "@/components/ui/styles";
 import { SiteKindCard, SiteNameField } from "@/components/sites/SiteFormFields";
 import { SiteSourceEditor, SiteWriteActions, useSiteSourceDraft } from "@/components/sites/SiteSourceEditor";
 import { ZoneEditor, useDrawHistory } from "@/components/sites/ZoneEditor";
@@ -41,7 +42,7 @@ function percent(share: number): string {
 function OverlapWarning({ overlaps }: { overlaps: SiteOverlap[] }) {
   if (overlaps.length === 0) return null;
   return (
-    <div role="status" className={cn("space-y-2 rounded-lg px-4 py-3 text-sm", WARNING_CALLOUT)}>
+    <Callout role="status" className="space-y-2">
       <p className="flex items-center gap-2 font-medium">
         <TriangleAlert size={15} className="shrink-0" />
         {overlaps.length === 1
@@ -68,7 +69,7 @@ function OverlapWarning({ overlaps }: { overlaps: SiteOverlap[] }) {
           </li>
         ))}
       </ul>
-    </div>
+    </Callout>
   );
 }
 

@@ -19,7 +19,7 @@ import {
 import type { CoordinatePair } from "@/lib/coordinates";
 import type { Zone } from "@/lib/sites";
 import type { MapBounds } from "@/lib/viewport";
-import { presentLayers } from "./layers";
+import { EMPTY_GEOJSON, dashedZonePaint, presentLayers } from "./layers";
 import Map from "./Map";
 import { useLayerDrag } from "./useLayerDrag";
 
@@ -179,13 +179,13 @@ function DrawLayers({ state, reference }: { state: DrawState; reference: Zone | 
         data={
           reference
             ? { type: "Feature", properties: {}, geometry: reference }
-            : { type: "FeatureCollection", features: [] }
+            : EMPTY_GEOJSON
         }
       >
         <Layer
           id={REFERENCE_LINE}
           type="line"
-          paint={{ "line-color": colors.zone, "line-width": 1.5, "line-dasharray": [3, 2] }}
+          paint={dashedZonePaint(colors.zone)}
         />
       </Source>
       <Source id="draw-shape" type="geojson" data={shape}>
@@ -258,7 +258,6 @@ export default function ZoneDrawMap({
 }) {
   return (
     <Map
-      points={[]}
       fitBounds={bounds}
       fitMaxZoom={DRAW_FIT_MAX_ZOOM}
       center={center ? { lat: center.lat, lng: center.lng } : undefined}

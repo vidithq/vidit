@@ -2,12 +2,12 @@
 
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { Button } from "./Button";
-import { RemoveButton } from "./RemoveButton";
+import { Button } from "@/components/ui/Button";
+import { RemoveButton } from "@/components/ui/RemoveButton";
 import { cn } from "@/lib/cn";
 
-import { FORM_INVALID_LABEL, LABEL_TEXT } from "./form-styles";
-import { Input } from "./Input";
+import { FORM_INVALID_LABEL, LABEL_TEXT } from "@/components/ui/form-styles";
+import { Input } from "@/components/ui/Input";
 
 // An ordered list of links, one row each: the URL field, the caller's own fields
 // (`columns`), and a remove control at the end (red, since it deletes the row), plus one add button. It owns the

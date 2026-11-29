@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import type { DateHistogram, DayCount } from "@/types";
 import { useApiResource } from "@/hooks/useApiResource";
-import type { DateKey } from "./model";
+import type { DateKey } from "@/lib/filters";
 
 const NO_DAYS: Record<DateKey, ReadonlyArray<DayCount>> = { eventDate: [], added: [] };
 

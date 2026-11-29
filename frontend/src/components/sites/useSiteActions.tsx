@@ -23,7 +23,7 @@ import {
 } from "@/lib/sites";
 import { searchPickableEvents } from "@/lib/cases";
 import { formatDate } from "@/lib/format";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import type { EventDetail } from "@/types";
 import { VersionSelector } from "@/components/event/VersionSelector";
 import { ShareControl } from "@/components/share/ShareControl";
@@ -32,7 +32,7 @@ import { Button } from "@/components/ui/Button";
 import { IconLink } from "@/components/ui/IconLink";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
-import { WithheldBanner } from "@/components/ui/WithheldBanner";
+import { WithheldBanner } from "@/components/WithheldBanner";
 import { LinkDialog } from "./LinkDialog";
 import { SatelliteSourcesOffer, fileOffered, useSatelliteOffer } from "./SatelliteSourcesOffer";
 import { removeSourceLabel } from "./SiteSourceBlock";

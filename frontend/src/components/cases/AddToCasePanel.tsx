@@ -15,7 +15,7 @@ import {
   type CaseMembership,
 } from "@/lib/cases";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
-import { caseItem } from "@/lib/items";
+import { caseItem } from "@/components/items";
 import { PageLoading } from "@/components/ui/PageShell";
 
 /**

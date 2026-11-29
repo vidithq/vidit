@@ -1,4 +1,4 @@
-import { MAP_SOURCES } from "@/components/map/mapSources";
+import { MAP_SOURCES } from "./mapSources";
 
 import { parseHttp } from "./format";
 import { SNAPSHOT_HOSTS } from "./snapshots";

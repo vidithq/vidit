@@ -23,7 +23,7 @@ import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Input } from "@/components/ui/Input";
 import type { ItemData } from "@/components/ui/Item";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { ActionReceipt } from "@/components/admin/ActionReceipt";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";

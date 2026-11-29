@@ -24,11 +24,12 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { Dialog } from "@/components/ui/Dialog";
 import { IconLink } from "@/components/ui/IconLink";
 import { ItemSearch } from "@/components/ui/ItemSearch";
+import { Overlay } from "@/components/ui/Overlay";
 import { Popover } from "@/components/ui/Popover";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import { accountKey, analystAccount } from "@/lib/accounts";
-import { accountItem } from "@/lib/items";
+import { accountItem } from "@/components/items";
 import { Variant, type PaletteCategory } from "./shared";
 
 // One label per action icon, so a new action shows here before it ships.
@@ -113,6 +114,32 @@ function PaletteDialog() {
         <Dialog title="Analyst connections" onClose={() => setOpen(false)}>
           <p className="text-neutral-400">Neutral modal shell with a standard header and close icon.</p>
         </Dialog>
+      )}
+    </>
+  );
+}
+
+function PaletteOverlay() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button action="show" variant="secondary" onClick={() => setOpen(true)}>
+        Open overlay
+      </Button>
+      {open && (
+        <Overlay variant="sheet" label="Example overlay" onClose={() => setOpen(false)}>
+          <div className="flex items-center justify-between gap-4 py-2">
+            <p className="text-sm text-neutral-300">Bottom sheet overlay.</p>
+            <Button
+              action="accept"
+              variant="primary"
+              data-overlay-close=""
+              onClick={() => setOpen(false)}
+            >
+              Done
+            </Button>
+          </div>
+        </Overlay>
       )}
     </>
   );
@@ -339,6 +366,10 @@ export const ACTIONS: PaletteCategory = {
           </Variant>
         </>
       ),
+    },
+    {
+      entry: "Overlay", tier: "low",
+      demo: <PaletteOverlay />,
     },
     {
       entry: "Dialog", tier: "low",

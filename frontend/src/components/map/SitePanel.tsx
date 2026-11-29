@@ -13,7 +13,7 @@ import { DetailRow } from "@/components/ui/DetailRow";
 import { Item } from "@/components/ui/Item";
 import { SiteKindPill } from "@/components/sites/SiteBadges";
 import { LastSourceValue, LatestEffectValue } from "@/components/sites/SiteFacts";
-import { siteItem } from "@/lib/items";
+import { siteItem } from "@/components/items";
 import { MapSidePanel, type MapPanelContent } from "./MapSidePanel";
 
 /** The site panel's filling, the event panel's blocks: the owner under the name, the latest

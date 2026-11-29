@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Item } from "@/components/ui/Item";
 import { LoadMoreRow } from "@/components/ui/LoadMoreRow";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import { profileSearchHref } from "@/lib/search";
 import type { EventListItem } from "@/types";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";

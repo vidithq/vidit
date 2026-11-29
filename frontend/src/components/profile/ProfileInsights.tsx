@@ -6,11 +6,11 @@ import { Bot, Camera, MapPin, Swords } from "lucide-react";
 import { profileSearchHref } from "@/lib/search";
 import { userPath, type UserStats } from "@/lib/users";
 import { useApiResource } from "@/hooks/useApiResource";
-import { ActivityHeatmap } from "@/components/ui/ActivityHeatmap";
+import { ActivityHeatmap } from "./ActivityHeatmap";
 import { Card } from "@/components/ui/Card";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { SourceHostBar } from "@/components/ui/SourceHostBar";
-import { StatGrid, StatTile } from "@/components/ui/StatTile";
+import { SourceHostBar } from "./SourceHostBar";
+import { StatGrid, StatTile } from "./StatTile";
 
 /**
  * The shape-of-work section on the public profile: two live-status counts and the leading conflict

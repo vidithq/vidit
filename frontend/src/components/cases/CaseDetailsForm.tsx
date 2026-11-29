@@ -20,7 +20,7 @@ import {
   type PickableEvent,
 } from "@/lib/cases";
 import { missingSummary } from "@/lib/events";
-import { htmlText } from "@/lib/proof";
+import { htmlText } from "@/lib/proofHtml";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
 // BlockNote needs the DOM.

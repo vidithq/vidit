@@ -7,8 +7,8 @@ import { useMutation } from "@/hooks/useMutation";
 import { ApiError, apiFetch } from "@/lib/api";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { EVENT_FIELDS } from "@/lib/events";
-import { FieldError } from "./ErrorNotice";
-import { OptionSearch } from "./OptionSearch";
+import { FieldError } from "@/components/ui/ErrorNotice";
+import { OptionSearch } from "@/components/ui/OptionSearch";
 import { TAG_NAME_MAX_LEN } from "@/lib/api-constants";
 
 interface TagPickerProps {

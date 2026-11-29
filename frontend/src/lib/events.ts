@@ -5,7 +5,7 @@ import { readResponse } from "./errors";
 import { appendEventFilterParams, type EventFilterParams } from "./search";
 import { coordinatePair, parsePair, type CoordinatePair } from "./coordinates";
 import { hhmm } from "./format";
-import { proofHasImage } from "./proof";
+import { proofHasImage } from "./proofHtml";
 import { snapshotProvider } from "./snapshots";
 import {
   CAPTURE_DEVICES,
@@ -260,6 +260,18 @@ export function hasPublishedRecord(
 export function firstVersion(geo: Pick<EventDetail, "version_zero">): number {
   return geo.version_zero ? 0 : 1;
 }
+
+/** Word and emphasis per event lifecycle status, shared by `<StatusBadge>`, version history
+ *  rows, filter labels, and the event share card. */
+export const EVENT_STATUS_META: Record<
+  EventStatus,
+  { label: string; tone: "accent" | "neutral" }
+> = {
+  requested: { label: "Requested", tone: "accent" },
+  detected: { label: "Detected", tone: "accent" },
+  geolocated: { label: "Geolocated", tone: "neutral" },
+  closed: { label: "Closed", tone: "neutral" },
+};
 
 /** What version 0 was: its name (the selector, the history, the banner), the status it reads
  *  with, the verb of its banner, and the field of the row that opened it, whom it credits. */

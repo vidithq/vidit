@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, type ReactElement } from "react";
+import { useCallback, useEffect } from "react";
 import { notFound, useParams, useRouter } from "next/navigation";
 
 import { useApiResource } from "@/hooks/useApiResource";
 import { useCursorList } from "@/hooks/useCursorList";
+import type { ReadableError } from "@/lib/errors";
 import { skipBackRecord } from "@/lib/navigation";
 import { parseVersionSegment, type VersionedRecord } from "@/lib/versions";
-import { PageError, PageLoading } from "@/components/ui/PageShell";
 
 interface Versioned {
   version_no: number;
@@ -18,11 +18,12 @@ function useParam(name: string): string {
   return typeof value === "string" ? value : "";
 }
 
-/** A version page's reads, or the page that stands in for it while they load or fail. */
-type FiledVersion<Record, Row> =
-  | { gate: ReactElement }
+/** A version page's reads, or its loading/error state while they resolve. */
+export type FiledVersion<Record, Row> =
+  | { status: "loading" }
+  | { status: "error"; error: ReadableError }
   | {
-      gate: null;
+      status: "ready";
       record: Record;
       versioned: VersionedRecord;
       number: number;
@@ -73,22 +74,22 @@ export function useFiledVersion<Record extends Versioned, Row>({
   }, [isCurrent, router, href, id]);
 
   if (number === null) notFound();
-  if (error) return { gate: <PageError error={error} /> };
-  if (!record || !addressed) return { gate: <PageLoading /> };
+  if (error) return { status: "error", error };
+  if (!record || !addressed) return { status: "loading" };
   if (number > record.version_no || number < first) notFound();
-  if (isCurrent) return { gate: <PageLoading /> };
-  if (rowError) return { gate: <PageError error={rowError} /> };
-  if (!row) return { gate: <PageLoading /> };
+  if (isCurrent) return { status: "loading" };
+  if (rowError) return { status: "error", error: rowError };
+  if (!row) return { status: "loading" };
   // The byline read lands last; if it fails the banner loses its byline, not the page its content.
-  if (number > first && !producedBy && !producedByError) return { gate: <PageLoading /> };
+  if (number > first && !producedBy && !producedByError) return { status: "loading" };
 
-  return { gate: null, record, versioned: addressed, number, row, producedBy };
+  return { status: "ready", record, versioned: addressed, number, row, producedBy };
 }
 
 /** The history read answers an envelope; module-level because `useCursorList` keys fetches on this function's identity. */
 const pageItems = <Row,>(page: { items: Row[] }): Row[] => page.items;
 
-/** The record and its version walk for `/{kind}/{id}/history`, or the page that stands in for
+/** The record and its version walk for `/{kind}/{id}/history`, or the loading/error state for
  *  the record while it loads or fails. */
 export function useVersionHistory<Record, Row>({
   recordPath,
@@ -103,7 +104,7 @@ export function useVersionHistory<Record, Row>({
   const buildPath = useCallback((cursor: string | null) => versionsPath(id, cursor), [versionsPath, id]);
   const walk = useCursorList<Row, { items: Row[] }>(buildPath, pageItems);
 
-  if (error) return { gate: <PageError error={error} onRetry={refetch} />, record: null, walk };
-  if (!record) return { gate: <PageLoading />, record: null, walk };
-  return { gate: null, record, walk };
+  if (error) return { status: "error" as const, error, onRetry: refetch, record: null, walk };
+  if (!record) return { status: "loading" as const, record: null, walk };
+  return { status: "ready" as const, record, walk };
 }

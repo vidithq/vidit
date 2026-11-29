@@ -1,6 +1,6 @@
 import type { components } from "@/lib/api-types";
-import { Pill } from "./Pill";
-import { ACCENT_RAMP, CHART_NEUTRAL } from "./styles";
+import { Pill } from "@/components/ui/Pill";
+import { ACCENT_RAMP, CHART_NEUTRAL } from "@/components/ui/styles";
 
 // The bucket that holds real work under no printed name, beside the ramp.
 const CHART_TAIL = "bg-neutral-500";

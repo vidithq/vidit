@@ -6,6 +6,7 @@
  * two together.
  */
 
+import type { MapPoint } from "@/types";
 import { LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN } from "@/lib/coordinates";
 
 /** A geographic rectangle, in the order `parse_bbox` reads it. */
@@ -115,4 +116,61 @@ export function toBboxParam(bounds: MapBounds): string {
     clamp(up(box.north), LAT_MIN, LAT_MAX),
     clamp(up(box.east), LNG_MIN, LNG_MAX),
   ].join(",");
+}
+
+/** Whether a point carries a usable coordinate pair. A NaN or infinite coordinate poisons
+ *  comparisons and the camera; one home so callers count what `pointsBounds` enclosed. */
+export function hasFiniteCoords([, lat, lng]: MapPoint): boolean {
+  return Number.isFinite(lat) && Number.isFinite(lng);
+}
+
+/**
+ * The box enclosing `[lat, lng]` pairs, or null for none. A framing box for `<Map fitBounds>`;
+ * to fetch it, run it through `toBboxParam`, which owns the `?bbox=` wire format.
+ *
+ * Longitude is enclosed on the shorter arc, not plain min/max: pairs either side of the
+ * antimeridian would otherwise frame as a world view. A crossing box comes back unwrapped
+ * with `east` past 180 (`{ west: 179, east: 181 }`), as MapLibre reads it.
+ */
+export function coordsBounds(coords: Iterable<readonly [number, number]>): MapBounds | null {
+  let south = Infinity;
+  let north = -Infinity;
+  const lngs: number[] = [];
+
+  for (const [lat, lng] of coords) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+    lngs.push(lng);
+  }
+  if (lngs.length === 0) return null;
+
+  lngs.sort((a, b) => a - b);
+  // Start from the gap wrapping through the antimeridian; a wider inner gap means the points
+  // cluster across the seam.
+  let widestGap = lngs[0] + 360 - lngs[lngs.length - 1];
+  let westIndex = 0;
+  for (let i = 1; i < lngs.length; i++) {
+    const gap = lngs[i] - lngs[i - 1];
+    if (gap > widestGap) {
+      widestGap = gap;
+      westIndex = i;
+    }
+  }
+  const west = lngs[westIndex];
+  const east = westIndex === 0 ? lngs[lngs.length - 1] : lngs[westIndex - 1] + 360;
+
+  return { south, west, north, east };
+}
+
+/** The box enclosing `points`, or null for none. */
+export function pointsBounds(points: MapPoint[]): MapBounds | null {
+  return coordsBounds(points.map(([, lat, lng]) => [lat, lng] as const));
+}
+
+/** The box around every GeoJSON `[lng, lat]` position given, or null for none. */
+export function positionsBounds(
+  positions: ReadonlyArray<readonly [number, number]>,
+): MapBounds | null {
+  return coordsBounds(positions.map(([lng, lat]) => [lat, lng] as const));
 }

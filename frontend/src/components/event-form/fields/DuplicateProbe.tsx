@@ -7,7 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { coordinatePair } from "@/lib/coordinates";
 import { formatDistance } from "@/lib/format";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import type { PossibleDuplicate } from "@/types";
 import { Item } from "@/components/ui/Item";
 import { WARNING_CALLOUT } from "@/components/ui/styles";

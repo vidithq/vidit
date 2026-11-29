@@ -113,7 +113,7 @@ export const MEDIA: PaletteCategory = {
         </>
       ),
     },
-    { entry: "MediaLightbox", tier: "low", demo: <PaletteMediaLightbox /> },
+    { entry: "MediaLightbox", tier: "high", demo: <PaletteMediaLightbox /> },
     {
       entry: "MediaDownloadButton / FLOATING_CONTROL / HOVER_REVEAL", tier: "low",
       demo: (

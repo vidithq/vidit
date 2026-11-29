@@ -26,7 +26,7 @@ import {
   type Account,
 } from "@/lib/accounts";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { accountItem } from "@/lib/items";
+import { accountItem } from "@/components/items";
 import { AuthorByline, BYLINE_GAP } from "@/components/ui/AuthorByline";
 import { cn } from "@/lib/cn";
 import { AvatarStack, type AvatarStackItem } from "@/components/ui/AvatarStack";

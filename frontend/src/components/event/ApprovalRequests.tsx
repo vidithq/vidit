@@ -27,7 +27,7 @@ import {
   type Account,
 } from "@/lib/accounts";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { accountItem } from "@/lib/items";
+import { accountItem } from "@/components/items";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";

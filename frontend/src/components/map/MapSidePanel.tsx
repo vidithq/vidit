@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 
 import type { ApiResource } from "@/hooks/useApiResource";
 import { cn } from "@/lib/cn";
@@ -140,9 +140,9 @@ export function MapSidePanel<T>({
         onClick={onClose}
         aria-label="Close detail panel"
         title="Close detail panel"
-        className="absolute top-3 right-3 z-10 text-lg"
+        className="absolute top-3 right-3 z-10"
       >
-        &times;
+        <X size={16} />
       </Button>
 
       {error !== null ? (

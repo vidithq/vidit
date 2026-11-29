@@ -2,11 +2,11 @@
 
 import { useCallback, useMemo } from "react";
 
-import type { MapPoint } from "@/types";
+import { POINT_ADDED_DATE, POINT_OCCURRED_DATE, type MapPoint } from "@/types";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { CARD_FRAME } from "@/components/ui/Card";
 import { FilterCard, FilterSheetBar, type FilterPanelProps } from "@/components/filters/FilterPanel";
-import { dayCounts, inWindow, showScope, type FilterPatch } from "@/components/filters/model";
+import { dayCounts, inWindow, showScope, type FilterPatch } from "@/lib/filters";
 import { useFilterSurface } from "@/components/filters/useFilterSurface";
 import { useMapState } from "@/contexts/MapStateContext";
 import { cn } from "@/lib/cn";
@@ -60,8 +60,16 @@ export function MapFilters({
   const { eventFrom, eventTo, addedFrom, addedTo } = filters;
   const timelines = useMemo(
     () => ({
-      eventDate: dayCounts(points.filter((p) => inWindow(p[4], addedFrom, addedTo)).map((p) => p[3])),
-      added: dayCounts(points.filter((p) => inWindow(p[3], eventFrom, eventTo)).map((p) => p[4])),
+      eventDate: dayCounts(
+        points
+          .filter((p) => inWindow(p[POINT_ADDED_DATE], addedFrom, addedTo))
+          .map((p) => p[POINT_OCCURRED_DATE]),
+      ),
+      added: dayCounts(
+        points
+          .filter((p) => inWindow(p[POINT_OCCURRED_DATE], eventFrom, eventTo))
+          .map((p) => p[POINT_ADDED_DATE]),
+      ),
     }),
     [points, eventFrom, eventTo, addedFrom, addedTo],
   );

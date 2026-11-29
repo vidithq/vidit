@@ -1,6 +1,6 @@
 "use client";
 
-import type { Surface } from "@/components/filters/model";
+import type { Surface } from "@/lib/filters";
 import { storedJson } from "./storedJson";
 
 export const FILTER_GROUPS_KEY = "vidit:filter-groups-open";

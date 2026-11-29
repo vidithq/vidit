@@ -7,7 +7,6 @@ import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
 import { HorizontalScroller } from "@/components/ui/HorizontalScroller";
 import { PageCenter } from "@/components/ui/PageFrame";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
-import { ProofSection } from "@/components/ui/ProofSection";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { LIST_TILE } from "@/components/ui/form-styles";
@@ -163,23 +162,6 @@ export const CONTAINERS: PaletteCategory = {
             ))}
           </HorizontalScroller>
         </div>
-      ),
-    },
-    {
-      entry: "ProofSection", tier: "high",
-      demo: (
-        <>
-          <div className="w-full max-w-md">
-            <ProofSection>
-              <div className="text-sm leading-relaxed text-neutral-300">The proof body.</div>
-            </ProofSection>
-          </div>
-          <Variant label="editor invalid" className="w-full max-w-md">
-            <ProofSection editor invalid>
-              <div className="text-sm text-neutral-500">The proof editor.</div>
-            </ProofSection>
-          </Variant>
-        </>
       ),
     },
   ],

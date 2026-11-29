@@ -18,13 +18,13 @@ import {
   FilterSheetBar,
   type FilterPanelProps,
 } from "@/components/filters/FilterPanel";
-import { anyActive } from "@/components/filters/model";
+import { anyActive } from "@/lib/filters";
 import { useFilterSurface } from "@/components/filters/useFilterSurface";
 import { useTimelines } from "@/components/filters/useTimelines";
 import { FEED_PAGE, feedDatesPath, feedPath } from "@/lib/feed";
 import { downloadEventsOsa } from "@/lib/osa";
 import { formatDate } from "@/lib/format";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import { userPath, type PublicProfile } from "@/lib/users";
 import type { components } from "@/lib/api-types";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";

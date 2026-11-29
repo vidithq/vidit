@@ -10,7 +10,8 @@ import { DetailRow } from "@/components/ui/DetailRow";
 import type { CoordinatePair } from "@/lib/coordinates";
 import { formatDate } from "@/lib/format";
 import { eventHref } from "@/lib/routes";
-import { formatAreaKm2, positionsBounds, zoneAreaKm2, zoneVertices } from "@/lib/siteZone";
+import { formatAreaKm2, zoneAreaKm2, zoneVertices } from "@/lib/siteZone";
+import { positionsBounds } from "@/lib/viewport";
 import {
   contourBefore,
   contourOn,

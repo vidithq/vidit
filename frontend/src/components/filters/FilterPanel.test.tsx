@@ -19,7 +19,7 @@ import {
   type FilterPanelProps,
   type FilterTally,
 } from "./FilterPanel";
-import { EMPTY_FILTERS, type FilterState, type Surface } from "./model";
+import { EMPTY_FILTERS, type FilterState, type Surface } from "@/lib/filters";
 import { SEARCH_DEBOUNCE_MS } from "@/components/ui/ItemSearch";
 import { seedOpenFilterGroups } from "@/test/filters";
 

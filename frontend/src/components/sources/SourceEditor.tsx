@@ -19,11 +19,11 @@ import { Card } from "@/components/ui/Card";
 import { LEAD_BESIDE_SPLIT } from "@/components/ui/DetailRow";
 import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { Input, Select } from "@/components/ui/Input";
-import { LinkListInput } from "@/components/ui/LinkListInput";
+import { LinkListInput } from "@/components/sources/LinkListInput";
 import { OptionSearch } from "@/components/ui/OptionSearch";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { Switch } from "@/components/ui/Switch";
-import { TagsField } from "@/components/ui/TagPicker";
+import { TagsField } from "@/components/event-form/TagPicker";
 import { cn } from "@/lib/cn";
 import { safeHostname } from "@/lib/format";
 import {

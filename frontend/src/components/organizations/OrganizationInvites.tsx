@@ -20,7 +20,7 @@ import {
   type Account,
 } from "@/lib/accounts";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { accountItem } from "@/lib/items";
+import { accountItem } from "@/components/items";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";

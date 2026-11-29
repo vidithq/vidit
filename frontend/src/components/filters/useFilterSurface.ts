@@ -11,17 +11,15 @@ import {
 import { useRouter } from "next/navigation";
 
 import { useFilterVocabulary } from "@/hooks/useFilterVocabulary";
+import {
+  EMPTY_FILTERS,
+  scopeState,
+  type FilterPatch,
+  type FilterState,
+  type PageUrl,
+  type Surface,
+} from "@/lib/filters";
 import type { FilterPanelProps } from "./FilterPanel";
-import { EMPTY_FILTERS, scopeState, type FilterPatch, type FilterState, type Surface } from "./model";
-
-/** How a page URL holds a page's state, in one vocabulary both ways. */
-export interface PageUrl<T> {
-  path: string;
-  read: (params: URLSearchParams) => T;
-  write: (value: T) => URLSearchParams;
-  /** Whether a change from one query string to the next is a new history entry. */
-  pushes?: (from: string, to: string) => boolean;
-}
 
 /** Keeps a page's state and its URL in step, so a shared link, Back and Forward land on the same
  *  view. `query` is the URL's query string and `value` starts as `url.read` of it. A URL that

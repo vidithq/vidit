@@ -3,11 +3,12 @@
 import type { ComponentProps, ReactNode } from "react";
 
 import { AuthorByline } from "@/components/ui/AuthorByline";
+import { ACTION_ICONS } from "@/components/ui/Button";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
 import { PageColumns, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { CaseIcon, caseSpanLabel, eventCountLabel } from "@/lib/cases";
+import { caseSpanLabel, eventCountLabel } from "@/lib/cases";
 import { formatDate } from "@/lib/format";
 
 /**
@@ -61,7 +62,7 @@ export function CaseShell({
           <span className="flex flex-wrap items-center gap-2">
             <AuthorByline author={owner} avatar />
             {/* Says which kind of page this is (case and event pages share a shape). */}
-            <Pill tone="neutral" icon={<CaseIcon size={11} />}>
+            <Pill tone="neutral" icon={<ACTION_ICONS.collect size={11} />}>
               Case
             </Pill>
           </span>

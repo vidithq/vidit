@@ -8,7 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { allApprovalsPath, type ApprovalList } from "@/lib/approvals";
-import { COLLECTABLE_STATUSES, CaseIcon } from "@/lib/cases";
+import { COLLECTABLE_STATUSES } from "@/lib/cases";
 import { eventVersioned, hasPublishedRecord } from "@/lib/events";
 import { answerGeolocatorInvite, creditedAuthors, removeGeolocator } from "@/lib/geolocatorCredit";
 import { downloadEventOsa, isEventOsaExportable } from "@/lib/osa";
@@ -16,13 +16,13 @@ import { eventEditHref, eventHref } from "@/lib/routes";
 import { AddToCasePanel } from "@/components/cases/AddToCasePanel";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { AuthorByline } from "@/components/ui/AuthorByline";
-import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
+import { ACTION_ICONS, ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { IconLink } from "@/components/ui/IconLink";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { FieldHelp } from "@/components/ui/FieldHelp";
 import { Popover } from "@/components/ui/Popover";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { WithheldBanner } from "@/components/ui/WithheldBanner";
+import { WithheldBanner } from "@/components/WithheldBanner";
 import { GeolocatorInviteCard, InviteAnswerButtons } from "@/components/event/GeolocatorCredit";
 import type { EventShellActions } from "@/components/event/EventShell";
 import { useEventApprovals } from "@/components/event/EventApprovals";
@@ -149,7 +149,7 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
       <Popover
         key={`collect-${event.id}`}
         label="Add to case"
-        icon={<CaseIcon size={14} />}
+        icon={<ACTION_ICONS.collect size={14} />}
       >
         {() => (
           <>

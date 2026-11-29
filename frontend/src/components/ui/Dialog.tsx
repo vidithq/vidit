@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
 import { Card } from "./Card";
-import { MediaOverlay } from "./MediaLightbox";
+import { Overlay } from "./Overlay";
 
 type DialogTone = "neutral" | "accent" | "danger";
 
@@ -17,7 +17,7 @@ const TONE_BORDER: Record<DialogTone, string> = {
 };
 
 /**
- * The shared modal dialog shell: centred `<Card dense>` over the blurred `MediaOverlay` backdrop,
+ * The shared modal dialog shell: centred `<Card dense>` over the blurred `Overlay` backdrop,
  * neutral border by default (`tone="accent"` or `"danger"` for confirmation steps), with a
  * standard header row carrying the title and an icon-only close button.
  */
@@ -41,7 +41,7 @@ export function Dialog({
   children: ReactNode;
 }) {
   return (
-    <MediaOverlay variant="dialog" label={label} onClose={onClose}>
+    <Overlay variant="dialog" label={label} onClose={onClose}>
       <Card dense className={cn("w-[min(28rem,calc(100vw-3rem))] text-sm", TONE_BORDER[tone], className)}>
         <div className="flex items-center justify-between gap-3">
           <h2 className="min-w-0 truncate text-base font-semibold text-neutral-100">{title}</h2>
@@ -60,6 +60,6 @@ export function Dialog({
         </div>
         {children}
       </Card>
-    </MediaOverlay>
+    </Overlay>
   );
 }

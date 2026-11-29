@@ -5,16 +5,16 @@ import { formatDate, hhmm } from "@/lib/format";
 import { conflictLabel } from "@/lib/conflicts";
 import { EVENT_FIELDS, provenanceLabel } from "@/lib/events";
 import { creditProps } from "@/lib/geolocatorCredit";
-import { renderProof } from "@/lib/proof";
+import { renderProof } from "@/components/event/ProofBody";
 import { eventHref } from "@/lib/routes";
 import { SourceLabel } from "@/components/ui/SourceLabel";
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { SourceBlocks } from "@/components/sources/SourceBlock";
 import { AuthorByline } from "@/components/ui/AuthorByline";
+import { Card } from "@/components/ui/Card";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { EVENT_SECTIONS, type EventLayoutSlots, type EventSlot } from "@/components/event/EventLayout";
-import { ProofSection } from "@/components/ui/ProofSection";
 import type { MapPanelContent } from "@/components/map/MapSidePanel";
 
 /** The map panel's filling: the credited byline under the title, every source with `thumbnail`
@@ -152,5 +152,5 @@ function ProofBlock({ geo, compact }: { geo: EventDetail; compact: boolean }) {
       </div>
     );
   }
-  return <ProofSection>{body}</ProofSection>;
+  return <Card dense>{body}</Card>;
 }

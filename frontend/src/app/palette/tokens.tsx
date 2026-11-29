@@ -96,7 +96,7 @@ export const TOKENS: PaletteCategory = {
       ),
     },
     {
-      entry: "ACCENT_RAMP / CHART_NEUTRAL", tier: "low",
+      entry: "ACCENT_RAMP / CHART_NEUTRAL", tier: "high",
       demo: (
         <>
           <Variant label="ACCENT_RAMP">

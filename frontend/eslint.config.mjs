@@ -37,25 +37,88 @@ const RETIRED_PRIMITIVES = {
   "@/components/ui/Disclosure": "Collapse a section with the <SectionEyebrow> toggle.",
 };
 
-const restrictRemovalIcons = (names, message) => ({
+const retiredPrimitivePaths = Object.entries(RETIRED_PRIMITIVES).map(([name, message]) => ({
+  name,
+  message,
+}));
+
+const removalIconPaths = (names, message) =>
+  names.length > 0
+    ? [
+        {
+          name: "lucide-react",
+          importNames: names.flatMap((n) => [n, `${n}Icon`, `Lucide${n}`]),
+          message,
+        },
+      ]
+    : [];
+
+const restrictImports = ({ removalNames = REMOVAL_ICONS, paths = [], patterns = [] } = {}) => ({
   "no-restricted-imports": [
     "error",
     {
       paths: [
-        ...(names.length > 0
-          ? [
-              {
-                name: "lucide-react",
-                importNames: names.flatMap((n) => [n, `${n}Icon`, `Lucide${n}`]),
-                message,
-              },
-            ]
-          : []),
-        ...Object.entries(RETIRED_PRIMITIVES).map(([name, message]) => ({ name, message })),
+        ...removalIconPaths(removalNames, REMOVAL_MESSAGE),
+        ...retiredPrimitivePaths,
+        ...paths,
       ],
+      ...(patterns.length > 0 ? { patterns } : {}),
     },
   ],
 });
+
+const X_ALLOWED_REMOVAL_ICONS = REMOVAL_ICONS.filter((n) => n !== "X");
+
+const UPWARD_COMPONENT_PATTERNS = [
+  {
+    group: [
+      "@/components/*",
+      "@/components/**",
+      "../components/*",
+      "../components/**",
+      "../../components/*",
+      "../../components/**",
+    ],
+    message: "Lower layers (lib, hooks, contexts, proxy, opengraph-image) must not import from components/.",
+  },
+];
+
+const UI_DOMAIN_PATHS = [
+  "@/lib/api",
+  "@/lib/events",
+  "@/lib/sites",
+  "@/lib/cases",
+  "@/lib/sources",
+  "@/lib/conflicts",
+  "@/lib/search",
+  "@/hooks/useMutation",
+  "@/hooks/useCursorList",
+].map((name) => ({
+  name,
+  message: "components/ui primitives must remain domain-free.",
+}));
+
+const UI_DOMAIN_PATTERNS = [
+  {
+    group: ["@/contexts/*", "@/contexts/**"],
+    message: "components/ui primitives must not depend on app contexts.",
+  },
+];
+
+const OVERLAY_FORBIDDEN_PATHS = [
+  "./VideoPlayer",
+  "./MediaLightbox",
+  "@/components/ui/VideoPlayer",
+  "@/components/ui/MediaLightbox",
+].map((name) => ({
+  name,
+  message: "Overlay and Dialog must not pull VideoPlayer or MediaLightbox into shared bundles.",
+}));
+
+const SITE_LAYERS_FORBIDDEN_PATHS = ["./SiteLayers", "@/components/map/SiteLayers"].map((name) => ({
+  name,
+  message: "Import shared map layer helpers from ./layers instead of ./SiteLayers.",
+}));
 
 // A raw element that would bypass the one primitive of its job. Input.tsx owns the native
 // fields the primitives wrap.
@@ -130,7 +193,7 @@ const config = [
   },
   {
     rules: {
-      ...restrictRemovalIcons(REMOVAL_ICONS, REMOVAL_MESSAGE),
+      ...restrictImports(),
       "no-restricted-syntax": [
         "error",
         ...RAW_FIELD_RULES,
@@ -140,24 +203,65 @@ const config = [
     },
   },
   {
+    files: [
+      "src/lib/**/*.{ts,tsx}",
+      "src/hooks/**/*.{ts,tsx}",
+      "src/contexts/**/*.{ts,tsx}",
+      "src/proxy.ts",
+      "src/app/**/opengraph-image.tsx",
+    ],
+    rules: restrictImports({ patterns: UPWARD_COMPONENT_PATTERNS }),
+  },
+  {
+    files: ["src/components/ui/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.*"],
+    rules: restrictImports({
+      paths: UI_DOMAIN_PATHS,
+      patterns: UI_DOMAIN_PATTERNS,
+    }),
+  },
+  {
     // The cross where it closes or marks a state and removes nothing: the drawer's, the
-    // dialog's and the lightbox's close, a failed step, the closed status badge.
+    // map panel's, the overlay's, the dialog's close, a failed step, the closed status badge.
     files: [
       "src/components/Sidebar.tsx",
-      "src/components/ui/Dialog.tsx",
-      "src/components/ui/MediaLightbox.tsx",
-      "src/components/ui/ProgressSteps.tsx",
       "src/components/event/StatusBadge.tsx",
+      "src/components/map/MapSidePanel.tsx",
     ],
-    rules: restrictRemovalIcons(
-      REMOVAL_ICONS.filter((n) => n !== "X"),
-      REMOVAL_MESSAGE,
-    ),
+    rules: restrictImports({ removalNames: X_ALLOWED_REMOVAL_ICONS }),
+  },
+  {
+    files: ["src/components/ui/ProgressSteps.tsx"],
+    rules: restrictImports({
+      removalNames: X_ALLOWED_REMOVAL_ICONS,
+      paths: UI_DOMAIN_PATHS,
+      patterns: UI_DOMAIN_PATTERNS,
+    }),
+  },
+  {
+    files: ["src/components/ui/Overlay.tsx", "src/components/ui/Dialog.tsx"],
+    rules: restrictImports({
+      removalNames: X_ALLOWED_REMOVAL_ICONS,
+      paths: [...UI_DOMAIN_PATHS, ...OVERLAY_FORBIDDEN_PATHS],
+      patterns: UI_DOMAIN_PATTERNS,
+    }),
   },
   {
     // The one home of the removal icons.
     files: ["src/components/ui/Button.tsx"],
-    rules: restrictRemovalIcons([], REMOVAL_MESSAGE),
+    rules: restrictImports({
+      removalNames: [],
+      paths: UI_DOMAIN_PATHS,
+      patterns: UI_DOMAIN_PATTERNS,
+    }),
+  },
+  {
+    files: [
+      "src/components/map/CoordinateGrid.tsx",
+      "src/components/map/PointMap.tsx",
+      "src/components/map/SiteMap.tsx",
+    ],
+    rules: restrictImports({ paths: SITE_LAYERS_FORBIDDEN_PATHS }),
   },
   {
     // The one home of the native fields.

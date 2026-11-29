@@ -18,7 +18,7 @@ import {
   searchPickableEvents,
   type PickableEvent,
 } from "@/lib/cases";
-import { eventItem } from "@/lib/items";
+import { eventItem } from "@/components/items";
 import type { Found } from "@/components/ui/ItemSearch";
 import type { EventListItem } from "@/types";
 import { PageLoading } from "@/components/ui/PageShell";

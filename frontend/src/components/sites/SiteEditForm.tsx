@@ -22,7 +22,8 @@ import { cn } from "@/lib/cn";
 import type { components } from "@/lib/api-types";
 import { nothingChangedMessage } from "@/lib/events";
 import { formatDate } from "@/lib/format";
-import { CONTOUR_REQUIREMENT, positionsBounds, zoneVertices } from "@/lib/siteZone";
+import { CONTOUR_REQUIREMENT, zoneVertices } from "@/lib/siteZone";
+import { positionsBounds } from "@/lib/viewport";
 import {
   contourOfSource,
   saveSiteVersion,

@@ -124,3 +124,16 @@ export function formatDistance(metres: number): string {
   if (metres < 1000) return `${Math.round(metres)} m`;
   return `${(metres / 1000).toFixed(1)} km`;
 }
+
+/** Split a sentinel-wrapped highlight string into alternating text and mark segments. The
+ *  backend (`services/search.py`) wraps matches in STX / ETX (U+0002 / U+0003), control bytes
+ *  absent from user text, and strips them from the source first, so a user can't plant
+ *  markers to corrupt parity. */
+export function splitHighlights(s: string): Array<{
+  text: string;
+  highlighted: boolean;
+}> {
+  // STX flips parity to highlighted, ETX flips it back. Empty segments are kept so parity holds.
+  const parts = s.split(/[\u0002\u0003]/);
+  return parts.map((text, i) => ({ text, highlighted: i % 2 === 1 }));
+}

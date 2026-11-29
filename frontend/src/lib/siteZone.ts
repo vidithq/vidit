@@ -1,4 +1,3 @@
-import type { MapBounds } from "./viewport";
 import type { Zone } from "./sites";
 import { MAX_ZONE_AREA_KM2 } from "./api-constants";
 import { formatNumber } from "./format";
@@ -141,22 +140,6 @@ export function nearestPointOnZone(zone: Zone, point: Position): Position {
     }
   }
   return fromMetres(best, point);
-}
-
-/** The box around every position given, or null for none. */
-export function positionsBounds(positions: Position[]): MapBounds | null {
-  if (positions.length === 0) return null;
-  let south = Infinity;
-  let west = Infinity;
-  let north = -Infinity;
-  let east = -Infinity;
-  for (const [lng, lat] of positions) {
-    south = Math.min(south, lat);
-    north = Math.max(north, lat);
-    west = Math.min(west, lng);
-    east = Math.max(east, lng);
-  }
-  return { south, west, north, east };
 }
 
 /** The contour editor's state: the corners, whether the ring is closed, and the corner the

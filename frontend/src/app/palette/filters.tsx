@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 
 import { FilterCard } from "@/components/filters/FilterPanel";
-import { EMPTY_FILTERS, type FilterState } from "@/components/filters/model";
+import { EMPTY_FILTERS, type FilterState } from "@/lib/filters";
 import { ToggleRow } from "@/components/ui/ToggleRow";
 import { MOCK_CONFLICTS, type PaletteCategory } from "./shared";
 

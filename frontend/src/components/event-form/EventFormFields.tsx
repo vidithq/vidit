@@ -24,7 +24,7 @@ import { SourcesField } from "@/components/sources/SourcesField";
 import { useIncompleteForm } from "@/hooks/useIncompleteForm";
 import { cleanNumber } from "@/lib/coordinates";
 import { hhmm } from "@/lib/format";
-import { storedProofImages } from "@/lib/proof";
+import { storedProofImages } from "@/lib/proofHtml";
 import {
   missingEventFields,
   missingEventRequestFields,

@@ -2,10 +2,9 @@ import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { Building2, Users, type LucideIcon } from "lucide-react";
 
-import type { CaseCoverTile } from "@/lib/cases";
 import { cn } from "@/lib/cn";
+import { splitHighlights } from "@/lib/format";
 import { displayUrlsFor, posterFrameUrl, type DisplayMedia } from "@/lib/mediaUrls";
-import { splitHighlights } from "@/lib/search";
 import { AuthorByline } from "./AuthorByline";
 import { Avatar } from "./Avatar";
 import { ACTION_ICONS } from "./Button";
@@ -27,15 +26,21 @@ export const ITEM_KINDS: Record<ItemKind, { label: string; plural: string; icon:
   organization: { label: "Organization", plural: "Organizations", icon: Building2 },
 };
 
-/** What fills the media slot: a file, a case's mosaic, or a profile picture. */
+export interface CoverTile {
+  url: string;
+  kind: DisplayMedia["kind"];
+  role: DisplayMedia["role"];
+}
+
+/** What fills the media slot: a file, a mosaic of tiles, or a profile picture. */
 export type ItemMediaSource =
   | { file: DisplayMedia | null | undefined; isGraphic?: boolean }
-  | { cover: CaseCoverTile[] }
+  | { cover: CoverTile[] }
   | { avatar: { src: string | null | undefined; name: string; square?: boolean } };
 
 type Author = { username: string; avatar_url?: string | null };
 
-/** An item's anatomy, which the adapters in `lib/items.tsx` fill from each payload. */
+/** An item's anatomy, which the adapters in `components/items.tsx` fill from each payload. */
 export interface ItemData {
   kind: ItemKind;
   title: string;
@@ -97,7 +102,7 @@ function Picture({ media, size }: { media: DisplayMedia; size: "thumbnail" | "he
 
 /** A case's mosaic: one tile fills the slot, two split it, three put the earliest tall on
  *  the left, four fill a 2x2. */
-function Mosaic({ cover }: { cover: CaseCoverTile[] }) {
+function Mosaic({ cover }: { cover: CoverTile[] }) {
   return (
     <div
       className={cn(

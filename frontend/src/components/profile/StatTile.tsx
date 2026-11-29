@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 
-import { CARD_FRAME } from "./Card";
-import { TAPPABLE_HOVER } from "./styles";
+import { CARD_FRAME } from "@/components/ui/Card";
+import { TAPPABLE_HOVER } from "@/components/ui/styles";
 
 // A labelled metric tile (icon, uppercase label, value) and the grid that lays a
 // row of them out. `small` shrinks the value for long content (a date, a
