@@ -45,6 +45,7 @@ vi.mock("@/lib/drafts", () => ({
 }));
 
 import { clearDraft, readDraft, writeDraft } from "@/lib/drafts";
+import { setSubmitHandoff } from "@/lib/osaHandoff";
 import { newSourceDraft } from "@/lib/sources";
 import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { newCaseHref } from "@/lib/cases";
@@ -252,13 +253,55 @@ describe("the submit chooser", () => {
     expect(within(request).getByText("Source")).toBeInTheDocument();
   });
 
-  it("renders the OSA import panel with pinned submit action on mode=osa", () => {
+  it("renders the clean OSA dropzone card without premature import actions on mode=osa", () => {
     navState.search = "mode=osa";
     render(<SubmitPage />);
 
     expect(screen.getByRole("heading", { name: "Import an OSA file" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
-    const actions = screen.getByRole("complementary", { name: "Actions" });
-    expect(within(actions).getByRole("button", { name: "Import OSA file" })).toBeDisabled();
+    expect(screen.queryByRole("complementary", { name: "Actions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Import/i })).toBeNull();
+  });
+});
+
+describe("OSA submit handoff", () => {
+  it("populates the form from a pending handoff, shows warnings, and lets the user dismiss it", async () => {
+    setSubmitHandoff({
+      draft: {
+        title: "Imported bridge event",
+        lat: "48.4647",
+        lng: "35.0462",
+        sources: [
+          {
+            ...newSourceDraft(),
+            title: "Clip one",
+            links: [{ url: "https://t.me/channel/1", postedAt: "", snapshotUrl: "", stored: null }],
+          },
+        ],
+        eventDate: "2026-05-01",
+        eventTime: "10:15",
+        proof: "<p>Matched bridge pier.</p>",
+        tagIds: [],
+        conflictIds: ["c1"],
+        siteLinks: [],
+      },
+      label: "Loaded from bridge.osa.json",
+      warnings: ["Proof image proof.png was not bundled in this file."],
+    });
+
+    navState.search = "mode=single";
+    render(<SubmitPage />);
+
+    expect(await screen.findByText("Loaded from bridge.osa.json")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Imported bridge event")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Latitude" })).toHaveValue("48.4647");
+    expect(screen.getByRole("textbox", { name: "Longitude" })).toHaveValue("35.0462");
+    expect(screen.getByTestId("rich-text-editor")).toHaveValue("Matched bridge pier.");
+    expect(
+      screen.getByText("Proof image proof.png was not bundled in this file."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
+    expect(screen.queryByText("Loaded from bridge.osa.json")).toBeNull();
   });
 });

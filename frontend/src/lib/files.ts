@@ -26,3 +26,18 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
 }
+
+export function createTrackedObjectUrl(blob: Blob, bucket: string[]): string | null {
+  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return null;
+  const url = URL.createObjectURL(blob);
+  bucket.push(url);
+  return url;
+}
+
+export function revokeTrackedObjectUrls(bucket: string[]): void {
+  if (typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+  for (const url of bucket) {
+    URL.revokeObjectURL(url);
+  }
+  bucket.length = 0;
+}
