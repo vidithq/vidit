@@ -39,7 +39,6 @@ describe("parseLatest", () => {
 
 describe("fetchMapAssets", () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 

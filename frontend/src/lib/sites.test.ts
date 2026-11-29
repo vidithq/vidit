@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { siteRow } from "@/test/site";
 
 const calls: { path: string; method: string; body?: string }[] = [];
 vi.mock("./api", async (importOriginal) => ({
@@ -281,18 +282,14 @@ describe("site versions", () => {
   const EDITOR = { id: "u2", username: "ben", avatar_url: null };
   const first = source("src-nov", "2025-11-14T10:30:00Z", "2026-01-01T00:00:00Z");
   const second = source("src-jun", "2026-06-18T10:30:00Z", "2026-07-01T00:00:00Z");
-  const site = {
-    id: "s1",
+  const site = siteRow({
     name: "Depot South",
-    kind: "depot",
     version_no: 3,
     owner: OWNER,
-    created_at: "2026-01-01T00:00:00Z",
     sources: [first, second],
     contours: [NOV, JUN],
     linked_events: [linked("e1", "2026-05-01", "2026-05-02T00:00:00Z")],
-    latest_link_effect: null,
-  } as unknown as Site;
+  });
   const row = (n: number, rest: Partial<SiteVersion>): SiteVersion =>
     ({
       id: `v${n}`,

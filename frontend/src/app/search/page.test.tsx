@@ -1,13 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-let searchParams = new URLSearchParams();
-const replace = vi.fn();
-const push = vi.fn();
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => searchParams,
-  useRouter: () => ({ push, replace, back: vi.fn() }),
-}));
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
+import { navState, push, replace } from "@/test/navigationStub";
+
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 // The two pickers the filter panel fills from, read on every render, and the timelines.
 const reads = vi.hoisted(() => ({
@@ -50,8 +48,7 @@ vi.mock("@/contexts/MapStateContext", () => ({
   useMapState: () => ({ setViewState, setSelectedId }),
 }));
 
-let currentUser: { id: string; username: string } | null = null;
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: currentUser }) }));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 const countCollectableMatches = vi.fn();
 vi.mock("@/lib/cases", async (importOriginal) => ({
@@ -194,10 +191,9 @@ const linkTo = (href: string) => document.querySelector<HTMLAnchorElement>(`a[hr
 const rowOf = (href: string) => linkTo(href).parentElement!;
 
 beforeEach(seedOpenFilterGroups);
-afterEach(() => vi.useRealTimers());
 
 beforeEach(() => {
-  searchParams = new URLSearchParams("q=kakhovka");
+  navState.search = "q=kakhovka";
   reads.dates = { occurred_date: [], submitted: [] };
   reads.paths = [];
   search.mockResolvedValue(response());
@@ -248,7 +244,7 @@ describe("the search page with no kind picked", () => {
   });
 
   it("leads each kind that holds more to its own list through See all", async () => {
-    searchParams = new URLSearchParams("q=kakhovka&tag=dam&author=ana");
+    navState.search = "q=kakhovka&tag=dam&author=ana";
     searchSections.mockResolvedValue(
       sections([eventHit(), siteHit(), caseHit()], { more: ["event", "case"] }),
     );
@@ -296,7 +292,7 @@ describe("the search page with no kind picked", () => {
   });
 
   it("lists sections for a pick of several kinds", async () => {
-    searchParams = new URLSearchParams("q=kakhovka&type=site&type=case");
+    navState.search = "q=kakhovka&type=site&type=case";
     searchSections.mockResolvedValue(sections([siteHit(), caseHit()]));
 
     render(<SearchPage />);
@@ -318,7 +314,7 @@ describe("the search page's URL", () => {
       .getAttribute("href")!;
 
     // The link navigates; the page follows the URL it lands on.
-    searchParams = new URLSearchParams(href.split("?")[1]);
+    navState.search = href.split("?")[1];
     rerender(<SearchPage />);
 
     await waitFor(() =>
@@ -329,7 +325,7 @@ describe("the search page's URL", () => {
     expect(within(rail()).getByRole("button", { name: "Remove Sites" })).toBeInTheDocument();
 
     vi.useFakeTimers();
-    searchParams = new URLSearchParams("q=kakhovka");
+    navState.search = "q=kakhovka";
     rerender(<SearchPage />);
     // Reading the URL writes nothing back, however long the page settles.
     await act(() => vi.advanceTimersByTimeAsync(400));
@@ -422,7 +418,7 @@ describe("the Show field", () => {
   });
 
   it("keeps the tags and the author when the pick steps from events to cases", async () => {
-    searchParams = new URLSearchParams("type=event&status=geolocated&tag=dam&author=ana&conflict=Yemen");
+    navState.search = "type=event&status=geolocated&tag=dam&author=ana&conflict=Yemen";
 
     render(<SearchPage />);
     await waitFor(() => expect(search).toHaveBeenCalled());
@@ -444,7 +440,7 @@ describe("the Show field", () => {
 
   it("browses one analyst's shelf on an author alone", async () => {
     // Where the profile's Cases `See all` lands: author only, no query.
-    searchParams = new URLSearchParams("type=case&author=ana");
+    navState.search = "type=case&author=ana";
     search.mockResolvedValue(response({ query: "", hits: [caseHit()] }));
 
     render(<SearchPage />);
@@ -457,7 +453,7 @@ describe("the Show field", () => {
   });
 
   it("reads a profile link's type=event as every status", async () => {
-    searchParams = new URLSearchParams("type=event&author=ana");
+    navState.search = "type=event&author=ana";
 
     render(<SearchPage />);
 
@@ -491,7 +487,7 @@ describe("the list of one kind", () => {
   const loadMore = () => screen.queryByRole("button", { name: "Show more" });
 
   it("appends the next page from the cursor, with the request that minted it", async () => {
-    searchParams = new URLSearchParams("type=event&conflict=Yemen&author=ana");
+    navState.search = "type=event&conflict=Yemen&author=ana";
     search
       .mockResolvedValueOnce(response({ query: "", hits: [eventHit()], cursor: "c1", total: 2 }))
       .mockResolvedValueOnce(
@@ -518,7 +514,7 @@ describe("the list of one kind", () => {
   });
 
   it("offers no Show more when the first page holds every match", async () => {
-    searchParams = new URLSearchParams("q=kakhovka&type=site");
+    navState.search = "q=kakhovka&type=site";
     search.mockResolvedValue(response({ hits: [siteHit()] }));
 
     render(<SearchPage />);
@@ -528,7 +524,7 @@ describe("the list of one kind", () => {
   });
 
   it("keeps the loaded rows and offers a retry when a page fails", async () => {
-    searchParams = new URLSearchParams("q=kakhovka&type=event");
+    navState.search = "q=kakhovka&type=event";
     search
       .mockResolvedValueOnce(response({ hits: [eventHit()], cursor: "c1" }))
       .mockRejectedValueOnce(new ApiError("Vidit does not respond.", 0, null, false, NO_ANSWER));
@@ -545,7 +541,7 @@ describe("the list of one kind", () => {
 
 describe("the search page's states", () => {
   it("focuses the search field and shows no text before a query", () => {
-    searchParams = new URLSearchParams();
+    navState.search = "";
     render(<SearchPage />);
 
     expect(screen.getByRole("searchbox")).toHaveFocus();
@@ -613,7 +609,7 @@ describe("the search page's filter panel", () => {
       ],
       submitted: [],
     };
-    searchParams = new URLSearchParams("q=kakhovka&tag=dam&type=site&type=event&status=geolocated");
+    navState.search = "q=kakhovka&tag=dam&type=site&type=event&status=geolocated";
     render(<SearchPage />);
 
     await waitFor(() => expect(searchSections).toHaveBeenCalled());
@@ -627,7 +623,7 @@ describe("the search page's filter panel", () => {
   });
 
   it("shows the active filters in their lines, and as pills on the phone bar", async () => {
-    searchParams = new URLSearchParams("q=kakhovka&tag=drone&author=ana&has_coords=false");
+    navState.search = "q=kakhovka&tag=drone&author=ana&has_coords=false";
     searchSections.mockResolvedValue(sections([eventHit()]));
     render(<SearchPage />);
 
@@ -647,7 +643,7 @@ describe("the search page's filter panel", () => {
 
 describe("the approval filters on the search page", () => {
   it("reads them off the URL, sends them and shows their pills", async () => {
-    searchParams = new URLSearchParams("approved=true&approved_by_org=kakhovka-watch");
+    navState.search = "approved=true&approved_by_org=kakhovka-watch";
     searchSections.mockResolvedValue(sections([eventHit()], { query: "" }));
 
     render(<SearchPage />);
@@ -689,18 +685,14 @@ describe("the selection", () => {
   const own = () => screen.getByRole("checkbox", { name: "Select Kakhovka spillway" });
 
   beforeEach(() => {
-    currentUser = { id: OWNER.id, username: OWNER.username };
-    searchParams = new URLSearchParams("q=kakhovka&type=event");
+    authState.user = userRow({ id: OWNER.id, username: OWNER.username });
+    navState.search = "q=kakhovka&type=event";
     countCollectableMatches.mockResolvedValue(7);
     search.mockResolvedValue(response({ hits: [eventHit(), theirs()] }));
   });
 
-  afterEach(() => {
-    currentUser = null;
-  });
-
   it("offers no checkbox and no actions to a signed-out reader", async () => {
-    currentUser = null;
+    authState.user = null;
     render(<SearchPage />);
 
     expect(await screen.findByText("Their strike")).toBeInTheDocument();
@@ -749,7 +741,7 @@ describe("the selection", () => {
   });
 
   it("selects every match from the head checkbox, with the statuses of the pick alone", async () => {
-    searchParams = new URLSearchParams("q=kakhovka&type=event&status=geolocated");
+    navState.search = "q=kakhovka&type=event&status=geolocated";
     render(<SearchPage />);
     const head = await screen.findByRole("checkbox", { name: "Select all" });
     // The box stays disabled until the match count lands.
@@ -805,7 +797,7 @@ describe("the selection", () => {
   });
 
   it("offers no checkbox on the sections", async () => {
-    searchParams = new URLSearchParams("q=kakhovka");
+    navState.search = "q=kakhovka";
     searchSections.mockResolvedValue(sections([eventHit(), siteHit()]));
     render(<SearchPage />);
 
@@ -831,7 +823,7 @@ describe("the selection", () => {
 
 describe("the shortcut under the search field", () => {
   it("opens a typed coordinate pair on the map", async () => {
-    searchParams = new URLSearchParams("q=31.46939%2C+34.38510");
+    navState.search = "q=31.46939%2C+34.38510";
     render(<SearchPage />);
 
     const row = screen.getByRole("link", { name: /31\.469390, 34\.385100/ });
@@ -842,7 +834,7 @@ describe("the shortcut under the search field", () => {
   });
 
   it("lists the analyst a query names exactly once, first in its section", async () => {
-    searchParams = new URLSearchParams("q=%40KAKHOVKA_WATCH");
+    navState.search = "q=%40KAKHOVKA_WATCH";
     const other = { ...userHit(), id: "u3", username: "kakhovka_fan", username_highlight: "kakhovka_fan" };
     searchSections.mockResolvedValue(sections([other, userHit()], { query: "@KAKHOVKA_WATCH" }));
     render(<SearchPage />);
@@ -854,7 +846,7 @@ describe("the shortcut under the search field", () => {
   });
 
   it("lists the organization a query names by its name once, first in its section", async () => {
-    searchParams = new URLSearchParams("q=kakhovka+watch");
+    navState.search = "q=kakhovka+watch";
     const other = { ...orgHit(), id: "o2", slug: "watchers", name: "Watchers", name_highlight: "Watchers" };
     searchSections.mockResolvedValue(sections([other, orgHit()], { query: "kakhovka watch" }));
     render(<SearchPage />);
@@ -870,7 +862,7 @@ describe("the shortcut under the search field", () => {
 
 describe("a search that finds nothing", () => {
   it("offers the closest spelling, and a click searches it", async () => {
-    searchParams = new URLSearchParams("q=Khan+Younis");
+    navState.search = "q=Khan+Younis";
     const found = eventHit({ title: "Khan Yunis", title_highlight: "Khan Yunis" });
     searchSections.mockImplementation(({ q }: { q: string }) =>
       Promise.resolve(

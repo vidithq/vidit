@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SEARCH_DEBOUNCE_MS } from "@/components/ui/ItemSearch";
 import { accountKey, analystAccount, type Account } from "@/lib/accounts";
@@ -19,7 +19,6 @@ const settle = () => act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
 const accounts = { toItem: accountItem, rowKey: accountKey, "aria-label": "Account" };
 
 beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
 
 describe("<ItemSearch>", () => {
   it("lists a loaded list on focus, filters it by title and picks with the keyboard", () => {

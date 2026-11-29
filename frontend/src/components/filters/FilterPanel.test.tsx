@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Conflict, Tag } from "@/types";
+import type { Tag } from "@/types";
 
 const suggest = vi.hoisted(() => ({
   authors: vi.fn(async () => [{ kind: "analyst" as const, username: "ana" }]),
@@ -22,19 +22,9 @@ import {
 import { EMPTY_FILTERS, type FilterState, type Surface } from "@/lib/filters";
 import { SEARCH_DEBOUNCE_MS } from "@/components/ui/ItemSearch";
 import { seedOpenFilterGroups } from "@/test/filters";
+import { CONFLICTS } from "@/test/taxonomy";
 
 const TAGS: Tag[] = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, name: `tag-${i}` }));
-const CONFLICTS: Conflict[] = [
-  {
-    id: "c1",
-    name: "Russian invasion of Ukraine",
-    wikidata_id: null,
-    start_year: 2022,
-    end_year: null,
-    is_ongoing: true,
-    tier: "major",
-  },
-];
 const DAYS = {
   eventDate: [
     { date: "2024-01-01", count: 2 },
@@ -79,9 +69,6 @@ function Harness({
 }
 
 const group = (name: string) => screen.getByRole("button", { name });
-
-beforeEach(() => localStorage.clear());
-afterEach(() => vi.useRealTimers());
 
 describe("<FilterPanel> groups", () => {
   it("starts with every group collapsed, What first, then When", () => {

@@ -83,29 +83,44 @@ export const snapshotSource = (s: Source): Record<string, unknown> => ({
   media: s.media,
 });
 
+/** A filed version row with explicit snapshot and optional metadata overrides. */
+export const eventVersion = (
+  versionNo: number,
+  snapshot: Record<string, unknown>,
+  extra: Partial<EventVersion> = {},
+): EventVersion => ({
+  id: `v${versionNo}`,
+  version_no: versionNo,
+  edited_by: null,
+  note: null,
+  created_at: `2026-06-0${versionNo + 1}T10:00:00Z`,
+  redacted: false,
+  snapshot,
+  ...extra,
+});
+
 /** A filed version of `event` whose snapshot holds the event's own fields, changed by
  *  `overrides` (snapshot keys as `services/versions.build_snapshot` files them). */
 export const filedVersion = (
   event: EventDetail,
   versionNo: number,
   overrides: Record<string, unknown> = {},
-): EventVersion => ({
-  id: `v${versionNo}`,
-  version_no: versionNo,
-  edited_by: null,
-  note: null,
-  created_at: "2026-03-16T10:00:00Z",
-  redacted: false,
-  snapshot: {
-    title: event.title,
-    coords: event.coords,
-    occurred_date: event.occurred_date,
-    occurred_time: event.occurred_time,
-    sources: event.sources.map(snapshotSource),
-    tags: event.tags,
-    conflicts: event.conflicts,
-    proof: event.proof,
-    proof_media: [],
-    ...overrides,
-  },
-});
+  meta: Partial<Omit<EventVersion, "snapshot" | "version_no">> = {},
+): EventVersion =>
+  eventVersion(
+    versionNo,
+    {
+      title: event.title,
+      coords: event.coords,
+      occurred_date: event.occurred_date,
+      occurred_time: event.occurred_time,
+      is_graphic: event.is_graphic,
+      sources: event.sources.map(snapshotSource),
+      tags: event.tags,
+      conflicts: event.conflicts,
+      proof: event.proof,
+      proof_media: [],
+      ...overrides,
+    },
+    { created_at: "2026-03-16T10:00:00Z", ...meta },
+  );

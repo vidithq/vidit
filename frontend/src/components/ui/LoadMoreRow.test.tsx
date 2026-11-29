@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { stubIntersectionObserver } from "@/test/observersStub";
 import { LoadMoreRow, SeeAllLink } from "./LoadMoreRow";
 
 const walk = (extra: Partial<Parameters<typeof LoadMoreRow>[0]["walk"]> = {}) => ({
@@ -9,10 +10,6 @@ const walk = (extra: Partial<Parameters<typeof LoadMoreRow>[0]["walk"]> = {}) =>
   loadMore: vi.fn(),
   error: null,
   ...extra,
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
 });
 
 describe("LoadMoreRow", () => {
@@ -53,14 +50,7 @@ describe("LoadMoreRow", () => {
   });
 
   it("observes the row only when infinite", () => {
-    const observe = vi.fn();
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        observe = observe;
-        disconnect() {}
-      },
-    );
+    const { observe } = stubIntersectionObserver();
     const { rerender } = render(<LoadMoreRow walk={walk()} />);
     expect(observe).not.toHaveBeenCalled();
     rerender(<LoadMoreRow walk={walk()} infinite />);

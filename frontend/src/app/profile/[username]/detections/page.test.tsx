@@ -3,27 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FIELD_HELP } from "@/lib/fieldHelp";
 import { ANA, signedInAs } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
 import { eventDetail, source as urlSource } from "@/test/eventDetail";
+import { mediaItem } from "@/test/media";
+import { navState, replace } from "@/test/navigationStub";
 import { pickOption } from "@/test/options";
-import type { Conflict, EventDetail } from "@/types";
+import { CONFLICTS } from "@/test/taxonomy";
+import type { EventDetail } from "@/types";
 
 vi.mock("@/components/map/Map", () => import("@/test/mapStub"));
-vi.mock("@/components/editor/RichTextEditor", () => ({
-  default: () => <div data-testid="proof-editor" />,
-}));
-
-const replace = vi.fn();
-let queryId: string | null = null;
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace, back: vi.fn() }),
-  useParams: () => ({ username: "ana" }),
-  useSearchParams: () => new URLSearchParams(queryId ? `id=${queryId}` : ""),
-}));
-
+vi.mock("@/components/editor/RichTextEditor", () => import("@/test/richTextEditorStub"));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 vi.mock("@/hooks/useRequireAuth", () => import("@/test/requireAuthStub"));
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => signedInAs("ana", ANA),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 const refreshCount = vi.fn();
 vi.mock("@/contexts/DetectionsContext", () => ({
@@ -63,25 +55,7 @@ import DetectionsPage from "./page";
 const saveVersionMock = vi.mocked(saveVersion);
 const closeMock = vi.mocked(closeEvent);
 
-const CONFLICTS: Conflict[] = [
-  {
-    id: "c1",
-    name: "Russian invasion of Ukraine",
-    wikidata_id: "Q110999040",
-    start_year: 2022,
-    end_year: null,
-    is_ongoing: true,
-    tier: "major",
-  },
-];
-
-const MEDIA = {
-  id: "m1",
-  role: "source" as const,
-  storage_url: "/local-storage/evidence.jpg",
-  kind: "image" as const,
-  sha256: "0".repeat(64),
-};
+const MEDIA = mediaItem({ storage_url: "/local-storage/evidence.jpg" });
 
 function detectionFixture(
   id: string,
@@ -127,11 +101,9 @@ function rail() {
 }
 
 beforeEach(() => {
-  replace.mockClear();
-  refetchQueue.mockClear();
-  refreshCount.mockClear();
+  navState.params = { username: "ana" };
+  useAuth.mockReturnValue(signedInAs("ana", ANA));
   lastPaths = [];
-  queryId = null;
   queueError = null;
   apiFetch.mockResolvedValue([]);
   saveVersionMock.mockReset();
@@ -150,7 +122,7 @@ describe("DetectionsPage review workspace", () => {
     render(<DetectionsPage />);
 
     expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Strike near Bakhmut");
-    expect(await screen.findByTestId("proof-editor")).toBeInTheDocument();
+    expect(await screen.findByTestId("rich-text-editor")).toBeInTheDocument();
     expect(within(rail()).getByText("Detection 1 of 3")).toBeInTheDocument();
     expect(within(rail()).getByText("2 ready · 1 incomplete")).toBeInTheDocument();
     expect(within(rail()).getByRole("button", { name: "Strike near Bakhmut" })).toHaveAttribute(
@@ -165,7 +137,7 @@ describe("DetectionsPage review workspace", () => {
   });
 
   it("opens the exact detection named by ?id", () => {
-    queryId = "d2";
+    navState.search = "id=d2";
     render(<DetectionsPage />);
 
     expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Convoy north of El Fasher");

@@ -44,7 +44,6 @@ function patchBodies(): unknown[] {
 describe("SettingsPage", () => {
   beforeEach(() => {
     xHandle = null;
-    window.localStorage.clear();
     apiFetch.mockImplementation((_path: string, init?: RequestInit) =>
       Promise.resolve(
         init?.method === "PATCH" &&

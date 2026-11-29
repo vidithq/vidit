@@ -16,6 +16,11 @@ export const sheetButton = () =>
 
 const histograms = new Map<string, DateHistogram>();
 
+/** Clears cached date histogram fixtures between tests. */
+export function resetHistograms(): void {
+  histograms.clear();
+}
+
 /** A date histogram endpoint's answer for `path` holding `total` rows: one object per path and
  *  total, as `useApiResource` keeps its data between renders. */
 export function histogram(path: string, total: number): DateHistogram {

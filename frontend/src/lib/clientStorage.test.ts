@@ -16,8 +16,6 @@ function makePref() {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  window.localStorage.clear();
-  delete document.documentElement.dataset.testPref;
 });
 
 describe("createClientStore", () => {

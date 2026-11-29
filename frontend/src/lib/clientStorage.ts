@@ -33,6 +33,13 @@ export interface ClientStore<T> {
   useValue(): T;
 }
 
+const storeResets = new Set<() => void>();
+
+/** Clears cached snapshots and storage fallback latches for every store created so far. */
+export function resetClientStores(): void {
+  for (const reset of storeResets) reset();
+}
+
 /**
  * Shared localStorage store supporting raw strings (optionally reflected onto `<html data-*>`) and
  * validated JSON payloads, with cached snapshot identity and in-memory fallback when storage throws.
@@ -59,6 +66,10 @@ export function createClientStore<T>(config: {
 
   let cached: { raw: string | null; value: T | null } = { raw: null, value: null };
   let memoryOnly = false;
+  storeResets.add(() => {
+    cached = { raw: null, value: null };
+    memoryOnly = false;
+  });
 
   function decode(raw: string): T | null {
     try {

@@ -7,4 +7,4 @@ const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
  *  import the spies from here. A request a test does not answer stays in flight. */
 export const { API_URL, ApiError, errorMessage } = actual;
 export const apiFetch = vi.fn<(...args: any[]) => any>(() => new Promise(() => {}));
-export const apiFetchPage = vi.fn();
+export const apiFetchPage = vi.fn<(...args: any[]) => any>(() => new Promise(() => {}));

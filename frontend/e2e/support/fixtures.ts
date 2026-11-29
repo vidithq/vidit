@@ -10,8 +10,8 @@
 import type { components } from "@/lib/api-types";
 import type { Approval, OrganizationApproval } from "@/lib/approvals";
 import type { Case } from "@/lib/cases";
-import type { Site, SiteContour, SiteSource } from "@/lib/sites";
-import type { Notification, UnreadCount } from "@/lib/notifications";
+import type { Site, SiteContour, SiteSource, Zone } from "@/lib/sites";
+import type { Notification, NotificationKind, UnreadCount } from "@/lib/notifications";
 import type {
   InviteCandidate,
   Organization,
@@ -320,7 +320,7 @@ export const SECOND_COLLECTED_EVENT: EventListItem = {
 };
 
 /** An empty first page of the owner's detection queue, as the sidebar reads it. */
-export const EMPTY_DETECTIONS = {
+export const EMPTY_DETECTIONS: components["schemas"]["PaginatedEventDetails"] = {
   items: [],
   total: 0,
   page: 1,
@@ -329,18 +329,32 @@ export const EMPTY_DETECTIONS = {
   incomplete_total: 0,
 };
 
+const DEFAULT_NOTIFICATION_EMAIL: Record<NotificationKind, boolean> = {
+  request_fulfilled: true,
+  new_follower: false,
+  co_geolocator_invite: true,
+  co_geolocator_removed: false,
+  ownership_transferred: true,
+  organization_invite: true,
+  organization_invite_accepted: false,
+  organization_manager_inherited: true,
+  re_approve_requested: false,
+  approval_received: false,
+  approval_request_received: true,
+  approval_request_declined: false,
+  organization_approval_removed: false,
+};
+
 /** The signed-in analyst's preferences with nothing saved: every value its default. */
 export const DEFAULT_PREFERENCES: UserPreferences = {
   display: { palette: "orange", theme: "dark", help_tooltips: true },
   display_defaults: { palette: "orange", theme: "dark", help_tooltips: true },
   display_stored: { palette: null, theme: null, help_tooltips: null },
-  notifications: [
-    { kind: "request_fulfilled", email: true, default: true },
-    { kind: "new_follower", email: false, default: false },
-    { kind: "organization_invite", email: true, default: true },
-    { kind: "organization_invite_accepted", email: false, default: false },
-    { kind: "organization_manager_inherited", email: true, default: true },
-  ],
+  notifications: (Object.keys(DEFAULT_NOTIFICATION_EMAIL) as NotificationKind[]).map((kind) => ({
+    kind,
+    email: DEFAULT_NOTIFICATION_EMAIL[kind],
+    default: DEFAULT_NOTIFICATION_EMAIL[kind],
+  })),
   approval_request_audience: "following",
 };
 
@@ -399,7 +413,7 @@ export const ORGANIZATION_INVITES: OrganizationInvite[] = [
 
 /** A staged source file, as `POST /uploads` answers it. */
 export const UPLOAD: Upload = {
-  id: "55555555-5555-4555-8555-555555555571",
+  id: "55555555-5555-4555-8555-555555555581",
   kind: "image",
   purpose: "source",
   sha256: "0".repeat(64),
@@ -439,7 +453,11 @@ export const NOTIFICATION_FEED: Notification[] = [
   },
 ];
 
-const ORGANIZATION_REF = { slug: ORGANIZATION_SLUG, name: ORGANIZATION.name, avatar_url: null };
+const ORGANIZATION_REF: components["schemas"]["OrganizationRef"] = {
+  slug: ORGANIZATION_SLUG,
+  name: ORGANIZATION.name,
+  avatar_url: null,
+};
 
 /** Org manager of one organization and member of five more: a row of logos long enough to wrap
  * the identity line at 320px. */
@@ -484,8 +502,8 @@ export const ANALYST_STATS: UserStats = {
   })),
 };
 
-const SECOND_REVIEWER = {
-  id: "77777777-7777-4777-8777-777777777771",
+const SECOND_REVIEWER: components["schemas"]["AuthorRef"] = {
+  id: "22222222-2222-4222-8222-222222222223",
   username: "second_reviewer_with_a_long_handle",
   avatar_url: null,
 };
@@ -495,7 +513,7 @@ const SECOND_REVIEWER = {
  *  rows of stamps fold into a `+N` bubble and the Approvals panel is measured at phone widths. */
 export const EVENT_APPROVALS: Approval[] = [
   {
-    id: "66666666-6666-4666-8666-666666666661",
+    id: "66666666-6666-4666-8666-666666666671",
     version_no: 1,
     reviewer: SECOND_REVIEWER,
     created_at: "2025-01-05T08:30:00Z",
@@ -503,7 +521,7 @@ export const EVENT_APPROVALS: Approval[] = [
     organization: null,
   },
   {
-    id: "66666666-6666-4666-8666-666666666662",
+    id: "66666666-6666-4666-8666-666666666672",
     version_no: 1,
     reviewer: { id: SIGNED_IN_USER.id, username: SIGNED_IN_USER.username, avatar_url: null },
     created_at: "2025-01-06T08:30:00Z",
@@ -512,10 +530,10 @@ export const EVENT_APPROVALS: Approval[] = [
   },
   ...Array.from({ length: 14 }, (_, i) => i + 3).map(
     (n): Approval => ({
-      id: `66666666-6666-4666-8666-6666666666${String(n).padStart(2, "6")}`,
+      id: `66666666-6666-4666-8666-6666666666${String(n + 70).padStart(2, "0")}`,
       version_no: 1,
       reviewer: {
-        id: `77777777-7777-4777-8777-7777777777${String(n).padStart(2, "7")}`,
+        id: `22222222-2222-4222-8222-2222222222${String(n + 21).padStart(2, "0")}`,
         username: `reviewer_${n}`,
         avatar_url: null,
       },
@@ -536,7 +554,7 @@ export const ORGANIZATION_APPROVAL_REQUESTS: OrganizationApprovalRequest[] = [
   {
     event: { id: EVENT_ID, title: EVENT.title },
     request: {
-      id: "66666666-6666-4666-8666-666666666671",
+      id: "66666666-6666-4666-8666-666666666691",
       event_id: EVENT_ID,
       version_no: 1,
       requester: SECOND_REVIEWER,
@@ -558,10 +576,10 @@ export const ONE_PIXEL_PNG = Buffer.from(
 /** A site with a long name, three sources on two contours and an event linked outside its zone:
  *  the site page's header, source blocks and Location block at their widest. Fictional desert
  *  coordinates. */
-export const SITE_ID = "88888888-8888-4888-8888-888888888881";
+export const SITE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
 
-const SITE_ZONE = {
-  type: "Polygon" as const,
+const SITE_ZONE: Zone = {
+  type: "Polygon",
   coordinates: [
     [
       [137.18, -25.42],
@@ -569,14 +587,18 @@ const SITE_ZONE = {
       [137.19, -25.43],
       [137.18, -25.43],
       [137.18, -25.42],
-    ] as [number, number][],
+    ],
   ],
 };
 
-const SITE_OWNER = { id: SIGNED_IN_USER.id, username: SIGNED_IN_USER.username, avatar_url: null };
+const SITE_OWNER: components["schemas"]["AuthorRef"] = {
+  id: SIGNED_IN_USER.id,
+  username: SIGNED_IN_USER.username,
+  avatar_url: null,
+};
 
 const SITE_SOURCES: SiteSource[] = ["2025-03-10", "2025-11-14", "2026-06-18"].map((day, i) => ({
-  id: `88888888-8888-4888-8888-88888888889${i}`,
+  id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa1${i}`,
   title: i === 2 ? "Sentinel-2 true colour pass over the northern apron and the fuel bund" : "",
   role: "context",
   capture_device: "satellite",
@@ -593,7 +615,7 @@ const SITE_SOURCES: SiteSource[] = ["2025-03-10", "2025-11-14", "2026-06-18"].ma
   ],
   tags: [],
   media: {
-    id: `55555555-5555-4555-8555-55555555556${i}`,
+    id: `55555555-5555-4555-8555-55555555559${i}`,
     role: "source",
     kind: "image",
     storage_url: MEDIA_URL,
@@ -614,7 +636,7 @@ const SITE_SOURCES: SiteSource[] = ["2025-03-10", "2025-11-14", "2026-06-18"].ma
 }));
 
 const SITE_CONTOURS: SiteContour[] = [SITE_SOURCES[1], SITE_SOURCES[2]].map((source, i) => ({
-  id: `88888888-8888-4888-8888-8888888888a${i}`,
+  id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa2${i}`,
   zone: SITE_ZONE,
   source_id: source.id,
   captured_at: source.captured_at!,

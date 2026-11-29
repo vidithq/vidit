@@ -2,35 +2,23 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANA, signedInAs } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
+import { navState } from "@/test/navigationStub";
+import { CONFLICTS } from "@/test/taxonomy";
 // jsdom cannot mount the map canvas (WebGL); it and the proof editor (its own test) keep a marker.
 vi.mock("@/components/map/Map", () => import("@/test/mapStub"));
-vi.mock("@/components/editor/RichTextEditor", () => ({
-  default: () => <div data-testid="proof-editor" />,
-}));
+vi.mock("@/components/editor/RichTextEditor", () => import("@/test/richTextEditorStub"));
 
-/** The page's query: the single-event form unless a test opens the chooser. */
-let query = "mode=single";
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(query),
-}));
-
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 vi.mock("@/hooks/useRequireAuth", () => import("@/test/requireAuthStub"));
-
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => signedInAs("ana", ANA),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 /** Whether `/conflicts` has answered. */
 let conflictsLoaded = true;
 
 vi.mock("@/hooks/useApiResource", () => ({
   useApiResource: (path: string | null) => ({
-    data:
-      path === "/conflicts" && conflictsLoaded
-        ? [{ id: "c1", name: "Russian invasion of Ukraine", tier: "major" }]
-        : null,
+    data: path === "/conflicts" && conflictsLoaded ? CONFLICTS : null,
     error: null,
     refetch: () => {},
   }),
@@ -69,7 +57,8 @@ import SubmitPage from "./page";
 const announced = () => screen.queryByText(/^Fill in the required fields/);
 
 beforeEach(() => {
-  query = "mode=single";
+  navState.search = "mode=single";
+  useAuth.mockReturnValue(signedInAs("ana", ANA));
   conflictsLoaded = true;
   storesDrafts = false;
   storedDraft.value = null;
@@ -88,7 +77,7 @@ describe("the submit form's gate", () => {
   it("flags the geolocation floor as the request floor plus the rest, in page order", async () => {
     render(<SubmitPage />);
 
-    const proofCard = (await screen.findByTestId("proof-editor")).parentElement!;
+    const proofCard = (await screen.findByTestId("rich-text-editor")).parentElement!;
     expect(proofCard.className).not.toContain(FORM_INVALID_FIELD);
 
     fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
@@ -210,7 +199,7 @@ describe("the submit form's Linked sites", () => {
 
 describe("the submit chooser", () => {
   it("links the seven paths, Geolocation and Request to the one form", () => {
-    query = "";
+    navState.search = "";
     render(<SubmitPage />);
 
     const tiles = within(screen.getByRole("group", { name: "Submission mode" })).getAllByRole("link");
@@ -226,7 +215,7 @@ describe("the submit chooser", () => {
   });
 
   it("names what each path needs", () => {
-    query = "";
+    navState.search = "";
     render(<SubmitPage />);
 
     const request = screen.getByRole("link", { name: /^Request/ });
@@ -235,7 +224,7 @@ describe("the submit chooser", () => {
   });
 
   it("renders the OSA import panel with pinned submit action on mode=osa", () => {
-    query = "mode=osa";
+    navState.search = "mode=osa";
     render(<SubmitPage />);
 
     expect(screen.getByRole("heading", { name: "Import an OSA file" })).toBeInTheDocument();

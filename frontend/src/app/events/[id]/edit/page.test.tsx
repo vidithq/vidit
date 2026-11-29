@@ -2,20 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANA, signedInAs } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
+import { mediaItem } from "@/test/media";
+import { navState, push, replace } from "@/test/navigationStub";
+import { CONFLICTS, tagRow } from "@/test/taxonomy";
 // jsdom cannot mount the map canvas (WebGL); it and the proof editor (its own test) keep a marker.
 vi.mock("@/components/map/Map", () => import("@/test/mapStub"));
-vi.mock("@/components/editor/RichTextEditor", () => ({
-  default: () => <div data-testid="proof-editor" />,
-}));
-
-const push = vi.fn();
-const replace = vi.fn();
-let queryParam: string | null = null;
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push, replace, back: vi.fn() }),
-  useParams: () => ({ id: "d1" }),
-  useSearchParams: () => new URLSearchParams(queryParam ? "queue=1" : ""),
-}));
+vi.mock("@/components/editor/RichTextEditor", () => import("@/test/richTextEditorStub"));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 // Signed in as the row's owner, except where a test signs in someone else to reach the refusal.
 const { auth, OWNER, VISITOR } = vi.hoisted(() => {
@@ -28,9 +22,7 @@ vi.mock("@/hooks/useRequireAuth", () => ({
   useRequireAuth: () => ({ user: auth.user, loading: false }),
 }));
 
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => signedInAs("ana", ANA),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 vi.mock("@/contexts/DetectionsContext", () => ({
   useDetectionsCount: () => ({ count: 2, refresh: vi.fn() }),
@@ -59,7 +51,7 @@ import { FORM_INVALID_LABEL } from "@/components/ui/form-styles";
 import { closeEvent, saveVersion, updateEventRequest } from "@/lib/events";
 import { PUBLISH_CONFIRM } from "@/components/records/PublishActions";
 import type { Source } from "@/lib/sources";
-import type { Conflict, EventDetail, Tag } from "@/types";
+import type { EventDetail, Tag } from "@/types";
 
 import EditEventPage from "./page";
 import { eventDetail, source as urlSource } from "@/test/eventDetail";
@@ -69,19 +61,7 @@ const saveVersionMock = vi.mocked(saveVersion);
 const updateRequestMock = vi.mocked(updateEventRequest);
 const closeMock = vi.mocked(closeEvent);
 
-const CONFLICTS: Conflict[] = [
-  {
-    id: "c1",
-    name: "Russian invasion of Ukraine",
-    wikidata_id: "Q110999040",
-    start_year: 2022,
-    end_year: null,
-    is_ongoing: true,
-    tier: "major",
-  },
-];
-
-const TAGS: Tag[] = [{ id: "t-drone", name: "Drone" }];
+const TAGS: Tag[] = [tagRow({ id: "t-drone" })];
 
 const DEPOT = { id: "s1", name: "Depot", kind: "depot" };
 const BRAVO = { id: "s2", name: "Bravo", kind: "airbase", distance_m: 640 };
@@ -103,13 +83,7 @@ const source = (over: Partial<Source> = {}): Source =>
         archived: null,
       },
     ],
-    media: {
-      id: "m1",
-      role: "source",
-      storage_url: "/local-storage/evidence.jpg",
-      kind: "image",
-      sha256: "0".repeat(64),
-    },
+    media: mediaItem({ storage_url: "/local-storage/evidence.jpg" }),
     ...over,
   });
 
@@ -225,14 +199,13 @@ function closeDetection(reason: string) {
 
 beforeEach(() => {
   siteLinks = [];
+  navState.params = { id: "d1" };
+  useAuth.mockReturnValue(signedInAs("ana", ANA));
   apiFetch.mockResolvedValue([]);
   saveVersionMock.mockResolvedValue(publishedFixture({ version_no: 2 }));
   updateRequestMock.mockResolvedValue(requestFixture());
   row = detectionFixture();
   auth.user = OWNER;
-  queryParam = null;
-  replace.mockClear();
-  push.mockClear();
 });
 
 describe("the detection edit surface", () => {
@@ -336,7 +309,7 @@ describe("the detection edit surface", () => {
 
 describe("legacy ?queue=1 redirect", () => {
   beforeEach(() => {
-    queryParam = "queue=1";
+    navState.search = "queue=1";
   });
 
   it("redirects an own detection to the unified review workspace", async () => {

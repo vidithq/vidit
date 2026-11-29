@@ -4,13 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDisplay, saveDisplay } from "@/lib/preferences";
 
 import { apiFetch } from "@/test/apiStub";
-
-const session = vi.hoisted(() => ({ user: null as { id: string } | null }));
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: session.user, loading: false }),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import PreferencesSync from "./PreferencesSync";
 
@@ -30,10 +28,9 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("PreferencesSync", () => {
   beforeEach(() => {
-    window.localStorage.clear();
     window.localStorage.setItem("vidit:palette", "rose");
     window.localStorage.setItem("vidit:theme", "light");
-    session.user = null;
+    authState.user = null;
   });
 
   afterEach(() => {
@@ -53,7 +50,7 @@ describe("PreferencesSync", () => {
     );
     const { rerender } = render(<PreferencesSync />);
 
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     rerender(<PreferencesSync />);
 
     await waitFor(() => expect(window.localStorage.getItem("vidit:palette")).toBe("blue"));
@@ -66,7 +63,7 @@ describe("PreferencesSync", () => {
   it("writes the browser's own value up where the account saved none", async () => {
     window.localStorage.setItem("vidit:display-owner", "u1");
     apiFetch.mockResolvedValue(serverWith({ palette: "violet" }));
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await waitFor(() => expect(patchBodies()).toEqual([{ display: { theme: "light" } }]));
@@ -77,7 +74,7 @@ describe("PreferencesSync", () => {
 
   it("adopts a cache that carries no owner and tags it with the account", async () => {
     apiFetch.mockResolvedValue(serverWith({}));
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await waitFor(() =>
@@ -90,7 +87,7 @@ describe("PreferencesSync", () => {
     window.localStorage.setItem("vidit:display-owner", "someone-else");
     window.localStorage.setItem("vidit:help-hidden", "1");
     apiFetch.mockResolvedValue(serverWith({ palette: "blue" }));
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await waitFor(() => expect(window.localStorage.getItem("vidit:palette")).toBe("blue"));
@@ -104,7 +101,7 @@ describe("PreferencesSync", () => {
 
   it("touches neither side when the payload carries no stored values", async () => {
     apiFetch.mockResolvedValue([]);
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
@@ -116,7 +113,7 @@ describe("PreferencesSync", () => {
   it("uploads nothing when neither side saved a value", async () => {
     window.localStorage.clear();
     apiFetch.mockResolvedValue(serverWith({}));
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
@@ -134,7 +131,7 @@ describe("PreferencesSync", () => {
             answer = resolve;
           }),
     );
-    session.user = { id: "u1" };
+    authState.user = userRow({ id: "u1" });
     render(<PreferencesSync />);
 
     await saveDisplay("u1", { palette: "emerald" });

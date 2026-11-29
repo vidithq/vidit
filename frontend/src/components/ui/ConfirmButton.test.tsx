@@ -1,10 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ARM_MS } from "@/hooks/useConfirmAction";
 import { ConfirmButton } from "./ConfirmButton";
-
-afterEach(() => vi.useRealTimers());
 
 describe("<ConfirmButton>", () => {
   it("arms on the first click and acts on the second, as a red trash named by its label", () => {

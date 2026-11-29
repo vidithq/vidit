@@ -32,6 +32,13 @@ let memoryOnly = false;
 
 const listeners = new Set<() => void>();
 
+/** Clears the in-memory graphic-content acknowledgement latch between tests. */
+export function resetGraphicContentGate(): void {
+  memoryAck = false;
+  memoryOnly = false;
+  listeners.clear();
+}
+
 function isAcknowledged(): boolean {
   if (typeof window === "undefined") return false;
   if (memoryOnly) return memoryAck;

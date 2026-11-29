@@ -2,19 +2,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { signedInAs, signedOut } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
 import { caseRow, eventRow } from "@/test/case";
+import { navState, push, replace } from "@/test/navigationStub";
 import { textHtml } from "@/test/richTextEditorStub";
 
-const push = vi.fn();
-const replace = vi.fn();
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ id: "c1" }),
-  usePathname: () => "/cases/c1/edit",
-  useRouter: () => ({ push, replace, back: vi.fn() }),
-}));
-
-const useAuth = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => useAuth() }));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 vi.mock("@/components/editor/RichTextEditor", () => import("@/test/richTextEditorStub"));
 
@@ -96,6 +90,8 @@ async function renderPage() {
 }
 
 beforeEach(() => {
+  navState.params = { id: "c1" };
+  navState.pathname = "/cases/c1/edit";
   useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
   mockRead(caseRow());
   vi.mocked(updateCase).mockResolvedValue(caseRow());

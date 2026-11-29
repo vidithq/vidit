@@ -2,27 +2,13 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EventDetail, EventVersion } from "@/types";
-import { BOB, OWNER, eventDetail } from "@/test/eventDetail";
+import { BOB, OWNER, eventDetail, eventVersion } from "@/test/eventDetail";
+import { navState, notFound, replace } from "@/test/navigationStub";
 
 // The map canvas needs WebGL, absent in jsdom.
 vi.mock("@/components/map/Map", () => import("@/test/mapStub"));
-
-// A signed-out reader: a version page offers no control to anyone.
-const viewer: { id: string | null } = { id: null };
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: viewer.id ? { id: viewer.id } : null }),
-}));
-
-const replace = vi.fn();
-const notFound = vi.fn(() => {
-  throw new Error("NEXT_NOT_FOUND");
-});
-let segment = "v2";
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ id: "e1", version: segment }),
-  useRouter: () => ({ push: vi.fn(), replace, back: vi.fn() }),
-  notFound: () => notFound(),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 vi.mock("@/hooks/useApiResource", () => ({
   useApiResource: (path: string | null) => ({
@@ -37,23 +23,6 @@ import EventVersionPage from "./page";
 
 const EVENT = eventDetail("e1", "v3 title", { version_no: 3, owner: OWNER, proof: "" });
 
-function version(
-  versionNo: number,
-  snapshot: Record<string, unknown>,
-  extra: Partial<EventVersion> = {}
-): EventVersion {
-  return {
-    id: `r${versionNo}`,
-    version_no: versionNo,
-    edited_by: BOB,
-    note: null,
-    created_at: `2026-06-0${versionNo + 1}T10:00:00Z`,
-    snapshot,
-    redacted: false,
-    ...extra,
-  };
-}
-
 const snapshot = (title: string): Record<string, unknown> => ({
   title,
   coords: { lat: 49.5, lng: 30.2 },
@@ -66,6 +35,12 @@ const snapshot = (title: string): Record<string, unknown> => ({
   proof_media: [],
 });
 
+const version = (
+  versionNo: number,
+  snap: Record<string, unknown>,
+  extra: Partial<EventVersion> = {},
+) => eventVersion(versionNo, snap, { edited_by: BOB, ...extra });
+
 let rows: Record<number, EventVersion>;
 let current: EventDetail;
 
@@ -76,9 +51,8 @@ function resource(path: string): unknown {
 }
 
 beforeEach(() => {
-  segment = "v2";
+  navState.params = { id: "e1", version: "v2" };
   current = EVENT;
-  viewer.id = null;
   rows = {
     1: version(1, snapshot("v1 title"), { note: "why v2 happened" }),
     2: version(2, snapshot("v2 title"), { note: "why v3 happened" }),
@@ -113,7 +87,7 @@ describe("EventVersionPage", () => {
   });
 
   it("says version 1 was published rather than edited", () => {
-    segment = "v1";
+    navState.params = { id: "e1", version: "v1" };
     render(<EventVersionPage />);
     // Version 1 carries the record's own author.
     const banner = screen.getByText(/Version 1 of 3/);
@@ -124,7 +98,7 @@ describe("EventVersionPage", () => {
   it("names version 0 after the detection the event was published from", () => {
     current = { ...EVENT, version_zero: "detection" };
     rows[0] = version(0, snapshot("As imported"));
-    segment = "v0";
+    navState.params = { id: "e1", version: "v0" };
     render(<EventVersionPage />);
     expect(screen.getByRole("heading", { name: "As imported" })).toBeTruthy();
     const banner = screen.getByText(/The detection this event was published from/);
@@ -138,7 +112,7 @@ describe("EventVersionPage", () => {
   it("credits version 0 of a request to its asker, as the history does, not to the owner", () => {
     current = { ...EVENT, version_zero: "request", requested_by: BOB };
     rows[0] = version(0, snapshot("As asked"));
-    segment = "v0";
+    navState.params = { id: "e1", version: "v0" };
     render(<EventVersionPage />);
     const header = screen.getByRole("heading", { name: "As asked" }).closest("header")!;
     expect(header.textContent).toContain("bob");
@@ -154,21 +128,21 @@ describe("EventVersionPage", () => {
   });
 
   it("forwards the current version to the canonical page", () => {
-    segment = "v3";
+    navState.params = { id: "e1", version: "v3" };
     render(<EventVersionPage />);
     expect(replace).toHaveBeenCalledWith("/events/e1");
     expect(screen.queryByText(/Version 3 of 3/)).toBeNull();
   });
 
   it("404s a version past the current one", () => {
-    segment = "v9";
+    navState.params = { id: "e1", version: "v9" };
     expect(() => render(<EventVersionPage />)).toThrow("NEXT_NOT_FOUND");
     expect(notFound).toHaveBeenCalled();
   });
 
   it("404s a segment that names no version", () => {
     for (const bad of ["v0", "verify", "2"]) {
-      segment = bad;
+      navState.params = { id: "e1", version: bad };
       notFound.mockClear();
       expect(() => render(<EventVersionPage />)).toThrow("NEXT_NOT_FOUND");
       expect(notFound).toHaveBeenCalled();

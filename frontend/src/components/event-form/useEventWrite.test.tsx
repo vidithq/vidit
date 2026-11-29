@@ -5,13 +5,13 @@ import { ApiError } from "@/lib/api";
 import type { MissingField } from "@/lib/events";
 import { UPLOADS_RUNNING_MESSAGE, newSourceDraft, type SourceDraft } from "@/lib/sources";
 
-import type { EventFormState } from "./EventFormFields";
 import {
   PROOF_UPLOADS_RUNNING_MESSAGE,
   REQUEST_SITE_LINKS,
   WRITE_FALLBACK,
   useEventWrite,
   writeGroup,
+  type EventWriteForm,
 } from "./useEventWrite";
 
 const TITLE: MissingField = { key: "title", label: "Title" };
@@ -40,7 +40,7 @@ function stubForm({
   proofUploading?: boolean;
   /** How many Linked sites the form holds. */
   siteLinks?: number;
-} = {}) {
+} = {}): EventWriteForm {
   return {
     publishMissing,
     requestMissing,
@@ -50,15 +50,12 @@ function stubForm({
     siteLinks: { links: Array.from({ length: siteLinks }, () => ({})) },
     flagIncomplete: vi.fn(),
     clearIncomplete: vi.fn(),
-  } as unknown as EventFormState & {
-    flagIncomplete: ReturnType<typeof vi.fn>;
-    clearIncomplete: ReturnType<typeof vi.fn>;
   };
 }
 
 /** Render one write with no confirm, so `attempt` runs the gate and, when it passes, the post. */
 function renderWrite(
-  form: EventFormState,
+  form: EventWriteForm,
   options: Partial<Parameters<typeof useEventWrite>[1]> = {},
 ) {
   const post = vi.fn().mockResolvedValue({ id: "e1" });

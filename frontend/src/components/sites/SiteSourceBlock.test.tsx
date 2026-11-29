@@ -2,27 +2,16 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { SourceBlocks } from "@/components/sources/SourceBlock";
-import type { SiteSource } from "@/lib/sites";
+import { siteSource } from "@/test/site";
 import { siteSourceExtras } from "./SiteSourceBlock";
 
-function source(id: string, capturedAt: string, author: string): SiteSource {
-  return {
+function source(id: string, capturedAt: string, author: string) {
+  return siteSource({
     id,
-    title: "",
-    role: "context",
-    capture_device: "satellite",
     captured_at: capturedAt,
-    capture_position: null,
-    is_graphic: false,
-    links: [],
-    tags: [],
-    media: null,
-    warnings: [],
     provider: { id: "copernicus_browser", name: "Copernicus Browser", credit: "", help: "", group: "accepted" },
     author: { id: author, username: author, avatar_url: null },
-    note: null,
-    created_at: "2026-10-01T00:00:00Z",
-  } as SiteSource;
+  });
 }
 
 describe("siteSourceExtras", () => {

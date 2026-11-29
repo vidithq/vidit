@@ -1,19 +1,11 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { mediaItem } from "@/test/media";
 import { MediaLightbox } from "./MediaLightbox";
-import type { Media } from "@/types";
 
-const IMAGE: Media = {
-  id: "m1",
-  role: "source",
-  storage_url: "/media/shot.jpg",
-  kind: "image",
-  sha256: "0".repeat(64),
-  original_filename: "shot.jpg",
-};
-
-const VIDEO: Media = { ...IMAGE, id: "m2", storage_url: "/media/clip.mp4", kind: "video" };
+const IMAGE = mediaItem({ storage_url: "/media/shot.jpg", original_filename: "shot.jpg" });
+const VIDEO = mediaItem({ id: "m2", storage_url: "/media/clip.mp4", kind: "video", original_filename: "shot.jpg" });
 
 describe("MediaLightbox", () => {
   it("is a labelled modal dialog carrying the media and a download", () => {

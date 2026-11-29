@@ -202,6 +202,21 @@ const CLIENT_STORAGE_RULES = [
   },
 ];
 
+const BUTTON_ACTION_RULES = [
+  {
+    selector:
+      "JSXOpeningElement[name.name='Button']:not(:has(JSXAttribute[name.name='icon'])):not(:has(JSXAttribute[name.name='action']))",
+    message:
+      "Every text <Button> must name an `action` (or `icon` for icon-only buttons). See src/components/ui/Button.tsx.",
+  },
+  {
+    selector:
+      "JSXElement:has(> JSXOpeningElement:has(JSXAttribute[name.name='className'] CallExpression[callee.name='buttonClasses']:not(:has(Property[key.name='icon'][value.value=true])))):not(:has(JSXOpeningElement[name.name='ActionIcon']))",
+    message:
+      "Every text link or element styled with buttonClasses must include <ActionIcon> (or pass `{ icon: true }`). See src/components/ui/Button.tsx.",
+  },
+];
+
 const restrictSyntax = (...groups) => ({
   "no-restricted-syntax": ["error", ...groups.flat()],
 });
@@ -249,6 +264,7 @@ const config = [
       USE_EFFECT_DEPS_RULES,
       OBJECT_URL_RULES,
       CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
     ),
   },
   {
@@ -333,6 +349,7 @@ const config = [
       RAW_FETCH_RULES,
       OBJECT_URL_RULES,
       CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
     ),
   },
   {
@@ -344,6 +361,7 @@ const config = [
       USE_EFFECT_DEPS_RULES,
       OBJECT_URL_RULES,
       CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
     ),
   },
   {
@@ -355,6 +373,7 @@ const config = [
       RAW_FETCH_RULES,
       OBJECT_URL_RULES,
       CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
     ),
   },
   {
@@ -366,6 +385,7 @@ const config = [
       USE_EFFECT_DEPS_RULES,
       RAW_FETCH_RULES,
       CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
     ),
   },
   {
@@ -382,6 +402,7 @@ const config = [
       USE_EFFECT_DEPS_RULES,
       RAW_FETCH_RULES,
       OBJECT_URL_RULES,
+      BUTTON_ACTION_RULES,
     ),
   },
   {
@@ -392,6 +413,7 @@ const config = [
       LOCALE_FORMAT_RULES,
       USE_EFFECT_DEPS_RULES,
       CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
     ),
   },
   {
@@ -402,6 +424,7 @@ const config = [
       USE_EFFECT_DEPS_RULES,
       OBJECT_URL_RULES,
       CLIENT_STORAGE_RULES,
+      BUTTON_ACTION_RULES,
     ),
   },
   {
@@ -412,6 +435,7 @@ const config = [
       LOCALE_FORMAT_RULES,
       USE_EFFECT_DEPS_RULES,
       OBJECT_URL_RULES,
+      BUTTON_ACTION_RULES,
     ),
   },
   {

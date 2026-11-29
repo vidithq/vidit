@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signedOut } from "@/test/auth";
 import { MapStateProvider } from "@/contexts/MapStateContext";
 import { ApiError } from "@/lib/api";
-import type { Site, SiteListItem } from "@/lib/sites";
 import { eventDetail } from "@/test/eventDetail";
+import { siteListItem, siteRow } from "@/test/site";
 
 // MapLibre touches `window` at module scope. One stub stands for both dynamic imports: the map
 // offers one button per pin and one that reports a viewport, counts the event points and sites it
@@ -229,25 +229,33 @@ describe("map sites layer", () => {
   };
 
   const SITE_NAME = "Rail depot";
-  const ROW = {
-    id: "s1",
+  const lastSource = {
+    id: "i1",
+    captured_at: "2026-09-07T10:30:00Z",
+    provider: { id: "copernicus_browser", name: "Copernicus Browser" },
+  };
+  const latestEffect = { effect: "damage" as const, occurred_date: "2026-09-05", event_id: "e1" };
+  const zone = {
+    type: "Polygon" as const,
+    coordinates: [[[30, 10], [30.01, 10], [30.01, 10.01], [30, 10]]] as [number, number][][],
+  };
+  const centroid = { lat: 10.003, lng: 30.006 };
+  const ROW = siteListItem({
     name: SITE_NAME,
-    kind: "depot",
-    last_source: {
-      id: "i1",
-      captured_at: "2026-09-07T10:30:00Z",
-      provider: { id: "copernicus_browser", name: "Copernicus Browser" },
-    },
-    latest_link_effect: { effect: "damage", occurred_date: "2026-09-05", event_id: "e1" },
-    zone: { type: "Polygon", coordinates: [[[30, 10], [30.01, 10], [30.01, 10.01], [30, 10]]] },
-    centroid: { lat: 10.003, lng: 30.006 },
-  } as unknown as SiteListItem;
-  const SITE = {
-    ...ROW,
+    last_source: lastSource,
+    latest_link_effect: latestEffect,
+    zone,
+    centroid,
+  });
+  const SITE = siteRow({
+    name: SITE_NAME,
+    last_source: lastSource,
+    latest_link_effect: latestEffect,
+    zone,
+    centroid,
     owner: { id: "u1", username: "mira", avatar_url: null },
     sources: [],
-    linked_events: [],
-  } as unknown as Site;
+  });
 
   // A detection and a geolocation.
   const POINTS = [

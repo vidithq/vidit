@@ -7,18 +7,11 @@ import { ApiError } from "@/lib/api";
 import type { Conflict, Tag } from "@/types";
 
 import { apiFetch } from "@/test/apiStub";
+import { conflictRow } from "@/test/taxonomy";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
-function conflict(overrides: Partial<Conflict> & Pick<Conflict, "id" | "name">): Conflict {
-  return {
-    wikidata_id: null,
-    start_year: null,
-    end_year: null,
-    is_ongoing: true,
-    tier: null,
-    ...overrides,
-  };
-}
+const conflict = (overrides: Partial<Conflict> & Pick<Conflict, "id" | "name">): Conflict =>
+  conflictRow({ wikidata_id: null, start_year: null, tier: null, ...overrides });
 
 const CONFLICTS: Conflict[] = [
   conflict({

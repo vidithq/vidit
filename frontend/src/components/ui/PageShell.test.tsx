@@ -1,10 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ back: vi.fn(), push: vi.fn() }),
-  usePathname: () => "/",
-}));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import { PageShell } from "./PageShell";
 

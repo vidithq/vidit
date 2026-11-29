@@ -7,11 +7,7 @@ import { BasemapControl } from "./BasemapControl";
 import type { BasemapSettings } from "./basemapSettings";
 
 // No map in jsdom: the control's element goes straight into the document.
-vi.mock("react-map-gl/maplibre", () => ({
-  useControl: (create: () => { onAdd: () => HTMLElement }) => {
-    document.body.appendChild(create().onAdd());
-  },
-}));
+vi.mock("react-map-gl/maplibre", () => import("@/test/maplibreStub"));
 
 const SETTINGS: BasemapSettings = {
   preset: "auto",

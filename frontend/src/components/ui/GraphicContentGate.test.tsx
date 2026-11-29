@@ -7,8 +7,6 @@ const REVEAL = "Show graphic content (18 or older)";
 
 afterEach(() => {
   vi.restoreAllMocks();
-  // Reset the sessionStorage acknowledgement between tests.
-  window.sessionStorage.clear();
 });
 
 describe("GraphicContentGate", () => {

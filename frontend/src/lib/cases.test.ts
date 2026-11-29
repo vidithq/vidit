@@ -423,11 +423,6 @@ describe("the selection handoff to /cases/new", () => {
   const token = (href: string) =>
     new URL(href, "http://localhost").searchParams.get("selection") as string;
 
-  beforeEach(() => {
-    window.sessionStorage.clear();
-    vi.useRealTimers();
-  });
-
   it("parks the selection and its rows under a token, so no id list rides the URL", () => {
     // The bulk add's cap, each row with a picture and tags: the entry stays far under the few
     // megabytes `sessionStorage` holds.

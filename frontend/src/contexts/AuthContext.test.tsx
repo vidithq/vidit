@@ -132,7 +132,6 @@ describe("AuthProvider and a rejected session", () => {
 
 describe("AuthProvider and a session that ended between loads", () => {
   beforeEach(() => {
-    window.localStorage.clear();
     cookie.present = true;
   });
 
@@ -201,7 +200,6 @@ describe("AuthProvider and a session that ended between loads", () => {
 
 describe("useAdmin", () => {
   beforeEach(() => {
-    window.localStorage.clear();
     cookie.present = true;
   });
 

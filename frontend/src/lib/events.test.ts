@@ -231,8 +231,6 @@ const target = { url: "https://bucket.s3.amazonaws.com/", fields: { key: "k" } }
 const zip = new File(["z"], "vidit-archive.zip", { type: "application/zip" });
 
 describe("uploadArchive", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   it("resolves on the POST policy's 204", async () => {
     stubUpload(204);
     await expect(uploadArchive(target, zip)).resolves.toBeUndefined();

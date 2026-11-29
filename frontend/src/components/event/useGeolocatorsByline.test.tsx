@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANA, signedInAs } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
 import { MAX_EVENT_GEOLOCATORS } from "@/lib/geolocatorCredit";
 import { eventDetail } from "@/test/eventDetail";
 
@@ -17,9 +18,7 @@ vi.mock("@/lib/api", () => import("@/test/apiStub"));
 vi.mock("@/hooks/useApiResource", () => ({
   useApiResource: () => ({ data: mocks.invites, error: mocks.error, refetch: mocks.refetch }),
 }));
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => signedInAs("ana", ANA),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import { GeolocatorsByline, useDraftGeolocatorsByline } from "./useGeolocatorsByline";
 
@@ -41,6 +40,7 @@ function pick(username: string) {
 
 describe("<GeolocatorsByline>", () => {
   beforeEach(() => {
+    useAuth.mockReturnValue(signedInAs("ana", ANA));
     apiFetch.mockResolvedValue(undefined);
     mocks.invites = [{ user: CY, invited_at: "2026-10-15T09:00:00Z" }];
     mocks.error = null;
@@ -175,6 +175,10 @@ function Draft({ onInvitees }: { onInvitees: (names: string[]) => void }) {
 }
 
 describe("useDraftGeolocatorsByline", () => {
+  beforeEach(() => {
+    useAuth.mockReturnValue(signedInAs("ana", ANA));
+  });
+
   it("collects the picks in the byline, sends nothing, and removes a pick at once", () => {
     let invitees: string[] = [];
     render(<Draft onInvitees={(names) => (invitees = names)} />);

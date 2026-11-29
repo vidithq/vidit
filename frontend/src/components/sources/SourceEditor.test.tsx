@@ -107,19 +107,15 @@ describe("SourceEditor", () => {
       ],
       warnings: [{ code: "permalink_shape", message: "No imagery date.", url: earth }],
     });
-    try {
-      render(<Host initial={newSourceDraft()} />);
-      pickDevice("satellite");
-      fireEvent.change(screen.getByLabelText("Source 1 link 1"), { target: { value: earth } });
-      await act(async () => {
-        vi.advanceTimersByTime(500);
-      });
-      expect(apiFetch).toHaveBeenCalledTimes(1);
-      expect(screen.getByText("Step to the capture day and copy the link.")).toBeInTheDocument();
-      expect(screen.getByText("Credit: Google")).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
+    render(<Host initial={newSourceDraft()} />);
+    pickDevice("satellite");
+    fireEvent.change(screen.getByLabelText("Source 1 link 1"), { target: { value: earth } });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Step to the capture day and copy the link.")).toBeInTheDocument();
+    expect(screen.getByText("Credit: Google")).toBeInTheDocument();
   });
 
   it("hands a picked file to the list, which uploads it", () => {

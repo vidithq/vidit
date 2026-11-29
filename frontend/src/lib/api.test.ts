@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({ reportSessionRejected: vi.fn() }));
 vi.mock("./session", () => session);
@@ -13,8 +13,6 @@ function answer(status: number) {
 }
 
 describe("apiFetch and a rejected session", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   it("reports a 401 on a call that needs the session, and still throws it", async () => {
     answer(401);
     await expect(apiFetch("/notifications/unread-count")).rejects.toMatchObject({
@@ -58,8 +56,6 @@ describe("apiFetch and a rejected session", () => {
 });
 
 describe("apiFetch and what a reader is told", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   it("reads a request that gets no answer as Vidit not responding, never the browser's words", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
     const err = await apiFetch("/search?q=drone").catch((e: unknown) => e);

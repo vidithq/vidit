@@ -10,7 +10,6 @@ describe("useMapHoverIntent", () => {
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 

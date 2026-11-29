@@ -1,46 +1,35 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
+import { navState } from "@/test/navigationStub";
 import Sidebar from "./Sidebar";
 
-// The rail reads who is signed in, admin status, pending detections and the path. Tests drive the
-// first two; admin and path are pinned. `vi.hoisted` because `vi.mock` factories hoist above this
-// file's statements.
 const viewer = vi.hoisted(() => ({
-  avatar_url: null as string | null,
   detections: 0,
   unread: 0,
-  pathname: "/map",
-  signedOut: false,
 }));
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({
-    user: viewer.signedOut
-      ? null
-      : { id: "u1", username: "analyst", avatar_url: viewer.avatar_url },
-    loading: false,
-  }),
-  useAdmin: () => ({ isAdmin: false, loading: false }),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 vi.mock("@/contexts/DetectionsContext", () => ({
   useDetectionsCount: () => ({ count: viewer.detections, refresh: () => {} }),
 }));
 vi.mock("@/contexts/NotificationsContext", () => ({
   useUnreadNotifications: () => ({ unread: viewer.unread, refresh: () => {} }),
 }));
-vi.mock("next/navigation", () => ({ usePathname: () => viewer.pathname }));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
+
+beforeEach(() => {
+  authState.user = userRow({ username: "analyst" });
+  viewer.detections = 0;
+  viewer.unread = 0;
+  navState.pathname = "/map";
+});
 
 describe("Sidebar identity row", () => {
-  beforeEach(() => {
-    viewer.avatar_url = null;
-    viewer.detections = 0;
-    viewer.unread = 0;
-    viewer.pathname = "/map";
-  });
-
   // Collapsed by default: the handle lives in the row's `title`, which these queries key off.
   it("shows the analyst's own picture, and keeps the row named by the handle", () => {
-    viewer.avatar_url = "https://cdn.example.com/analyst.jpg";
+    authState.user = userRow({ username: "analyst", avatar_url: "https://cdn.example.com/analyst.jpg" });
     const { container } = render(<Sidebar />);
 
     const picture = container.querySelector("img");
@@ -61,7 +50,7 @@ describe("Sidebar identity row", () => {
   });
 
   it("counts the detections to review on the identity row", () => {
-    viewer.avatar_url = "https://cdn.example.com/analyst.jpg";
+    authState.user = userRow({ username: "analyst", avatar_url: "https://cdn.example.com/analyst.jpg" });
     viewer.detections = 3;
     render(<Sidebar />);
 
@@ -70,10 +59,6 @@ describe("Sidebar identity row", () => {
 });
 
 describe("Sidebar notifications row", () => {
-  beforeEach(() => {
-    viewer.unread = 0;
-    viewer.pathname = "/map";
-  });
 
   it("links the feed with no dot while nothing is unread", () => {
     render(<Sidebar />);
@@ -104,9 +89,6 @@ describe("Sidebar notifications row", () => {
 // halves of every `max-sm:` / `sm:` pair are in the DOM: these tests assert wiring, not which
 // half a phone paints.
 describe("Sidebar drawer controls", () => {
-  beforeEach(() => {
-    viewer.pathname = "/map";
-  });
 
   it("opens the drawer from the chip and reports it on the button", () => {
     render(<Sidebar />);
@@ -219,7 +201,7 @@ describe("Sidebar drawer controls", () => {
     expect(open).toHaveAttribute("aria-expanded", "true");
 
     // Ways out that aren't a tap on a drawer row: a redirect, the back button.
-    viewer.pathname = "/about";
+    navState.pathname = "/about";
     rerender(<Sidebar />);
 
     expect(open).toHaveAttribute("aria-expanded", "false");
@@ -242,7 +224,7 @@ describe("Sidebar drawer controls", () => {
   });
 
   it("links the feed and lights it on its page", () => {
-    viewer.pathname = "/feed";
+    navState.pathname = "/feed";
     render(<Sidebar />);
 
     const entry = screen.getByRole("link", { name: "Feed" });
@@ -256,11 +238,8 @@ describe("Sidebar drawer controls", () => {
 
 describe("Sidebar signed-out rail", () => {
   beforeEach(() => {
-    viewer.signedOut = true;
-    viewer.pathname = "/map";
-  });
-  afterEach(() => {
-    viewer.signedOut = false;
+    authState.user = null;
+    navState.pathname = "/map";
   });
 
   it("hides the entries that need a session and keeps the public ones", () => {
@@ -275,7 +254,7 @@ describe("Sidebar signed-out rail", () => {
   });
 
   it("shows Requests once signed in", () => {
-    viewer.signedOut = false;
+    authState.user = userRow({ username: "analyst" });
     render(<Sidebar />);
 
     expect(screen.getByRole("link", { name: "Requests" })).toHaveAttribute(
@@ -286,9 +265,6 @@ describe("Sidebar signed-out rail", () => {
 });
 
 describe("Sidebar community links", () => {
-  beforeEach(() => {
-    viewer.pathname = "/map";
-  });
 
   it("links the GitHub, X and Discord pages", () => {
     render(<Sidebar />);

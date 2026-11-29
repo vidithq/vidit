@@ -1,22 +1,16 @@
 import { render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const replace = vi.fn();
-let queryId: string | null = null;
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace, back: vi.fn() }),
-  useParams: () => ({ username: "ana" }),
-  useSearchParams: () => new URLSearchParams(queryId ? `id=${queryId}` : ""),
-}));
+import { navState, replace } from "@/test/navigationStub";
+
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import { recordNavigation } from "@/lib/navigation";
 
 import DetectionReviewRedirectPage from "./page";
 
 beforeEach(() => {
-  replace.mockClear();
-  queryId = null;
-  window.sessionStorage.clear();
+  navState.params = { username: "ana" };
 });
 
 describe("the legacy review route", () => {
@@ -26,7 +20,7 @@ describe("the legacy review route", () => {
   });
 
   it("preserves ?id= when redirecting", async () => {
-    queryId = "d7";
+    navState.search = "id=d7";
     render(<DetectionReviewRedirectPage />);
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d7"));
   });

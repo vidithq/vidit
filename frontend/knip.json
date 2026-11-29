@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": ["src/lib/api-types.ts", "scripts/build-og-landmass.mjs"],
-  "ignoreExportsUsedInFile": true
+  "ignoreExportsUsedInFile": true,
+  "tags": ["-knipignore"]
 }

@@ -70,8 +70,7 @@ describe("smartBack back-stack", () => {
   };
 
   beforeEach(() => {
-    window.sessionStorage.clear();
-    setLocation("/map"); // fresh load — nothing recorded yet
+    setLocation("/map");
   });
 
   it("walks the chain back instead of ping-ponging between two pages", () => {
@@ -132,7 +131,6 @@ describe("redirect-only routes", () => {
   };
 
   beforeEach(() => {
-    window.sessionStorage.clear();
     setLocation("/map");
   });
 

@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DuplicateProbe } from "./DuplicateProbe";
 import type { PossibleDuplicate } from "@/types";
@@ -31,10 +31,6 @@ beforeEach(() => {
         });
       })
   );
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 function hit(id: string, title: string): PossibleDuplicate {

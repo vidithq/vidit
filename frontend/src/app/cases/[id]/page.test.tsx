@@ -1,15 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const replace = vi.fn();
-const push = vi.fn();
+import { useAuth } from "@/test/authStub";
+import { navState, push, replace } from "@/test/navigationStub";
+
 const searchParams = new URLSearchParams();
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ id: "c1" }),
-  usePathname: () => "/cases/c1",
-  useSearchParams: () => searchParams,
-  useRouter: () => ({ push, replace, back: vi.fn() }),
-}));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 // MapLibre touches `window` at module scope; the stub reports the pins and which is lit.
 vi.mock("next/dynamic", () => ({
@@ -31,8 +27,7 @@ vi.mock("next/dynamic", () => ({
     },
 }));
 
-const useAuth = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => useAuth() }));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
@@ -98,7 +93,10 @@ async function renderPage() {
 }
 
 beforeEach(() => {
+  navState.params = { id: "c1" };
+  navState.pathname = "/cases/c1";
   searchParams.delete("step");
+  navState.search = searchParams;
   useAuth.mockReturnValue(signedOut());
   mockReads(caseRow());
   vi.mocked(fetchCaseSequence).mockResolvedValue(ITEMS);

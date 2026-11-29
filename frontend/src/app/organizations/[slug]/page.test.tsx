@@ -3,18 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Organization, OrganizationMember } from "@/lib/organizations";
 import { signedInAs, signedOut } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
+import { navState } from "@/test/navigationStub";
 
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ slug: "osw" }),
-  usePathname: () => "/organizations/osw",
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
-}));
-
-const useAuth = vi.fn();
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => useAuth(),
-  useAdmin: () => ({ isAdmin: false, loading: false }),
-}));
+vi.mock("next/navigation", () => import("@/test/navigationStub"));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
@@ -117,6 +110,8 @@ function signIn(username: string | null) {
 
 describe("OrganizationPage", () => {
   beforeEach(() => {
+    navState.params = { slug: "osw" };
+    navState.pathname = "/organizations/osw";
     apiFetch.mockResolvedValue(undefined);
   });
 

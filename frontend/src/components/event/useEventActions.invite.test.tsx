@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ANA } from "@/test/auth";
+import { ANA, userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 import { apiFetch } from "@/test/apiStub";
 import { eventDetail } from "@/test/eventDetail";
 import { useEventActions } from "./useEventActions";
@@ -9,9 +10,11 @@ import { useEventActions } from "./useEventActions";
 // The approvals read the event page makes stays in flight; these tests read the invitation only.
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "u2", username: "bo" } }),
-}));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
+
+beforeEach(() => {
+  authState.user = userRow({ id: "u2", username: "bo" });
+});
 
 function Actions({ invited }: { invited: boolean }) {
   const event = {
