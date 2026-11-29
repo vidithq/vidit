@@ -140,10 +140,14 @@ const ROUTES: [RegExp, unknown][] = [
   [new RegExp(`^/users/${SIGNED_IN_USER.username}$`), ANALYST_PROFILE],
   [new RegExp(`^/users/${SIGNED_IN_USER.username}/organizations$`), ANALYST_ORGANIZATIONS],
   [new RegExp(`^/users/${SIGNED_IN_USER.username}/stats$`), ANALYST_STATS],
-  // The profile's Cases grid, which the signed-in analyst owns.
+  // The profile's Cases grid and Sources list, which the signed-in analyst owns.
   [
     new RegExp(`^/users/${SIGNED_IN_USER.username}/cases$`),
     [CASE],
+  ],
+  [
+    new RegExp(`^/users/${SIGNED_IN_USER.username}/sources$`),
+    [],
   ],
 ];
 
