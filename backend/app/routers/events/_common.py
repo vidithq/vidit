@@ -24,7 +24,7 @@ from app.services.geolocator_credit import (
     live_geolocators,
 )
 from app.services.thumbnails import thumbnail_loads, thumbnail_media
-from app.services.versions import point_shape
+from app.services.versions import point_shape, version_zero
 
 # Every relationship ``build_source_read`` reads, for a query that serves sources.
 SOURCE_LOAD = (
@@ -158,3 +158,9 @@ def build_event_read(geo: Event) -> EventRead:
         ),
         thumbnail=thumbnail_media(geo),
     )
+
+
+def serialize_event(db: Session, geo: Event) -> EventRead:
+    read = build_event_read(geo)
+    read.version_zero = version_zero(db, geo)
+    return read

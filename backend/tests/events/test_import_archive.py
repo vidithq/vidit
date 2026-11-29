@@ -302,6 +302,18 @@ def test_worker_fails_a_job_whose_owner_was_deactivated(db, author, sent_emails)
     assert db.query(Event).filter(Event.owner_id == author.id).all() == []
 
 
+def test_fail_does_not_email_a_deactivated_owner(db, author, sent_emails):
+    accepted = _post(author, zip_bytes({"tweets.js": _TWEETS}))
+    job = db.get(ArchiveImportJob, uuid.UUID(accepted.json()["id"]))
+    author.is_active = False
+    db.commit()
+
+    archive_jobs._fail(db, job, "attempt budget spent")
+    db.refresh(job)
+    assert job.status == "failed"
+    assert sent_emails == []
+
+
 def test_worker_fails_a_job_whose_owner_has_no_linked_handle(db, author, sent_emails):
     """No fallback to the Vidit username: provenance permalinks are written from the handle."""
     accepted = _post(author, zip_bytes({"tweets.js": _TWEETS}))

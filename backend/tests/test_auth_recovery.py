@@ -41,6 +41,24 @@ def test_forgot_password_unknown_email_returns_204_and_sends_nothing(client, sen
     assert sent_emails == [], "must not send to unknown addresses"
 
 
+def test_forgot_password_non_live_account_returns_204_and_mints_nothing(
+    client, make_user, sent_emails, db
+):
+    deactivated = make_user(is_active=False)
+    soft_deleted = make_user(deleted_at=datetime.now(UTC))
+
+    for user in (deactivated, soft_deleted):
+        response = client.post(
+            "/api/v1/auth/forgot-password",
+            json={"email": user.email},
+        )
+        assert response.status_code == 204
+        assert sent_emails == []
+        assert (
+            db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user.id).count() == 0
+        )
+
+
 def test_forgot_password_known_email_mints_token_and_sends(client, make_user, sent_emails, db):
     user = make_user()
     response = client.post(

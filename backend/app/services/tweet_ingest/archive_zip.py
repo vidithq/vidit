@@ -19,7 +19,7 @@ root discovery); change both.
 from __future__ import annotations
 
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 
 class ArchiveIntakeError(Exception):
@@ -88,12 +88,19 @@ def extract_allowlisted(zip_path: Path, dest_dir: Path) -> None:
         media_dir.mkdir(parents=True, exist_ok=True)
 
         # Basename only, so a crafted path cannot escape dest_dir.
+        resolved_media_dir = media_dir.resolve()
         plan: list[tuple[str, Path, bool]] = [(tweets_member, dest_dir / _TWEETS_FILE, False)]
         for name in names:
             if name.startswith(media_prefix):
-                base = PurePosixPath(name).name
-                if base:
-                    plan.append((name, media_dir / base, True))
+                raw_rel = name[len(media_prefix) :]
+                segments = raw_rel.split("/")
+                if any(seg in ("", ".", "..") or "\\" in seg or "\x00" in seg for seg in segments):
+                    continue
+                base = segments[-1]
+                target = (media_dir / base).resolve()
+                if target.parent != resolved_media_dir:
+                    continue
+                plan.append((name, media_dir / base, True))
 
         # An oversized media member is skipped, not fatal: real exports carry
         # long videos (a 229 MB mp4 once killed a 3790-post import) and media

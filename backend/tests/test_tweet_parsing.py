@@ -25,7 +25,12 @@ from app.services.tweet_ingest import (
     syndication,
 )
 from app.services.tweet_ingest.extract import scan_coords
-from app.services.tweet_ingest.urls import canonical_tweet_url
+from app.services.tweet_ingest.urls import (
+    canonical_tweet_url,
+    is_importable_link,
+    x_status_handle,
+    x_status_id,
+)
 
 
 @pytest.mark.parametrize(
@@ -89,6 +94,32 @@ def test_normalise_accepts_valid_tweet_urls(raw, canonical, handle, tweet_id):
 def test_normalise_rejects_non_tweet_urls(raw):
     with pytest.raises(InvalidTweetUrl):
         normalise_tweet_url(raw)
+
+
+@pytest.mark.parametrize(
+    ("url", "expected_id", "expected_handle"),
+    [
+        ("https://x.com/jack/status/20", "20", "jack"),
+        ("https://x.com/i/web/status/456", "456", None),
+        ("https://twitter.com/Handle/STATUS/12345/photo/1", "12345", "Handle"),
+        ("https://x.com/search?q=https://x.com/foo/status/123456", None, None),
+        ("ftp://x.com/handle/status/123456", None, None),
+        ("https://x.com/handle/status/123abc", None, None),
+        ("https://x.com/handle/status/\u0661\u0662\u0663\u0664\u0665", None, None),
+        ("https://x.com/a/b/status/123456", None, None),
+    ],
+)
+def test_x_status_helpers_agree(url, expected_id, expected_handle):
+    assert x_status_id(url) == expected_id
+    assert x_status_handle(url) == expected_handle
+    assert is_importable_link(url) is (expected_id is not None)
+    if expected_id is None:
+        with pytest.raises(InvalidTweetUrl):
+            normalise_tweet_url(url)
+    else:
+        parsed = normalise_tweet_url(url)
+        assert parsed.tweet_id == expected_id
+        assert parsed.handle == (expected_handle if expected_handle is not None else "i")
 
 
 _DMS_48 = (48 + 45 / 3600, 37 + 48 / 60 + 8 / 3600)

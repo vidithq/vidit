@@ -306,10 +306,10 @@ def _delete_staged_best_effort(key: str) -> None:
 
 
 def _fail(db: Session, job: ArchiveImportJob, error: str) -> None:
-    """Land ``job`` failed and tell its owner, when the account still exists."""
+    """Land ``job`` failed and tell its owner, when the account is live."""
     _finish(db, job, status="failed", error=error)
     owner = db.get(User, job.owner_id)
-    if owner is None or owner.deleted_at is not None:
+    if owner is None or not owner.is_live:
         return
     email.send_best_effort(
         email.archive_import_failed_email(to=owner.email), what="archive import failed"

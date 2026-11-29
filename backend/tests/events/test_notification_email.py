@@ -114,6 +114,26 @@ def test_drain_skips_a_row_whose_event_was_taken_down(
     assert [r.status for r in _deliveries(db, author)] == ["skipped"]
 
 
+def test_deliver_skips_when_notification_was_deleted_concurrently(
+    db, author, second_user, conflict, sent_emails
+):
+    _fulfil(db, author, second_user, conflict)
+    row = notification_delivery._claim_next(db, now=datetime.now(UTC))
+    assert row is not None
+    row_id = row.id
+
+    db.query(Notification).filter(Notification.id == row.notification_id).delete()
+    db.commit()
+    db.expire(row)
+
+    notification_delivery.deliver(
+        db, row, lambda: notification_delivery._attempt(db, row), what="notification email"
+    )
+    refreshed = db.get(NotificationDelivery, row_id)
+    assert refreshed is not None and refreshed.status == "skipped"
+    assert sent_emails == []
+
+
 def test_global_cap_holds_notification_email_but_not_auth_email(
     db, author, second_user, conflict, sent_emails, monkeypatch
 ):

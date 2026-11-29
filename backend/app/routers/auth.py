@@ -184,12 +184,10 @@ def resend_confirmation(
 @limiter.limit("5/minute;30/hour")
 def login(request: Request, response: Response, body: LoginRequest, db: DB):
     user = db.query(User).filter(User.email == body.email).first()
-    # Always run bcrypt (dummy hash for unknown or soft-deleted users) so every
+    # Always run bcrypt (dummy hash for unknown or non-live users) so every
     # failure branch takes the same time; otherwise response time is an oracle
-    # for known-but-deleted emails.
-    password_hash = (
-        user.password_hash if user is not None and user.deleted_at is None else DUMMY_PASSWORD_HASH
-    )
+    # for known-but-disabled emails.
+    password_hash = user.password_hash if user is not None and user.is_live else DUMMY_PASSWORD_HASH
     password_ok = verify_password(body.password, password_hash)
     # The dummy hash's plaintext is public, so a match there must not sign in.
     if user is None or not user.is_live or not password_ok:
@@ -311,9 +309,9 @@ def _process_forgot_password(user_id, email_address: str) -> None:
 
     db = SessionLocal()
     try:
-        # Re-fetch: the user may have been soft-deleted since the handler returned.
+        # Re-fetch: the user may have been soft-deleted or deactivated since the handler returned.
         user = db.query(User).filter(User.id == user_id).first()
-        if user is None or user.deleted_at is not None:
+        if user is None or not user.is_live:
             return
 
         password_reset_tokens.revoke_all_live_for_user(db, user_id=user.id)
@@ -350,11 +348,11 @@ def forgot_password(
     audit.log_auth_event(
         db,
         action=ACTION_PASSWORD_RESET_REQUESTED,
-        user_id=user.id if (user is not None and user.deleted_at is None) else None,
+        user_id=user.id if (user is not None and user.is_live) else None,
     )
     db.commit()
 
-    if user is None or user.deleted_at is not None:
+    if user is None or not user.is_live:
         # No-op branch: the live-user branch only schedules a task before returning.
         return
 

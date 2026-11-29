@@ -568,9 +568,40 @@ def test_points_cache_key_is_list_order_insensitive(bucket):
     assert _points_key(**{bucket: ["alpha", "beta"]}) == _points_key(**{bucket: ["beta", "alpha"]})
 
 
-@pytest.mark.parametrize("field", ["approved_by", "approved_by_org"])
+@pytest.mark.parametrize("field", ["author", "approved_by", "approved_by_org"])
 def test_points_cache_key_ignores_approver_case(field):
     assert _points_key(**{field: "Alice"}) == _points_key(**{field: "alice"})
+
+
+def test_points_projects_created_at_date_in_utc(db, author):
+    import orjson
+    from fastapi import Request
+    from sqlalchemy import text
+
+    from app.database import SessionLocal
+    from app.routers.events.read import list_points
+
+    geo = make_event(db, author=author)
+    geo.created_at = datetime(2026, 5, 2, 1, 0, tzinfo=UTC)
+    db.commit()
+
+    session = SessionLocal()
+    try:
+        session.execute(text("SET TIME ZONE 'America/New_York'"))
+        request = Request(
+            {"type": "http", "method": "GET", "path": "/api/v1/events/points", "headers": []}
+        )
+        response = list_points(
+            request=request,
+            filters=EventFilters(author=author.username),
+            db=session,
+            bbox=WORLD_BBOX,
+        )
+        points = orjson.loads(response.body)
+        point = next(row for row in points if row[0] == str(geo.id))
+        assert point[4] == "2026-05-02"
+    finally:
+        session.close()
 
 
 def test_points_or_within_free_tag_list(db, author):

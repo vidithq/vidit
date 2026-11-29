@@ -2,8 +2,9 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, Index, Integer, String, Text, text
+from sqlalchemy import Boolean, ColumnElement, Index, Integer, String, Text, and_, text
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, CreatedAt
@@ -53,6 +54,11 @@ class User(Base):
         ),
     )
 
-    @property
+    @hybrid_property
     def is_live(self) -> bool:
         return self.is_active and self.deleted_at is None
+
+    @is_live.inplace.expression
+    @classmethod
+    def _is_live_expression(cls) -> ColumnElement[bool]:
+        return and_(cls.is_active.is_(True), cls.deleted_at.is_(None))

@@ -19,10 +19,6 @@ TELEGRAM_HOST_RE = re.compile(r"^(?:www\.)?t\.me$", re.IGNORECASE)
 TIKTOK_HOST_RE = re.compile(r"^(?:www\.|m\.)?tiktok\.com$", re.IGNORECASE)
 TIKTOK_SHORT_HOST_RE = re.compile(r"^v[mt]\.tiktok\.com$", re.IGNORECASE)
 
-# A tweet status path: ``/<handle>/status/<id>`` or the handle-less
-# ``/i/web/status/<id>``. Separates a status from a profile or search page.
-X_STATUS_URL_RE = re.compile(r"(?:x|twitter)\.com/(?:\w+/status|i/web/status)/(\d+)", re.IGNORECASE)
-
 # A public t.me post path: ``/<channel>/<id>``. Excludes the private
 # ``/c/<n>/<m>`` and ``/joinchat/...`` forms, which have no public embed.
 TELEGRAM_POST_PATH_RE = re.compile(r"^/([A-Za-z0-9_]{1,64})/(\d{1,19})$")
@@ -49,10 +45,8 @@ def x_status_id(url: str) -> str | None:
     Host-gated: a non-X URL carrying ``x.com/<handle>/status/<id>`` in its path
     (an archive.org capture) must never be chased as a status.
     """
-    if TWITTER_URL_HOST_RE.match(hostname(url)) is None:
-        return None
-    match = X_STATUS_URL_RE.search(url)
-    return match.group(1) if match is not None else None
+    status = _parse_x_status(url)
+    return status[1] if status is not None else None
 
 
 # X's snowflake epoch, 2010-11-04T01:42:54.657Z: an id holds its post's millisecond above bit 22.
@@ -196,7 +190,7 @@ def is_importable_link(url: str) -> bool:
 # ── Reading a post URL ────────────────────────────────────────────────────
 
 
-_TWEET_ID_PATTERN = re.compile(r"^\d{5,25}$")
+_TWEET_ID_PATTERN = re.compile(r"^[0-9]{1,25}$")
 
 # The handle of a URL that names none (``/i/web/status/<id>``).
 NO_HANDLE = "i"
@@ -211,21 +205,32 @@ class NormalisedTweetUrl:
 def _status_path(path: str) -> tuple[str | None, str] | None:
     """``(handle, id)`` a status path names, the handle ``None`` for ``/i/web/status/<id>``."""
     parts = [p for p in path.split("/") if p]
-    if len(parts) >= 3 and parts[1] == "status":
+    if len(parts) >= 3 and parts[1].lower() == "status":
         return parts[0], parts[2]
-    if len(parts) >= 4 and parts[:3] == ["i", "web", "status"]:
+    if len(parts) >= 4 and [p.lower() for p in parts[:3]] == ["i", "web", "status"]:
         return None, parts[3]
     return None
 
 
-def x_status_handle(url: str) -> str | None:
-    """The handle of an X status link, ``None`` for a non-status or ``i/web/status`` URL."""
-    if x_status_id(url) is None:
-        return None
+def _parse_x_status(raw: str) -> tuple[str | None, str] | None:
+    """``(handle, tweet_id)`` when ``raw`` names a valid X/Twitter status URL, else ``None``."""
     try:
-        status = _status_path(urlparse(url).path)
+        parsed = urlparse(raw.strip())
     except ValueError:
         return None
+    if parsed.scheme not in ("http", "https"):
+        return None
+    if TWITTER_URL_HOST_RE.fullmatch((parsed.hostname or "").lower()) is None:
+        return None
+    status = _status_path(parsed.path)
+    if status is None or not _TWEET_ID_PATTERN.match(status[1]):
+        return None
+    return status
+
+
+def x_status_handle(url: str) -> str | None:
+    """The handle of an X status link, ``None`` for a non-status or ``i/web/status`` URL."""
+    status = _parse_x_status(url)
     return status[0] if status is not None else None
 
 
@@ -236,13 +241,8 @@ def normalise_tweet_url(raw: str) -> NormalisedTweetUrl:
     and fragment. Anything else raises ``InvalidTweetUrl``. The handle's
     existence is not checked (the syndication 404 becomes ``TweetNotAccessible``).
     """
-    parsed = urlparse(raw.strip())
-    if parsed.scheme not in ("http", "https"):
-        raise InvalidTweetUrl("Not a tweet URL")
-    if TWITTER_URL_HOST_RE.fullmatch((parsed.hostname or "").lower()) is None:
-        raise InvalidTweetUrl("Not a tweet URL")
-    status = _status_path(parsed.path)
-    if status is None or not _TWEET_ID_PATTERN.match(status[1]):
+    status = _parse_x_status(raw)
+    if status is None:
         raise InvalidTweetUrl("Not a tweet URL")
     handle, tweet_id = status
     return NormalisedTweetUrl(tweet_id=tweet_id, handle=handle if handle is not None else NO_HANDLE)

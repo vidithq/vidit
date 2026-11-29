@@ -1,6 +1,6 @@
 import hashlib
 from dataclasses import asdict, replace
-from datetime import date
+from datetime import UTC, date
 
 import orjson
 from fastapi import (
@@ -65,7 +65,7 @@ def _points_cache_key(bbox: tuple[float, float, float, float], filters: EventFil
     A structured ``orjson`` payload makes separator collisions impossible (a
     colon-join would alias ``conflict="a:b"`` with ``conflict="a", tag="b"``).
     List filters are sorted so click order doesn't change the key, and the
-    approver names are lower-cased since they match case-insensitively.
+    author and approver names are lower-cased since they match case-insensitively.
 
     ``bbox`` is the box already snapped onto the server-side grid
     (:func:`snap_bbox`), never the raw client box: raw boxes key near-uniquely
@@ -77,7 +77,7 @@ def _points_cache_key(bbox: tuple[float, float, float, float], filters: EventFil
     for name, value in normalised.items():
         if isinstance(value, list):
             normalised[name] = sorted(value) if value else None
-        elif name in ("approved_by", "approved_by_org") and value:
+        elif name in ("author", "approved_by", "approved_by_org") and value:
             normalised[name] = value.lower()
     payload = orjson.dumps([list(bbox), normalised], option=orjson.OPT_SORT_KEYS)
     return f"points:{hashlib.sha256(payload).hexdigest()}"
@@ -129,7 +129,9 @@ def list_points(
             float(r.lat),
             float(r.lng),
             r.occurred_date.isoformat() if r.occurred_date else None,
-            r.created_at.date().isoformat(),
+            (r.created_at.astimezone(UTC) if r.created_at.tzinfo is not None else r.created_at)
+            .date()
+            .isoformat(),
             1 if r.status == STATUS_DETECTED else 0,
         ]
         for r in rows

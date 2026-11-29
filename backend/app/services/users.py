@@ -50,7 +50,7 @@ class ProfileOwner(Protocol):
 
 
 def get_live_by_username(db: Session, username: str) -> User | None:
-    return db.query(User).filter(User.username == username, User.deleted_at.is_(None)).first()
+    return db.query(User).filter(User.username == username, User.is_live).first()
 
 
 def x_handle_holder(

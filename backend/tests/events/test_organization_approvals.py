@@ -239,10 +239,20 @@ def test_any_member_approves_in_its_name_and_an_outsider_is_refused(
     assert outsider.status_code == 403
     assert error_code(outsider) == "not_organization_member"
 
-    approved = _approve(geo, member, org)
+    approved = approve(geo, member, 1, organization=org.slug.upper())
     assert approved.status_code == 201, approved.text
     assert approved.json()["organization"]["slug"] == org.slug
     assert approved.json()["reviewer"]["id"] == str(member.id)
+
+    other_geo = published_geo(db, author)
+    org.approval_request_audience = "everyone"
+    db.commit()
+    asked = client.post(
+        f"{_EVENTS}/{other_geo.id}/approval-requests",
+        json={"organization": org.slug.upper()},
+        headers=login_as(client, author),
+    )
+    assert asked.status_code == 201, asked.text
 
     headers = login_as(client, manager)
     unknown = client.post(

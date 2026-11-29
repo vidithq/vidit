@@ -187,6 +187,7 @@ def test_detail_returns_full_shape(db, author, free_tag):
     assert body["id"] == str(request.id)
     assert body["title"] == request.title
     assert body["status"] == STATUS_REQUESTED
+    assert body["version_zero"] == "request"
     assert body["coords"] is None
     assert body["owner"]["username"] == author.username
     assert any(tag["name"] == free_tag.name for tag in body["tags"])
@@ -251,6 +252,7 @@ def test_create_happy_path(db, author, free_tag):
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["status"] == STATUS_REQUESTED
+    assert body["version_zero"] == "request"
     assert body["coords"] is None
     assert body["owner"]["username"] == author.username
     assert body["requested_by"]["username"] == author.username

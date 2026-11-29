@@ -336,6 +336,13 @@ def test_osa_markdown_to_html_escapes_raw_html_and_normalises_headings():
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
 
 
+def test_html_to_osa_markdown_enforces_sanitize_guards():
+    deep = "<blockquote>" * 40 + "x" + "</blockquote>" * 40
+    with pytest.raises(ValueError, match="max nesting depth"):
+        html_to_osa_markdown(deep)
+    assert html_to_osa_markdown('<p><a href="mailto:a@example.com">mail</a></p>') == "mail"
+
+
 # Export assembly and passive JSONB reconciliation
 
 

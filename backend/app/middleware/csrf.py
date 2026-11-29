@@ -45,6 +45,9 @@ CSRF_EXEMPT_PATHS = frozenset(
 )
 
 
+AMBIGUOUS_AUTH_CODE = "ambiguous_auth"
+
+
 class CSRFMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         scheme, _credentials = get_authorization_scheme_param(request.headers.get("Authorization"))
@@ -53,7 +56,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
                 status_code=400,
                 content={
                     "detail": {
-                        "code": "ambiguous_auth",
+                        "code": AMBIGUOUS_AUTH_CODE,
                         "message": "Send the session cookie or an API token, not both.",
                     }
                 },

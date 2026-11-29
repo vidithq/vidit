@@ -9,19 +9,18 @@ from fastapi import (
     Request,
     Response,
 )
-from sqlalchemy.orm import Session
 
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
 from app.models.event import Event, EventVersion
 from app.ratelimit import authenticated_read_quota, limiter
 from app.routers.events._common import (
     DETAIL_LOADS,
-    build_event_read,
     build_version_read,
     event_form_from,
     readable_events,
     resolve_live_event,
     resolve_readable_event,
+    serialize_event,
 )
 from app.schemas.case import CaseMembershipRead
 from app.schemas.event import (
@@ -46,12 +45,6 @@ from app.services.pagination import (
 router = APIRouter()
 
 
-def _serialize_event(db: Session, geo: Event) -> EventRead:
-    read = build_event_read(geo)
-    read.version_zero = versions_service.version_zero(db, geo)
-    return read
-
-
 @router.get("/{event_id}", response_model=EventRead)
 @authenticated_read_quota
 @limiter.limit("120/minute")
@@ -69,7 +62,7 @@ def get_event(request: Request, event_id: uuid.UUID, db: DB, current_user: Optio
     )
     if geo is None:
         raise HTTPException(status_code=404, detail="Event not found")
-    read = _serialize_event(db, geo)
+    read = serialize_event(db, geo)
     if current_user is not None:
         read.viewer_invite_pending = has_pending_invite(
             db, event_id=geo.id, user_id=current_user.id
@@ -97,7 +90,7 @@ def update_event_request(
         lat=body.lat,
         lng=body.lng,
     )
-    return _serialize_event(db, edited)
+    return serialize_event(db, edited)
 
 
 @router.post("/{event_id}/versions", response_model=EventRead)
@@ -123,7 +116,7 @@ def save_event_version(
         expected_version=body.version_no,
         geolocator_invites=[invite.username for invite in body.geolocator_invites],
     )
-    return _serialize_event(db, edited)
+    return serialize_event(db, edited)
 
 
 @router.get("/{event_id}/versions", response_model=EventVersionList)
@@ -193,4 +186,4 @@ def close_event(
     closed = events_service.close(
         db, geo=geo, current_user=current_user, close_reason=body.close_reason
     )
-    return _serialize_event(db, closed)
+    return serialize_event(db, closed)

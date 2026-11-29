@@ -337,6 +337,8 @@ def _recipient(db: Session, row: NotificationDelivery) -> User | None:
     is soft-deleted or deactivated, the switch is off, or the feed would hide
     the notification."""
     n = row.notification
+    if n is None:
+        return None
     recipient = db.get(User, n.user_id)
     if (
         recipient is None

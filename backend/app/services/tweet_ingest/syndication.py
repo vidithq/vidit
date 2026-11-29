@@ -356,4 +356,5 @@ def source_post(body: dict[str, Any], status_id: str) -> SourcePost | None:
         text=text if isinstance(text, str) else "",
         posted_at=created_at if isinstance(created_at, str) and created_at else None,
         media=extract_media(body, origin="quote"),
+        external_sources=extract_source_links(body),
     )

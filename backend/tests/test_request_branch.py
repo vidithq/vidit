@@ -265,6 +265,24 @@ def test_two_spellings_of_one_telegram_post_draft_one_source_url() -> None:
     assert stored == {"https://t.me/example_channel/351"}
 
 
+def test_telegram_www_and_query_variant_leaves_no_duplicate_secondary_source() -> None:
+    link = SourceLink(
+        url="https://www.t.me/example_channel/351?comment=9", shortlink="https://t.co/fakeTG"
+    )
+    draft = _draft(
+        [
+            _rec(
+                text="Channel footage worth a look\nhttps://t.co/fakeTG",
+                media=[_VIDEO],
+                external_sources=[link],
+            )
+        ]
+    )
+    assert draft is not None
+    assert draft.source_url == "https://t.me/example_channel/351"
+    assert draft.secondary_sources == []
+
+
 def test_an_x_status_link_is_stored_canonical() -> None:
     """The tracking parameter and ``twitter.com`` host come off: one status, one source URL."""
     link = SourceLink(

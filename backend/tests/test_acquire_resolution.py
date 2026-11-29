@@ -443,6 +443,32 @@ def test_the_sole_x_status_candidate_is_chased_into_the_quote_slot():
     assert [m.kind for m in record.quoted.media] == ["video"]
 
 
+def test_chasing_an_x_status_preserves_its_external_sources():
+    maps_url = "https://www.google.com/maps/@48.123456,37.654321,15z"
+    chased = _body(_CHASED_ID, handle="front_cam", text="Geolocated https://t.co/chasedMAP")
+    chased["entities"] = {"urls": [{"url": "https://t.co/chasedMAP", "expanded_url": maps_url}]}
+    chased["mediaDetails"] = _photo()
+    op = _body(
+        _POST_ID,
+        handle="analyst",
+        text="Someone locate this https://t.co/fakeLINK",
+    )
+    op["entities"] = {
+        "urls": [
+            {
+                "url": "https://t.co/fakeLINK",
+                "expanded_url": f"https://x.com/front_cam/status/{_CHASED_ID}",
+            }
+        ]
+    }
+    with _client({_POST_ID: op, _CHASED_ID: chased}) as client:
+        acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
+    [record] = acquired.records
+    assert record.quoted is not None
+    assert record.quoted.external_sources == [SourceLink(maps_url, "https://t.co/chasedMAP")]
+    assert acquired.resolve(with_requests=True).requests == []
+
+
 def test_a_chase_that_404s_degrades_to_link_only():
     bodies = {_POST_ID: _linking_body(f"https://x.com/front_cam/status/{_CHASED_ID}")}
     with _client(bodies) as client:

@@ -135,12 +135,15 @@ bearer_scheme = HTTPBearer(
 )
 
 
+INVALID_TOKEN_CODE = "invalid_token"
+
+
 def _token_user(db: Session, raw: str) -> User:
     token = api_tokens.authenticate(db, raw)
     if token is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"code": "invalid_token", "message": "The API token is invalid or revoked."},
+            detail={"code": INVALID_TOKEN_CODE, "message": "The API token is invalid or revoked."},
             headers={"WWW-Authenticate": "Bearer"},
         )
     user: User = token.user

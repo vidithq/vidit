@@ -21,6 +21,7 @@ from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.database import integrity_error_constraint
 from app.errors import CodedError
 from app.models.invite_code import InviteCode
 from app.models.pending_registration import PendingRegistration
@@ -122,21 +123,7 @@ _ALL_KNOWN_CONSTRAINTS = (
 
 
 def _integrity_error_constraint(exc: IntegrityError) -> str | None:
-    """Best-effort violated constraint name, or ``None`` if unknown.
-
-    Reads psycopg's ``diag.constraint_name``, else scans the driver text
-    only, never ``str(exc)`` (see the constraint-name comment above).
-    """
-    orig = getattr(exc, "orig", None)
-    diag = getattr(orig, "diag", None)
-    name = getattr(diag, "constraint_name", None)
-    if name:
-        return str(name)
-    text = str(orig) if orig is not None else ""
-    for candidate in _ALL_KNOWN_CONSTRAINTS:
-        if candidate in text:
-            return candidate
-    return None
+    return integrity_error_constraint(exc, _ALL_KNOWN_CONSTRAINTS)
 
 
 def _is_username_constraint(name: str | None) -> bool:

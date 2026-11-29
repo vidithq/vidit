@@ -50,9 +50,6 @@ dev = [
     "vulture>=2.14",
 ]
 
-[dependency-groups]
-dev = []
-
 [tool.ruff]
 target-version = "py312"
 line-length = 100
@@ -78,7 +75,6 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "alembic/env.py" = ["E402"] # late imports after sys.path manipulation
 "app/models/__init__.py" = ["F401"] # the imports register every mapper
-"tests/*" = ["S101"]        # asserts are expected in tests
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -89,9 +85,7 @@ python_version = "3.12"
 check_untyped_defs = true
 warn_unused_ignores = true
 ignore_missing_imports = true
-# Pydantic serializes every schema field, a read vulture cannot trace, so the
-# schemas are not scanned. An orphaned schema class goes unreported.
-exclude = ["alembic/versions/", "app/schemas/"]
+exclude = ["alembic/versions/"]
 
 [[tool.mypy.overrides]]
 module = ["boto3", "boto3.*", "botocore", "botocore.*"]

@@ -16,6 +16,7 @@ from sqlalchemy import ColumnExpressionArgument, Select, case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Query, Session, joinedload
 
+from app.database import integrity_error_constraint
 from app.errors import CodedError
 from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest
@@ -105,7 +106,7 @@ class LastManagerError(OrganizationError):
 
 
 def get_by_slug(db: Session, slug: str, *, lock: bool = False) -> Organization:
-    query = db.query(Organization).filter(Organization.slug == slug)
+    query = db.query(Organization).filter(func.lower(Organization.slug) == slug.lower())
     if lock:
         query = query.with_for_update()
     org = query.first()
@@ -262,9 +263,16 @@ def list_for_admin(db: Session) -> list[AdminOrganizationRead]:
     ]
 
 
+_ORG_SLUG_CONSTRAINT = "organizations_slug_key"
+_ORG_X_HANDLE_CONSTRAINT = "organizations_x_handle_key"
+
+
 def create_organization(db: Session, *, actor: User, body: OrganizationCreate) -> Organization:
     first_manager = _live_user(db, body.manager_username)
-    if db.query(Organization.id).filter(Organization.slug == body.slug).first() is not None:
+    if (
+        db.query(Organization.id).filter(func.lower(Organization.slug) == body.slug.lower()).first()
+        is not None
+    ):
         raise SlugTakenError("An organization already uses this slug")
     holder = x_handle_holder(db, body.x_handle) if body.x_handle is not None else None
     if holder == "organization":
@@ -276,33 +284,38 @@ def create_organization(db: Session, *, actor: User, body: OrganizationCreate) -
         slug=body.slug, name=body.name, x_handle=body.x_handle, created_by_id=actor.id
     )
     apply_update(org, body)
-    db.add(org)
-    db.flush()
-    db.add(
-        OrganizationMember(
-            organization_id=org.id,
-            user_id=first_manager.id,
-            state="active",
-            role="manager",
-            joined_at=datetime.now(UTC),
-        )
-    )
-    admin_service.log_admin_event(
-        db,
-        actor_id=actor.id,
-        action="organization_created",
-        target={
-            "organization_id": str(org.id),
-            "slug": org.slug,
-            "manager_user_id": str(first_manager.id),
-        },
-    )
     try:
+        db.add(org)
+        db.flush()
+        db.add(
+            OrganizationMember(
+                organization_id=org.id,
+                user_id=first_manager.id,
+                state="active",
+                role="manager",
+                joined_at=datetime.now(UTC),
+            )
+        )
+        admin_service.log_admin_event(
+            db,
+            actor_id=actor.id,
+            action="organization_created",
+            target={
+                "organization_id": str(org.id),
+                "slug": org.slug,
+                "manager_user_id": str(first_manager.id),
+            },
+        )
         db.commit()
     except IntegrityError as exc:
-        # A concurrent create took the slug or the handle between the checks and the commit.
+        # A concurrent create took the slug or the handle between the checks and the flush/commit.
         db.rollback()
-        raise SlugTakenError("An organization already uses this slug or X handle") from exc
+        constraint = integrity_error_constraint(
+            exc, (_ORG_SLUG_CONSTRAINT, _ORG_X_HANDLE_CONSTRAINT)
+        )
+        if constraint == _ORG_X_HANDLE_CONSTRAINT:
+            raise XHandleConflictError("X handle already linked to another organization") from exc
+        raise SlugTakenError("An organization already uses this slug") from exc
     db.refresh(org)
     return org
 

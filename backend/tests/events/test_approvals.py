@@ -213,6 +213,10 @@ def test_a_new_version_resets_approvals_and_asks_reviewers_again(
         "items"
     ]
     assert [(a["version_no"], a["current"]) for a in mine] == [(1, False), (2, True)]
+    upper = client.get(
+        f"{_EVENTS}/{geo.id}/approvals?reviewer={second_user.username.upper()}"
+    ).json()["items"]
+    assert [a["id"] for a in upper] == [a["id"] for a in mine]
     every = client.get(f"{_EVENTS}/{geo.id}/approvals?all_versions=true").json()["items"]
     assert [(a["id"], a["version_no"]) for a in every] == [
         (kept["id"], 1),

@@ -114,6 +114,12 @@ def test_everyone_admits_any_analyst(db, author, make_analyst):
     assert _request(geo, author, make_analyst(audience="everyone")).status_code == 201
 
 
+def test_request_matches_analyst_username_case_insensitively(db, author, make_analyst):
+    geo = published_geo(db, author)
+    target = make_analyst(audience="everyone")
+    assert _request(geo, author, target.username.upper()).status_code == 201
+
+
 def test_nobody_admits_no_one_not_even_followed_analysts(db, author, make_analyst):
     geo = published_geo(db, author)
     closed = make_analyst(audience="nobody", follows=author)

@@ -53,9 +53,19 @@ from app.services.approvals import (
     ever_credited,
     is_geolocator,
 )
-from app.services.event_filters import ever_credited_ids, lock_event, visible_events
+from app.services.event_filters import (
+    ever_credited_ids,
+    lock_event,
+    owner_username_matches,
+    visible_events,
+)
+from app.services.organizations import (
+    OrganizationNotFoundError as OrganizationLookupNotFoundError,
+)
+from app.services.organizations import (
+    get_by_slug as get_organization_by_slug,
+)
 from app.services.organizations import is_organization_member, live_manager_ids, live_member_ids
-from app.services.users import get_live_by_username
 
 MAX_TARGET_SUGGESTIONS = 20
 # After a decline, the same requester waits this long before asking the same target about the
@@ -313,8 +323,7 @@ def _sent(
 
 def _eligible_analysts(db: Session, *, geo: Event, requester: User, q: str) -> list[User]:
     stmt = select(User).where(
-        User.deleted_at.is_(None),
-        User.is_active.is_(True),
+        User.is_live,
         User.id.not_in(ever_credited_ids(geo.id)),
         User.id.not_in(approved_reviewer_ids(geo)),
         ~_sent(geo, requester, ApprovalRequest.target_user_id == User.id),
@@ -388,8 +397,7 @@ def _exact_refusal(db: Session, *, geo: Event, requester: User, exact: str) -> s
     username = db.scalar(
         select(User.username).where(
             func.lower(User.username) == exact.lower(),
-            User.deleted_at.is_(None),
-            User.is_active.is_(True),
+            User.is_live,
         )
     )
     slug = db.scalar(
@@ -456,8 +464,8 @@ def _check_standing(
 def _check_analyst_target(
     db: Session, *, geo: Event, requester: User, username: str, check_audience: bool = True
 ) -> User:
-    target = get_live_by_username(db, username)
-    if target is None or not target.is_active:
+    target = db.query(User).filter(owner_username_matches(username), User.is_live).first()
+    if target is None:
         raise TargetNotFoundError("No analyst with that username")
     if ever_credited(db, geo=geo, user_id=target.id):
         raise TargetIsGeolocatorError(
@@ -485,9 +493,10 @@ def _check_analyst_target(
 def _check_organization_target(
     db: Session, *, geo: Event, requester: User, slug: str, check_audience: bool = True
 ) -> Organization:
-    org = db.query(Organization).filter(Organization.slug == slug).first()
-    if org is None:
-        raise OrganizationNotFoundError("No organization with that slug")
+    try:
+        org = get_organization_by_slug(db, slug)
+    except OrganizationLookupNotFoundError as exc:
+        raise OrganizationNotFoundError("No organization with that slug") from exc
     if not db.scalar(
         select(_can_act_for(geo)).select_from(Organization).where(Organization.id == org.id)
     ):

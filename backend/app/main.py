@@ -15,9 +15,9 @@ from starlette.types import ASGIApp
 
 from app.config import settings
 from app.database import bound_lock_waits
-from app.dependencies import enforce_api_token_allowlist
+from app.dependencies import INVALID_TOKEN_CODE, enforce_api_token_allowlist
 from app.errors import CodedError, declared_codes
-from app.middleware.csrf import CSRFMiddleware
+from app.middleware.csrf import AMBIGUOUS_AUTH_CODE, CSRFMiddleware
 from app.middleware.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
 from app.observability import configure_logging, init_sentry
 from app.ratelimit import AUTHENTICATED_READ_SCOPE, limiter
@@ -70,13 +70,18 @@ class _ViditAPI(FastAPI):
 def error_codes() -> list[str]:
     """Every ``code`` a typed ``{code, message}`` body can carry.
 
-    The ``CodedError`` classes, the two rate-limit codes, and the archive codes the frontend's
-    archive trim raises before an upload (``archive_zip.ArchiveIntakeError``).
+    The ``CodedError`` classes, the HTTP-layer auth and rate-limit codes, and the archive codes
+    the frontend's archive trim raises before an upload (``archive_zip.ArchiveIntakeError``).
     """
     return sorted(
         declared_codes(CodedError)
         | declared_codes(archive_zip.ArchiveIntakeError)
-        | {RATE_LIMITED_CODE, READ_QUOTA_EXCEEDED_CODE}
+        | {
+            AMBIGUOUS_AUTH_CODE,
+            INVALID_TOKEN_CODE,
+            RATE_LIMITED_CODE,
+            READ_QUOTA_EXCEEDED_CODE,
+        }
     )
 
 

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, get_args
 
 from sqlalchemy import CheckConstraint, DateTime, create_engine, event
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, mapped_column, sessionmaker
 
 from app.config import settings
@@ -65,3 +66,22 @@ def bound_lock_waits() -> None:
 def _add_lock_timeout(_dialect: Any, _conn_rec: Any, _cargs: Any, cparams: dict[str, Any]) -> None:
     options = cparams.get("options", "")
     cparams["options"] = f"{options} -c lock_timeout={LOCK_TIMEOUT_MS}".strip()
+
+
+def integrity_error_constraint(exc: IntegrityError, candidates: tuple[str, ...] = ()) -> str | None:
+    """Best-effort violated constraint name, or ``None`` if unknown.
+
+    Reads psycopg's ``diag.constraint_name``, else scans the driver text
+    only, never ``str(exc)`` (which embeds the INSERT SQL and can match another
+    column's name).
+    """
+    orig = getattr(exc, "orig", None)
+    diag = getattr(orig, "diag", None)
+    name = getattr(diag, "constraint_name", None)
+    if name:
+        return str(name)
+    driver_text = str(orig) if orig is not None else ""
+    for candidate in candidates:
+        if candidate in driver_text:
+            return candidate
+    return None

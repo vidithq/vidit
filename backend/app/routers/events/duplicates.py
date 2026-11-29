@@ -2,7 +2,6 @@
 
 import re
 from datetime import date
-from urllib.parse import urlparse
 
 from fastapi import (
     APIRouter,
@@ -29,6 +28,7 @@ from app.ratelimit import authenticated_read_quota, limiter
 from app.schemas.event import PossibleDuplicateRead
 from app.schemas.source import CoordsRead
 from app.services.event_filters import visible_events
+from app.services.sanitize import normalised_host
 
 router = APIRouter()
 
@@ -60,17 +60,8 @@ def _extract_host(source_url: str) -> str | None:
     lowercased host minus a leading `www.`, or ``None`` when it is not safe to
     inject as an ILIKE pattern (``_HOST_SAFE_PATTERN``).
     """
-    parsed = urlparse(source_url)
-    host = parsed.hostname
-    if host is None:
-        # No scheme: urlparse puts the value in ``path``; retry with a stub scheme.
-        host = urlparse(f"http://{source_url}").hostname
-    if host is None:
-        return None
-    host = host.lower()
-    if host.startswith("www."):
-        host = host[4:]
-    if not _HOST_SAFE_PATTERN.match(host):
+    host = normalised_host(source_url) or normalised_host(f"http://{source_url}")
+    if host is None or not _HOST_SAFE_PATTERN.match(host):
         return None
     return host
 

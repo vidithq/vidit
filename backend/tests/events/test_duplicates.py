@@ -232,6 +232,22 @@ def test_possible_duplicates_returns_empty_without_either_leg(db, author):
     assert response.json() == []
 
 
+def test_possible_duplicates_ignores_malformed_source_url(db, author):
+    login_as(client, author)
+    for bad in ("[", "://[", "http://[invalid", "http://user@[bad/path"):
+        response = client.get(
+            "/api/v1/events/possible-duplicates",
+            params={
+                "lat": 48.50000,
+                "lng": 34.50000,
+                "source_url": bad,
+                "occurred_date": "2025-01-01",
+            },
+        )
+        assert response.status_code == 200
+        assert response.json() == []
+
+
 def test_possible_duplicates_tolerates_partial_source_url(db, author):
     """A scheme-less mid-form paste still yields a host; the endpoint normalises instead
     of 422-ing."""

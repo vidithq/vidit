@@ -117,6 +117,44 @@ def test_analysts_and_organizations_share_one_x_handle_namespace(
     assert (refused.status_code, error_code(refused)) == (409, "x_handle_conflict")
 
 
+@pytest.mark.parametrize(
+    ("constraint", "expected_code"),
+    [
+        ("organizations_x_handle_key", "x_handle_conflict"),
+        ("organizations_slug_key", "slug_taken"),
+    ],
+)
+def test_create_organization_concurrent_collision_maps_constraint(
+    db, site_admin, org_manager, monkeypatch, constraint, expected_code
+):
+    from types import SimpleNamespace
+
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models.organization import Organization
+    from app.schemas.organization import OrganizationCreate
+    from app.services import organizations as org_service
+
+    real_flush = db.flush
+
+    def race_flush():
+        if any(isinstance(obj, Organization) for obj in db.new):
+            orig = SimpleNamespace(diag=SimpleNamespace(constraint_name=constraint))
+            raise IntegrityError("INSERT INTO organizations ...", {}, orig)
+        return real_flush()
+
+    monkeypatch.setattr(db, "flush", race_flush)
+    body = OrganizationCreate(
+        name="Race Org",
+        slug=f"race-{uuid.uuid4().hex[:6]}",
+        x_handle=f"race_{uuid.uuid4().hex[:6]}",
+        manager_username=org_manager.username,
+    )
+    with pytest.raises(org_service.CodedError) as excinfo:
+        org_service.create_organization(db, actor=site_admin, body=body)
+    assert excinfo.value.code == expected_code
+
+
 def test_create_is_site_admin_only(make_user, org_manager):
     headers = login_as(client, make_user())
     response = client.post(

@@ -43,7 +43,12 @@ from app.schemas.organization import OrganizationRef
 from app.schemas.user import AuthorRef
 from app.services import notifications
 from app.services.admin import log_admin_event
-from app.services.event_filters import ever_credited_ids, lock_event, visible_events
+from app.services.event_filters import (
+    ever_credited_ids,
+    lock_event,
+    owner_username_matches,
+    visible_events,
+)
 from app.services.organizations import is_organization_member
 from app.services.pagination import keyset_before
 
@@ -179,7 +184,9 @@ def list_approvals(
     if version_no is not None:
         query = query.filter(EventApproval.version_no == version_no)
     if reviewer is not None:
-        query = query.filter(User.username == reviewer, EventApproval.organization_id.is_(None))
+        query = query.filter(
+            owner_username_matches(reviewer), EventApproval.organization_id.is_(None)
+        )
     newest = (
         query.order_by(
             EventApproval.version_no.desc(),
