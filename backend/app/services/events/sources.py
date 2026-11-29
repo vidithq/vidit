@@ -46,7 +46,7 @@ from app.schemas.source import (
 from app.services import uploads, versions
 from app.services.evidence_intake import StoredObject, media_objects
 from app.services.imagery import LinkCheck, source_warnings
-from app.services.sanitize import safe_link_href
+from app.services.sanitize import extract_image_srcs, safe_link_href
 from app.services.source_archive import (
     SnapshotRejected,
     _normalised_target,
@@ -256,6 +256,25 @@ def check_publish_floor(sources: Iterable[tuple[SourceRole | None, bool]]) -> No
 
 def planned_floor(planned: list[PlannedSource]) -> list[tuple[SourceRole | None, bool]]:
     return [(p.spec.role, p.has_file) for p in planned]
+
+
+def publish_floor_missing(
+    *,
+    conflicts: Iterable[Any],
+    sources: Iterable[tuple[SourceRole | None, bool]],
+    proof_html: str | None,
+) -> list[str]:
+    """Names of missing publication-floor requirements for warnings on an import."""
+    missing: list[str] = []
+    if not any(True for _ in conflicts):
+        missing.append("conflict")
+    try:
+        check_publish_floor(sources)
+    except (SourceRequiredError, SourceFileRequiredError):
+        missing.append("direct or indirect source file")
+    if not proof_html or not extract_image_srcs(proof_html):
+        missing.append("proof image")
+    return missing
 
 
 def _link_rows(source: Source, links: list[_CleanLink]) -> list[SourceLink]:

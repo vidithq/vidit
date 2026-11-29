@@ -14,8 +14,8 @@ from app.cache import points_cache
 from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, STATUS_REQUESTED, Event
 from app.models.user import User
 from app.services import geolocator_credit, notifications, versions
-from app.services.event_filters import lock_event
 from app.services.permissions import ensure_owner
+from app.services.row_locks import lock_live_event
 
 from .coordinates import validate_coordinates
 from .errors import EventStateError, NothingChangedError, VersionMismatchError
@@ -47,7 +47,7 @@ def save_version(
     the loser of a racing publish or edit reads a conflict, not a 403 on a row that changed
     hands. A dropped source's stored object stays while a readable version renders it.
     """
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     if geo.status not in _WRITABLE:
         raise EventStateError("Only a request, a detection or a geolocated event can be edited")
     if expected_version is not None and expected_version != geo.version_no:

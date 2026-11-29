@@ -33,6 +33,8 @@ class AdminInviteCodeCreate(BaseModel):
     `PATCH /admin/users/{id}`).
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     expires_in_days: int | None = Field(default=None, ge=1, le=365)
     x_handle: XHandle | None = None
 
@@ -162,11 +164,15 @@ class AdminCaseModerationUpdate(BaseModel):
     ``is_graphic`` like :class:`AdminEventModerationUpdate`.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     hidden: bool
 
 
 class AdminSiteModerationUpdate(BaseModel):
     """Body for ``PATCH /admin/sites/{id}/moderation``: withhold the site, or restore it."""
+
+    model_config = ConfigDict(extra="forbid")
 
     hidden: bool
 
@@ -187,6 +193,8 @@ class AdminEventModerationUpdate(BaseModel):
     declaration on every source of the event, ``hidden`` withholds or restores
     the event. ``None`` leaves that axis as is.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     is_graphic: bool | None = None
     hidden: bool | None = None

@@ -61,6 +61,7 @@ from app.models.event import (
 from app.models.organization import Organization
 from app.models.site import Site
 from app.models.source import EventSource, Source, SourceLink
+from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.search import SearchResponse, SearchSection, SearchType
 from app.services import organizations
@@ -416,12 +417,16 @@ def _site_candidates(parsed: _Query | None, filters: EventFilters) -> Select[Any
 
 def _case_candidates(parsed: _Query | None, filters: EventFilters) -> Select[Any]:
     """Readable cases holding a showable event (``services/cases``), so a hit never
-    opens on an empty shelf. ``author`` keeps one owner's; ``tag`` keeps those holding a showable
-    event tagged with one of the values, on the event or a source: the tags the case
-    prints (``services/cases.tags_for``)."""
+    opens on an empty shelf. ``author`` keeps one owner's; ``tag`` keeps those with a matching
+    tag on a collected source or on a showable event or its sources (``services/cases.tags_for``)."""
     criteria: list[ColumnElement[bool]] = [*visible_cases(), has_showable_item()]
     if filters.tag:
-        criteria.append(has_showable_item(*taxonomy_predicates(tag=filters.tag)))
+        criteria.append(
+            or_(
+                has_showable_item(*taxonomy_predicates(tag=filters.tag)),
+                Case.sources.any(Source.tags.any(Tag.name.in_(filters.tag))),
+            )
+        )
     if filters.author:
         criteria.append(Case.owner.has(owner_username_matches(filters.author)))
     rank: ColumnElement[Any] = _NO_RANK

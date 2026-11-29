@@ -35,6 +35,7 @@ from app.services.evidence_intake import (
     sweep_unreferenced,
 )
 from app.services.evidence_processing import EvidenceProcessingError
+from app.services.row_locks import lock_row
 from app.services.storage import (
     StoredFile,
     UploadResult,
@@ -132,18 +133,14 @@ async def _record(
         stored = await store
     except EvidenceProcessingError as exc:
         raise EvidenceProcessingFailedError(str(exc)) from exc
-    storage = get_storage()
     rows: list[Upload] = []
     keys: list[str] = []
     for result, original_filename in stored:
-        key = storage.key_from_url(result.url)
-        if key is None:  # pragma: no cover - both backends resolve their own URLs
-            raise RuntimeError(f"Storage returned a URL it cannot resolve: {result.url}")
-        keys += [key, *result.derivative_keys]
+        keys += [result.key, *result.derivative_keys]
         rows.append(
             Upload(
                 uploader_id=uploader.id,
-                storage_key=key,
+                storage_key=result.key,
                 kind=kind,
                 purpose=purpose,
                 sha256=result.sha256,
@@ -319,9 +316,14 @@ def take_uploads(
         return {}
     rows = {
         row.id: row
-        for row in db.query(Upload)
-        .filter(Upload.id.in_(ids), Upload.uploader_id == uploader.id, Upload.purpose == "source")
-        .with_for_update()
+        for row in lock_row(
+            db,
+            Upload,
+            Upload.id.in_(ids),
+            Upload.uploader_id == uploader.id,
+            Upload.purpose == "source",
+        )
+        .order_by(Upload.id)
         .all()
     }
     missing = ids - set(rows)
@@ -352,13 +354,14 @@ def take_proof_uploads(
         return {}
     rows = {
         row.storage_key: row
-        for row in db.query(Upload)
-        .filter(
+        for row in lock_row(
+            db,
+            Upload,
             Upload.storage_key.in_(keys),
             Upload.uploader_id == uploader.id,
             Upload.purpose == "proof",
         )
-        .with_for_update()
+        .order_by(Upload.id)
         .all()
     }
     now = datetime.now(UTC)

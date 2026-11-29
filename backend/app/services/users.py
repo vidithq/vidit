@@ -19,7 +19,6 @@ from app.models.user import User
 from app.schemas.user import UserUpdate
 from app.services.storage import (
     avatar_key_of,
-    get_storage,
     sweep_keys,
     upload_avatar_image,
 )
@@ -102,9 +101,7 @@ async def set_avatar[Owner: ProfileOwner](db: Session, *, owner: Owner, file: Up
     except Exception:
         # The object landed before the row did: sweep it so no orphan stays.
         db.rollback()
-        key = get_storage().key_from_url(result.url)
-        if key is not None:
-            sweep_keys([key], context="avatar commit failed")
+        sweep_keys([result.key], context="avatar commit failed")
         raise
     _sweep_replaced_avatar(previous)
     return owner

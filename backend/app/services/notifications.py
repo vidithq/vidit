@@ -42,6 +42,7 @@ from app.schemas.user import AuthorRef
 from app.services.event_filters import ever_credited_ids, visible_events
 from app.services.pagination import keyset_before
 from app.services.preferences import email_enabled
+from app.services.row_locks import lock_row
 
 _Actor = aliased(User)
 
@@ -480,12 +481,12 @@ def delete(db: Session, *, user: User, notification_id: uuid.UUID) -> bool:
     """Delete one row ``user`` owns; False when no such row is theirs. Its deliveries that never
     left go with it; a row that may have reached the provider stays, its ``notification_id``
     set NULL, so the daily email cap keeps counting it."""
-    owned = (
-        db.query(Notification.id)
-        .filter(Notification.id == notification_id, Notification.user_id == user.id)
-        .with_for_update()
-        .first()
-    )
+    owned = lock_row(
+        db,
+        Notification,
+        Notification.id == notification_id,
+        Notification.user_id == user.id,
+    ).first()
     if owned is None:
         return False
     db.query(NotificationDelivery).filter(

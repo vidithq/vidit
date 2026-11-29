@@ -47,7 +47,6 @@ from app.models.source import (
 from app.models.user import User
 from app.schemas.source import SourceCreate, SourceLinkCreate
 from app.services import uploads
-from app.services.event_filters import lock_event
 from app.services.events import ImportProvenance, stamp_provenance, submit_request
 from app.services.events.form import EventForm
 from app.services.events.sources import delete_orphan_sources
@@ -57,12 +56,12 @@ from app.services.evidence_intake import (
     media_objects,
     sweep_unreferenced,
 )
+from app.services.row_locks import lock_event
 from app.services.sanitize import extract_image_srcs, html_from_text
 from app.services.storage import (
     PreparedMedia,
     content_sha256,
     detected_media_key,
-    get_storage,
     prepare_media,
     safe_storage_extension,
     sweep_keys,
@@ -343,7 +342,6 @@ async def _store_media(
     Proof rows are added to ``geo``. Appends landed keys to ``uploaded_keys`` so a failed
     transaction can sweep them.
     """
-    storage = get_storage()
     source_media: Media | None = None
     proof_image_urls: list[str] = []
     for item in resolved:
@@ -365,10 +363,8 @@ async def _store_media(
             db.add(media)
             if media.kind == "image":
                 proof_image_urls.append(result.url)
-        landed = storage.key_from_url(result.url)
-        if landed is not None:
-            uploaded_keys.append(landed)
-            uploaded_keys.extend(result.derivative_keys)
+        uploaded_keys.append(result.key)
+        uploaded_keys.extend(result.derivative_keys)
     return source_media, proof_image_urls
 
 

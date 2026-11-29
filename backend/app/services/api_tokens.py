@@ -25,6 +25,7 @@ from app.models.audit_log import ACTION_API_TOKEN_CREATED, ACTION_API_TOKEN_REVO
 from app.models.user import User
 from app.services import audit
 from app.services.auth import hash_token
+from app.services.row_locks import lock_row
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,7 @@ def mint(db: Session, *, user: User, name: str) -> tuple[ApiToken, str]:
     The account row is locked so two concurrent mints cannot both pass the cap. Raises
     :class:`TokenLimitError` past :data:`MAX_ACTIVE_TOKENS_PER_USER`. Commits.
     """
-    db.query(User).filter(User.id == user.id).with_for_update().one()
+    lock_row(db, User, User.id == user.id).one()
     held = db.scalar(select(func.count(ApiToken.id)).where(ApiToken.user_id == user.id)) or 0
     if held >= MAX_ACTIVE_TOKENS_PER_USER:
         db.rollback()

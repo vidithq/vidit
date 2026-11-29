@@ -25,8 +25,9 @@ from app.models.user import User
 from app.schemas.case import MAX_CREATE_EVENTS, SearchMatch
 from app.services.cases import (
     TooManyEventsError,
-    ensure_owned_live,
+    filter_collectable_existing,
     insert_memberships,
+    lock_owned_live_case,
     split_collectable,
 )
 from app.services.geolocator_credit import CARD_LOADS
@@ -92,7 +93,7 @@ def add_events(
     A row already present, or one a concurrent add writes first, counts as
     ``already_in_case`` (:func:`services.cases.insert_memberships`).
     """
-    ensure_owned_live(case, user)
+    case = lock_owned_live_case(db, case=case, user=user)
     if match is not None:
         match.filters.validate()
         if len(exclude_event_ids) > MAX_CREATE_EVENTS:
@@ -100,10 +101,10 @@ def add_events(
         resolved = collectable_matches(db, query=match.q, filters=match.filters, user=user)
         if exclude_event_ids:
             resolved = resolved.filter(Event.id.notin_(exclude_event_ids))
-        ids = [event_id for (event_id,) in resolved.limit(MAX_CREATE_EVENTS + 1)]
-        if len(ids) > MAX_CREATE_EVENTS:
+        matched_ids = [event_id for (event_id,) in resolved.limit(MAX_CREATE_EVENTS + 1)]
+        if len(matched_ids) > MAX_CREATE_EVENTS:
             raise _too_many()
-        not_collectable = 0
+        ids, not_collectable = filter_collectable_existing(db, event_ids=matched_ids, user=user)
     else:
         requested = list(event_ids or ())
         if len(requested) > MAX_CREATE_EVENTS:

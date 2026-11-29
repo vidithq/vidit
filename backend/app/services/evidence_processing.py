@@ -268,7 +268,13 @@ DERIVATIVE_JPEG_QUALITY = 80
 DERIVATIVE_CONTENT_TYPE = "image/jpeg"
 
 
-def make_jpeg_derivative(data: bytes, content_type: str, max_dim: int) -> bytes:
+def make_jpeg_derivative(
+    data: bytes,
+    content_type: str,
+    max_dim: int,
+    *,
+    max_pixels: int | None = None,
+) -> bytes:
     """Resize ``data`` so the longer edge fits ``max_dim`` and encode as JPEG.
 
     Pure CPU-bound transform; the caller owns S3 key naming
@@ -292,11 +298,12 @@ def make_jpeg_derivative(data: bytes, content_type: str, max_dim: int) -> bytes:
             f"make_jpeg_derivative (content_type={content_type}, "
             f"max_dim={max_dim}, {len(data)} bytes)"
         ),
-        _guarded_open(data, MAX_DECODED_PIXELS) as source,
+        _guarded_open(data, MAX_DECODED_PIXELS if max_pixels is None else max_pixels) as source,
     ):
         # Downscale before dropping alpha: in RGBA, LANCZOS is alpha-aware,
         # while RGB would bleed black from transparent pixels into the edges.
         ImageOps.exif_transpose(source, in_place=True)
+        source.info.clear()
 
         # ``thumbnail`` never upscales but still recompresses at the lower
         # quality, so output is consistent whatever the source size.

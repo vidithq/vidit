@@ -8,11 +8,11 @@ the tables, so :func:`ensure_collectable` enforces it.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time
 from typing import Any, NamedTuple
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, union
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select, union
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -349,6 +349,15 @@ def ensure_owned_live(case: Case, user: User) -> None:
         raise CaseNotFoundError("Case not found")
 
 
+def lock_owned_live_case(db: Session, *, case: Case, user: User) -> Case:
+    """Lock ``case`` under ``SELECT ... FOR UPDATE`` and verify visibility, ownership, and liveness."""
+    locked = lock_row(db, Case, Case.id == case.id).first()
+    if locked is None or (locked.hidden_at is not None and not user.is_admin):
+        raise CaseNotFoundError("Case not found")
+    ensure_owned_live(locked, user)
+    return locked
+
+
 def _refuse_uncredited(credited: bool) -> None:
     if not credited:
         raise NotCreditedError("Not authorized")
@@ -379,6 +388,19 @@ def split_collectable(
     return collectable, len(event_ids) - len(collectable)
 
 
+def filter_collectable_existing(
+    db: Session, *, event_ids: Sequence[uuid.UUID], user: User
+) -> tuple[list[uuid.UUID], int]:
+    """Lock ``event_ids`` and keep those still collectable by ``user``, counting dropped rows."""
+    rows = _eligibility(db, event_ids=event_ids, user=user)
+    collectable = [
+        event_id
+        for event_id in event_ids
+        if (row := rows.get(event_id)) is not None and row.credited and row.collectable
+    ]
+    return collectable, len(event_ids) - len(collectable)
+
+
 def _eligibility(
     db: Session, *, event_ids: Sequence[uuid.UUID], user: User
 ) -> dict[uuid.UUID, Any]:
@@ -386,11 +408,13 @@ def _eligibility(
         return {}
     return {
         row.id: row
-        for row in db.query(
+        for row in lock_row(db, Event, Event.id.in_(event_ids))
+        .with_entities(
             Event.id,
             credited_to([user.id]).label("credited"),
             collectable_events().label("collectable"),
-        ).filter(Event.id.in_(event_ids))
+        )
+        .order_by(Event.id)
     }
 
 
@@ -424,6 +448,78 @@ def _checked_description(description: str) -> _CheckedDescription:
     return _CheckedDescription(html=html, text=text)
 
 
+def visible_source_ids(
+    db: Session,
+    source_ids: Sequence[uuid.UUID],
+    viewer: User | None,
+    *,
+    allow_removed_for_owner: bool = False,
+) -> set[uuid.UUID]:
+    """Subset of ``source_ids`` readable by ``viewer`` through a visible event, case, or site."""
+    ids = list(dict.fromkeys(source_ids))
+    if not ids:
+        return set()
+    if viewer is not None and viewer.is_admin:
+        return set(db.scalars(select(Source.id).where(Source.id.in_(ids))))
+
+    event_cond = and_(
+        *visible_events(),
+        or_(Event.status == STATUS_GEOLOCATED, credited_to([viewer.id]))
+        if viewer is not None
+        else Event.status == STATUS_GEOLOCATED,
+    )
+    via_event = exists().where(
+        EventSource.source_id == Source.id,
+        EventSource.event_id == Event.id,
+        event_cond,
+    )
+
+    case_cond = (
+        or_(
+            and_(*visible_cases()),
+            and_(
+                Case.hidden_at.is_(None),
+                Case.deleted_at.is_(None),
+                Case.owner_id == viewer.id,
+            ),
+        )
+        if viewer is not None
+        else and_(*visible_cases())
+    )
+    via_case = exists().where(
+        CaseSource.source_id == Source.id,
+        CaseSource.case_id == Case.id,
+        case_cond,
+    )
+
+    site_public = and_(*sites_service.visible_sites())
+    site_owner = (
+        and_(Site.hidden_at.is_(None), Site.owner_id == viewer.id) if viewer is not None else None
+    )
+    live_site = or_(site_public, site_owner) if site_owner is not None else site_public
+    site_cond = (
+        or_(
+            and_(Source.removed_at.is_(None), live_site),
+            and_(Source.removed_at.is_not(None), site_owner),
+        )
+        if allow_removed_for_owner and site_owner is not None
+        else and_(Source.removed_at.is_(None), live_site)
+    )
+    via_site = and_(
+        Source.site_id.is_not(None),
+        exists().where(Site.id == Source.site_id, site_cond),
+    )
+
+    return set(
+        db.scalars(
+            select(Source.id).where(
+                Source.id.in_(ids),
+                or_(via_event, via_case, via_site),
+            )
+        )
+    )
+
+
 def source_visible_to(
     db: Session,
     source: Source,
@@ -434,63 +530,9 @@ def source_visible_to(
     """Whether ``viewer`` can read ``source`` through a visible event, case, or site."""
     if viewer is not None and viewer.is_admin:
         return True
-
-    event_public = and_(*visible_events(), Event.status == STATUS_GEOLOCATED)
-    event_cond = (
-        or_(event_public, and_(*visible_events(), credited_to([viewer.id])))
-        if viewer is not None
-        else event_public
+    return source.id in visible_source_ids(
+        db, [source.id], viewer, allow_removed_for_owner=allow_removed_for_owner
     )
-    if (
-        db.query(EventSource.event_id)
-        .join(Event, Event.id == EventSource.event_id)
-        .filter(EventSource.source_id == source.id, event_cond)
-        .first()
-        is not None
-    ):
-        return True
-
-    case_public = and_(*visible_cases())
-    case_cond = (
-        or_(
-            case_public,
-            and_(
-                Case.hidden_at.is_(None),
-                Case.deleted_at.is_(None),
-                Case.owner_id == viewer.id,
-            ),
-        )
-        if viewer is not None
-        else case_public
-    )
-    if (
-        db.query(CaseSource.case_id)
-        .join(Case, Case.id == CaseSource.case_id)
-        .filter(CaseSource.source_id == source.id, case_cond)
-        .first()
-        is not None
-    ):
-        return True
-
-    if source.site_id is not None:
-        site_q = db.query(Site.id).filter(Site.id == source.site_id)
-        site_owner = (
-            and_(Site.hidden_at.is_(None), Site.owner_id == viewer.id)
-            if viewer is not None
-            else None
-        )
-        if source.removed_at is None:
-            site_public = and_(*sites_service.visible_sites())
-            site_q = site_q.filter(
-                or_(site_public, site_owner) if site_owner is not None else site_public
-            )
-        elif allow_removed_for_owner and site_owner is not None:
-            site_q = site_q.filter(site_owner)
-        else:
-            return False
-        return site_q.first() is not None
-
-    return False
 
 
 def _resolve_attachable_sources(
@@ -505,21 +547,22 @@ def _resolve_attachable_sources(
         .all()
     )
     by_id = {row.id: row for row in rows}
+    visible = set(by_id) if user.is_admin else visible_source_ids(db, list(by_id), user)
     for source_id in source_ids:
-        source = by_id.get(source_id)
-        if source is None or not source_visible_to(db, source, user):
+        if source_id not in visible:
             raise SourceNotFoundError(f"Source {source_id} not found")
     return by_id
 
 
-def _sync_case_sources(
+def sync_case_sources(
     db: Session,
     *,
     case: Case,
     source_ids: Sequence[uuid.UUID],
-    user: User,
+    extensions_by_source_id: Mapping[uuid.UUID, dict[str, Any]] | None = None,
 ) -> list[StoredObject]:
-    _resolve_attachable_sources(db, source_ids=source_ids, user=user)
+    """Synchronize ``case.case_sources`` to ``source_ids``, delete orphaned sources, and return
+    any dropped stored objects to sweep post-commit."""
     desired = list(dict.fromkeys(source_ids))
     desired_set = set(desired)
     existing_by_id = {cs.source_id: cs for cs in case.case_sources}
@@ -535,10 +578,20 @@ def _sync_case_sources(
                 case.case_sources.remove(cs)
         for position, source_id in enumerate(desired):
             existing = existing_by_id.get(source_id)
+            exts = (
+                extensions_by_source_id.get(source_id, {})
+                if extensions_by_source_id is not None
+                else None
+            )
             if existing is not None:
                 existing.position = position
+                if exts is not None:
+                    existing.osa_extensions = exts
             else:
-                db.add(CaseSource(case_id=case.id, source_id=source_id, position=position))
+                row = CaseSource(case_id=case.id, source_id=source_id, position=position)
+                if exts is not None:
+                    row.osa_extensions = exts
+                db.add(row)
     db.flush()
     delete_orphan_sources(db, dropped_ids)
     return removed
@@ -587,7 +640,7 @@ def update_case_details(
     source_ids: Sequence[uuid.UUID] = (),
 ) -> Case:
     """Ownership is settled first: a stranger gets a 403 whatever the body."""
-    ensure_owned_live(case, user)
+    case = lock_owned_live_case(db, case=case, user=user)
     checked = _checked_description(description)
     fields = fields_set if fields_set is not None else set()
     case.title = title
@@ -595,7 +648,8 @@ def update_case_details(
     case.description_text = checked.text
     removed: list[StoredObject] = []
     if "source_ids" in fields:
-        removed = _sync_case_sources(db, case=case, source_ids=source_ids, user=user)
+        _resolve_attachable_sources(db, source_ids=source_ids, user=user)
+        removed = sync_case_sources(db, case=case, source_ids=source_ids)
     db.commit()
     if removed:
         sweep_unreferenced(db, removed, context=f"case {case.id} update sources")
@@ -612,7 +666,7 @@ def add_source(
     position: int | None = None,
 ) -> Source:
     """Attach an existing source or create a new collected source on ``case``."""
-    ensure_owned_live(case, user)
+    case = lock_owned_live_case(db, case=case, user=user)
     if source_id is not None:
         source = _resolve_attachable_sources(db, source_ids=[source_id], user=user)[source_id]
         existing = (
@@ -651,7 +705,7 @@ def _load_source(db: Session, source_id: uuid.UUID) -> Source:
 
 def remove_source(db: Session, *, case: Case, source_id: uuid.UUID, user: User) -> None:
     """Detach a collected source from ``case`` (idempotent) and delete it if orphaned."""
-    ensure_owned_live(case, user)
+    case = lock_owned_live_case(db, case=case, user=user)
     row = (
         db.query(CaseSource)
         .options(joinedload(CaseSource.source).joinedload(Source.media))
@@ -715,25 +769,22 @@ def _has_open_report(db: Session, case_id: uuid.UUID) -> bool:
 def delete_case(db: Session, *, case: Case, user: User) -> None:
     """Erase ``case``, or only stamp ``deleted_at`` while an open content report names it,
     so the moderators keep the evidence until :func:`erase_if_released`."""
-    ensure_owned_live(case, user)
     # Locked like ``services/reports.resolve_report`` locks it, and both decide on the open
     # reports after the lock, so whichever runs second sees the other's write: a delete racing
     # the last verdict either erases at once or is erased by the verdict.
-    locked = lock_row(db, Case, Case.id == case.id).first()
-    if locked is None:
-        return
+    locked = lock_owned_live_case(db, case=case, user=user)
     objects: list[StoredObject] = []
-    if _has_open_report(db, case.id):
-        if case.deleted_at is None:
-            case.deleted_at = datetime.now(UTC)
+    if _has_open_report(db, locked.id):
+        if locked.deleted_at is None:
+            locked.deleted_at = datetime.now(UTC)
     else:
-        source_ids, objects = _case_source_cleanup_targets(db, case.id)
-        db.delete(case)
+        source_ids, objects = _case_source_cleanup_targets(db, locked.id)
+        db.delete(locked)
         db.flush()
         delete_orphan_sources(db, source_ids)
     db.commit()
     if objects:
-        sweep_unreferenced(db, objects, context=f"case {case.id} delete")
+        sweep_unreferenced(db, objects, context=f"case {locked.id} delete")
 
 
 def erase_if_released(db: Session, *, case: Case) -> list[StoredObject] | None:
@@ -750,10 +801,8 @@ def erase_if_released(db: Session, *, case: Case) -> list[StoredObject] | None:
 
 
 def add_event(db: Session, *, case: Case, event_id: uuid.UUID, user: User) -> None:
-    """Idempotent. A foreign-key violation means the case or event vanished, and answering
-    204 would claim a shelving that did not happen, so it raises (500).
-    """
-    ensure_owned_live(case, user)
+    """Idempotent. Locks the case and event rows before checking collectability and inserting."""
+    case = lock_owned_live_case(db, case=case, user=user)
     ensure_collectable(db, event_ids=[event_id], user=user)
     insert_memberships(db, case_id=case.id, event_ids=[event_id])
     db.commit()
@@ -783,7 +832,7 @@ def insert_memberships(db: Session, *, case_id: uuid.UUID, event_ids: Sequence[u
 def remove_event(db: Session, *, case: Case, event_id: uuid.UUID, user: User) -> None:
     """Idempotent. Eligibility is not re-checked, so an owner can always clear a membership whose
     event has since closed or been withheld."""
-    ensure_owned_live(case, user)
+    case = lock_owned_live_case(db, case=case, user=user)
     row = (
         db.query(CaseEvent)
         .filter(

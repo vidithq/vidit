@@ -2,11 +2,13 @@
 
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class TweetImportRequest(BaseModel):
     """Body of ``POST /events/import-from-tweet``."""
+
+    model_config = ConfigDict(extra="forbid")
 
     url: str = Field(..., min_length=1, max_length=2048)
 

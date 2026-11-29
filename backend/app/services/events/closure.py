@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 from app.cache import points_cache
 from app.models.event import STATUS_CLOSED, BeforeClosedStatus, Event
 from app.models.user import User
-from app.services.event_filters import lock_event
 from app.services.permissions import ensure_owner
+from app.services.row_locks import lock_live_event
 
 from .errors import EventStateError
 
@@ -20,7 +20,7 @@ def close(db: Session, *, geo: Event, current_user: User, close_reason: str) -> 
     """Close an event (owner-only, any live state). Nothing reopens a closed row."""
     # Locked like ``save_version`` and ``update_request``, so a concurrent publish or
     # version save lands wholly before or after this close.
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     ensure_owner(geo, current_user)
     if geo.status == STATUS_CLOSED:
         raise EventStateError("This event is already closed")

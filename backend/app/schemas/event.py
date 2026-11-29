@@ -19,7 +19,7 @@ from app.models.event import (
     EventStatus,
     VersionZero,
 )
-from app.schemas import UsernameRef
+from app.schemas import UsernameRef, blank_is_none
 from app.schemas.conflict import ConflictRead
 from app.schemas.media import MediaRead
 from app.schemas.source import LIST_PARSE_CEILING, CoordsRead, SourceCreate, SourceRead
@@ -50,6 +50,8 @@ class ArchiveImportPresignRead(BaseModel):
 class ArchiveImportEnqueue(BaseModel):
     """Body of the JSON enqueue. ``estimated_post_count`` is a cosmetic volume hint
     (the worker stamps the exact ``detection_count``)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     upload_key: str = Field(min_length=1, max_length=512)
     # Bounded so an oversized int is a 422, not a 500 at the Integer column.
@@ -131,7 +133,12 @@ class EventCloseRequest(BaseModel):
     """Body for ``POST /events/{id}/close``. The reason is required because a
     closed event stays public."""
 
-    close_reason: str = Field(min_length=1, max_length=CLOSE_REASON_MAX_LENGTH)
+    model_config = ConfigDict(extra="forbid")
+
+    close_reason: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=CLOSE_REASON_MAX_LENGTH),
+    ]
 
 
 class EventRead(BaseModel):
@@ -242,10 +249,6 @@ def _naive_time(value: time) -> time:
 NaiveTime = Annotated[time, AfterValidator(_naive_time)]
 
 
-def _blank_is_none(value: str | None) -> str | None:
-    return (value or "").strip() or None
-
-
 _INVITES_DESCRIPTION = (
     "Analysts invited to share the credit once the event is published, in the same transaction."
 )
@@ -304,7 +307,7 @@ class EventVersionCreate(EventWriteBase):
         description=_INVITES_DESCRIPTION,
     )
 
-    _blank_note_is_none = field_validator("note")(_blank_is_none)
+    _blank_note_is_none = field_validator("note")(blank_is_none)
 
 
 class GeolocatorInviteRead(BaseModel):

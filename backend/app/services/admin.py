@@ -50,6 +50,7 @@ from app.services.evidence_intake import (
     sweep_unreferenced,
 )
 from app.services.pagination import keyset_before
+from app.services.row_locks import lock_row
 from app.services.sites import SiteNotFoundError, owned_site_objects
 from app.services.storage import avatar_key_of, sweep_keys
 from app.services.uploads import upload_object
@@ -257,9 +258,12 @@ def revoke_invite_code(
     db: Session,
     *,
     actor_id: uuid.UUID,
-    invite_code_id: uuid.UUID,
+    invite_code_id: uuid.UUID | None = None,
+    invite: InviteCode | None = None,
 ) -> InviteCode | None:
-    invite = db.query(InviteCode).filter(InviteCode.id == invite_code_id).first()
+    if invite is None:
+        assert invite_code_id is not None
+        invite = lock_row(db, InviteCode, InviteCode.id == invite_code_id).first()
     if invite is None:
         return None
     # Idempotent: keep the original ``revoked_at`` and skip the audit append.
@@ -283,7 +287,7 @@ def delete_invite_code(
     invite_code_id: uuid.UUID,
 ) -> bool:
     """False when the id is unknown. A redeemed code is the account's origin record."""
-    invite = db.query(InviteCode).filter(InviteCode.id == invite_code_id).first()
+    invite = lock_row(db, InviteCode, InviteCode.id == invite_code_id).first()
     if invite is None:
         return False
     if invite.used_by_id is not None:
@@ -329,7 +333,7 @@ def update_user(
     body: AdminUserUpdate,
 ) -> User:
     """Apply the fields ``body`` sets, in one transaction, with one audit row per field."""
-    user = db.query(User).filter(User.id == user_id).with_for_update().first()
+    user = lock_row(db, User, User.id == user_id).first()
     if user is None or user.deleted_at is not None:
         # A link on a tombstoned account would resurrect with the row.
         raise UserNotFoundError("User not found")
@@ -373,7 +377,7 @@ def soft_delete_event(
     actor_id: uuid.UUID,
     event_id: uuid.UUID,
 ) -> AdminEventDeleteResponse:
-    geo = db.query(Event).filter(Event.id == event_id).first()
+    geo = lock_row(db, Event, Event.id == event_id).first()
     if geo is None:
         raise EventNotFoundError("Event not found")
     if geo.deleted_at is None:
@@ -427,7 +431,7 @@ def set_takedown[T: (Case, Site)](
 ) -> T:
     """Move one row's takedown either way, by id. Locked like the event a report verdict
     mutates, so this door and the report queue serialize on the row."""
-    row = db.query(model).filter(model.id == row_id).populate_existing().with_for_update().first()
+    row = lock_row(db, model, model.id == row_id).first()
     if row is None:
         error, message = _TAKEDOWN_NOT_FOUND[model]
         raise error(message)
@@ -443,7 +447,7 @@ def hard_delete_event(
     event_id: uuid.UUID,
 ) -> AdminEventDeleteResponse:
     """Commit-then-sweep (:func:`services.evidence_intake.sweep_unreferenced`)."""
-    geo = db.query(Event).filter(Event.id == event_id).first()
+    geo = lock_row(db, Event, Event.id == event_id).first()
     if geo is None:
         raise EventNotFoundError("Event not found")
 
@@ -485,13 +489,7 @@ def redact_version(
     """
     # Locked like a moderation verdict: the prune below reads this event's media and history,
     # so a concurrent edit must not interleave its own proof diff.
-    event = (
-        db.query(Event)
-        .filter(Event.id == event_id, Event.deleted_at.is_(None))
-        .populate_existing()
-        .with_for_update()
-        .first()
-    )
+    event = lock_row(db, Event, Event.id == event_id, Event.deleted_at.is_(None)).first()
     if event is None:
         raise EventNotFoundError("Event not found")
     row = versions.get_version(db, EventVersion, event.id, version_no)
@@ -533,10 +531,10 @@ def _hand_over_on_departure(
     Returns the locked events and the ids handed over."""
     # The lock serializes with an invitation being accepted on the same event. Taken before
     # ``deleted_at`` is set, so the hand-over sees these as live.
-    query = db.query(Event).filter(Event.owner_id == user.id)
+    query = lock_row(db, Event, Event.owner_id == user.id)
     if live_only:
         query = query.filter(Event.deleted_at.is_(None))
-    owned = query.with_for_update().all()
+    owned = query.order_by(Event.id).all()
     handed_over = geolocator_credit.hand_over_owned_events(db, owner=user, events=owned)
     # The new owners must reach Postgres before the user row goes, or deleting it would null
     # ``owner_id`` on the rows it no longer owns.
@@ -552,7 +550,7 @@ def soft_delete_user(
     user_id: uuid.UUID,
 ) -> AdminUserDeleteResponse:
     """Idempotent on an already-deleted user: same timestamp, no audit row, counts zero."""
-    user = db.query(User).filter(User.id == user_id).first()
+    user = lock_row(db, User, User.id == user_id).first()
     if user is None:
         raise UserNotFoundError("User not found")
     if user.deleted_at is not None:
@@ -617,7 +615,7 @@ def restore_user(
     An event the soft delete hid carries the user's own ``deleted_at``; an event soft-deleted
     on its own carries another stamp and stays deleted.
     """
-    user = db.query(User).filter(User.id == user_id).with_for_update().first()
+    user = lock_row(db, User, User.id == user_id).first()
     if user is None:
         raise UserNotFoundError("User not found")
     if user.deleted_at is None:
@@ -667,7 +665,7 @@ def hard_delete_user(
        audit trail.
     5. Commit, then sweep S3 (see :func:`services.storage.sweep_keys`).
     """
-    user = db.query(User).filter(User.id == user_id).first()
+    user = lock_row(db, User, User.id == user_id).first()
     if user is None:
         raise UserNotFoundError("User not found")
 
@@ -739,19 +737,19 @@ def purge_detected_events(
     user_id: uuid.UUID,
 ) -> AdminPurgeDetectedResponse:
     """``closed`` rows that were once detected stay: the owner acted on them."""
-    user = db.query(User).filter(User.id == user_id).first()
+    user = lock_row(db, User, User.id == user_id).first()
     if user is None:
         raise UserNotFoundError("User not found")
 
     detections = (
-        db.query(Event)
+        lock_row(db, Event, Event.owner_id == user.id, Event.status == STATUS_DETECTED)
         .options(
             selectinload(Event.media),
             selectinload(Event.event_sources)
             .joinedload(EventSource.source)
             .selectinload(Source.media),
         )
-        .filter(Event.owner_id == user.id, Event.status == STATUS_DETECTED)
+        .order_by(Event.id)
         .all()
     )
     objects: list[StoredObject] = []

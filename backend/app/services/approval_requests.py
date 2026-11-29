@@ -55,7 +55,6 @@ from app.services.approvals import (
 )
 from app.services.event_filters import (
     ever_credited_ids,
-    lock_event,
     owner_username_matches,
     visible_events,
 )
@@ -66,6 +65,7 @@ from app.services.organizations import (
     get_by_slug as get_organization_by_slug,
 )
 from app.services.organizations import is_organization_member, live_manager_ids, live_member_ids
+from app.services.row_locks import lock_live_event
 
 MAX_TARGET_SUGGESTIONS = 20
 # After a decline, the same requester waits this long before asking the same target about the
@@ -533,7 +533,7 @@ def request_approval(
 ) -> ApprovalRequest:
     """Ask the analyst ``username``, or the organization with slug ``organization``, to approve
     the live version of ``geo``, and notify the analyst or every live member."""
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     _require_requester(db, geo=geo, requester=requester)
     target_user_id: uuid.UUID | None = None
     organization_id: uuid.UUID | None = None
@@ -574,7 +574,7 @@ def request_approval(
 def decline(db: Session, *, geo: Event, request_id: uuid.UUID, user: User) -> ApprovalRequest:
     """Decline a request addressed to ``user``, or to an organization ``user`` is a member of,
     and tell the requester."""
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     row = (
         db.query(ApprovalRequest)
         .filter(ApprovalRequest.id == request_id, ApprovalRequest.event_id == geo.id)

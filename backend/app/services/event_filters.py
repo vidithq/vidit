@@ -29,7 +29,7 @@ from sqlalchemy import (
     union,
 )
 from sqlalchemy.orm import Query as SAQuery
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import aliased
 
 from app.models.approval import EventApproval
 from app.models.conflict import Conflict
@@ -51,16 +51,6 @@ from app.models.source import CAPTURE_DEVICES, EventSource, Source, SourceRole
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas import USERNAME_PATTERN
-
-
-def lock_event(db: Session, event_id: uuid.UUID) -> Event:
-    """Re-read the event under ``SELECT ... FOR UPDATE``, so concurrent writes to it serialize.
-
-    ``populate_existing()`` is load-bearing: the caller usually loaded the row already, and
-    without it the locked SELECT returns the stale identity-mapped object, so a loser re-checks
-    a pre-lock ``status``.
-    """
-    return db.query(Event).filter(Event.id == event_id).populate_existing().with_for_update().one()
 
 
 def visible_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:

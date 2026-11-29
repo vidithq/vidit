@@ -27,6 +27,7 @@ from app.schemas.preferences import (
     UserPreferencesUpdate,
 )
 from app.services import unsubscribe_tokens
+from app.services.row_locks import lock_row
 from app.services.unsubscribe_tokens import InvalidUnsubscribeTokenError
 
 _EMAIL_UNSUBSCRIBE_PURPOSE = b"vidit:notification-email-unsubscribe:"
@@ -82,13 +83,7 @@ def get_preferences(db: Session, *, user: User) -> UserPreferencesRead:
 def _locked_row(db: Session, user: User) -> UserPreferences:
     """The analyst's row, created if absent, locked for this transaction."""
     db.execute(insert(UserPreferences).values(user_id=user.id).on_conflict_do_nothing())
-    return (
-        db.query(UserPreferences)
-        .filter(UserPreferences.user_id == user.id)
-        .populate_existing()
-        .with_for_update()
-        .one()
-    )
+    return lock_row(db, UserPreferences, UserPreferences.user_id == user.id).one()
 
 
 def update_preferences(

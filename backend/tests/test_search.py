@@ -16,12 +16,13 @@ import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Polygon
 
-from app.models.case import Case, CaseEvent
+from app.models.case import Case, CaseEvent, CaseSource
 from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, STATUS_REQUESTED, Event
 from app.models.media import Media
 from app.models.organization import Organization, OrganizationMember
 from app.models.site import Site, SiteContour
 from app.models.source import EventSource, Source, SourceLink
+from app.models.tag import Tag
 from app.services.search import HIGHLIGHT_START, HIGHLIGHT_STOP
 from tests._fixtures import case_description, client, fake_sha256, make_event, source
 from tests.conftest import login_as
@@ -1590,3 +1591,49 @@ def test_search_dates_without_a_query_or_a_filter_count_every_searchable_event(d
     occurred_after, submitted_after = counts()
     assert occurred_after.get("1901-02-03", 0) - occurred_before.get("1901-02-03", 0) == 1
     assert submitted_after.get("1901-02-04", 0) - submitted_before.get("1901-02-04", 0) == 1
+
+
+def test_case_tag_filter_matches_case_sources_and_excludes_empty_cases(db, caller):
+    tag_name = f"srctag-{uuid.uuid4().hex[:8]}"
+    tag = Tag(name=tag_name)
+    db.add(tag)
+    db.flush()
+
+    ev = make_event(db, author=caller, title=f"Event {_unique_token()}")
+    ev_id = ev.id
+
+    tagged_src_visible = Source(
+        title="Visible case source",
+        links=[SourceLink(url="https://example.com/cs1")],
+        tags=[tag],
+    )
+    tagged_src_empty = Source(
+        title="Empty case source",
+        links=[SourceLink(url="https://example.com/cs2")],
+        tags=[tag],
+    )
+    db.add_all([tagged_src_visible, tagged_src_empty])
+    db.flush()
+
+    visible_case = Case(
+        owner_id=caller.id,
+        title=f"Tagged source case {_unique_token()}",
+        **case_description("Case holding untagged event plus tagged source."),
+    )
+    empty_case = Case(
+        owner_id=caller.id,
+        title=f"Empty tagged source case {_unique_token()}",
+        **case_description("Empty case holding only a tagged source."),
+    )
+    db.add_all([visible_case, empty_case])
+    db.flush()
+    db.add(CaseEvent(case_id=visible_case.id, event_id=ev_id))
+    db.add(CaseSource(case_id=visible_case.id, source_id=tagged_src_visible.id, position=0))
+    db.add(CaseSource(case_id=empty_case.id, source_id=tagged_src_empty.id, position=0))
+    db.commit()
+
+    response = client.get("/api/v1/search", params={"type": "case", "tag": tag_name})
+    assert response.status_code == 200, response.text
+    case_ids = {h["id"] for h in _grouped(response.json())["cases"]}
+    assert str(visible_case.id) in case_ids
+    assert str(empty_case.id) not in case_ids

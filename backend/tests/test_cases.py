@@ -455,23 +455,29 @@ def test_add_event_is_idempotent(db, owner):
 
 
 def test_add_event_surfaces_a_violation_that_is_not_the_duplicate(db, owner):
-    """Only the duplicate answers idempotently; a vanished parent row raises.
+    """Locking the case catches concurrent deletion; direct insert surfaces non-duplicate violations.
 
-    ``ON CONFLICT DO NOTHING`` skips the duplicate alone. With the case deleted under the request the INSERT fails the FK (23503) and must surface."""
+    ``add_event`` locks the case first and raises ``CaseNotFoundError`` if deleted concurrently,
+    while ``ON CONFLICT DO NOTHING`` in ``insert_memberships`` skips duplicates only so a vanished
+    parent row fails the FK (23503) and surfaces."""
     case = _make_case(db, owner=owner)
     event = _make_event(db, author=owner, occurred_date=date(2026, 5, 1))
-    # Load what the verb reads off the case before the row goes, so the refusal comes from the INSERT.
+    case_id = case.id
     db.refresh(case)
 
     other = SessionLocal()
     try:
-        other.query(Case).filter(Case.id == case.id).delete(synchronize_session=False)
+        other.query(Case).filter(Case.id == case_id).delete(synchronize_session=False)
         other.commit()
     finally:
         other.close()
 
-    with pytest.raises(IntegrityError):
+    with pytest.raises(cases_service.CaseNotFoundError):
         cases_service.add_event(db, case=case, event_id=event.id, user=owner)
+    db.rollback()
+
+    with pytest.raises(IntegrityError):
+        cases_service.insert_memberships(db, case_id=case_id, event_ids=[event.id])
     db.rollback()
 
 

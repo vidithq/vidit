@@ -29,6 +29,7 @@ class UploadResult(NamedTuple):
 
     url: str
     sha256: str  # hex-encoded, always 64 chars
+    key: str = ""
     derivative_keys: tuple[str, ...] = ()
     original_sha256: str | None = None
     mime: str | None = None
@@ -364,7 +365,9 @@ async def store(
         body.seek(0)
         sha256 = hasher.hexdigest()
     await storage.put(body, key, content_type)
-    return UploadResult(url=storage.public_url(key), sha256=sha256, mime=content_type or None)
+    return UploadResult(
+        url=storage.public_url(key), sha256=sha256, key=key, mime=content_type or None
+    )
 
 
 def sweep_keys(keys: list[str], *, context: str) -> None:
@@ -615,7 +618,6 @@ async def _upload_picked(
     frames = await asyncio.to_thread(
         _prepare_gif_frames, raw, produce_derivatives=produce_derivatives
     )
-    storage = get_storage()
     stored: list[StoredFile] = []
     try:
         for index, frame in enumerate(frames):
@@ -624,10 +626,8 @@ async def _upload_picked(
                 StoredFile(result, _gif_frame_filename(file.filename, index, len(frames)))
             )
     except Exception:
-        keys = [storage.key_from_url(s.result.url) for s in stored]
         sweep_keys(
-            [k for k in keys if k is not None]
-            + [k for s in stored for k in s.result.derivative_keys],
+            [s.result.key for s in stored] + [k for s in stored for k in s.result.derivative_keys],
             context="GIF frame upload",
         )
         raise
@@ -681,6 +681,24 @@ def detected_media_key(event_id: UUID, content_type: str) -> str:
     return f"detected/{event_id}/{uuid4()}{ext}"
 
 
+def proof_image_key(user_id: UUID, content_type: str | None) -> str:
+    """Storage key for a proof image under the uploader's prefix."""
+    return f"proof/{user_id}/{uuid4()}{safe_storage_extension(content_type)}"
+
+
+async def upload_proof_bytes(
+    data: bytes, content_type: str, user_id: UUID, *, strip: bool = True
+) -> UploadResult:
+    """Validate, strip, and upload proof image bytes with no derivatives."""
+    return await upload_bytes_with_optional_strip(
+        data,
+        content_type,
+        proof_image_key(user_id, content_type),
+        produce_derivatives=False,
+        strip=strip,
+    )
+
+
 async def upload_proof_image(file: UploadFile, user_id: UUID) -> list[StoredFile]:
     """Inline image embedded in a proof body, under a per-user prefix; a GIF stores one per frame.
 
@@ -688,11 +706,9 @@ async def upload_proof_image(file: UploadFile, user_id: UUID) -> list[StoredFile
     renders from the raw URL, so hero/thumb would be unfetched objects locked
     for the bucket's Object Lock retention.
     """
-
-    def key_for(content_type: str | None) -> str:
-        return f"proof/{user_id}/{uuid4()}{safe_storage_extension(content_type)}"
-
-    return await _upload_picked(file, key_for, produce_derivatives=False)
+    return await _upload_picked(
+        file, lambda ct: proof_image_key(user_id, ct), produce_derivatives=False
+    )
 
 
 # Objects under this prefix are profile pictures this codebase minted; it
@@ -732,16 +748,17 @@ async def upload_avatar_image(file: UploadFile, owner_id: UUID) -> UploadResult:
         MAX_AVATAR_DECODED_PIXELS,
         THUMBNAIL_MAX_DIM,
         make_jpeg_derivative,
-        strip_metadata,
     )
 
-    # One stripped JPEG fit to ``THUMBNAIL_MAX_DIM``, no siblings: avatars render at 44 px or
-    # smaller, so derivatives would be unfetched objects locked for the Object Lock retention.
+    # Single-pass decode, EXIF transpose, metadata clear, resize, and JPEG encode; no siblings
+    # because avatars render at 44 px or smaller and Object Lock retains every written object.
     def _render() -> bytes:
-        cleaned = strip_metadata(
-            _read_upload(file), content_type, max_pixels=MAX_AVATAR_DECODED_PIXELS
+        return make_jpeg_derivative(
+            _read_upload(file),
+            content_type,
+            THUMBNAIL_MAX_DIM,
+            max_pixels=MAX_AVATAR_DECODED_PIXELS,
         )
-        return make_jpeg_derivative(cleaned, content_type, THUMBNAIL_MAX_DIM)
 
     data = await asyncio.to_thread(_render)
     return await store(get_storage(), data, avatar_key(owner_id), "image/jpeg")

@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.models.event import STATUS_REQUESTED, DetectedVia, Event, EventDetection
 from app.models.user import User
-from app.services.event_filters import lock_event
 from app.services.permissions import ensure_owner
+from app.services.row_locks import lock_live_event
 
 from .coordinates import _optional_point
 from .errors import EventStateError
@@ -97,7 +97,7 @@ def update_request(
     The row is locked and the status re-checked, as in :func:`save_version` and
     :func:`close`, so a racing publish or withdrawal gives the loser a 409.
     """
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     ensure_owner(geo, current_user)
     if geo.status != STATUS_REQUESTED:
         raise EventStateError("Only an open request can be edited")

@@ -45,12 +45,12 @@ from app.services import notifications
 from app.services.admin import log_admin_event
 from app.services.event_filters import (
     ever_credited_ids,
-    lock_event,
     owner_username_matches,
     visible_events,
 )
 from app.services.organizations import is_organization_member
 from app.services.pagination import keyset_before
+from app.services.row_locks import lock_event, lock_live_event
 
 
 class ApprovalError(CodedError):
@@ -210,7 +210,7 @@ def approve(
     """Approve the live version of ``geo`` as ``reviewer``, or for ``organization`` with
     ``reviewer`` as the acting member. Resolve the approval requests that target received for
     the event, and notify the owner and those requesters."""
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     # Mirrored by the frontend's lib/approvals.canApprove; change both.
     if geo.status != STATUS_GEOLOCATED:
         raise EventNotApprovableError("Only a published geolocation can be approved")

@@ -38,6 +38,7 @@ from app.schemas.organization import (
 )
 from app.services import admin as admin_service
 from app.services import notifications, social
+from app.services.row_locks import lock_row
 from app.services.storage import avatar_key_of, sweep_keys
 from app.services.users import (
     UserNotFoundError,
@@ -106,9 +107,11 @@ class LastManagerError(OrganizationError):
 
 
 def get_by_slug(db: Session, slug: str, *, lock: bool = False) -> Organization:
-    query = db.query(Organization).filter(func.lower(Organization.slug) == slug.lower())
-    if lock:
-        query = query.with_for_update()
+    query = (
+        lock_row(db, Organization, func.lower(Organization.slug) == slug.lower())
+        if lock
+        else db.query(Organization).filter(func.lower(Organization.slug) == slug.lower())
+    )
     org = query.first()
     if org is None:
         raise OrganizationNotFoundError("Organization not found")
@@ -212,7 +215,7 @@ def hand_over_manager_roles(db: Session, *, leaving_user_id: uuid.UUID) -> None:
         )
     ]
     for org_id in sorted(org_ids):
-        db.query(Organization.id).filter(Organization.id == org_id).with_for_update().one()
+        lock_row(db, Organization, Organization.id == org_id).one()
         others = _live_members(db, org_id).filter(OrganizationMember.user_id != leaving_user_id)
         if others.filter(OrganizationMember.role == "manager").first() is not None:
             continue
@@ -526,30 +529,28 @@ def list_invites(db: Session, org: Organization) -> list[OrganizationInviteRead]
 
 def cancel_invite(db: Session, org: Organization, *, username: str) -> None:
     invitee = get_live_by_username(db, username)
-    row = _invitation(db, org.id, invitee.id) if invitee is not None else None
-    if row is None:
+    if invitee is None:
         raise InviteNotFoundError("Invite not found")
-    db.delete(row)
+    db.delete(_locked_invitation(db, org, invitee.id, message="Invite not found"))
 
 
-def _locked_invitation(db: Session, org: Organization, user: User) -> OrganizationMember:
-    row = (
-        db.query(OrganizationMember)
-        .filter(
-            OrganizationMember.organization_id == org.id,
-            OrganizationMember.user_id == user.id,
-            OrganizationMember.state == "invited",
-        )
-        .with_for_update()
-        .first()
-    )
+def _locked_invitation(
+    db: Session, org: Organization, user_id: uuid.UUID, *, message: str = "No pending invite"
+) -> OrganizationMember:
+    row = lock_row(
+        db,
+        OrganizationMember,
+        OrganizationMember.organization_id == org.id,
+        OrganizationMember.user_id == user_id,
+        OrganizationMember.state == "invited",
+    ).first()
     if row is None:
-        raise InviteNotFoundError("No pending invite")
+        raise InviteNotFoundError(message)
     return row
 
 
 def accept_invite(db: Session, org: Organization, *, user: User) -> None:
-    row = _locked_invitation(db, org, user)
+    row = _locked_invitation(db, org, user.id)
     row.state = "active"
     row.role = "member"
     row.joined_at = datetime.now(UTC)
@@ -557,7 +558,7 @@ def accept_invite(db: Session, org: Organization, *, user: User) -> None:
 
 
 def decline_invite(db: Session, org: Organization, *, user: User) -> None:
-    db.delete(_locked_invitation(db, org, user))
+    db.delete(_locked_invitation(db, org, user.id))
 
 
 def _member_or_404(db: Session, org: Organization, username: str) -> OrganizationMember:

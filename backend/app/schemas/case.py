@@ -25,6 +25,8 @@ class CaseWrite(BaseModel):
     """The fields a case carries, as a create or an update sends them. What
     ``description`` may carry is judged in ``services/cases``, beside the write."""
 
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(min_length=1, max_length=TITLE_MAX_LENGTH)
     description: str
     source_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
@@ -128,6 +130,8 @@ class SearchMatch(BaseModel):
     """What one search names: ``q`` and the event filters of ``GET /search``, as a JSON body,
     under the query parameters' names."""
 
+    model_config = ConfigDict(extra="forbid")
+
     q: str = ""
     filters: EventFilters = Field(default_factory=EventFilters)
 
@@ -145,6 +149,8 @@ class CaseBulkAdd(BaseModel):
     The service, not the schema, caps the events and the exclusions, so every mode answers
     with the same ``too_many_events`` code.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     event_ids: list[uuid.UUID] | None = None
     match: SearchMatch | None = None

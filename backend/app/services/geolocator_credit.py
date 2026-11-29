@@ -28,8 +28,8 @@ from app.models.event import STATUS_GEOLOCATED, Event, EventGeolocator
 from app.models.user import User
 from app.schemas.user import AuthorRef
 from app.services import notifications
-from app.services.event_filters import lock_event
 from app.services.permissions import ensure_owner
+from app.services.row_locks import lock_live_event
 from app.services.thumbnails import thumbnail_loads
 from app.services.users import get_live_by_username
 
@@ -153,7 +153,7 @@ def list_invites(db: Session, *, geo: Event, viewer: User) -> list[EventGeolocat
 def invite(db: Session, *, geo: Event, owner: User, username: str) -> EventGeolocator:
     """Invite ``username`` to share the credit of ``geo`` and notify them. A former
     geolocator's row turns ``invited`` and keeps ``departed_at``."""
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     ensure_owner(geo, owner)
     row = _stage_invite(db, geo=geo, username=username)
     db.commit()
@@ -213,7 +213,7 @@ def _stage_invite(db: Session, *, geo: Event, username: str) -> EventGeolocator:
 
 def withdraw(db: Session, *, geo: Event, owner: User, username: str) -> None:
     """Withdraw the owner's pending invitation of ``username``."""
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     ensure_owner(geo, owner)
     invitee = get_live_by_username(db, username)
     if invitee is None:
@@ -235,7 +235,7 @@ def accept(db: Session, *, geo: Event, user: User) -> None:
     """Turn ``user``'s pending invitation into geolocator credit, in one transaction. The open
     approval requests asking ``user`` to approve the event go, since a geolocator cannot approve it.
     Once the event left ``geolocated`` the invitation stays, and declining it still works."""
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     invitation = _invite_row(db, geo.id, user.id)
     _require_published(geo)
     invitation.state = "active"
@@ -253,7 +253,7 @@ def accept(db: Session, *, geo: Event, user: User) -> None:
 
 def decline(db: Session, *, geo: Event, user: User) -> None:
     """Drop ``user``'s pending invitation."""
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     _end_invitation(db, _invite_row(db, geo.id, user.id))
     db.commit()
 
@@ -284,7 +284,7 @@ def remove(db: Session, *, geo: Event, actor: User, username: str) -> None:
     daily cap. The owner's removal notifies the analyst
     removed.
     """
-    geo = lock_event(db, geo.id)
+    geo = lock_live_event(db, geo.id)
     target = db.query(User).filter(User.username == username).first()
     credit = _state(db, geo.id, target.id) if target is not None else None
     if target is None or credit is None or credit.state != "active":

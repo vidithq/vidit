@@ -41,6 +41,8 @@ class CoordsRead(BaseModel):
 class CoordsCreate(BaseModel):
     """One WGS84 point as a write takes it; the service checks the ranges."""
 
+    model_config = ConfigDict(extra="forbid")
+
     lat: float
     lng: float
 

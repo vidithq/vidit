@@ -80,7 +80,7 @@ from app.schemas.site import (
 from app.schemas.source import ImageryProviderRead, ImageryProviderRef
 from app.schemas.user import AuthorRef
 from app.services import versions
-from app.services.event_filters import lock_event, site_linkable_events
+from app.services.event_filters import site_linkable_events
 from app.services.events import InvalidCoordinatesError, validate_coordinates
 from app.services.events.errors import (
     NothingChangedError,
@@ -90,7 +90,7 @@ from app.services.events.errors import (
 from app.services.events.sources import build_source_read, file_source
 from app.services.evidence_intake import StoredObject, media_objects
 from app.services.imagery import LinkCheck, can_reopen, image_provider
-from app.services.row_locks import lock_row
+from app.services.row_locks import lock_live_event, lock_row
 from app.services.thumbnails import thumbnail_loads, thumbnail_media
 from app.services.versions import MAX_VERSIONS_PER_EVENT, VersionLimitError
 
@@ -722,21 +722,19 @@ def _require_linkable(db: Session, event_ids: Sequence[uuid.UUID]) -> None:
 
 
 def _lock_own_events(db: Session, *, user: User, links: Sequence[SiteEventLinkCreate]) -> None:
-    """Check that the caller owns every event of ``links`` and that a site shows each, then lock
-    them in id order. Refusals in order: not the event's owner (403), not linkable (409)."""
+    """Lock every event of ``links`` in id order, then check ownership and linkability.
+    Refusals in order: not the event's owner (403), not linkable (409)."""
     event_ids = sorted(link.event_id for link in links)
     if not event_ids:
         return
-    owners: dict[uuid.UUID, uuid.UUID] = {
-        row.id: row.owner_id
-        for row in db.query(Event.id, Event.owner_id).filter(Event.id.in_(event_ids)).all()
+    locked = {
+        row.id: row for row in lock_row(db, Event, Event.id.in_(event_ids)).order_by(Event.id).all()
     }
     for event_id in event_ids:
-        if event_id in owners and owners[event_id] != user.id:
+        row = locked.get(event_id)
+        if row is not None and row.owner_id != user.id:
             raise NotEventOwnerError("Only the event's owner links it to a site")
     _require_linkable(db, event_ids)
-    for event_id in event_ids:
-        lock_event(db, event_id)
 
 
 def _own_links(db: Session, *, site_id: uuid.UUID, user: User) -> dict[uuid.UUID, EventSiteLink]:
@@ -813,7 +811,9 @@ def file_site_source(
     A source already filed with the same provider and capture day is flagged in
     ``duplicate_source_ids``, never refused.
     """
-    locked = lock_row(db, Site, Site.id == site.id).one()
+    locked = lock_row(db, Site, Site.id == site.id, *visible_sites()).first()
+    if locked is None:
+        raise SiteNotFoundError("Site not found")
     _file_version(db, site=locked, editor=author)
     source = _stage_site_source(db, site_id=site.id, author=author, body=body)
     duplicates = _duplicates(db, source)
@@ -847,7 +847,9 @@ def remove_site_source(db: Session, *, site: Site, user: User, source_id: uuid.U
     Refusals in order: not a live source of the site (404), not the caller's (403), it carries a
     contour (409), the version ceiling (409).
     """
-    locked = lock_row(db, Site, Site.id == site.id).one()
+    locked = lock_row(db, Site, Site.id == site.id, *visible_sites()).first()
+    if locked is None:
+        raise SiteNotFoundError("Site not found")
     sources = _live_sources_by_id(db, site.id)
     source = _live_source(sources, source_id)
     _require_source_author(source, user)
@@ -871,8 +873,10 @@ def save_version(db: Session, *, site: Site, user: User, body: SiteVersionCreate
     removed while it keeps a contour (409), no contour left (409), an invalid zone (400), the
     links' refusals, nothing changed (409), the version ceiling (409), then the source intake's.
     """
-    _require_site_owner(site, user)
-    locked = lock_row(db, Site, Site.id == site.id).one()
+    locked = lock_row(db, Site, Site.id == site.id, *visible_sites()).first()
+    if locked is None:
+        raise SiteNotFoundError("Site not found")
+    _require_site_owner(locked, user)
     if body.version_no != locked.version_no:
         raise VersionMismatchError(
             f"This site is at version {locked.version_no}; reload it before saving"
@@ -1034,15 +1038,18 @@ def link_event(
     """Link the caller's event to a site, or change the effect of its link. Files no version.
 
     Refusals in order: not the event's owner (403), the event is not one a site shows (409), no
-    visible site (404). The event row lock serializes link writes on one event.
+    visible site (404). Locks Site before Event (matching ``save_version``) so concurrent writes
+    serialize without deadlock.
     """
-    _require_event_owner(event, user)
-    _require_linkable(db, [event.id])
-    site = resolve_site(db, site_id=site_id, viewer=None)
-    lock_event(db, event.id)
-    link = _link(db, event_id=event.id, site_id=site.id)
+    site = lock_row(db, Site, Site.id == site_id, *visible_sites()).first()
+    locked_event = lock_live_event(db, event.id)
+    _require_event_owner(locked_event, user)
+    _require_linkable(db, [locked_event.id])
+    if site is None:
+        raise SiteNotFoundError("Site not found")
+    link = _link(db, event_id=locked_event.id, site_id=site.id)
     if link is None:
-        link = EventSiteLink(event_id=event.id, site_id=site.id, effect=effect)
+        link = EventSiteLink(event_id=locked_event.id, site_id=site.id, effect=effect)
         db.add(link)
     else:
         link.effect = effect
@@ -1052,10 +1059,10 @@ def link_event(
 
 def unlink_event(db: Session, *, event: Event, user: User, site_id: uuid.UUID) -> None:
     """Idempotent; files no version."""
-    _require_event_owner(event, user)
-    lock_event(db, event.id)
+    locked_event = lock_live_event(db, event.id)
+    _require_event_owner(locked_event, user)
     db.query(EventSiteLink).filter(
-        EventSiteLink.event_id == event.id, EventSiteLink.site_id == site_id
+        EventSiteLink.event_id == locked_event.id, EventSiteLink.site_id == site_id
     ).delete(synchronize_session=False)
     db.commit()
 
