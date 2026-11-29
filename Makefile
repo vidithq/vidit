@@ -1,57 +1,52 @@
-# Vidit - Makefile for local development
+# Vidit: Makefile for local development
 
-.PHONY: help install env db-up db-down migrate dev-backend dev-frontend dev-worker dev test clean init seed seed-detections mock-admin gen-api-types check-dup vulture check-changelog check-design-size hygiene
+COMPOSE := $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo "docker-compose")
+
+.PHONY: help init db-up db-down migrate seed dev dev-backend dev-frontend dev-worker test gen-api-types hygiene clean
 
 help:
 	@echo "Available commands:"
-	@echo "  make init          - Full initialization (install + env + db-up + migrate)"
-	@echo "  make install       - Install backend (uv) and frontend (npm) dependencies"
-	@echo "  make env           - Initialize .env files from templates (.env and .env.local)"
-	@echo "  make db-up         - Start the PostgreSQL + PostGIS container"
-	@echo "  make db-down       - Stop the database container"
-	@echo "  make migrate       - Apply database migrations via Alembic"
-	@echo "  make seed          - mock-admin + machine detections from the synthetic archive"
-	@echo "  make seed-detections - Backfill machine 'detected' geolocations from the synthetic archive"
-	@echo "  make mock-admin    - Create a mock admin user (admin@vidit.app / admin)"
-	@echo "  make dev-backend   - Run FastAPI dev server (port 8000)"
-	@echo "  make dev-frontend  - Run Next.js dev server (port 3000)"
-	@echo "  make dev-worker    - Run the background worker (email queues, archive imports, bot webhooks)"
-	@echo "  make dev           - Run both backend and frontend in parallel"
-	@echo "  make test          - Run backend test suite (pytest)"
-	@echo "  make gen-api-types - Regenerate frontend API types and constants from the backend"
-	@echo "  make hygiene       - Duplication (jscpd) + dead-code (knip frontend, vulture backend) + changelog line-length + design.md byte budget checks"
-	@echo "  make clean         - Stop containers and purge local storage/cache/builds"
+	@echo "  make init           Install dependencies, create env files, start DB, and migrate"
+	@echo "  make db-up          Start the PostgreSQL + PostGIS container"
+	@echo "  make db-down        Stop the database container"
+	@echo "  make migrate        Apply database migrations via Alembic"
+	@echo "  make seed           Create mock admin and load synthetic archive detections"
+	@echo "  make dev            Run both backend and frontend in parallel"
+	@echo "  make dev-backend    Run FastAPI dev server (port 8000)"
+	@echo "  make dev-frontend   Run Next.js dev server (port 3000)"
+	@echo "  make dev-worker     Run the background worker (email queues, archive imports, bot webhooks)"
+	@echo "  make test           Run backend test suite (pytest)"
+	@echo "  make gen-api-types  Regenerate frontend API types and constants from the backend"
+	@echo "  make hygiene        Run duplication, dead-code, palette, and doc byte-budget checks"
+	@echo "  make clean          Stop containers and purge local storage, cache, and builds"
 
-init: install env db-up migrate
-	@echo "Initialization complete. Run 'make dev' to start."
-
-seed-detections:
-	cd backend && uv run python scripts/seed_detections.py
-
-mock-admin:
-	cd backend && uv run python scripts/mock_admin.py
-
-seed: mock-admin seed-detections
-	@echo "Done. admin@vidit.app exists and the synthetic archive's detections are in."
-
-install:
+init:
 	cd backend && uv sync --all-extras
 	cd frontend && npm install
-
-env:
 	@if [ ! -f backend/.env ]; then cp backend/.env.example backend/.env && echo "Created backend/.env"; fi
 	@if [ ! -f frontend/.env.local ]; then cp frontend/.env.local.example frontend/.env.local && echo "Created frontend/.env.local"; fi
+	$(MAKE) db-up migrate
+	@echo "Initialization complete. Run 'make dev' to start."
 
 db-up:
-	docker-compose up -d
+	$(COMPOSE) up -d
 	@echo "Waiting for database to be ready..."
 	@sleep 3
 
 db-down:
-	docker-compose down
+	$(COMPOSE) down
 
 migrate:
 	cd backend && uv run alembic upgrade head
+
+seed:
+	cd backend && uv run python scripts/mock_admin.py
+	cd backend && uv run python scripts/seed_detections.py
+	@echo "Done. admin@vidit.app exists and synthetic archive detections are loaded."
+
+dev:
+	@echo "Starting development servers (Backend :8000, Frontend :3000)..."
+	($(MAKE) dev-backend) & ($(MAKE) dev-frontend) & wait
 
 dev-backend:
 	cd backend && uv run uvicorn app.main:app --reload --port 8000
@@ -61,10 +56,6 @@ dev-frontend:
 
 dev-worker:
 	cd backend && uv run python scripts/run_import_worker.py
-
-dev:
-	@echo "Starting development servers... (Backend :8000, Frontend :3000)"
-	(make dev-backend) & (make dev-frontend) & wait
 
 test:
 	cd backend && uv run pytest -n auto --dist worksteal
@@ -79,31 +70,21 @@ gen-api-types:
 	cd backend && uv run --no-sync python scripts/dump_openapi.py ../frontend/openapi.json ../frontend/src/lib/api-constants.ts
 	cd frontend && npx openapi-typescript openapi.json -o src/lib/api-types.ts
 
-check-dup:
-	npx --yes jscpd@4.2.5 backend/app backend/tests frontend/src frontend/e2e
-
-# Backend dead-code gate (the analogue of the frontend's knip).
-vulture:
+hygiene:
+	npx --yes jscpd@4.2.5 --threshold 1 --min-tokens 60 --gitignore --ignore "**/api-types.ts,**/alembic/versions/**" --reporters console backend/app backend/tests frontend/src frontend/e2e
 	cd backend && uv run vulture
-
-check-changelog:
-	python3 scripts/changelog.py check
-
-# docs/design.md holds only the decisions no code states; CI runs this target too.
-DESIGN_DOC_BUDGET := 80000
-check-design-size:
-	@size=$$(wc -c < docs/design.md | tr -d ' '); \
-	if [ "$$size" -gt $(DESIGN_DOC_BUDGET) ]; then \
-	  echo "::error file=docs/design.md::docs/design.md is $$size bytes, over its budget of $(DESIGN_DOC_BUDGET). Cut prose that code already states: props, sizes and consumer lists belong in the component file and its /palette entry."; \
-	  exit 1; \
-	fi
-
-hygiene: check-dup vulture check-changelog check-design-size
-	cd frontend && npm run knip
-	cd frontend && npm run palette:check
+	cd frontend && npm run knip && npm run palette:check
+	@for spec in docs/design.md:80000 docs/api.md:40000 docs/data-model.md:45000 docs/engineering.md:45000; do \
+	  file=$${spec%%:*}; limit=$${spec##*:}; \
+	  size=$$(wc -c < "$$file" | tr -d ' '); \
+	  if [ "$$size" -gt "$$limit" ]; then \
+	    echo "::error file=$$file::$$file is $$size bytes, over its budget of $$limit."; \
+	    exit 1; \
+	  fi; \
+	done
 
 clean:
-	docker-compose down -v
+	$(COMPOSE) down -v
 	rm -rf backend/.local-storage
 	rm -rf backend/.pytest_cache
 	rm -rf frontend/.next

@@ -84,7 +84,7 @@ https://github.com/user-attachments/assets/f314673c-d357-4468-af6d-2299c831c5fc
 
 A FastAPI + PostgreSQL/PostGIS backend and a Next.js frontend. [docs/engineering.md](docs/engineering.md) covers the tech stack, the repository layout and the CI jobs.
 
-The technical reference lives in [`docs/`](docs/) (start at [docs/index.md](docs/index.md)) and is hosted at **[docs.vidit.app](https://docs.vidit.app)**. The roadmap lives in the [issues](https://github.com/vidithq/vidit/issues): each [epic](https://github.com/vidithq/vidit/issues?q=is%3Aissue%20state%3Aopen%20type%3AEpic) is a parent issue for one finishable outcome, with the issues that deliver it as sub-issues. Release history lives in [CHANGELOG.md](CHANGELOG.md).
+The technical reference lives in [`docs/`](docs/) on GitHub (start at [docs/index.md](docs/index.md)), and the interactive OpenAPI reference is served at `/docs` on a running backend. The roadmap lives in the [issues](https://github.com/vidithq/vidit/issues): each [epic](https://github.com/vidithq/vidit/issues?q=is%3Aissue%20state%3Aopen%20type%3AEpic) is a parent issue for one finishable outcome, with the issues that deliver it as sub-issues. Release history lives in [GitHub Releases](https://github.com/vidithq/vidit/releases).
 
 ---
 
@@ -92,7 +92,7 @@ The technical reference lives in [`docs/`](docs/) (start at [docs/index.md](docs
 
 ```bash
 make init        # install + env + db-up + migrate (one-shot bootstrap)
-make seed        # mock-admin + machine detections from the committed synthetic archive
+make seed        # create mock admin and load synthetic archive detections
 make dev         # FastAPI :8000 + Next.js :3000 in parallel
 make dev-worker  # background worker (optional; without it, queued emails, archive uploads and bot webhooks wait)
 make test        # backend pytest
@@ -112,18 +112,18 @@ make test        # backend pytest
 
 ### Bootstrap an account
 
-`make seed` (or `make mock-admin`) creates `admin@vidit.app` / `admin` directly. To exercise the real invite + registration flow:
+`make seed` creates `admin@vidit.app` / `admin` directly and loads synthetic archive detections. To exercise the real invite + registration flow:
 
 1. Set `ADMIN_EMAILS=<your-email>` in `backend/.env` so your account auto-promotes to admin on first login.
-2. Get an invite code: sign in as the mock admin (`make mock-admin`) and mint one from the `/admin` panel.
+2. Get an invite code: sign in as the mock admin created by `make seed` and mint one from the `/admin` panel.
 3. Register at <http://localhost:3000/register> with the code.
 4. `EMAIL_PROVIDER=console` (the local default) prints the confirmation link to **backend stdout**.
 
 ### Troubleshooting
 
-- **Database connection failed**: ensure `docker-compose up -d` is running and nothing else holds port 5432.
+- **Database connection failed**: ensure `docker compose up -d` (or `make db-up`) is running and nothing else holds port 5432.
 - **Frontend can't reach the API**: check `NEXT_PUBLIC_API_URL` in `frontend/.env.local` is `http://localhost:8000/api/v1`.
-- **"Module not found"**: re-run `uv sync --all-extras` (backend) / `npm install` (frontend), or `make install` for both.
+- **"Module not found"**: re-run `uv sync --all-extras` in `backend/` or `npm install` in `frontend/`.
 
 ---
 
