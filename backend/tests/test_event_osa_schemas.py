@@ -1,10 +1,11 @@
-"""Pure-Python unit tests for OSA 0.3.0 event schemas, validators, and model constraints."""
+"""Pure-Python unit tests for OSA 0.4.0 event schemas, validators, and model constraints."""
 
 from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime, time
 
+import osa
 import pytest
 from pydantic import ValidationError
 
@@ -21,7 +22,6 @@ from app.schemas.osa import (
     OsaOrigin,
     OsaWithdrawn,
     extract_occurred_date_time,
-    is_osa_time_value,
     time_value_from_occurred,
 )
 from app.schemas.source import SourceCreate, SourceLinkCreate
@@ -34,7 +34,7 @@ _SQUARE_2 = [[[38.0, 49.0], [38.1, 49.0], [38.1, 49.1], [38.0, 49.1], [38.0, 49.
 _BASE_SOURCE = [SourceCreate(role="direct", links=[SourceLinkCreate(url="https://example.com/1")])]
 
 
-def test_osa_event_enums_match_0_3_0():
+def test_osa_event_enums_match_0_4_0():
     assert OSA_CONFIDENCES == ("certain", "probable", "possible", "refuted")
     assert TIME_ROLES == ("occurred", "observed", "valid")
     assert PROOF_POINT_ROLES == ("landmark", "candidate", "camera")
@@ -63,7 +63,7 @@ def test_osa_event_enums_match_0_3_0():
     ],
 )
 def test_osa_time_grammar_accepts_valid_values(value: str):
-    assert is_osa_time_value(value) is True
+    assert osa.is_time_value(value) is True
 
 
 @pytest.mark.parametrize(
@@ -84,7 +84,7 @@ def test_osa_time_grammar_accepts_valid_values(value: str):
     ],
 )
 def test_osa_time_grammar_rejects_invalid_values(value: str):
-    assert is_osa_time_value(value) is False
+    assert osa.is_time_value(value) is False
 
 
 def test_occurred_date_time_projection_round_trips():

@@ -1,4 +1,4 @@
-"""Pure-Python unit tests for OSA 0.3.0 case schemas and model constraints."""
+"""Pure-Python unit tests for OSA 0.4.0 case schemas and model constraints."""
 
 from __future__ import annotations
 

@@ -52,6 +52,7 @@ _EXPECTED_ALLOWED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/v1/events/osa"),
         ("GET", "/api/v1/events/{event_id}/osa"),
         ("GET", "/api/v1/cases/{case_id}/osa"),
+        ("GET", "/api/v1/sources/{source_id}/osa"),
         ("POST", "/api/v1/osa/import"),
         ("GET", "/api/v1/conflicts"),
         ("GET", "/api/v1/conflicts/suggested"),
@@ -120,7 +121,6 @@ def test_allowlist_excludes_sensitive_prefixes_and_destructive_actions():
         "/api/v1/notifications",
         "/api/v1/organizations",
         "/api/v1/sites",
-        "/api/v1/sources",
         "/api/v1/webhooks",
         "/api/v1/feed",
         "/dev/",
@@ -137,6 +137,11 @@ def test_allowlist_excludes_sensitive_prefixes_and_destructive_actions():
         route for route in API_TOKEN_ALLOWED_ROUTES if route[1].startswith("/api/v1/users")
     }
     assert user_routes == {("GET", "/api/v1/users/{username}/cases")}
+
+    source_routes = {
+        route for route in API_TOKEN_ALLOWED_ROUTES if route[1].startswith("/api/v1/sources")
+    }
+    assert source_routes == {("GET", "/api/v1/sources/{source_id}/osa")}
 
     assert ("POST", "/api/v1/events/{event_id}/close") not in API_TOKEN_ALLOWED_ROUTES
     assert ("POST", "/api/v1/tags") not in API_TOKEN_ALLOWED_ROUTES
@@ -447,6 +452,10 @@ def test_bearer_end_to_end_cases_osa_and_lookups(db, regular_user, second_user, 
     assert single_osa.status_code == 200, single_osa.text
     assert client.get("/api/v1/events/osa", headers=headers).status_code == 200
     assert client.get(f"/api/v1/cases/{case_id}/osa", headers=headers).status_code == 200
+    assert (
+        client.get(f"/api/v1/sources/{add_src.json()['id']}/osa", headers=headers).status_code
+        == 200
+    )
 
     imported = client.post(
         "/api/v1/osa/import",

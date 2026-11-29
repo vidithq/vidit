@@ -67,6 +67,7 @@ API_TOKEN_ALLOWED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/v1/events/osa"),
         ("GET", "/api/v1/events/{event_id}/osa"),
         ("GET", "/api/v1/cases/{case_id}/osa"),
+        ("GET", "/api/v1/sources/{source_id}/osa"),
         ("POST", "/api/v1/osa/import"),
         # Read-only taxonomy and search
         ("GET", "/api/v1/conflicts"),

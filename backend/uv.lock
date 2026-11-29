@@ -1027,8 +1027,8 @@ wheels = [
 
 [[package]]
 name = "open-geolocation-osa"
-version = "0.3.0"
-source = { git = "https://github.com/open-geolocation/osa.git?subdirectory=python&tag=v0.3.0#1717cea48c93e3dc77decb5bd6ad5f5600913d89" }
+version = "0.4.0"
+source = { git = "https://github.com/open-geolocation/osa.git?subdirectory=python&tag=v0.4.0#bd75a7fb8f712230901066fc5609b554796a6b68" }
 dependencies = [
     { name = "jsonschema" },
     { name = "pydantic" },
@@ -2017,7 +2017,7 @@ requires-dist = [
     { name = "moto", extras = ["s3"], marker = "extra == 'dev'", specifier = ">=5.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.20" },
     { name = "nh3", specifier = ">=0.3.7" },
-    { name = "open-geolocation-osa", git = "https://github.com/open-geolocation/osa.git?subdirectory=python&tag=v0.3.0" },
+    { name = "open-geolocation-osa", git = "https://github.com/open-geolocation/osa.git?subdirectory=python&tag=v0.4.0" },
     { name = "orjson", specifier = ">=3.11.7" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pmtiles", specifier = ">=3.8.1" },

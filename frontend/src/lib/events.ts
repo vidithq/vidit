@@ -16,18 +16,6 @@ import {
   type SourceCreate,
   type SourceRole,
 } from "./sources";
-import {
-  buildEventTimesPayload,
-  buildProofPointsPayload,
-  parsePositiveRadius,
-  secondaryEventTimes,
-  type EventProofPointCreate,
-  type EventTimeCreate,
-  type EventTimeDraft,
-  type LocationFootprint,
-  type OsaConfidence,
-  type ProofPointDraft,
-} from "./osaFields";
 import type {
   ArchiveImportJob,
   ArchiveImportPresign,
@@ -176,27 +164,15 @@ export interface EventWriteInput {
   /** The subject point; both halves or neither. Required on a geolocation write. */
   lat?: number;
   lng?: number;
-  /** Optional OSA 0.3.0 location metadata. */
-  location_confidence?: OsaConfidence | null;
-  location_radius_m?: number | null;
-  location_footprint?: LocationFootprint | null;
   /** The whole source list, which replaces the stored one. */
   sources: SourceCreate[];
   /** ISO `YYYY-MM-DD`; omitted when unknown. */
   occurred_date?: string;
   /** Optional ISO `HH:MM`, UTC; omitted clears it. */
   occurred_time?: string;
-  /** Optional OSA 0.3.0 dated statements; omitted preserves synced occurred statement. */
-  times?: EventTimeCreate[];
   /** Proof HTML; inline images reference staged (`POST /uploads` with `purpose=proof`) or stored
    *  storage URLs. */
   proof?: string | null;
-  /** Optional OSA 0.3.0 proof points; omitted preserves stored non-camera points. */
-  proof_points?: EventProofPointCreate[];
-  /** Optional Wikidata QIDs. */
-  topics?: string[];
-  /** Optional SPDX license identifier or http(s) URL. */
-  license?: string | null;
   /** Replaces the tag set wholesale. */
   tag_ids: string[];
   /** Replaces the conflict set wholesale. */
@@ -210,23 +186,10 @@ function eventWriteBody(input: EventWriteInput) {
   return {
     title: input.title,
     ...(hasCoords && { lat: input.lat, lng: input.lng }),
-    ...(input.location_confidence !== undefined && {
-      location_confidence: input.location_confidence,
-    }),
-    ...(input.location_radius_m !== undefined && {
-      location_radius_m: input.location_radius_m,
-    }),
-    ...(input.location_footprint !== undefined && {
-      location_footprint: input.location_footprint,
-    }),
     sources: input.sources,
     ...(input.occurred_date && { occurred_date: input.occurred_date }),
     ...(input.occurred_time && { occurred_time: input.occurred_time }),
-    ...(input.times !== undefined && { times: input.times }),
     ...(input.proof !== undefined && input.proof !== null && { proof: input.proof }),
-    ...(input.proof_points !== undefined && { proof_points: input.proof_points }),
-    ...(input.topics !== undefined && { topics: input.topics }),
-    ...(input.license !== undefined && { license: input.license }),
     tag_ids: input.tag_ids,
     conflict_ids: input.conflict_ids,
   };
@@ -609,19 +572,11 @@ export interface EventVersionFormState {
   sourcesMoved: boolean;
   lat: string;
   lng: string;
-  locationConfidence?: OsaConfidence | null;
-  locationRadiusM?: string;
-  locationFootprint?: LocationFootprint | null;
   eventDate: string;
   eventTime: string;
-  extraTimes?: EventTimeDraft[];
   proof: string | null;
-  proofPoints?: ProofPointDraft[];
-  topics?: string[];
-  license?: string;
   tagIds: string[];
   conflictIds: string[];
-  sourceCount?: number;
 }
 
 /** Whether saving would file a version that differs from the one on screen. The server
@@ -633,60 +588,12 @@ export function hasVersionChanges(
   state: EventVersionFormState
 ): boolean {
   if (state.sourcesMoved) return true;
-  const sourceCount = state.sourceCount ?? geo.sources.length;
-  const sourceIdAt = (idx: number | null | undefined) =>
-    idx !== null && idx !== undefined ? (geo.sources[idx]?.id ?? null) : null;
-  const hasExtraTimes =
-    state.extraTimes !== undefined &&
-    (state.extraTimes.some((t) => t.value.trim().length > 0) ||
-      secondaryEventTimes(geo).length > 0);
-  const candidateTimes = hasExtraTimes
-    ? buildEventTimesPayload(state.eventDate, state.eventTime, state.extraTimes!, sourceCount).map(
-        (t, i) => ({
-          id: `cand-t-${i}`,
-          role: t.role,
-          value: t.value,
-          confidence: t.confidence ?? null,
-          source_id: t.source_id ?? sourceIdAt(t.source_index),
-        }),
-      )
-    : geo.times;
-  const hasProofPointEdits =
-    state.proofPoints !== undefined &&
-    (state.proofPoints.length > 0 || (geo.proof_points?.length ?? 0) > 0);
-  const candidateProofPoints = hasProofPointEdits
-    ? buildProofPointsPayload(state.proofPoints!, sourceCount).map((p, i) => ({
-        id: `cand-pp-${i}`,
-        role: p.role,
-        lat: p.lat,
-        lng: p.lng,
-        label: p.label ?? null,
-        confidence: p.confidence ?? null,
-        source_id: p.source_id ?? sourceIdAt(p.source_index),
-      }))
-    : geo.proof_points;
   const candidate: EventDetail = {
     ...geo,
     title: state.title.trim(),
     coords: parsePair(state.lat, state.lng),
-    location_confidence:
-      state.locationConfidence !== undefined
-        ? state.locationConfidence
-        : (geo.location_confidence ?? null),
-    location_radius_m:
-      state.locationRadiusM !== undefined
-        ? parsePositiveRadius(state.locationRadiusM)
-        : (geo.location_radius_m ?? null),
-    location_footprint:
-      state.locationFootprint !== undefined
-        ? state.locationFootprint
-        : (geo.location_footprint ?? null),
     occurred_date: state.eventDate || null,
     occurred_time: state.eventTime || null,
-    times: candidateTimes,
-    proof_points: candidateProofPoints,
-    topics: state.topics !== undefined ? state.topics : (geo.topics ?? []),
-    license: state.license !== undefined ? state.license.trim() || null : (geo.license ?? null),
     // Only the ids are compared, so the rest of each row is the loaded one.
     tags: state.tagIds.map((id) => ({ id })) as EventDetail["tags"],
     conflicts: state.conflictIds.map((id) => ({ id })) as EventDetail["conflicts"],

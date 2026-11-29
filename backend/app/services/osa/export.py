@@ -1,4 +1,4 @@
-"""OSA 0.3.0 document and ``.osa.zip`` export for events, cases, and filtered queries."""
+"""OSA 0.4.0 document and ``.osa.zip`` export for events, cases, sources, and filtered queries."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import importlib.metadata
 import json
 import logging
 import mimetypes
-import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -17,7 +16,8 @@ from urllib.parse import quote
 
 import osa
 from botocore.exceptions import ClientError
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
+from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.config import settings
@@ -25,12 +25,25 @@ from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict
 from app.models.event import STATUS_GEOLOCATED, Event
 from app.models.media import Media
-from app.models.source import Source
+from app.models.site import Site
+from app.models.source import EventSource, Source
+from app.models.tag import Tag
 from app.models.user import User
 from app.routers.events._common import DETAIL_LOADS, readable_events
-from app.schemas.osa import OSA_LICENSE_PATTERN, as_utc, time_value_from_occurred
+from app.schemas.osa import (
+    OSA_EXT_KEY_PATTERN,
+    OSA_LICENSE_PATTERN,
+    OSA_MIME_PATTERN,
+    OSA_SHA256_PATTERN,
+    OSA_TOOL_RE,
+    OSA_TOPIC_RE,
+    OSA_URL_PATTERN,
+    as_utc,
+    time_value_from_occurred,
+)
 from app.services import cases as cases_service
 from app.services import search as search_service
+from app.services import sites as sites_service
 from app.services import versions
 from app.services.event_filters import (
     EventFilters,
@@ -45,7 +58,7 @@ from app.services.sanitize import extract_image_srcs, safe_link_href
 from app.services.source_archive import provider_of as snapshot_provider
 from app.services.storage import content_type_of_key, get_storage, read_stored_bytes
 
-from .errors import EventNotExportableError, NoExportableEventsError
+from .errors import EventNotExportableError, NoExportableEventsError, SourceNotExportableError
 from .markdown import html_to_osa_markdown
 from .package import build_osa_zip
 
@@ -57,13 +70,6 @@ OSA_DOCUMENT_SCHEMA = f"{osa.SCHEMA_ROOT}document.schema.json"
 PRODUCER_TOOL = "vidit"
 MAX_EXPORT_EVENTS_JSON = 500
 MAX_EXPORT_EVENTS_ZIP = 100
-
-_EXT_KEY_RE = re.compile(r"^[a-z][a-z0-9_]*:")
-_MIME_RE = re.compile(r"^[a-z]+/[A-Za-z0-9][A-Za-z0-9.+_-]*$")
-_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_OSA_URL_RE = re.compile(r"^https?://[^\s/?#]+[^\s]*$")
-_OSA_TOPIC_RE = re.compile(r"^Q[1-9][0-9]*$")
-_OSA_TOOL_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 
 def _producer_version() -> str:
@@ -89,7 +95,7 @@ class ExportPayload:
 
 
 def format_instant(value: datetime) -> str:
-    """Format a datetime as an OSA 0.3.0 UTC RFC 3339 instant ending in ``Z``."""
+    """Format a datetime as an OSA 0.4.0 UTC RFC 3339 instant ending in ``Z``."""
     return as_utc(value).astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
@@ -97,9 +103,22 @@ def _valid_osa_url(value: str | None) -> str | None:
     cleaned = (value or "").strip()
     if not cleaned:
         return None
-    if not _OSA_URL_RE.fullmatch(cleaned) or safe_link_href(cleaned) is None:
+    if not OSA_URL_PATTERN.fullmatch(cleaned) or safe_link_href(cleaned) is None:
         return None
     return cleaned
+
+
+def _valid_osa_license(value: str | None) -> str | None:
+    cleaned = (value or "").strip()
+    return cleaned if cleaned and OSA_LICENSE_PATTERN.fullmatch(cleaned) else None
+
+
+def _export_tags(tags: Sequence[Tag]) -> list[str]:
+    return list(dict.fromkeys(t.name.strip() for t in tags if t.name.strip()))
+
+
+def _export_topics(topics: Sequence[str]) -> list[str]:
+    return list(dict.fromkeys(t for t in topics if OSA_TOPIC_RE.fullmatch(t)))
 
 
 def _public_frontend_base() -> str | None:
@@ -113,7 +132,7 @@ def _merge_extensions(
     if not isinstance(extensions, Mapping):
         return target
     for key, value in extensions.items():
-        if isinstance(key, str) and _EXT_KEY_RE.match(key) and key not in target:
+        if isinstance(key, str) and OSA_EXT_KEY_PATTERN.match(key) and key not in target:
             target[key] = value
     return target
 
@@ -137,7 +156,7 @@ def _media_mime(media: Media) -> str:
         content_type_of_key(media.storage_url),
         mimetypes.guess_type(media.original_filename or media.storage_url)[0],
     ):
-        if candidate and _MIME_RE.fullmatch(candidate):
+        if candidate and OSA_MIME_PATTERN.fullmatch(candidate):
             return candidate
     return "image/jpeg" if media.kind == "image" else "video/mp4"
 
@@ -148,13 +167,13 @@ def _serialize_media(
     media_index: dict[str, tuple[Media, str]],
 ) -> dict[str, Any] | None:
     sha256 = (media.sha256 or "").strip().lower()
-    if not _SHA256_RE.fullmatch(sha256):
+    if not OSA_SHA256_PATTERN.fullmatch(sha256):
         return None
     mime = _media_mime(media)
     entry: dict[str, Any] = {"sha256": sha256, "mime": mime}
     if media.original_sha256:
         orig = media.original_sha256.strip().lower()
-        if _SHA256_RE.fullmatch(orig):
+        if OSA_SHA256_PATTERN.fullmatch(orig):
             entry["original_sha256"] = orig
     if media.original_filename and media.original_filename.strip():
         entry["filename"] = media.original_filename.strip()
@@ -163,14 +182,14 @@ def _serialize_media(
         entry["url"] = media_url
     if media.credit and media.credit.strip():
         entry["credit"] = media.credit.strip()
-    if media.license and OSA_LICENSE_PATTERN.fullmatch(media.license.strip()):
-        entry["license"] = media.license.strip()
+    if lic := _valid_osa_license(media.license):
+        entry["license"] = lic
     media_index.setdefault(sha256, (media, mime))
     return entry
 
 
 def _serialize_origin(tool: str | None, url: str | None) -> dict[str, Any] | None:
-    if not tool or not _OSA_TOOL_RE.fullmatch(tool):
+    if not tool or not OSA_TOOL_RE.fullmatch(tool):
         return None
     entry: dict[str, Any] = {"tool": tool}
     valid_url = _valid_osa_url(url)
@@ -236,11 +255,10 @@ def _serialize_source(
         entry["publisher"] = publisher
     if source.title and source.title.strip():
         entry["title"] = source.title.strip()[:255]
-    tag_names = list(dict.fromkeys(t.name.strip() for t in source.tags if t.name.strip()))
-    if tag_names:
+    if tag_names := _export_tags(source.tags):
         entry["tags"] = tag_names
-    if source.license and OSA_LICENSE_PATTERN.fullmatch(source.license.strip()):
-        entry["license"] = source.license.strip()
+    if lic := _valid_osa_license(source.license):
+        entry["license"] = lic
     origin = _serialize_origin(source.origin_tool, source.origin_url)
     if origin is not None:
         entry["origin"] = origin
@@ -402,14 +420,12 @@ def _serialize_event(
         entry["withdrawn"] = withdrawn
     if proof:
         entry["proof"] = proof
-    topics = list(dict.fromkeys(t for t in event.topics if _OSA_TOPIC_RE.fullmatch(t)))
-    if topics:
+    if topics := _export_topics(event.topics):
         entry["topics"] = topics
-    tags = list(dict.fromkeys(t.name.strip() for t in event.tags if t.name.strip()))
-    if tags:
+    if tags := _export_tags(event.tags):
         entry["tags"] = tags
-    if event.license and OSA_LICENSE_PATTERN.fullmatch(event.license.strip()):
-        entry["license"] = event.license.strip()
+    if lic := _valid_osa_license(event.license):
+        entry["license"] = lic
     origin = _serialize_origin(event.origin_tool, event.origin_url)
     if origin is not None:
         entry["origin"] = origin
@@ -420,9 +436,10 @@ def build_osa_document(
     *,
     events: Sequence[Event] = (),
     cases: Sequence[tuple[Case, Sequence[Event]]] = (),
+    sources: Sequence[Source] = (),
     created_at: datetime | None = None,
 ) -> tuple[dict[str, Any], dict[str, tuple[Media, str]]]:
-    """Assemble and validate an OSA 0.3.0 document from loaded ORM records."""
+    """Assemble and validate an OSA 0.4.0 document from loaded ORM records."""
     frontend_base = _public_frontend_base()
     media_index: dict[str, tuple[Media, str]] = {}
     sources_by_id: dict[str, dict[str, Any]] = {}
@@ -446,6 +463,11 @@ def build_osa_document(
 
     for event in events:
         _add_event(event)
+
+    for source in sources:
+        src_doc = _serialize_source(source, media_index=media_index)
+        if src_doc is not None:
+            sources_by_id.setdefault(src_doc["id"], src_doc)
 
     for case, case_events in cases:
         case_event_refs: list[dict[str, Any]] = []
@@ -485,14 +507,12 @@ def build_osa_document(
             case_entry["authors"] = [_author_entry(case.owner, frontend_base=frontend_base)]
         if case.created_at is not None:
             case_entry["created_at"] = format_instant(case.created_at)
-        topics = list(dict.fromkeys(t for t in case.topics if _OSA_TOPIC_RE.fullmatch(t)))
-        if topics:
+        if topics := _export_topics(case.topics):
             case_entry["topics"] = topics
-        tags = list(dict.fromkeys(t.name.strip() for t in case.tags if t.name.strip()))
-        if tags:
+        if tags := _export_tags(case.tags):
             case_entry["tags"] = tags
-        if case.license and OSA_LICENSE_PATTERN.fullmatch(case.license.strip()):
-            case_entry["license"] = case.license.strip()
+        if lic := _valid_osa_license(case.license):
+            case_entry["license"] = lic
         origin = _serialize_origin(case.origin_tool, case.origin_url)
         if origin is not None:
             case_entry["origin"] = origin
@@ -573,6 +593,101 @@ def _can_export_event(event: Event, viewer: User | None) -> bool:
     return event.status == STATUS_GEOLOCATED or is_owner or is_admin
 
 
+def _can_export_source(db: Session, source: Source, viewer: User | None) -> bool:
+    if viewer is not None and viewer.is_admin:
+        return True
+
+    event_public = and_(
+        *visible_events(),
+        Event.status == STATUS_GEOLOCATED,
+        Event.withdrawn_at.is_(None),
+    )
+    event_cond = (
+        or_(event_public, and_(*visible_events(), credited_to([viewer.id])))
+        if viewer is not None
+        else event_public
+    )
+    if (
+        db.query(EventSource.event_id)
+        .join(Event, Event.id == EventSource.event_id)
+        .filter(EventSource.source_id == source.id, event_cond)
+        .first()
+        is not None
+    ):
+        return True
+
+    case_public = and_(*cases_service.visible_cases())
+    case_cond = (
+        or_(
+            case_public,
+            and_(
+                Case.hidden_at.is_(None),
+                Case.deleted_at.is_(None),
+                Case.owner_id == viewer.id,
+            ),
+        )
+        if viewer is not None
+        else case_public
+    )
+    if (
+        db.query(CaseSource.case_id)
+        .join(Case, Case.id == CaseSource.case_id)
+        .filter(CaseSource.source_id == source.id, case_cond)
+        .first()
+        is not None
+    ):
+        return True
+
+    if source.site_id is not None:
+        site_q = db.query(Site.id).filter(Site.id == source.site_id)
+        site_owner = (
+            and_(Site.hidden_at.is_(None), Site.owner_id == viewer.id)
+            if viewer is not None
+            else None
+        )
+        if source.removed_at is None:
+            site_public = and_(*sites_service.visible_sites())
+            site_q = site_q.filter(
+                or_(site_public, site_owner) if site_owner is not None else site_public
+            )
+        elif site_owner is not None:
+            site_q = site_q.filter(site_owner)
+        else:
+            return False
+        return site_q.first() is not None
+
+    return False
+
+
+def export_source_osa(
+    db: Session,
+    *,
+    source_id: uuid.UUID,
+    viewer: User | None,
+    fmt: OsaExportFormat,
+) -> ExportPayload | None:
+    """Export one source as OSA 0.4.0 JSON or ZIP. Returns ``None`` when not found or hidden."""
+    source = (
+        db.query(Source)
+        .options(selectinload(Source.links), selectinload(Source.tags), selectinload(Source.media))
+        .filter(Source.id == source_id)
+        .first()
+    )
+    if source is None or not _can_export_source(db, source, viewer):
+        return None
+    if not source.links and source.media is None:
+        raise SourceNotExportableError(
+            "Source cannot be exported to OSA without at least one link or media file."
+        )
+    try:
+        document, media_index = build_osa_document(sources=[source])
+    except osa.ValidationError as exc:
+        raise SourceNotExportableError(
+            "Source cannot be exported to OSA without at least one valid link or media file."
+        ) from exc
+    return _encode_export(document, media_index, fmt=fmt, stem=f"source-{source.id}")
+
+
 def export_single_event(
     db: Session,
     *,
@@ -580,7 +695,7 @@ def export_single_event(
     viewer: User | None,
     fmt: OsaExportFormat,
 ) -> ExportPayload | None:
-    """Export one event as OSA 0.3.0 JSON or ZIP. Returns ``None`` when not found or hidden."""
+    """Export one event as OSA 0.4.0 JSON or ZIP. Returns ``None`` when not found or hidden."""
     event = (
         db.query(Event)
         .options(*DETAIL_LOADS)
@@ -609,7 +724,7 @@ def export_single_case(
     viewer: User | None,
     fmt: OsaExportFormat,
 ) -> ExportPayload:
-    """Export one case, its exportable events, and its collected sources as OSA 0.3.0."""
+    """Export one case, its exportable events, and its collected sources as OSA 0.4.0."""
     resolved = cases_service.resolve_case(db, case_id=case_id, viewer=viewer)
     case = (
         db.query(Case)
@@ -644,6 +759,19 @@ def export_single_case(
     return _encode_export(document, media_index, fmt=fmt, stem=f"case-{case.id}")
 
 
+def _filter_viewer_exportable(query: SAQuery[Event], viewer: User | None) -> SAQuery[Event]:
+    if viewer is None:
+        return query.filter(Event.status == STATUS_GEOLOCATED, Event.withdrawn_at.is_(None))
+    if viewer.is_admin:
+        return query
+    return query.filter(
+        or_(
+            (Event.status == STATUS_GEOLOCATED) & Event.withdrawn_at.is_(None),
+            credited_to([viewer.id]),
+        )
+    )
+
+
 def export_filtered_events(
     db: Session,
     *,
@@ -656,7 +784,7 @@ def export_filtered_events(
     viewer: User | None,
     fmt: OsaExportFormat,
 ) -> ExportPayload:
-    """Export a filtered or id-selected set of events as OSA 0.3.0 JSON or ZIP."""
+    """Export a filtered or id-selected set of events as OSA 0.4.0 JSON or ZIP."""
     validate_status_filter(status)
     cap = MAX_EXPORT_EVENTS_ZIP if fmt == "zip" else MAX_EXPORT_EVENTS_JSON
 
@@ -664,15 +792,6 @@ def export_filtered_events(
     if ids:
         unique_ids = list(dict.fromkeys(ids))[:cap]
         query = query.filter(Event.id.in_(unique_ids), *readable_events(viewer))
-        if viewer is None:
-            query = query.filter(Event.status == STATUS_GEOLOCATED, Event.withdrawn_at.is_(None))
-        elif not viewer.is_admin:
-            query = query.filter(
-                or_(
-                    (Event.status == STATUS_GEOLOCATED) & Event.withdrawn_at.is_(None),
-                    credited_to([viewer.id]),
-                )
-            )
     else:
         applied = EventFilters(
             status=status,
@@ -692,19 +811,7 @@ def export_filtered_events(
             has_coords=filters.has_coords,
         )
         query = applied.apply(query, view="located")
-        if viewer is None or not viewer.is_admin:
-            if viewer is None:
-                query = query.filter(
-                    Event.status == STATUS_GEOLOCATED,
-                    Event.withdrawn_at.is_(None),
-                )
-            else:
-                query = query.filter(
-                    or_(
-                        (Event.status == STATUS_GEOLOCATED) & Event.withdrawn_at.is_(None),
-                        credited_to([viewer.id]),
-                    )
-                )
+    query = _filter_viewer_exportable(query, viewer)
 
     if bbox:
         query = query.filter(bbox_predicate(parse_bbox(bbox)))
@@ -717,7 +824,7 @@ def export_filtered_events(
         else:
             raise NoExportableEventsError("No exportable events match the query.")
 
-    # Only pull events that can produce an OSA 0.3.0 event (coordinates + at least one source).
+    # Only pull events that can produce an OSA 0.4.0 event (coordinates + at least one source).
     query = query.filter(
         *visible_events()
         if viewer is None or not viewer.is_admin

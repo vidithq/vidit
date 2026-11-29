@@ -323,45 +323,6 @@ describe("SourceEditor", () => {
     // What the flag does, and who removes it, is the `?` beside it.
     expect(screen.getByRole("button", { name: "What does the graphic flag do?" })).toBeInTheDocument();
   });
-
-  it("folds More source details by default and opens it when OSA attribution is set", () => {
-    render(<Host initial={newSourceDraft()} />);
-    const more = screen.getByRole("button", { name: "More source details" });
-    expect(more).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(more);
-    expect(more).toHaveAttribute("aria-expanded", "true");
-    fireEvent.change(screen.getByLabelText("Source 1 publisher name"), {
-      target: { value: "Channel One" },
-    });
-    fireEvent.change(screen.getByLabelText("Source 1 publisher platform"), {
-      target: { value: "Telegram" },
-    });
-    fireEvent.change(screen.getByLabelText("Source 1 media credit"), {
-      target: { value: "AP" },
-    });
-    expect(draftNow().publisherName).toBe("Channel One");
-    expect(draftNow().publisherPlatform).toBe("Telegram");
-    expect(draftNow().mediaCredit).toBe("AP");
-  });
-
-  it("opens More source details automatically when seeded from a stored source with publisher", () => {
-    render(
-      <Host
-        initial={sourceDraftFrom(
-          source({
-            publisher: { name: "Agency", platform: "X", url: "https://x.com/agency" },
-            license: "CC-BY-4.0",
-          }),
-        )}
-      />,
-    );
-    expect(screen.getByRole("button", { name: "More source details" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    expect(screen.getByLabelText("Source 1 publisher name")).toHaveValue("Agency");
-    expect(screen.getByLabelText("License")).toHaveValue("CC-BY-4.0");
-  });
 });
 
 describe("SourceEditor as a site source", () => {

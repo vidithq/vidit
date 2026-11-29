@@ -1,5 +1,8 @@
+"use client";
+
 import { CoordinateValue } from "@/components/event/CoordinateActions";
 import { EVENT_SECTIONS } from "@/components/event/EventLayout";
+import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { OsaLicenseValue } from "@/components/osa/OsaMetadata";
 import { ArchivedCopies, linkDescription } from "@/components/sources/ArchivedCopies";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
@@ -14,6 +17,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 import { formatInstant, formatInstantOrDate, parseHttp, safeHostname } from "@/lib/format";
+import { downloadSourceOsa } from "@/lib/osa";
 import {
   captureDeviceLabel,
   isEvidenceRole,
@@ -24,6 +28,9 @@ import {
 } from "@/lib/sources";
 
 import { SourcesRow } from "./SourcesRow";
+
+// Historical version snapshots assign synthetic `v<N>-<index>` ids rather than persisted source ids.
+const SNAPSHOT_SOURCE_ID_RE = /^v\d+-\d+$/;
 
 /**
  * One source of an event on a reading surface, read like the event's Details card: its file
@@ -86,10 +93,28 @@ export function SourceBlock({
       </section>
     );
   }
+  const canExport =
+    Boolean(source.id) &&
+    !SNAPSHOT_SOURCE_ID_RE.test(source.id) &&
+    (source.links.length > 0 || source.media !== null);
+  const exportAction = canExport ? (
+    <OsaExportMenu
+      iconOnly
+      label={`Export ${name}`}
+      onExport={(format) => downloadSourceOsa(source.id, format)}
+    />
+  ) : null;
+  const headerActions =
+    exportAction || actions ? (
+      <>
+        {exportAction}
+        {actions}
+      </>
+    ) : null;
   return (
     <DetailCard
       label={name}
-      header={actions && <SourceHeader name={name} actions={actions} />}
+      header={headerActions && <SourceHeader name={name} actions={headerActions} />}
       lead={file}
       leadBeside={wide}
       className={className}

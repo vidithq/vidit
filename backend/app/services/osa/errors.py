@@ -1,4 +1,4 @@
-"""Typed errors for OSA 0.3.0 export and import."""
+"""Typed errors for OSA 0.4.0 export and import."""
 
 from __future__ import annotations
 
@@ -14,6 +14,11 @@ class OsaError(CodedError):
 
 class EventNotExportableError(OsaError):
     code = "event_not_exportable"
+    status_code = 422
+
+
+class SourceNotExportableError(OsaError):
+    code = "source_not_exportable"
     status_code = 422
 
 

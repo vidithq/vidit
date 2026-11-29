@@ -1,4 +1,4 @@
-"""OSA 0.3.0 JSON and ``.osa.zip`` package validation, reading, and assembly."""
+"""OSA 0.4.0 JSON and ``.osa.zip`` package validation, reading, and assembly."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import Any
 
 import osa
 
+from app.schemas.osa import OSA_SHA256_PATTERN
 from app.services.storage import safe_storage_extension
 
 from .errors import InvalidOsaArchiveError, InvalidOsaDocumentError, OsaArchiveTooLargeError
@@ -24,13 +25,12 @@ MAX_OSA_ZIP_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 MAX_OSA_ZIP_FILES = 500
 _MAX_ZIP_COMPRESSION_RATIO = 100
 _MIN_RATIO_CHECK_BYTES = 1024 * 1024
-_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _ZIP_MAGIC = b"PK\x03\x04"
 
 
 @dataclass(frozen=True)
 class ParsedOsaInput:
-    """Validated OSA 0.3.0 document and any verified file bytes bundled under ``files/``."""
+    """Validated OSA 0.4.0 document and any verified file bytes bundled under ``files/``."""
 
     document: dict[str, Any]
     files: dict[str, bytes]
@@ -45,7 +45,7 @@ def _format_validation_error(err: osa.ValidationError) -> dict[str, Any]:
 
 
 def validate_osa_document(document: Any) -> dict[str, Any]:
-    """Validate ``document`` against OSA 0.3.0 and raise :class:`InvalidOsaDocumentError`."""
+    """Validate ``document`` against OSA 0.4.0 and raise :class:`InvalidOsaDocumentError`."""
     errors = [_format_validation_error(err) for err in osa.iter_errors(document)]
     if errors:
         raise InvalidOsaDocumentError(errors[0]["message"], errors=errors)
@@ -55,7 +55,7 @@ def validate_osa_document(document: Any) -> dict[str, Any]:
 
 
 def read_osa_json_bytes(raw: bytes) -> ParsedOsaInput:
-    """Parse and strictly validate a raw UTF-8 OSA 0.3.0 JSON document."""
+    """Parse and strictly validate a raw UTF-8 OSA 0.4.0 JSON document."""
     if len(raw) > MAX_OSA_JSON_BYTES:
         raise OsaArchiveTooLargeError(
             f"OSA JSON document exceeds the {MAX_OSA_JSON_BYTES} byte limit"
@@ -156,7 +156,7 @@ def read_osa_zip_bytes(raw: bytes) -> ParsedOsaInput:
             if info.filename == osa.PACKAGE_DOCUMENT:
                 continue
             digest = info.filename.removeprefix("files/").split(".", 1)[0]
-            if _SHA256_RE.fullmatch(digest):
+            if OSA_SHA256_PATTERN.fullmatch(digest):
                 files[digest] = archive.read(info)
     return ParsedOsaInput(document=document, files=files)
 
@@ -180,7 +180,7 @@ def build_osa_zip(
     document: Mapping[str, Any],
     media_bytes: Mapping[str, tuple[bytes, str]],
 ) -> bytes:
-    """Package a validated OSA 0.3.0 document and verified media blobs into a ``.osa.zip``.
+    """Package a validated OSA 0.4.0 document and verified media blobs into a ``.osa.zip``.
 
     ``media_bytes`` maps expected lowercase hex ``sha256`` to ``(data, mime)``. Entries whose
     bytes do not match their declared digest are omitted so the package stays valid.

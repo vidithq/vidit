@@ -31,14 +31,6 @@ export { BULK_ADD_MAX_EVENTS, CASE_DESCRIPTION_MAX_LEN };
 export type Case = components["schemas"]["CaseRead"];
 export type CaseDetail = components["schemas"]["CaseDetail"];
 
-/** Optional OSA 0.3.0 classification and metadata fields written on case create or update. */
-export interface CaseWriteMeta {
-  tagIds?: string[];
-  conflictIds?: string[];
-  topics?: string[];
-  license?: string | null;
-}
-
 /** Sanitized HTML like an event's proof body, minus images. A read carries it beside
  *  `description_text`, its plain-text projection. */
 export type CaseDescription = Case["description"];
@@ -214,27 +206,16 @@ export async function searchPickableEvents(
   };
 }
 
-function caseMetaBody(meta?: CaseWriteMeta) {
-  if (!meta) return {};
-  return {
-    ...(meta.tagIds !== undefined && { tag_ids: meta.tagIds }),
-    ...(meta.conflictIds !== undefined && { conflict_ids: meta.conflictIds }),
-    ...(meta.topics !== undefined && { topics: meta.topics }),
-    ...(meta.license !== undefined && { license: meta.license }),
-  };
-}
-
 /** Open a case with a required title and description. `eventIds` rides the create so
  *  one refusal rolls back the whole transaction, never a partly filled case. */
 export function createCase(
   title: string,
   description: CaseDescription,
   eventIds: string[] = [],
-  meta?: CaseWriteMeta,
 ): Promise<Case> {
   return apiFetch<Case>("/cases", {
     method: "POST",
-    body: JSON.stringify({ title, description, event_ids: eventIds, ...caseMetaBody(meta) }),
+    body: JSON.stringify({ title, description, event_ids: eventIds }),
   });
 }
 
@@ -243,11 +224,10 @@ export function updateCase(
   id: string,
   title: string,
   description: CaseDescription,
-  meta?: CaseWriteMeta,
 ): Promise<Case> {
   return apiFetch<Case>(`/cases/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: JSON.stringify({ title, description, ...caseMetaBody(meta) }),
+    body: JSON.stringify({ title, description }),
   });
 }
 

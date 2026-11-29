@@ -1,4 +1,4 @@
-"""OSA 0.3.0 document and ``.osa.zip`` import into Vidit."""
+"""OSA 0.4.0 document and ``.osa.zip`` import into Vidit."""
 
 from __future__ import annotations
 
@@ -106,6 +106,34 @@ def _trimmed(value: str | None, max_len: int | None = None) -> str | None:
     if not cleaned:
         return None
     return cleaned[:max_len] if max_len is not None else cleaned
+
+
+def _parse_origin(doc: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    origin = doc.get("origin")
+    if isinstance(origin, Mapping):
+        return str(origin["tool"]), _trimmed(origin.get("url"))
+    return None, None
+
+
+def _parse_withdrawn(doc: Mapping[str, Any]) -> tuple[datetime | None, str | None]:
+    withdrawn = doc.get("withdrawn")
+    if isinstance(withdrawn, Mapping):
+        return (
+            _parse_instant(str(withdrawn["at"])),
+            _trimmed(str(withdrawn["reason"])) or "Withdrawn",
+        )
+    return None, None
+
+
+def _event_source_refs(ev_doc: Mapping[str, Any]) -> set[str]:
+    refs = {ref["id"] for ref in ev_doc.get("sources", [])}
+    for time_doc in ev_doc.get("time", []):
+        if "source" in time_doc:
+            refs.add(time_doc["source"])
+    for pt_doc in ev_doc.get("proof", {}).get("points", []):
+        if "source" in pt_doc:
+            refs.add(pt_doc["source"])
+    return refs
 
 
 def _get_or_create_tags(db: Session, names: Sequence[str], *, cache: dict[str, Tag]) -> list[Tag]:
@@ -357,7 +385,7 @@ async def import_osa_payload(
     current_user: User,
     conflict_id: uuid.UUID | None = None,
 ) -> OsaImportResult:
-    """Import a validated OSA 0.3.0 document (and optional package media) for ``current_user``."""
+    """Import a validated OSA 0.4.0 document (and optional package media) for ``current_user``."""
     document = parsed.document
     package_files = parsed.files
     warnings: list[str] = []
@@ -384,9 +412,11 @@ async def import_osa_payload(
         else {}
     )
 
-    # Decide create vs update vs skip up front so a skipped record never mutates its sources.
+    # Decide create vs update vs skip up front so skipped records never mutate their sources,
+    # while standalone sources (referenced by no event or case) still import cleanly.
     event_plans: list[tuple[int, dict[str, Any], Event | None, bool]] = []
     active_source_ids: set[str] = set()
+    skipped_source_ids: set[str] = set()
     for index, ev_doc in enumerate(document.get("events", [])):
         event_uuid = uuid.UUID(ev_doc["id"])
         incoming_updated_at = _parse_instant(ev_doc["updated_at"])
@@ -397,15 +427,8 @@ async def import_osa_payload(
             if incoming_updated_at <= existing_updated_at:
                 skip = True
         event_plans.append((index, ev_doc, existing, skip))
-        if not skip:
-            for ref in ev_doc.get("sources", []):
-                active_source_ids.add(ref["id"])
-            for time_doc in ev_doc.get("time", []):
-                if "source" in time_doc:
-                    active_source_ids.add(time_doc["source"])
-            for pt_doc in ev_doc.get("proof", {}).get("points", []):
-                if "source" in pt_doc:
-                    active_source_ids.add(pt_doc["source"])
+        refs = _event_source_refs(ev_doc)
+        (skipped_source_ids if skip else active_source_ids).update(refs)
 
     case_plans: list[tuple[dict[str, Any], Case | None, bool]] = []
     for case_doc in document.get("cases", []):
@@ -418,9 +441,10 @@ async def import_osa_payload(
             if incoming_updated_at <= existing_updated_at:
                 skip_case = True
         case_plans.append((case_doc, existing_case, skip_case))
-        if not skip_case:
-            for ref in case_doc.get("sources", []):
-                active_source_ids.add(ref["id"])
+        refs = {ref["id"] for ref in case_doc.get("sources", [])}
+        (skipped_source_ids if skip_case else active_source_ids).update(refs)
+
+    skipped_only_source_ids = skipped_source_ids - active_source_ids
 
     event_counts = OsaImportCounts()
     case_counts = OsaImportCounts()
@@ -436,7 +460,7 @@ async def import_osa_payload(
             src_id_str = src_doc["id"]
             src_uuid = uuid.UUID(src_id_str)
             existing_src = _find_reusable_source(db, source_uuid=src_uuid, owner_id=current_user.id)
-            if src_id_str not in active_source_ids:
+            if src_id_str in skipped_only_source_ids:
                 if existing_src is not None:
                     sources_reused += 1
                     source_map[src_id_str] = existing_src
@@ -468,13 +492,7 @@ async def import_osa_payload(
                 source.publisher_platform = None
                 source.publisher_url = None
             source.license = _trimmed(src_doc.get("license"), SOURCE_LICENSE_MAX_LENGTH)
-            origin = src_doc.get("origin")
-            if isinstance(origin, Mapping):
-                source.origin_tool = str(origin["tool"])
-                source.origin_url = _trimmed(origin.get("url"))
-            else:
-                source.origin_tool = None
-                source.origin_url = None
+            source.origin_tool, source.origin_url = _parse_origin(src_doc)
             source.osa_extensions = extract_extensions(src_doc)
             source.tags = _get_or_create_tags(db, src_doc.get("tags", []), cache=tag_cache)
 
@@ -618,19 +636,8 @@ async def import_osa_payload(
                 )
                 proof_html = f"{proof_html}{img_tags}"
 
-            origin = ev_doc.get("origin")
-            origin_tool = str(origin["tool"]) if isinstance(origin, Mapping) else None
-            origin_url = _trimmed(origin.get("url")) if isinstance(origin, Mapping) else None
-
-            withdrawn = ev_doc.get("withdrawn")
-            withdrawn_at = (
-                _parse_instant(str(withdrawn["at"])) if isinstance(withdrawn, Mapping) else None
-            )
-            withdrawn_reason = (
-                (_trimmed(str(withdrawn["reason"])) or "Withdrawn")
-                if isinstance(withdrawn, Mapping)
-                else None
-            )
+            origin_tool, origin_url = _parse_origin(ev_doc)
+            withdrawn_at, withdrawn_reason = _parse_withdrawn(ev_doc)
 
             times_doc = list(ev_doc.get("time", []))
             first_occurred = next(
@@ -824,19 +831,8 @@ async def import_osa_payload(
                 topics, by_qid=conflicts_by_qid, extra_conflict=None
             )
 
-            origin = case_doc.get("origin")
-            origin_tool = str(origin["tool"]) if isinstance(origin, Mapping) else None
-            origin_url = _trimmed(origin.get("url")) if isinstance(origin, Mapping) else None
-
-            withdrawn = case_doc.get("withdrawn")
-            withdrawn_at = (
-                _parse_instant(str(withdrawn["at"])) if isinstance(withdrawn, Mapping) else None
-            )
-            withdrawn_reason = (
-                (_trimmed(str(withdrawn["reason"])) or "Withdrawn")
-                if isinstance(withdrawn, Mapping)
-                else None
-            )
+            origin_tool, origin_url = _parse_origin(case_doc)
+            withdrawn_at, withdrawn_reason = _parse_withdrawn(case_doc)
 
             if existing_case is not None:
                 case = existing_case

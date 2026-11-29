@@ -1,4 +1,4 @@
-"""Pure-Python unit tests for OSA 0.3.0 Markdown conversion, export assembly, and ZIP packaging."""
+"""Pure-Python unit tests for OSA 0.4.0 Markdown conversion, export assembly, and ZIP packaging."""
 
 from __future__ import annotations
 
@@ -352,7 +352,7 @@ def test_build_osa_document_case_with_uncited_source_and_empty_case():
     assert doc["cases"][0]["description"] == "Notes on **leads**."
     assert doc["cases"][0]["vidit:board"] == "north"
 
-    # Completely empty case (no events, no sources) is also valid in OSA 0.3.0.
+    # Completely empty case (no events, no sources) is also valid in OSA 0.4.0.
     empty_case = SimpleNamespace(**{**case.__dict__, "case_sources": [], "description": ""})
     empty_doc, _ = build_osa_document(cases=[(empty_case, [])], created_at=_NOW)
     osa.validate(empty_doc)
@@ -360,6 +360,44 @@ def test_build_osa_document_case_with_uncited_source_and_empty_case():
     assert empty_doc["sources"] == []
     assert "events" not in empty_doc["cases"][0]
     assert "sources" not in empty_doc["cases"][0]
+
+
+def test_build_osa_document_standalone_source_and_zip_round_trip():
+    media_bytes = b"standalone-clip-bytes"
+    src_media = _fake_media(media_bytes, filename="clip.jpg")
+    src = _fake_source(
+        osa_id=uuid.uuid4(),
+        media=src_media,
+        extensions={"azimut:source_tag": "raw"},
+    )
+
+    doc, media_index = build_osa_document(sources=[src], created_at=_NOW)
+    osa.validate(doc)
+
+    assert doc["$schema"] == "https://open-geolocation.org/osa/schemas/0.4.0/document.schema.json"
+    assert doc["events"] == []
+    assert "cases" not in doc
+    assert len(doc["sources"]) == 1
+    assert doc["sources"][0]["id"] == str(src.osa_id)
+    assert doc["sources"][0]["azimut:source_tag"] == "raw"
+    assert set(media_index.keys()) == {src_media.sha256}
+
+    parsed_json = read_osa_json_bytes(json.dumps(doc).encode("utf-8"))
+    assert parsed_json.document["events"] == []
+    assert len(parsed_json.document["sources"]) == 1
+
+    zip_bytes = build_osa_zip(doc, {src_media.sha256: (media_bytes, "image/jpeg")})
+    pkg_doc = osa.read_package(io.BytesIO(zip_bytes))
+    assert pkg_doc["events"] == []
+    assert pkg_doc["sources"][0]["id"] == str(src.osa_id)
+    parsed_zip = read_osa_zip_bytes(zip_bytes)
+    assert parsed_zip.files == {src_media.sha256: media_bytes}
+
+    # A source with neither links nor media fails validation as an empty document.
+    bare_source = _fake_source(url=None, media=None)
+    with pytest.raises(osa.ValidationError) as exc_info:
+        build_osa_document(sources=[bare_source], created_at=_NOW)
+    assert exc_info.value.validator == "osa_empty_document"
 
 
 # ── Package handling & safety ────────────────────────────────────────────────
