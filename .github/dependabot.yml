@@ -1,6 +1,6 @@
 # Dependabot configuration.
 #
-# Without this file, Dependabot only opens **security** PRs — the ones triggered
+# Without this file, Dependabot only opens **security** PRs: the ones triggered
 # by a newly-published GHSA against a dep we resolve to. Routine version drift
 # (a minor / patch release that didn't ship a CVE) accumulates silently between
 # the security PRs and is only caught reactively when something does explode.
@@ -13,13 +13,13 @@
 #      `@sentry/*`, `@blocknote/*`, `@typescript-eslint/*`, `@types/*`, and the
 #      `next` family each consolidate into a single PR. Everything else
 #      groups into a `minor-and-patch` catch-all. Major bumps stay
-#      individual on purpose — those are the ones worth reviewing
+#      individual on purpose: those are the ones worth reviewing
 #      one-at-a-time.
 #   3. A `github-actions` ecosystem (Monday-batched, with a similar
 #      `minor-and-patch` group) so SHA-pinned action versions in
 #      `.github/workflows/*.yml` don't drift away from upstream patches.
 #
-# Schedule is Monday morning UTC across the board so the week's drift lands
+# Schedule is Monday morning Europe/Paris across the board so the week's drift lands
 # in one PR storm rather than rolling through Tuesday-Friday standups.
 #
 # Every ecosystem sets a `cooldown`: a version update waits after a release
@@ -43,7 +43,7 @@ updates:
       timezone: "Europe/Paris"
     open-pull-requests-limit: 5
     commit-message:
-      prefix: "chore(deps)"
+      prefix: "chore"
       include: "scope"
     cooldown:
       semver-major-days: 7
@@ -62,7 +62,7 @@ updates:
       timezone: "Europe/Paris"
     open-pull-requests-limit: 5
     commit-message:
-      prefix: "chore(deps)"
+      prefix: "chore"
       include: "scope"
     cooldown:
       semver-major-days: 7
@@ -102,7 +102,7 @@ updates:
       timezone: "Europe/Paris"
     open-pull-requests-limit: 5
     commit-message:
-      prefix: "chore(deps)"
+      prefix: "chore"
       include: "scope"
     cooldown:
       default-days: 7
