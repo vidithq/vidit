@@ -108,8 +108,8 @@ export function ShareControl({
               busy={exporter.busy}
               error={exporter.error}
               onSelect={(format) => void exporter.run(format, close)}
-              jsonLabel="Export OSA JSON (.osa.json)"
-              zipLabel="Export OSA package (.osa.zip)"
+              jsonLabel="Export OSA JSON"
+              zipLabel="Export OSA package"
             />
           </>
         )}

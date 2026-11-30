@@ -231,11 +231,11 @@ describe("CasePage", () => {
     await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
-    fireEvent.click(screen.getByRole("button", { name: "Export OSA JSON (.osa.json)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export OSA JSON" }));
     await waitFor(() => expect(downloadCaseOsa).toHaveBeenCalledWith("c1", "json"));
 
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
-    fireEvent.click(screen.getByRole("button", { name: "Export OSA package (.osa.zip)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export OSA package" }));
     await waitFor(() => expect(downloadCaseOsa).toHaveBeenCalledWith("c1", "zip"));
   });
 
@@ -277,13 +277,13 @@ describe("CasePage", () => {
     expect(
       [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
     ).toEqual(["Share", "Report"]);
-    expect(screen.queryByRole("button", { name: "Drop this case" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete this case" })).not.toBeInTheDocument();
     for (const name of ["Edit this case", "Your geolocations"]) {
       expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
     }
   });
 
-  it("gives the owner Edit then Share, with Drop moved to the edit page", async () => {
+  it("gives the owner Edit then Share, with Delete moved to the edit page", async () => {
     useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
 
     await renderPage();
@@ -296,7 +296,7 @@ describe("CasePage", () => {
       "href",
       "/cases/c1/edit",
     );
-    expect(screen.queryByRole("button", { name: "Drop this case" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete this case" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Your geolocations" })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Remove Strike on the rail junction" }),

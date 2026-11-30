@@ -40,7 +40,7 @@ test.describe("case page", () => {
     expect(overflow, "the header runs past the column").toBeLessThanOrEqual(1);
   });
 
-  test("keeps the owner's controls inside the column, with no drop or report flag", async ({ context, page }) => {
+  test("keeps the owner's controls inside the column, with no delete or report flag", async ({ context, page }) => {
     await grantSession(context);
     await mockApi(page);
     await page.goto(`/cases/${CASE_ID}`);
@@ -58,7 +58,7 @@ test.describe("case page", () => {
       page.getByRole("button", { name: "Share" }),
     );
 
-    await expect(page.getByRole("button", { name: "Drop this case" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Delete this case" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Report", exact: true })).toHaveCount(0);
   });
 
@@ -147,7 +147,7 @@ test.describe("case create page", () => {
  *
  * It is the same form over a case that exists: the title field, the
  * description editor, the picker holding what the case holds, and Cancel, Save,
- * and Drop pinned in the page's actions above all three cards, which is the
+ * and Delete pinned in the page's actions above all three cards, which is the
  * shape that breaks on a phone when a field is laid out narrower than the
  * column or renders under the 16px mobile Safari zooms on. The owner is the
  * only reader it has.
@@ -169,17 +169,17 @@ test.describe("case edit page", () => {
     // checks measure.
     await expectNarrowViewportLayout(
       page,
-      page.getByRole("button", { name: "Save case" }),
+      page.getByRole("button", { name: "Save" }),
     );
 
-    // Cancel and Drop sit beside Save in the page's sticky actions.
+    // Cancel and Delete sit beside Save in the page's sticky actions.
     await expectControlInsideViewport(
       page,
       page.getByRole("button", { name: "Cancel" }),
     );
     await expectControlInsideViewport(
       page,
-      page.getByRole("button", { name: "Drop this case" }),
+      page.getByRole("button", { name: "Delete this case" }),
     );
 
     // What the case holds is a vertical list under the add block, each row's remove

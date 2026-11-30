@@ -139,7 +139,7 @@ describe("EditCasePage", () => {
     fireEvent.change(screen.getByLabelText("Title"), {
       target: { value: "Kupiansk rail corridor, March" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     // Both fields and source_ids ride every write atomically.
     await waitFor(() =>
@@ -177,7 +177,7 @@ describe("EditCasePage", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Add event" }));
     fireEvent.click(await screen.findByRole("option", { name: /^Strike on the depot/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c1"));
     // Details first, then only what moved: a write per row would flood a long shelf.
@@ -197,7 +197,7 @@ describe("EditCasePage", () => {
         name: "Remove Strike e1",
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(screen.getByText("Nope.")).toBeInTheDocument(),
@@ -209,7 +209,7 @@ describe("EditCasePage", () => {
     vi.mocked(updateCase).mockRejectedValue(new Error("Title already used."));
 
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Save case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(screen.getByText("Title already used.")).toBeInTheDocument(),
@@ -225,24 +225,24 @@ describe("EditCasePage", () => {
     expect(push).toHaveBeenCalledWith("/cases/c1");
   });
 
-  it("drops the case on a second click, then lands on the owner's profile", async () => {
+  it("deletes the case on a second click, then lands on the owner's profile", async () => {
     vi.mocked(deleteCase).mockResolvedValue(undefined);
 
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Drop this case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete this case" }));
     expect(deleteCase).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Confirm drop this case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete this case" }));
     await waitFor(() => expect(deleteCase).toHaveBeenCalledWith("c1"));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana"));
   });
 
-  it("keeps the case and shows the error when dropping fails", async () => {
+  it("keeps the case and shows the error when deleting fails", async () => {
     vi.mocked(deleteCase).mockRejectedValue(new Error("nope"));
 
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Drop this case" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm drop this case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete this case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete this case" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("nope");
     expect(push).not.toHaveBeenCalled();

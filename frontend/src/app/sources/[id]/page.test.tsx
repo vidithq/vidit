@@ -115,11 +115,11 @@ describe("SourcePage", () => {
     render(<SourcePage />);
 
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
-    fireEvent.click(screen.getByRole("button", { name: "Export OSA JSON (.osa.json)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export OSA JSON" }));
     await waitFor(() => expect(downloadSourceOsa).toHaveBeenCalledWith("src-1", "json"));
 
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
-    fireEvent.click(screen.getByRole("button", { name: "Export OSA package (.osa.zip)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export OSA package" }));
     await waitFor(() => expect(downloadSourceOsa).toHaveBeenCalledWith("src-1", "zip"));
   });
 

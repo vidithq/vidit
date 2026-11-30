@@ -99,7 +99,7 @@ export function CaseDetailsForm({
   onCancel,
   onDelete,
   deleteBusy = false,
-  deleteLabel = "Drop this case",
+  deleteLabel = "Delete this case",
   busy = false,
   error,
   matched,
@@ -123,7 +123,7 @@ export function CaseDetailsForm({
   username: string;
   /** A line under the description (the create page). */
   hint?: string;
-  /** The verb: *Create case*, *Save case*, *Create and add*. */
+  /** The verb: *Create case*, *Save*, *Create and add*. */
   submitLabel: string;
   /** The action the verb names: *newCase* for a create, *save* for an edit. */
   submitAction: ButtonAction;

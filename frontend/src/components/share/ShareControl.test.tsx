@@ -119,8 +119,8 @@ describe("ShareControl with OSA export", () => {
         .map((el) => el.textContent),
     ).toEqual([
       "Copy link",
-      "Export OSA JSON (.osa.json)",
-      "Export OSA package (.osa.zip)",
+      "Export OSA JSON",
+      "Export OSA package",
     ]);
 
     await act(async () => {
@@ -136,7 +136,7 @@ describe("ShareControl with OSA export", () => {
     expect(within(dialog).getByRole("button", { name: "Copy link" })).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Export OSA JSON (.osa.json)" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Export OSA JSON" }));
     });
     expect(onExport).toHaveBeenCalledWith("json");
     expect(screen.queryByRole("dialog", { name: "Share" })).toBeNull();
@@ -168,7 +168,7 @@ describe("ShareControl with OSA export", () => {
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
     const dialog = screen.getByRole("dialog", { name: "Share" });
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Export OSA package (.osa.zip)" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Export OSA package" }));
     });
 
     expect(onExport).toHaveBeenCalledWith("zip");

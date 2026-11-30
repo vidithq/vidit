@@ -24,7 +24,7 @@ import { profileHref } from "@/lib/routes";
 /**
  * Owner edit of one case, using the create page's form. The save writes details and collected
  * sources atomically through `PATCH /cases/{id}`, then writes the event difference through the
- * idempotent membership routes. Dropping the case lives beside Save and Cancel here. A non-owner
+ * idempotent membership routes. Deleting the case lives beside Save and Cancel here. A non-owner
  * gets the refusal before the form.
  */
 export default function EditCasePage() {
@@ -65,8 +65,8 @@ export default function EditCasePage() {
     },
   );
 
-  const drop = useMutation(() => deleteCase(id), {
-    fallback: "Failed to drop the case",
+  const remove = useMutation(() => deleteCase(id), {
+    fallback: "Failed to delete the case",
     // Back to the owner's profile: this page no longer exists.
     onSuccess: () => router.push(profileHref(caseRecord?.owner.username ?? "")),
   });
@@ -104,18 +104,17 @@ export default function EditCasePage() {
       initialDescription={caseRecord.description}
       initialEvents={items}
       initialSources={caseRecord.sources ?? []}
-      submitLabel="Save case"
+      submitLabel="Save"
       submitAction="save"
       busy={save.loading}
-      deleteBusy={drop.loading}
-      deleteLabel="Drop this case"
+      deleteBusy={remove.loading}
       onDelete={() => {
         save.reset();
-        void drop.run();
+        void remove.run();
       }}
-      error={save.error ?? drop.error}
+      error={save.error ?? remove.error}
       onSubmit={(title, description, eventIds, sourceIds) => {
-        drop.reset();
+        remove.reset();
         void save.run(title, description, eventIds, sourceIds);
       }}
       onCancel={() => router.push(caseHref(caseRecord.id))}

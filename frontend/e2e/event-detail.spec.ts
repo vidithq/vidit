@@ -76,7 +76,7 @@ test.describe("shared event link", () => {
     await expectControlInsideViewport(page, shareDialog.getByRole("button", { name: "Copy link" }));
     await expectControlInsideViewport(
       page,
-      shareDialog.getByRole("button", { name: "Export OSA JSON (.osa.json)" }),
+      shareDialog.getByRole("button", { name: "Export OSA JSON" }),
     );
     await shareDialog.getByRole("button", { name: "Copy link" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toHaveCount(1);

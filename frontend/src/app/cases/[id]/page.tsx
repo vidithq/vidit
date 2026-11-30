@@ -39,7 +39,7 @@ import { eventHref } from "@/lib/routes";
  *
  * Actions follow the unified record order: **Edit** for the owner, **Share** (`<ShareControl>`
  * with OSA export), and **Report** for every reader except the owner (signed out included, via
- * `useReportContent`). Dropping a case lives on `/cases/{id}/edit`. A withheld case, which
+ * `useReportContent`). Deleting a case lives on `/cases/{id}/edit`. A withheld case, which
  * only an admin reads, says so under the header.
  */
 export default function CasePage() {

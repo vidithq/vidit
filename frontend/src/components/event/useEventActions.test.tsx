@@ -144,8 +144,8 @@ describe("the event actions per reader", () => {
         .map((el) => el.textContent),
     ).toEqual([
       "Copy link",
-      "Export OSA JSON (.osa.json)",
-      "Export OSA package (.osa.zip)",
+      "Export OSA JSON",
+      "Export OSA package",
     ]);
     const approvalsRegion = screen.getByRole("region", { name: "Approvals" });
     expect(
@@ -169,8 +169,8 @@ describe("the event actions per reader", () => {
         .map((el) => el.textContent),
     ).toEqual([
       "Copy link",
-      "Export OSA JSON (.osa.json)",
-      "Export OSA package (.osa.zip)",
+      "Export OSA JSON",
+      "Export OSA package",
     ]);
   });
 
@@ -203,8 +203,8 @@ describe("the event actions per reader", () => {
         .map((el) => el.textContent),
     ).toEqual([
       "Copy link",
-      "Export OSA JSON (.osa.json)",
-      "Export OSA package (.osa.zip)",
+      "Export OSA JSON",
+      "Export OSA package",
     ]);
   });
 
