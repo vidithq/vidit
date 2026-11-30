@@ -129,7 +129,6 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
         )}
       </Popover>
     ),
-    eventApprovals.answer && <Fragment key="approve">{eventApprovals.answer}</Fragment>,
     invited && (
       <InviteAnswerButtons
         key="invite"
@@ -189,7 +188,7 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
           {controls}
         </div>
       ),
-      below: eventApprovals.summary,
+      below: eventApprovals,
     },
     sites: sites.block,
   };

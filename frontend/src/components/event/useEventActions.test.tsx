@@ -153,16 +153,15 @@ describe("the event actions per reader", () => {
     ).toBeInTheDocument();
   });
 
-  it("gives an analyst who may approve version, Approve, Share, then Report in the same row", async () => {
+  it("gives an analyst who may approve version, Share, then Report in the header, and Approve in Approvals", async () => {
     renderAs(ANALYST, { status: "geolocated", surface: "event" });
-    expect(await within(row()).findByRole("button", { name: "Approve" })).toBeInTheDocument();
-    expect(rowControls()).toEqual([
-      "v1: choose a version",
-      "Approve",
-      "What is an approval?",
-      "Share",
-      "Report",
-    ]);
+    const approvalsRegion = await screen.findByRole("region", { name: "Approvals" });
+    expect(within(approvalsRegion).getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(
+      within(approvalsRegion).getByRole("button", { name: "What is an approval?" }),
+    ).toBeInTheDocument();
+    expect(within(row()).queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(rowControls()).toEqual(["v1: choose a version", "Share", "Report"]);
     const shareMenu = openShare();
     expect(
       within(shareMenu)
@@ -173,8 +172,6 @@ describe("the event actions per reader", () => {
       "Export OSA JSON (.osa.json)",
       "Export OSA package (.osa.zip)",
     ]);
-    // No stamp yet and cannot request approval, so nothing reads under the row.
-    expect(screen.queryByRole("region", { name: "Approvals" })).toBeNull();
   });
 
   // Credit only: a co-geolocator shelves the row, requests approval in Approvals, and never edits,

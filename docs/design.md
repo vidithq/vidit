@@ -472,13 +472,13 @@ flowchart TB
 
 #### Event actions and approvals
 
-Every record read page follows one left-to-right header action order with no overflow menu: `[Version]` -> `[Record CTA]` -> `[Edit]` -> `[Share]` -> `[Report / Admin moderate / Sign out]`. [`useEventActions`](../frontend/src/components/event/useEventActions.tsx) applies this order on events and requests: `VersionSelector`, `Add to case` (`<Popover>`), workflow CTAs (`Approve`/`Decline`, `Accept`/`Decline`, `Geolocate`), `Edit`, `ShareControl`, and `Report`.
+Every record read page follows one left-to-right header action order with no overflow menu: `[Version]` -> `[Record CTA]` -> `[Edit]` -> `[Share]` -> `[Report / Admin moderate / Sign out]`. [`useEventActions`](../frontend/src/components/event/useEventActions.tsx) applies this order on events and requests: `VersionSelector`, `Add to case` (`<Popover>`), workflow CTAs (`Accept`/`Decline`, `Geolocate`), `Edit`, `ShareControl`, and `Report`.
 
 - **Share and OSA export:** [`<ShareControl>`](../frontend/src/components/share/ShareControl.tsx) copies or opens Web Share in one click without `onExport` (requests, sites, profiles, organizations, non-exportable events). When `onExport` is provided (exportable events, cases, sources), the same `Share` icon opens a `<Popover>` pairing **Copy link** (or **Share link**, with caveat confirmation when set) with **Export OSA JSON (.osa.json)** and **Export OSA package (.osa.zip)**. Exportable events require published visibility (or owner/admin), coordinates, and at least one source link or media file.
 - **Version selector:** renders on every published event (even single-version or retracted ones) so history is always reachable.
 - **Edit and destructive actions:** destructive owner actions live only on edit surfaces alongside Save and Cancel, never on read pages. Closing an event uses one terminal *Close* flow with a required public reason on `/events/{id}/edit`, where site linking also lives.
 - **Co-geolocator credit:** active co-geolocators open a compact `Geolocators` `<Popover>` inline beside `EventByline` to review credited analysts or **Leave**.
-- **Approvals:** sit under the pinned row without a card border and scroll normally; **Approve** always asks for confirmation, and eligible geolocators trigger **Request approval** (`<Popover>`) inside the `Approvals` section.
+- **Approvals:** sit under the pinned row without a card border and scroll normally; the `Approvals` section holds the stamps, then **Approve** and **Decline** (**Approve** always asks for confirmation) and **Request approval** (`<Popover>`) in one row.
 
 #### The owner edit form
 

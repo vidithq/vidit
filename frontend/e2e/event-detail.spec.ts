@@ -92,8 +92,8 @@ test.describe("shared event link", () => {
     await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Send report" }));
   });
 
-  // Approving is an action of the page: it sits in the actions row, which wraps on a phone.
-  test("puts Approve in the actions row for a reader who may approve", async ({ page, context }) => {
+  // Approve sits in the Approvals section beside the stamps and Request approval.
+  test("puts Approve in the Approvals section for a reader who may approve", async ({ page, context }) => {
     await grantSession(context);
     await mockApi(page);
     // Someone else's event, so the signed-in analyst may approve as themselves and as each of
@@ -111,9 +111,11 @@ test.describe("shared event link", () => {
     await page.goto(`/events/${EVENT_ID}`);
 
     const row = page.getByRole("group", { name: "Event actions" });
-    const approve = row.getByRole("button", { name: "Approve as…" });
+    const approve = page
+      .getByRole("region", { name: "Approvals" })
+      .getByRole("button", { name: "Approve as…" });
     await expect(approve).toBeVisible();
-    await expect(page.getByRole("region", { name: "Approvals" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: /^Approve\b/ })).toHaveCount(0);
     await expectNarrowViewportLayout(page, approve);
     await approve.click();
     await expect(page.getByRole("menu", { name: "Approve as" }).getByRole("menuitem")).toHaveCount(7);
