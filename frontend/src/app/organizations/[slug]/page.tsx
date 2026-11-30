@@ -86,9 +86,12 @@ export default function OrganizationPage() {
         )
       }
       actions={
-        !edit.editing &&
-        (org.viewer_can_manage || org.viewer_invited) && (
-          <ProfileActions canEdit={org.viewer_can_manage} edit={edit}>
+        !edit.editing && (
+          <ProfileActions
+            canEdit={org.viewer_can_manage}
+            edit={edit}
+            share={{ path: organizationPath(org.slug) }}
+          >
             {org.viewer_invited && (
               <InviteAnswerButtons
                 answer={(choice) => answerOrganizationInvite(slug, choice)}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useAuth } from "@/test/authStub";
@@ -44,7 +44,6 @@ const actualApiResource = await vi.importActual<typeof import("@/hooks/useApiRes
 vi.mock("@/lib/cases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/cases")>()),
   fetchCaseSequence: vi.fn(),
-  deleteCase: vi.fn(),
 }));
 vi.mock("@/lib/reports", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/reports")>()),
@@ -56,7 +55,6 @@ vi.mock("@/lib/osa", async (importOriginal) => ({
 }));
 
 import {
-  deleteCase,
   fetchCaseSequence,
   type CaseDetail,
 } from "@/lib/cases";
@@ -228,73 +226,75 @@ describe("CasePage", () => {
     expect(screen.queryByRole("heading", { name: "Coverage" })).not.toBeInTheDocument();
   });
 
-  it("exports the case as OSA JSON or ZIP from the header", async () => {
+  it("exports the case as OSA JSON or ZIP from the Share popover", async () => {
     vi.mocked(downloadCaseOsa).mockResolvedValue("case-c1.osa.json");
     await renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Export" }));
-    fireEvent.click(screen.getByRole("button", { name: "OSA JSON (.osa.json)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export OSA JSON" }));
     await waitFor(() => expect(downloadCaseOsa).toHaveBeenCalledWith("c1", "json"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Export" }));
-    fireEvent.click(screen.getByRole("button", { name: "OSA package (.osa.zip)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export OSA package" }));
     await waitFor(() => expect(downloadCaseOsa).toHaveBeenCalledWith("c1", "zip"));
   });
 
-  it("shares the case link for a visitor", async () => {
+  it("shares the case link from the Share popover for a visitor", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
 
     await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
 
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/cases/c1`),
     );
   });
 
-  it("shares the case link for the owner too", async () => {
+  it("shares the case link from the Share popover for the owner too", async () => {
     useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
 
     await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
 
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/cases/c1`),
     );
   });
 
-  it("hands a visitor the report flag and no owner control", async () => {
+  it("hands a visitor Share then Report and no owner control", async () => {
     await renderPage();
 
-    // Reporting works signed out.
-    expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
+    const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(
-      screen.queryByRole("button", { name: "Drop this case" }),
-    ).not.toBeInTheDocument();
+      [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
+    ).toEqual(["Share", "Report"]);
+    expect(screen.queryByRole("button", { name: "Delete this case" })).not.toBeInTheDocument();
     for (const name of ["Edit this case", "Your geolocations"]) {
       expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
     }
   });
 
-  it("gives the owner Edit and Drop, with no extra catalogue button or per-item control", async () => {
+  it("gives the owner Edit then Share, with Delete moved to the edit page", async () => {
     useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
 
     await renderPage();
 
-    // Details and picker live on the edit page; the header has the two acts and no per-row control.
+    const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(
-      screen.getByRole("link", { name: "Edit this case" }),
-    ).toHaveAttribute("href", "/cases/c1/edit");
-    expect(
-      screen.getByRole("button", { name: "Drop this case" }),
-    ).toBeInTheDocument();
+      [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
+    ).toEqual(["Edit this case", "Share"]);
+    expect(within(actions).getByRole("link", { name: "Edit this case" })).toHaveAttribute(
+      "href",
+      "/cases/c1/edit",
+    );
+    expect(screen.queryByRole("button", { name: "Delete this case" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Your geolocations" })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Remove Strike on the rail junction" }),
@@ -322,41 +322,6 @@ describe("CasePage", () => {
         screen.getAllByRole("status").map((status) => status.textContent).join(" "),
       ).toContain("Report received"),
     );
-  });
-
-  it("drops the case on a second click, then lands on the profile", async () => {
-    useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
-    vi.mocked(deleteCase).mockResolvedValue(undefined);
-
-    await renderPage();
-
-    // One click arms; nothing is written.
-    fireEvent.click(screen.getByRole("button", { name: "Drop this case" }));
-    expect(deleteCase).not.toHaveBeenCalled();
-
-    const armed = screen.getByRole("button", {
-      name: "Confirm drop this case",
-    });
-    fireEvent.click(armed);
-
-    await waitFor(() => expect(deleteCase).toHaveBeenCalledWith("c1"));
-    // The owner lands where their other cases are.
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana"));
-  });
-
-  it("keeps the case and says so when the drop fails", async () => {
-    useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
-    vi.mocked(deleteCase).mockRejectedValue(new Error("nope"));
-
-    await renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Drop this case" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Confirm drop this case" }),
-    );
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("nope");
-    expect(push).not.toHaveBeenCalled();
   });
 
   describe("a long case", () => {

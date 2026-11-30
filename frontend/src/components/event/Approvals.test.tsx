@@ -71,19 +71,10 @@ function serve(
 
 function Panel({ geo = event }: { geo?: EventDetail }) {
   const approvals = useApiResource<ApprovalList>(allApprovalsPath(geo.id));
-  const { summary, answer, requestPanel } = useEventApprovals(geo, approvals);
-  return (
-    <>
-      <div role="group" aria-label="Event actions">
-        {requestPanel && <button type="button">Request approval</button>}
-        {answer}
-      </div>
-      {summary}
-    </>
-  );
+  return <>{useEventApprovals(geo, approvals)}</>;
 }
 
-const row = () => screen.getByRole("group", { name: "Event actions" });
+const section = () => screen.getByRole("region", { name: "Approvals" });
 
 /** The stamps under the actions, as who signed each: the link name before *approved vN on*. */
 const stampNames = async () =>
@@ -183,12 +174,11 @@ describe("useEventApprovals", () => {
     render(<Panel />);
 
     const approve = await screen.findByRole("button", { name: "Approve" });
-    // Approve is an action of the page: it sits in the actions row, the stamps' section absent.
-    expect(row()).toContainElement(approve);
-    expect(screen.queryByRole("region", { name: "Approvals" })).toBeNull();
+    // Approve sits in the Approvals section even with no stamp.
+    expect(section()).toContainElement(approve);
     expect(screen.queryByRole("list", { name: "Approved by" })).toBeNull();
     // The help sits beside Approve while no stamp shows.
-    expect(row()).toContainElement(screen.getByRole("button", { name: "What is an approval?" }));
+    expect(section()).toContainElement(screen.getByRole("button", { name: "What is an approval?" }));
     fireEvent.click(approve);
     // Nothing is sent before the reader confirms: an approval is final.
     const dialog = screen.getByRole("dialog", { name: "Approve this version?" });
@@ -345,7 +335,7 @@ describe("useEventApprovals", () => {
     render(<Panel />);
 
     // Several identities: one Approve opens the menu of them, the reader first.
-    fireEvent.click(await within(row()).findByRole("button", { name: "Approve as…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve as…" }));
     expect(
       within(screen.getByRole("menu", { name: "Approve as" }))
         .getAllByRole("menuitem")
@@ -374,16 +364,17 @@ describe("useEventApprovals", () => {
     expect(screen.queryByRole("button", { name: "Approve as Bellingcat" })).toBeNull();
   });
 
-  it("gives a geolocator Request approval, and no section under the actions", async () => {
+  it("gives a geolocator Request approval inside the Approvals section even with zero stamps", async () => {
     mocks.viewer = ANA;
     serve([]);
     render(<Panel />);
 
-    expect(await screen.findByRole("button", { name: "Request approval" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Approval requests" })).toBeNull();
-    // No stamp and no Approve for a geolocator: nothing shows under the actions.
-    expect(screen.queryByRole("region", { name: "Approvals" })).toBeNull();
+    const region = await screen.findByRole("region", { name: "Approvals" });
+    const trigger = within(region).getByRole("button", { name: "Request approval" });
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog", { name: "Request approval" })).toBeInTheDocument();
   });
 
   it("names who asked the reader for approval, with Decline beside Approve", async () => {

@@ -15,10 +15,10 @@ import {
 /**
  * A case page, read by its owner.
  *
- * The owner rather than a visitor, because the owner is the narrow case: the
- * header carries a long title plus the owner's Edit and Drop. `/cases` is
- * public in `proxy.ts`, so the session cookie is granted for the owner
- * controls rather than for access, and a visitor reads the report form.
+ * The owner rather than a visitor, because the header carries a long title plus
+ * the owner's Edit and Share controls. `/cases` is public in `proxy.ts`, so the
+ * session cookie is granted for the owner controls rather than for access, and
+ * a visitor reads the report form.
  */
 test.describe("case page", () => {
   test("the header stays inside the column", async ({ context, page }) => {
@@ -29,9 +29,8 @@ test.describe("case page", () => {
     const heading = page.getByRole("heading", { name: CASE.title });
     await expect(heading).toBeVisible();
 
-    // The header holds the long title beside the owner's three-control
-    // cluster, the row that wraps last on this page, so what is measured is
-    // whether anything in it is laid out wider than the column it sits in.
+    // The header holds the long title beside the owner's action cluster, so
+    // what is measured is whether anything in it runs wider than the column.
     const overflow = await heading.evaluate((el) => {
       const frame = el.closest("header");
       if (!frame) throw new Error("the heading is not in the page header");
@@ -41,7 +40,7 @@ test.describe("case page", () => {
     expect(overflow, "the header runs past the column").toBeLessThanOrEqual(1);
   });
 
-  test("keeps the owner's controls inside the column, with no report flag", async ({ context, page }) => {
+  test("keeps the owner's controls inside the column, with no delete or report flag", async ({ context, page }) => {
     await grantSession(context);
     await mockApi(page);
     await page.goto(`/cases/${CASE_ID}`);
@@ -50,13 +49,16 @@ test.describe("case page", () => {
       page.getByRole("heading", { name: CASE.title }),
     ).toBeVisible();
 
-    // The drop is the rightmost control in the cluster, so it is the one a
-    // wrapping row pushes off the column first.
     await expectControlInsideViewport(
       page,
-      page.getByRole("button", { name: "Drop this case" }),
+      page.getByRole("link", { name: "Edit this case" }),
+    );
+    await expectControlInsideViewport(
+      page,
+      page.getByRole("button", { name: "Share" }),
     );
 
+    await expect(page.getByRole("button", { name: "Delete this case" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Report", exact: true })).toHaveCount(0);
   });
 
@@ -144,12 +146,11 @@ test.describe("case create page", () => {
  * The owner's edit page for that case.
  *
  * It is the same form over a case that exists: the title field, the
- * description editor, the picker holding what the case holds, and the
- * Cancel and Save pinned in the page's actions above all three cards, which is
- * the shape that breaks on a phone when a field is laid out narrower than the
- * column or renders under the 16px mobile Safari zooms on. Dropping the case is not on this
- * page; it is the header trash on the case page itself. The owner is
- * the only reader it has.
+ * description editor, the picker holding what the case holds, and Cancel, Save,
+ * and Delete pinned in the page's actions above all three cards, which is the
+ * shape that breaks on a phone when a field is laid out narrower than the
+ * column or renders under the 16px mobile Safari zooms on. The owner is the
+ * only reader it has.
  */
 test.describe("case edit page", () => {
   test("fits the form on a narrow column", async ({ context, page }) => {
@@ -168,13 +169,17 @@ test.describe("case edit page", () => {
     // checks measure.
     await expectNarrowViewportLayout(
       page,
-      page.getByRole("button", { name: "Save case" }),
+      page.getByRole("button", { name: "Save" }),
     );
 
-    // Cancel sits beside it, in the page's sticky actions.
+    // Cancel and Delete sit beside Save in the page's sticky actions.
     await expectControlInsideViewport(
       page,
       page.getByRole("button", { name: "Cancel" }),
+    );
+    await expectControlInsideViewport(
+      page,
+      page.getByRole("button", { name: "Delete this case" }),
     );
 
     // What the case holds is a vertical list under the add block, each row's remove

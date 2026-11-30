@@ -11,6 +11,67 @@ import { cn } from "@/lib/cn";
 import { readError, type ReadableError } from "@/lib/errors";
 import type { OsaExportFormat } from "@/lib/osa";
 
+export function useOsaExport(onExport?: (format: OsaExportFormat) => Promise<unknown>) {
+  const [busy, setBusy] = useState<OsaExportFormat | null>(null);
+  const [error, setError] = useState<ReadableError | null>(null);
+
+  const run = async (format: OsaExportFormat, close: () => void) => {
+    if (!onExport || busy) return;
+    setBusy(format);
+    setError(null);
+    try {
+      await onExport(format);
+      close();
+    } catch (err: unknown) {
+      setError(readError(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return { busy, error, clearError: () => setError(null), run };
+}
+
+export function OsaExportOptions({
+  busy,
+  error,
+  onSelect,
+  jsonLabel = "OSA JSON (.osa.json)",
+  zipLabel = "OSA package (.osa.zip)",
+}: {
+  busy: OsaExportFormat | null;
+  error: ReadableError | null;
+  onSelect: (format: OsaExportFormat) => void;
+  jsonLabel?: string;
+  zipLabel?: string;
+}) {
+  return (
+    <>
+      <Button
+        action="export"
+        variant="ghost"
+        fullWidth
+        disabled={busy !== null}
+        onClick={() => onSelect("json")}
+        className="justify-start"
+      >
+        {busy === "json" ? "Downloading…" : jsonLabel}
+      </Button>
+      <Button
+        action="export"
+        variant="ghost"
+        fullWidth
+        disabled={busy !== null}
+        onClick={() => onSelect("zip")}
+        className="justify-start"
+      >
+        {busy === "zip" ? "Downloading…" : zipLabel}
+      </Button>
+      {error && <ErrorNotice error={error} className="px-2.5 py-2 text-xs" />}
+    </>
+  );
+}
+
 export function OsaExportMenu({
   onExport,
   iconOnly = false,
@@ -26,22 +87,7 @@ export function OsaExportMenu({
   disabled?: boolean;
   align?: "start" | "end";
 }) {
-  const [busy, setBusy] = useState<OsaExportFormat | null>(null);
-  const [error, setError] = useState<ReadableError | null>(null);
-
-  const run = async (format: OsaExportFormat, close: () => void) => {
-    if (busy) return;
-    setBusy(format);
-    setError(null);
-    try {
-      await onExport(format);
-      close();
-    } catch (err: unknown) {
-      setError(readError(err));
-    } finally {
-      setBusy(null);
-    }
-  };
+  const { busy, error, clearError, run } = useOsaExport(onExport);
 
   return (
     <Popover
@@ -49,7 +95,7 @@ export function OsaExportMenu({
       align={align}
       panelClassName="w-56 space-y-1 p-1.5"
       locked={busy !== null}
-      onOpen={() => setError(null)}
+      onOpen={clearError}
       renderTrigger={({ open, triggerProps }) =>
         iconOnly ? (
           <Button
@@ -76,29 +122,11 @@ export function OsaExportMenu({
       }
     >
       {(close) => (
-        <>
-          <Button
-            action="export"
-            variant="ghost"
-            fullWidth
-            disabled={busy !== null}
-            onClick={() => void run("json", close)}
-            className="justify-start"
-          >
-            {busy === "json" ? "Downloading…" : "OSA JSON (.osa.json)"}
-          </Button>
-          <Button
-            action="export"
-            variant="ghost"
-            fullWidth
-            disabled={busy !== null}
-            onClick={() => void run("zip", close)}
-            className="justify-start"
-          >
-            {busy === "zip" ? "Downloading…" : "OSA package (.osa.zip)"}
-          </Button>
-          {error && <ErrorNotice error={error} className="px-2.5 py-2 text-xs" />}
-        </>
+        <OsaExportOptions
+          busy={busy}
+          error={error}
+          onSelect={(format) => void run(format, close)}
+        />
       )}
     </Popover>
   );

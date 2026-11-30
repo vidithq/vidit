@@ -13,17 +13,19 @@ import { useRequireAuth } from "@/hooks/useRequireAuth";
 import {
   addEventToCase,
   caseHref,
+  deleteCase,
   removeEventFromCase,
   updateCase,
   type CaseDescription,
   type CaseDetail,
 } from "@/lib/cases";
+import { profileHref } from "@/lib/routes";
 
 /**
  * Owner edit of one case, using the create page's form. The save writes details and collected
  * sources atomically through `PATCH /cases/{id}`, then writes the event difference through the
- * idempotent membership routes. Dropping the case lives on the case page. A non-owner gets the
- * refusal before the form.
+ * idempotent membership routes. Deleting the case lives beside Save and Cancel here. A non-owner
+ * gets the refusal before the form.
  */
 export default function EditCasePage() {
   const params = useParams();
@@ -63,6 +65,12 @@ export default function EditCasePage() {
     },
   );
 
+  const remove = useMutation(() => deleteCase(id), {
+    fallback: "Failed to delete the case",
+    // Back to the owner's profile: this page no longer exists.
+    onSuccess: () => router.push(profileHref(caseRecord?.owner.username ?? "")),
+  });
+
   if (authLoading || !user) return <PageLoading />;
   if (error) return <PageError error={error} onRetry={refetch} backHref="/map" />;
   if (itemsError) return <PageError error={itemsError} backHref="/map" />;
@@ -96,13 +104,19 @@ export default function EditCasePage() {
       initialDescription={caseRecord.description}
       initialEvents={items}
       initialSources={caseRecord.sources ?? []}
-      submitLabel="Save case"
+      submitLabel="Save"
       submitAction="save"
       busy={save.loading}
-      error={save.error}
-      onSubmit={(title, description, eventIds, sourceIds) =>
-        void save.run(title, description, eventIds, sourceIds)
-      }
+      deleteBusy={remove.loading}
+      onDelete={() => {
+        save.reset();
+        void remove.run();
+      }}
+      error={save.error ?? remove.error}
+      onSubmit={(title, description, eventIds, sourceIds) => {
+        remove.reset();
+        void save.run(title, description, eventIds, sourceIds);
+      }}
       onCancel={() => router.push(caseHref(caseRecord.id))}
     />
   );

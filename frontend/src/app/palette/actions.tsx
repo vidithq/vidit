@@ -52,7 +52,6 @@ const ACTION_LABELS: Record<ButtonAction, string> = {
   follow: "Follow",
   following: "Following",
   geolocate: "Geolocate",
-  geolocators: "Geolocators",
   go: "Go",
   graphic: "Mark graphic",
   guide: "Read Getting started",

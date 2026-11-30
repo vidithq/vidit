@@ -52,7 +52,6 @@ import {
   UserCheck,
   UserCog,
   UserPlus,
-  Users,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -165,7 +164,6 @@ export const ACTION_ICONS = {
   follow: UserPlus,
   following: UserCheck,
   geolocate: MapPin,
-  geolocators: Users,
   go: LocateFixed,
   graphic: TriangleAlert,
   guide: BookOpen,

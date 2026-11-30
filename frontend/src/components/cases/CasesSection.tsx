@@ -28,7 +28,7 @@ const PREVIEW_SIZE = 4;
  * reader may see, the owner all of theirs, empty included. For a visitor an
  * empty list renders nothing (like the coverage map and Insights). For the
  * owner an empty list is a first-run surface with the action that fills it;
- * otherwise **New case** lives in the profile's actions.
+ * otherwise **New case** lives on `/submit`.
  *
  * `See all` goes to `/search` scoped to this analyst's cases, through
  * the same builder as the submissions list's control. Its `type=case`

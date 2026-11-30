@@ -34,8 +34,9 @@ export default function SitePage() {
       {actions.panels}
       <SiteBody
         site={site}
+        sourcesAction={actions.sourcesAction}
         sourceControls={actions.sourceControls}
-        linked={<LinkedEvents events={site.linked_events} />}
+        linked={<LinkedEvents events={site.linked_events} action={actions.linkEventAction} />}
       />
     </PageShell>
   );

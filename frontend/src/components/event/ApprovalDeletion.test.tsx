@@ -29,7 +29,7 @@ const approval: Approval = {
 
 function Panel() {
   const approvals = useApiResource<ApprovalList>(allApprovalsPath(event.id));
-  return <>{useEventApprovals(event, approvals).summary}</>;
+  return <>{useEventApprovals(event, approvals)}</>;
 }
 
 let rows: Approval[];

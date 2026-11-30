@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Site } from "@/lib/sites";
@@ -11,6 +11,7 @@ import { authState } from "@/test/authStub";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
+import { LinkedEvents } from "./SiteEventLists";
 import { useSiteActions } from "./useSiteActions";
 
 const SOURCE = siteSource({
@@ -30,11 +31,16 @@ const SITE = siteRow({
 });
 
 function Actions({ site, onChanged }: { site: Site; onChanged: () => void }) {
-  const { pinned, panels, sourceControls } = useSiteActions({ site, onChanged });
+  const { pinned, panels, sourcesAction, linkEventAction, sourceControls } = useSiteActions({
+    site,
+    onChanged,
+  });
   return (
     <>
       {pinned}
       {panels}
+      {sourcesAction}
+      <LinkedEvents events={site.linked_events} action={linkEventAction} />
       {sourceControls(SOURCE)}
     </>
   );
@@ -47,6 +53,35 @@ beforeEach(() => {
 });
 
 describe("useSiteActions", () => {
+  it("keeps header controls in unified order and places Add source and Link event in section actions", () => {
+    render(<Actions site={SITE} onChanged={vi.fn()} />);
+
+    const header = screen.getByRole("group", { name: "Site actions" });
+    expect(
+      [...header.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
+    ).toEqual(["v1: choose a version", "Copy link", "Withhold the site", "Report"]);
+    expect(within(header).queryByRole("link", { name: "Add source" })).toBeNull();
+    expect(within(header).queryByRole("button", { name: "Link event" })).toBeNull();
+
+    expect(screen.getByRole("link", { name: "Add source" })).toHaveAttribute(
+      "href",
+      "/sites/site-1/sources/new",
+    );
+    expect(screen.getByText("No linked events yet.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Link event" }));
+    expect(screen.getByRole("heading", { name: "Link one of my events" })).toBeInTheDocument();
+  });
+
+  it("hides section actions and empty Linked events for signed-out readers", () => {
+    authState.user = null;
+    authState.isAdmin = false;
+    render(<Actions site={SITE} onChanged={vi.fn()} />);
+
+    expect(screen.queryByRole("link", { name: "Add source" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Link event" })).toBeNull();
+    expect(screen.queryByText("No linked events yet.")).toBeNull();
+  });
+
   it("withholds the site on the second click of its in-place confirm, with no dialog", async () => {
     const onChanged = vi.fn();
     render(<Actions site={SITE} onChanged={onChanged} />);

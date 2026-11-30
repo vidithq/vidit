@@ -6,10 +6,16 @@ import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 
 import { sourceItem } from "@/components/items";
+import {
+  PublishActions,
+  SAVING_LABEL,
+  usePublishAction,
+} from "@/components/records/PublishActions";
 import { TitleField } from "@/components/records/TitleField";
 import { SourceEditor } from "@/components/sources/SourceEditor";
 import { sourcesBlockWrite, sourceDraftUpdaters } from "@/components/sources/SourcesField";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { Item } from "@/components/ui/Item";
 import { PageShell } from "@/components/ui/PageShell";
@@ -19,10 +25,11 @@ import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { sourceHref, submitHref } from "@/lib/routes";
+import { profileHref, sourceHref, submitHref } from "@/lib/routes";
 import {
   capturePositionInvalid,
   createStandaloneSource,
+  deleteStandaloneSource,
   draftUrls,
   holdsFile,
   newSourceDraft,
@@ -141,10 +148,17 @@ export function StandaloneSourceForm({
     },
   );
 
+  const remove = useMutation(() => deleteStandaloneSource(initial!.id), {
+    fallback: "Failed to delete the source",
+    onError: sourceWriteError,
+    onSuccess: () => router.push(profileHref(initial?.owner.username ?? "")),
+  });
+
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (save.loading) return;
+    if (save.loading || remove.loading) return;
     setValidationError(null);
+    remove.reset();
 
     const blocked = sourcesBlockWrite([draft]);
     if (blocked) {
@@ -167,23 +181,47 @@ export function StandaloneSourceForm({
     void save.run();
   };
 
+  const busy = save.loading || remove.loading;
+  const saveAction = usePublishAction({ check: () => true, write: () => {} });
+
   const stickyActions =
     mode === "edit" && initial ? (
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Link href={sourceHref(initial.id)} className={buttonClasses("ghost")}>
-          <ActionIcon action="cancel" />
-          Cancel
-        </Link>
-        <Button
-          action="save"
-          type="submit"
-          form={formId}
-          variant="primary"
-          disabled={save.loading}
-        >
-          {save.loading ? "Saving…" : "Save"}
-        </Button>
-      </div>
+      <PublishActions
+        disabled={busy}
+        beforeButtons={
+          <Link href={sourceHref(initial.id)} className={buttonClasses("ghost")}>
+            <ActionIcon action="cancel" />
+            Cancel
+          </Link>
+        }
+        buttons={[
+          {
+            action: saveAction,
+            label: "Save",
+            busyLabel: SAVING_LABEL,
+            busy: save.loading,
+            variant: "primary",
+            icon: "save",
+            form: formId,
+          },
+        ]}
+        trailing={
+          <ConfirmButton
+            icon
+            label="Delete this source"
+            disabled={busy || !initial.can_delete}
+            title={
+              !initial.can_delete
+                ? "Remove this source from its events before deleting it."
+                : undefined
+            }
+            onConfirm={() => {
+              save.reset();
+              return remove.run();
+            }}
+          />
+        }
+      />
     ) : (
       <Button
         action="send"
@@ -198,6 +236,7 @@ export function StandaloneSourceForm({
     );
 
   const pageTitle = mode === "edit" ? "Edit source" : "New source";
+  const writeError = save.error ?? remove.error;
 
   return (
     <>
@@ -225,7 +264,7 @@ export function StandaloneSourceForm({
         stickyActions={stickyActions}
       >
         <form id={formId} onSubmit={handleSubmit} noValidate className="space-y-4">
-          {save.error && <ErrorNotice error={save.error} />}
+          {writeError && <ErrorNotice error={writeError} />}
           {validationError && <FieldError alert>{validationError}</FieldError>}
 
           {duplicateMatches.length > 0 && (

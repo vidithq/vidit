@@ -1,38 +1,31 @@
 "use client";
 
 import { useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { Copy, Link2, SquarePen } from "lucide-react";
 
 import { WithheldBanner } from "@/components/WithheldBanner";
 import { caseItem, eventItem, sourceItem } from "@/components/items";
-import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { useReportContent } from "@/components/report/useReportContent";
 import { ShareControl } from "@/components/share/ShareControl";
 import { SourceBlock } from "@/components/sources/SourceBlock";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { DetailRow } from "@/components/ui/DetailRow";
-import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { IconLink } from "@/components/ui/IconLink";
 import { Item } from "@/components/ui/Item";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
-import { useMutation } from "@/hooks/useMutation";
 import { formatDate } from "@/lib/format";
 import { downloadSourceOsa } from "@/lib/osa";
-import { profileHref, sourceEditHref, sourceHref } from "@/lib/routes";
+import { sourceEditHref, sourceHref } from "@/lib/routes";
 import {
-  deleteStandaloneSource,
   sourceDisplayTitle,
-  sourceWriteError,
   type StandaloneSourceDetail,
 } from "@/lib/sources";
 
@@ -40,8 +33,6 @@ const CITED_PREVIEW_LIMIT = 5;
 
 export default function SourcePage() {
   const params = useParams();
-  const router = useRouter();
-  const { user } = useAuth();
   const id = typeof params.id === "string" ? params.id : "";
 
   const { data: source, error, refetch } = useApiResource<StandaloneSourceDetail>(
@@ -51,12 +42,6 @@ export default function SourcePage() {
   const [showAllCited, setShowAllCited] = useState(false);
   const { copied: shaCopied, copy: copySha } = useCopyToClipboard();
   const report = useReportContent("source", id);
-
-  const remove = useMutation(() => deleteStandaloneSource(id), {
-    fallback: "Failed to delete the source",
-    onError: sourceWriteError,
-    onSuccess: () => router.push(profileHref(source?.owner.username ?? user?.username ?? "")),
-  });
 
   if (error) {
     return (
@@ -89,27 +74,18 @@ export default function SourcePage() {
 
   const actions = (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
-      <ShareControl path={sourceHref(source.id)} title={displayTitle} />
-      <OsaExportMenu
-        iconOnly
+      {source.can_edit && (
+        <IconLink
+          href={sourceEditHref(source.id)}
+          label="Edit this source"
+          icon={<SquarePen size={14} />}
+        />
+      )}
+      <ShareControl
+        path={sourceHref(source.id)}
         onExport={(format) => downloadSourceOsa(source.id, format)}
       />
       {!isOwner && report.trigger}
-      {source.can_edit && (
-        <>
-          <IconLink
-            href={sourceEditHref(source.id)}
-            label="Edit this source"
-            icon={<SquarePen size={14} />}
-          />
-          <ConfirmButton
-            icon
-            label="Delete this source"
-            disabled={remove.loading}
-            onConfirm={remove.run}
-          />
-        </>
-      )}
     </div>
   );
 
@@ -216,7 +192,6 @@ export default function SourcePage() {
     >
       {source.hidden_at && <WithheldBanner since={source.hidden_at} noun="source" />}
       {!isOwner && report.panel}
-      {remove.error && <ErrorNotice error={remove.error} />}
 
       <PageColumns stickySide main={main} side={side} />
     </PageShell>
