@@ -65,17 +65,17 @@ describe("detectionItem", () => {
     // The link is stretched over the row, so a middle click or a new tab opens it from anywhere on
     // it: to the review workspace focused on this detection.
     const row = screen.getByRole("link", { name: "Strike near Bakhmut" });
-    expect(row).toHaveAttribute("href", "/profile/ana/detections?id=d1");
+    expect(row).toHaveAttribute("href", "/profile/ana/drafts?id=d1");
   });
 
   it("says which origin the draft came in from, beside the date and the host", () => {
     render(<QueueRow detection={detectionFixture({ origin: "x_archive" })} />);
-    expect(screen.getByText("X archive")).toBeInTheDocument();
+    expect(screen.getByText("Archive")).toHaveTextContent("X Archive");
   });
 
   it("says nothing about the origin when the draft is manual", () => {
     render(<QueueRow detection={detectionFixture({ origin: "manual" })} />);
-    expect(screen.queryByText(/X archive|X bot|Azimut|OSA file/)).toBeNull();
+    expect(screen.queryByText(/X Archive|X Bot|Azimut|OSA file/i)).toBeNull();
   });
 
   it("names the one piece an incomplete detection is missing", () => {

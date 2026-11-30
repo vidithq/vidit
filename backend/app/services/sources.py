@@ -174,8 +174,9 @@ def find_matching_sources(
     urls: Sequence[str],
     sha256s: Sequence[str],
     exclude_source_id: uuid.UUID | None = None,
+    owner_id: uuid.UUID | None = None,
 ) -> list[MatchingSourceCopyRead]:
-    """Find publicly visible non-site sources sharing a media hash or normalized link URL."""
+    """Find matching non-site sources sharing a media hash or normalized link URL."""
     clean_hashes = list(dict.fromkeys(h.strip().lower() for h in sha256s if h and h.strip()))
     target_urls: set[tuple[str, str, str]] = set()
     target_hosts: list[str] = []
@@ -189,7 +190,15 @@ def find_matching_sources(
     if not clean_hashes and not target_urls:
         return []
 
-    base_criteria = list(public_sources_criteria(None))
+    if owner_id is not None:
+        base_criteria: list[ColumnElement[bool]] = [
+            Source.site_id.is_(None),
+            Source.deleted_at.is_(None),
+            Source.hidden_at.is_(None),
+            Source.owner_id == owner_id,
+        ]
+    else:
+        base_criteria = list(public_sources_criteria(None))
     if exclude_source_id is not None:
         base_criteria.append(Source.id != exclude_source_id)
 
@@ -253,6 +262,9 @@ def find_matching_sources(
                 owner=AuthorRef.model_validate(src.owner),
                 host=normalised_host(first_url) if first_url else None,
                 links=read.links,
+                capture_device=read.capture_device,
+                is_graphic=read.is_graphic,
+                media=read.media,
                 created_at=src.created_at,
                 match_reason=reason,
                 event_citation_count=event_counts.get(src.id, 0),
@@ -557,7 +569,7 @@ def delete_source(db: Session, *, source_id: uuid.UUID, user: User) -> None:
 
 
 def probe_sources(db: Session, *, body: SourceProbeRequest, user: User) -> SourceProbeRead:
-    """Non-blocking probe for existing publicly visible sources matching URLs or media hash."""
+    """Non-blocking probe for the signed-in caller's own sources matching URLs or media hash."""
     sha256s: list[str] = []
     if body.sha256:
         sha256s.append(body.sha256)
@@ -577,6 +589,7 @@ def probe_sources(db: Session, *, body: SourceProbeRequest, user: User) -> Sourc
         urls=body.urls,
         sha256s=sha256s,
         exclude_source_id=body.exclude_source_id,
+        owner_id=user.id,
     )
     return SourceProbeRead(matches=matches)
 

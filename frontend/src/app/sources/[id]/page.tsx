@@ -1,12 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Copy, Link2, SquarePen } from "lucide-react";
 
 import { WithheldBanner } from "@/components/WithheldBanner";
-import { caseItem, eventItem } from "@/components/items";
+import { caseItem, eventItem, sourceItem } from "@/components/items";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { useReportContent } from "@/components/report/useReportContent";
 import { ShareControl } from "@/components/share/ShareControl";
@@ -23,18 +22,15 @@ import { Item } from "@/components/ui/Item";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { META_LINE, TAPPABLE_HOVER } from "@/components/ui/styles";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import { useMutation } from "@/hooks/useMutation";
-import { cn } from "@/lib/cn";
-import { formatDate, safeHostname } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { downloadSourceOsa } from "@/lib/osa";
 import { profileHref, sourceEditHref, sourceHref } from "@/lib/routes";
 import {
   deleteStandaloneSource,
-  sourceCitationLabel,
   sourceDisplayTitle,
   sourceWriteError,
   type StandaloneSourceDetail,
@@ -185,47 +181,14 @@ export default function SourcePage() {
           <SectionEyebrow title={`Matching copies (${source.matching_copies.length})`} />
           <div className="space-y-2">
             {source.matching_copies.map((copy) => {
-              const copyHost =
-                copy.host ?? (copy.links[0]?.url ? safeHostname(copy.links[0].url) : null);
-              const copyTitle = sourceDisplayTitle(copy);
-              const copyCitations = sourceCitationLabel(
-                copy.event_citation_count,
-                copy.case_citation_count,
-              );
+              const item = sourceItem(copy);
               return (
-                <Link
+                <Item
                   key={copy.id}
-                  href={sourceHref(copy.id)}
-                  className={cn(
-                    "block space-y-1.5 rounded-md border border-neutral-800 bg-neutral-900 p-3",
-                    TAPPABLE_HOVER,
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="min-w-0 text-sm font-medium text-neutral-100 [overflow-wrap:anywhere]">
-                      {copyTitle}
-                    </span>
-                    <Pill tone="neutral">{copyCitations}</Pill>
-                  </div>
-                  <p className={cn(META_LINE, "flex-wrap gap-x-1.5")}>
-                    <span>{copy.owner.username}</span>
-                    {copyHost && copyHost !== copyTitle && (
-                      <>
-                        <span aria-hidden>·</span>
-                        <span>{copyHost}</span>
-                      </>
-                    )}
-                    {copy.created_at && (
-                      <>
-                        <span aria-hidden>·</span>
-                        <span>{formatDate(copy.created_at)}</span>
-                      </>
-                    )}
-                  </p>
-                  {copy.match_reason && (
-                    <p className="text-xs text-neutral-400">{copy.match_reason}</p>
-                  )}
-                </Link>
+                  variant="list"
+                  {...item}
+                  extra={[...(item.extra ?? []), copy.match_reason]}
+                />
               );
             })}
           </div>

@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from app.models.source import SOURCE_TITLE_MAX_LENGTH, CaptureDevice
 from app.schemas.case import CaseRead
 from app.schemas.event import EventList
+from app.schemas.media import MediaRead
 from app.schemas.osa import UtcDatetime
 from app.schemas.source import (
     LIST_PARSE_CEILING,
@@ -63,13 +64,16 @@ class StandaloneSourceUpdate(BaseModel):
 
 
 class MatchingSourceCopyRead(BaseModel):
-    """Another publicly visible source that shares the same media hash or normalized URL."""
+    """Another visible source that shares the same media hash or normalized URL."""
 
     id: uuid.UUID
     title: str
     owner: AuthorRef
     host: str | None
     links: list[SourceLinkRead]
+    capture_device: CaptureDevice | None = None
+    is_graphic: bool = False
+    media: MediaRead | None = None
     created_at: datetime
     match_reason: str
     event_citation_count: int

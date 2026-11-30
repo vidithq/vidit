@@ -16,9 +16,9 @@ export function profileHref(username: string): string {
   return `/profile/${encodeURIComponent(username)}`;
 }
 
-/** The detections review workspace for an analyst; `id` focuses one detection in the queue. */
-export function detectionsQueueHref(username: string, id?: string): string {
-  const base = `${profileHref(username)}/detections`;
+/** The drafts review workspace for an analyst; `id` focuses one draft in the queue. */
+export function draftsHref(username: string, id?: string): string {
+  const base = `${profileHref(username)}/drafts`;
   return id ? `${base}?id=${encodeURIComponent(id)}` : base;
 }
 

@@ -350,7 +350,7 @@ export function SourceEditor({
         <div className="flex items-center justify-between gap-4">
           <FieldLabel
             {...SOURCE_FIELDS.is_graphic}
-            trailing={draft.graphicLocked && <LockedHint>admin only</LockedHint>}
+            trailing={draft.graphicLocked && <LockedHint>admin only to unset</LockedHint>}
           />
           <Switch
             on={draft.isGraphic}

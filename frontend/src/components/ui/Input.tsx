@@ -18,12 +18,8 @@ type InputVariant = "default" | "compact";
 
 // 16px below `sm`, 14px from `sm` up. Mobile Safari zooms in on focus for any
 // editable element under 16px and does not zoom back out on blur. Every field
-// composed from these (`<Select>`, `<Textarea>`, the locked box) shares it.
+// composed from these (`<Select>`, `<Textarea>`) shares it.
 export const FIELD_TEXT = "text-base sm:text-sm";
-
-// The locked field's box, shared with `LockedUrl` (a link, not an input), which
-// has to read as the same field.
-export const LOCKED_FIELD = `w-full px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-md text-neutral-400 ${FIELD_TEXT}`;
 
 // One field height across the variants (38px from `sm` up, 42px below): the
 // ghost icon buttons in a field need the taller box to sit inside a gutter.

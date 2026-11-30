@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,7 +20,7 @@ vi.mock("@/contexts/AuthContext", () => ({
 import {
   DeclineRequests,
   IncomingRequests,
-  RequestApprovalAction,
+  RequestApprovalPanel,
   useApprovalRequests,
 } from "./ApprovalRequests";
 
@@ -62,8 +63,9 @@ function serve(
 }
 
 /** The requests as the event page lays them out: who asked the reader, Decline, and a
- *  geolocator's Request approval. */
+ *  geolocator's Request approval sub-panel. */
 function Requests() {
+  const [open, setOpen] = useState(false);
   const canRequest =
     mocks.viewer !== null &&
     event.status === "geolocated" &&
@@ -76,19 +78,34 @@ function Requests() {
       {mine.length > 0 && (
         <DeclineRequests eventId="e1" requests={mine} onAnswered={requests.requests.refetch} />
       )}
-      {canRequest && <RequestApprovalAction event={event} requests={requests} />}
+      {canRequest && (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Request approval
+          </button>
+          {open && (
+            <div role="dialog" aria-label="Request approval">
+              <RequestApprovalPanel
+                eventId={event.id}
+                requests={requests}
+                onDone={() => setOpen(false)}
+              />
+            </div>
+          )}
+        </>
+      )}
     </>
   );
 }
 
 const dialog = () => screen.getByRole("dialog", { name: "Request approval" });
 
-describe("<RequestApprovalAction>", () => {
+describe("<RequestApprovalPanel>", () => {
   beforeEach(() => {
     mocks.viewer = null;
   });
 
-  it("lets a geolocator pick an eligible analyst in the dialog and ask for approval", async () => {
+  it("lets a geolocator pick an eligible analyst in the panel and ask for approval", async () => {
     mocks.viewer = ANA;
     serve([request()]);
     render(<Requests />);
@@ -106,7 +123,7 @@ describe("<RequestApprovalAction>", () => {
         body: JSON.stringify({ username: "cy" }),
       }),
     );
-    // Sent: the dialog closes and the open requests are read again.
+    // Sent: the panel finishes and the open requests are read again.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const reads = () =>
       apiFetch.mock.calls.filter(
@@ -115,7 +132,7 @@ describe("<RequestApprovalAction>", () => {
     await waitFor(() => expect(reads()).toHaveLength(2));
   });
 
-  it("opens the dialog with the focus on Cancel, and Cancel closes it", async () => {
+  it("shows empty open requests when none are open", async () => {
     mocks.viewer = ANA;
     serve([]);
     render(<Requests />);
@@ -123,10 +140,7 @@ describe("<RequestApprovalAction>", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Request approval" }));
     expect(await within(dialog()).findByText("No open requests.")).toBeInTheDocument();
-    const cancel = within(dialog()).getByRole("button", { name: "Cancel" });
-    expect(cancel).toHaveFocus();
-    fireEvent.click(cancel);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(dialog()).getByRole("button", { name: "Ask for approval" })).toBeDisabled();
   });
 
   it("lets a geolocator ask an organization", async () => {

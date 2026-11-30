@@ -6,7 +6,7 @@ import type { DetectionReadiness } from "@/lib/eventMeta";
 import { batchCompletionBlockers } from "@/lib/events";
 import { formatDate } from "@/lib/format";
 import { eventItem } from "@/components/items";
-import { detectionsQueueHref } from "@/lib/routes";
+import { draftsHref } from "@/lib/routes";
 import { firstSourceUrl } from "@/lib/sources";
 import type { EventDetail } from "@/types";
 
@@ -58,6 +58,6 @@ export function detectionItem(detection: EventDetail): ItemData {
         {ready ? "Ready to review" : incompleteLabel(blockers)}
       </Pill>
     ),
-    href: detectionsQueueHref(detection.owner.username, detection.id),
+    href: draftsHref(detection.owner.username, detection.id),
   };
 }

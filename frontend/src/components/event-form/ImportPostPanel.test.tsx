@@ -104,7 +104,7 @@ describe("ImportPostPanel", () => {
     paste();
 
     await waitFor(() => expect(importFromPost).toHaveBeenCalledWith(POST_URL));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana/detections?id=d1"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana/drafts?id=d1"));
   });
 
   it("stays put and names the warnings, with the review one click away", async () => {
@@ -127,7 +127,7 @@ describe("ImportPostPanel", () => {
     expect(screen.getByText("No footage link in the post. Add one at review")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review the draft" })).toHaveAttribute(
       "href",
-      "/profile/ana/detections?id=d1"
+      "/profile/ana/drafts?id=d1"
     );
     expect(push).not.toHaveBeenCalled();
   });
@@ -165,7 +165,7 @@ describe("ImportPostPanel", () => {
     expect(useApiResource).toHaveBeenLastCalledWith("/events/d9");
     expect(screen.getByRole("link", { name: "Review the draft" })).toHaveAttribute(
       "href",
-      "/profile/ana/detections?id=d9"
+      "/profile/ana/drafts?id=d9"
     );
     expect(push).not.toHaveBeenCalled();
   });
@@ -213,7 +213,7 @@ describe("ImportPostPanel", () => {
     expect(useApiResource).not.toHaveBeenCalledWith("/events/d9");
     expect(screen.getByRole("link", { name: "Review the draft" })).toHaveAttribute(
       "href",
-      "/profile/ana/detections?id=d4"
+      "/profile/ana/drafts?id=d4"
     );
   });
 

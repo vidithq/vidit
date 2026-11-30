@@ -10,7 +10,6 @@ import {
 } from "@/components/detections/detectionItem";
 import { OriginInline } from "@/components/event/OriginBadge";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FieldHelp } from "@/components/ui/FieldHelp";
 import { Item } from "@/components/ui/Item";
@@ -147,11 +146,9 @@ export function ReviewQueueBar(props: ReviewQueueProps) {
   };
 
   return (
-    <Card
-      as="nav"
+    <nav
       aria-label="Draft queue"
-      dense
-      className="flex flex-wrap items-center justify-between gap-2 space-y-0 px-3 py-2"
+      className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800/80 pb-3"
     >
       <Button action="previous" variant="ghost" onClick={onPrevious} disabled={!hasPrevious}>
         Previous
@@ -160,7 +157,7 @@ export function ReviewQueueBar(props: ReviewQueueProps) {
       <Button
         ref={triggerRef}
         action={open ? "less" : "more"}
-        variant="secondary"
+        variant="ghost"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open && !isPhone ? panelId : undefined}
@@ -168,10 +165,10 @@ export function ReviewQueueBar(props: ReviewQueueProps) {
         className="max-w-full"
       >
         <span>{position ?? "Draft queue"}</span>
-        <span className="font-normal opacity-75" aria-hidden="true">
+        <span className="hidden font-normal text-neutral-500 sm:inline" aria-hidden="true">
           ·
         </span>
-        <span className="font-normal opacity-80">
+        <span className="hidden font-normal text-neutral-400 sm:inline">
           {readyTotal} ready · {incompleteTotal} incomplete
         </span>
       </Button>
@@ -228,6 +225,6 @@ export function ReviewQueueBar(props: ReviewQueueProps) {
             />
           </PopoverPanel>
         ))}
-    </Card>
+    </nav>
   );
 }

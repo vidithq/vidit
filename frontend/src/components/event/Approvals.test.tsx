@@ -71,11 +71,11 @@ function serve(
 
 function Panel({ geo = event }: { geo?: EventDetail }) {
   const approvals = useApiResource<ApprovalList>(allApprovalsPath(geo.id));
-  const { summary, answer, requestAction } = useEventApprovals(geo, approvals);
+  const { summary, answer, requestPanel } = useEventApprovals(geo, approvals);
   return (
     <>
       <div role="group" aria-label="Event actions">
-        {requestAction}
+        {requestPanel && <button type="button">Request approval</button>}
         {answer}
       </div>
       {summary}

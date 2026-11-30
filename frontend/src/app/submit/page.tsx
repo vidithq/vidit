@@ -187,6 +187,15 @@ function SubmitForm() {
       </div>
     ) : undefined;
 
+    const duplicateProbe = (
+      <DuplicateProbe
+        lat={form.fields.lat}
+        lng={form.fields.lng}
+        sourceUrl={form.fields.sources.flatMap(draftUrls)[0] ?? ""}
+        eventDate={form.fields.eventDate}
+      />
+    );
+
     // No `onSubmit`: the publishes are explicit buttons, and one clicked while its floor is short
     // flags the missing fields red.
     return (
@@ -196,17 +205,14 @@ function SubmitForm() {
         byline={geolocators.byline}
         onBack={backToChooser}
         actions={actions}
-        panels={handoffPanels}
+        panels={
+          <>
+            {handoffPanels}
+            {duplicateProbe}
+          </>
+        }
         fields={{
           collapseGeolocation: intent === "request",
-          afterLocation: (
-            <DuplicateProbe
-              lat={form.fields.lat}
-              lng={form.fields.lng}
-              sourceUrl={form.fields.sources.flatMap(draftUrls)[0] ?? ""}
-              eventDate={form.fields.eventDate}
-            />
-          ),
         }}
       />
     );

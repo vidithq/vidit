@@ -14,15 +14,15 @@ beforeEach(() => {
 });
 
 describe("the legacy review route", () => {
-  it("redirects straight to the unified detections workspace", async () => {
+  it("redirects straight to the unified drafts workspace", async () => {
     render(<DetectionReviewRedirectPage />);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/profile/ana/detections"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/profile/ana/drafts"));
   });
 
   it("preserves ?id= when redirecting", async () => {
     navState.search = "id=d7";
     render(<DetectionReviewRedirectPage />);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d7"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/profile/ana/drafts?id=d7"));
   });
 
   it("keeps itself out of the back-stack before redirecting", async () => {
@@ -32,9 +32,9 @@ describe("the legacy review route", () => {
     recordNavigation("/profile/ana/detections/review");
     expect(window.sessionStorage.getItem("vidit:nav-stack")).toBeNull();
 
-    recordNavigation("/profile/ana/detections");
+    recordNavigation("/profile/ana/drafts");
     expect(JSON.parse(window.sessionStorage.getItem("vidit:nav-stack") ?? "[]")).toEqual([
-      "/profile/ana/detections",
+      "/profile/ana/drafts",
     ]);
   });
 });

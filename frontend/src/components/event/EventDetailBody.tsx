@@ -78,6 +78,7 @@ export function eventPageSlots(geo: EventDetail, location?: RecordSlot | null): 
 function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
   const sourceClass = compact ? "" : "text-sm";
   const showOrigin = geo.origin !== "manual" || geo.origin_url !== null;
+  const isBotRequest = Boolean(geo.requested_by && geo.origin_url);
 
   const rows = (
     <>
@@ -102,11 +103,15 @@ function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
       {showOrigin && (
         <DetailRow
           {...EVENT_FIELDS.origin}
-          label={provenanceLabel(Boolean(geo.requested_by && geo.origin_url))}
+          label={provenanceLabel(isBotRequest)}
           compact={compact}
           align="center"
         >
-          <OriginBadge origin={geo.origin} url={geo.origin_url} className={sourceClass} />
+          <OriginBadge
+            origin={isBotRequest ? null : geo.origin}
+            url={isBotRequest || geo.origin === "manual" ? geo.origin_url : null}
+            className={sourceClass}
+          />
         </DetailRow>
       )}
       <DetailRow

@@ -10,7 +10,6 @@ import { formatCoordinates } from "@/lib/coordinates";
 import { EVENT_FIELDS } from "@/lib/eventMeta";
 import type { Concept } from "@/lib/fieldHelp";
 import type { Source } from "@/lib/sources";
-import { TAPPABLE_HOVER } from "@/components/ui/styles";
 import { Button } from "@/components/ui/Button";
 import { CARD_FRAME } from "@/components/ui/Card";
 import { DetailRow } from "@/components/ui/DetailRow";
@@ -63,7 +62,7 @@ export function MapPanelBody({
 }) {
   return (
     <>
-      <div className="relative z-20">
+      <div className="relative z-20" data-panel-nested="">
         <SourceBlocks sources={sources} alt={title} compact />
       </div>
       <div className="space-y-2">
@@ -128,8 +127,8 @@ export function MapSidePanel<T>({
     <div
       className={cn(
         CARD_FRAME,
-        "group overflow-y-auto absolute top-4 right-4 sm:safe-mt sm:safe-mr max-h-[calc(100dvh-4.5rem)] z-1000 w-96 max-sm:top-auto max-sm:bottom-0 max-sm:inset-x-0 max-sm:w-auto max-sm:max-h-[60dvh] max-sm:rounded-b-none max-sm:border-x-0 max-sm:safe-pb max-sm:safe-pl max-sm:safe-pr max-sm:border-b-0",
-        panel && TAPPABLE_HOVER,
+        "group/panel overflow-y-auto absolute top-4 right-4 sm:safe-mt sm:safe-mr max-h-[calc(100dvh-4.5rem)] z-1000 w-96 max-sm:top-auto max-sm:bottom-0 max-sm:inset-x-0 max-sm:w-auto max-sm:max-h-[60dvh] max-sm:rounded-b-none max-sm:border-x-0 max-sm:safe-pb max-sm:safe-pl max-sm:safe-pr max-sm:border-b-0",
+        panel && "transition-colors [&:not(:has([data-panel-nested]:hover))]:hover:border-orange-500/40",
       )}
     >
       {/* Sheet grab bar (phone): the sheet has no top edge against the map. Centred to clear the
@@ -175,7 +174,7 @@ export function MapSidePanel<T>({
               <ArrowRight
                 size={14}
                 aria-hidden="true"
-                className="ml-1 inline align-[-2px] text-neutral-400 transition-colors group-hover:text-orange-400"
+                className="ml-1 inline align-[-2px] text-neutral-400 transition-colors group-[:hover:not(:has([data-panel-nested]:hover))]/panel:text-orange-400"
               />
             </h2>
             <div className="relative z-20 w-fit text-xs text-neutral-400">{panel.byline}</div>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ClipboardCheck } from "lucide-react";
 
 import type { EventDetail } from "@/types";
 import { useAuth } from "@/contexts/AuthContext";
@@ -19,7 +18,6 @@ import {
   type ApprovalRequestTarget,
   type ApprovalRequestTargets,
 } from "@/lib/approvalRequests";
-import { cn } from "@/lib/cn";
 import {
   accountKey,
   accountName,
@@ -30,7 +28,6 @@ import { ItemSearch } from "@/components/ui/ItemSearch";
 import { accountItem } from "@/components/items";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Button } from "@/components/ui/Button";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { FORM_LABEL } from "@/components/ui/form-styles";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -183,18 +180,18 @@ export function DeclineRequests({
   );
 }
 
-/** The geolocator's dialog: the open requests, then a picker over analysts who follow the
- *  reader, organizations an org manager of which follows them, and an exact username or slug,
- *  whose request may still be refused. An exact match the server leaves out shows its refusal as
- *  the list's muted row. A sent request closes the dialog and rereads the open requests. */
-function RequestApprovalDialog({
+/** The geolocator's in-place request panel: the open requests, then a picker over analysts who
+ *  follow the reader, organizations an org manager of which follows them, and an exact username or
+ *  slug, whose request may still be refused. An exact match the server leaves out shows its refusal
+ *  as the list's muted row. A sent request rereads the open requests and calls `onDone`. */
+export function RequestApprovalPanel({
   eventId,
   requests: { requests, rows },
-  onClose,
+  onDone,
 }: {
   eventId: string;
   requests: ApprovalRequests;
-  onClose: () => void;
+  onDone: () => void;
 }) {
   const [selected, setSelected] = useState<Account | null>(null);
   const { refetch } = requests;
@@ -202,22 +199,13 @@ function RequestApprovalDialog({
     fallback: "Failed to send the approval request",
     onSuccess: () => {
       refetch();
-      onClose();
+      onDone();
     },
   });
+  const error = send.error ?? requests.error;
 
   return (
-    <ConfirmDialog
-      title="Request approval"
-      confirmLabel={selected ? `Ask ${accountName(selected)}` : "Ask for approval"}
-      confirmAction="askApproval"
-      busyLabel="Sending…"
-      busy={send.loading}
-      confirmDisabled={!selected}
-      error={send.error ?? requests.error}
-      onConfirm={() => selected && void send.run(targetOf(selected))}
-      onCancel={onClose}
-    >
+    <div className="space-y-3">
       <section aria-label="Open requests">
         <h3 className={FORM_LABEL}>Open requests</h3>
         {rows.length > 0 ? (
@@ -251,43 +239,21 @@ function RequestApprovalDialog({
           emptyText="No analyst or organization to suggest. Suggestions are analysts who follow you and organizations whose org managers follow you. Type an exact username or slug to ask someone else."
         />
       </div>
-    </ConfirmDialog>
-  );
-}
-
-/**
- * **Request approval** in the event's actions row: an icon that opens the dialog holding the open
- * requests and the picker that asks an analyst or an organization to approve the live version.
- * The caller renders it for a reader who may send a request (`viewer_can_request_approval`).
- */
-export function RequestApprovalAction({
-  event,
-  requests,
-}: {
-  event: EventDetail;
-  requests: ApprovalRequests;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Tooltip label="Request approval">
+      {error && <ErrorNotice error={error} />}
+      <div className="flex justify-end">
         <Button
-          icon
-          variant="ghost"
-          aria-label="Request approval"
-          aria-haspopup="dialog"
-          onClick={() => setOpen(true)}
+          action="askApproval"
+          variant="primary"
+          disabled={!selected || send.loading}
+          onClick={() => selected && void send.run(targetOf(selected))}
         >
-          <ClipboardCheck size={14} />
+          {send.loading
+            ? "Sending…"
+            : selected
+              ? `Ask ${accountName(selected)}`
+              : "Ask for approval"}
         </Button>
-      </Tooltip>
-      {open && (
-        <RequestApprovalDialog
-          eventId={event.id}
-          requests={requests}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </>
+      </div>
+    </div>
   );
 }

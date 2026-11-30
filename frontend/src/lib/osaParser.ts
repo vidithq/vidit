@@ -81,7 +81,7 @@ export interface ParsedOsaPackage {
   events: ParsedOsaEvent[];
   sources: ParsedOsaSource[];
   cases: ParsedOsaCase[];
-  caseSources: ParsedOsaSource[];
+  unattachedSources: ParsedOsaSource[];
   revoke: () => void;
 }
 
@@ -392,6 +392,7 @@ export async function parseOsaFile(
 
   const eventsById = new Map<string, ParsedOsaEvent>();
   const events: ParsedOsaEvent[] = [];
+  const eventReferencedSourceIds = new Set<string>();
 
   for (let i = 0; i < rawEvents.length; i++) {
     const raw = rawEvents[i];
@@ -445,6 +446,7 @@ export async function parseOsaFile(
         if (!refId) continue;
         const source = sourcesById.get(refId);
         if (!source) continue;
+        eventReferencedSourceIds.add(refId);
         const rawRole = asString(ref.role);
         const role =
           rawRole && SOURCE_ROLES.includes(rawRole as SourceRole)
@@ -494,7 +496,7 @@ export async function parseOsaFile(
     if (Array.isArray(raw.sources)) {
       for (const ref of raw.sources) {
         const refId = isRecord(ref) ? asString(ref.id) : asString(ref);
-        if (refId && sourcesById.has(refId)) {
+        if (refId && sourcesById.has(refId) && !eventReferencedSourceIds.has(refId)) {
           sourceIds.push(refId);
           collectedSourceIds.add(refId);
         }
@@ -517,7 +519,13 @@ export async function parseOsaFile(
     });
   }
 
-  const caseSources = [...collectedSourceIds]
+  const unattachedIds = new Set<string>(collectedSourceIds);
+  for (const src of sources) {
+    if (!eventReferencedSourceIds.has(src.osaId)) {
+      unattachedIds.add(src.osaId);
+    }
+  }
+  const unattachedSources = [...unattachedIds]
     .map((id) => sourcesById.get(id))
     .filter((s): s is ParsedOsaSource => s !== undefined);
 
@@ -537,7 +545,7 @@ export async function parseOsaFile(
     events,
     sources,
     cases,
-    caseSources,
+    unattachedSources,
     revoke,
   };
 }

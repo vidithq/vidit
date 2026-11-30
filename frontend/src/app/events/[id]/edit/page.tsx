@@ -11,7 +11,7 @@ import { useApiResource } from "@/hooks/useApiResource";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { skipBackRecord } from "@/lib/navigation";
 import type { EventDetail } from "@/types";
-import { detectionsQueueHref, eventHref, requestHref } from "@/lib/routes";
+import { draftsHref, eventHref, requestHref } from "@/lib/routes";
 
 /**
  * The edit of one event, `EventEditForm` in every shape: publishing a request
@@ -19,8 +19,8 @@ import { detectionsQueueHref, eventHref, requestHref } from "@/lib/routes";
  * published row are their owner's; a request is anyone's to publish, and its
  * owner's to save in place. A `closed` row has no edit.
  *
- * Legacy `?queue=1` URLs on an own detection redirect into the unified detections
- * review workspace at `/profile/[username]/detections?id=<id>`.
+ * Legacy `?queue=1` URLs on an own detection redirect into the unified drafts
+ * review workspace at `/profile/[username]/drafts?id=<id>`.
  */
 export default function EditEventPage() {
   const params = useParams();
@@ -41,7 +41,7 @@ export default function EditEventPage() {
   useEffect(() => {
     if (!redirectToQueue || !user || !geo) return;
     skipBackRecord();
-    router.replace(detectionsQueueHref(user.username, geo.id));
+    router.replace(draftsHref(user.username, geo.id));
   }, [redirectToQueue, user, geo, router]);
 
   if (authLoading || !user) {
@@ -101,7 +101,7 @@ export default function EditEventPage() {
   const doneHref =
     geo.status === "geolocated"
       ? eventHref(geo.id)
-      : detectionsQueueHref(user.username);
+      : draftsHref(user.username);
 
   return (
     <EventEditForm

@@ -15,13 +15,13 @@ import {
 import {
   DeclineRequests,
   IncomingRequests,
-  RequestApprovalAction,
+  RequestApprovalPanel,
   useApprovalRequests,
 } from "@/components/event/ApprovalRequests";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
 /**
- * A published event's approvals, about the live version only, as three nodes that share one read
+ * A published event's approvals, about the live version only, as three outputs that share one read
  * of the approval requests:
  *
  * - `summary`, under the actions row: the stamps that link to each signer's page; the reader's
@@ -30,23 +30,26 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
  * - `answer`, for the actions row: **Approve** (a menu of identities when the reader may approve
  *   as several) for a reader who may approve, and **Decline** for a reader someone asked. Null
  *   for every other reader.
- * - `requestAction`, **Request approval** for a reader who may send a request (a geolocator), for
- *   the actions row: it opens the dialog holding the open requests and the picker that sends one.
- *   Null for every other reader.
+ * - `requestPanel`, a renderer for the in-place **Request approval** panel inside the overflow
+ *   menu for a reader who may send a request (a geolocator). Null for every other reader.
  *
  * Outdated approvals are read on each version's page. `event` is null while the row loads and on
- * a surface without approvals: both nodes are null then.
+ * a surface without approvals: all fields are null then.
  */
 export function useEventApprovals(
   event: EventDetail | null,
   /** Every version's approvals, fetched once by `useEventActions`. */
   approvals: ApiResource<ApprovalList>,
-): { summary: ReactNode; answer: ReactNode; requestAction: ReactNode } {
+): {
+  summary: ReactNode;
+  answer: ReactNode;
+  requestPanel: ((onDone: () => void) => ReactNode) | null;
+} {
   const { user } = useAuth();
   const [approvedCount, setApprovedCount] = useState(0);
   const viewerCanRequest = approvals.data?.viewer_can_request_approval;
   const incoming = useApprovalRequests(event, viewerCanRequest, approvedCount);
-  if (!event) return { summary: null, answer: null, requestAction: null };
+  if (!event) return { summary: null, answer: null, requestPanel: null };
 
   const rows = approvals.data?.items ?? [];
   // The live version's approvals: current, or, on a closed event, those it held when it closed.
@@ -113,8 +116,10 @@ export function useEventApprovals(
       )}
     </>
   );
-  const requestAction = viewerCanRequest && (
-    <RequestApprovalAction event={event} requests={incoming} />
-  );
-  return { summary, answer, requestAction };
+  const requestPanel = viewerCanRequest
+    ? (onDone: () => void) => (
+        <RequestApprovalPanel eventId={event.id} requests={incoming} onDone={onDone} />
+      )
+    : null;
+  return { summary, answer, requestPanel };
 }

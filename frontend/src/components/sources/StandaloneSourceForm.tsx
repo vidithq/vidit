@@ -5,20 +5,20 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 
+import { sourceItem } from "@/components/items";
 import { TitleField } from "@/components/records/TitleField";
 import { SourceEditor } from "@/components/sources/SourceEditor";
 import { sourcesBlockWrite, sourceDraftUpdaters } from "@/components/sources/SourcesField";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
+import { Item } from "@/components/ui/Item";
 import { PageShell } from "@/components/ui/PageShell";
-import { Pill } from "@/components/ui/Pill";
-import { TEXT_LINK, WARNING_CALLOUT } from "@/components/ui/styles";
+import { WARNING_CALLOUT } from "@/components/ui/styles";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { formatDate, safeHostname } from "@/lib/format";
 import { sourceHref, submitHref } from "@/lib/routes";
 import {
   capturePositionInvalid,
@@ -28,8 +28,6 @@ import {
   newSourceDraft,
   probeStandaloneSource,
   SOURCE_TITLE_MAX_LEN,
-  sourceCitationLabel,
-  sourceDisplayTitle,
   sourceDraftFromStandalone,
   sourceWriteError,
   standaloneCreatePayload,
@@ -89,16 +87,15 @@ export function StandaloneSourceForm({
 
   const probeUrls = useMemo(() => draftUrls(draft).filter(isProbeableUrl), [draft]);
   const stagedUploadId = draft.file?.state === "staged" ? draft.file.upload.id : null;
-  const excludeSourceId = initial?.id ?? null;
 
   const probeKey = useMemo(() => {
+    if (mode !== "create") return null;
     if (probeUrls.length === 0 && !stagedUploadId) return null;
     return JSON.stringify({
       urls: probeUrls,
       upload_id: stagedUploadId,
-      exclude_source_id: excludeSourceId,
     });
-  }, [probeUrls, stagedUploadId, excludeSourceId]);
+  }, [mode, probeUrls, stagedUploadId]);
 
   const [probeResult, setProbeResult] = useState<{
     key: string | null;
@@ -113,7 +110,6 @@ export function StandaloneSourceForm({
         {
           urls: probeUrls,
           upload_id: stagedUploadId,
-          exclude_source_id: excludeSourceId,
         },
         controller.signal,
       )
@@ -128,7 +124,8 @@ export function StandaloneSourceForm({
     PROBE_DEBOUNCE_MS,
   );
 
-  const duplicateMatches = probeResult.key === probeKey ? probeResult.matches : [];
+  const duplicateMatches =
+    mode === "create" && probeResult.key === probeKey ? probeResult.matches : [];
 
   const save = useMutation(
     () => {
@@ -231,6 +228,40 @@ export function StandaloneSourceForm({
           {save.error && <ErrorNotice error={save.error} />}
           {validationError && <FieldError alert>{validationError}</FieldError>}
 
+          {duplicateMatches.length > 0 && (
+            <section
+              role="status"
+              aria-live="polite"
+              className={cn("space-y-3 rounded-md p-4 text-sm", WARNING_CALLOUT)}
+            >
+              <header className="flex items-start gap-2 text-amber-200">
+                <TriangleAlert size={16} className="mt-0.5 shrink-0" />
+                <div className="space-y-1">
+                  <h2 className="text-sm font-medium">
+                    {duplicateMatches.length === 1
+                      ? "You already have 1 matching source"
+                      : `You already have ${duplicateMatches.length} matching sources`}
+                  </h2>
+                  <p className="text-xs text-amber-200/80">
+                    Check before publishing. Saving is not blocked.
+                  </p>
+                </div>
+              </header>
+              <ul className="space-y-1">
+                {duplicateMatches.map((match) => (
+                  <li key={match.id}>
+                    <Item
+                      variant="compact"
+                      {...sourceItem(match)}
+                      extra={[match.match_reason]}
+                      newTab
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <SourceEditor
             draft={draft}
             index={0}
@@ -258,62 +289,6 @@ export function StandaloneSourceForm({
             suggestedTags={suggestedTags}
             invalid={{ link: linkInvalid }}
           />
-
-          {duplicateMatches.length > 0 && (
-            <section
-              role="status"
-              aria-live="polite"
-              className={cn("space-y-2.5 rounded-md p-4 text-sm", WARNING_CALLOUT)}
-            >
-              <header className="flex items-start gap-2">
-                <TriangleAlert size={16} className="mt-0.5 shrink-0" />
-                <div className="space-y-0.5">
-                  <h2 className="text-sm font-medium">
-                    {duplicateMatches.length === 1
-                      ? "1 matching source already exists"
-                      : `${duplicateMatches.length} matching sources already exist`}
-                  </h2>
-                  <p className="text-xs opacity-85">
-                    Check before publishing. Saving is not blocked.
-                  </p>
-                </div>
-              </header>
-              <ul className="space-y-2">
-                {duplicateMatches.map((match) => {
-                  const host =
-                    match.host ??
-                    (match.links[0]?.url ? safeHostname(match.links[0].url) : null);
-                  const label = sourceDisplayTitle(match);
-                  return (
-                    <li
-                      key={match.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/20 bg-neutral-950/50 px-3 py-2 text-xs"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <Link
-                          href={sourceHref(match.id)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={cn(TEXT_LINK, "font-medium")}
-                        >
-                          {label}
-                        </Link>
-                        <p className="text-[11px] text-neutral-400">
-                          {match.owner.username}
-                          {host && host !== label ? ` · ${host}` : ""}
-                          {match.created_at ? ` · ${formatDate(match.created_at)}` : ""}
-                          {match.match_reason ? ` · ${match.match_reason}` : ""}
-                        </p>
-                      </div>
-                      <Pill tone="neutral">
-                        {sourceCitationLabel(match.event_citation_count, match.case_citation_count)}
-                      </Pill>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          )}
         </form>
       </PageShell>
     </>

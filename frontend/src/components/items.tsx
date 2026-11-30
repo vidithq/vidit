@@ -102,22 +102,23 @@ export function caseItem(caseRecord: ItemCase): ItemData {
   };
 }
 
-export type ItemSource = Pick<
-  Source,
-  "id" | "title" | "links" | "capture_device" | "media" | "is_graphic"
-> &
+export type ItemSource = Pick<Source, "id" | "title" | "links"> &
+  Partial<Pick<Source, "capture_device" | "media" | "is_graphic">> &
   Partial<
     Pick<
       StandaloneSourceListItem,
       "created_at" | "owner" | "event_citation_count" | "case_citation_count"
     >
-  >;
+  > & { host?: string | null };
 
 /** A source: its media preview, capture device, author, and citation count badge. */
 export function sourceItem(source: ItemSource): ItemData {
   const title = sourceDisplayTitle(source);
-  const host = source.links[0]?.url ? safeHostname(source.links[0].url) : null;
-  const device = captureDeviceLabel(source);
+  const host = source.host ?? (source.links[0]?.url ? safeHostname(source.links[0].url) : null);
+  const device = captureDeviceLabel({
+    capture_device: source.capture_device ?? null,
+    media: source.media ?? null,
+  });
   const extra: (string | null)[] = [];
   if (device) extra.push(device);
   if (host && host !== title) extra.push(host);

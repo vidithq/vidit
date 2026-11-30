@@ -4,10 +4,10 @@ import { ArrowRight, FilePen } from "lucide-react";
 import { ACCENT_SURFACE } from "@/components/ui/styles";
 import { Dot } from "@/components/ui/Dot";
 import { countLabel } from "@/lib/format";
-import { detectionsQueueHref } from "@/lib/routes";
+import { draftsHref } from "@/lib/routes";
 
 /** Own-profile entry into the drafts list: the count of `detected` draft events to
- * review, linking to `/profile/{username}/detections`. The parent renders it only when
+ * review, linking to `/profile/{username}/drafts`. The parent renders it only when
  * `count > 0`. Accent-tinted like `StatusBadge`, the same pending draft signal. */
 export function DetectionsEntry({
   username,
@@ -18,7 +18,7 @@ export function DetectionsEntry({
 }) {
   return (
     <Link
-      href={detectionsQueueHref(username)}
+      href={draftsHref(username)}
       className="group flex items-center justify-between gap-3 rounded-lg border border-orange-500/30 bg-orange-500/10 p-4 hover:bg-orange-500/15 transition-colors"
     >
       <div className="flex items-center gap-3">
