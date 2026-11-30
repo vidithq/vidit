@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 
 import { EventEditForm } from "@/components/event-form/edit/EventEditForm";
@@ -9,7 +8,6 @@ import { PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
-import { skipBackRecord } from "@/lib/navigation";
 import type { EventDetail } from "@/types";
 import { draftsHref, eventHref, requestHref } from "@/lib/routes";
 
@@ -18,31 +16,15 @@ import { draftsHref, eventHref, requestHref } from "@/lib/routes";
  * or a detection, or correcting a published geolocation. A detection and a
  * published row are their owner's; a request is anyone's to publish, and its
  * owner's to save in place. A `closed` row has no edit.
- *
- * Legacy `?queue=1` URLs on an own detection redirect into the unified drafts
- * review workspace at `/profile/[username]/drafts?id=<id>`.
  */
 export default function EditEventPage() {
   const params = useParams();
-  const router = useRouter();
-  const searchParams = useSearchParams();
   const { user, loading: authLoading } = useRequireAuth();
   const id = typeof params.id === "string" ? params.id : "";
 
   const { data: geo, error, refetch } = useApiResource<EventDetail>(
     user && id ? `/events/${id}` : null
   );
-
-  const inQueue = searchParams.get("queue") === "1";
-  const isOwnDetection =
-    !!geo && !!user && user.id === geo.owner.id && geo.status === "detected";
-  const redirectToQueue = inQueue && isOwnDetection;
-
-  useEffect(() => {
-    if (!redirectToQueue || !user || !geo) return;
-    skipBackRecord();
-    router.replace(draftsHref(user.username, geo.id));
-  }, [redirectToQueue, user, geo, router]);
 
   if (authLoading || !user) {
     return <PageLoading />;
@@ -52,7 +34,7 @@ export default function EditEventPage() {
     return <PageError error={error} onRetry={refetch} backHref="/map" />;
   }
 
-  if (!geo || redirectToQueue) {
+  if (!geo) {
     return <PageLoading />;
   }
 
