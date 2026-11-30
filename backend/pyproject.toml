@@ -28,7 +28,6 @@ dependencies = [
     "pillow>=13.0.0",
     "beautifulsoup4>=4.15.0",
     "nh3>=0.3.7",
-    "pmtiles>=3.8.1",
     "open-geolocation-osa",
     "markdown-it-py>=3.0.0",
     "markdownify>=1.1.0",

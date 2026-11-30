@@ -1,6 +1,6 @@
 # Engineering
 
-A Vidit instance runs one backend image across five roles, a Next.js frontend, PostgreSQL 16 with PostGIS 3, S3-compatible media storage behind a CDN, and off-host database backup storage.
+A Vidit instance runs one backend image across four roles, a Next.js frontend, PostgreSQL 16 with PostGIS 3, S3-compatible media storage behind a CDN, and off-host database backup storage.
 
 ```mermaid
 flowchart TB
@@ -66,7 +66,7 @@ All outbound mail passes through structured builders in [`services/email.py`](..
 Auth, archive-import, digest, and content-report emails send inline without caps. Notification emails queue in `notification_deliveries` inside the notification transaction when the recipient's email preference is enabled, and the always-on worker drains them via [`services/notification_delivery.py`](../backend/app/services/notification_delivery.py):
 
 - Marks rows `failed` after 1 hour in `running` and `skipped` after 48 hours in `queued` so crashes never double-send and stale backlogs do not fire late.
-- Enforces trailing 24-hour caps: `NOTIFICATION_EMAIL_DAILY_CAP` (default 50; boot check requires it strictly below `EMAIL_PROVIDER_DAILY_QUOTA`, default 100, reserving headroom for inline auth emails), `NOTIFICATION_EMAIL_DAILY_CAP_PER_USER` (default 10), and `NOTIFICATION_EMAIL_DAILY_CAP_PER_ACTOR` (default 10 for direct invitations and approval requests; fan-out excluded).
+- Enforces trailing 24-hour caps: `NOTIFICATION_EMAIL_DAILY_CAP` (default 50; keep it below the provider's daily quota to leave room for inline auth emails), `NOTIFICATION_EMAIL_DAILY_CAP_PER_USER` (default 10), and `NOTIFICATION_EMAIL_DAILY_CAP_PER_ACTOR` (default 10 for direct invitations and approval requests; fan-out excluded).
 - Claims the oldest `queued` row with `FOR UPDATE SKIP LOCKED`, commits `running` before calling the provider, re-checks recipient liveness and preferences, retries provider refusals up to 3 times (5-minute delay), and leaves unknown outcomes `running` to prevent duplicate delivery.
 - Attaches signed one-click `List-Unsubscribe` headers pointing at `API_URL` ([`services/unsubscribe_tokens.py`](../backend/app/services/unsubscribe_tokens.py)); tokens carry no expiry and invalidate if `JWT_SECRET` rotates.
 
@@ -99,25 +99,17 @@ Declare nullable columns via `Mapped[T | None]` and use `CreatedAt` / `UpdatedAt
 
 ### Frontend layering and map runtime
 
-[`frontend/eslint.config.mjs`](../frontend/eslint.config.mjs) enforces the frontend module DAG (`types` -> `lib` -> `hooks` / `contexts` -> `components/ui` -> `components/records` -> feature folders -> `app`), forbids domain imports inside `components/ui/`, requires `components/records/` rather than `event/` inside non-event records, centralizes `fetch` (`lib/api.ts`), formatting (`lib/format.ts`), storage (`lib/clientStorage.ts`), and blob downloads (`lib/files.ts`), enforces explicit `useEffect` dependency arrays, and enforces `<Button action>` and `ACTION_ICONS`. Consult the dev `/palette` catalog and [`design.md`](design.md#primitives-by-job) before creating any shared primitive.
+[`frontend/eslint.config.mjs`](../frontend/eslint.config.mjs) enforces the frontend module DAG (`types` -> `lib` -> `hooks` / `contexts` -> `components/ui` -> `components/records` -> feature folders -> `app`), forbids domain imports inside `components/ui/`, requires `components/records/` rather than `event/` inside non-event records, centralizes `fetch` (`lib/api.ts`), formatting (`lib/format.ts`), storage (`lib/clientStorage.ts`), and blob downloads (`lib/files.ts`), enforces explicit `useEffect` dependency arrays, and enforces `<Button action>` and `ACTION_ICONS`. Consult [`design.md`](design.md#primitives-by-job) before creating any shared primitive.
 
 - **Data hooks:** Read-only pages use `useApiResource<T>(path)` (abort on unmount/change, skip when `null`); mutations use `useMutation`.
 - **Auth wall and session expiry:** [`frontend/src/proxy.ts`](../frontend/src/proxy.ts) enforces a default-deny wall over `PUBLIC_PREFIXES`, redirecting signed-out access on write surfaces to `/login?next=` (validated by `safeNext`). Nested write routes bounce client-side via `useRequireAuth()`. Any 401 outside `/auth/login` and `/auth/me` notifies `AuthProvider` (`lib/session.ts`), which verifies `/auth/me` once, clears state on 401, and displays `SessionEndedNotice`.
 - **MapLibre runtime:** MapLibre GL JS requires WebGL2 (`components/map/webgl.ts` shows a fallback message otherwise). `next.config.mjs` copies the MapLibre worker into `public/maplibre-gl/<version>/` via `scripts/copy-maplibre-worker.mjs`. Static glyphs (`public/map-glyphs/`, built with `scripts/build-map-glyphs.sh`) and vendored OpenFreeMap sprites (`public/map-sprites/`) are skipped by `proxy.ts`. Fire detections (`components/map/gibs.ts`) fetch GIBS EPSG:4326 level-0 vector tiles and decode them client-side with `@mapbox/vector-tile` and `pbf`.
 
-### Self-hosted map files
-
-Instances can serve vector tiles, icon sprites, Natural Earth Streets relief, and Terrarium elevation tiles from their own S3-compatible bucket instead of public hosts. The `update-map` [backend role](#backend-roles) ([`scripts/update_map.py`](../backend/scripts/update_map.py) -> [`services/map_files.py`](../backend/app/services/map_files.py)) populates the bucket, and the frontend activates it when `NEXT_PUBLIC_MAP_ASSETS_URL` is set (`useMapAssets` in [`mapAssets.ts`](../frontend/src/components/map/mapAssets.ts) reads `<url>/latest.json` once per load and registers `pmtiles://`; on failure it falls back to public hosts). OpenTopoMap Terrain, EOX Sentinel-2 2016 (CC BY 4.0, capped at zoom 14), and NASA GIBS overlays remain on their upstream hosts.
-
-- **Bucket keys under `MAP_PREFIX`:** `planet/<version>.pmtiles` (~87 GB, zooms 0 to 14, streamed via multipart upload without local disk and SHA-256 verified against `SHA256SUMS`), `sprite/<ofm id>/ofm{.json,.png,@2x.json,@2x.png}`, `natural-earth/ne2sr-z6.pmtiles` (~320 MB), `relief/terrarium-z<max>.pmtiles` (~7 GB at default zoom 8, needs `TMPDIR` space), and `latest.json` (written last with `Cache-Control: no-cache`; immutable assets use `max-age=31536000, immutable`).
-- **CORS and CDN:** Allow anonymous `GET`/`HEAD` from the frontend origin with `Range` and `If-Match` request headers, expose `ETag`, and pass `206` byte-range responses through the CDN.
-- **Settings and schedule:** Configure `MAP_BUCKET` (bucket name or `file:///<path>` for local dev), `MAP_PREFIX`, `MAP_ENDPOINT_URL`, `MAP_REGION`, `MAP_KEEP_PLANETS` (min 2), `MAP_RELIEF_MAX_ZOOM` (default 8), `MAP_AREA` (`planet`; `monaco` for test runs), and `MAP_PLANET_VERSION`. Run `update-map` weekly with at least 512 MB RAM and no restart on failure (every step is idempotent).
-
 ---
 
 ## Hand-kept mirrors
 
-Validation rules live in one backend home (`services/storage.py`, `services/events/coordinates.py`, `schemas/auth.py`, `schemas/__init__.py`). Payload types, enums, and `ErrorCode` generate into [`frontend/src/lib/api-types.ts`](../frontend/src/lib/api-types.ts), and shared caps, names, patterns, and allowlists generate into [`frontend/src/lib/api-constants.ts`](../frontend/src/lib/api-constants.ts) via `make gen-api-types` (`backend/scripts/dump_openapi.py`). Import values from there and never hand-edit generated files. Authorization and eligibility flags (`eligible_organizations`, `viewer_can_request_approval`, `can_leave`, `can_demote`, `can_revoke`, `can_edit`, `can_delete`) come from server responses.
+Validation rules live in one backend home: the MIME allowlist in `services/storage.py`, coordinate bounds in `services/events/coordinates.py`, password length in `schemas/auth.NewPassword`, and the username charset in `schemas.Username`. Payload types, enums, and `ErrorCode` generate into [`frontend/src/lib/api-types.ts`](../frontend/src/lib/api-types.ts), and shared caps, names, patterns, and allowlists generate into [`frontend/src/lib/api-constants.ts`](../frontend/src/lib/api-constants.ts) via `make gen-api-types` (`backend/scripts/dump_openapi.py`). Import values from there and never hand-edit generated files. Authorization and eligibility flags (`eligible_organizations`, `viewer_can_request_approval`, `can_leave`, `can_demote`, `can_revoke`, `can_edit`, `can_delete`) come from server responses.
 
 Every remaining frontend mirror of backend behavior is listed below. Update both sides in the same PR and keep a short mirror pointer comment on each side. Frontend paths are under `frontend/src/`; backend modules are under `backend/app/`.
 
@@ -172,7 +164,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 
 Workflow definitions live in [`.github/workflows/`](../.github/workflows/):
 
-- [`ci.yml`](../.github/workflows/ci.yml): runs on every PR and push to `main` with no path filters so required checks always report. Covers `backend-lint` (ruff, mypy, vulture), sharded backend pytest plus `alembic check` (`backend-test-shard` -> `backend-test`), one `frontend` job (ESLint, `tsc --noEmit`, `knip`, `palette:check`, Vitest, `next build`), parallel narrow-viewport Playwright smoke tests (`frontend-e2e`), OpenAPI type and constant drift (`api-types` via `make gen-api-types`), and `hygiene` (`jscpd` plus reference-doc byte budgets for `design.md`, `api.md`, `data-model.md`, `engineering.md`, and `ingestion.md`).
+- [`ci.yml`](../.github/workflows/ci.yml): runs on every PR and push to `main` with no path filters so required checks always report. Covers `backend-lint` (ruff, mypy, vulture), sharded backend pytest plus `alembic check` (`backend-test-shard` -> `backend-test`), one `frontend` job (ESLint, `tsc --noEmit`, `knip`, Vitest, `next build`), parallel narrow-viewport Playwright smoke tests (`frontend-e2e`), OpenAPI type and constant drift (`api-types` via `make gen-api-types`), and `hygiene` (`jscpd` plus reference-doc byte budgets for `design.md`, `api.md`, `data-model.md`, `engineering.md`, and `ingestion.md`).
 - [`codeql.yml`](../.github/workflows/codeql.yml): Python and TypeScript `security-extended` scanning on PRs, pushes to `main`, and weekly schedule (skipped automatically on private forks).
 - [`pr-title.yml`](../.github/workflows/pr-title.yml): Conventional Commits title check (separate workflow so title edits do not re-run tests).
 - [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml): enables squash auto-merge on minor and patch Dependabot PRs once required status checks pass, leaving major updates manual.
@@ -212,8 +204,8 @@ Nothing deploys automatically on merge to `main`; operators deploy a specific re
 1. Take a database dump before deploying if the tag includes a migration.
 2. Build the backend image from `backend/` at the tag (`backend/.dockerignore` excludes local `.env`, `.venv`, and local media).
 3. Run the `migrate` role once. Abort if it exits non-zero.
-4. Roll `api` (healthcheck `GET /health`), `worker`, and scheduled jobs (`sync-conflicts`, optional `update-map`) to the new image.
-5. Build and deploy `frontend/` at the same tag with build-time `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_MEDIA_HOST`, optional `NEXT_PUBLIC_MAP_ASSETS_URL`, `NEXT_PUBLIC_DEMO_VIDEO_URL`, `NEXT_PUBLIC_BUILD_VERSION`, `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_VERCEL_ANALYTICS`).
+4. Roll `api` (healthcheck `GET /health`), `worker`, and the scheduled `sync-conflicts` job to the new image.
+5. Build and deploy `frontend/` at the same tag with build-time `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_MEDIA_HOST`, `NEXT_PUBLIC_DEMO_VIDEO_URL`, `NEXT_PUBLIC_BUILD_VERSION`, `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_VERCEL_ANALYTICS`).
 
 **Database dumps and rollback:** Pin `pg_dump` to PostgreSQL 16 to match the server major version (newer `pg_dump` versions write archive formats PostgreSQL 16 `pg_restore` cannot read). Dump with `pg_dump --format=custom --no-owner --no-acl` and restore with `pg_restore --clean --if-exists --no-owner --no-acl` into a target database carrying the six stock `postgis/postgis:16-3.4` extensions (`postgis`, `postgis_topology`, `postgis_tiger_geocoder`, `fuzzystrmatch`, `unaccent`, `pg_trgm`); avoid adding extensions outside that image. Roll back code by redeploying the previous tag without running `migrate`. Undo a single migration above the baseline with `alembic downgrade -1` from the backend image, or restore from the pre-migration dump.
 
@@ -231,7 +223,6 @@ Nothing deploys automatically on merge to `main`; operators deploy a specific re
 | `migrate` | `alembic upgrade head`, then exits | One-shot before each release |
 | `worker` | Notification emails, archive imports, bot mentions, daily bot catch-up, hourly reapers | Always on; no port; multiple replicas safe |
 | `sync-conflicts` | One ongoing-conflicts sync pass ([`conflicts.md`](conflicts.md)) | Daily schedule |
-| `update-map` | One [self-hosted map files](#self-hosted-map-files) refresh (no database needed) | Weekly schedule |
 
 ### Scheduler services
 

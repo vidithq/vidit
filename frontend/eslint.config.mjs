@@ -378,7 +378,6 @@ const config = [
     files: [
       "src/lib/api.ts",
       "src/components/ui/MediaDownloadButton.tsx",
-      "src/components/map/mapAssets.ts",
       "src/components/map/gibs.ts",
       "src/app/_og/data.ts",
     ],

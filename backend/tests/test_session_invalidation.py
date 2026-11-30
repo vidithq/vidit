@@ -21,6 +21,7 @@ from app.models.user import User
 from app.services import auth as auth_service
 from app.services import password_reset_tokens
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
+from app.services.security import JWT_ALGORITHM
 from tests.conftest import DEFAULT_PASSWORD, TEST_CSRF_TOKEN, login_as
 
 
@@ -77,7 +78,7 @@ def test_logout_with_tampered_cookie_does_not_bump(client, make_user, db):
     forged = jwt.encode(
         {"sub": str(user.id), "exp": datetime.now(UTC) + timedelta(minutes=10), "tv": 0},
         "not-the-real-secret",
-        algorithm=settings.jwt_algorithm,
+        algorithm=JWT_ALGORITHM,
     )
     client.cookies.clear()
     client.cookies.set(SESSION_COOKIE, forged)
@@ -118,7 +119,7 @@ def test_change_password_invalidates_other_sessions_but_keeps_current_cookie_ali
     # Read the bumped-tv cookie from the response: the TestClient jar update is racy across versions.
     response_session = response.cookies.get(SESSION_COOKIE)
     assert response_session is not None
-    decoded = jwt.decode(response_session, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    decoded = jwt.decode(response_session, settings.jwt_secret, algorithms=[JWT_ALGORITHM])
     assert decoded["tv"] == 1
     assert _hit_me_with(client, response_session) == 200
 
@@ -219,7 +220,7 @@ def test_jwt_without_tv_claim_returns_401(client, make_user):
     legacy = jwt.encode(
         {"sub": str(user.id), "exp": datetime.now(UTC) + timedelta(minutes=10)},
         settings.jwt_secret,
-        algorithm=settings.jwt_algorithm,
+        algorithm=JWT_ALGORITHM,
     )
     assert _hit_me_with(client, legacy) == 401
 

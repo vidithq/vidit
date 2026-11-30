@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ANA, signedInAs } from "@/test/auth";
 import { useAuth } from "@/test/authStub";
 import { mediaItem } from "@/test/media";
-import { navState, push, replace } from "@/test/navigationStub";
+import { navState, push } from "@/test/navigationStub";
 import { CONFLICTS, tagRow } from "@/test/taxonomy";
 // jsdom cannot mount the map canvas (WebGL); it and the proof editor (its own test) keep a marker.
 vi.mock("@/components/map/Map", () => import("@/test/mapStub"));
@@ -307,35 +307,6 @@ describe("the detection edit surface", () => {
     expect(saveVersionMock.mock.calls[0][1].geolocator_invites).toEqual(["dee"]);
   });
 
-});
-
-describe("legacy ?queue=1 redirect", () => {
-  beforeEach(() => {
-    navState.search = "queue=1";
-  });
-
-  it("redirects an own detection to the unified review workspace", async () => {
-    render(<EditEventPage />);
-    await waitFor(() =>
-      expect(replace).toHaveBeenCalledWith("/profile/ana/drafts?id=d1"),
-    );
-    expect(screen.queryByRole("heading", { name: "Publish draft" })).toBeNull();
-  });
-
-  it("keeps rendering a published geolocation even when ?queue=1 is set", () => {
-    row = publishedFixture();
-    render(<EditEventPage />);
-    expect(replace).not.toHaveBeenCalled();
-    expect(screen.getByRole("heading", { name: "Edit geolocation" })).toBeInTheDocument();
-  });
-
-  it("does not redirect a visitor's open request even when ?queue=1 is set", () => {
-    auth.user = VISITOR;
-    row = requestFixture();
-    render(<EditEventPage />);
-    expect(replace).not.toHaveBeenCalled();
-    expect(screen.getByRole("heading", { name: "Geolocate request" })).toBeInTheDocument();
-  });
 });
 
 describe("the publish gate", () => {

@@ -1,7 +1,7 @@
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 DEFAULT_JWT_SECRET = "changeme-in-production"
@@ -14,7 +14,6 @@ LOCAL_DB_HOSTS = {"localhost", "127.0.0.1", "::1"}
 class Settings(BaseSettings):
     database_url: str = "postgresql://vision:vision@localhost:5432/vision"
     jwt_secret: str = DEFAULT_JWT_SECRET
-    jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
     storage_backend: Literal["s3", "local"] = "local"
     aws_region: str = ""
@@ -75,9 +74,6 @@ class Settings(BaseSettings):
     # Notification emails one actor's actions queue in any trailing 24 hours,
     # so one analyst cannot spend the total cap on everyone else's behalf.
     notification_email_daily_cap_per_actor: int = 10
-    # The provider's daily quota. The notification cap must stay below it, so
-    # the remainder is left to the auth emails.
-    email_provider_daily_quota: int = 100
 
     # Recipient of the "new content report" notification. Unset sends nothing
     # (reports still queue for the admin console). One address: fan-out is the
@@ -121,24 +117,6 @@ class Settings(BaseSettings):
     # ledger, not per pass (the worker drains every few seconds).
     bot_max_replies_per_hour: int = 40
     bot_max_replies_per_author_per_hour: int = 10
-
-    # Self-hosted map files, refreshed by the `update-map` role (services/map_files.py). The bucket
-    # takes the AWS_* credentials when they are set, else the boto3 credential chain. A
-    # `file:///abs/path` value writes the same layout to a local folder instead.
-    map_bucket: str = ""
-    map_prefix: str = ""
-    # For a store other than AWS S3, such as MinIO or Cloudflare R2.
-    map_endpoint_url: str = ""
-    map_region: str = ""
-    # Never under 2: the job keeps the planet latest.json names and the one before it.
-    map_keep_planets: int = Field(default=2, ge=2)
-    # z8 is 87,381 elevation tiles, about 7 GB; each zoom more multiplies both by four.
-    map_relief_max_zoom: int = Field(default=8, ge=0, le=15)
-    map_source_url: str = "https://btrfs.openfreemap.com"
-    # The OpenFreeMap area to copy: `monaco` is a 0.5 MB extract for a test run.
-    map_area: str = "planet"
-    # A planet version to hold instead of the newest, such as one already downloaded by hand.
-    map_planet_version: str = ""
 
     model_config = {"env_file": ".env"}
 
@@ -231,17 +209,6 @@ class Settings(BaseSettings):
                 "X_API_CONSUMER_SECRET, X_BOT_ACCESS_TOKEN, "
                 "X_BOT_ACCESS_TOKEN_SECRET) must be set together; refusing a "
                 "half-configured reply writer."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _validate_email_caps(self) -> "Settings":
-        capped = self.notification_email_daily_cap
-        if capped >= self.email_provider_daily_quota:
-            raise ValueError(
-                "NOTIFICATION_EMAIL_DAILY_CAP must stay below EMAIL_PROVIDER_DAILY_QUOTA "
-                f"({capped} >= {self.email_provider_daily_quota}); the remainder carries the "
-                "auth emails."
             )
         return self
 

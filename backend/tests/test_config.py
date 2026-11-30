@@ -83,12 +83,6 @@ def _settings(monkeypatch, env: dict[str, str | None]) -> Settings:
             r"^https://localhost-preview\.vidit\.app$",
             id="custom-localhost-cors-deployed",
         ),
-        pytest.param(
-            {"NOTIFICATION_EMAIL_DAILY_CAP": "100", "EMAIL_PROVIDER_DAILY_QUOTA": "3000"},
-            "notification_email_daily_cap",
-            100,
-            id="email-cap-under-quota",
-        ),
     ],
 )
 def test_settings_accept(monkeypatch, env, field, value):
@@ -124,11 +118,6 @@ def test_settings_accept(monkeypatch, env, field, value):
             {"COOKIE_SECURE": "true", "API_URL": None},
             "API_URL must name the public API",
             id="deployed-localhost-api-url",
-        ),
-        pytest.param(
-            {"NOTIFICATION_EMAIL_DAILY_CAP": "100"},
-            "EMAIL_PROVIDER_DAILY_QUOTA",
-            id="email-cap-over-quota",
         ),
     ],
 )

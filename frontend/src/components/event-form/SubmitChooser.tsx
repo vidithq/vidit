@@ -277,8 +277,6 @@ const CREATE_PATHS = [
   },
 ];
 
-export const SUBMIT_PATHS = [...IMPORT_PATHS, ...CREATE_PATHS];
-
 const GRID_CLASS = "grid gap-2 sm:auto-rows-fr sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 lg:gap-6";
 
 /** The `/submit` chooser: Import first, then Create, in a 3-column grid from `lg` up. */

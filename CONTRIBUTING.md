@@ -22,19 +22,7 @@ See [`README.md`](README.md#getting-started-local-dev) → *Getting started (loc
 
 1. **Fork + branch.** Name the branch after the work, not the issue number: `feat/capture-source-filter`, `fix/tweet-import-cache-leak`, `docs/api-request-claim`.
 2. **One coherent change per PR.** A bug fix shouldn't drag in surrounding cleanup; "while I was there" refactors land in their own PR.
-3. **Write the tests that lock in the change, and reproduce CI locally before pushing.** Backend, from `backend/` (CI's lint job stops at the first failing step, so a red `ruff` masks a `mypy` or `vulture` failure behind it: run all four, then the tests):
-
-   ```bash
-   uv run ruff check .
-   uv run ruff format --check .   # catches line-wrap issues `ruff check` doesn't
-   uv run mypy app scripts        # covers app/ and scripts/; tests/ aren't checked
-   uv run vulture                 # dead code: removing a helper's last caller orphans it here
-   uv run pytest -n auto --dist worksteal  # parallel: one clone database per worker, built from a migrated template; needs the docker compose Postgres up
-   ```
-
-   Plain `uv run pytest` runs serially on its own clone of the same template. Neither run writes to the database `DATABASE_URL` names.
-
-   Frontend, from `frontend/`: `npm test` (Vitest, colocated `*.test.ts(x)`), `npm run lint`, `npx tsc --noEmit`, `npm run knip`, `npm run palette:check`, `npm run build`, and `npm run test:e2e` (Playwright; run `npx playwright install chromium` once first). From the repo root, `make hygiene` runs duplication (`jscpd`), dead-code (`vulture`, `knip`), palette coverage, and reference-doc byte-budget checks. If your change modifies backend API schemas or constants, run `make gen-api-types` and commit the updated generated files. What the Playwright suite measures and why jsdom cannot: [`docs/engineering.md`](docs/engineering.md#narrow-viewport-smoke-tests).
+3. **Write the tests that lock in the change, and reproduce CI locally before pushing.** [`docs/engineering.md` → GitHub Actions](docs/engineering.md#github-actions) lists every CI job; run its commands from `backend/` and `frontend/`, and `make test` and `make hygiene` from the repo root. Backend tests need the docker compose Postgres up and never write to the database `DATABASE_URL` names. If your change modifies backend API schemas or constants, run `make gen-api-types` and commit the updated generated files.
 4. **Update the docs in the same PR.** See [*Doc-sync rule*](#doc-sync-rule) below.
 5. **PR title is a Conventional Commit.** See *Commit conventions* below; the title is also checked in CI by [`.github/workflows/pr-title.yml`](.github/workflows/pr-title.yml).
 6. **CI must be green.** Every job of the `ci` workflow, the PR-title workflow, and the `DCO` status check (Probot app) must pass. CodeQL runs on every PR and reports to the Security tab but is not a required check. [`docs/engineering.md`](docs/engineering.md#github-actions) lists the jobs.

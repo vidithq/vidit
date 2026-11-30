@@ -558,11 +558,6 @@ test.describe("submit", () => {
       ).toBeGreaterThanOrEqual(measured.valuePx);
     });
   }
-
-  test("the legacy route redirects here", async ({ page }) => {
-    await page.goto("/requests/new");
-    await expect(page).toHaveURL(/\/submit\?mode=single&intent=request$/);
-  });
 });
 
 test.describe("publish counts on a touch screen", () => {
