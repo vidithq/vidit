@@ -193,9 +193,6 @@ jobs:
       - name: Dead code (knip)
         run: npm run knip
 
-      - name: Palette coverage
-        run: npm run palette:check
-
       - name: Test
         run: npm test
 
@@ -339,7 +336,7 @@ jobs:
       - name: Fail if the committed types or constants drifted from the backend
         run: git diff --exit-code frontend/src/lib/api-types.ts frontend/src/lib/api-constants.ts
 
-  # Cross-cutting hygiene checks (`knip` and `palette:check` run inside
+  # Cross-cutting hygiene checks (`knip` runs inside
   # `frontend` where `npm ci` already runs; `vulture` runs inside
   # `backend-lint`). jscpd caps total duplication at 1%.
   hygiene:

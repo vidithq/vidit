@@ -17,7 +17,7 @@ help:
 	@echo "  make dev-worker     Run the background worker (email queues, archive imports, bot webhooks)"
 	@echo "  make test           Run backend test suite (pytest)"
 	@echo "  make gen-api-types  Regenerate frontend API types and constants from the backend"
-	@echo "  make hygiene        Run duplication, dead-code, palette, and doc byte-budget checks"
+	@echo "  make hygiene        Run duplication, dead-code, and doc byte-budget checks"
 	@echo "  make clean          Stop containers and purge local storage, cache, and builds"
 
 init:
@@ -72,7 +72,7 @@ gen-api-types:
 hygiene:
 	npx --yes jscpd@4.2.5 --threshold 1 --min-tokens 60 --gitignore --ignore "**/api-types.ts,**/alembic/versions/**" --reporters console backend/app backend/tests frontend/src frontend/e2e
 	cd backend && uv run vulture
-	cd frontend && npm run knip && npm run palette:check
+	cd frontend && npm run knip
 	@for spec in docs/design.md:80000 docs/api.md:40000 docs/data-model.md:45000 docs/engineering.md:45000 docs/ingestion.md:30000; do \
 	  file=$${spec%%:*}; limit=$${spec##*:}; \
 	  size=$$(wc -c < "$$file" | tr -d ' '); \

@@ -1,6 +1,6 @@
 # Design principles and decisions
 
-Vidit composes every surface from shared primitives, and theme and palette preferences repaint them together. Props, sizes, and examples live in [`components/ui/`](../frontend/src/components/ui), [`components/records/`](../frontend/src/components/records), and [`/palette`](../frontend/src/app/palette/page.tsx); this page records the rules the code does not state.
+Vidit composes every surface from shared primitives, and theme and palette preferences repaint them together. Props, sizes, and examples live in [`components/ui/`](../frontend/src/components/ui) and [`components/records/`](../frontend/src/components/records); this page records the rules the code does not state.
 
 ```mermaid
 flowchart LR
@@ -46,8 +46,8 @@ flowchart LR
 
   page["`**Feature widgets & pages**
   domain folders (e.g. TagPicker, LinkListInput, Profile charts)`"]:::spec
-  catalogue["`**/palette** & ESLint
-  AST palette-coverage and DAG enforcement`"]:::core
+  gates["`**ESLint**
+  layer DAG and primitive gates`"]:::core
 
   globals --> ui
   globals --> consts
@@ -55,11 +55,11 @@ flowchart LR
   records --> page
   ui --> page
   consts --> page
-  ui --> catalogue
-  consts --> catalogue
+  ui --> gates
+  consts --> gates
 ```
 
-[`/palette`](../frontend/src/app/palette/page.tsx) lists `components/ui/` and style constants in two tiers: Low level (reused by two or more other shared components) and High level (assembled by surfaces, reused by at most one shared component). A helper used by only one other shared component and no surface lives inside that component. Exceptions are listed in [Sanctioned one-offs](#sanctioned-one-offs).
+A helper used by only one other shared component and no surface lives inside that component. Exceptions are listed in [Sanctioned one-offs](#sanctioned-one-offs).
 
 ## Philosophy
 
@@ -221,31 +221,73 @@ flowchart LR
 
 ### Primitives by job
 
-Each UI job has one primitive. Use it everywhere; lint fails on raw HTML controls, upward layer imports, or retired primitives ([Gates](#gates)). Shared UI primitives live in [`components/ui/`](../frontend/src/components/ui), shared record shells and field blocks live in [`components/records/`](../frontend/src/components/records), and domain-only widgets live in their feature folders (`TagPicker` in `event-form/`, `LinkListInput` in `sources/`, `SourceHostBar` / `ActivityHeatmap` / `StatTile` in `profile/`, `WithheldBanner` in `components/`).
+Each UI job has one primitive. Use it everywhere; lint fails on raw HTML controls, upward layer imports, or retired primitives ([Gates](#gates)). Shared UI primitives live in [`components/ui/`](../frontend/src/components/ui), shared record shells and field blocks live in [`components/records/`](../frontend/src/components/records), and domain-only widgets live in their feature folders (`TagPicker` in `event-form/`, `LinkListInput` in `sources/`, `SourceHostBar` / `ActivityHeatmap` / `StatTile` in `profile/`, `WithheldBanner` in `components/`). File paths are relative to `components/ui/`.
 
-| Job | Primitive | Details |
+| Primitive | Job | File |
 |---|---|---|
-| Show an item | `<Item>`, `compact`, `list` or `card` | [Items](#items) |
-| Search items or accounts | `<ItemSearch>` | [Build on shared primitives](#build-on-shared-primitives) |
-| Pick from a vocabulary | `<OptionSearch>`, `single` for one value | [Build on shared primitives](#build-on-shared-primitives) |
-| Pick a view or mode | `<SegmentedControl>`, `<ChoiceRow>` | [Build on shared primitives](#build-on-shared-primitives) |
-| Enter a date, time, or instant | `<DateTimeInput>` | [Build on shared primitives](#build-on-shared-primitives) |
-| Pick a filter date range | `<TimelineScrubber>` | [Filter panel](#filter-panel) |
-| Toggle a setting | `<ToggleRow>` on `<Switch>` | [Build on shared primitives](#build-on-shared-primitives) |
-| Remove (minor, immediate) | `<RemoveButton>`, `<Pill onRemove>` (`ACTION_ICONS.remove`) | [Destructive actions](#destructive-actions) |
-| Delete or revoke (important) | `<ConfirmButton>` (`ACTION_ICONS.delete`) | [Destructive actions](#destructive-actions) |
-| Modal backdrop / sheet / lightbox | `<Overlay>` (`media`, `dialog`, `sheet`) | [Controls](#controls) |
-| Open a modal dialog | `<Dialog>` (composes `<Overlay>`) | [Controls](#controls) |
-| Confirm with input or from menu | `<ConfirmDialog>` | [Destructive actions](#destructive-actions) |
-| Non-blocking caution banner | `<Callout>` (`WARNING_CALLOUT`) | [Build on shared primitives](#build-on-shared-primitives) |
-| Anchored hint bubble | `<FloatingHint>` (`Tooltip`, `FieldHelp`) | [Build on shared primitives](#build-on-shared-primitives) |
-| Open an action menu / popover | `<ActionMenu>`, `<Popover>`, `PopoverPanel` | [Build on shared primitives](#build-on-shared-primitives) |
-| Page shell & sticky actions | `<PageShell>` `stickyActions` | [Page chrome](#page-chrome) |
-| Shared record shell & blocks | `<RecordShell>`, `<LocationCard>`, `<SectionHeader>`, `<PublishActions>`, `<Version*>` | [Event layout](#event-layout) |
-| Copy link & OSA export | `<ShareControl>` (`ShareControl.tsx`) | [Event actions and approvals](#event-actions-and-approvals) |
-| Filter a list | `<FilterPanel>` in `FilterCard` or `FilterSheetBar` | [Filter panel](#filter-panel) |
-| Pagination / loading / error / empty | `<LoadMoreRow>`, `<PageLoading>`, `<ErrorNotice>`, `<FieldError>`, `<EmptyState>` | [Errors](#errors) |
-| Upload a file / pill / collapse | `<FileManager>`, `<Pill>`, `<SectionEyebrow toggle>` | [Build on shared primitives](#build-on-shared-primitives) |
+| `<PageShell>` `stickyActions`, `PageColumns`, `PageLoading`, `PageError` | Page shell and sticky top-right actions | `PageShell.tsx` |
+| `<PageFrame>`, `PageCenter` | Page column width and centring | `PageFrame.tsx` |
+| `<Card>` (`dense` on event cards) | Panel or section card | `Card.tsx` |
+| `<DetailRow>`, `DetailCard`, `DetailPills` | Label and value rows | `DetailRow.tsx` |
+| `<SectionEyebrow>` (`toggle`) | Section heading, optional collapse | `SectionEyebrow.tsx` |
+| `<Item>` (`compact`, `list`, `card`) | Show an item | `Item.tsx` |
+| `<ItemSearch>` | Search items or accounts | `ItemSearch.tsx` |
+| `<Combobox>` | Typeahead field | `Combobox.tsx` |
+| `<OptionSearch>` (`single` for one value) | Pick from a vocabulary | `OptionSearch.tsx` |
+| `<SegmentedControl>`; `<ChoiceRow>` with a label | Pick a view or mode | `SegmentedControl.tsx`, `ChoiceRow.tsx` |
+| `<SwatchPicker>` | Pick a colour | `SwatchPicker.tsx` |
+| `<Input>`, `Select`, `Textarea` | Text, select, and textarea fields | `Input.tsx` |
+| `<DateTimeInput>` | Enter a date, time, or instant | `DateTimeInput.tsx` |
+| `<FieldLabel>` | Field label | `FieldLabel.tsx` |
+| `<FieldHelp>` | Field help (`?`) | `FieldHelp.tsx` |
+| `<CharCounter>` | Capped text counter | `CharCounter.tsx` |
+| `<IncompleteFormAnnouncer>` | Announce a blocked submit | `IncompleteFormAnnouncer.tsx` |
+| `<ToggleRow>` on `<Switch>` | Toggle a setting | `ToggleRow.tsx`, `Switch.tsx` |
+| `<Button>` (`action` or `icon`), `buttonClasses`, `ACTION_ICONS` | Button, icon button, button-styled link | `Button.tsx` |
+| `<IconLink>` | Icon-only link | `IconLink.tsx` |
+| `<RemoveButton>`, `<Pill onRemove>` (`ACTION_ICONS.remove`) | Remove (minor, immediate) | `RemoveButton.tsx` |
+| `<ConfirmButton>` (`ACTION_ICONS.delete`) | Delete or revoke (important) | `ConfirmButton.tsx` |
+| `<ConfirmDialog>` | Confirm with input or from a menu | `ConfirmDialog.tsx` |
+| `<CopyButton>` | Copy a value | `CopyButton.tsx` |
+| `<ActionMenu>` | Open an action menu | `ActionMenu.tsx` |
+| `<Popover>`, `PopoverPanel` | Anchored panel | `Popover.tsx` |
+| `<Tooltip>` | Tooltip | `Tooltip.tsx` |
+| `<FloatingHint>` (behind `Tooltip` and `FieldHelp`) | Anchored hint bubble | `FloatingHint.tsx` |
+| `<Overlay>` (`media`, `dialog`, `sheet`) | Modal backdrop, sheet, or lightbox frame | `Overlay.tsx` |
+| `<Dialog>` | Open a modal dialog | `Dialog.tsx` |
+| `<Pill>` (`tone`) | Status, tag, or chip | `Pill.tsx` |
+| `<CountBadge>` | Missing-condition count beside a control | `CountBadge.tsx` |
+| `<Dot>` | New-content dot | `Dot.tsx` |
+| `<Callout>` (`WARNING_CALLOUT`) | Non-blocking caution banner | `Callout.tsx` |
+| `<ErrorNotice>`, `<FieldError>` | Error or field error | `ErrorNotice.tsx` |
+| `<EmptyState>` | Empty list or first run | `EmptyState.tsx` |
+| `<LoadMoreRow>`, `<SeeAllLink>` | Show more, See all | `LoadMoreRow.tsx` |
+| `<HorizontalScroller>` | Horizontal item row with paging | `HorizontalScroller.tsx` |
+| `<NumberedSteps>` | Reference steps | `NumberedSteps.tsx` |
+| `<ProgressSteps>` | Live workflow steps | `ProgressSteps.tsx` |
+| `<LinkRow>` | Icon, label, and value link row | `LinkRow.tsx` |
+| `<IconTile>` | Tile with icon, note, and preview | `IconTile.tsx` |
+| `<OutboundLink>`, `AppLink` | Leave the site | `OutboundLink.tsx` |
+| `<SourceLabel>` | Source URL as its host | `SourceLabel.tsx` |
+| `<LegalLinks>` | Legal notice and privacy links | `LegalLinks.tsx` |
+| `<Avatar>` | User or organization picture | `Avatar.tsx` |
+| `<AvatarStack>` | Overlapping pictures | `AvatarStack.tsx` |
+| `<AuthorByline>` | Author line | `AuthorByline.tsx` |
+| `XGlyph`, `GitHubGlyph`, `DiscordGlyph`, `AzimutGlyph` | Brand marks (X, GitHub, Discord, Azimut) | `BrandGlyphs.tsx` |
+| `<FileManager>` | Upload one file | `FileManager.tsx` |
+| `<MediaGallery>` | Media grid with lightbox | `MediaGallery.tsx` |
+| `<MediaLightbox>` | Full media viewer | `MediaLightbox.tsx` |
+| `<VideoPlayer>` | Play a video | `VideoPlayer.tsx`, `video/VideoPlayerCore.tsx` |
+| `<MediaDownloadButton>` | Download a media file | `MediaDownloadButton.tsx` |
+| `<GraphicContentGate>` | Hide graphic media until asked | `GraphicContentGate.tsx` |
+| `<GifSplit>` | GIF split into frames | `GifSplit.tsx` |
+| `<TileNotice>` | Missing-file notice in a tile | `TileNotice.tsx` |
+| `FORM_*`, `LABEL_TEXT`, `LIST_TILE` | Form classes | `form-styles.ts` |
+| `ACCENT_SURFACE`, `TEXT_LINK`, `WARNING_CALLOUT`, `PORTAL_Z`, and the other constants | Accent, link, floating, and z-index classes | `styles.ts` |
+| `<TimelineScrubber>` | Pick a filter date range | `../filters/TimelineScrubber.tsx` |
+| `<FilterPanel>` in `FilterCard` or `FilterSheetBar` | Filter a list | `../filters/FilterPanel.tsx` |
+| `<ShareControl>` | Copy link and OSA export | `../share/ShareControl.tsx` |
+| `<RecordShell>`, `<LocationCard>`, `<SectionHeader>`, `<PublishActions>`, `<Version*>` | Shared record shell and blocks | `../records/` |
 
 #### Gates
 
@@ -256,8 +298,6 @@ Each UI job has one primitive. Use it everywhere; lint fails on raw HTML control
 - text `<Button>` calls without `action` or `icon`, and `buttonClasses` links without `<ActionIcon>`;
 - imports of retired primitives (`AccountPicker`, `OptionPicker`, `ChipBucket`, `Disclosure`);
 - layer violations (`types` -> `lib` -> `hooks` / `contexts` -> `components/ui` -> `components/records` -> features -> `app`), domain imports in `components/ui/`, non-event record imports from `event/` or `event-form/` instead of `components/records/`, missing explicit `useEffect` dependency arrays, and calls to raw `fetch`, formatting, `localStorage`, or object URL helpers outside `lib/api.ts`, `lib/format.ts`, `lib/clientStorage.ts`, and `lib/files.ts`.
-
-The `frontend` CI job runs `npm run knip` and [`scripts/check-palette-coverage.mjs`](../frontend/scripts/check-palette-coverage.mjs) (`npm run palette:check`). The coverage script parses TypeScript AST imports (`import type` excluded) across `src/` so every `components/ui/` component and `styles.ts`/`form-styles.ts` constant heads a `/palette` entry in its computed tier (`low` vs `high`) with no single-consumer primitive.
 
 ### Build on shared primitives
 

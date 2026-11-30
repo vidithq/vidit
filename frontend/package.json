@@ -11,8 +11,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "gen:api": "openapi-typescript openapi.json -o src/lib/api-types.ts",
-    "knip": "knip",
-    "palette:check": "node scripts/check-palette-coverage.mjs"
+    "knip": "knip"
   },
   "dependencies": {
     "@blocknote/core": "^0.57.0",

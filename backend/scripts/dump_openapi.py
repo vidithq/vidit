@@ -34,7 +34,6 @@ from app.models.event import (
     LNG_MAX,
     LNG_MIN,
     TITLE_MAX_LENGTH,
-    EventOrigin,
     EventStatus,
 )
 from app.models.notification import NOTIFICATION_KIND_LABELS
@@ -107,7 +106,6 @@ def frontend_constants() -> dict[str, object]:
         "CSRF_COOKIE": CSRF_COOKIE,
         "CSRF_HEADER": CSRF_HEADER,
         "DISPLAY_DEFAULTS": DISPLAY_DEFAULTS.model_dump(),
-        "EVENT_ORIGINS": list(get_args(EventOrigin)),
         "EVENT_STATUSES": list(get_args(EventStatus)),
         "EVENT_TITLE_MAX_LEN": TITLE_MAX_LENGTH,
         "EVIDENCE_ROLES": list(EVIDENCE_ROLES),
