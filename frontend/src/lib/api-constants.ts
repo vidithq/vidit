@@ -75,12 +75,6 @@ export const LAT_MIN = -90;
 export const LNG_MAX = 180;
 export const LNG_MIN = -180;
 export const LOCAL_STORAGE_URL_PREFIX = "http://localhost:8000/local-storage/";
-export const MAP_ASSET_FIELDS = [
-  "planet",
-  "sprite",
-  "natural_earth",
-  "relief"
-] as const;
 export const MAX_ARCHIVE_UPLOAD_BYTES = 4294967296;
 export const MAX_EVENT_GEOLOCATORS = 10;
 export const MAX_GIF_FRAMES = 6;

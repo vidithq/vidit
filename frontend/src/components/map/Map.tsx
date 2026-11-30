@@ -9,7 +9,7 @@ import { useTheme } from "@/lib/theme";
 import type { CoordinatePair } from "@/lib/coordinates";
 import type { MapBounds } from "@/lib/viewport";
 import type { MapPoint } from "@/types";
-import { applyMapAssets, BASEMAP_PRESETS, BLANK_STYLE, carryOverlays, resolvePreset } from "./basemap";
+import { BASEMAP_PRESETS, BLANK_STYLE, carryOverlays, resolvePreset } from "./basemap";
 import { useBasemapSettings } from "./basemapSettings";
 import { BasemapControl } from "./BasemapControl";
 import { BasemapFailureNotice } from "./BasemapFailureNotice";
@@ -17,7 +17,6 @@ import { CoordinateGrid } from "./CoordinateGrid";
 import { EventClusterLayers } from "./EventClusterLayers";
 import { GoToCoordinatesControl } from "./GoToCoordinatesControl";
 import type { MapSite } from "./layers";
-import { useMapAssets } from "./mapAssets";
 import {
   BoundsReporter,
   FIT_MAX_ZOOM,
@@ -78,13 +77,12 @@ interface MapProps {
 /** Applies the basemap style. The map mounts on `BLANK_STYLE`; every later style swaps in with
  *  MapLibre's diff, which keeps the overlays (`carryOverlays`) and turns an option change into
  *  `setLayoutProperty` and `setFilter` calls. The first swap rebuilds from scratch: a diff against
- *  a style still loading would fail and fall back to the same rebuild, with a console warning.
- *  A null style keeps the map as it is. */
-function BasemapStyle({ style }: { style: StyleSpecification | null }) {
+ *  a style still loading would fail and fall back to the same rebuild, with a console warning. */
+function BasemapStyle({ style }: { style: StyleSpecification }) {
   const { current: map } = useMap();
   const applied = useRef<StyleSpecification | null>(null);
   useEffect(() => {
-    if (!map || !style || applied.current === style) return;
+    if (!map || applied.current === style) return;
     const first = applied.current === null;
     applied.current = style;
     map.getMap().setStyle(style, { diff: !first, transformStyle: carryOverlays });
@@ -138,13 +136,7 @@ export default function Map({
   const [overlaysLoading, setOverlaysLoading] = useState(false);
   const presetId = resolvePreset(basemap.preset, theme);
   const { brightness } = BASEMAP_PRESETS[presetId];
-  // While the self-hosted map files load, the map waits on its blank style rather than fetch the
-  // public tiles it would then drop.
-  const mapAssets = useMapAssets();
-  const basemapStyle = useMemo(
-    () => (mapAssets === undefined ? null : applyMapAssets(BASEMAP_PRESETS[presetId].style(basemap), mapAssets)),
-    [presetId, basemap, mapAssets],
-  );
+  const basemapStyle = useMemo(() => BASEMAP_PRESETS[presetId].style(basemap), [presetId, basemap]);
 
   const hasClusterFeatures =
     Boolean(onPointClick) ||

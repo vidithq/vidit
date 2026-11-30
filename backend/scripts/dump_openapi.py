@@ -59,7 +59,6 @@ from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER
 from app.services.cases import COVER_TILES
 from app.services.event_filters import COLLECTABLE_STATUSES, SITE_LINKABLE_STATUS
 from app.services.maintenance import PASSWORD_RESET_TOKEN_RETENTION_DAYS
-from app.services.map_files import LATEST_FIELDS
 from app.services.registration import CONFIRMATION_TOKEN_MINUTES
 from app.services.sanitize import TEXT_TAGS
 from app.services.sites import DEFAULT_MARGIN_M
@@ -129,7 +128,6 @@ def frontend_constants() -> dict[str, object]:
         "LNG_MAX": LNG_MAX,
         "LNG_MIN": LNG_MIN,
         "LOCAL_STORAGE_URL_PREFIX": f"{LOCAL_STORAGE_URL_PREFIX}/",
-        "MAP_ASSET_FIELDS": list(LATEST_FIELDS),
         "MAX_ARCHIVE_UPLOAD_BYTES": MAX_UPLOAD_BYTES,
         "MAX_EVENT_GEOLOCATORS": MAX_EVENT_GEOLOCATORS,
         "MAX_GIF_FRAMES": MAX_GIF_FRAMES,

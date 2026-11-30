@@ -11,7 +11,6 @@ import { MAP_LAYER_COLORS } from "@/lib/palette";
 import type { ThemeId } from "@/lib/theme";
 
 import { DAILY_IMAGERY_SOURCE } from "./gibs";
-import type { MapAssets } from "./mapAssets";
 import viditDark from "./styles/vidit-dark.json";
 import viditLight from "./styles/vidit-light.json";
 import viditStreets from "./styles/vidit-streets.json";
@@ -249,7 +248,6 @@ function militaryAirportLayers(brightness: Brightness): LayerSpecification[] {
 }
 
 const VECTOR_SOURCE = "openmaptiles";
-const NATURAL_EARTH_SOURCE = "ne2_shaded";
 const RELIEF_SOURCE = "relief-dem";
 
 // The elevation tiles stop at 15; MapLibre scales the last level past it.
@@ -387,30 +385,6 @@ export const BASEMAP_PRESETS: Record<ConcretePresetId, BasemapPreset> = {
   terrain: { brightness: "light", adjustable: false, style: () => TERRAIN_STYLE },
   satellite: { brightness: "dark", adjustable: false, style: () => SATELLITE_STYLE },
 };
-
-/** Points a basemap's OpenFreeMap tiles, Natural Earth relief, elevation and sprite at the
- *  self-hosted files. The archive's header sets each source's zoom range, so the style's own
- *  `maxzoom` goes: the relief archive stops below the public elevation tiles. */
-export function applyMapAssets(style: StyleSpecification, assets: MapAssets | null): StyleSpecification {
-  if (!assets) return style;
-  const urls: Record<string, string> = {
-    [VECTOR_SOURCE]: assets.planet,
-    [NATURAL_EARTH_SOURCE]: assets.naturalEarth,
-    [RELIEF_SOURCE]: assets.relief,
-  };
-  const sources = Object.fromEntries(
-    Object.entries(style.sources).map(([id, source]) => {
-      if (!(id in urls) || !("tiles" in source || "url" in source)) return [id, source];
-      const { tiles: _tiles, url: _url, maxzoom: _maxzoom, ...rest } = source as SourceSpecification & {
-        tiles?: string[];
-        url?: string;
-        maxzoom?: number;
-      };
-      return [id, { ...rest, url: urls[id] }];
-    }),
-  ) as StyleSpecification["sources"];
-  return { ...style, sources, ...(style.sprite ? { sprite: assets.sprite } : {}) };
-}
 
 /** Auto follows the theme onto the Vidit style of the same brightness. */
 export function resolvePreset(id: BasemapPresetId, theme: ThemeId): ConcretePresetId {
