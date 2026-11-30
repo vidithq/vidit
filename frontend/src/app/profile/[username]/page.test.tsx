@@ -221,7 +221,7 @@ describe("public profile order", () => {
     await screen.findByText("Insights");
 
     const follow = screen.getByRole("button", { name: "Follow" });
-    const share = screen.getByRole("button", { name: "Share" });
+    const share = screen.getByRole("button", { name: "Copy link" });
     expect(follow).toBeInTheDocument();
     expect(share).toBeInTheDocument();
     expect(
@@ -314,7 +314,7 @@ describe("public profile order", () => {
       [...row.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
     ).toEqual([
       "Edit profile",
-      "Share",
+      "Copy link",
       "Sign out",
     ]);
     expect(within(row).queryByRole("link", { name: "New case" })).toBeNull();
@@ -330,7 +330,7 @@ describe("public profile order", () => {
     mountProfile();
     await screen.findByText("Insights");
 
-    expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "New case" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });

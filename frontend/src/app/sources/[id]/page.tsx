@@ -83,7 +83,6 @@ export default function SourcePage() {
       )}
       <ShareControl
         path={sourceHref(source.id)}
-        title={displayTitle}
         onExport={(format) => downloadSourceOsa(source.id, format)}
       />
       {!isOwner && report.trigger}

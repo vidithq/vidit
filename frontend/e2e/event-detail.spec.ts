@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
   ANALYST_ORGANIZATIONS,
@@ -26,20 +26,12 @@ import { runAtOneWidth } from "./support/wideViewport";
  * `proxy.ts`, so no session cookie is granted here.
  */
 
-/** Hides the Web Share API, so Share copies the link whatever the runner's Chrome offers. */
-async function withoutWebShare(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    Object.defineProperty(Navigator.prototype, "share", { value: undefined, configurable: true });
-  });
-}
-
 test.describe("shared event link", () => {
   test("holds the version, Share and Report over the title on a narrow column", async ({
     page,
     context,
   }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await withoutWebShare(page);
     await mockApi(page);
     await page.goto(`/events/${EVENT_ID}`);
 

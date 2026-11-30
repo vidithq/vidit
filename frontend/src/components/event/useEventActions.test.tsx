@@ -208,7 +208,7 @@ describe("the event actions per reader", () => {
     ]);
   });
 
-  it("keeps Share as a direct one-click button when the event lacks coordinates or sources", () => {
+  it("keeps Copy link as a direct one-click button when the event lacks coordinates or sources", () => {
     function Custom({ overrides }: { overrides: Partial<EventDetail> }) {
       const { actions } = useEventActions({
         event: { ...eventFixture("geolocated"), ...overrides },
@@ -218,10 +218,10 @@ describe("the event actions per reader", () => {
     }
     authState.user = userRow(ANA);
     const { rerender } = render(<Custom overrides={{ coords: null }} />);
-    expect(within(row()).getByRole("button", { name: "Share" })).not.toHaveAttribute("aria-haspopup");
+    expect(within(row()).getByRole("button", { name: "Copy link" })).not.toHaveAttribute("aria-haspopup");
 
     rerender(<Custom overrides={{ sources: [] }} />);
-    expect(within(row()).getByRole("button", { name: "Share" })).not.toHaveAttribute("aria-haspopup");
+    expect(within(row()).getByRole("button", { name: "Copy link" })).not.toHaveAttribute("aria-haspopup");
   });
 
   it("carries no close, no stamps and no approve control in the row", async () => {
@@ -251,10 +251,10 @@ describe("the owner's edit", () => {
     expect(within(row()).queryByRole("link", { name: "Edit" })).toBeNull();
   });
 
-  it("gives the asker Edit and direct Share only on the request page", () => {
+  it("gives the asker Edit and direct Copy link only on the request page", () => {
     renderAs(ANA, { status: "requested", surface: "request" });
-    expect(rowControls()).toEqual(["Edit", "Share"]);
-    expect(within(row()).getByRole("button", { name: "Share" })).not.toHaveAttribute("aria-haspopup");
+    expect(rowControls()).toEqual(["Edit", "Copy link"]);
+    expect(within(row()).getByRole("button", { name: "Copy link" })).not.toHaveAttribute("aria-haspopup");
     expect(within(row()).getByRole("link", { name: "Edit" })).toHaveAttribute(
       "href",
       "/events/e1/edit",
@@ -263,9 +263,9 @@ describe("the owner's edit", () => {
     expect(row().closest("section")).toBeNull();
   });
 
-  it("shows a visitor Geolocate, Share, then Report on the request page", () => {
+  it("shows a visitor Geolocate, Copy link, then Report on the request page", () => {
     renderAs(ANALYST, { status: "requested", surface: "request" });
-    expect(rowControls()).toEqual(["Geolocate", HELP, "Share", "Report"]);
+    expect(rowControls()).toEqual(["Geolocate", HELP, "Copy link", "Report"]);
     expect(within(row()).getByRole("link", { name: "Geolocate" })).toHaveAttribute(
       "href",
       "/events/e1/edit",
@@ -274,14 +274,14 @@ describe("the owner's edit", () => {
 
   it("arms a detected row's share with its caveat rather than sharing at once", () => {
     renderAs(ANALYST, { status: "detected", surface: "event" });
-    fireEvent.click(within(row()).getByRole("button", { name: "Share" }));
-    expect(screen.getByText("Draft and may still change. Click again to share.")).toBeVisible();
+    fireEvent.click(within(row()).getByRole("button", { name: "Copy link" }));
+    expect(screen.getByText("Draft and may still change. Click again to copy.")).toBeVisible();
   });
 
-  it("gives a closed request Share and Report, and no Geolocate", () => {
+  it("gives a closed request Copy link and Report, and no Geolocate", () => {
     renderAs(ANALYST, { status: "closed", surface: "request", beforeClosedStatus: "requested" });
     expect(screen.queryByRole("link", { name: "Geolocate" })).toBeNull();
-    expect(rowControls()).toEqual(["Share", "Report"]);
+    expect(rowControls()).toEqual(["Copy link", "Report"]);
   });
 
   // Destruction is admin-only, so no surface and no status shows a delete.

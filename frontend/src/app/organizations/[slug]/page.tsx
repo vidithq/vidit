@@ -90,7 +90,7 @@ export default function OrganizationPage() {
           <ProfileActions
             canEdit={org.viewer_can_manage}
             edit={edit}
-            share={{ path: organizationPath(org.slug), title: org.name }}
+            share={{ path: organizationPath(org.slug) }}
           >
             {org.viewer_invited && (
               <InviteAnswerButtons

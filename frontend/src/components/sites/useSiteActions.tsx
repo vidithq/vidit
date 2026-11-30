@@ -161,7 +161,7 @@ export function useSiteActions({
         icon={<SquarePen size={14} />}
       />
     ),
-    <ShareControl key="share" path={siteHref(site.id)} title={site.name} />,
+    <ShareControl key="share" path={siteHref(site.id)} />,
     isAdmin &&
       (withheld ? (
         <Button

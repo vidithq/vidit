@@ -163,7 +163,6 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
     <ShareControl
       key={`share-${event.id}`}
       path={eventHref(event.id)}
-      title={event.title}
       caveat={event.status === "detected" ? "Draft and may still change." : undefined}
       onExport={canExport ? (format) => downloadEventOsa(event.id, format) : undefined}
     />,

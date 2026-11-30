@@ -242,7 +242,6 @@ describe("CasePage", () => {
   it("shares the case link from the Share popover for a visitor", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
 
     await renderPage();
 
@@ -258,7 +257,6 @@ describe("CasePage", () => {
     useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
 
     await renderPage();
 

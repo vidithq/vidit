@@ -92,7 +92,6 @@ export default function CasePage() {
           )}
           <ShareControl
             path={caseHref(caseRecord.id)}
-            title={caseRecord.title}
             onExport={(format) => downloadCaseOsa(caseRecord.id, format)}
           />
           {!isOwner && report.trigger}

@@ -242,7 +242,7 @@ Each UI job has one primitive. Use it everywhere; lint fails on raw HTML control
 | Open an action menu / popover | `<ActionMenu>`, `<Popover>`, `PopoverPanel` | [Build on shared primitives](#build-on-shared-primitives) |
 | Page shell & sticky actions | `<PageShell>` `stickyActions` | [Page chrome](#page-chrome) |
 | Shared record shell & blocks | `<RecordShell>`, `<LocationCard>`, `<SectionHeader>`, `<PublishActions>`, `<Version*>` | [Event layout](#event-layout) |
-| Share link & OSA export | `<ShareControl>` (`ShareControl.tsx`) | [Event actions and approvals](#event-actions-and-approvals) |
+| Copy link & OSA export | `<ShareControl>` (`ShareControl.tsx`) | [Event actions and approvals](#event-actions-and-approvals) |
 | Filter a list | `<FilterPanel>` in `FilterCard` or `FilterSheetBar` | [Filter panel](#filter-panel) |
 | Pagination / loading / error / empty | `<LoadMoreRow>`, `<PageLoading>`, `<ErrorNotice>`, `<FieldError>`, `<EmptyState>` | [Errors](#errors) |
 | Upload a file / pill / collapse | `<FileManager>`, `<Pill>`, `<SectionEyebrow toggle>` | [Build on shared primitives](#build-on-shared-primitives) |
@@ -474,7 +474,7 @@ flowchart TB
 
 Every record read page follows one left-to-right header action order with no overflow menu: `[Version]` -> `[Record CTA]` -> `[Edit]` -> `[Share]` -> `[Report / Admin moderate / Sign out]`. [`useEventActions`](../frontend/src/components/event/useEventActions.tsx) applies this order on events and requests: `VersionSelector`, `Add to case` (`<Popover>`), workflow CTAs (`Accept`/`Decline`, `Geolocate`), `Edit`, `ShareControl`, and `Report`.
 
-- **Share and OSA export:** [`<ShareControl>`](../frontend/src/components/share/ShareControl.tsx) copies or opens Web Share in one click without `onExport` (requests, sites, profiles, organizations, non-exportable events). When `onExport` is provided (exportable events, cases, sources), the same `Share` icon opens a `<Popover>` pairing **Copy link** (or **Share link**, with caveat confirmation when set) with **Export OSA JSON** and **Export OSA package**. Exportable events require published visibility (or owner/admin), coordinates, and at least one source link or media file.
+- **Share and OSA export:** [`<ShareControl>`](../frontend/src/components/share/ShareControl.tsx) copies the link in one click (labelled **Copy link**) without `onExport` (requests, sites, profiles, organizations, non-exportable events). When `onExport` is provided (exportable events, cases, sources), the same `Share` icon opens a `<Popover>` pairing **Copy link** (with caveat confirmation when set) with **Export OSA JSON** and **Export OSA package**. Exportable events require published visibility (or owner/admin), coordinates, and at least one source link or media file.
 - **Version selector:** renders on every published event (even single-version or retracted ones) so history is always reachable.
 - **Edit and destructive actions:** destructive owner actions live only on edit surfaces alongside Save and Cancel, never on read pages. Closing an event uses one terminal *Close* flow with a required public reason on `/events/{id}/edit`, where site linking also lives.
 - **Co-geolocator credit:** active co-geolocators open a compact `Geolocators` `<Popover>` inline beside `EventByline` to review credited analysts or **Leave**.

@@ -112,7 +112,7 @@ export default function ProfilePage() {
           <ProfileActions
             canEdit={isOwn}
             edit={edit}
-            share={{ path: profileHref(profile.username), title: profile.username }}
+            share={{ path: profileHref(profile.username) }}
             icons={isOwn && <OwnProfileActions />}
           >
             {!isOwn && (

@@ -80,7 +80,6 @@ const ACTION_LABELS: Record<ButtonAction, string> = {
   search: "Your geolocations",
   seeAll: "See all",
   send: "Send reset link",
-  share: "Share link",
   show: "Restore",
   signIn: "Sign in",
   site: "Open the site page",

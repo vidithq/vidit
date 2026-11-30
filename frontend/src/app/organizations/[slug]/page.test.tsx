@@ -140,7 +140,7 @@ describe("OrganizationPage", () => {
     expect(within(lead).getByText(/^Joined/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Remove|Leave|Make/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit profile" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
     expect(screen.queryByText("Invites")).toBeNull();
     expect(screen.queryByText("Approval requests")).toBeNull();
   });
@@ -180,7 +180,7 @@ describe("OrganizationPage", () => {
     expect(screen.queryByRole("complementary", { name: "Invitation" })).toBeNull();
     const accept = screen.getByRole("button", { name: "Accept" });
     const decline = screen.getByRole("button", { name: "Decline" });
-    const share = screen.getByRole("button", { name: "Share" });
+    const share = screen.getByRole("button", { name: "Copy link" });
     expect(decline).toBeInTheDocument();
     expect(
       decline.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -226,7 +226,7 @@ describe("OrganizationPage", () => {
       [...edit.parentElement!.querySelectorAll("a, button")].map((el) =>
         el.getAttribute("aria-label"),
       ),
-    ).toEqual(["Edit profile", "Share"]);
+    ).toEqual(["Edit profile", "Copy link"]);
   });
 
   it("lists pending invites as rows to the invitee's profile, Withdraw outside the link", async () => {

@@ -59,7 +59,7 @@ describe("useSiteActions", () => {
     const header = screen.getByRole("group", { name: "Site actions" });
     expect(
       [...header.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
-    ).toEqual(["v1: choose a version", "Share", "Withhold the site", "Report"]);
+    ).toEqual(["v1: choose a version", "Copy link", "Withhold the site", "Report"]);
     expect(within(header).queryByRole("link", { name: "Add source" })).toBeNull();
     expect(within(header).queryByRole("button", { name: "Link event" })).toBeNull();
 

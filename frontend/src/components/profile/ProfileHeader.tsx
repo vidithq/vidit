@@ -190,7 +190,7 @@ export function ProfileActions({
 }: {
   canEdit: boolean;
   edit: ProfileEditState;
-  share?: { path: string; title: string };
+  share?: { path: string };
   icons?: ReactNode;
   children?: ReactNode;
 }) {
@@ -213,7 +213,7 @@ export function ProfileActions({
               <SquarePen size={14} />
             </Button>
           )}
-          {share && <ShareControl path={share.path} title={share.title} />}
+          {share && <ShareControl path={share.path} />}
           {icons}
         </div>
       )}

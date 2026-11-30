@@ -38,7 +38,7 @@ test.describe("requests", () => {
     expect(Math.abs(wide.y + wide.height / 2 - (title.y + title.height / 2))).toBeLessThan(12);
   });
 
-  // Geolocate shares the actions row with Share and Report, on one line at a phone's width.
+  // Geolocate shares the actions row with Copy link and Report, on one line at a phone's width.
   test("puts Geolocate on the request's actions row", async ({ page }) => {
     await mockApi(page);
     await answerWith(page, `/events/${EVENT_ID}`, {
@@ -52,12 +52,12 @@ test.describe("requests", () => {
     const geolocate = row.getByRole("link", { name: "Geolocate" });
     await expect(geolocate).toBeVisible();
     const [share, located] = [
-      (await row.getByRole("button", { name: "Share" }).boundingBox())!,
+      (await row.getByRole("button", { name: "Copy link" }).boundingBox())!,
       (await geolocate.boundingBox())!,
     ];
     expect(
       Math.abs(share.y + share.height / 2 - (located.y + located.height / 2)),
-      "Geolocate sits on Share's line",
+      "Geolocate sits on Copy link's line",
     ).toBeLessThanOrEqual(2);
     await expectNarrowViewportLayout(page, geolocate);
   });
