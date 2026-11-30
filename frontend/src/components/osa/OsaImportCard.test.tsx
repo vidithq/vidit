@@ -278,12 +278,18 @@ describe("OsaImportCard", () => {
     pickFile(container, zip);
 
     expect(await screen.findByRole("heading", { name: "Northern dossier" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Description" })).toBeInTheDocument();
+    expect(screen.getByText("Sector overview.")).toBeInTheDocument();
     expect(shell).toHaveBeenLastCalledWith(expect.objectContaining({ column: "wide" }));
+    expect(screen.getByRole("heading", { name: "Sources (1)" })).toBeInTheDocument();
     expect(screen.getByText("Collected satellite lead")).toBeInTheDocument();
+    expect(screen.queryByText("Event footage")).toBeNull();
     expect(screen.queryByText(/No proof$/i)).toBeNull();
 
     // Initially ev-1 misses conflict and ev-2 misses proof image -> 0 geolocated, 2 drafts.
     const summary = screen.getByRole("region", { name: "Import summary" });
+    expect(within(summary).getByText("File")).toBeInTheDocument();
+    expect(within(summary).getByText("dossier.osa.zip")).toBeInTheDocument();
     expect(within(summary).getByText("0 events")).toBeInTheDocument();
     expect(within(summary).getByText("2 events")).toBeInTheDocument();
 
@@ -353,7 +359,7 @@ describe("OsaImportCard", () => {
       created_source_ids: [],
     });
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
-    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/profile/ana/detections"));
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/profile/ana/drafts"));
 
     // 3. Skip-only response shows Import complete banner and Callout warnings.
     routerPush.mockReset();
@@ -374,7 +380,7 @@ describe("OsaImportCard", () => {
     expect(routerPush).not.toHaveBeenCalled();
   });
 
-  it("previews sources-only packages for Import as sources and Open in Submit", async () => {
+  it("previews sources-only packages for Import as sources and Submit an event", async () => {
     const doc = {
       events: [],
       sources: [
@@ -407,7 +413,7 @@ describe("OsaImportCard", () => {
     await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/sources/src-99"));
 
     routerPush.mockReset();
-    fireEvent.click(screen.getByRole("button", { name: "Open in Submit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit an event" }));
     await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/submit?mode=single"));
     const handoff = consumeSubmitHandoff();
     expect(handoff?.label).toBe("Loaded from sources.osa.json");

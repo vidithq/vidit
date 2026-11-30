@@ -38,14 +38,18 @@ describe("siteSourceExtras", () => {
     }
   });
 
-  it("marks the source on show and offers the others to the map", () => {
+  it("marks the source on show as a pressed icon button and offers the others to the map", () => {
     const onShow = renderHistory("a");
     const shown = screen.getByRole("region", { name: "Source of 7 Sept 2026" });
-    expect(within(shown).getByText("On the map")).toBeInTheDocument();
+    const activeButton = within(shown).getByRole("button", { name: "On the map" });
+    expect(activeButton).toHaveAttribute("aria-pressed", "true");
+    expect(within(shown).queryByText("On the map")).toBeNull();
     const other = screen.getByRole("region", { name: "Source of 18 Jun 2026" });
-    fireEvent.click(
-      within(other).getByRole("button", { name: "Show the zone of the source of 18 Jun 2026 on the map" }),
-    );
+    const otherButton = within(other).getByRole("button", {
+      name: "Show the zone of the source of 18 Jun 2026 on the map",
+    });
+    expect(otherButton).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(otherButton);
     expect(onShow).toHaveBeenCalledOnce();
   });
 });

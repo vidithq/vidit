@@ -7,7 +7,7 @@ import type { SourceBlockExtras } from "@/components/sources/SourceBlock";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Button } from "@/components/ui/Button";
 import { DetailRow } from "@/components/ui/DetailRow";
-import { Pill } from "@/components/ui/Pill";
+import { ACCENT_SURFACE } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/format";
 import { formatAreaKm2, zoneAreaKm2, zoneVertices } from "@/lib/siteZone";
@@ -37,8 +37,8 @@ function creditFor(credit: string, capturedAt: string | null): string {
   return capturedAt ? credit.replace("[year]", capturedAt.slice(0, 4)) : credit;
 }
 
-/** A site source card's map control: an icon button that puts the source's zone on the map, or
- *  an accent *On the map* pill on the source on show. */
+/** A site source card's map control: an icon button that puts the source's zone on the map,
+ *  highlighted with `ACCENT_SURFACE` while active so width never shifts between states. */
 export function ShowOnMap({
   name,
   shown,
@@ -48,19 +48,18 @@ export function ShowOnMap({
   shown: boolean;
   onShow: () => void;
 }) {
-  return shown ? (
-    // As tall as the icon button it replaces, so every card's rows start level.
-    <span className="flex h-8 items-center">
-      <Pill tone="accent" icon={<MapPinned size={11} />}>
-        On the map
-      </Pill>
-    </span>
-  ) : (
+  const label = shown
+    ? "On the map"
+    : `Show the zone of the ${name[0].toLowerCase()}${name.slice(1)} on the map`;
+  return (
     <Button
       icon
       variant="ghost"
-      onClick={onShow}
-      aria-label={`Show the zone of the ${name[0].toLowerCase()}${name.slice(1)} on the map`}
+      onClick={shown ? undefined : onShow}
+      aria-pressed={shown}
+      aria-label={label}
+      title={shown ? "On the map" : undefined}
+      className={cn(shown && ACCENT_SURFACE)}
     >
       <MapPinned size={14} />
     </Button>
@@ -69,7 +68,7 @@ export function ShowOnMap({
 
 /**
  * What one site source adds to the event page's source block: its name by capture day, the
- * control that shows that day's zone on the site map (an accent *On the map* pill and border on
+ * control that shows that day's zone on the site map (highlighted icon button and accent border on
  * the source on show), then `controls` (its filer's Remove), and the rows for the provider, the
  * note, who filed it and when, and the contour drawn on it.
  */

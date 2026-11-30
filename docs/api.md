@@ -192,7 +192,7 @@ Event writes validate the resulting row state before writing:
 
 ### Sources
 
-An analyst can publish a standalone source directly (`POST /sources`, `is_standalone = true`), edit it (`PATCH /sources/{id}`), or delete it (`DELETE /sources/{id}`) when no live event cites it (`409 source_in_use` otherwise). `GET /sources` lists caller-owned (`scope=mine`) or publicly visible (`scope=public`, ranking the caller's own sources first) non-site sources; `GET /users/{username}/sources` cursor-pages one analyst's public sources; `GET /sources/{id}` returns citations (`cited_events`, `cited_cases`) and `matching_copies` sharing a media SHA-256 digest or normalized link URL. `POST /sources/probe` runs the same match check non-blockingly before publish.
+An analyst can publish a standalone source directly (`POST /sources`, `is_standalone = true`), edit it (`PATCH /sources/{id}`), or delete it (`DELETE /sources/{id}`) when no live event cites it (`409 source_in_use` otherwise). `GET /sources` lists caller-owned (`scope=mine`) or publicly visible (`scope=public`, ranking the caller's own sources first) non-site sources; `GET /users/{username}/sources` cursor-pages one analyst's public sources; `GET /sources/{id}` returns citations (`cited_events`, `cited_cases`) and `matching_copies` (including `capture_device`, `is_graphic`, and `media`) sharing a media SHA-256 digest or normalized link URL across all public sources. `POST /sources/probe` runs the same match check non-blockingly scoped to the signed-in caller's own non-site sources before publish.
 
 An event holds up to 10 sources, and each source holds up to 10 links. Event writes post the complete `sources` array, replacing the stored list in order (`event_sources.position`):
 

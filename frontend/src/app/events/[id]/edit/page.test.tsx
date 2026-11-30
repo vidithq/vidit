@@ -256,9 +256,9 @@ describe("the detection edit surface", () => {
     render(<EditEventPage />);
 
     closeDetection("Not a strike.");
-    // A disposed detection leaves for the detections workspace.
+    // A disposed detection leaves for the drafts workspace.
     await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/profile/ana/detections")
+      expect(push).toHaveBeenCalledWith("/profile/ana/drafts")
     );
   });
 
@@ -289,7 +289,7 @@ describe("the detection edit surface", () => {
     expect(input.geolocator_invites).toEqual([]);
     // Outside a review pass, the publish leaves for the queue list.
     await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/profile/ana/detections")
+      expect(push).toHaveBeenCalledWith("/profile/ana/drafts")
     );
   });
 
@@ -317,7 +317,7 @@ describe("legacy ?queue=1 redirect", () => {
   it("redirects an own detection to the unified review workspace", async () => {
     render(<EditEventPage />);
     await waitFor(() =>
-      expect(replace).toHaveBeenCalledWith("/profile/ana/detections?id=d1"),
+      expect(replace).toHaveBeenCalledWith("/profile/ana/drafts?id=d1"),
     );
     expect(screen.queryByRole("heading", { name: "Publish draft" })).toBeNull();
   });

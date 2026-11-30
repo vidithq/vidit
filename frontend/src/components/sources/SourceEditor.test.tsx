@@ -381,7 +381,7 @@ describe("SourceEditor", () => {
     const toggle = screen.getByRole("switch", { name: "Source 1 graphic content" });
     expect(toggle).toBeChecked();
     expect(toggle).toBeDisabled();
-    expect(screen.getByText("admin only")).toBeInTheDocument();
+    expect(screen.getByText("admin only to unset")).toBeInTheDocument();
     // What the flag does, and who removes it, is the `?` beside it.
     expect(screen.getByRole("button", { name: "What does the graphic flag do?" })).toBeInTheDocument();
   });

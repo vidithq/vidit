@@ -52,7 +52,7 @@ import {
   type ParsedOsaSource,
 } from "@/lib/osaParser";
 import {
-  detectionsQueueHref,
+  draftsHref,
   eventHref,
   profileHref,
   sourceHref,
@@ -323,7 +323,7 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
           return;
         }
         if (imported.draft_event_ids && imported.draft_event_ids.length > 0) {
-          router.push(detectionsQueueHref(username));
+          router.push(draftsHref(username));
           return;
         }
         if (imported.created_event_ids?.[0]) {
@@ -392,7 +392,7 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
               {sourceSummary && <li>Sources: {sourceSummary}</li>}
             </ul>
             <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs">
-              <Link href={detectionsQueueHref(username)} className={TEXT_LINK}>
+              <Link href={draftsHref(username)} className={TEXT_LINK}>
                 Review drafts
               </Link>
               <Link href={profileSearchHref(username)} className={TEXT_LINK}>
@@ -456,61 +456,53 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
       </div>
     );
 
-    const filePill = (
-      <Pill
-        tone="neutral"
-        icon={parsed.isZip ? <FileArchive size={11} /> : <FileJson size={11} />}
-      >
-        {parsed.fileName}
-      </Pill>
-    );
-
     const main = (
       <>
         {feedbackBlocks}
 
         {parsed.cases.map((caseRecord) => (
-          <Card key={caseRecord.osaId} as="section" className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {filePill}
-              <Pill tone="neutral" icon={<ACTION_ICONS.collect size={11} />}>
-                Case
-              </Pill>
-            </div>
-            <h2 className="text-lg font-medium text-neutral-100">{caseRecord.title}</h2>
+          <div key={caseRecord.osaId} className="space-y-4">
+            <header className="space-y-2">
+              <h2 className="text-xl font-semibold text-neutral-100 [overflow-wrap:anywhere]">
+                {caseRecord.title}
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <Pill tone="neutral" icon={<ACTION_ICONS.collect size={11} />}>
+                  Case
+                </Pill>
+                <p className={cn(META_LINE, "flex-wrap gap-x-1.5")}>
+                  <span>{countLabel(caseRecord.eventIds.length, "event")}</span>
+                  {caseRecord.sourceIds.length > 0 && (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span>{countLabel(caseRecord.sourceIds.length, "source")}</span>
+                    </>
+                  )}
+                  {caseRecord.dateSpan && (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span>{caseRecord.dateSpan}</span>
+                    </>
+                  )}
+                </p>
+              </div>
+            </header>
             {caseRecord.description && (
-              <p className="text-sm leading-relaxed text-neutral-300 whitespace-pre-line">
-                {caseRecord.description}
-              </p>
+              <section>
+                <SectionEyebrow title="Description" />
+                <Card dense>
+                  <p className="text-sm leading-relaxed text-neutral-300 whitespace-pre-line">
+                    {caseRecord.description}
+                  </p>
+                </Card>
+              </section>
             )}
-            <p className={cn(META_LINE, "flex-wrap gap-x-1.5")}>
-              <span>{countLabel(caseRecord.eventIds.length, "event")}</span>
-              {caseRecord.sourceIds.length > 0 && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span>{countLabel(caseRecord.sourceIds.length, "source")}</span>
-                </>
-              )}
-              {caseRecord.dateSpan && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span>{caseRecord.dateSpan}</span>
-                </>
-              )}
-            </p>
-          </Card>
+          </div>
         ))}
 
         {eventRows.length > 0 && (
           <section className="space-y-3">
-            {parsed.cases.length === 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <SectionEyebrow title={`Events (${eventRows.length})`} margin="none" />
-                {filePill}
-              </div>
-            ) : (
-              <SectionEyebrow title={`Events (${eventRows.length})`} margin="none" />
-            )}
+            <SectionEyebrow title={`Events (${eventRows.length})`} margin="none" />
             <div className="space-y-2">
               {eventRows.map(({ event, readiness }) => {
                 const sourceMedia =
@@ -568,14 +560,14 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
           </section>
         )}
 
-        {parsed.caseSources.length > 0 && (
+        {parsed.unattachedSources.length > 0 && (
           <section className="space-y-3">
             <SectionEyebrow
-              title={`Collected case sources (${parsed.caseSources.length})`}
+              title={`Sources (${parsed.unattachedSources.length})`}
               margin="none"
             />
             <div className="space-y-2">
-              {parsed.caseSources.map((src) => (
+              {parsed.unattachedSources.map((src) => (
                 <PreviewSourceItem key={src.osaId} source={src} />
               ))}
             </div>
@@ -608,6 +600,19 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
         <section>
           <SectionEyebrow title="Import summary" />
           <DetailCard label="Import summary">
+            <DetailRow label="File" align="center">
+              <span
+                title={parsed.fileName}
+                className="inline-flex min-w-0 items-center gap-1.5 text-sm text-neutral-200"
+              >
+                {parsed.isZip ? (
+                  <FileArchive size={12} className="shrink-0 text-neutral-400" aria-hidden />
+                ) : (
+                  <FileJson size={12} className="shrink-0 text-neutral-400" aria-hidden />
+                )}
+                <span className="truncate">{parsed.fileName}</span>
+              </span>
+            </DetailRow>
             <DetailRow label="Geolocated" align="center">
               <Pill tone="neutral" icon={<MapPin size={11} />}>
                 {countLabel(geolocatedCount, "event")}
@@ -618,8 +623,8 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
                 {countLabel(draftCount, "event")}
               </Pill>
             </DetailRow>
-            {parsed.cases.length === 0 && parsed.caseSources.length > 0 && (
-              <DetailRow label="Case sources" value={String(parsed.caseSources.length)} />
+            {parsed.cases.length === 0 && parsed.unattachedSources.length > 0 && (
+              <DetailRow label="Sources" value={String(parsed.unattachedSources.length)} />
             )}
           </DetailCard>
         </section>
@@ -650,7 +655,7 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
           onClick={() => void handleOpenSourcesInSubmit()}
           className="whitespace-nowrap"
         >
-          Open in Submit
+          Submit an event
         </Button>
         <Button
           action="import"

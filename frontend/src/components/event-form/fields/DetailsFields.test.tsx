@@ -48,7 +48,7 @@ describe("DetailsFields", () => {
     expect(setEventDate).toHaveBeenCalledWith("2026-03-14");
   });
 
-  it("turns the origin URL into a link with the origin badge, without an editable field", () => {
+  it("renders a clean read-only Origin row with a non-clickable badge for imported drafts", () => {
     render(
       <DetailsFields
         {...baseProps}
@@ -56,14 +56,10 @@ describe("DetailsFields", () => {
         originUrl="https://x.com/analyst/status/1"
       />
     );
-    const link = screen.getByRole("link", { name: "https://x.com/analyst/status/1" });
-    expect(link).toHaveAttribute("href", "https://x.com/analyst/status/1");
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    expect(screen.queryByDisplayValue("https://x.com/analyst/status/1")).toBeNull();
-    expect(screen.getByText(/provenance, can't change/)).toBeInTheDocument();
     expect(screen.getByText("Origin")).toBeInTheDocument();
-    expect(screen.getByText("X bot")).toBeInTheDocument();
+    expect(screen.getByText("Bot")).toHaveTextContent("X Bot");
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText(/provenance, can't change/)).toBeNull();
   });
 
   it("renders a read-only origin pill when origin is non-manual with no origin URL", () => {
@@ -73,7 +69,7 @@ describe("DetailsFields", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("labels a bot-opened request's provenance as where it was requested from", () => {
+  it("renders an outbound link labeled Requested from for a bot-opened request", () => {
     render(
       <DetailsFields
         {...baseProps}
@@ -83,6 +79,10 @@ describe("DetailsFields", () => {
       />
     );
     expect(screen.getByText("Requested from")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "https://x.com/a/status/1" });
+    expect(link).toHaveAttribute("href", "https://x.com/a/status/1");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
 
   it("renders no origin field for a manual event with no provenance URL", () => {

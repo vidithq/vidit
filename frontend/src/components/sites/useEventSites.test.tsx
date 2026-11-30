@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,14 +27,20 @@ import { pickOption } from "@/test/options";
 
 const ALPHA = { id: "s1", name: "Site Alpha", kind: "airbase" };
 
-/** The action in a stand-in for the actions row, the block in the page. */
+/** Stand-in for the overflow menu hosting `linkPanel`, plus the side column block. */
 function Harness({ event }: { event: EventDetail }) {
-  const { block, linkAction } = useEventSites(event);
+  const { block, linkPanel } = useEventSites(event);
+  const [open, setOpen] = useState(false);
   return (
     <>
       <div role="group" aria-label="Event actions">
-        {linkAction}
+        {linkPanel && (
+          <button type="button" onClick={() => setOpen(true)}>
+            Link site
+          </button>
+        )}
       </div>
+      {open && linkPanel?.(() => setOpen(false))}
       {block}
     </>
   );
@@ -58,7 +65,7 @@ describe("useEventSites", () => {
     expect(screen.getByRole("heading", { name: /^Linked sites/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Site Alpha" })).toBeInTheDocument();
     expect(screen.getByText("Damage")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Link to a site" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Link site" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Unlink from Site Alpha" })).not.toBeInTheDocument();
   });
 
@@ -68,18 +75,18 @@ describe("useEventSites", () => {
     expect(screen.queryByText("Linked sites")).not.toBeInTheDocument();
   });
 
-  it("gives the owner Link to a site in the actions row, and no block before a link exists", async () => {
+  it("gives the owner Link site panel access, and no block before a link exists", async () => {
     authState.user = userRow();
     links = [];
     await renderBlock();
-    expect(row()).toContainElement(screen.getByRole("button", { name: "Link to a site" }));
+    expect(row()).toContainElement(screen.getByRole("button", { name: "Link site" }));
     expect(screen.queryByText("Linked sites")).not.toBeInTheDocument();
   });
 
   it("offers no link on an event that is not published", async () => {
     authState.user = userRow();
     await renderBlock({ ...eventDetail("e1", "Strike on the apron"), status: "detected" });
-    expect(screen.queryByRole("button", { name: "Link to a site" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Link site" })).not.toBeInTheDocument();
   });
 
   it("leaves the owner's rows without controls: the edit form changes the links", async () => {
@@ -93,7 +100,7 @@ describe("useEventSites", () => {
     authState.user = userRow();
     await renderBlock();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Link to a site" }));
+      fireEvent.click(screen.getByRole("button", { name: "Link site" }));
     });
     fireEvent.click(screen.getByRole("button", { name: /Site Bravo/ }));
     expect(screen.getByRole("button", { name: "Remove Site Bravo" })).toBeInTheDocument();
@@ -120,7 +127,7 @@ describe("useEventSites", () => {
     });
     await renderBlock({ ...eventDetail("e1", "Strike on the apron"), sources: [source(), satellite] });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Link to a site" }));
+      fireEvent.click(screen.getByRole("button", { name: "Link site" }));
     });
     fireEvent.click(screen.getByRole("button", { name: /Site Bravo/ }));
     pickOption("Effect on the site", "Damage");

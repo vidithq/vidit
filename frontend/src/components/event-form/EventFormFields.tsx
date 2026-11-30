@@ -245,8 +245,6 @@ interface EventFormFieldsOptions {
   /** The stored row behind the form (the edited or published event). `null` on a fresh
    *  submit. */
   row?: EventDetail | null;
-  /** Follows the Location block (the submit form's duplicate probe). */
-  afterLocation?: ReactNode;
   /** Shows the Linked sites field. An open request's form leaves it out: only a published
    *  event links to a site. */
   siteLinks?: boolean;
@@ -354,7 +352,6 @@ function eventFormSlots(
   form: EventFormState,
   {
     row = null,
-    afterLocation,
     siteLinks = true,
     formId,
     geoCollapsed = false,
@@ -451,16 +448,13 @@ function eventFormSlots(
         ? null
         : {
             content: (
-              <div className="space-y-6">
-                <LocationPicker
-                  lat={form.fields.lat}
-                  setLat={form.set("lat")}
-                  lng={form.fields.lng}
-                  setLng={form.set("lng")}
-                  invalid={invalidKeys.has("coordinates")}
-                />
-                {afterLocation}
-              </div>
+              <LocationPicker
+                lat={form.fields.lat}
+                setLat={form.set("lat")}
+                lng={form.fields.lng}
+                setLng={form.set("lng")}
+                invalid={invalidKeys.has("coordinates")}
+              />
             ),
             invalid: invalidKeys.has("coordinates"),
           },

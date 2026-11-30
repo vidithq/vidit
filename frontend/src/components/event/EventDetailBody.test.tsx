@@ -306,7 +306,7 @@ describe("eventPanelContent", () => {
     expect(screen.queryByText("Origin")).not.toBeInTheDocument();
   });
 
-  it("draft geo shows the Draft badge, status row, and origin link", () => {
+  it("draft geo shows the Draft badge, status row, and non-clickable origin pill", () => {
     render(
       <PageBody
         geo={geoFixture({
@@ -321,11 +321,8 @@ describe("eventPanelContent", () => {
     expect(screen.getByText("Status")).toBeInTheDocument();
     expect(screen.getByText("Draft")).toBeInTheDocument();
     expect(screen.getByText("Origin")).toBeInTheDocument();
-    // OriginBadge links directly to origin_url with the tool label.
-    expect(screen.getByRole("link", { name: "X bot" })).toHaveAttribute(
-      "href",
-      "https://x.com/ana/status/123"
-    );
+    expect(screen.getByText("Bot")).toHaveTextContent("X Bot");
+    expect(screen.queryByRole("link", { name: /X Bot/i })).toBeNull();
     expect(
       screen.getByRole("button", { name: "What does the status mean?" })
     ).toBeInTheDocument();
@@ -444,7 +441,7 @@ describe("eventPanelContent", () => {
     expect(screen.queryByText("Event time")).not.toBeInTheDocument();
   });
 
-  it("a request opened from a post reads Requested from, not Origin", () => {
+  it("a request opened from a post reads Requested from with an outbound link", () => {
     render(
       <PageBody
         geo={geoFixture({
@@ -458,5 +455,9 @@ describe("eventPanelContent", () => {
     );
     expect(screen.getByText("Requested from")).toBeInTheDocument();
     expect(screen.queryByText("Origin")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "x.com" })).toHaveAttribute(
+      "href",
+      "https://x.com/ana/status/123",
+    );
   });
 });

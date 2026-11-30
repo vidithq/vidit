@@ -2,16 +2,16 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { eventPanelContent } from "@/components/event/EventDetailBody";
-import { TAPPABLE_HOVER } from "@/components/ui/styles";
 import { eventDetail, source } from "@/test/eventDetail";
 import { MapSidePanel } from "./MapSidePanel";
 
 describe("MapSidePanel", () => {
-  it("renders a clickable panel with a neutral heading and lifts interactive children to z-20", () => {
+  it("renders a clickable panel with a neutral heading, isolated source hover, and z-20 children", () => {
     const geo = {
       ...eventDetail("e1", "Strike on rail yard"),
       origin: "x_bot" as const,
       origin_url: "https://x.com/analyst/status/42",
+      requested_by: null,
       proof: '<p>Matched via <a href="https://example.org/sat">satellite</a>.</p>',
       sources: [
         source({
@@ -38,10 +38,10 @@ describe("MapSidePanel", () => {
     );
 
     const frame = container.firstElementChild as HTMLElement;
-    expect(frame).toHaveClass("group");
-    for (const cls of TAPPABLE_HOVER.split(" ")) {
-      expect(frame).toHaveClass(cls);
-    }
+    expect(frame).toHaveClass("group/panel", "transition-colors");
+    expect(frame.className).toContain(
+      "[&:not(:has([data-panel-nested]:hover))]:hover:border-orange-500/40",
+    );
 
     const heading = screen.getByRole("heading", { level: 2, name: "Strike on rail yard" });
     expect(heading).toHaveClass("text-neutral-100");
@@ -60,9 +60,10 @@ describe("MapSidePanel", () => {
 
     const sourceBlock = screen.getByRole("region", { name: "Source 1" });
     expect(sourceBlock.parentElement?.closest(".z-20")).not.toBeNull();
+    expect(sourceBlock.closest("[data-panel-nested]")).not.toBeNull();
 
-    const originLink = screen.getByRole("link", { name: "X bot" });
-    expect(originLink).toHaveClass("relative", "z-20");
+    expect(screen.getByText("Bot")).toHaveTextContent("X Bot");
+    expect(screen.queryByRole("link", { name: /X Bot/i })).toBeNull();
 
     const proofLink = screen.getByRole("link", { name: "satellite" });
     expect(proofLink.closest(".z-20")).not.toBeNull();
@@ -78,7 +79,7 @@ describe("MapSidePanel", () => {
     );
 
     const frame = container.firstElementChild as HTMLElement;
-    expect(frame).not.toHaveClass("hover:border-orange-500/40");
+    expect(frame.className).not.toContain("hover:border-orange-500/40");
     expect(screen.getByRole("button", { name: "Close detail panel" })).toHaveClass("z-20");
   });
 });

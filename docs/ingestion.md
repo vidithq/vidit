@@ -304,8 +304,8 @@ An X "Download your data" `.zip` export provides full reply edges and local medi
 On `/submit?mode=osa`, [`lib/osaParser.ts`](../frontend/src/lib/osaParser.ts) unpacks `.osa.json` and `.osa.zip` files client-side with `fflate` and routes by package shape:
 
 - **Single event (1 event, 0 cases):** [`lib/osaHandoff.ts`](../frontend/src/lib/osaHandoff.ts) stages bundled source files (`POST /uploads`) and proof images (`POST /uploads`, `purpose=proof`), converts proof Markdown to editor HTML, stores a time-limited handoff, and redirects to `/submit?mode=single` for review before publishing.
-- **Case or multi-event (at least 1 case or 2 events):** [`OsaImportCard`](../frontend/src/components/osa/OsaImportCard.tsx) previews cases, events (classified client-side as `Geolocated` or `Draft` against the publish floor), and collected case sources, offers a conditional default conflict selector that recalculates readiness live, and posts the file to `POST /osa/import` before redirecting to the case, drafts queue, or created event.
-- **Sources only (0 events, 0 cases):** previews standalone sources and offers **Open in Submit** (stages media into `/submit?mode=single`) or **Import as sources** (posts to `POST /osa/import` and opens the created source or the analyst profile).
+- **Case or multi-event (at least 1 case or 2 events):** [`OsaImportCard`](../frontend/src/components/osa/OsaImportCard.tsx) previews cases (title, metadata, and Description card), events (classified client-side as `Geolocated` or `Draft` against the publish floor), and unattached sources (excluding sources attached to an event), offers a conditional default conflict selector that recalculates readiness live, and posts the file to `POST /osa/import` before redirecting to the case, drafts queue (`/profile/{username}/drafts`), or created event.
+- **Sources only (0 events, 0 cases):** previews standalone sources and offers **Submit an event** (stages media into `/submit?mode=single`) or **Import as sources** (posts to `POST /osa/import` and opens the created source or the analyst profile).
 
 ## See also
 

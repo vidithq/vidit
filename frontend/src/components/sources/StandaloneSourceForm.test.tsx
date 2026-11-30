@@ -91,11 +91,13 @@ describe("StandaloneSourceForm", () => {
       target: { value: "https://t.me/channel/99" },
     });
 
-    expect(await screen.findByText("1 matching source already exists")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Existing clip" })).toHaveAttribute(
-      "href",
-      "/sources/src-dup",
-    );
+    expect(await screen.findByText("You already have 1 matching source")).toBeInTheDocument();
+    const matchLink = screen.getByRole("link", { name: "Existing clip" });
+    expect(matchLink).toHaveAttribute("href", "/sources/src-dup");
+    expect(matchLink).toHaveAttribute("target", "_blank");
+    const warning = screen.getByRole("status");
+    const editor = screen.getByRole("region", { name: "Source" });
+    expect(warning.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
 
@@ -106,11 +108,14 @@ describe("StandaloneSourceForm", () => {
     );
   });
 
-  it("saves edits via PATCH /sources/{id}", async () => {
+  it("saves edits via PATCH /sources/{id} without running the duplicate probe", async () => {
     render(<StandaloneSourceForm mode="edit" initial={SAVED} />);
 
     fireEvent.change(screen.getByLabelText("Source title"), {
       target: { value: "Updated harbor clip" },
+    });
+    fireEvent.change(screen.getByLabelText("Source link 1"), {
+      target: { value: "https://t.me/channel/99" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
@@ -119,5 +124,6 @@ describe("StandaloneSourceForm", () => {
       "/sources/src-new",
       expect.objectContaining({ method: "PATCH" }),
     );
+    expect(apiFetch).not.toHaveBeenCalledWith("/sources/probe", expect.anything());
   });
 });

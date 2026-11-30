@@ -222,28 +222,51 @@ def test_probe_and_matching_copies_match_normalized_url_and_sha256(db, make_user
     src_a = _create_source(
         alice,
         title=f"Original {token}",
+        capture_device="drone",
+        is_graphic=True,
         links=[{"url": f"https://www.Example.COM/post/{token}/"}],
         upload_id=upload_a["id"],
     )
 
-    # Probe with variant URL spelling finds src_a.
-    url_probe = client.post(
+    # Probe is scoped to the signed-in caller's own sources: Bob sees no match for Alice's source.
+    bob_url_probe = client.post(
         "/api/v1/sources/probe",
         json={"urls": [f"http://example.com/post/{token}"]},
         headers=login_as(client, bob),
+    )
+    assert bob_url_probe.status_code == 200, bob_url_probe.text
+    assert bob_url_probe.json()["matches"] == []
+
+    upload_b = _stage_jpeg(bob)
+    bob_sha_probe = client.post(
+        "/api/v1/sources/probe",
+        json={"urls": [], "upload_id": upload_b["id"]},
+        headers=login_as(client, bob),
+    )
+    assert bob_sha_probe.status_code == 200
+    assert bob_sha_probe.json()["matches"] == []
+    client.cookies.clear()
+
+    # Alice probing her own URL and SHA-256 matches src_a with media and device metadata.
+    url_probe = client.post(
+        "/api/v1/sources/probe",
+        json={"urls": [f"http://example.com/post/{token}"]},
+        headers=login_as(client, alice),
     )
     assert url_probe.status_code == 200, url_probe.text
     matches = url_probe.json()["matches"]
     assert [m["id"] for m in matches] == [src_a["id"]]
     assert matches[0]["match_reason"] == "Same source URL"
     assert matches[0]["host"] == "example.com"
+    assert matches[0]["capture_device"] == "drone"
+    assert matches[0]["is_graphic"] is True
+    assert matches[0]["media"]["sha256"] == upload_a["sha256"]
 
-    # Probe with same file upload finds src_a by SHA-256 and respects exclude_source_id.
-    upload_b = _stage_jpeg(bob)
+    upload_a2 = _stage_jpeg(alice)
     sha_probe = client.post(
         "/api/v1/sources/probe",
-        json={"urls": [], "upload_id": upload_b["id"]},
-        headers=login_as(client, bob),
+        json={"urls": [], "upload_id": upload_a2["id"]},
+        headers=login_as(client, alice),
     )
     assert sha_probe.status_code == 200
     assert any(
@@ -258,7 +281,7 @@ def test_probe_and_matching_copies_match_normalized_url_and_sha256(db, make_user
     assert src_a["id"] not in [m["id"] for m in excluded.json()["matches"]]
     client.cookies.clear()
 
-    # Creating a second copy links both through matching_copies on GET /sources/{id}.
+    # Creating a second copy links both through matching_copies across analysts on GET /sources/{id}.
     src_b = _create_source(
         bob,
         title=f"Mirror {token}",
@@ -266,7 +289,11 @@ def test_probe_and_matching_copies_match_normalized_url_and_sha256(db, make_user
         upload_id=upload_b["id"],
     )
     detail_b = client.get(f"/api/v1/sources/{src_b['id']}").json()
-    assert any(m["id"] == src_a["id"] for m in detail_b["matching_copies"])
+    matched_a = next((m for m in detail_b["matching_copies"] if m["id"] == src_a["id"]), None)
+    assert matched_a is not None
+    assert matched_a["capture_device"] == "drone"
+    assert matched_a["is_graphic"] is True
+    assert matched_a["media"]["sha256"] == upload_a["sha256"]
     assert all(m["id"] != src_b["id"] for m in detail_b["matching_copies"])
 
 

@@ -29,7 +29,7 @@ test.describe("site page", () => {
     await expect(page.getByRole("heading", { level: 1, name: SITE.name })).toBeVisible();
     await expect(page.getByText("Sources (3)")).toBeVisible();
     const latest = page.getByRole("region", { name: "Source of 18 Jun 2026" });
-    await expect(latest.getByText("On the map")).toBeVisible();
+    await expect(latest.getByRole("button", { name: "On the map" })).toHaveAttribute("aria-pressed", "true");
     await expectNoHorizontalOverflow(page);
 
     // Below `lg` the side column follows the main column: Location, then Details.
@@ -44,7 +44,7 @@ test.describe("site page", () => {
     await page.getByRole("button", { name: "Next source" }).click();
     const older = page.getByRole("region", { name: "Source of 14 Nov 2025" });
     await older.getByRole("button", { name: "Show the zone of the source of 14 Nov 2025 on the map" }).click();
-    await expect(older.getByText("On the map")).toBeVisible();
+    await expect(older.getByRole("button", { name: "On the map" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText("Zone on")).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectControlInsideViewport(page, page.getByRole("link", { name: "File a source" }));

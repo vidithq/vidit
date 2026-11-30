@@ -2233,7 +2233,7 @@ export interface paths {
         put?: never;
         /**
          * Probe Sources
-         * @description Non-blocking probe for existing public sources matching URLs or a staged upload hash.
+         * @description Non-blocking probe for the caller's own sources matching URLs or a staged upload hash.
          */
         post: operations["probe_sources_api_v1_sources_probe_post"];
         delete?: never;
@@ -4493,9 +4493,11 @@ export interface components {
         };
         /**
          * MatchingSourceCopyRead
-         * @description Another publicly visible source that shares the same media hash or normalized URL.
+         * @description Another visible source that shares the same media hash or normalized URL.
          */
         MatchingSourceCopyRead: {
+            /** Capture Device */
+            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
             /** Case Citation Count */
             case_citation_count: number;
             /**
@@ -4512,10 +4514,16 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is Graphic
+             * @default false
+             */
+            is_graphic: boolean;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             /** Match Reason */
             match_reason: string;
+            media?: components["schemas"]["MediaRead"] | null;
             owner: components["schemas"]["AuthorRef"];
             /** Title */
             title: string;

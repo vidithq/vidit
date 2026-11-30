@@ -1,20 +1,21 @@
 "use client";
 
 import type { Dispatch, SetStateAction } from "react";
+import { ExternalLink } from "lucide-react";
 
 import { OriginBadge } from "@/components/event/OriginBadge";
 import type { TaxonomyState } from "@/hooks/useTaxonomy";
 import { Card } from "@/components/ui/Card";
+import { DetailRow } from "@/components/ui/DetailRow";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { DateTimeInput } from "@/components/ui/DateTimeInput";
 import { FieldLabel } from "@/components/ui/FieldLabel";
-import { LOCKED_FIELD } from "@/components/ui/Input";
+import { OutboundLink } from "@/components/ui/OutboundLink";
+import { TEXT_LINK } from "@/components/ui/styles";
 import { TagPicker } from "@/components/event-form/TagPicker";
 import { cn } from "@/lib/cn";
 import { EVENT_FIELDS, provenanceLabel } from "@/lib/eventMeta";
-import { LockedHint } from "@/components/records/LockedHint";
 import type { EventOrigin } from "@/types";
-import { LockedUrl } from "./LockedUrl";
 
 interface DetailsFieldsProps {
   eventDate: string;
@@ -85,23 +86,28 @@ export function DetailsFields({
       </div>
 
       {showOrigin && (
-        <div className="space-y-1.5">
-          <FieldLabel
-            {...EVENT_FIELDS.origin}
-            label={provenanceLabel(openedAsRequest && Boolean(originUrl))}
-            trailing={<LockedHint>provenance, can&apos;t change</LockedHint>}
-          />
-          {originUrl ? (
-            <LockedUrl
+        <DetailRow
+          {...EVENT_FIELDS.origin}
+          label={provenanceLabel(openedAsRequest && Boolean(originUrl))}
+          align="center"
+          className="px-0 py-0"
+        >
+          {openedAsRequest && originUrl ? (
+            <OutboundLink
               href={originUrl}
-              leading={effectiveOrigin ? <OriginBadge origin={effectiveOrigin} /> : undefined}
-            />
+              title={originUrl}
+              className={cn(
+                TEXT_LINK,
+                "inline-flex min-w-0 items-center gap-1.5 text-sm font-medium",
+              )}
+            >
+              <span className="truncate">{originUrl}</span>
+              <ExternalLink size={12} className="shrink-0 opacity-70" aria-hidden />
+            </OutboundLink>
           ) : (
-            <div className={cn(LOCKED_FIELD, "flex items-center")}>
-              <OriginBadge origin={effectiveOrigin} />
-            </div>
+            <OriginBadge origin={effectiveOrigin} url={originUrl} className="text-sm" />
           )}
-        </div>
+        </DetailRow>
       )}
       {taxonomy.conflictsError && (
         <ErrorNotice

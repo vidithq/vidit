@@ -14,7 +14,7 @@ import { useDetectionsCount } from "@/contexts/DetectionsContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { importFromPost } from "@/lib/events";
-import { detectionsQueueHref, eventHref, requestHref } from "@/lib/routes";
+import { draftsHref, eventHref, requestHref } from "@/lib/routes";
 import type { EventDetail, TweetImportOutcome } from "@/types";
 import { countLabel } from "@/lib/format";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -53,7 +53,7 @@ function existingRowLink(
 } {
   if (row.status === "detected") {
     return {
-      href: detectionsQueueHref(username, row.id),
+      href: draftsHref(username, row.id),
       label: "Review the draft",
       action: "review",
     };
@@ -114,7 +114,7 @@ export function ImportPostPanel({
       refreshDetectionCount();
       const detectionId = firstDetectionId(result);
       if (detectionId !== undefined && result.warnings.length === 0 && result.created.length > 0) {
-        router.push(detectionsQueueHref(username, detectionId));
+        router.push(draftsHref(username, detectionId));
         return;
       }
       setOutcome(result);

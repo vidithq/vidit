@@ -115,36 +115,60 @@ const rowControls = () =>
     (el) => el.getAttribute("aria-label") ?? el.textContent,
   );
 
+const openMoreActions = () => {
+  const trigger = within(row()).getByRole("button", { name: "More actions" });
+  fireEvent.click(trigger);
+  return screen.getByRole("dialog", { name: "More actions" });
+};
+
 describe("the event actions per reader", () => {
-  it("gives the owner the version, Edit, Share, Export, Add to case, Link to a site and Request approval, and no report", async () => {
+  it("keeps primary controls in the bar and groups secondary actions under More actions for the owner", async () => {
     renderAs(ANA, { status: "geolocated", surface: "event" });
     await approvalsRead();
     expect(rowControls()).toEqual([
       "v1: choose a version",
       "Edit",
       "Share",
-      "Export",
-      "Add to case",
-      "Link to a site",
-      "Request approval",
+      "More actions",
     ]);
     expect(within(row()).getByRole("link", { name: "Edit" })).toHaveAttribute(
       "href",
       "/events/e1/edit",
     );
+    const menu = openMoreActions();
+    expect(
+      within(menu)
+        .getAllByRole("button")
+        .map((el) => el.textContent),
+    ).toEqual([
+      "Add to case",
+      "Link site",
+      "Request approval",
+      "Export OSA (.osa.json)",
+      "Export OSA (.osa.zip)",
+    ]);
   });
 
   // Approving starts from the approvals under the row, after reading the record.
-  it("gives an analyst who may approve the version, Share, Export, Report, then Approve in the same row", async () => {
+  it("gives an analyst who may approve version, Share, More actions, then Approve in the same row", async () => {
     renderAs(ANALYST, { status: "geolocated", surface: "event" });
     expect(await within(row()).findByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(rowControls()).toEqual([
       "v1: choose a version",
       "Share",
-      "Export",
-      "Report",
+      "More actions",
       "Approve",
       "What is an approval?",
+    ]);
+    const menu = openMoreActions();
+    expect(
+      within(menu)
+        .getAllByRole("button")
+        .map((el) => el.textContent),
+    ).toEqual([
+      "Export OSA (.osa.json)",
+      "Export OSA (.osa.zip)",
+      "Report",
     ]);
     // No stamp yet, so nothing reads under the row.
     expect(screen.queryByRole("region", { name: "Approvals" })).toBeNull();
@@ -152,28 +176,47 @@ describe("the event actions per reader", () => {
 
   // Credit only: a co-geolocator shelves the row and reads its geolocators (where they leave),
   // and never edits, closes or approves it.
-  it("gives a co-geolocator Export, Add to case, Geolocators and Request approval beside Share and Report", async () => {
+  it("gives a co-geolocator Add to case, Geolocators, Request approval, Export and Report inside More actions", async () => {
     renderAs(CO_GEOLOCATOR, { status: "geolocated", surface: "event" });
     await approvalsRead();
     expect(rowControls()).toEqual([
       "v1: choose a version",
       "Share",
-      "Export",
+      "More actions",
+    ]);
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    const menu = openMoreActions();
+    expect(
+      within(menu)
+        .getAllByRole("button")
+        .map((el) => el.textContent),
+    ).toEqual([
       "Add to case",
       "Geolocators",
       "Request approval",
+      "Export OSA (.osa.json)",
+      "Export OSA (.osa.zip)",
       "Report",
     ]);
-    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  it("gives a signed-out reader the version, Share, Export and Report", async () => {
+  it("gives a signed-out reader version, Share, and More actions with Export and Report", async () => {
     renderAs(null, { status: "geolocated", surface: "event" });
     await approvalsRead();
-    expect(rowControls()).toEqual(["v1: choose a version", "Share", "Export", "Report"]);
+    expect(rowControls()).toEqual(["v1: choose a version", "Share", "More actions"]);
+    const menu = openMoreActions();
+    expect(
+      within(menu)
+        .getAllByRole("button")
+        .map((el) => el.textContent),
+    ).toEqual([
+      "Export OSA (.osa.json)",
+      "Export OSA (.osa.zip)",
+      "Report",
+    ]);
   });
 
-  it("omits Export when the event lacks coordinates or sources", () => {
+  it("omits Export options from More actions when the event lacks coordinates or sources", () => {
     function Custom({ overrides }: { overrides: Partial<EventDetail> }) {
       const { actions } = useEventActions({
         event: { ...eventFixture("geolocated"), ...overrides },
@@ -183,17 +226,19 @@ describe("the event actions per reader", () => {
     }
     authState.user = userRow(ANA);
     const { rerender } = render(<Custom overrides={{ coords: null }} />);
-    expect(within(row()).queryByRole("button", { name: "Export" })).toBeNull();
+    const menu1 = openMoreActions();
+    expect(within(menu1).queryByRole("button", { name: /Export OSA/ })).toBeNull();
+    fireEvent.keyDown(menu1, { key: "Escape" });
 
     rerender(<Custom overrides={{ sources: [] }} />);
-    expect(within(row()).queryByRole("button", { name: "Export" })).toBeNull();
+    const menu2 = openMoreActions();
+    expect(within(menu2).queryByRole("button", { name: /Export OSA/ })).toBeNull();
   });
 
-  it("carries no menu, no close, no stamps and no approve control in the row", async () => {
+  it("carries no close, no stamps and no approve control in the row", async () => {
     mocks.approvals = [stamp("a1", "maya")];
     renderAs(ANA, { status: "geolocated", surface: "event" });
     await screen.findByRole("link", { name: /^maya approved/ });
-    expect(within(row()).queryByRole("button", { name: "More actions" })).toBeNull();
     expect(within(row()).queryByRole("button", { name: /^Close/ })).toBeNull();
     expect(within(row()).queryByRole("list", { name: "Approved by" })).toBeNull();
     expect(within(row()).queryByRole("button", { name: /^Approve\b/ })).toBeNull();
@@ -217,7 +262,7 @@ describe("the owner's edit", () => {
     expect(within(row()).queryByRole("link", { name: "Edit" })).toBeNull();
   });
 
-  it("gives the asker Edit alone to the request's form, in a row with no card around it", () => {
+  it("gives the asker Edit and Share only, omitting More actions when no secondary action exists", () => {
     renderAs(ANA, { status: "requested", surface: "request" });
     expect(rowControls()).toEqual(["Edit", "Share"]);
     expect(within(row()).getByRole("link", { name: "Edit" })).toHaveAttribute(
@@ -228,13 +273,19 @@ describe("the owner's edit", () => {
     expect(row().closest("section")).toBeNull();
   });
 
-  it("shows a visitor Share and Report on the request page, then Geolocate on the same row", () => {
+  it("shows a visitor Share, More actions, then Geolocate on the request page", () => {
     renderAs(ANALYST, { status: "requested", surface: "request" });
-    expect(rowControls()).toEqual(["Share", "Report", "Geolocate", HELP]);
+    expect(rowControls()).toEqual(["Share", "More actions", "Geolocate", HELP]);
     expect(within(row()).getByRole("link", { name: "Geolocate" })).toHaveAttribute(
       "href",
       "/events/e1/edit",
     );
+    const menu = openMoreActions();
+    expect(
+      within(menu)
+        .getAllByRole("button")
+        .map((el) => el.textContent),
+    ).toEqual(["Report"]);
   });
 
   it("arms a detected row's share with its caveat rather than sharing at once", () => {
@@ -243,10 +294,10 @@ describe("the owner's edit", () => {
     expect(screen.getByText("Draft and may still change. Click again to share.")).toBeVisible();
   });
 
-  it("gives a closed request Share and Report, and no Geolocate", () => {
+  it("gives a closed request Share and More actions, and no Geolocate", () => {
     renderAs(ANALYST, { status: "closed", surface: "request", beforeClosedStatus: "requested" });
     expect(screen.queryByRole("link", { name: "Geolocate" })).toBeNull();
-    expect(rowControls()).toEqual(["Share", "Report"]);
+    expect(rowControls()).toEqual(["Share", "More actions"]);
   });
 
   // Destruction is admin-only, so no surface and no status shows a delete.
@@ -260,37 +311,51 @@ describe("the owner's edit", () => {
       }
     },
   );
-
 });
 
 describe("panels the row opens", () => {
-  it("opens the case picker over the page and closes it on Escape", async () => {
+  it("transitions to Add to case inside More actions, navigates back, and resets on close", async () => {
     renderAs(ANA, { status: "geolocated", surface: "event" });
-    const toggle = within(row()).getByRole("button", { name: "Add to case" });
+    const toggle = within(row()).getByRole("button", { name: "More actions" });
     fireEvent.click(toggle);
-    const picker = screen.getByRole("dialog", { name: "Add to case" });
-    expect(within(picker).getByRole("heading", { name: "Add to case" })).toBeInTheDocument();
+    const popover = screen.getByRole("dialog", { name: "More actions" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(picker).toHaveFocus();
+    expect(popover).toHaveFocus();
     // Portaled out of the page flow, so opening it moves nothing.
-    expect(row().contains(picker)).toBe(false);
+    expect(row().contains(popover)).toBe(false);
 
-    fireEvent.keyDown(picker, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "Add to case" })).toBeNull();
+    fireEvent.click(within(popover).getByRole("button", { name: "Add to case" }));
+    expect(within(popover).getByRole("heading", { name: "Add to case" })).toBeInTheDocument();
+
+    fireEvent.click(within(popover).getByRole("button", { name: "More actions" }));
+    expect(within(popover).getByRole("button", { name: "Add to case" })).toBeInTheDocument();
+
+    fireEvent.click(within(popover).getByRole("button", { name: "Add to case" }));
+    fireEvent.keyDown(popover, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "More actions" })).toBeNull();
     expect(toggle).toHaveFocus();
+
+    // Reopening starts back at the root menu.
+    fireEvent.click(toggle);
+    expect(
+      within(screen.getByRole("dialog", { name: "More actions" })).getByRole("button", {
+        name: "Add to case",
+      }),
+    ).toBeInTheDocument();
   });
 
-  it("closes the case picker on an outside click", () => {
+  it("closes the More actions popover on an outside click", () => {
     renderAs(ANA, { status: "geolocated", surface: "event" });
-    fireEvent.click(within(row()).getByRole("button", { name: "Add to case" }));
+    openMoreActions();
     fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole("dialog", { name: "Add to case" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "More actions" })).toBeNull();
   });
 
-  it("opens the geolocators panel for a co-geolocator, where they leave and nothing more", async () => {
+  it("opens the geolocators sub-panel for a co-geolocator, where they leave and nothing more", async () => {
     renderAs(CO_GEOLOCATOR, { status: "geolocated", surface: "event" });
-    fireEvent.click(within(row()).getByRole("button", { name: "Geolocators" }));
-    const panel = screen.getByRole("dialog", { name: "Geolocators" });
+    const menu = openMoreActions();
+    fireEvent.click(within(menu).getByRole("button", { name: "Geolocators" }));
+    const panel = screen.getByRole("dialog", { name: "More actions" });
     expect(within(panel).getByRole("heading", { name: "Geolocators" })).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Remove" })).toBeNull();
     // Only the reader's own row leaves.
@@ -305,14 +370,20 @@ describe("panels the row opens", () => {
     );
   });
 
-  it.each<EventStatus>(["requested", "detected"])("offers no geolocators panel on a %s row", (status) => {
-    renderAs(CO_GEOLOCATOR, { status, surface: "event" });
-    expect(within(row()).queryByRole("button", { name: "Geolocators" })).toBeNull();
-  });
+  it.each<EventStatus>(["requested", "detected"])(
+    "offers no geolocators action on a %s row",
+    (status) => {
+      renderAs(CO_GEOLOCATOR, { status, surface: "event" });
+      const menu = openMoreActions();
+      expect(within(menu).queryByRole("button", { name: "Geolocators" })).toBeNull();
+    },
+  );
 
-  it("opens the report form, signed out", () => {
+  it("opens the report form from More actions, signed out, and closes the menu", () => {
     renderAs(null, { status: "geolocated", surface: "event" });
-    fireEvent.click(within(row()).getByRole("button", { name: "Report" }));
+    const menu = openMoreActions();
+    fireEvent.click(within(menu).getByRole("button", { name: "Report" }));
+    expect(screen.queryByRole("dialog", { name: "More actions" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Report this event" })).toBeInTheDocument();
   });
 

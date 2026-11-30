@@ -175,7 +175,7 @@ describe("parseOsaFile", () => {
           title: "Northern dossier",
           description: "Summary",
           events: [{ id: "ev-1" }],
-          sources: [{ id: "src-case" }],
+          sources: [{ id: "src-ev" }, { id: "src-case" }],
         },
       ],
       events: [
@@ -184,21 +184,32 @@ describe("parseOsaFile", () => {
           title: "Event one",
           location: { lat: 48.1, lng: 35.1 },
           time: [{ value: "2026-05-01" }],
-          sources: [],
+          sources: [{ id: "src-ev", role: "direct" }],
         },
       ],
       sources: [
         {
+          id: "src-ev",
+          title: "Attached event footage",
+          links: [{ url: "https://example.com/ev" }],
+        },
+        {
           id: "src-case",
           title: "Satellite lead",
           links: [{ url: "https://example.com/lead" }],
+        },
+        {
+          id: "src-extra",
+          title: "Unreferenced clip",
+          links: [{ url: "https://example.com/extra" }],
         },
       ],
     });
     const casePkg = await parseOsaFile(caseFile);
     expect(casePkg.kind).toBe("case-or-multi");
     expect(casePkg.cases[0].dateSpan).toBe("1 May 2026");
-    expect(casePkg.caseSources.map((s) => s.osaId)).toEqual(["src-case"]);
+    expect(casePkg.cases[0].sourceIds).toEqual(["src-case"]);
+    expect(casePkg.unattachedSources.map((s) => s.osaId)).toEqual(["src-case", "src-extra"]);
 
     const multiFile = makeJsonFile({
       events: [

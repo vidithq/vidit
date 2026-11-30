@@ -35,7 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { countLabel, pluralNoun } from "@/lib/format";
-import { detectionsQueueHref, profileHref } from "@/lib/routes";
+import { draftsHref, profileHref } from "@/lib/routes";
 
 const X_URL = "https://x.com/vidithq";
 const DISCORD_URL = "https://discord.gg/T5syUscsqr";
@@ -227,7 +227,7 @@ export default function Sidebar() {
   // Highlights only on /profile/{me.username}: another analyst's profile is not "your" account.
   const profileActive =
     !!user &&
-    (pathname === profileHref(user.username) || pathname === detectionsQueueHref(user.username));
+    (pathname === profileHref(user.username) || pathname === draftsHref(user.username));
 
   // The brand mark is the Home entry, so it lights like a nav row on `/`.
   const homeActive = pathname === "/";

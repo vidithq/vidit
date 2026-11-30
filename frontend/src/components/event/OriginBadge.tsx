@@ -24,21 +24,40 @@ function originIcon(origin: EventOrigin | null): ReactNode {
   }
 }
 
+function originLabel(origin: EventOrigin): ReactNode {
+  switch (origin) {
+    case "x_bot":
+      return (
+        <>
+          <span className="sr-only">X </span>Bot
+        </>
+      );
+    case "x_archive":
+      return (
+        <>
+          <span className="sr-only">X </span>Archive
+        </>
+      );
+    default:
+      return EVENT_ORIGIN_LABELS[origin];
+  }
+}
+
 /** Compact inline origin mark plus label, for dense item detail lines. */
 export function OriginInline({ origin }: { origin: EventOrigin }) {
   const icon = originIcon(origin);
   return (
     <span className="inline-flex items-center gap-1 align-middle">
       {icon}
-      <span>{EVENT_ORIGIN_LABELS[origin]}</span>
+      <span>{originLabel(origin)}</span>
     </span>
   );
 }
 
 /**
- * The origin of an imported event: logo plus label. Renders as an accent outbound link when an
- * origin URL is present, or as a neutral pill when inert. Returns null for manual or unknown
- * entries without an origin URL.
+ * The origin of an imported event: logo plus label as a neutral, non-clickable pill. Renders as
+ * an outbound link only when a URL is passed without an imported origin (such as a bot-opened
+ * request). Returns null for manual or unknown entries without a URL.
  */
 export function OriginBadge({
   origin,
@@ -52,30 +71,26 @@ export function OriginBadge({
   const effectiveOrigin = origin && origin !== "manual" ? origin : null;
   if (!effectiveOrigin && !url) return null;
 
-  const icon = originIcon(effectiveOrigin);
-  const label = effectiveOrigin ? EVENT_ORIGIN_LABELS[effectiveOrigin] : safeHostname(url!);
-
-  if (url) {
+  if (effectiveOrigin) {
     return (
-      <OutboundLink
-        href={url}
-        title={url}
-        className={cn(
-          TEXT_LINK,
-          "relative z-20 inline-flex min-w-0 items-center gap-1.5 font-medium",
-          className,
-        )}
-      >
-        {icon && <span className="shrink-0">{icon}</span>}
-        <span className="truncate">{label}</span>
-        <ExternalLink size={12} className="shrink-0 opacity-70" aria-hidden />
-      </OutboundLink>
+      <Pill tone="neutral" icon={originIcon(effectiveOrigin)}>
+        {originLabel(effectiveOrigin)}
+      </Pill>
     );
   }
 
   return (
-    <Pill tone="neutral" icon={icon}>
-      {label}
-    </Pill>
+    <OutboundLink
+      href={url!}
+      title={url!}
+      className={cn(
+        TEXT_LINK,
+        "relative z-20 inline-flex min-w-0 items-center gap-1.5 font-medium",
+        className,
+      )}
+    >
+      <span className="truncate">{safeHostname(url!)}</span>
+      <ExternalLink size={12} className="shrink-0 opacity-70" aria-hidden />
+    </OutboundLink>
   );
 }

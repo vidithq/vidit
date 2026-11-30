@@ -155,6 +155,74 @@ export function EffectControl({
   );
 }
 
+/** The shared fields of site linking, used by both `LinkDialog` and the event actions popover. */
+export function LinkFormFields({
+  intro,
+  pickLabel,
+  suggestions,
+  searchLabel,
+  searchPlaceholder,
+  search,
+  picked,
+  onPick,
+  effect,
+  onEffectChange,
+  extra,
+}: {
+  intro: ReactNode;
+  /** The pick's name: Site, Event. */
+  pickLabel: string;
+  suggestions?: LinkSuggestions;
+  searchLabel: string;
+  searchPlaceholder: string;
+  search: (q: string, signal: AbortSignal) => Promise<LinkCandidate[]>;
+  picked: LinkCandidate | null;
+  onPick: (picked: LinkCandidate | null) => void;
+  effect: LinkEffect | "";
+  onEffectChange: (effect: LinkEffect) => void;
+  extra?: (picked: LinkCandidate) => ReactNode;
+}) {
+  return (
+    <>
+      <p className="text-xs text-neutral-400">{intro}</p>
+
+      <div className="space-y-2 pt-1">
+        <FieldLabel label={pickLabel} />
+        {picked ? (
+          <Item
+            variant="compact"
+            {...picked.item}
+            actions={
+              <RemoveButton label={`Remove ${picked.item.title}`} onClick={() => onPick(null)} />
+            }
+          />
+        ) : (
+          <>
+            {suggestions && <LinkSuggestionPills suggestions={suggestions} onPick={onPick} />}
+            <LinkSearch
+              label={searchLabel}
+              placeholder={searchPlaceholder}
+              search={search}
+              onPick={onPick}
+            />
+          </>
+        )}
+      </div>
+
+      <div className="space-y-2 pt-1">
+        <FieldLabel label="What the event shows at the site" concept="link_effect" />
+        <EffectControl
+          aria-label="Effect on the site"
+          value={effect}
+          onChange={onEffectChange}
+        />
+      </div>
+
+      {picked && extra?.(picked)}
+    </>
+  );
+}
+
 /**
  * The dialog of the pages' link actions, on `ConfirmDialog`: an event's owner picks a site from
  * the event page, or one of their events from a site page. The suggestions, when the caller has
@@ -206,37 +274,19 @@ export function LinkDialog({
       onConfirm={() => void link.run()}
       onCancel={onClose}
     >
-      <p>{intro}</p>
-
-      <div className="space-y-2 pt-1">
-        <FieldLabel label={pickLabel} />
-        {picked ? (
-          <Item
-            variant="compact"
-            {...picked.item}
-            actions={
-              <RemoveButton label={`Remove ${picked.item.title}`} onClick={() => setPicked(null)} />
-            }
-          />
-        ) : (
-          <>
-            {suggestions && <LinkSuggestionPills suggestions={suggestions} onPick={setPicked} />}
-            <LinkSearch
-              label={searchLabel}
-              placeholder={searchPlaceholder}
-              search={search}
-              onPick={setPicked}
-            />
-          </>
-        )}
-      </div>
-
-      <div className="space-y-2 pt-1">
-        <FieldLabel label="What the event shows at the site" concept="link_effect" />
-        <EffectControl aria-label="Effect on the site" value={effect} onChange={setEffect} />
-      </div>
-
-      {picked && extra?.(picked)}
+      <LinkFormFields
+        intro={intro}
+        pickLabel={pickLabel}
+        suggestions={suggestions}
+        searchLabel={searchLabel}
+        searchPlaceholder={searchPlaceholder}
+        search={search}
+        picked={picked}
+        onPick={setPicked}
+        effect={effect}
+        onEffectChange={setEffect}
+        extra={extra}
+      />
     </ConfirmDialog>
   );
 }

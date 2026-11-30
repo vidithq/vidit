@@ -34,7 +34,7 @@ async function withoutWebShare(page: Page): Promise<void> {
 }
 
 test.describe("shared event link", () => {
-  test("holds the version, Share and Report over the title on a narrow column", async ({
+  test("holds the version, Share and More actions over the title on a narrow column", async ({
     page,
     context,
   }) => {
@@ -77,11 +77,13 @@ test.describe("shared event link", () => {
       `${new URL(page.url()).origin}/events/${EVENT_ID}`,
     );
 
-    // No menu: a reader's report flag sits beside Share.
-    await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(0);
-    const report = page.getByRole("button", { name: "Report" });
-    await expectNarrowViewportLayout(page, report);
-    await report.click();
+    // Secondary actions live in the More actions menu: Report opens the report dialog.
+    const more = page.getByRole("button", { name: "More actions" });
+    await expectNarrowViewportLayout(page, more);
+    await more.click();
+    const menu = page.getByRole("dialog", { name: "More actions" });
+    await expectControlInsideViewport(page, menu.getByRole("button", { name: "Report" }));
+    await menu.getByRole("button", { name: "Report" }).click();
     await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Send report" }));
   });
 
@@ -158,8 +160,8 @@ test.describe("shared event link", () => {
     expect(Math.abs(map.y - firstSource.y)).toBeLessThan(2);
     expect(details.x).toBe(location.x);
     expect(details.y).toBeGreaterThan(location.y);
-    const reportBox = (await row.getByRole("button", { name: "Report" }).boundingBox())!;
-    expect(reportBox.y).toBeLessThan(
+    const moreBox = (await row.getByRole("button", { name: "More actions" }).boundingBox())!;
+    expect(moreBox.y).toBeLessThan(
       (await page.getByRole("region", { name: "Approvals" }).boundingBox())!.y,
     );
 
@@ -170,7 +172,7 @@ test.describe("shared event link", () => {
     const pinned = (await row.boundingBox())!;
     expect(Math.abs(pinned.x - rowBox.x)).toBeLessThanOrEqual(1);
     expect(pinned.y).toBeGreaterThanOrEqual(0);
-    await expect(row.getByRole("button", { name: "Report" })).toBeInViewport({ ratio: 1 });
+    await expect(row.getByRole("button", { name: "More actions" })).toBeInViewport({ ratio: 1 });
   });
 });
 
@@ -293,6 +295,7 @@ test.describe("approval stamps on a touch screen", () => {
     await answerWith(page, `/users/${username}`, { ...ANALYST_PROFILE, username });
     await answerWith(page, `/users/${username}/stats`, ANALYST_STATS);
     await answerWith(page, `/users/${username}/cases`, []);
+    await answerWith(page, `/users/${username}/sources`, []);
     await page.goto(`/events/${EVENT_ID}`);
 
     const stamps = page.getByRole("list", { name: "Approved by" });

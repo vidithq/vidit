@@ -31,7 +31,7 @@ import {
 import type { ArchiveImportJob } from "@/types";
 import type { ImportShell } from "./importShell";
 import { countLabel, formatFileSize, formatNumber, pluralNoun } from "@/lib/format";
-import { detectionsQueueHref } from "@/lib/routes";
+import { draftsHref } from "@/lib/routes";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { FilePreviewCard } from "@/components/records/FilePreviewCard";
 
@@ -198,7 +198,7 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
         </p>
         <div className="flex flex-wrap gap-3 pt-1">
           <Link
-            href={detectionsQueueHref(username)}
+            href={draftsHref(username)}
             className={buttonClasses("primary")}
           >
             <ActionIcon action="review" />
@@ -383,7 +383,7 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
                 <div className="flex flex-wrap gap-3">
                   {!result || alreadyImported ? (
                     <Link
-                      href={detectionsQueueHref(username)}
+                      href={draftsHref(username)}
                       className={buttonClasses("primary")}
                     >
                       <ActionIcon action="review" />
