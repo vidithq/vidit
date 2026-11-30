@@ -351,16 +351,7 @@ jobs:
           node-version: "24"
 
       - name: Duplication (jscpd)
-        run: npx --yes jscpd@4.2.5 --threshold 1 --min-tokens 60 --gitignore --ignore "**/api-types.ts,**/alembic/versions/**" --reporters console backend/app backend/tests frontend/src frontend/e2e
+        run: make jscpd
 
       - name: Reference docs byte budget
-        run: |
-          for spec in docs/design.md:80000 docs/api.md:40000 docs/data-model.md:45000 docs/engineering.md:45000 docs/ingestion.md:30000; do
-            file=${spec%%:*}
-            limit=${spec##*:}
-            size=$(wc -c < "$file" | tr -d ' ')
-            if [ "$size" -gt "$limit" ]; then
-              echo "::error file=$file::$file is $size bytes, over its budget of $limit."
-              exit 1
-            fi
-          done
+        run: make doc-budgets
