@@ -69,7 +69,7 @@
     }
   },
   "knip": {
-    "ignore": ["src/lib/api-types.ts", "scripts/build-og-landmass.mjs"],
+    "ignore": ["src/lib/api-types.ts"],
     "ignoreExportsUsedInFile": true,
     "tags": ["-knipignore"]
   }

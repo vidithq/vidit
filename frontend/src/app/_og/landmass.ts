@@ -8,9 +8,7 @@
 //
 // Committed as data rather than fetched or generated at run time: a card
 // renders with no basemap request, no static-map service, and nothing loaded
-// when the request arrives. Regenerate with
-// `node scripts/build-og-landmass.mjs <ne_110m_land.geojson>`, which carries
-// the source URL; the source dataset itself is not committed.
+// when the request arrives.
 
 /** Plate-carrée frame: x = lng + 180, y = 90 - lat (`projectEquirectangular` at 360×180). */
 export const OG_LANDMASS_VIEWBOX = { width: 360, height: 180 } as const;
