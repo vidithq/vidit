@@ -1,7 +1,8 @@
 "use client";
 
 import { Fragment, useState, type ReactNode } from "react";
-import { Eye, ImagePlus, Link2, SquarePen } from "lucide-react";
+import Link from "next/link";
+import { Eye, SquarePen } from "lucide-react";
 
 import { useAdmin, useAuth } from "@/contexts/AuthContext";
 import { useMutation } from "@/hooks/useMutation";
@@ -27,7 +28,7 @@ import type { EventDetail } from "@/types";
 import { VersionSelector } from "@/components/records/VersionSelector";
 import { ShareControl } from "@/components/share/ShareControl";
 import { useReportContent } from "@/components/report/useReportContent";
-import { Button } from "@/components/ui/Button";
+import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { IconLink } from "@/components/ui/IconLink";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -69,10 +70,11 @@ function PickedEventOffer({
 }
 
 /**
- * The controls of one site, assembled once like `useEventActions` and in its order: one icon
- * row (the version selector for every reader, Edit for the owner, Share for every reader, File a
- * source and Link one of my events for any signed-in analyst, Withhold or Restore for an admin,
- * Report last for every reader but the owner); and the panels they open. `sourceControls` gives
+ * The controls of one site, assembled once in the unified record order: one pinned icon row
+ * (the version selector for every reader, Edit for the owner, Share for every reader, Withhold
+ * or Restore for an admin, Report last for every reader except the owner), section-level
+ * actions (`sourcesAction` in the Sources header, `linkEventAction` in the Linked events header)
+ * for any signed-in analyst on a live site, and the panels they open. `sourceControls` gives
  * a source's filer its Remove, off while the source carries a contour. Withhold and Remove
  * confirm in place; Restore acts at once. A refusal of either shows in the panels.
  */
@@ -85,6 +87,8 @@ export function useSiteActions({
 }): {
   pinned: ReactNode;
   panels: ReactNode;
+  sourcesAction: ReactNode;
+  linkEventAction: ReactNode;
   sourceControls: (source: SiteSource) => ReactNode;
 } {
   const { user } = useAuth();
@@ -101,7 +105,15 @@ export function useSiteActions({
     onSuccess: onChanged,
   });
 
-  if (!site) return { pinned: null, panels: null, sourceControls: () => null };
+  if (!site) {
+    return {
+      pinned: null,
+      panels: null,
+      sourcesAction: null,
+      linkEventAction: null,
+      sourceControls: () => null,
+    };
+  }
 
   const owner = ownsSite(site, user?.id);
   const withheld = site.hidden_at !== null;
@@ -118,6 +130,26 @@ export function useSiteActions({
       />
     );
 
+  const sourcesAction =
+    user && !withheld ? (
+      <Link href={siteFileSourceHref(site.id)} className={buttonClasses("ghost")}>
+        <ActionIcon action="add" />
+        Add source
+      </Link>
+    ) : null;
+
+  const linkEventAction =
+    user && !withheld ? (
+      <Button
+        action="link"
+        variant="ghost"
+        aria-haspopup="dialog"
+        onClick={() => setLinking(true)}
+      >
+        Link event
+      </Button>
+    ) : null;
+
   const icons = [
     <VersionSelector key="versions" record={siteVersioned(site)} selected={site.version_no} />,
     owner && (
@@ -130,26 +162,6 @@ export function useSiteActions({
       />
     ),
     <ShareControl key="share" path={siteHref(site.id)} title={site.name} />,
-    user && !withheld && (
-      <IconLink
-        key="file"
-        href={siteFileSourceHref(site.id)}
-        label="File a source"
-        icon={<ImagePlus size={14} />}
-      />
-    ),
-    user && !withheld && (
-      <Button
-        key="link"
-        icon
-        variant="ghost"
-        aria-label="Link one of my events"
-        aria-haspopup="dialog"
-        onClick={() => setLinking(true)}
-      >
-        <Link2 size={14} />
-      </Button>
-    ),
     isAdmin &&
       (withheld ? (
         <Button
@@ -211,5 +223,5 @@ export function useSiteActions({
     </>
   );
 
-  return { pinned, panels, sourceControls };
+  return { pinned, panels, sourcesAction, linkEventAction, sourceControls };
 }

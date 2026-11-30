@@ -153,7 +153,7 @@ export function ApprovalStamps({
         trailing={trailing}
         className={className}
       />
-      {remove.error && <ErrorNotice error={remove.error} className="lg:text-left" />}
+      {remove.error && <ErrorNotice error={remove.error} className="basis-full lg:text-left" />}
     </>
   );
 }

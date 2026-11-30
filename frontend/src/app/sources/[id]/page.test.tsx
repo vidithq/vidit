@@ -1,22 +1,22 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANA, signedInAs, signedOut } from "@/test/auth";
 import { useAuth } from "@/test/authStub";
-import { navState, push } from "@/test/navigationStub";
+import { navState } from "@/test/navigationStub";
 import { useApiResource } from "@/test/apiResourceStub";
-import { ApiError } from "@/lib/api";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 
-vi.mock("@/lib/sources", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/sources")>()),
-  deleteStandaloneSource: vi.fn(),
+vi.mock("@/lib/osa", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/osa")>()),
+  downloadSourceOsa: vi.fn(),
 }));
 
-import { deleteStandaloneSource, type StandaloneSourceDetail } from "@/lib/sources";
+import { downloadSourceOsa } from "@/lib/osa";
+import type { StandaloneSourceDetail } from "@/lib/sources";
 import { source } from "@/test/eventDetail";
 import SourcePage from "./page";
 
@@ -77,7 +77,7 @@ beforeEach(() => {
 });
 
 describe("SourcePage", () => {
-  it("renders SHA-256, Added, empty Cited by, Matching copies, and owner actions", async () => {
+  it("renders SHA-256, Added, empty Cited by, Matching copies, and owner actions in unified order", async () => {
     useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
     useApiResource.mockReturnValue({ data: detail(), error: null, refetch: vi.fn() });
 
@@ -91,32 +91,39 @@ describe("SourcePage", () => {
       "href",
       "/sources/src-2",
     );
-    expect(screen.getByRole("link", { name: "Edit this source" })).toHaveAttribute(
+    const actions = screen.getByRole("complementary", { name: "Actions" });
+    expect(
+      [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
+    ).toEqual(["Edit this source", "Share"]);
+    expect(within(actions).getByRole("link", { name: "Edit this source" })).toHaveAttribute(
       "href",
       "/sources/src-1/edit",
     );
+    expect(screen.queryByRole("button", { name: "Delete this source" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
   });
 
-  it("shows the 409 error notice when deleting a source still cited by a live event", async () => {
-    useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
-    useApiResource.mockReturnValue({ data: detail({ can_delete: false }), error: null, refetch: vi.fn() });
-    vi.mocked(deleteStandaloneSource).mockRejectedValue(
-      new ApiError("Remove this source from its events before deleting it.", 409, "source_in_use"),
-    );
+  it("exports the source as OSA JSON or ZIP from the Share popover", async () => {
+    useAuth.mockReturnValue(signedOut());
+    useApiResource.mockReturnValue({
+      data: detail({ can_edit: false, can_delete: false }),
+      error: null,
+      refetch: vi.fn(),
+    });
+    vi.mocked(downloadSourceOsa).mockResolvedValue("source-src-1.osa.json");
 
     render(<SourcePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete this source" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm delete this source" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export OSA JSON (.osa.json)" }));
+    await waitFor(() => expect(downloadSourceOsa).toHaveBeenCalledWith("src-1", "json"));
 
-    expect(
-      await screen.findByText("Remove this source from its events before deleting it."),
-    ).toBeInTheDocument();
-    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export OSA package (.osa.zip)" }));
+    await waitFor(() => expect(downloadSourceOsa).toHaveBeenCalledWith("src-1", "zip"));
   });
 
-  it("shows Report and hides owner actions for signed-out readers", async () => {
+  it("shows Share then Report and hides owner actions for signed-out readers", async () => {
     useAuth.mockReturnValue(signedOut());
     useApiResource.mockReturnValue({
       data: detail({ can_edit: false, can_delete: false }),
@@ -126,7 +133,10 @@ describe("SourcePage", () => {
 
     render(<SourcePage />);
 
-    expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
+    const actions = screen.getByRole("complementary", { name: "Actions" });
+    expect(
+      [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
+    ).toEqual(["Share", "Report"]);
     expect(screen.queryByRole("link", { name: "Edit this source" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete this source" })).toBeNull();
 

@@ -175,6 +175,20 @@ describe("CaseDetailsForm", () => {
     expect(actions).toContainElement(submit());
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Drop this case" })).toBeNull();
+  });
+
+  it("renders a confirming delete button in Actions when onDelete is set", async () => {
+    const onDelete = vi.fn();
+    await renderForm({ onDelete, deleteLabel: "Drop this case" });
+
+    const actions = screen.getByRole("complementary", { name: "Actions" });
+    const drop = screen.getByRole("button", { name: "Drop this case" });
+    expect(actions).toContainElement(drop);
+    fireEvent.click(drop);
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm drop this case" }));
+    expect(onDelete).toHaveBeenCalledOnce();
   });
 
   it("opens an edit on the case's own description", async () => {

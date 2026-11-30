@@ -1,11 +1,10 @@
 "use client";
 
 import { Fragment, useState, type ReactNode } from "react";
-import { FolderPlus, LogOut, SquarePen } from "lucide-react";
+import { LogOut, SquarePen } from "lucide-react";
 
 import { useAuth } from "@/contexts/AuthContext";
 import { ARM_MS, useConfirmAction } from "@/hooks/useConfirmAction";
-import { newCaseHref } from "@/lib/cases";
 import { countLabel, formatDate } from "@/lib/format";
 import { splitLinks } from "@/lib/outbound";
 import {
@@ -15,10 +14,10 @@ import {
 } from "@/lib/organizations";
 import type { FollowListKind, PublicProfile } from "@/lib/users";
 import type { ExternalLinks } from "@/types";
+import { ShareControl } from "@/components/share/ShareControl";
 import { Avatar } from "@/components/ui/Avatar";
 import { AvatarStack } from "@/components/ui/AvatarStack";
 import { Button } from "@/components/ui/Button";
-import { IconLink } from "@/components/ui/IconLink";
 import { FileManager } from "@/components/ui/FileManager";
 import { FORM_LABEL } from "@/components/ui/form-styles";
 import { OutboundLink } from "@/components/ui/OutboundLink";
@@ -177,29 +176,30 @@ export function IdentityLines({
   );
 }
 
-/** The header action cluster: the icon row (Edit profile when `canEdit`, then `icons`), and
- * `children` (Follow on someone else's profile, or an organization invite response). The controls
- * sit right of the title, where pages keep controls that act on their subject: ghost icon buttons
- * throughout, Edit profile included. `gap-1.5` matches the event page's action cluster; the
- * cluster's `gap-2` separates the row from the far-right button. It wraps and right-aligns, so on
- * a phone marks and button break onto separate lines. Returns `null` when empty. Edit mode renders
- * `ProfileEditActions` in its place. */
+/** The header action cluster in unified record order: `children` (Follow on someone else's
+ * profile, or an organization invite response), then the icon row (Edit profile when `canEdit`,
+ * Share when `share` is set, and trailing `icons` such as Sign out). `gap-1.5` matches the event
+ * page's action cluster; the cluster's `gap-2` separates the CTA from the icon row. Returns
+ * `null` when empty. Edit mode renders `ProfileEditActions` in its place. */
 export function ProfileActions({
   canEdit,
   edit,
+  share,
   icons,
   children,
 }: {
   canEdit: boolean;
   edit: ProfileEditState;
+  share?: { path: string; title: string };
   icons?: ReactNode;
   children?: ReactNode;
 }) {
-  if (!canEdit && !icons && !children) return null;
-  const hasIcons = canEdit || !!icons;
+  if (!canEdit && !share && !icons && !children) return null;
+  const hasIcons = canEdit || !!share || !!icons;
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
+      {children}
       {hasIcons && (
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           {canEdit && (
@@ -213,17 +213,16 @@ export function ProfileActions({
               <SquarePen size={14} />
             </Button>
           )}
+          {share && <ShareControl path={share.path} title={share.title} />}
           {icons}
         </div>
       )}
-      {children}
     </div>
   );
 }
 
-/** The own profile's controls after Edit profile: **New case**, then **Sign out**, which
- * arms on a first click and signs out on the second. Signing out re-renders the anonymous
- * profile, with no redirect. */
+/** The own profile's trailing control: **Sign out**, which arms on a first click and signs out
+ * on the second. Signing out re-renders the anonymous profile, with no redirect. */
 export function OwnProfileActions() {
   const { logout } = useAuth();
   const { armed, trigger, controlRef } = useConfirmAction(() => logout(), {
@@ -231,20 +230,17 @@ export function OwnProfileActions() {
     dismissOnOutside: true,
   });
   return (
-    <>
-      <IconLink href={newCaseHref()} label="New case" icon={<FolderPlus size={14} />} />
-      <Button
-        ref={controlRef}
-        icon
-        variant="ghost"
-        className={armed ? ARMED_RING : ""}
-        onClick={trigger}
-        // The name says which click this is (an icon button has no text to swap).
-        aria-label={armed ? "Confirm sign out" : "Sign out"}
-      >
-        <LogOut size={14} />
-      </Button>
-    </>
+    <Button
+      ref={controlRef}
+      icon
+      variant="ghost"
+      className={armed ? ARMED_RING : ""}
+      onClick={trigger}
+      // The name says which click this is (an icon button has no text to swap).
+      aria-label={armed ? "Confirm sign out" : "Sign out"}
+    >
+      <LogOut size={14} />
+    </Button>
   );
 }
 

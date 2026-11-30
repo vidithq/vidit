@@ -34,7 +34,7 @@ async function withoutWebShare(page: Page): Promise<void> {
 }
 
 test.describe("shared event link", () => {
-  test("holds the version, Share and More actions over the title on a narrow column", async ({
+  test("holds the version, Share and Report over the title on a narrow column", async ({
     page,
     context,
   }) => {
@@ -58,6 +58,7 @@ test.describe("shared event link", () => {
     // A signed-out reader has no primary action, and the stamps stay under the actions row.
     await expect(page.getByRole("link", { name: /^Edit/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Approve\b/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(0);
 
     // The version selector names the version on screen and lists the versions plus the history.
     await page.getByRole("button", { name: "v1: choose a version" }).click();
@@ -69,21 +70,25 @@ test.describe("shared event link", () => {
     await expectControlInsideViewport(page, page.getByRole("menuitem", { name: "History" }));
     await page.keyboard.press("Escape");
 
-    // One click copies the link: no menu, the confirmation only for screen readers.
+    // Share opens the combined link and OSA export popover on exportable events.
     await share.click();
-    await expect(page.getByRole("menu")).toHaveCount(0);
+    const shareDialog = page.getByRole("dialog", { name: "Share" });
+    await expectControlInsideViewport(page, shareDialog.getByRole("button", { name: "Copy link" }));
+    await expectControlInsideViewport(
+      page,
+      shareDialog.getByRole("button", { name: "Export OSA JSON (.osa.json)" }),
+    );
+    await shareDialog.getByRole("button", { name: "Copy link" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toHaveCount(1);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
       `${new URL(page.url()).origin}/events/${EVENT_ID}`,
     );
+    await page.keyboard.press("Escape");
 
-    // Secondary actions live in the More actions menu: Report opens the report dialog.
-    const more = page.getByRole("button", { name: "More actions" });
-    await expectNarrowViewportLayout(page, more);
-    await more.click();
-    const menu = page.getByRole("dialog", { name: "More actions" });
-    await expectControlInsideViewport(page, menu.getByRole("button", { name: "Report" }));
-    await menu.getByRole("button", { name: "Report" }).click();
+    // Report sits directly in the header action bar and opens the report dialog.
+    const report = page.getByRole("button", { name: "Report" });
+    await expectNarrowViewportLayout(page, report);
+    await report.click();
     await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Send report" }));
   });
 
@@ -160,8 +165,8 @@ test.describe("shared event link", () => {
     expect(Math.abs(map.y - firstSource.y)).toBeLessThan(2);
     expect(details.x).toBe(location.x);
     expect(details.y).toBeGreaterThan(location.y);
-    const moreBox = (await row.getByRole("button", { name: "More actions" }).boundingBox())!;
-    expect(moreBox.y).toBeLessThan(
+    const reportBox = (await row.getByRole("button", { name: "Report" }).boundingBox())!;
+    expect(reportBox.y).toBeLessThan(
       (await page.getByRole("region", { name: "Approvals" }).boundingBox())!.y,
     );
 
@@ -172,7 +177,7 @@ test.describe("shared event link", () => {
     const pinned = (await row.boundingBox())!;
     expect(Math.abs(pinned.x - rowBox.x)).toBeLessThanOrEqual(1);
     expect(pinned.y).toBeGreaterThanOrEqual(0);
-    await expect(row.getByRole("button", { name: "More actions" })).toBeInViewport({ ratio: 1 });
+    await expect(row.getByRole("button", { name: "Report" })).toBeInViewport({ ratio: 1 });
   });
 });
 

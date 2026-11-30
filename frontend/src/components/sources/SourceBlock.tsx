@@ -323,11 +323,13 @@ export function SourceBlocks<S extends Source>({
   sources,
   alt,
   compact = false,
+  actions,
   extras,
 }: {
   sources: S[];
   alt: string;
   compact?: boolean;
+  actions?: ReactNode;
   extras?: (source: S) => SourceBlockExtras;
 }) {
   const blocks = sources.map((source, index) => (
@@ -343,7 +345,11 @@ export function SourceBlocks<S extends Source>({
   ));
   const empty = <p className="text-sm text-neutral-500 italic">No source yet</p>;
   if (!compact) {
-    return <SourcesRow count={sources.length}>{sources.length === 0 ? empty : blocks}</SourcesRow>;
+    return (
+      <SourcesRow count={sources.length} actions={actions}>
+        {sources.length === 0 ? empty : blocks}
+      </SourcesRow>
+    );
   }
   const { title, concept } = RECORD_SECTIONS.sources;
   return (

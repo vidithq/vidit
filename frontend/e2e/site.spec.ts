@@ -47,8 +47,8 @@ test.describe("site page", () => {
     await expect(older.getByRole("button", { name: "On the map" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText("Zone on")).toBeVisible();
     await expectNoHorizontalOverflow(page);
-    await expectControlInsideViewport(page, page.getByRole("link", { name: "File a source" }));
-    await expectControlInsideViewport(page, page.getByRole("button", { name: "Link one of my events" }));
+    await expectControlInsideViewport(page, page.getByRole("link", { name: "Add source" }));
+    await expectControlInsideViewport(page, page.getByRole("button", { name: "Link event" }));
 
     await expect(page.getByText("3.3 km outside the zone")).toBeVisible();
     await expectNoHorizontalOverflow(page);
@@ -66,7 +66,7 @@ test.describe("site page", () => {
   test("opens the link dialog inside the viewport", async ({ page }) => {
     await page.goto(`/sites/${SITE_ID}`);
 
-    await page.getByRole("button", { name: "Link one of my events" }).click();
+    await page.getByRole("button", { name: "Link event" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Link one of my events" })).toBeVisible();
     await expectNarrowViewportLayout(page, dialog.getByRole("button", { name: "Link", exact: true }));
@@ -90,14 +90,14 @@ test.describe("site page", () => {
     await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(SITE.name);
     await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Save" }));
     await expectControlInsideViewport(page, page.getByRole("button", { name: "Back to the current contour" }));
-    await expect(page.getByRole("button", { name: "Link one of my events" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Link event" })).toHaveCount(0);
   });
 
   test("lays the creation form out inside the column", async ({ page }) => {
     await page.goto("/sites/new");
 
     await expect(page.getByRole("heading", { level: 1, name: "New site" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Link one of my events" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Link event" })).toHaveCount(0);
     await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Create the site" }));
     await expectControlInsideViewport(page, page.getByRole("button", { name: "Start over" }));
   });

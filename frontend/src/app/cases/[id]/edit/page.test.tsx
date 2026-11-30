@@ -21,6 +21,7 @@ const actualApiResource = await vi.importActual<typeof import("@/hooks/useApiRes
 vi.mock("@/lib/cases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/cases")>()),
   updateCase: vi.fn(),
+  deleteCase: vi.fn(),
   fetchCaseSequence: vi.fn(),
   addEventToCase: vi.fn(),
   removeEventFromCase: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock("@/hooks/useCursorList", () => ({
 
 import {
   addEventToCase,
+  deleteCase,
   fetchCaseSequence,
   removeEventFromCase,
   searchPickableEvents,
@@ -221,6 +223,29 @@ describe("EditCasePage", () => {
 
     expect(updateCase).not.toHaveBeenCalled();
     expect(push).toHaveBeenCalledWith("/cases/c1");
+  });
+
+  it("drops the case on a second click, then lands on the owner's profile", async () => {
+    vi.mocked(deleteCase).mockResolvedValue(undefined);
+
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Drop this case" }));
+    expect(deleteCase).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm drop this case" }));
+    await waitFor(() => expect(deleteCase).toHaveBeenCalledWith("c1"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana"));
+  });
+
+  it("keeps the case and shows the error when dropping fails", async () => {
+    vi.mocked(deleteCase).mockRejectedValue(new Error("nope"));
+
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Drop this case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm drop this case" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("nope");
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("refuses an analyst who does not own the case", () => {

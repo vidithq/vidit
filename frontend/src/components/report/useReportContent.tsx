@@ -51,8 +51,6 @@ export function useReportContent(
 ): {
   trigger: ReactNode;
   panel: ReactNode;
-  /** Opens the report dialog programmatically (null once a report has been sent). */
-  open: (() => void) | null;
 } {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<ContentReportReason>("illegal_content");
@@ -95,7 +93,6 @@ export function useReportContent(
   if (sent) {
     return {
       trigger: null,
-      open: null,
       panel: (
         <div className={FORM_SUCCESS_BANNER} role="status">
           Report received. An admin reviews it and decides what happens to the{" "}
@@ -105,11 +102,6 @@ export function useReportContent(
     };
   }
 
-  const openReport = () => {
-    reportMutation.reset();
-    setOpen(true);
-  };
-
   const trigger = (
     <Button
       icon
@@ -117,17 +109,19 @@ export function useReportContent(
       aria-label="Report"
       title="Report"
       aria-haspopup="dialog"
-      onClick={openReport}
+      onClick={() => {
+        reportMutation.reset();
+        setOpen(true);
+      }}
     >
       <Flag size={14} />
     </Button>
   );
 
-  if (!open) return { trigger, panel: null, open: openReport };
+  if (!open) return { trigger, panel: null };
 
   return {
     trigger,
-    open: openReport,
     panel: (
       <ConfirmDialog
         title={`Report this ${kind}`}

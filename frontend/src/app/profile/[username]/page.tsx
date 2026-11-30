@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { eventListPath } from "@/lib/eventMeta";
+import { profileHref } from "@/lib/routes";
 import { userPath, type PublicProfile } from "@/lib/users";
 import type { EventListItem } from "@/types";
 import { CasesSection } from "@/components/cases/CasesSection";
@@ -94,9 +95,9 @@ export default function ProfilePage() {
   const shownProfile = { ...profile, followers_count: profile.followers_count + followersShift };
 
   // Portfolio order: identity block (`ProfileIdentity`, organization logos and linked-account icons
-  // included) and header actions (`ProfileActions`, with Edit profile, New case and Sign out on
-  // your own, or Follow for visitors), then the coverage map, Insights, cases, recent
-  // submissions, open requests.
+  // included) and header actions (`ProfileActions`, with Follow for visitors, Edit profile for the
+  // owner, Share for everyone, and Sign out for the owner), then the coverage map, Insights, cases,
+  // recent submissions, open requests.
   // The detections entry is the exception: pending work, so it stays above the fold on the owner's profile.
   // Editing collapses the page to the form alone, with Cancel and Save pinned in the sticky actions.
   // `wide` without a rail: the map, the charts and the lists fill the column the rail pages take.
@@ -111,6 +112,7 @@ export default function ProfilePage() {
           <ProfileActions
             canEdit={isOwn}
             edit={edit}
+            share={{ path: profileHref(profile.username), title: profile.username }}
             icons={isOwn && <OwnProfileActions />}
           >
             {!isOwn && (

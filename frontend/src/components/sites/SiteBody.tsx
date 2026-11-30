@@ -22,10 +22,12 @@ const NARROW = "(max-width: 1023.98px)";
  */
 export function SiteBody({
   site,
+  sourcesAction,
   sourceControls,
   linked,
 }: {
   site: Site;
+  sourcesAction?: ReactNode;
   sourceControls?: (source: SiteSource) => ReactNode;
   linked?: ReactNode;
 }) {
@@ -43,6 +45,7 @@ export function SiteBody({
           <SourceBlocks
             sources={sortSources(site.sources)}
             alt={site.name}
+            actions={sourcesAction}
             extras={(source) =>
               siteSourceExtras({
                 source,

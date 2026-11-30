@@ -16,6 +16,7 @@ import {
 import { TitleField } from "@/components/records/TitleField";
 import { Button, type ButtonAction } from "@/components/ui/Button";
 import { CharCounter } from "@/components/ui/CharCounter";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import {
@@ -96,6 +97,9 @@ export function CaseDetailsForm({
   submitAction,
   onSubmit,
   onCancel,
+  onDelete,
+  deleteBusy = false,
+  deleteLabel = "Drop this case",
   busy = false,
   error,
   matched,
@@ -130,6 +134,10 @@ export function CaseDetailsForm({
     sourceIds: string[],
   ) => void;
   onCancel: () => void;
+  /** When set, renders a red in-place confirming trash button beside Cancel and Save. */
+  onDelete?: () => void;
+  deleteBusy?: boolean;
+  deleteLabel?: string;
   /** The caller's write is in flight. */
   busy?: boolean;
   error?: string | null;
@@ -205,12 +213,13 @@ export function CaseDetailsForm({
       ),
   });
 
+  const anyBusy = busy || deleteBusy;
   const actions = (
     <PublishActions
-      disabled={busy}
+      disabled={anyBusy}
       error={error}
       beforeButtons={
-        <Button action="cancel" type="button" variant="ghost" disabled={busy} onClick={onCancel}>
+        <Button action="cancel" type="button" variant="ghost" disabled={anyBusy} onClick={onCancel}>
           Cancel
         </Button>
       }
@@ -226,6 +235,16 @@ export function CaseDetailsForm({
           missing,
         },
       ]}
+      trailing={
+        onDelete && (
+          <ConfirmButton
+            icon
+            label={deleteLabel}
+            disabled={anyBusy}
+            onConfirm={onDelete}
+          />
+        )
+      }
     />
   );
 
@@ -258,7 +277,7 @@ export function CaseDetailsForm({
         noValidate: true,
         onSubmit: (e) => {
           e.preventDefault();
-          if (!busy) submitWrite.attempt();
+          if (!anyBusy) submitWrite.attempt();
         },
       }}
       main={

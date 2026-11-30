@@ -216,13 +216,19 @@ describe("public profile order", () => {
     ).toBeTruthy();
   });
 
-  it("gives a visitor Follow and no edit or copy-link control", async () => {
+  it("gives a visitor Follow then Share and no edit or sign-out control", async () => {
     mountProfile();
     await screen.findByText("Insights");
 
-    // Follow sits at the far right of the header cluster; the edit pair is the owner's; sharing has no control here.
-    expect(screen.getByRole("button", { name: "Follow" })).toBeInTheDocument();
+    const follow = screen.getByRole("button", { name: "Follow" });
+    const share = screen.getByRole("button", { name: "Share" });
+    expect(follow).toBeInTheDocument();
+    expect(share).toBeInTheDocument();
+    expect(
+      follow.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Edit profile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });
 
   it("keeps the owner's email off their own profile", async () => {
@@ -296,7 +302,7 @@ describe("public profile order", () => {
     ]);
   });
 
-  it("puts New case and Sign out in the owner's header row, after Edit profile", async () => {
+  it("puts Edit profile, Share, and Sign out in the owner's header row without New case", async () => {
     const logout = vi.fn();
     useAuth.mockReturnValue({ ...signedInAs("ana", { id: "u1" }), logout });
     mountProfile();
@@ -308,13 +314,10 @@ describe("public profile order", () => {
       [...row.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
     ).toEqual([
       "Edit profile",
-      "New case",
+      "Share",
       "Sign out",
     ]);
-    expect(within(row).getByRole("link", { name: "New case" })).toHaveAttribute(
-      "href",
-      "/cases/new",
-    );
+    expect(within(row).queryByRole("link", { name: "New case" })).toBeNull();
 
     // The first click arms, the second signs out.
     fireEvent.click(within(row).getByRole("button", { name: "Sign out" }));
@@ -323,10 +326,11 @@ describe("public profile order", () => {
     expect(logout).toHaveBeenCalledOnce();
   });
 
-  it("gives a visitor neither New case nor Sign out", async () => {
+  it("gives a visitor Share without Edit profile or Sign out", async () => {
     mountProfile();
     await screen.findByText("Insights");
 
+    expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "New case" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });

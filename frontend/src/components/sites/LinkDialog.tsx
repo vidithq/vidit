@@ -155,8 +155,8 @@ export function EffectControl({
   );
 }
 
-/** The shared fields of site linking, used by both `LinkDialog` and the event actions popover. */
-export function LinkFormFields({
+/** The shared fields of site linking inside `LinkDialog`. */
+function LinkFormFields({
   intro,
   pickLabel,
   suggestions,

@@ -140,6 +140,7 @@ describe("OrganizationPage", () => {
     expect(within(lead).getByText(/^Joined/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Remove|Leave|Make/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit profile" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
     expect(screen.queryByText("Invites")).toBeNull();
     expect(screen.queryByText("Approval requests")).toBeNull();
   });
@@ -178,7 +179,12 @@ describe("OrganizationPage", () => {
     expect(screen.getByText(/You are invited to join/)).toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Invitation" })).toBeNull();
     const accept = screen.getByRole("button", { name: "Accept" });
-    expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
+    const decline = screen.getByRole("button", { name: "Decline" });
+    const share = screen.getByRole("button", { name: "Share" });
+    expect(decline).toBeInTheDocument();
+    expect(
+      decline.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     // In the title's action cluster, before the page's first section.
     expect(
       accept.compareDocumentPosition(screen.getByText(/You are invited to join/)) &
@@ -220,7 +226,7 @@ describe("OrganizationPage", () => {
       [...edit.parentElement!.querySelectorAll("a, button")].map((el) =>
         el.getAttribute("aria-label"),
       ),
-    ).toEqual(["Edit profile"]);
+    ).toEqual(["Edit profile", "Share"]);
   });
 
   it("lists pending invites as rows to the invitee's profile, Withdraw outside the link", async () => {

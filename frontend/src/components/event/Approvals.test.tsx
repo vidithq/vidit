@@ -71,11 +71,10 @@ function serve(
 
 function Panel({ geo = event }: { geo?: EventDetail }) {
   const approvals = useApiResource<ApprovalList>(allApprovalsPath(geo.id));
-  const { summary, answer, requestPanel } = useEventApprovals(geo, approvals);
+  const { summary, answer } = useEventApprovals(geo, approvals);
   return (
     <>
       <div role="group" aria-label="Event actions">
-        {requestPanel && <button type="button">Request approval</button>}
         {answer}
       </div>
       {summary}
@@ -374,16 +373,18 @@ describe("useEventApprovals", () => {
     expect(screen.queryByRole("button", { name: "Approve as Bellingcat" })).toBeNull();
   });
 
-  it("gives a geolocator Request approval, and no section under the actions", async () => {
+  it("gives a geolocator Request approval inside the Approvals section even with zero stamps", async () => {
     mocks.viewer = ANA;
     serve([]);
     render(<Panel />);
 
-    expect(await screen.findByRole("button", { name: "Request approval" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Approval requests" })).toBeNull();
-    // No stamp and no Approve for a geolocator: nothing shows under the actions.
-    expect(screen.queryByRole("region", { name: "Approvals" })).toBeNull();
+    const region = await screen.findByRole("region", { name: "Approvals" });
+    const trigger = within(region).getByRole("button", { name: "Request approval" });
+    expect(row()).not.toContainElement(trigger);
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog", { name: "Request approval" })).toBeInTheDocument();
   });
 
   it("names who asked the reader for approval, with Decline beside Approve", async () => {

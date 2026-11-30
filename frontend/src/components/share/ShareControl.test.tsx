@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ShareControl } from "./ShareControl";
@@ -99,5 +99,80 @@ describe("ShareControl with the Web Share API", () => {
     expect(share).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
     expect(share).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ShareControl with OSA export", () => {
+  it("opens a Share popover pairing Copy link with OSA JSON and ZIP exports", async () => {
+    const writeText = withClipboard();
+    const onExport = vi.fn(() => Promise.resolve("event.osa.json"));
+    render(<ShareControl path={PATH} title={TITLE} onExport={onExport} />);
+
+    const trigger = screen.getByRole("button", { name: "Share" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: "Share" });
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((el) => el.textContent),
+    ).toEqual([
+      "Copy link",
+      "Export OSA JSON (.osa.json)",
+      "Export OSA package (.osa.zip)",
+    ]);
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Copy link" }));
+    });
+    expect(writeText).toHaveBeenCalledWith(URL_OF_E1);
+    expect(within(dialog).getByRole("button", { name: "Link copied" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Link copied");
+
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(within(dialog).getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Export OSA JSON (.osa.json)" }));
+    });
+    expect(onExport).toHaveBeenCalledWith("json");
+    expect(screen.queryByRole("dialog", { name: "Share" })).toBeNull();
+  });
+
+  it("shows Share link when Web Share API is available and arms caveat in place", async () => {
+    const share = withWebShare();
+    const onExport = vi.fn(() => Promise.resolve());
+    render(<ShareControl path={PATH} title={TITLE} caveat={CAVEAT} onExport={onExport} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    const dialog = screen.getByRole("dialog", { name: "Share" });
+    const linkButton = within(dialog).getByRole("button", { name: "Share link" });
+
+    fireEvent.click(linkButton);
+    expect(share).not.toHaveBeenCalled();
+    expect(
+      within(dialog).getByText("Detected and may still change. Click again to share."),
+    ).toBeVisible();
+
+    fireEvent.click(linkButton);
+    expect(share).toHaveBeenCalledWith({ title: TITLE, url: URL_OF_E1 });
+  });
+
+  it("surfaces an export error inside the Share popover and keeps it open", async () => {
+    const onExport = vi.fn(() => Promise.reject(new Error("Export unavailable")));
+    render(<ShareControl path={PATH} title={TITLE} onExport={onExport} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    const dialog = screen.getByRole("dialog", { name: "Share" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Export OSA package (.osa.zip)" }));
+    });
+
+    expect(onExport).toHaveBeenCalledWith("zip");
+    expect(screen.getByRole("dialog", { name: "Share" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Export unavailable");
   });
 });

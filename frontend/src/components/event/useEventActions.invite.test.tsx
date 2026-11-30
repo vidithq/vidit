@@ -46,15 +46,14 @@ describe("useEventActions invitation", () => {
     expect(apiFetch).not.toHaveBeenCalledWith(expect.stringContaining("geolocator-invites"));
   });
 
-  it("puts Accept and Decline in the actions row, and what the invitation offers under it", () => {
+  it("puts Accept and Decline in the actions row before Share and Report, and the invitation card under it", () => {
     render(<Actions invited />);
 
     expect(
       within(row())
         .getAllByRole("button")
-        .map((b) => b.getAttribute("aria-label") ?? b.textContent)
-        .slice(-2),
-    ).toEqual(["Accept", "Decline"]);
+        .map((b) => b.getAttribute("aria-label") ?? b.textContent),
+    ).toEqual(["v1: choose a version", "Accept", "Decline", "Share", "Report"]);
     const card = screen.getByText("Geolocator invitation");
     expect(row()).not.toContainElement(card);
     // The row carries the answer, so the card does not point at it.

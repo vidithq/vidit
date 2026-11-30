@@ -10,6 +10,7 @@ import { TitleField } from "@/components/records/TitleField";
 import { SourceEditor } from "@/components/sources/SourceEditor";
 import { sourcesBlockWrite, sourceDraftUpdaters } from "@/components/sources/SourcesField";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { Item } from "@/components/ui/Item";
 import { PageShell } from "@/components/ui/PageShell";
@@ -19,10 +20,11 @@ import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { sourceHref, submitHref } from "@/lib/routes";
+import { profileHref, sourceHref, submitHref } from "@/lib/routes";
 import {
   capturePositionInvalid,
   createStandaloneSource,
+  deleteStandaloneSource,
   draftUrls,
   holdsFile,
   newSourceDraft,
@@ -141,10 +143,17 @@ export function StandaloneSourceForm({
     },
   );
 
+  const remove = useMutation(() => deleteStandaloneSource(initial!.id), {
+    fallback: "Failed to delete the source",
+    onError: sourceWriteError,
+    onSuccess: () => router.push(profileHref(initial?.owner.username ?? "")),
+  });
+
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (save.loading) return;
+    if (save.loading || remove.loading) return;
     setValidationError(null);
+    remove.reset();
 
     const blocked = sourcesBlockWrite([draft]);
     if (blocked) {
@@ -179,10 +188,24 @@ export function StandaloneSourceForm({
           type="submit"
           form={formId}
           variant="primary"
-          disabled={save.loading}
+          disabled={save.loading || remove.loading}
         >
           {save.loading ? "Saving…" : "Save"}
         </Button>
+        <ConfirmButton
+          icon
+          label="Delete this source"
+          disabled={save.loading || remove.loading || !initial.can_delete}
+          title={
+            !initial.can_delete
+              ? "Remove this source from its events before deleting it."
+              : undefined
+          }
+          onConfirm={() => {
+            save.reset();
+            return remove.run();
+          }}
+        />
       </div>
     ) : (
       <Button
@@ -198,6 +221,7 @@ export function StandaloneSourceForm({
     );
 
   const pageTitle = mode === "edit" ? "Edit source" : "New source";
+  const writeError = save.error ?? remove.error;
 
   return (
     <>
@@ -225,7 +249,7 @@ export function StandaloneSourceForm({
         stickyActions={stickyActions}
       >
         <form id={formId} onSubmit={handleSubmit} noValidate className="space-y-4">
-          {save.error && <ErrorNotice error={save.error} />}
+          {writeError && <ErrorNotice error={writeError} />}
           {validationError && <FieldError alert>{validationError}</FieldError>}
 
           {duplicateMatches.length > 0 && (

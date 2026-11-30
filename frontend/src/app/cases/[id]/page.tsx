@@ -8,29 +8,24 @@ import { CaseCoverage } from "@/components/cases/CaseCoverage";
 import { CaseItems } from "@/components/cases/CaseItems";
 import { CaseDetails, CaseShell } from "@/components/cases/CaseShell";
 import { CaseSources } from "@/components/cases/CaseSources";
-import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { useReportContent } from "@/components/report/useReportContent";
 import { ShareControl } from "@/components/share/ShareControl";
 import { WithheldBanner } from "@/components/WithheldBanner";
 import { IconLink } from "@/components/ui/IconLink";
-import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Card } from "@/components/ui/Card";
 import { PageError, PageLoading } from "@/components/ui/PageShell";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useCaseSequence } from "@/hooks/useCaseSequence";
-import { useMutation } from "@/hooks/useMutation";
 import {
   caseEditHref,
   caseHref,
-  deleteCase,
   type CaseDetail,
 } from "@/lib/cases";
 import { downloadCaseOsa } from "@/lib/osa";
 import { renderProof } from "@/components/records/ProofBody";
-import { eventHref, profileHref } from "@/lib/routes";
-import { ErrorNotice } from "@/components/ui/ErrorNotice";
+import { eventHref } from "@/lib/routes";
 
 /**
  * One case page, on `CaseShell`: the title, the owner byline with a `Case` pill,
@@ -42,10 +37,9 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
  *
  * Both sections read one sequence, walked once, so pins and rows describe the same caseRecord.
  *
- * Actions: **Share** (`<ShareControl>`, a plain click since a case has no `detected`
- * state), **Report** for every reader but the owner (signed out included, via
- * `useReportContent`), then the owner's **Edit** and **Drop** (red trash under the two-click
- * confirm, landing on the owner's profile). Drop lives only here. A withheld case, which
+ * Actions follow the unified record order: **Edit** for the owner, **Share** (`<ShareControl>`
+ * with OSA export), and **Report** for every reader except the owner (signed out included, via
+ * `useReportContent`). Dropping a case lives on `/cases/{id}/edit`. A withheld case, which
  * only an admin reads, says so under the header.
  */
 export default function CasePage() {
@@ -80,12 +74,6 @@ export default function CasePage() {
   // renders under the header trigger.
   const report = useReportContent("case", id);
 
-  const drop = useMutation(() => deleteCase(id), {
-    fallback: "Failed to drop the case",
-    // Back to the owner's profile: this page no longer exists.
-    onSuccess: () => router.push(profileHref(caseRecord?.owner.username ?? "")),
-  });
-
   if (error) return <PageError error={error} onRetry={refetch} backHref="/map" />;
   if (!caseRecord) return <PageLoading />;
 
@@ -95,27 +83,19 @@ export default function CasePage() {
       owner={caseRecord.owner}
       actions={
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <ShareControl path={caseHref(caseRecord.id)} title={caseRecord.title} />
-          <OsaExportMenu
-            iconOnly
+          {isOwner && (
+            <IconLink
+              href={caseEditHref(caseRecord.id)}
+              label="Edit this case"
+              icon={<SquarePen size={14} />}
+            />
+          )}
+          <ShareControl
+            path={caseHref(caseRecord.id)}
+            title={caseRecord.title}
             onExport={(format) => downloadCaseOsa(caseRecord.id, format)}
           />
           {!isOwner && report.trigger}
-          {isOwner && (
-            <>
-              <IconLink
-                href={caseEditHref(caseRecord.id)}
-                label="Edit this case"
-                icon={<SquarePen size={14} />}
-              />
-              <ConfirmButton
-                icon
-                label="Drop this case"
-                disabled={drop.loading}
-                onConfirm={drop.run}
-              />
-            </>
-          )}
         </div>
       }
       panels={
@@ -123,9 +103,6 @@ export default function CasePage() {
           {caseRecord.hidden_at && <WithheldBanner since={caseRecord.hidden_at} noun="case" />}
           {/* Under the header, where the trigger is. */}
           {!isOwner && report.panel}
-          {drop.error && (
-            <ErrorNotice error={drop.error} />
-          )}
         </>
       }
       main={

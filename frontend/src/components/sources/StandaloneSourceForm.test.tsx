@@ -13,6 +13,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 
+import { ApiError } from "@/lib/api";
 import type { StandaloneSourceDetail } from "@/lib/sources";
 import { source } from "@/test/eventDetail";
 import { StandaloneSourceForm } from "./StandaloneSourceForm";
@@ -125,5 +126,44 @@ describe("StandaloneSourceForm", () => {
       expect.objectContaining({ method: "PATCH" }),
     );
     expect(apiFetch).not.toHaveBeenCalledWith("/sources/probe", expect.anything());
+  });
+
+  it("deletes the source in edit mode after a confirming second click and navigates to the profile", async () => {
+    render(<StandaloneSourceForm mode="edit" initial={SAVED} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete this source" }));
+    expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", { method: "DELETE" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete this source" }));
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith("/sources/src-new", { method: "DELETE" }),
+    );
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana"));
+  });
+
+  it("disables Delete this source when can_delete is false and surfaces 409 errors on delete", async () => {
+    const { rerender } = render(
+      <StandaloneSourceForm mode="edit" initial={{ ...SAVED, can_delete: false }} />,
+    );
+    expect(screen.getByRole("button", { name: "Delete this source" })).toBeDisabled();
+
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path === "/tags") return Promise.resolve([]);
+      if (init?.method === "DELETE") {
+        return Promise.reject(
+          new ApiError("Remove this source from its events before deleting it.", 409, "source_in_use"),
+        );
+      }
+      return Promise.resolve(SAVED);
+    });
+
+    rerender(<StandaloneSourceForm mode="edit" initial={{ ...SAVED, can_delete: true }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete this source" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete this source" }));
+
+    expect(
+      await screen.findByText("Remove this source from its events before deleting it."),
+    ).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
   });
 });
