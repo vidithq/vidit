@@ -14,7 +14,6 @@ LOCAL_DB_HOSTS = {"localhost", "127.0.0.1", "::1"}
 class Settings(BaseSettings):
     database_url: str = "postgresql://vision:vision@localhost:5432/vision"
     jwt_secret: str = DEFAULT_JWT_SECRET
-    jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
     storage_backend: Literal["s3", "local"] = "local"
     aws_region: str = ""
@@ -75,9 +74,6 @@ class Settings(BaseSettings):
     # Notification emails one actor's actions queue in any trailing 24 hours,
     # so one analyst cannot spend the total cap on everyone else's behalf.
     notification_email_daily_cap_per_actor: int = 10
-    # The provider's daily quota. The notification cap must stay below it, so
-    # the remainder is left to the auth emails.
-    email_provider_daily_quota: int = 100
 
     # Recipient of the "new content report" notification. Unset sends nothing
     # (reports still queue for the admin console). One address: fan-out is the
@@ -213,17 +209,6 @@ class Settings(BaseSettings):
                 "X_API_CONSUMER_SECRET, X_BOT_ACCESS_TOKEN, "
                 "X_BOT_ACCESS_TOKEN_SECRET) must be set together; refusing a "
                 "half-configured reply writer."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _validate_email_caps(self) -> "Settings":
-        capped = self.notification_email_daily_cap
-        if capped >= self.email_provider_daily_quota:
-            raise ValueError(
-                "NOTIFICATION_EMAIL_DAILY_CAP must stay below EMAIL_PROVIDER_DAILY_QUOTA "
-                f"({capped} >= {self.email_provider_daily_quota}); the remainder carries the "
-                "auth emails."
             )
         return self
 

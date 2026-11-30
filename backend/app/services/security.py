@@ -17,6 +17,8 @@ from app.models.user import User
 from app.schemas.auth import BCRYPT_MAX_BYTES
 from app.services.row_locks import lock_row
 
+JWT_ALGORITHM = "HS256"
+
 
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
@@ -56,14 +58,14 @@ def create_access_token(user: User) -> str:
     invalidates every outstanding session at once."""
     expire = datetime.now(UTC) + timedelta(minutes=settings.jwt_expire_minutes)
     payload = {"sub": str(user.id), "exp": expire, "tv": user.token_version}
-    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    return jwt.encode(payload, settings.jwt_secret, algorithm=JWT_ALGORITHM)
 
 
 def decode_session_token_with_reason(token: str) -> tuple[dict[str, Any] | None, str | None]:
     """The payload, or None and PyJWT's message for the failure. The reason is for a log line
     only: on the wire it would tell an attacker whether a leaked token is live or expired."""
     try:
-        return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm]), None
+        return jwt.decode(token, settings.jwt_secret, algorithms=[JWT_ALGORITHM]), None
     except jwt.InvalidTokenError as exc:
         return None, str(exc)
 
