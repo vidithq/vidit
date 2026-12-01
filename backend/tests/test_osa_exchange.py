@@ -141,6 +141,48 @@ def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, c
         assert all("url" not in m for m in media)
 
 
+def test_streamed_zip_export_holds_no_database_connection_while_sending(db, regular_user, conflict):
+    import anyio
+
+    from app.database import engine
+    from app.main import app
+
+    created = _create_full_published_event(db, regular_user, conflict)
+    db.close()
+    baseline = engine.pool.checkedout()
+    checked_out_while_sending: list[int] = []
+    received: list[bytes] = []
+
+    async def _receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def _send(message):
+        if message["type"] == "http.response.body":
+            checked_out_while_sending.append(engine.pool.checkedout())
+            received.append(message.get("body", b""))
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": f"/api/v1/events/{created['id']}/osa",
+        "raw_path": f"/api/v1/events/{created['id']}/osa".encode(),
+        "query_string": b"format=zip",
+        "root_path": "",
+        "headers": [(b"host", b"testserver")],
+        "client": ("127.0.0.1", 50000),
+        "server": ("testserver", 80),
+    }
+    anyio.run(app, scope, _receive, _send)
+
+    assert len(checked_out_while_sending) > 2
+    assert checked_out_while_sending == [baseline] * len(checked_out_while_sending)
+    with zipfile.ZipFile(io.BytesIO(b"".join(received))) as bundle:
+        assert bundle.testzip() is None
+
+
 def test_export_zip_over_the_media_cap_answers_before_streaming(
     db, regular_user, conflict, monkeypatch
 ):

@@ -11,6 +11,7 @@ import uuid
 import zipfile
 from datetime import UTC, date, datetime, time
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import osa
 import pytest
@@ -981,7 +982,7 @@ def test_export_response_streams_chunks_and_closes_them_when_the_client_goes_awa
 
     @mini.get("/download")
     def _download():
-        return _export_response(_payload(delivered))
+        return _export_response(_payload(delivered), MagicMock())
 
     with TestClient(mini) as mini_client:
         resp = mini_client.get("/download")
@@ -993,7 +994,7 @@ def test_export_response_streams_chunks_and_closes_them_when_the_client_goes_awa
     assert delivered["closed"] is True
 
     aborted: dict[str, bool] = {}
-    response = _export_response(_payload(aborted))
+    response = _export_response(_payload(aborted), MagicMock())
 
     async def _run_aborted_send():
         async def _receive():
