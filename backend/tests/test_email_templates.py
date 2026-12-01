@@ -52,11 +52,11 @@ BUILDERS: dict[str, Callable[[], email.Email]] = {
         skipped=2,
         failed=1,
         warnings={},
-        detections_link=email.detections_link("bo"),
+        drafts_link=email.drafts_link("bo"),
     ),
     "archive_import_failed": lambda: email.archive_import_failed_email(to="a@example.com"),
     "completion_digest": lambda: email.completion_digest_email(
-        to="a@example.com", count=2, link=email.detections_link("bo")
+        to="a@example.com", count=2, link=email.drafts_link("bo")
     ),
     "content_report": lambda: email.content_report_email(
         to="mod@example.com",

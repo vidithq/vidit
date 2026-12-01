@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time
 from typing import Any, NamedTuple
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -31,7 +31,6 @@ from app.schemas.case import (
     EventFilterSchema,
     SearchMatch,
 )
-from app.schemas.source import SourceCreate
 from app.services import search as search_service
 from app.services.case_reads import (
     COVER_TILES as COVER_TILES,
@@ -57,12 +56,10 @@ from app.services.event_filters import (
     credited_to,
     located_events,
 )
-from app.services.events.errors import SourceNotFoundError
 from app.services.events.queries import CARD_LOADS, SOURCE_RELATIONS
 from app.services.events.sources import (
     build_source_read,
     copy_source_for_owner,
-    create_standalone_source,
     delete_orphan_sources,
     resolve_attachable_sources,
 )
@@ -414,71 +411,6 @@ def update_case_details(
     if removed:
         sweep_unreferenced(db, removed, context=f"case {case_id} update sources")
     return _reload_case_detail(db, case_id)
-
-
-def add_source(
-    db: Session,
-    *,
-    case_id: uuid.UUID,
-    user: User,
-    source_id: uuid.UUID | None = None,
-    source_spec: SourceCreate | None = None,
-    position: int | None = None,
-) -> Source:
-    """Attach an existing source or create a new collected source on ``case_id``."""
-    case = lock_owned_live_case(db, case_id=case_id, user=user)
-    if source_id is not None:
-        source = _resolve_attachable_sources(db, source_ids=[source_id], user=user)[source_id]
-        existing = (
-            db.query(CaseSource)
-            .filter(CaseSource.case_id == case.id, CaseSource.source_id == source_id)
-            .first()
-        )
-        if existing is not None:
-            if position is not None:
-                existing.position = position
-                db.commit()
-            return _load_source(db, source_id)
-        if source.owner_id != user.id:
-            source = copy_source_for_owner(db, source=source, owner_id=user.id, is_standalone=True)
-    elif source_spec is not None:
-        source = create_standalone_source(db, spec=source_spec, uploader=user)
-    else:
-        raise SourceNotFoundError("Either source_id or source is required")
-
-    target_source_id = source.id
-    if position is None:
-        max_pos = db.scalar(
-            select(func.max(CaseSource.position)).where(CaseSource.case_id == case.id)
-        )
-        position = 0 if max_pos is None else max_pos + 1
-    db.add(CaseSource(case_id=case.id, source_id=target_source_id, position=position))
-    db.commit()
-    return _load_source(db, target_source_id)
-
-
-def _load_source(db: Session, source_id: uuid.UUID) -> Source:
-    return db.query(Source).options(*SOURCE_RELATIONS).filter(Source.id == source_id).one()
-
-
-def remove_source(db: Session, *, case_id: uuid.UUID, source_id: uuid.UUID, user: User) -> None:
-    """Detach a collected source from ``case_id`` (idempotent) and delete it if orphaned."""
-    case = lock_owned_live_case(db, case_id=case_id, user=user)
-    row = (
-        db.query(CaseSource)
-        .options(joinedload(CaseSource.source).joinedload(Source.media))
-        .filter(CaseSource.case_id == case.id, CaseSource.source_id == source_id)
-        .first()
-    )
-    if row is None:
-        return
-    objects = media_objects([row.source.media]) if row.source.media is not None else []
-    db.delete(row)
-    db.flush()
-    delete_orphan_sources(db, [source_id])
-    db.commit()
-    if objects:
-        sweep_unreferenced(db, objects, context=f"case {case_id} remove source {source_id}")
 
 
 def _case_source_cleanup_targets(

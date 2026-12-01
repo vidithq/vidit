@@ -220,12 +220,10 @@ def test_members_list_and_profile_memberships(db, org, org_manager, make_user):
         (member.username, "member"),
     ]
 
-    memberships = client.get(f"/api/v1/users/{member.username}/organizations").json()
+    memberships = client.get(f"/api/v1/users/{member.username}").json()["organizations"]
     assert [(m["organization"]["slug"], m["role"]) for m in memberships] == [
         (org["slug"], "member")
     ]
-    profile = client.get(f"/api/v1/users/{member.username}").json()
-    assert profile["organizations"] == memberships
 
 
 def test_soft_deleted_members_drop_out_of_the_reads(db, org, org_manager, make_user):
@@ -353,7 +351,7 @@ def test_an_analyst_joins_several_organizations(db, org, site_admin, org_manager
     _join(db, second_admin, second["slug"], analyst)
     names = [
         m["organization"]["name"]
-        for m in client.get(f"/api/v1/users/{analyst.username}/organizations").json()
+        for m in client.get(f"/api/v1/users/{analyst.username}").json()["organizations"]
     ]
     assert names == ["Another collective", "Open Source Watch"]
 
@@ -694,7 +692,7 @@ def test_concurrent_org_avatar_updates_leave_zero_orphaned_objects(db, org, make
             o = s.get(Organization, org_id)
             barrier.wait(timeout=2)
             users_service.set_avatar(s, owner=o, data=TINY_JPEG, content_type="image/jpeg")
-        except BaseException as exc:  # noqa: BLE001
+        except BaseException as exc:
             errors.append(exc)
         finally:
             s.close()

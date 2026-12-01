@@ -49,7 +49,6 @@ _EXPECTED_ALLOWED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("PATCH", "/api/v1/cases/{case_id}"),
         ("POST", "/api/v1/cases/{case_id}/events"),
         ("PUT", "/api/v1/cases/{case_id}/events/{event_id}"),
-        ("POST", "/api/v1/cases/{case_id}/sources"),
         ("GET", "/api/v1/sources"),
         ("GET", "/api/v1/sources/{source_id}"),
         ("GET", "/api/v1/users/{username}/sources"),
@@ -440,19 +439,6 @@ def test_bearer_end_to_end_cases_osa_and_lookups(db, regular_user, second_user, 
     )
     assert bulk_evt.status_code == 200, bulk_evt.text
 
-    add_src = client.post(
-        f"/api/v1/cases/{case_id}/sources",
-        headers=headers,
-        json={
-            "source": {
-                "title": "Collected source",
-                "capture_device": "smartphone",
-                "links": [{"url": "https://example.com/case-collected"}],
-            }
-        },
-    )
-    assert add_src.status_code == 201, add_src.text
-
     case_events = client.get(f"/api/v1/cases/{case_id}/events", headers=headers)
     assert case_events.status_code == 200
     assert [item["id"] for item in case_events.json()] == [event_id]
@@ -497,10 +483,7 @@ def test_bearer_end_to_end_cases_osa_and_lookups(db, regular_user, second_user, 
     assert single_osa.status_code == 200, single_osa.text
     assert client.get("/api/v1/events/osa", headers=headers).status_code == 200
     assert client.get(f"/api/v1/cases/{case_id}/osa", headers=headers).status_code == 200
-    assert (
-        client.get(f"/api/v1/sources/{add_src.json()['id']}/osa", headers=headers).status_code
-        == 200
-    )
+    assert client.get(f"/api/v1/sources/{standalone_id}/osa", headers=headers).status_code == 200
 
     imported = client.post(
         "/api/v1/osa/import",
@@ -540,25 +523,11 @@ def test_valid_admin_bearer_token_is_denied_on_all_disallowed_surfaces(db, admin
     )
     assert case_resp.status_code == 201, case_resp.text
     case_id = case_resp.json()["id"]
-    src_resp = client.post(
-        f"/api/v1/cases/{case_id}/sources",
-        headers=login_as(client, admin_user),
-        json={
-            "source": {
-                "title": "Keep me",
-                "capture_device": "smartphone",
-                "links": [{"url": "https://example.com/keep-me"}],
-            }
-        },
-    )
-    assert src_resp.status_code == 201, src_resp.text
-    source_id = src_resp.json()["id"]
     client.cookies.clear()
 
     disallowed: list[tuple[str, str, dict, str]] = [
         ("DELETE", f"/api/v1/cases/{case_id}", {}, "token_not_allowed"),
         ("DELETE", f"/api/v1/cases/{case_id}/events/{geo.id}", {}, "token_not_allowed"),
-        ("DELETE", f"/api/v1/cases/{case_id}/sources/{source_id}", {}, "token_not_allowed"),
         (
             "POST",
             f"/api/v1/events/{geo.id}/close",

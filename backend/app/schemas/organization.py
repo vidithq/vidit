@@ -74,7 +74,7 @@ class OrganizationManagerAppoint(BaseModel):
 
 
 class OrganizationMembershipRead(BaseModel):
-    """One organization an analyst belongs to, for ``GET /users/{username}/organizations``."""
+    """One organization an analyst belongs to, in ``GET /users/{username}``."""
 
     organization: OrganizationRef
     role: OrganizationRole

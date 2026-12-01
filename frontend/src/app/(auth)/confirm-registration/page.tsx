@@ -13,6 +13,7 @@ import { TEXT_LINK } from "@/components/ui/styles";
 import { PageLoading } from "@/components/ui/PageShell";
 import { CONFIRMATION_TOKEN_MINUTES } from "@/lib/api-constants";
 import { formatMinutes } from "@/lib/format";
+import { submitHref } from "@/lib/routes";
 
 type State = "confirming" | "success" | "invalid" | "unanswered";
 
@@ -77,7 +78,7 @@ function ConfirmInner() {
             onto the map, or start with a short tour of the site.
           </p>
           <div className="flex flex-col gap-2">
-            <Link href="/submit?import=1" className={buttonClasses("primary", { fullWidth: true })}>
+            <Link href={submitHref("bulk")} className={buttonClasses("primary", { fullWidth: true })}>
               <ActionIcon action="import" />
               Import your X archive
             </Link>

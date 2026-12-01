@@ -127,7 +127,6 @@ _READ_LIMITS = [
     (f"/api/v1/cases/{uuid.UUID(int=0)}/osa", 30),
     (f"/api/v1/sources/{uuid.UUID(int=0)}/osa", 60),
     (f"/api/v1/cases/{uuid.UUID(int=0)}/events", 120),
-    ("/api/v1/users/no-such-user/organizations", 120),
     (f"/api/v1/sites?bbox={WORLD_BBOX}", 60),
     (f"/api/v1/sites/{uuid.UUID(int=0)}", 120),
     (f"/api/v1/sites/{uuid.UUID(int=0)}/versions", 120),
@@ -380,8 +379,7 @@ def test_read_quota_key_rejects_a_forged_token(regular_user):
 # * admin actions write `audit_log` rows, `POST /admin/invite-codes`
 #   mints 30 codes;
 # * `POST /cases` opens 30 cases and `POST /sites` 30 sites (both dropped by the
-#   owner cascade);
-# * the `reap-*` cases delete expired `password_reset_tokens` / `pending_registrations`.
+#   owner cascade).
 
 _MISSING_ID = uuid.UUID(int=0)
 
@@ -610,14 +608,6 @@ _DOCUMENTED_LIMITS = [
         {"json": {"title": "probe", "description": _PROBE_DESCRIPTION}},
     ),
     _Case("delete", f"/api/v1/cases/{_MISSING_ID}", 30),
-    _Case(
-        "post",
-        f"/api/v1/cases/{_MISSING_ID}/sources",
-        30,
-        "user",
-        {"json": {"source_id": str(_MISSING_ID)}},
-    ),
-    _Case("delete", f"/api/v1/cases/{_MISSING_ID}/sources/{_MISSING_ID}", 60),
     _Case("put", f"/api/v1/cases/{_MISSING_ID}/events/{_MISSING_ID}", 60),
     _Case("delete", f"/api/v1/cases/{_MISSING_ID}/events/{_MISSING_ID}", 60),
     _Case("get", f"/api/v1/events/{_MISSING_ID}/cases", 120),
@@ -745,8 +735,6 @@ _DOCUMENTED_LIMITS = [
         "admin",
         {"json": {"hidden": True}},
     ),
-    _Case("post", "/api/v1/admin/maintenance/reap-password-reset-tokens", 30, "admin"),
-    _Case("post", "/api/v1/admin/maintenance/reap-pending-registrations", 30, "admin"),
     _Case("post", "/api/v1/notifications/unsubscribe?token=not-a-token", 30, "anon"),
     _Case("get", "/api/v1/notifications/unsubscribe?token=not-a-token", 30, "anon"),
     _Case("post", "/api/v1/osa/import", 10, "user", {"json": {}}),

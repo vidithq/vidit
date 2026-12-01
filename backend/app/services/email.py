@@ -190,8 +190,8 @@ def password_changed_email(*, to: str) -> Email:
     )
 
 
-def detections_link(username: str) -> str:
-    return app_url(f"/profile/{username}/detections")
+def drafts_link(username: str) -> str:
+    return app_url(f"/profile/{username}/drafts")
 
 
 def _plural(count: int, noun: str) -> str:
@@ -206,7 +206,7 @@ def archive_import_complete_email(
     skipped: int,
     failed: int,
     warnings: dict[str, int] | None = None,
-    detections_link: str,
+    drafts_link: str,
 ) -> Email:
     # The four counts are disjoint. Only the headline is unconditional.
     counts = [f"{_plural(created, 'new detection')} created"]
@@ -237,7 +237,7 @@ def archive_import_complete_email(
         content=Content(
             heading="Your archive import is done",
             blocks=blocks,
-            action=Action("Review your detections", detections_link),
+            action=Action("Review your detections", drafts_link),
         ),
     )
 

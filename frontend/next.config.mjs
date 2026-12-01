@@ -82,11 +82,21 @@ const nextConfig = {
       { source: "/icon/:size(android-192|android-512)", destination: "/icon/:size.png" },
     ];
   },
-  // Legacy /collections URLs moved to /cases.
+  // Legacy /collections URLs moved to /cases; /detections moved to /drafts.
   async redirects() {
     return [
       { source: "/collections", destination: "/cases", statusCode: 301 },
       { source: "/collections/:path*", destination: "/cases/:path*", statusCode: 301 },
+      {
+        source: "/profile/:username/detections",
+        destination: "/profile/:username/drafts",
+        statusCode: 301,
+      },
+      {
+        source: "/profile/:username/detections/review",
+        destination: "/profile/:username/drafts",
+        statusCode: 301,
+      },
     ];
   },
   // Tightly-scoped allowlist for `next/image`. Only the hosts we actually

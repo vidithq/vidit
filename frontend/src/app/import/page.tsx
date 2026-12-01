@@ -20,6 +20,7 @@ import {
 } from "./MockPost";
 import { ARCHIVE_EXPORT_STEPS, MAX_UPLOAD_LABEL, X_ARCHIVE_HELP } from "@/lib/archiveExport";
 import { IMPORT_ENTRIES, IMPORT_GLYPH } from "@/components/event-form/importEntries";
+import { submitHref } from "@/lib/routes";
 import { staticPageMetadata } from "../_og/metadata";
 import { Shot } from "../_shots/Shot";
 
@@ -70,7 +71,7 @@ const EXPORT_STEPS: NumberedStep[] = [
     body: (
       <>
         Open{" "}
-        <Link href="/submit?import=1" className={TEXT_LINK}>
+        <Link href={submitHref("bulk")} className={TEXT_LINK}>
           Submit
         </Link>{" "}
         and drop the zip on the archive panel. Your browser strips the zip

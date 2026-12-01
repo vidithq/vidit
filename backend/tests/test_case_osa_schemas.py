@@ -4,12 +4,8 @@ from __future__ import annotations
 
 import uuid
 
-import pytest
-from pydantic import ValidationError
-
 from app.models.case import Case, CaseSource
-from app.schemas.case import CaseCreate, CaseDetail, CaseSourceAdd, CaseUpdate
-from app.schemas.source import SourceCreate, SourceLinkCreate
+from app.schemas.case import CaseCreate, CaseDetail, CaseUpdate
 
 
 def test_case_create_deduplicates_source_and_event_ids():
@@ -32,32 +28,6 @@ def test_case_update_tracks_explicitly_sent_fields():
 
     with_sources = CaseUpdate(title="Updated", description="<p>Updated.</p>", source_ids=[])
     assert "source_ids" in with_sources.model_fields_set
-
-
-def test_case_source_add_requires_exactly_one_mode():
-    sid = uuid.uuid4()
-    by_id = CaseSourceAdd(source_id=sid, position=2)
-    assert by_id.source_id == sid
-    assert by_id.position == 2
-
-    by_spec = CaseSourceAdd(
-        source=SourceCreate(title="Clip", links=[SourceLinkCreate(url="https://example.com/1")])
-    )
-    assert by_spec.source is not None
-
-    with pytest.raises(ValidationError):
-        CaseSourceAdd()
-    with pytest.raises(ValidationError):
-        CaseSourceAdd(
-            source_id=sid,
-            source=SourceCreate(links=[SourceLinkCreate(url="https://example.com/1")]),
-        )
-    with pytest.raises(ValidationError):
-        CaseSourceAdd(
-            source=SourceCreate(id=sid, links=[SourceLinkCreate(url="https://example.com/1")])
-        )
-    with pytest.raises(ValidationError):
-        CaseSourceAdd(source_id=sid, position=-1)
 
 
 def test_case_detail_extends_case_read_with_sources():

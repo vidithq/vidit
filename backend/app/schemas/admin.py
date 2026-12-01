@@ -259,9 +259,6 @@ class AdminMaintenanceResponse(BaseModel):
     """Single shape for every Maintenance-panel action; keys are optional and
     the UI renders those present."""
 
-    expired: int | None = None
-    old_consumed: int | None = None
-    pending_registrations_deleted: int | None = None
     # Completion digest: analysts written to, detections covered, sends rejected.
     analysts_notified: int | None = None
     detections_pending: int | None = None

@@ -15,7 +15,6 @@ from app.schemas.invite_code import (
     SponsoredInviteCodeList,
     SponsoredInviteCodeRead,
 )
-from app.schemas.organization import OrganizationMembershipRead
 from app.schemas.preferences import UserPreferencesRead, UserPreferencesUpdate
 from app.schemas.profile import UserProfile
 from app.schemas.standalone_source import StandaloneSourceListItem
@@ -192,17 +191,6 @@ def get_user_sources(
     )
     rows = paged(request, response, window, size, lambda r: encode_cursor(r.created_at, r.id))
     return sources_service.build_source_list_items(db, rows, viewer=current_user)
-
-
-@router.get("/{username}/organizations", response_model=list[OrganizationMembershipRead])
-@authenticated_read_quota
-@limiter.limit("120/minute")
-def get_user_organizations(
-    request: Request, username: str, db: DB
-) -> list[OrganizationMembershipRead]:
-    """The organizations an analyst belongs to, by name, with their role in each."""
-    user = _get_live_user_or_404(db, username)
-    return organizations_service.list_memberships(db, user)
 
 
 def _follow_list(

@@ -195,10 +195,7 @@ export function setCaseModeration(
 }
 
 /** The maintenance jobs, each `POST /admin/maintenance/{job}`. */
-export type MaintenanceJob =
-  | "reap-password-reset-tokens"
-  | "reap-pending-registrations"
-  | "send-completion-digests";
+export type MaintenanceJob = "send-completion-digests";
 
 /** The counts one job returns; a job fills only its own keys. */
 export type AdminMaintenanceResult = components["schemas"]["AdminMaintenanceResponse"];

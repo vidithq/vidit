@@ -38,12 +38,9 @@ import { eventHref, requestHref, submitHref, type SubmitIntent, type SubmitMode 
 // publishes a geolocation, bare footage posts a request).
 const MODES: readonly SubmitMode[] = ["single", "xpost", "bulk", "osa"];
 
-/** The path the query names: `mode`, or the archive on-ramp from the legacy `?import=1` (the
- *  onboarding and /import target). `null` is the chooser. */
+/** The path the `mode` query names; `null` is the chooser. */
 function modeFrom(params: URLSearchParams): SubmitMode | null {
-  const mode = MODES.find((m) => m === params.get("mode"));
-  if (mode) return mode;
-  return params.get("import") === "1" ? "bulk" : null;
+  return MODES.find((m) => m === params.get("mode")) ?? null;
 }
 
 export default function SubmitPage() {

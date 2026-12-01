@@ -265,7 +265,7 @@ test.describe("submit", () => {
   });
 
   test("opens the archive import from the onboarding link", async ({ page }) => {
-    await page.goto("/submit?import=1");
+    await page.goto("/submit?mode=bulk");
 
     await expect(page.getByRole("group", { name: "Submission mode" })).toHaveCount(0);
     await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Back" }));

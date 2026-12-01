@@ -58,7 +58,6 @@ API_TOKEN_ALLOWED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("PATCH", "/api/v1/cases/{case_id}"),
         ("POST", "/api/v1/cases/{case_id}/events"),
         ("PUT", "/api/v1/cases/{case_id}/events/{event_id}"),
-        ("POST", "/api/v1/cases/{case_id}/sources"),
         # Sources
         ("GET", "/api/v1/sources"),
         ("GET", "/api/v1/sources/{source_id}"),
@@ -124,7 +123,7 @@ def _touch_last_seen(db: Session, user: User) -> None:
     try:
         user.last_seen_at = now
         db.commit()
-    except Exception as exc:  # noqa: BLE001 (see the docstring)
+    except Exception as exc:
         logger.warning("last_seen touch failed: user_id=%s err=%s", user.id, exc)
         db.rollback()
 

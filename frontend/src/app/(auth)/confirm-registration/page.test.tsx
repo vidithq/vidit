@@ -31,7 +31,7 @@ describe("ConfirmRegistrationPage", () => {
     );
     expect(
       screen.getByRole("link", { name: "Import your X archive" }),
-    ).toHaveAttribute("href", "/submit?import=1");
+    ).toHaveAttribute("href", "/submit?mode=bulk");
     expect(
       screen.getByRole("link", { name: "Read Getting started" }),
     ).toHaveAttribute("href", "/guide");

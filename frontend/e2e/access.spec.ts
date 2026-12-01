@@ -12,7 +12,6 @@ test.describe("protected pages", () => {
   for (const path of [
     "/feed",
     `/profile/${SIGNED_IN_USER.username}/drafts`,
-    `/profile/${SIGNED_IN_USER.username}/detections`,
     "/cases/new",
     `/cases/${CASE_ID}/edit`,
     "/sites/new",
