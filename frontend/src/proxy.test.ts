@@ -41,24 +41,16 @@ describe("proxy profile drafts route access", () => {
     expect(proxy(req("/profile/ana")).headers.get("location")).toBeNull();
   });
 
-  it("redirects signed-out visits to /profile/<username>/drafts and legacy /detections routes to login", () => {
+  it("redirects signed-out visits to /profile/<username>/drafts to login", () => {
     expect(proxy(req("/profile/ana/drafts")).headers.get("location")).toBe(
       "http://localhost:3000/login?next=%2Fprofile%2Fana%2Fdrafts",
     );
     expect(proxy(req("/profile/ana/drafts?id=d1")).headers.get("location")).toBe(
       "http://localhost:3000/login?next=%2Fprofile%2Fana%2Fdrafts%3Fid%3Dd1",
     );
-    expect(proxy(req("/profile/ana/detections")).headers.get("location")).toBe(
-      "http://localhost:3000/login?next=%2Fprofile%2Fana%2Fdetections",
-    );
-    expect(proxy(req("/profile/ana/detections/review")).headers.get("location")).toBe(
-      "http://localhost:3000/login?next=%2Fprofile%2Fana%2Fdetections%2Freview",
-    );
   });
 
-  it("allows signed-in visits to /profile/<username>/drafts and legacy /detections routes", () => {
+  it("allows signed-in visits to /profile/<username>/drafts", () => {
     expect(proxy(req("/profile/ana/drafts", true)).headers.get("location")).toBeNull();
-    expect(proxy(req("/profile/ana/detections", true)).headers.get("location")).toBeNull();
-    expect(proxy(req("/profile/ana/detections/review", true)).headers.get("location")).toBeNull();
   });
 });

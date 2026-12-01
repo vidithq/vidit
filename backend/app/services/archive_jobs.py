@@ -171,7 +171,7 @@ def _heartbeat_loop(job_id: uuid.UUID, stop: threading.Event) -> None:
                 ArchiveImportJob.id == job_id, ArchiveImportJob.status == "running"
             ).update({"started_at": datetime.now(UTC)}, synchronize_session=False)
             hb.commit()
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning("archive import heartbeat failed for job %s", job_id)
         finally:
             hb.close()
@@ -279,7 +279,7 @@ def process(db: Session, job: ArchiveImportJob) -> None:
             skipped=job.skipped_count,
             failed=job.failed_count,
             warnings=outcome.warnings,
-            detections_link=email.detections_link(owner.username),
+            drafts_link=email.drafts_link(owner.username),
         ),
         what="archive import complete",
     )
@@ -304,7 +304,7 @@ def _delete_staged_best_effort(key: str) -> None:
     # let cleanup mask the job outcome.
     try:
         get_storage().delete_many([key])
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning("could not delete staged archive %s", key)
 
 
@@ -325,7 +325,7 @@ def run_once(db: Session, *, stop: threading.Event | None = None) -> int:
     while (stop is None or not stop.is_set()) and (job := claim_next(db)) is not None:
         try:
             process(db, job)
-        except Exception:  # noqa: BLE001
+        except Exception:
             # ``process`` already landed the row and notified; rollback keeps ``db`` usable
             # before the next ``claim_next`` if a failure left the session dirty.
             db.rollback()

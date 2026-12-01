@@ -221,7 +221,7 @@ flowchart LR
 
 ### Primitives by job
 
-Each UI job has one primitive. Use it everywhere; lint fails on raw HTML controls, upward layer imports, or retired primitives ([Gates](#gates)). Shared UI primitives live in [`components/ui/`](../frontend/src/components/ui), shared record shells and field blocks live in [`components/records/`](../frontend/src/components/records), and domain-only widgets live in their feature folders (`TagPicker` in `event-form/`, `LinkListInput` in `sources/`, `SourceHostBar` / `ActivityHeatmap` / `StatTile` in `profile/`, `WithheldBanner` in `components/`). File paths are relative to `components/ui/`.
+Each UI job has one primitive. Use it everywhere; lint fails on raw HTML controls or upward layer imports ([Gates](#gates)). Shared UI primitives live in [`components/ui/`](../frontend/src/components/ui), shared record shells and field blocks live in [`components/records/`](../frontend/src/components/records), and domain-only widgets live in their feature folders (`TagPicker` in `event-form/`, `LinkListInput` in `sources/`, `SourceHostBar` / `ActivityHeatmap` / `StatTile` in `profile/`, `WithheldBanner` in `components/`). File paths are relative to `components/ui/`.
 
 | Primitive | Job | File |
 |---|---|---|
@@ -296,7 +296,6 @@ Each UI job has one primitive. Use it everywhere; lint fails on raw HTML control
 - removal or trash icons imported from `lucide-react` outside `Button.tsx` (allowing close/state `X` in the explicit UI close/state files);
 - native `<select>`, `<textarea>`, date/time `<input>` elements outside `Input.tsx`, and `confirm()`;
 - text `<Button>` calls without `action` or `icon`, and `buttonClasses` links without `<ActionIcon>`;
-- imports of retired primitives (`AccountPicker`, `OptionPicker`, `ChipBucket`, `Disclosure`);
 - layer violations (`types` -> `lib` -> `hooks` / `contexts` -> `components/ui` -> `components/records` -> features -> `app`), domain imports in `components/ui/`, non-event record imports from `event/` or `event-form/` instead of `components/records/`, missing explicit `useEffect` dependency arrays, and calls to raw `fetch`, formatting, `localStorage`, or object URL helpers outside `lib/api.ts`, `lib/format.ts`, `lib/clientStorage.ts`, and `lib/files.ts`.
 
 ### Build on shared primitives

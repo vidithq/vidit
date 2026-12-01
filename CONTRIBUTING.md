@@ -22,16 +22,16 @@ See [`README.md`](README.md#getting-started-local-dev) → *Getting started (loc
 
 1. **Fork + branch.** Name the branch after the work, not the issue number: `feat/capture-source-filter`, `fix/tweet-import-cache-leak`, `docs/api-request-claim`.
 2. **One coherent change per PR.** A bug fix shouldn't drag in surrounding cleanup; "while I was there" refactors land in their own PR.
-3. **Write the tests that lock in the change, and reproduce CI locally before pushing.** [`docs/engineering.md` → GitHub Actions](docs/engineering.md#github-actions) lists every CI job; run its commands from `backend/` and `frontend/`, and `make test` and `make hygiene` from the repo root. Backend tests need the docker compose Postgres up and never write to the database `DATABASE_URL` names. If your change modifies backend API schemas or constants, run `make gen-api-types` and commit the updated generated files.
+3. **Write the tests that lock in the change, and reproduce CI locally before pushing.** [`docs/engineering.md` → GitHub Actions](docs/engineering.md#github-actions) lists every CI job; run its commands from `backend/` and `frontend/`, and `make test` from the repo root. Backend tests need the docker compose Postgres up and never write to the database `DATABASE_URL` names. If your change modifies backend API schemas or constants, run `make gen-api-types` and commit the updated generated files.
 4. **Update the docs in the same PR.** See [*Doc-sync rule*](#doc-sync-rule) below.
-5. **PR title is a Conventional Commit.** See *Commit conventions* below; the title is also checked in CI by [`.github/workflows/pr-title.yml`](.github/workflows/pr-title.yml).
-6. **CI must be green.** Every job of the `ci` workflow, the PR-title workflow, and the `DCO` status check (Probot app) must pass. CodeQL runs on every PR and reports to the Security tab but is not a required check. [`docs/engineering.md`](docs/engineering.md#github-actions) lists the jobs.
+5. **PR title is a Conventional Commit.** See *Commit conventions* below; maintainers check the title at review.
+6. **CI must be green.** Every job of the `ci` workflow and the `DCO` status check (Probot app) must pass. CodeQL runs on every PR and reports to the Security tab but is not a required check. [`docs/engineering.md`](docs/engineering.md#github-actions) lists the jobs.
 7. **Sign off every commit.** See *Contributor sign-off* below.
 8. **Read touched docs cold before requesting review.** If anything misleads a new contributor, the PR isn't ready.
 
 ## Commit conventions
 
-The repo uses [Conventional Commits](https://www.conventionalcommits.org/). Types accepted by `pr-title.yml`:
+The repo uses [Conventional Commits](https://www.conventionalcommits.org/). Accepted types:
 
 ```
 feat   fix   docs   style   refactor   perf   test   build   ci   chore   revert
@@ -77,7 +77,7 @@ An amend + force-push to fix a missing sign-off often re-triggers only the DCO c
 - **Item shipped?** Put `Closes #N` in the PR description so the merge closes the issue.
 - **Item descoped?** Comment on its issue with the reason. The maintainer reschedules it or closes it as not planned.
 
-Update [`docs/`](docs/) in the same PR when architecture, invariants, data-model contracts, or design decisions change. The checklist in [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) summarizes when to update each reference doc. OpenAPI schema and frontend types stay auto-generated (`make gen-api-types`), and CI checks reference-doc byte budgets.
+Update [`docs/`](docs/) in the same PR when architecture, invariants, data-model contracts, or design decisions change. The checklist in [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) summarizes when to update each reference doc. OpenAPI schema and frontend types stay auto-generated (`make gen-api-types`).
 
 ## Security issues
 

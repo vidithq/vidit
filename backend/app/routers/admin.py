@@ -6,8 +6,6 @@ from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, AdminUser, Cursor
 from app.models.audit_log import (
     ACTION_MAINTENANCE_COMPLETION_DIGESTS,
-    ACTION_MAINTENANCE_REAP_PENDING,
-    ACTION_MAINTENANCE_REAP_RESET_TOKENS,
 )
 from app.models.case import Case
 from app.models.site import Site
@@ -47,7 +45,6 @@ from app.services import invite_codes as invite_codes_service
 from app.services import maintenance as maintenance_service
 from app.services import moderation as moderation_service
 from app.services import organizations as organizations_service
-from app.services import registration as registration_service
 from app.services import reports as reports_service
 from app.services.events.queries import build_version_read
 from app.services.pagination import decode_cursor, encode_cursor, page_size
@@ -353,36 +350,6 @@ def redact_event_version(
 
 
 # ── Maintenance ──────────────────────────────────────────────────────────
-
-
-@router.post("/maintenance/reap-password-reset-tokens", response_model=AdminMaintenanceResponse)
-@limiter.limit("30/hour")
-def maintenance_reap_password_reset_tokens(
-    request: Request, db: DB, current_user: AdminUser
-) -> AdminMaintenanceResponse:
-    """Drop expired and old-consumed password_reset_tokens rows."""
-    result = maintenance_service.run_logged(
-        db,
-        actor_id=current_user.id,
-        action=ACTION_MAINTENANCE_REAP_RESET_TOKENS,
-        job=lambda session: maintenance_service.reap_password_reset_tokens(session, commit=False),
-    )
-    return AdminMaintenanceResponse(**result)
-
-
-@router.post("/maintenance/reap-pending-registrations", response_model=AdminMaintenanceResponse)
-@limiter.limit("30/hour")
-def maintenance_reap_pending_registrations(
-    request: Request, db: DB, current_user: AdminUser
-) -> AdminMaintenanceResponse:
-    """Drop expired ``pending_registrations`` rows."""
-    result = maintenance_service.run_logged(
-        db,
-        actor_id=current_user.id,
-        action=ACTION_MAINTENANCE_REAP_PENDING,
-        job=lambda session: registration_service.reap_pending_registrations(session, commit=False),
-    )
-    return AdminMaintenanceResponse(**result)
 
 
 @router.post("/maintenance/send-completion-digests", response_model=AdminMaintenanceResponse)

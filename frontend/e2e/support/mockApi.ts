@@ -9,7 +9,6 @@ import {
   MEDIA_ORIGIN,
 } from "./environment";
 import {
-  ANALYST_ORGANIZATIONS,
   ANALYST_PROFILE,
   ANALYST_STATS,
   COLLECTED_EVENT,
@@ -139,7 +138,6 @@ const ROUTES: [RegExp, unknown][] = [
   ],
   // The analyst's profile: its header, organizations and Insights figures.
   [new RegExp(`^/users/${SIGNED_IN_USER.username}$`), ANALYST_PROFILE],
-  [new RegExp(`^/users/${SIGNED_IN_USER.username}/organizations$`), ANALYST_ORGANIZATIONS],
   [new RegExp(`^/users/${SIGNED_IN_USER.username}/stats$`), ANALYST_STATS],
   // The profile's Cases grid and Sources list, which the signed-in analyst owns.
   [

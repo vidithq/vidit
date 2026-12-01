@@ -243,7 +243,7 @@ def test_concurrent_bump_token_version_does_not_lose_updates(make_user, db):
             barrier.wait(timeout=2)
             bump_token_version(s, u)
             s.commit()
-        except BaseException as exc:  # noqa: BLE001
+        except BaseException as exc:
             errors.append(exc)
         finally:
             s.close()

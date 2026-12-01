@@ -397,7 +397,7 @@ def deliver(
         outcome = attempt()
         _land(row, outcome)
         db.commit()
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.exception("%s %s raised", what, row_id)
         db.rollback()
         if outcome in ("sent", "unknown"):

@@ -11,7 +11,7 @@ import { CSRF_COOKIE } from "@/lib/api-constants";
 
 // Paths reachable without a session; everything else is default-deny. Content routes (map,
 // events, requests, profiles, organizations, search) are public. Write and account surfaces (`/submit`,
-// `/settings`, `/admin`, `/feed`), `/profile/[username]/drafts` (and legacy `/detections`), and
+// `/settings`, `/admin`, `/feed`), `/profile/[username]/drafts`, and
 // `/sources/new` / `/sources/[id]/edit` stay behind the edge wall; other write sub-routes under a
 // public prefix (`/events/[id]/edit`) bounce client side via `useRequireAuth`. The invite code
 // gates registration only (`POST /auth/register`).
@@ -57,7 +57,7 @@ const PUBLIC_PREFIXES = [
 const PUBLIC_SOURCE_DETAIL_RE = /^\/sources\/(?!new(?:\/|$))[^/]+\/?$/;
 
 // Private analyst draft workspaces under `/profile/<username>` stay behind the edge auth wall.
-const PRIVATE_PROFILE_RE = /^\/profile\/[^/]+\/(?:drafts|detections)(?:\/|$)/;
+const PRIVATE_PROFILE_RE = /^\/profile\/[^/]+\/drafts(?:\/|$)/;
 
 function isPublic(pathname: string): boolean {
   if (PRIVATE_PROFILE_RE.test(pathname)) return false;

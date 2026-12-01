@@ -10,8 +10,7 @@ from app.schemas.user import ExternalLinksRead
 class UserProfile(BaseModel):
     """Public profile payload for ``GET /users/{username}``.
 
-    Excludes ``email`` and ``is_admin``. ``organizations`` lists the analyst's memberships, as
-    ``GET /users/{username}/organizations`` does.
+    Excludes ``email`` and ``is_admin``. ``organizations`` lists the analyst's memberships.
     """
 
     id: uuid.UUID

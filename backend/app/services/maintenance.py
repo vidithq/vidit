@@ -1,8 +1,4 @@
-"""On-demand maintenance ops exposed through the `/admin/maintenance/*` routes.
-
-The token and pending-registration reapers also run hourly in the worker; the
-manual endpoints remain for on-demand admin runs and audit logging.
-"""
+"""Maintenance ops: the completion digest behind `/admin/maintenance/*` and the password reset token reaper."""
 
 from __future__ import annotations
 
@@ -116,7 +112,7 @@ def send_completion_digests(db: Session) -> dict[str, int]:
                     email_service.completion_digest_email(
                         to=address,
                         count=count,
-                        link=email_service.detections_link(user.username),
+                        link=email_service.drafts_link(user.username),
                     ),
                     client=client,
                 )

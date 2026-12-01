@@ -1,6 +1,6 @@
 <!--
 Title: Conventional Commit format, `type(scope): subject`, subject starts lowercase.
-Enforced by .github/workflows/pr-title.yml. Examples in CONTRIBUTING.md.
+Examples in CONTRIBUTING.md.
 -->
 
 ## Summary

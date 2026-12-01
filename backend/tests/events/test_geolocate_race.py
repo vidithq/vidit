@@ -189,7 +189,7 @@ def test_a_writer_queued_on_the_row_lock_leaves_the_loop_serving(
             def run() -> None:
                 try:
                     responses[name] = shared.request(method, path, **kwargs)
-                except Exception as exc:  # noqa: BLE001 (surfaced by the asserts)
+                except Exception as exc:
                     responses[name] = exc
 
             thread = threading.Thread(target=run)

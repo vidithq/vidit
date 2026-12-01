@@ -274,7 +274,7 @@ def test_consume_atomic_under_parallel_use(make_user):
             row = password_reset_tokens.consume(session, raw)
             session.commit()
             results.append(row)
-        except BaseException as exc:  # noqa: BLE001
+        except BaseException as exc:
             errors.append(exc)
         finally:
             session.close()
@@ -305,7 +305,7 @@ def test_concurrent_forgot_password_keeps_only_one_live_token(make_user, sent_em
         try:
             barrier.wait(timeout=2)
             auth_service.process_forgot_password(user.id, user.email)
-        except BaseException as exc:  # noqa: BLE001
+        except BaseException as exc:
             errors.append(exc)
 
     t1 = threading.Thread(target=worker)

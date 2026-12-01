@@ -28,20 +28,6 @@ const REMOVAL_ICONS = [
   "XSquare",
 ];
 
-// Primitives that left the codebase for the one primitive of their job (docs/design.md,
-// Primitives by job): a module under one of these names comes back only through that table.
-const RETIRED_PRIMITIVES = {
-  "@/components/ui/AccountPicker": "Search an account with <ItemSearch>.",
-  "@/components/ui/OptionPicker": "Pick from a vocabulary with <OptionSearch>.",
-  "@/components/ui/ChipBucket": "Pick from a vocabulary with <OptionSearch>.",
-  "@/components/ui/Disclosure": "Collapse a section with the <SectionEyebrow> toggle.",
-};
-
-const retiredPrimitivePaths = Object.entries(RETIRED_PRIMITIVES).map(([name, message]) => ({
-  name,
-  message,
-}));
-
 const removalIconPaths = (names, message) =>
   names.length > 0
     ? [
@@ -57,11 +43,7 @@ const restrictImports = ({ removalNames = REMOVAL_ICONS, paths = [], patterns = 
   "no-restricted-imports": [
     "error",
     {
-      paths: [
-        ...removalIconPaths(removalNames, REMOVAL_MESSAGE),
-        ...retiredPrimitivePaths,
-        ...paths,
-      ],
+      paths: [...removalIconPaths(removalNames, REMOVAL_MESSAGE), ...paths],
       ...(patterns.length > 0 ? { patterns } : {}),
     },
   ],

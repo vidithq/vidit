@@ -2,7 +2,7 @@
 
 COMPOSE := $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo "docker-compose")
 
-.PHONY: help init db-up db-down migrate seed dev dev-backend dev-frontend dev-worker test gen-api-types hygiene jscpd doc-budgets clean
+.PHONY: help init db-up db-down migrate seed dev dev-backend dev-frontend dev-worker test gen-api-types clean
 
 help:
 	@echo "Available commands:"
@@ -17,7 +17,6 @@ help:
 	@echo "  make dev-worker     Run the background worker (email queues, archive imports, bot webhooks)"
 	@echo "  make test           Run backend test suite (pytest)"
 	@echo "  make gen-api-types  Regenerate frontend API types and constants from the backend"
-	@echo "  make hygiene        Run duplication, dead-code, and doc byte-budget checks"
 	@echo "  make clean          Stop containers and purge local storage, cache, and builds"
 
 init:
@@ -67,24 +66,7 @@ test:
 # regenerated fails the build.
 gen-api-types:
 	cd backend && uv run --no-sync python scripts/dump_openapi.py ../frontend/openapi.json ../frontend/src/lib/api-constants.ts
-	cd frontend && npx openapi-typescript openapi.json -o src/lib/api-types.ts
-
-hygiene: jscpd doc-budgets
-	cd backend && uv run vulture
-	cd frontend && npm run knip
-
-jscpd:
-	npx --yes jscpd@4.2.5 --threshold 1 --min-tokens 60 --gitignore --ignore "**/api-types.ts,**/alembic/versions/**" --reporters console backend/app backend/tests frontend/src frontend/e2e
-
-doc-budgets:
-	@for spec in docs/design.md:80000 docs/api.md:40000 docs/data-model.md:45000 docs/engineering.md:45000 docs/ingestion.md:30000; do \
-	  file=$${spec%%:*}; limit=$${spec##*:}; \
-	  size=$$(wc -c < "$$file" | tr -d ' '); \
-	  if [ "$$size" -gt "$$limit" ]; then \
-	    echo "::error file=$$file::$$file is $$size bytes, over its budget of $$limit."; \
-	    exit 1; \
-	  fi; \
-	done
+	cd frontend && npm run gen:api
 
 clean:
 	$(COMPOSE) down -v

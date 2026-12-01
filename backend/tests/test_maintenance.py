@@ -68,27 +68,6 @@ def test_reap_password_reset_tokens_drops_expired_and_old_consumed(db, regular_u
     )
 
 
-def test_reap_password_reset_tokens_endpoint_for_admin(admin_user, db):
-    response = client.post(
-        "/api/v1/admin/maintenance/reap-password-reset-tokens",
-        headers=login_as(client, admin_user),
-    )
-    assert response.status_code == 200
-    body = response.json()
-    assert "expired" in body
-    assert "old_consumed" in body
-
-    assert audit_row(db, admin_user, "maintenance_reap_password_reset_tokens") is not None
-
-
-def test_reap_password_reset_tokens_endpoint_403_for_regular_user(regular_user):
-    response = client.post(
-        "/api/v1/admin/maintenance/reap-password-reset-tokens",
-        headers=login_as(client, regular_user),
-    )
-    assert response.status_code == 403
-
-
 def test_run_logged_keeps_reap_uncommitted_until_audit_succeeds(
     db, regular_user, admin_user, monkeypatch
 ):
@@ -192,7 +171,7 @@ def test_digest_sends_one_email_per_analyst(db, detection_owner, monkeypatch):
     mine = [email for email in sent if email.to == detection_owner.email]
     assert len(mine) == 1
     assert "2" in mine[0].subject
-    assert f"/profile/{detection_owner.username}/detections" in mine[0].text
+    assert f"/profile/{detection_owner.username}/drafts" in mine[0].text
 
 
 def test_digest_survives_a_provider_failure(db, detection_owner, monkeypatch):

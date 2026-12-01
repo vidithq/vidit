@@ -29,7 +29,7 @@ def _isolated(drain: Callable[[Session], int], db: Session) -> int:
     """Run one queue's ``drain``; an error is captured and the pass goes on."""
     try:
         return drain(db)
-    except Exception:  # noqa: BLE001
+    except Exception:
         sentry_sdk.capture_exception()
         db.rollback()
         return 0
@@ -120,7 +120,7 @@ def _archive_worker_loop(stop: threading.Event) -> None:
     while not stop.is_set():
         try:
             handled = _drain_archives(stop)
-        except Exception:  # noqa: BLE001
+        except Exception:
             sentry_sdk.capture_exception()
             stop.wait(_ERROR_BACKOFF_SECONDS)
             continue
@@ -150,7 +150,7 @@ def run_worker(*, once: bool = False, stop: threading.Event | None = None) -> in
             # not kill the service: capture, back off, retry without skipping slots.
             try:
                 handled = _drain(reap=reap, catch_up=catch_up)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 sentry_sdk.capture_exception()
                 stop_event.wait(_ERROR_BACKOFF_SECONDS)
                 continue

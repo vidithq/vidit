@@ -532,7 +532,7 @@ def test_consume_invite_code_does_not_over_consume_under_race(db, invite_code):
             won = consume_invite_code(session, invite, user_id)
             session.commit()
             results.append(won)
-        except BaseException as exc:  # noqa: BLE001
+        except BaseException as exc:
             errors.append(exc)
         finally:
             session.close()

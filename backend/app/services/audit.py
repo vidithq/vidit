@@ -41,7 +41,7 @@ def log_event(
                 row = AuditLog(actor_id=actor_id, action=action, target=target)
                 db.add(row)
                 return row
-        except Exception as exc:  # noqa: BLE001 (see module docstring)
+        except Exception as exc:
             logger.warning("audit log failed: action=%s user_id=%s err=%s", action, actor_id, exc)
             return None
     row = AuditLog(actor_id=actor_id, action=action, target=target)

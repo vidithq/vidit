@@ -185,46 +185,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/maintenance/reap-password-reset-tokens": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Maintenance Reap Password Reset Tokens
-         * @description Drop expired and old-consumed password_reset_tokens rows.
-         */
-        post: operations["maintenance_reap_password_reset_tokens_api_v1_admin_maintenance_reap_password_reset_tokens_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/maintenance/reap-pending-registrations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Maintenance Reap Pending Registrations
-         * @description Drop expired ``pending_registrations`` rows.
-         */
-        post: operations["maintenance_reap_pending_registrations_api_v1_admin_maintenance_reap_pending_registrations_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/maintenance/send-completion-digests": {
         parameters: {
             query?: never;
@@ -2611,26 +2571,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/{username}/organizations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get User Organizations
-         * @description The organizations an analyst belongs to, by name, with their role in each.
-         */
-        get: operations["get_user_organizations_api_v1_users__username__organizations_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/users/{username}/sources": {
         parameters: {
             query?: never;
@@ -2955,12 +2895,6 @@ export interface components {
             detections_pending?: number | null;
             /** Digest Send Failures */
             digest_send_failures?: number | null;
-            /** Expired */
-            expired?: number | null;
-            /** Old Consumed */
-            old_consumed?: number | null;
-            /** Pending Registrations Deleted */
-            pending_registrations_deleted?: number | null;
         };
         /**
          * AdminOrganizationRead
@@ -4727,7 +4661,7 @@ export interface components {
         };
         /**
          * OrganizationMembershipRead
-         * @description One organization an analyst belongs to, for ``GET /users/{username}/organizations``.
+         * @description One organization an analyst belongs to, in ``GET /users/{username}``.
          */
         OrganizationMembershipRead: {
             /**
@@ -6444,8 +6378,7 @@ export interface components {
          * UserProfile
          * @description Public profile payload for ``GET /users/{username}``.
          *
-         *     Excludes ``email`` and ``is_admin``. ``organizations`` lists the analyst's memberships, as
-         *     ``GET /users/{username}/organizations`` does.
+         *     Excludes ``email`` and ``is_admin``. ``organizations`` lists the analyst's memberships.
          */
         UserProfile: {
             /** Avatar Url */
@@ -6930,68 +6863,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminInviteCodeRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    maintenance_reap_password_reset_tokens_api_v1_admin_maintenance_reap_password_reset_tokens_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminMaintenanceResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    maintenance_reap_pending_registrations_api_v1_admin_maintenance_reap_pending_registrations_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminMaintenanceResponse"];
                 };
             };
             /** @description Validation Error */
@@ -11928,37 +11799,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthorRef"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_user_organizations_api_v1_users__username__organizations_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                username: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationMembershipRead"][];
                 };
             };
             /** @description Validation Error */

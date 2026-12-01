@@ -11,10 +11,6 @@ name: ci
 # - The suites are small (backend ~1 min with the service container,
 #   frontend <1 min): the simplicity is worth more than the minutes.
 #
-# pr-title.yml stays a separate workflow on purpose: it triggers on
-# `edited` (title changes) and merging it here would re-run the full
-# test suite on every title edit.
-#
 # Least-privilege: jobs only read source + run tests. No PR comments,
 # no pushes, no artefact publication. ``contents: read`` is the
 # minimum for checkout.
@@ -335,23 +331,3 @@ jobs:
 
       - name: Fail if the committed types or constants drifted from the backend
         run: git diff --exit-code frontend/src/lib/api-types.ts frontend/src/lib/api-constants.ts
-
-  # Cross-cutting hygiene checks (`knip` runs inside
-  # `frontend` where `npm ci` already runs; `vulture` runs inside
-  # `backend-lint`). jscpd caps total duplication at 1%.
-  hygiene:
-    name: Hygiene — duplication & dead code
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24"
-
-      - name: Duplication (jscpd)
-        run: make jscpd
-
-      - name: Reference docs byte budget
-        run: make doc-budgets

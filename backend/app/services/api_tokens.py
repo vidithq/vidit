@@ -144,7 +144,7 @@ def authenticate(db: Session, raw: str) -> ApiToken | None:
         try:
             row.last_used_at = now
             db.commit()
-        except Exception as exc:  # noqa: BLE001 (a missed stamp must not fail the request)
+        except Exception as exc:  # a missed stamp must not fail the request
             logger.warning("api token touch failed: token_id=%s err=%s", row.id, exc)
             db.rollback()
     return row

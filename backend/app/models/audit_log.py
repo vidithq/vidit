@@ -41,8 +41,6 @@ ACTION_ORGANIZATION_DELETED = "organization_deleted"
 ACTION_APPROVAL_DELETED = "approval_deleted"
 ACTION_REPORT_RESOLVED = "report_resolved"
 ACTION_CASE_ERASED = "case_erased"
-ACTION_MAINTENANCE_REAP_RESET_TOKENS = "maintenance_reap_password_reset_tokens"
-ACTION_MAINTENANCE_REAP_PENDING = "maintenance_reap_pending_registrations"
 ACTION_MAINTENANCE_COMPLETION_DIGESTS = "maintenance_send_completion_digests"
 
 
