@@ -9,10 +9,9 @@ import logging
 import math
 import mimetypes
 import uuid
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -61,10 +60,15 @@ from app.services.sanitize import extract_image_srcs
 from app.services.source_archive import provider_of as snapshot_provider
 from app.services.storage import Storage, content_type_of_key, get_storage
 
-from .errors import EventNotExportableError, NoExportableEventsError, SourceNotExportableError
+from .errors import (
+    EventNotExportableError,
+    NoExportableEventsError,
+    OsaArchiveTooLargeError,
+    SourceNotExportableError,
+)
 from .extensions import merge_extensions, split_osa_extensions
 from .markdown import html_to_osa_markdown
-from .package import MediaStreamError, write_osa_zip_to_temp_file
+from .package import MAX_OSA_EXPORT_MEDIA_BYTES, MediaStreamError, iter_osa_zip
 
 logger = logging.getLogger(__name__)
 
@@ -91,12 +95,12 @@ PRODUCER_VERSION = _producer_version()
 
 @dataclass(frozen=True)
 class ExportPayload:
-    """Serialized HTTP export payload ready for a FastAPI ``Response`` or ``FileResponse``."""
+    """Export payload: JSON ``content`` in full, or ZIP ``chunks`` to stream."""
 
     media_type: str
     filename: str
     content: bytes | None = None
-    file_path: Path | None = None
+    chunks: Generator[bytes, None, None] | None = None
 
 
 def format_instant(value: datetime) -> str:
@@ -707,7 +711,7 @@ def _media_stream_for_key(storage: Storage, key: str) -> Callable[[], Iterator[b
         try:
             yield from storage.iter_chunks(key)
         except (FileNotFoundError, OSError, ValueError, ClientError) as exc:
-            logger.warning("Skipping missing stored media %s during OSA zip export: %s", key, exc)
+            logger.warning("Cannot read stored media %s during OSA zip export: %s", key, exc)
             raise MediaStreamError(str(exc)) from exc
 
     return _open
@@ -716,13 +720,30 @@ def _media_stream_for_key(storage: Storage, key: str) -> Callable[[], Iterator[b
 def _build_media_streams(
     media_index: Mapping[str, tuple[Media, str]],
 ) -> dict[str, tuple[Callable[[], Iterator[bytes]], str]]:
+    """Resolve every stored blob and enforce the media cap before the response starts."""
     storage = get_storage()
     streams: dict[str, tuple[Callable[[], Iterator[bytes]], str]] = {}
+    total_bytes = 0
     for sha256, (media, mime) in media_index.items():
         key = storage.key_from_url(media.storage_url)
         if key is None:
             continue
+        try:
+            size = storage.head_size(key)
+        except (OSError, ValueError, ClientError) as exc:
+            logger.warning(
+                "Skipping unreadable stored media %s during OSA zip export: %s", key, exc
+            )
+            continue
+        if size is None:
+            logger.warning("Skipping missing stored media %s during OSA zip export", key)
+            continue
+        total_bytes += size
         streams[sha256] = (_media_stream_for_key(storage, key), mime)
+    if total_bytes > MAX_OSA_EXPORT_MEDIA_BYTES:
+        raise OsaArchiveTooLargeError(
+            f"OSA archive media exceeds the {MAX_OSA_EXPORT_MEDIA_BYTES} byte limit"
+        )
     return streams
 
 
@@ -734,11 +755,10 @@ def _encode_export(
     stem: str,
 ) -> ExportPayload:
     if fmt == "zip":
-        zip_path = write_osa_zip_to_temp_file(document, _build_media_streams(media_index))
         return ExportPayload(
             media_type="application/zip",
             filename=f"{stem}.osa.zip",
-            file_path=zip_path,
+            chunks=iter_osa_zip(document, _build_media_streams(media_index)),
         )
     data = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     return ExportPayload(

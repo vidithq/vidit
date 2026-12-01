@@ -1,4 +1,4 @@
-import { ApiError, apiSend, type ParsedApiFailure } from "./api";
+import { API_URL, ApiError, apiSend, type ParsedApiFailure } from "./api";
 import { MAX_OSA_JSON_BYTES, MAX_OSA_ZIP_BYTES } from "./api-constants";
 import type { components } from "./api-types";
 import {
@@ -7,7 +7,7 @@ import {
   type ErrorCode,
   type ReadableError,
 } from "./errors";
-import { triggerBlobDownload } from "./files";
+import { triggerBlobDownload, triggerDownload } from "./files";
 import { appendEventFilterParams, type EventFilterParams } from "./search";
 import type { EventDetail } from "@/types";
 
@@ -201,12 +201,20 @@ function parseOsaFailure({ status, code, sessionRejected, error, body }: ParsedA
   return new ApiError(errorText(readable), status, code, sessionRejected, readable);
 }
 
+/** Check the export first so an API error stays readable in the caller, then save it. A ZIP
+ * package is aborted after its headers and requested again by the browser, which streams it to
+ * disk with its own progress; a JSON document is small enough to save from memory. */
 export async function downloadOsa(path: string, fallbackFilename: string): Promise<string> {
-  const res = await apiSend(path, undefined, parseOsaFailure);
+  const check = new AbortController();
+  const res = await apiSend(path, { signal: check.signal }, parseOsaFailure);
   const filename =
     parseContentDispositionFilename(res.headers.get("Content-Disposition")) ?? fallbackFilename;
-  const blob = await res.blob();
-  triggerBlobDownload(blob, filename);
+  if (res.headers.get("Content-Type")?.startsWith("application/zip")) {
+    check.abort();
+    triggerDownload(`${API_URL}${path}`, filename);
+  } else {
+    triggerBlobDownload(await res.blob(), filename);
+  }
   return filename;
 }
 

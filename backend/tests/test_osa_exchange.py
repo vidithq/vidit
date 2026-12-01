@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import uuid
+import zipfile
 from datetime import UTC, datetime, timedelta
 
 import osa
@@ -133,7 +134,7 @@ def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, c
 
 
 def test_export_single_event_zip_bypasses_gzip_while_json_compresses(db, regular_user, conflict):
-    """Streamed .osa.zip bypasses GZipMiddleware and keeps Content-Length, while JSON compresses."""
+    """Streamed .osa.zip bypasses GZipMiddleware and sends no Content-Length, while JSON compresses."""
     created = _create_full_published_event(db, regular_user, conflict)
     event_id = uuid.UUID(created["id"])
     event = db.get(Event, event_id)
@@ -149,8 +150,7 @@ def test_export_single_event_zip_bypasses_gzip_while_json_compresses(db, regular
     assert zip_resp.status_code == 200, zip_resp.text
     assert zip_resp.headers["content-type"].startswith("application/zip")
     assert "content-encoding" not in zip_resp.headers
-    assert "content-length" in zip_resp.headers
-    assert int(zip_resp.headers["content-length"]) == len(zip_resp.content)
+    assert "content-length" not in zip_resp.headers
     osa.read_package(io.BytesIO(zip_resp.content))
 
     json_resp = client.get(
@@ -356,6 +356,9 @@ def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(
     zip_resp = client.get(f"/api/v1/cases/{case.id}/osa?format=zip")
     assert zip_resp.status_code == 200, zip_resp.text
     bundle_bytes = zip_resp.content
+    with zipfile.ZipFile(io.BytesIO(bundle_bytes)) as bundle:
+        assert bundle.testzip() is None
+        assert f"files/{proof_sha}.jpg" in bundle.namelist()
     exported_doc = osa.read_package(io.BytesIO(bundle_bytes))
 
     # Unauthenticated import is rejected.

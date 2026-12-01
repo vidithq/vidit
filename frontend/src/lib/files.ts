@@ -14,16 +14,22 @@ export function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
-export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const blobUrl = URL.createObjectURL(blob);
+/** Hand `href` to the browser's download manager. Cross-origin, the browser ignores `download`
+ * and names the file from the response's `Content-Disposition: attachment`. */
+export function triggerDownload(href: string, filename: string): void {
   const anchor = document.createElement("a");
-  anchor.href = blobUrl;
+  anchor.href = href;
   anchor.download = filename;
-  // Firefox ignores a click on a detached anchor; revoking is deferred to a macrotask so a slow
-  // save does not lose its target before starting.
+  // Firefox ignores a click on a detached anchor.
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const blobUrl = URL.createObjectURL(blob);
+  triggerDownload(blobUrl, filename);
+  // Revoking is deferred to a macrotask so a slow save does not lose its target before starting.
   setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
 }
 
