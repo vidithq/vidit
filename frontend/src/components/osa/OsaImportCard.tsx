@@ -27,13 +27,14 @@ import { caseHref } from "@/lib/cases";
 import { cn } from "@/lib/cn";
 import { conflictOption, sortConflicts } from "@/lib/conflicts";
 import { formatCoordinates } from "@/lib/coordinates";
-import { readError, type ReadableError } from "@/lib/errors";
+import { plainError, readError, type ReadableError } from "@/lib/errors";
 import { countLabel, formatDate, formatNumber, pluralNoun, safeHostname } from "@/lib/format";
 import { posterFrameUrl } from "@/lib/mediaUrls";
 import {
   OsaImportError,
   importOsaFile,
   isOsaImportFile,
+  osaFileSizeRefusal,
   type OsaImportResult,
   type OsaValidationIssue,
 } from "@/lib/osa";
@@ -230,6 +231,11 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
     resetFile();
     if (!valid) {
       setRefused(true);
+      return;
+    }
+    const tooLarge = osaFileSizeRefusal(picked);
+    if (tooLarge) {
+      setError(plainError(tooLarge));
       return;
     }
 

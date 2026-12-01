@@ -1,4 +1,5 @@
 import { ApiError, apiSend, type ParsedApiFailure } from "./api";
+import { MAX_OSA_JSON_BYTES, MAX_OSA_ZIP_BYTES } from "./api-constants";
 import type { components } from "./api-types";
 import {
   errorText,
@@ -118,6 +119,17 @@ export function isEventOsaExportable(
     event.coords !== null &&
     event.sources.some((source) => source.links.length > 0 || source.media !== null)
   );
+}
+
+const MIB = 1024 * 1024;
+
+/** The sentence refusing a file over the import limit before it uploads, or null when it fits.
+ *  Mirrors `routers/osa.py` (`MAX_OSA_ZIP_BYTES`, `MAX_OSA_JSON_BYTES`). */
+export function osaFileSizeRefusal(file: Pick<File, "name" | "size">): string | null {
+  const zip = file.name.toLowerCase().endsWith(".zip");
+  const limit = zip ? MAX_OSA_ZIP_BYTES : MAX_OSA_JSON_BYTES;
+  if (file.size <= limit) return null;
+  return `This ${zip ? "package" : "file"} is over the ${limit / MIB} MiB import limit.`;
 }
 
 export function isOsaImportFile(file: Pick<File, "name" | "type">): boolean {

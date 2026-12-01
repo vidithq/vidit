@@ -120,6 +120,14 @@ describe("OsaImportCard", () => {
     );
   });
 
+  it("refuses an oversized package before reading it", () => {
+    const { container } = render(<OsaImportCard username="ana" />);
+    const big = new File(["x"], "case.osa.zip", { type: "application/zip" });
+    Object.defineProperty(big, "size", { value: 101 * 1024 * 1024 });
+    pickFile(container, big);
+    expect(screen.getByRole("alert")).toHaveTextContent("over the 100 MiB import limit");
+  });
+
   it("stages a single-event .osa.zip into a submit handoff and redirects to /submit?mode=single", async () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
     const revokeSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});

@@ -58,6 +58,7 @@ from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER
 from app.services.cases import COVER_TILES
 from app.services.event_filters import COLLECTABLE_STATUSES, SITE_LINKABLE_STATUS
 from app.services.maintenance import PASSWORD_RESET_TOKEN_RETENTION_DAYS
+from app.services.osa.package import MAX_OSA_JSON_BYTES, MAX_OSA_ZIP_BYTES
 from app.services.registration import CONFIRMATION_TOKEN_MINUTES
 from app.services.sanitize import TEXT_TAGS
 from app.services.sites import DEFAULT_MARGIN_M
@@ -130,6 +131,8 @@ def frontend_constants() -> dict[str, object]:
         "MAX_EVENT_GEOLOCATORS": MAX_EVENT_GEOLOCATORS,
         "MAX_GIF_FRAMES": MAX_GIF_FRAMES,
         "MAX_LINKS_PER_SOURCE": MAX_LINKS_PER_SOURCE,
+        "MAX_OSA_JSON_BYTES": MAX_OSA_JSON_BYTES,
+        "MAX_OSA_ZIP_BYTES": MAX_OSA_ZIP_BYTES,
         "MAX_PAGE_SIZE": MAX_PAGE_SIZE,
         "MAX_SOURCES_PER_EVENT": MAX_SOURCES_PER_EVENT,
         "MAX_ZONE_AREA_KM2": MAX_ZONE_AREA_KM2,
