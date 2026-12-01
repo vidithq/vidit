@@ -65,8 +65,6 @@ export function ShareControl({
         label="Share"
         icon={<Share2 size={14} />}
         panelClassName="w-56 space-y-1 p-1.5"
-        locked={exporter.busy !== null}
-        onOpen={reset}
         onClose={reset}
       >
         {(close) => (
@@ -75,7 +73,6 @@ export function ShareControl({
               action={copied ? "accept" : "copy"}
               variant="ghost"
               fullWidth
-              disabled={exporter.busy !== null}
               onClick={caveat ? trigger : copyLink}
               className={cn("justify-start", armed && ARMED_RING)}
             >
