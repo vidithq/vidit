@@ -133,6 +133,22 @@ def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, c
     assert pkg_doc["events"][0]["id"] == ev["id"]
 
 
+def test_export_zip_over_the_media_cap_answers_before_streaming(
+    db, regular_user, conflict, monkeypatch
+):
+    from app.services.osa import export as export_mod
+
+    created = _create_full_published_event(db, regular_user, conflict)
+    monkeypatch.setattr(export_mod, "MAX_OSA_EXPORT_MEDIA_BYTES", 1)
+
+    resp = client.get(f"/api/v1/events/{created['id']}/osa?format=zip")
+    assert resp.status_code == 413
+    assert resp.json()["detail"] == {
+        "code": "osa_export_too_large",
+        "message": "This export is too large for one package. Narrow the selection or export JSON.",
+    }
+
+
 def test_export_single_event_zip_bypasses_gzip_while_json_compresses(db, regular_user, conflict):
     """Streamed .osa.zip bypasses GZipMiddleware and sends no Content-Length, while JSON compresses."""
     created = _create_full_published_event(db, regular_user, conflict)

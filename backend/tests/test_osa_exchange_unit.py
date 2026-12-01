@@ -23,6 +23,7 @@ from app.services.osa.errors import (
     InvalidOsaArchiveError,
     InvalidOsaDocumentError,
     OsaArchiveTooLargeError,
+    OsaExportTooLargeError,
 )
 from app.services.osa.export import OSA_DOCUMENT_SCHEMA, build_osa_document
 from app.services.osa.extensions import (
@@ -830,7 +831,7 @@ def test_iter_osa_zip_closes_the_media_stream_on_size_limit_and_on_early_close()
             self.closed = True
 
     over_limit = _TrackedIterator()
-    with pytest.raises(OsaArchiveTooLargeError):
+    with pytest.raises(OsaExportTooLargeError):
         list(
             iter_osa_zip(
                 doc, {media.sha256: (lambda: over_limit, "image/jpeg")}, max_media_bytes=512
@@ -870,8 +871,87 @@ def test_build_media_streams_skips_missing_blobs_and_enforces_the_cap_before_str
     assert b"".join(open_chunks()) == present
 
     monkeypatch.setattr(export_mod, "MAX_OSA_EXPORT_MEDIA_BYTES", len(present) - 1)
-    with pytest.raises(OsaArchiveTooLargeError):
+    with pytest.raises(OsaExportTooLargeError):
         export_mod._build_media_streams(index)
+
+
+class _SizingStorage:
+    """Storage whose ``head_size`` answers from ``sizes`` after ``wait`` returns."""
+
+    def __init__(self, sizes, wait=lambda key: None) -> None:
+        self.sizes = sizes
+        self.wait = wait
+        self.calls: list[str] = []
+
+    def key_from_url(self, url: str) -> str:
+        return url.rsplit("/", 1)[-1]
+
+    def head_size(self, key: str):
+        self.calls.append(key)
+        self.wait(key)
+        result = self.sizes[key]
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+
+def _sized_index(keys):
+    index = {}
+    for key in keys:
+        media = _fake_media(key.encode(), url=f"https://cdn.example.com/{key}")
+        index[media.sha256] = (media, "image/jpeg")
+    return index
+
+
+def test_build_media_streams_sizes_blobs_concurrently_with_the_same_result(monkeypatch, caplog):
+    import threading
+
+    from app.services.osa import export as export_mod
+
+    keys = ["a", "b", "gone", "broken"]
+    # Every check waits for the other three: a sequential loop breaks the barrier.
+    barrier = threading.Barrier(len(keys), timeout=5)
+    storage = _SizingStorage(
+        {"a": 3, "b": 4, "gone": None, "broken": OSError("unreadable")},
+        wait=lambda key: barrier.wait(),
+    )
+    monkeypatch.setattr(export_mod, "get_storage", lambda: storage)
+    index = _sized_index(keys)
+
+    with caplog.at_level("WARNING", logger=export_mod.logger.name):
+        streams = export_mod._build_media_streams(index)
+
+    assert list(streams) == [sha for sha, (m, _) in index.items() if m.storage_url[-1] in "ab"]
+    assert [r.getMessage() for r in caplog.records] == [
+        "Skipping missing stored media gone during OSA zip export",
+        "Skipping unreadable stored media broken during OSA zip export: unreadable",
+    ]
+
+    monkeypatch.setattr(export_mod, "MAX_OSA_EXPORT_MEDIA_BYTES", 6)
+    barrier.reset()
+    with pytest.raises(OsaExportTooLargeError):
+        export_mod._build_media_streams(index)
+
+
+def test_build_media_streams_stops_the_size_checks_when_one_fails(monkeypatch):
+    import threading
+
+    from app.services.osa import export as export_mod
+
+    release = threading.Event()
+    keys = [f"k{i}" for i in range(40)]
+    sizes: dict[str, object] = dict.fromkeys(keys, 1)
+    sizes["k0"] = RuntimeError("storage outage")
+    storage = _SizingStorage(sizes, wait=lambda key: key != "k0" and release.wait(5))
+    monkeypatch.setattr(export_mod, "get_storage", lambda: storage)
+    threading.Timer(0.2, release.set).start()
+    baseline = threading.active_count()
+
+    with pytest.raises(RuntimeError, match="storage outage"):
+        export_mod._build_media_streams(_sized_index(keys))
+
+    assert len(storage.calls) < len(keys)
+    assert threading.active_count() <= baseline
 
 
 def test_export_response_streams_chunks_and_closes_them_when_the_client_goes_away():

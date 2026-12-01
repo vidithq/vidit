@@ -19,12 +19,20 @@ import osa
 from app.schemas.osa import OSA_SHA256_PATTERN
 from app.services.storage import safe_storage_extension
 
-from .errors import InvalidOsaArchiveError, InvalidOsaDocumentError, OsaArchiveTooLargeError
+from .errors import (
+    InvalidOsaArchiveError,
+    InvalidOsaDocumentError,
+    OsaArchiveTooLargeError,
+    OsaExportTooLargeError,
+)
 
 MAX_OSA_JSON_BYTES = 10 * 1024 * 1024
 MAX_OSA_ZIP_BYTES = 100 * 1024 * 1024
 MAX_OSA_ZIP_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 MAX_OSA_EXPORT_MEDIA_BYTES = 500 * 1024 * 1024
+EXPORT_TOO_LARGE_MESSAGE = (
+    "This export is too large for one package. Narrow the selection or export JSON."
+)
 MAX_OSA_ZIP_FILES = 500
 _MAX_ZIP_COMPRESSION_RATIO = 100
 _MIN_RATIO_CHECK_BYTES = 1024 * 1024
@@ -291,9 +299,7 @@ def iter_osa_zip(
                     for chunk in itertools.chain((first,), chunks):
                         total_media_bytes += len(chunk)
                         if total_media_bytes > max_media_bytes:
-                            raise OsaArchiveTooLargeError(
-                                f"OSA archive media exceeds the {max_media_bytes} byte limit"
-                            )
+                            raise OsaExportTooLargeError(EXPORT_TOO_LARGE_MESSAGE)
                         hasher.update(chunk)
                         dest.write(chunk)
                         yield sink.drain()

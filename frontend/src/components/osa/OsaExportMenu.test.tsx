@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
+import { downloadEventsOsa } from "@/lib/osa";
 import { OsaExportMenu } from "./OsaExportMenu";
 
 describe("OsaExportMenu", () => {
@@ -57,5 +58,34 @@ describe("OsaExportMenu", () => {
       "No exportable events match the current filters.",
     );
     expect(screen.getByRole("dialog", { name: "Export" })).toBeInTheDocument();
+  });
+
+  it("shows the export size refusal for an over-cap package and starts no download", async () => {
+    const message = "This export is too large for one package. Narrow the selection or export JSON.";
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: { code: "osa_export_too_large", message } }), {
+        status: 413,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      render(<OsaExportMenu onExport={(format) => downloadEventsOsa(format)} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      fireEvent.click(screen.getByRole("button", { name: "OSA package (.osa.zip)" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/events\/osa\?format=zip$/),
+        expect.anything(),
+      );
+      expect(click).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog", { name: "Export" })).toBeInTheDocument();
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

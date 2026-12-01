@@ -10,6 +10,7 @@ import math
 import mimetypes
 import uuid
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -63,12 +64,17 @@ from app.services.storage import Storage, content_type_of_key, get_storage
 from .errors import (
     EventNotExportableError,
     NoExportableEventsError,
-    OsaArchiveTooLargeError,
+    OsaExportTooLargeError,
     SourceNotExportableError,
 )
 from .extensions import merge_extensions, split_osa_extensions
 from .markdown import html_to_osa_markdown
-from .package import MAX_OSA_EXPORT_MEDIA_BYTES, MediaStreamError, iter_osa_zip
+from .package import (
+    EXPORT_TOO_LARGE_MESSAGE,
+    MAX_OSA_EXPORT_MEDIA_BYTES,
+    MediaStreamError,
+    iter_osa_zip,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +84,7 @@ OSA_DOCUMENT_SCHEMA = f"{osa.SCHEMA_ROOT}document.schema.json"
 PRODUCER_TOOL = "vidit"
 MAX_EXPORT_EVENTS_JSON = 500
 MAX_EXPORT_EVENTS_ZIP = 100
+_SIZE_CHECK_WORKERS = 8
 
 
 def _producer_version() -> str:
@@ -717,22 +724,36 @@ def _media_stream_for_key(storage: Storage, key: str) -> Callable[[], Iterator[b
     return _open
 
 
+def _stored_size(storage: Storage, key: str) -> int | None | Exception:
+    try:
+        return storage.head_size(key)
+    except (OSError, ValueError, ClientError) as exc:
+        return exc
+
+
 def _build_media_streams(
     media_index: Mapping[str, tuple[Media, str]],
 ) -> dict[str, tuple[Callable[[], Iterator[bytes]], str]]:
     """Resolve every stored blob and enforce the media cap before the response starts."""
     storage = get_storage()
+    keyed = [
+        (sha256, mime, key)
+        for sha256, (media, mime) in media_index.items()
+        if (key := storage.key_from_url(media.storage_url)) is not None
+    ]
+    # Each check is a storage round trip; a few hundred in sequence delay the first byte by tens
+    # of seconds. Fewer workers than the S3 client's default pool of 10 connections.
+    pool = ThreadPoolExecutor(max_workers=_SIZE_CHECK_WORKERS)
+    try:
+        sizes = list(pool.map(lambda item: _stored_size(storage, item[2]), keyed))
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
     streams: dict[str, tuple[Callable[[], Iterator[bytes]], str]] = {}
     total_bytes = 0
-    for sha256, (media, mime) in media_index.items():
-        key = storage.key_from_url(media.storage_url)
-        if key is None:
-            continue
-        try:
-            size = storage.head_size(key)
-        except (OSError, ValueError, ClientError) as exc:
+    for (sha256, mime, key), size in zip(keyed, sizes, strict=True):
+        if isinstance(size, Exception):
             logger.warning(
-                "Skipping unreadable stored media %s during OSA zip export: %s", key, exc
+                "Skipping unreadable stored media %s during OSA zip export: %s", key, size
             )
             continue
         if size is None:
@@ -741,9 +762,7 @@ def _build_media_streams(
         total_bytes += size
         streams[sha256] = (_media_stream_for_key(storage, key), mime)
     if total_bytes > MAX_OSA_EXPORT_MEDIA_BYTES:
-        raise OsaArchiveTooLargeError(
-            f"OSA archive media exceeds the {MAX_OSA_EXPORT_MEDIA_BYTES} byte limit"
-        )
+        raise OsaExportTooLargeError(EXPORT_TOO_LARGE_MESSAGE)
     return streams
 
 
