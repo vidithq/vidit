@@ -25,6 +25,7 @@ describe("<MaintenancePanel>", () => {
       }),
     );
     expect(await screen.findByText("Analysts emailed: 4")).toBeInTheDocument();
+    expect(screen.getByText("Drafts the emails covered: 137")).toBeInTheDocument();
     expect(screen.getByText("Failed sends: 0")).toBeInTheDocument();
   });
 });

@@ -18,7 +18,7 @@ const JOBS: { job: MaintenanceJob; label: string }[] = [
 /** The receipt's line for each count a job returns, in the order a job fills them. */
 const COUNT_LABELS: Record<keyof AdminMaintenanceResult, string> = {
   analysts_notified: "Analysts emailed",
-  detections_pending: "Detections the emails covered",
+  detections_pending: "Drafts the emails covered",
   digest_send_failures: "Failed sends",
 };
 
@@ -41,7 +41,7 @@ export function MaintenancePanel() {
       <header>
         <SectionEyebrow title="Maintenance" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
-          Email each analyst holding unpublished detections their count, 200 analysts per run.
+          Email each analyst holding unpublished drafts their count, 200 analysts per run.
         </p>
       </header>
 
