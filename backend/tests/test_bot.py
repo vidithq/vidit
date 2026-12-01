@@ -15,7 +15,6 @@ import pytest
 from geoalchemy2.shape import to_shape
 
 from app.config import settings
-from app.database import SessionLocal
 from app.models.bot_mention import BotCatchUpCursor, BotMention
 from app.models.event import STATUS_DETECTED, STATUS_REQUESTED, Event
 from app.models.upload import Upload
@@ -48,7 +47,15 @@ from app.services.tweet_ingest import (
     tags_bot,
 )
 from app.services.tweet_ingest.urls import TELEGRAM_HOST_RE
-from tests._fixtures import BOT_USER_ID, TINY_MP4, syndication_client, write_client
+from tests._fixtures import (
+    BOT_USER_ID,
+    TINY_MP4,
+    bot_settings,
+    clear_bot_state,
+    mentions_response,
+    syndication_client,
+    write_client,
+)
 from tests.ingest_contract.loader import load_body, load_chased, load_embed, load_expected
 
 HANDLE = f"hawk{uuid.uuid4().hex[:8]}"
@@ -388,26 +395,14 @@ def _mentions_client(
             if parent_of and mid in parent_of:
                 entry["referenced_tweets"] = [{"type": "replied_to", "id": parent_of[mid]}]
             data.append(entry)
-        return httpx.Response(
-            200,
-            json={
-                "data": data,
-                "includes": {"users": [{"id": "u1", "username": handle}]},
-                "meta": {},
-            },
-        )
+        return mentions_response(data, {"u1": handle})
 
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
 @pytest.fixture(autouse=True)
 def _bot_settings(monkeypatch):
-    monkeypatch.setattr(settings, "x_bot_bearer_token", "tok")
-    monkeypatch.setattr(settings, "x_bot_user_id", BOT_USER_ID)
-    monkeypatch.setattr(settings, "x_api_consumer_key", "ck")
-    monkeypatch.setattr(settings, "x_api_consumer_secret", "cs")
-    monkeypatch.setattr(settings, "x_bot_access_token", "at")
-    monkeypatch.setattr(settings, "x_bot_access_token_secret", "ats")
+    bot_settings(monkeypatch)
 
 
 @pytest.fixture
@@ -425,15 +420,11 @@ def other_linked_owner(make_user):
 @pytest.fixture(autouse=True)
 def _cleanup():
     yield
-    session = SessionLocal()
-    try:
-        session.query(BotCatchUpCursor).delete(synchronize_session=False)
-        session.query(BotMention).filter(BotMention.mention_post_id.in_(list(BODIES))).delete(
-            synchronize_session=False
-        )
-        session.commit()
-    finally:
-        session.close()
+    clear_bot_state(BODIES)
+
+
+def _ledger(db, mention_id: str) -> BotMention:
+    return db.query(BotMention).filter(BotMention.mention_post_id == mention_id).one()
 
 
 def _pass(
@@ -457,7 +448,6 @@ def _run(
     mention_ids,
     seen_params=None,
     posted=None,
-    liked=None,
     reply_to=None,
     handle=HANDLE,
     parent_of=None,
@@ -465,22 +455,20 @@ def _run(
 ):
     seen_params = seen_params if seen_params is not None else []
     posted = posted if posted is not None else []
-    liked = liked if liked is not None else []
     with (
         _syndication_client(fetched) as syn,
         _mentions_client(mention_ids, seen_params, reply_to, handle, parent_of) as read,
-        write_client(posted, liked) as write,
+        write_client(posted) as write,
     ):
         outcome = _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
-    return outcome, seen_params, posted, liked
+    return outcome, seen_params, posted
 
 
 def test_a_tagged_post_creates_a_detection(db, linked_owner):
-    outcome, _, posted, liked = _run(db, [TAGGED_ID])
+    outcome, _, posted = _run(db, [TAGGED_ID])
 
     assert outcome.created_event_count == 1
     assert outcome.replies_posted == 1
-    assert liked == []
 
     event = db.query(Event).filter(Event.owner_id == linked_owner.id).one()
     assert event.status == STATUS_DETECTED
@@ -507,7 +495,7 @@ def test_a_tagged_post_creates_a_detection(db, linked_owner):
     assert "t.co" not in proof
     assert "55.751200" not in proof and "11.111111" not in proof
 
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == TAGGED_ID).one()
+    ledger = _ledger(db, TAGGED_ID)
     assert ledger.outcome == "created"
     assert ledger.created_event_count == 1
     assert ledger.reply_post_id == 777
@@ -528,7 +516,7 @@ def test_a_tagged_post_creates_a_detection(db, linked_owner):
 def test_the_two_post_field_format_lands_one_detection(db, linked_owner):
     # The TikTok link is outside the chase vocabulary: stored link-only, with
     # provenance anchored on the parent.
-    outcome, _, posted, _ = _run(db, [TWO_POST_TAGGED_ID])
+    outcome, _, posted = _run(db, [TWO_POST_TAGGED_ID])
 
     assert outcome.created_event_count == 1
     event = db.query(Event).filter(Event.owner_id == linked_owner.id).one()
@@ -546,7 +534,7 @@ def test_the_two_post_field_format_lands_one_detection(db, linked_owner):
     assert "footage saved below" in proof  # the reply's line joins it
     assert "viditbot" not in proof
 
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == TWO_POST_TAGGED_ID).one()
+    ledger = _ledger(db, TWO_POST_TAGGED_ID)
     assert ledger.outcome == "created"
     (payload,) = posted  # the success reply answers the tagged reply
     assert payload["reply"] == {"in_reply_to_tweet_id": TWO_POST_TAGGED_ID}
@@ -556,7 +544,7 @@ def test_the_two_post_field_format_lands_one_detection(db, linked_owner):
 def test_tagging_either_post_shares_the_parent_idempotency_key(db, linked_owner):
     # detected_from_url anchors on the parent, so a second tag and a tag on the
     # parent both collapse onto the first detection and overwrite it (``updated``, not ``skipped``).
-    outcome, _, posted, _ = _run(
+    outcome, _, posted = _run(
         db, [TWO_POST_TAGGED_ID, TWO_POST_TAGGED_TWICE_ID, TWO_POST_PARENT_ID]
     )
 
@@ -573,7 +561,7 @@ def test_tagging_either_post_shares_the_parent_idempotency_key(db, linked_owner)
 
 def test_a_tag_under_a_foreign_parent_reads_only_the_tag(db, linked_owner):
     # Same-author guard: the foreign post is never read.
-    outcome, _, posted, _ = _run(db, [FOREIGN_PARENT_TAG_ID])
+    outcome, _, posted = _run(db, [FOREIGN_PARENT_TAG_ID])
 
     assert outcome.outcomes["no_detection"] == 1
     assert outcome.created_event_count == 0
@@ -589,7 +577,7 @@ def test_tombstoned_tagged_post_earns_a_reply_not_a_page(db, linked_owner, monke
     captured: list[BaseException] = []
     monkeypatch.setattr(bot_service.sentry_sdk, "capture_exception", captured.append)
 
-    outcome, _, posted, _ = _run(db, [TOMBSTONE_ID])
+    outcome, _, posted = _run(db, [TOMBSTONE_ID])
 
     assert outcome.outcomes["no_detection"] == 1
     assert outcome.outcomes["failed"] == 0
@@ -601,7 +589,7 @@ def test_tombstoned_tagged_post_earns_a_reply_not_a_page(db, linked_owner, monke
         "⚠ Post not readable on X (age-restricted, withheld or gone)\n"
         "Guide in bio (m00017)"
     )
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == TOMBSTONE_ID).one()
+    ledger = _ledger(db, TOMBSTONE_ID)
     assert ledger.outcome == "no_detection"
     assert ledger.reply_post_id == 777
 
@@ -613,18 +601,17 @@ def _cursor(db) -> BotCatchUpCursor | None:
 
 def test_rerun_is_idempotent_and_resumes_from_the_cursor(db, linked_owner):
     _run(db, [TAGGED_ID])
-    outcome, seen_params, posted, liked = _run(db, [TAGGED_ID])
+    outcome, seen_params, posted = _run(db, [TAGGED_ID])
 
     assert outcome.queued == 0
     assert outcome.created_event_count == 0
     assert posted == []
-    assert liked == []  # an already-handled mention earns no second gesture
     # Resumed from the newest mention the first pull returned, with no overlap.
     assert seen_params[0]["since_id"] == TAGGED_ID
 
 
 def test_the_cursor_advances_to_the_newest_mention_read(db, linked_owner):
-    _, seen_params, _, _ = _run(db, [TAGGED_ID, NO_COORD_ID])
+    _, seen_params, _ = _run(db, [TAGGED_ID, NO_COORD_ID])
 
     assert "since_id" not in seen_params[0]  # an empty table and no cursor: no lower bound
     cursor = _cursor(db)
@@ -634,8 +621,6 @@ def test_the_cursor_advances_to_the_newest_mention_read(db, linked_owner):
 
 
 def test_an_empty_cursor_falls_back_to_one_day_behind_the_table_max(db):
-    import app.services.bot as bot_service
-
     db.add(
         BotMention(
             mention_post_id=NO_COORD_ID,
@@ -645,10 +630,11 @@ def test_an_empty_cursor_falls_back_to_one_day_behind_the_table_max(db):
         )
     )
     db.commit()
-    fallback = str(int(NO_COORD_ID) - bot_service._FALLBACK_LOOKBACK)
+    # One day back in snowflake id space: milliseconds above bit 22.
+    fallback = str(int(NO_COORD_ID) - (24 * 60 * 60 * 1000 << 22))
 
-    _, seen_params, _, _ = _run(db, [])
-    _, seen_again, _, _ = _run(db, [])
+    _, seen_params, _ = _run(db, [])
+    _, seen_again, _ = _run(db, [])
 
     assert seen_params[0]["since_id"] == fallback
     # An empty read still stores the bound, so the fallback runs once.
@@ -736,41 +722,32 @@ def test_catch_up_recovers_a_mention_the_webhook_dropped(db, linked_owner):
             for mid in (TAGGED_ID, NO_COORD_ID)
             if int(mid) > since
         ]
-        return httpx.Response(
-            200,
-            json={
-                "data": data,
-                "includes": {"users": [{"id": "u1", "username": HANDLE}]},
-                "meta": {},
-            },
-        )
+        return mentions_response(data, {"u1": HANDLE})
 
     posted: list[dict[str, object]] = []
-    liked: list[dict[str, object]] = []
     with (
         _syndication_client() as syn,
         httpx.Client(transport=httpx.MockTransport(handler)) as read,
-        write_client(posted, liked) as write,
+        write_client(posted) as write,
     ):
         outcome = _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
 
     assert outcome.created_event_count == 1  # the dropped mention processed
     assert outcome.queued == 1  # the ledgered one re-read, absorbed
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == TAGGED_ID).one()
+    ledger = _ledger(db, TAGGED_ID)
     assert ledger.outcome == "created"
 
 
 def test_unlinked_handle_records_no_account_and_creates_nothing(db):
     # No account carries HANDLE: ledgered only.
-    outcome, _, posted, liked = _run(db, [TAGGED_ID])
+    outcome, _, posted = _run(db, [TAGGED_ID])
 
     assert outcome.outcomes["no_account"] == 1
     assert outcome.created_event_count == 0
     assert outcome.replies_posted == 0
     assert posted == []
-    assert liked == []
     assert db.query(User).filter(User.x_handle == HANDLE).first() is None
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == TAGGED_ID).one()
+    ledger = _ledger(db, TAGGED_ID)
     assert ledger.outcome == "no_account"
     assert ledger.created_event_count == 0
     assert ledger.reply_post_id is None
@@ -781,30 +758,29 @@ def test_deactivated_linked_owner_records_no_account(db, linked_owner):
     linked_owner.is_active = False
     db.commit()
 
-    outcome, _, posted, liked = _run(db, [TAGGED_ID])
+    outcome, _, posted = _run(db, [TAGGED_ID])
 
     assert outcome.outcomes["no_account"] == 1
     assert outcome.created_event_count == 0
     assert posted == []
-    assert liked == []
 
 
 def test_a_persist_that_raised_on_every_detection_answers_the_analyst(
-    db, linked_owner, monkeypatch
+    db, linked_owner, _stub_cdn, monkeypatch
 ):
     """A post whose every detection raised mid-persist ledgers ``failed``; the bot
     answers with the generic reply pointing at the maintainers."""
-    import app.services.detection as detection_mod
 
     def _boom(*args, **kwargs):
         raise RuntimeError("storage is down")
 
-    monkeypatch.setattr(detection_mod, "_persist_one", _boom)
-    outcome, _, posted, _ = _run(db, [TAGGED_ID])
+    monkeypatch.setattr("app.services.detection.upload_prepared_media", _boom)
+    # A coordinate post carrying footage, so the persist reaches the storage write.
+    outcome, _, posted = _run(db, [MIRROR_TG_GEO_ID])
 
     assert outcome.outcomes["failed"] == 1
     assert outcome.created_event_count == 0
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == TAGGED_ID).one()
+    ledger = _ledger(db, MIRROR_TG_GEO_ID)
     assert ledger.outcome == "failed"
 
     (payload,) = posted
@@ -815,24 +791,22 @@ def test_a_persist_that_raised_on_every_detection_answers_the_analyst(
 
 def test_non_conforming_mention_from_unlinked_author_records_silently(db):
     # No linked account: no failure reply, no like.
-    outcome, _, posted, liked = _run(db, [NO_COORD_ID])
+    outcome, _, posted = _run(db, [NO_COORD_ID])
 
     assert outcome.outcomes["no_detection"] == 1
     assert outcome.created_event_count == 0
     assert posted == []
-    assert liked == []
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == NO_COORD_ID).one()
+    ledger = _ledger(db, NO_COORD_ID)
     assert ledger.outcome == "no_detection"
     assert ledger.reply_post_id is None
 
 
 def test_non_conforming_mention_from_linked_author_gets_failure_reply(db, linked_owner):
-    outcome, _, posted, liked = _run(db, [NO_COORD_ID])
+    outcome, _, posted = _run(db, [NO_COORD_ID])
 
     assert outcome.outcomes["no_detection"] == 1
     assert outcome.created_event_count == 0
     assert outcome.replies_posted == 1
-    assert liked == []
     (payload,) = posted
     assert payload["reply"] == {"in_reply_to_tweet_id": NO_COORD_ID}
     text = payload["text"]
@@ -840,19 +814,18 @@ def test_non_conforming_mention_from_linked_author_gets_failure_reply(db, linked
     assert text.startswith("❌ Nothing saved\n⚠ No coordinate in the post\n")
     assert "(m00004)" in text  # the anti-duplicate mention tail
     assert "http" not in text and ".app" not in text and ".com" not in text
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == NO_COORD_ID).one()
+    ledger = _ledger(db, NO_COORD_ID)
     assert ledger.outcome == "no_detection"
     assert ledger.reply_post_id == 777
 
 
 def test_failure_reply_loop_guard_on_replies_to_the_bot(db, linked_owner):
     # The tagged tweet is a reply to the bot; a failure reply would loop on every thanks.
-    outcome, _, posted, liked = _run(db, [NO_COORD_ID], reply_to={NO_COORD_ID: BOT_USER_ID})
+    outcome, _, posted = _run(db, [NO_COORD_ID], reply_to={NO_COORD_ID: BOT_USER_ID})
 
     assert outcome.outcomes["no_detection"] == 1
     assert posted == []
-    assert liked == []
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == NO_COORD_ID).one()
+    ledger = _ledger(db, NO_COORD_ID)
     assert ledger.reply_post_id is None
 
 
@@ -901,7 +874,7 @@ def test_a_reply_that_only_inherits_the_tag_is_not_a_mention(db, linked_owner):
     # A colleague's post tagged the bot and X opened the analyst's reply with its
     # mentions; no coordinate in the thread. That must not earn a ❌ for a tag they never typed.
     fetched: list[str] = []
-    outcome, _, posted, liked = _run(
+    outcome, _, posted = _run(
         db,
         [INHERITED_REPLY_ID],
         parent_of={INHERITED_REPLY_ID: INHERITED_PARENT_ID},
@@ -912,18 +885,17 @@ def test_a_reply_that_only_inherits_the_tag_is_not_a_mention(db, linked_owner):
     assert outcome.outcomes["no_detection"] == 0
     assert outcome.created_event_count == 0
     assert posted == []
-    assert liked == []
     # One syndication read (the parent's), no billed call.
     assert fetched == [INHERITED_PARENT_ID]
     assert db.query(Event).filter(Event.owner_id == linked_owner.id).count() == 0
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == INHERITED_REPLY_ID).one()
+    ledger = _ledger(db, INHERITED_REPLY_ID)
     assert ledger.outcome == "inherited"
     assert ledger.reply_post_id is None
 
 
 def test_a_tag_typed_under_someone_elses_post_is_processed(db, linked_owner):
     # Tag typed after the analyst's words: read as a tag; the foreign parent joins nothing.
-    outcome, _, posted, _ = _run(
+    outcome, _, posted = _run(
         db,
         [TYPED_UNDER_FOREIGN_ID],
         parent_of={TYPED_UNDER_FOREIGN_ID: INHERITED_PARENT_ID},
@@ -936,7 +908,7 @@ def test_a_tag_typed_under_someone_elses_post_is_processed(db, linked_owner):
     assert event.detection.from_url == f"https://x.com/{HANDLE}/status/{TYPED_UNDER_FOREIGN_ID}"
     point = to_shape(event.coords)
     assert point.y == pytest.approx(48.123456)
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == TYPED_UNDER_FOREIGN_ID).one()
+    ledger = _ledger(db, TYPED_UNDER_FOREIGN_ID)
     assert ledger.outcome == "created"
     assert posted
 
@@ -944,20 +916,20 @@ def test_a_tag_typed_under_someone_elses_post_is_processed(db, linked_owner):
 def test_a_bare_tag_under_an_untagged_parent_still_climbs(db, linked_owner):
     # A bare tag under the analyst's own geolocation: the parent tags nobody, so
     # the tag is typed and the climb re-anchors on the coordinate post.
-    outcome, _, posted, _ = _run(db, [BARE_TAG_ID], parent_of={BARE_TAG_ID: TWO_POST_PARENT_ID})
+    outcome, _, posted = _run(db, [BARE_TAG_ID], parent_of={BARE_TAG_ID: TWO_POST_PARENT_ID})
 
     assert outcome.outcomes["inherited"] == 0
     assert outcome.created_event_count == 1
     event = db.query(Event).filter(Event.owner_id == linked_owner.id).one()
     assert event.detection.from_url == f"https://x.com/{HANDLE}/status/{TWO_POST_PARENT_ID}"
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == BARE_TAG_ID).one()
+    ledger = _ledger(db, BARE_TAG_ID)
     assert ledger.outcome == "created"
     assert posted
 
 
 def test_a_climb_cut_by_a_parent_x_will_not_serve_says_so(db, linked_owner):
     # "No coordinate" would send the analyst to edit a post that was fine.
-    outcome, _, posted, _ = _run(
+    outcome, _, posted = _run(
         db, [CUT_BARE_TAG_ID], parent_of={CUT_BARE_TAG_ID: CUT_SOURCE_REPLY_ID}
     )
 
@@ -968,25 +940,25 @@ def test_a_climb_cut_by_a_parent_x_will_not_serve_says_so(db, linked_owner):
     text = payload["text"]
     assert isinstance(text, str)
     assert text.startswith(f"\u274c Nothing saved\n\u26a0 {REFUSAL_MESSAGES[THREAD_TRUNCATED]}\n")
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == CUT_BARE_TAG_ID).one()
+    ledger = _ledger(db, CUT_BARE_TAG_ID)
     assert ledger.outcome == "no_detection"
 
 
 def test_a_follow_up_under_the_analysts_own_tagged_post_inherits(db, linked_owner):
     # The post above already tagged the bot and was answered: this prefix is not a second tag.
-    outcome, _, posted, _ = _run(db, [OWN_FOLLOW_UP_ID], parent_of={OWN_FOLLOW_UP_ID: TAGGED_ID})
+    outcome, _, posted = _run(db, [OWN_FOLLOW_UP_ID], parent_of={OWN_FOLLOW_UP_ID: TAGGED_ID})
 
     assert outcome.outcomes["inherited"] == 1
     assert outcome.created_event_count == 0
     assert posted == []
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == OWN_FOLLOW_UP_ID).one()
+    ledger = _ledger(db, OWN_FOLLOW_UP_ID)
     assert ledger.outcome == "inherited"
 
 
 def test_an_unreadable_parent_reads_as_an_inherited_tag(db, linked_owner):
     # Parent deleted or protected: silence beats a ❌ for a tag that may not have been meant.
     fetched: list[str] = []
-    outcome, _, posted, _ = _run(
+    outcome, _, posted = _run(
         db,
         [ORPHAN_REPLY_ID],
         parent_of={ORPHAN_REPLY_ID: UNREADABLE_PARENT_ID},
@@ -996,7 +968,7 @@ def test_an_unreadable_parent_reads_as_an_inherited_tag(db, linked_owner):
     assert outcome.outcomes["inherited"] == 1
     assert posted == []
     assert fetched == [UNREADABLE_PARENT_ID]
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == ORPHAN_REPLY_ID).one()
+    ledger = _ledger(db, ORPHAN_REPLY_ID)
     assert ledger.outcome == "inherited"
 
 
@@ -1004,10 +976,9 @@ def test_an_unreadable_parent_reads_as_an_inherited_tag(db, linked_owner):
 def test_reply_budget_cap_skips_reply_but_detection_still_lands(db, linked_owner, monkeypatch, cap):
     # Either cap spent: detection is unbilled, so it still lands and only the gesture is skipped.
     monkeypatch.setattr(settings, cap, 0)
-    outcome, _, posted, liked = _run(db, [TAGGED_ID])
+    outcome, _, posted = _run(db, [TAGGED_ID])
 
     assert posted == []
-    assert liked == []
     assert outcome.replies_posted == 0
     assert outcome.created_event_count == 1
 
@@ -1045,12 +1016,11 @@ def test_a_coordinate_less_mirror_post_opens_a_request(
     an upload and taken by the write), with no coordinate and kind ``unknown``.
     Provenance lets a second tag recognise it.
     """
-    outcome, _, posted, liked = _run(db, [mention_id])
+    outcome, _, posted = _run(db, [mention_id])
 
     assert outcome.outcomes["requested"] == 1
     assert outcome.created_event_count == 0
     assert outcome.replies_posted == 1
-    assert liked == []
 
     row = _request_row(db, linked_owner)
     assert row.status == STATUS_REQUESTED
@@ -1077,7 +1047,7 @@ def test_a_coordinate_less_mirror_post_opens_a_request(
     assert row.media == []
     assert db.query(Upload).filter(Upload.uploader_id == linked_owner.id).count() == 0
 
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == mention_id).one()
+    ledger = _ledger(db, mention_id)
     assert ledger.outcome == "requested"
     assert ledger.created_event_count == 0
     assert ledger.reply_post_id == 777
@@ -1096,13 +1066,13 @@ def test_a_coordinate_less_mirror_post_opens_a_request(
 def test_the_same_mirror_posted_twice_opens_one_request(db, linked_owner, _stub_cdn):
     """A repost matches the row the first mention opened (on its source); the bot stays silent."""
     _run(db, [MIRROR_TG_ID])
-    outcome, _, posted, _ = _run(db, [MIRROR_TG_REPOST_ID])
+    outcome, _, posted = _run(db, [MIRROR_TG_REPOST_ID])
 
     assert outcome.outcomes["requested"] == 0
     assert outcome.outcomes["skipped"] == 1
     assert posted == []
     assert len(db.query(Event).filter(Event.owner_id == linked_owner.id).all()) == 1
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == MIRROR_TG_REPOST_ID).one()
+    ledger = _ledger(db, MIRROR_TG_REPOST_ID)
     assert ledger.outcome == "skipped"
     assert ledger.reply_post_id is None
 
@@ -1113,7 +1083,7 @@ def test_a_second_owner_mirroring_the_same_clip_is_told_it_is_a_duplicate(
     """Two analysts mirroring one clip get a row each (dedup is owner-scoped), and
     the reply carries ``duplicate_media``."""
     _run(db, [MIRROR_TG_ID])
-    outcome, _, posted, _ = _run(db, [MIRROR_TG_OTHER_ID], handle=OTHER_HANDLE)
+    outcome, _, posted = _run(db, [MIRROR_TG_OTHER_ID], handle=OTHER_HANDLE)
 
     assert outcome.outcomes["requested"] == 1
     row = _request_row(db, other_linked_owner)
@@ -1128,13 +1098,13 @@ def test_a_second_owner_mirroring_the_same_clip_is_told_it_is_a_duplicate(
 
 def test_a_request_shaped_post_from_an_unlinked_author_stays_silent(db, _stub_cdn):
     """A request-shaped tag from an unlinked handle is ledgered ``no_account`` and nothing else."""
-    outcome, _, posted, _ = _run(db, [MIRROR_TG_ID])
+    outcome, _, posted = _run(db, [MIRROR_TG_ID])
 
     assert outcome.outcomes["no_account"] == 1
     assert outcome.outcomes["requested"] == 0
     assert posted == []
     assert db.query(User).filter(User.x_handle == HANDLE).first() is None
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == MIRROR_TG_ID).one()
+    ledger = _ledger(db, MIRROR_TG_ID)
     assert ledger.outcome == "no_account"
 
 
@@ -1145,7 +1115,7 @@ def test_footage_that_will_not_fetch_falls_back_to_the_refusal(db, linked_owner,
         return None
 
     monkeypatch.setattr("app.services.bot.fetch_cdn_media", _nothing)
-    outcome, _, posted, _ = _run(db, [MIRROR_TG_ID])
+    outcome, _, posted = _run(db, [MIRROR_TG_ID])
 
     assert outcome.outcomes["requested"] == 0
     assert outcome.outcomes["no_detection"] == 1
@@ -1153,13 +1123,13 @@ def test_footage_that_will_not_fetch_falls_back_to_the_refusal(db, linked_owner,
 
     (payload,) = posted
     assert payload["text"].startswith("\u274c Nothing saved\n\u26a0 No coordinate in the post\n")
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == MIRROR_TG_ID).one()
+    ledger = _ledger(db, MIRROR_TG_ID)
     assert ledger.outcome == "no_detection"
 
 
 def test_a_mirror_of_a_clip_on_another_host_opens_a_request(db, linked_owner, _stub_cdn):
     """The analyst's upload is the footage; nothing chased the video, so the reply warns of the missing source date."""
-    outcome, _, posted, _ = _run(db, [MIRROR_YT_ID])
+    outcome, _, posted = _run(db, [MIRROR_YT_ID])
 
     assert outcome.outcomes["requested"] == 1
     row = _request_row(db, linked_owner)
@@ -1175,14 +1145,14 @@ def test_a_mirror_of_a_clip_on_another_host_opens_a_request(db, linked_owner, _s
     assert text.startswith("\u2705 Geolocation request opened \u00b7 ref ")
     assert WARNING_MESSAGES[SOURCE_DATE_UNKNOWN] in text
     assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == MIRROR_YT_ID).one()
+    ledger = _ledger(db, MIRROR_YT_ID)
     assert ledger.outcome == "requested"
 
 
 def test_a_mirror_carrying_no_clip_of_its_own_is_told_to_attach_one(db, linked_owner, _stub_cdn):
     """A YouTube mirror without the upload: ``coords_missing`` would send the
     analyst hunting for a coordinate they did not write, so the reply names what to attach."""
-    outcome, _, posted, _ = _run(db, [MIRROR_YT_NO_VIDEO_ID])
+    outcome, _, posted = _run(db, [MIRROR_YT_NO_VIDEO_ID])
 
     assert outcome.outcomes["requested"] == 0
     assert outcome.outcomes["no_detection"] == 1
@@ -1195,14 +1165,14 @@ def test_a_mirror_carrying_no_clip_of_its_own_is_told_to_attach_one(db, linked_o
         f"\u274c Nothing saved\n\u26a0 {REFUSAL_MESSAGES[REQUEST_NOT_POSSIBLE]}\n"
     )
     assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == MIRROR_YT_NO_VIDEO_ID).one()
+    ledger = _ledger(db, MIRROR_YT_NO_VIDEO_ID)
     assert ledger.outcome == "no_detection"
 
 
 def test_footage_the_intake_refuses_is_named_back(db, linked_owner, _stub_cdn, monkeypatch):
     """A clip over the video size cap names ``footage_unusable``; the staged row is rolled back before the ledger commits."""
     monkeypatch.setattr(settings, "max_video_size", 8)
-    outcome, _, posted, _ = _run(db, [MIRROR_TG_ID])
+    outcome, _, posted = _run(db, [MIRROR_TG_ID])
 
     assert outcome.outcomes["requested"] == 0
     assert outcome.outcomes["no_detection"] == 1
@@ -1212,7 +1182,7 @@ def test_footage_the_intake_refuses_is_named_back(db, linked_owner, _stub_cdn, m
     assert payload["text"].startswith(
         f"\u274c Nothing saved\n\u26a0 {REFUSAL_MESSAGES[FOOTAGE_UNUSABLE]}\n"
     )
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == MIRROR_TG_ID).one()
+    ledger = _ledger(db, MIRROR_TG_ID)
     assert ledger.outcome == "no_detection"
 
 
@@ -1225,7 +1195,7 @@ def test_a_coordinate_bearing_re_tag_lands_a_detection_beside_the_request(
     and lands a ``detected`` row beside the request, which stays its owner's.
     """
     _run(db, [MIRROR_TG_ID])
-    outcome, _, _, _ = _run(db, [MIRROR_TG_GEO_ID])
+    outcome, _, _ = _run(db, [MIRROR_TG_GEO_ID])
 
     assert outcome.created_event_count == 1
     assert outcome.outcomes["requested"] == 0
@@ -1235,7 +1205,7 @@ def test_a_coordinate_bearing_re_tag_lands_a_detection_beside_the_request(
     (request_row,) = [row for row in rows if row.status == STATUS_REQUESTED]
     assert request_row.closed_at is None
     assert request_row.deleted_at is None
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == MIRROR_TG_GEO_ID).one()
+    ledger = _ledger(db, MIRROR_TG_GEO_ID)
     assert ledger.outcome == "created"
 
 
@@ -1244,26 +1214,22 @@ def test_the_reply_budget_skips_the_reply_and_keeps_the_request(
 ):
     """Opening a request is unbilled: past the reply cap the row lands and only the gesture is skipped."""
     monkeypatch.setattr(settings, "bot_max_replies_per_hour", 0)
-    outcome, _, posted, _ = _run(db, [MIRROR_TG_ID])
+    outcome, _, posted = _run(db, [MIRROR_TG_ID])
 
     assert outcome.outcomes["requested"] == 1
     assert outcome.replies_posted == 0
     assert posted == []
     assert _request_row(db, linked_owner).status == STATUS_REQUESTED
-    ledger = db.query(BotMention).filter(BotMention.mention_post_id == MIRROR_TG_ID).one()
+    ledger = _ledger(db, MIRROR_TG_ID)
     assert ledger.outcome == "requested"
     assert ledger.reply_post_id is None
 
 
 def test_the_bots_own_post_writes_no_row_and_the_cursor_passes_it(db):
     def handler(_req: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "data": [{"id": NO_COORD_ID, "author_id": BOT_USER_ID, "text": "own reply"}],
-                "includes": {"users": [{"id": BOT_USER_ID, "username": "viditbot"}]},
-                "meta": {},
-            },
+        return mentions_response(
+            [{"id": NO_COORD_ID, "author_id": BOT_USER_ID, "text": "own reply"}],
+            {BOT_USER_ID: "viditbot"},
         )
 
     with (
@@ -1282,7 +1248,7 @@ def test_a_prefix_tag_under_the_bots_post_writes_no_row(db, linked_owner):
     # A thread reply under the bot's own reply: X's prefix carried the tag, and
     # the bot's post never types one, so the text settles it with no read.
     fetched: list[str] = []
-    outcome, _, posted, _ = _run(
+    outcome, _, posted = _run(
         db,
         [BOT_THREAD_REPLY_ID],
         reply_to={BOT_THREAD_REPLY_ID: BOT_USER_ID},
@@ -1310,27 +1276,18 @@ def test_dropped_mentions_raise_no_webhook_gap(db, linked_owner, monkeypatch):
     )
 
     def handler(_req: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "data": [
-                    {"id": NO_COORD_ID, "author_id": BOT_USER_ID, "text": "own reply"},
-                    {
-                        "id": BOT_THREAD_REPLY_ID,
-                        "author_id": "u1",
-                        "text": BODIES[BOT_THREAD_REPLY_ID]["text"],
-                        "in_reply_to_user_id": BOT_USER_ID,
-                        "referenced_tweets": [{"type": "replied_to", "id": BOT_POST_ID}],
-                    },
-                ],
-                "includes": {
-                    "users": [
-                        {"id": BOT_USER_ID, "username": "viditbot"},
-                        {"id": "u1", "username": HANDLE},
-                    ]
+        return mentions_response(
+            [
+                {"id": NO_COORD_ID, "author_id": BOT_USER_ID, "text": "own reply"},
+                {
+                    "id": BOT_THREAD_REPLY_ID,
+                    "author_id": "u1",
+                    "text": BODIES[BOT_THREAD_REPLY_ID]["text"],
+                    "in_reply_to_user_id": BOT_USER_ID,
+                    "referenced_tweets": [{"type": "replied_to", "id": BOT_POST_ID}],
                 },
-                "meta": {},
-            },
+            ],
+            {BOT_USER_ID: "viditbot", "u1": HANDLE},
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as read:
@@ -1362,13 +1319,8 @@ def test_poll_flags_a_webhook_gap_for_every_fresh_verdict(db, linked_owner, monk
     unknown_id = "9100000000000000009"
 
     def read_handler(_req: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "data": [{"id": unknown_id, "author_id": "u1", "text": "@viditbot hello"}],
-                "includes": {"users": [{"id": "u1", "username": HANDLE}]},
-                "meta": {},
-            },
+        return mentions_response(
+            [{"id": unknown_id, "author_id": "u1", "text": "@viditbot hello"}], {"u1": HANDLE}
         )
 
     def syn_handler(_req: httpx.Request) -> httpx.Response:
@@ -1376,12 +1328,11 @@ def test_poll_flags_a_webhook_gap_for_every_fresh_verdict(db, linked_owner, monk
         return httpx.Response(500)
 
     posted: list[dict[str, object]] = []
-    liked: list[dict[str, object]] = []
     try:
         with (
             httpx.Client(transport=httpx.MockTransport(syn_handler)) as syn,
             httpx.Client(transport=httpx.MockTransport(read_handler)) as read,
-            write_client(posted, liked) as write,
+            write_client(posted) as write,
         ):
             outcome = _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
 

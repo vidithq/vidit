@@ -6,10 +6,37 @@ from __future__ import annotations
 import threading
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from app.services import worker
 
 
-def test_a_failing_notification_drain_leaves_the_rest_of_the_pass(monkeypatch):
+class _DummySession:
+    def rollback(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+def _mentions(processed: int):
+    """A ``bot.drain_mentions`` stand-in reporting ``processed`` mentions."""
+    return lambda _db: worker.bot.BotRunOutcome(mentions_processed=processed)
+
+
+@pytest.fixture
+def idle(monkeypatch):
+    """Every collaborator of a pass finds no work; a test overrides the ones it exercises."""
+    monkeypatch.setattr(worker.bot, "is_configured", lambda: False)
+    monkeypatch.setattr(worker, "reap_expired_uploads", lambda _db: 0)
+    monkeypatch.setattr(worker, "reap_password_reset_tokens", lambda _db: {})
+    monkeypatch.setattr(worker, "reap_pending_registrations", lambda _db: {})
+    monkeypatch.setattr(worker, "drain_notification_emails", lambda _db: 0)
+    monkeypatch.setattr(worker.bot, "drain_mentions", _mentions(0))
+    monkeypatch.setattr(worker, "run_archive_jobs", lambda _db, **_kw: 0)
+
+
+def test_a_failing_notification_drain_leaves_the_rest_of_the_pass(idle, monkeypatch):
     captured: list[BaseException | None] = []
     ran: list[str] = []
 
@@ -18,10 +45,10 @@ def test_a_failing_notification_drain_leaves_the_rest_of_the_pass(monkeypatch):
 
     def mentions(_db):
         ran.append("mentions")
-        return 2
+        return worker.bot.BotRunOutcome(mentions_processed=2)
 
     monkeypatch.setattr(worker, "drain_notification_emails", broken)
-    monkeypatch.setattr(worker, "_drain_mentions", mentions)
+    monkeypatch.setattr(worker.bot, "drain_mentions", mentions)
     monkeypatch.setattr(worker.sentry_sdk, "capture_exception", lambda: captured.append(None))
 
     assert worker._drain(reap=False, catch_up=False) == 2
@@ -29,7 +56,7 @@ def test_a_failing_notification_drain_leaves_the_rest_of_the_pass(monkeypatch):
     assert len(captured) == 1
 
 
-def test_the_catch_up_runs_only_when_configured_and_due(monkeypatch):
+def test_the_catch_up_runs_only_when_configured_and_due(idle, monkeypatch):
     pulled: list[str] = []
 
     def catch_up(_db):
@@ -37,10 +64,7 @@ def test_the_catch_up_runs_only_when_configured_and_due(monkeypatch):
         return worker.bot.BotRunOutcome(mentions_seen=3, queued=2)
 
     monkeypatch.setattr(worker.bot, "catch_up", catch_up)
-    monkeypatch.setattr(worker, "drain_notification_emails", lambda _db: 0)
-    monkeypatch.setattr(worker, "_drain_mentions", lambda _db: 0)
 
-    monkeypatch.setattr(worker.bot, "is_configured", lambda: False)
     assert worker._drain(reap=True, catch_up=True) == 0
     assert pulled == []
 
@@ -52,7 +76,7 @@ def test_the_catch_up_runs_only_when_configured_and_due(monkeypatch):
     assert pulled == ["pulled"]
 
 
-def test_a_recent_pull_skips_the_catch_up_unless_forced(monkeypatch):
+def test_a_recent_pull_skips_the_catch_up_unless_forced(idle, monkeypatch):
     pulled: list[str] = []
 
     def catch_up(_db):
@@ -62,8 +86,6 @@ def test_a_recent_pull_skips_the_catch_up_unless_forced(monkeypatch):
     monkeypatch.setattr(worker.bot, "is_configured", lambda: True)
     monkeypatch.setattr(worker.bot, "catch_up_due", lambda _db: False)
     monkeypatch.setattr(worker.bot, "catch_up", catch_up)
-    monkeypatch.setattr(worker, "drain_notification_emails", lambda _db: 0)
-    monkeypatch.setattr(worker, "_drain_mentions", lambda _db: 0)
 
     # A restart after today's pull: the start-up check reads no mentions.
     assert worker._drain(reap=True, catch_up=True) == 0
@@ -73,7 +95,7 @@ def test_a_recent_pull_skips_the_catch_up_unless_forced(monkeypatch):
     assert pulled == ["pulled"]
 
 
-def test_a_failing_catch_up_leaves_the_rest_of_the_pass(monkeypatch):
+def test_a_failing_catch_up_leaves_the_rest_of_the_pass(idle, monkeypatch):
     captured: list[BaseException | None] = []
 
     def broken(_db):
@@ -82,21 +104,18 @@ def test_a_failing_catch_up_leaves_the_rest_of_the_pass(monkeypatch):
     monkeypatch.setattr(worker.bot, "is_configured", lambda: True)
     monkeypatch.setattr(worker.bot, "catch_up_due", lambda _db: True)
     monkeypatch.setattr(worker.bot, "catch_up", broken)
-    monkeypatch.setattr(worker, "drain_notification_emails", lambda _db: 0)
-    monkeypatch.setattr(worker, "_drain_mentions", lambda _db: 1)
+    monkeypatch.setattr(worker.bot, "drain_mentions", _mentions(1))
     monkeypatch.setattr(worker.sentry_sdk, "capture_exception", lambda: captured.append(None))
 
     assert worker._drain(reap=True, catch_up=True) == 1
     assert len(captured) == 1
 
 
-def test_hourly_tick_runs_and_isolates_all_three_reapers(monkeypatch):
+def test_hourly_tick_runs_and_isolates_all_three_reapers(idle, monkeypatch):
     reaped: list[str] = []
     captured: list[BaseException | None] = []
 
-    monkeypatch.setattr(worker.bot, "is_configured", lambda: False)
-    monkeypatch.setattr(worker, "drain_notification_emails", lambda _db: 0)
-    monkeypatch.setattr(worker, "_drain_mentions", lambda _db: 1)
+    monkeypatch.setattr(worker.bot, "drain_mentions", _mentions(1))
     monkeypatch.setattr(worker, "reap_expired_uploads", lambda _db: reaped.append("uploads") or 4)
     monkeypatch.setattr(
         worker,
@@ -127,7 +146,7 @@ def test_hourly_tick_runs_and_isolates_all_three_reapers(monkeypatch):
     assert reaped == ["reset_tokens", "pending_registrations"]
 
 
-def test_the_loop_checks_the_catch_up_at_start_hourly_and_at_the_slot_only(monkeypatch):
+def test_the_loop_checks_the_catch_up_at_start_hourly_and_at_the_slot_only(idle, monkeypatch):
     checked: list[datetime] = []
     clock = [datetime(2026, 11, 10, 11, 58, 30, tzinfo=UTC)]
 
@@ -137,11 +156,6 @@ def test_the_loop_checks_the_catch_up_at_start_hourly_and_at_the_slot_only(monke
 
     monkeypatch.setattr(worker.bot, "is_configured", lambda: True)
     monkeypatch.setattr(worker.bot, "catch_up_due", due)
-    monkeypatch.setattr(worker, "reap_expired_uploads", lambda _db: 0)
-    monkeypatch.setattr(worker, "reap_password_reset_tokens", lambda _db: {})
-    monkeypatch.setattr(worker, "reap_pending_registrations", lambda _db: {})
-    monkeypatch.setattr(worker, "drain_notification_emails", lambda _db: 0)
-    monkeypatch.setattr(worker, "_drain_mentions", lambda _db: 0)
 
     cadence = worker._Cadence(clock[0])
     # One pass every 5 seconds, as an idle worker runs, until 12:01.
@@ -176,31 +190,22 @@ def test_the_cadence_reaps_hourly_and_checks_at_the_next_slot():
     assert step(datetime(2026, 11, 10, 12, 0, 5, tzinfo=UTC)) == (False, False)
 
 
-def test_run_worker_once_includes_archives(monkeypatch):
-    seen: dict[str, object] = {}
+def test_run_worker_once_reaps_forces_the_catch_up_and_drains_archives(idle, monkeypatch):
+    reaped: list[str] = []
 
-    def fake_drain(**kwargs):
-        seen.update(kwargs)
-        return 3
+    monkeypatch.setattr(worker, "reap_expired_uploads", lambda _db: reaped.append("uploads") or 0)
+    monkeypatch.setattr(worker.bot, "is_configured", lambda: True)
+    monkeypatch.setattr(worker.bot, "catch_up_due", lambda _db: False)
+    monkeypatch.setattr(
+        worker.bot, "catch_up", lambda _db: worker.bot.BotRunOutcome(mentions_seen=2, queued=2)
+    )
+    monkeypatch.setattr(worker, "run_archive_jobs", lambda _db, **_kw: 1)
 
-    monkeypatch.setattr(worker, "_drain", fake_drain)
     assert worker.run_worker(once=True) == 3
-    assert seen == {
-        "reap": True,
-        "catch_up": True,
-        "force_catch_up": True,
-        "include_archives": True,
-    }
+    assert reaped == ["uploads"]
 
 
-def test_run_worker_runs_archive_jobs_without_blocking_fast_queues(monkeypatch):
-    class _DummySession:
-        def rollback(self) -> None:
-            pass
-
-        def close(self) -> None:
-            pass
-
+def test_run_worker_runs_archive_jobs_without_blocking_fast_queues(idle, monkeypatch):
     archive_started = threading.Event()
     release_archive = threading.Event()
     stop = threading.Event()
@@ -222,12 +227,7 @@ def test_run_worker_runs_archive_jobs_without_blocking_fast_queues(monkeypatch):
     monkeypatch.setattr(worker, "SessionLocal", _DummySession)
     monkeypatch.setattr(worker, "_IDLE_SLEEP_SECONDS", 0.01)
     monkeypatch.setattr(worker, "run_archive_jobs", slow_archive)
-    monkeypatch.setattr(worker, "reap_expired_uploads", lambda _db: 0)
-    monkeypatch.setattr(worker, "reap_password_reset_tokens", lambda _db: {})
-    monkeypatch.setattr(worker, "reap_pending_registrations", lambda _db: {})
-    monkeypatch.setattr(worker.bot, "is_configured", lambda: False)
     monkeypatch.setattr(worker, "drain_notification_emails", fast_emails)
-    monkeypatch.setattr(worker, "_drain_mentions", lambda _db: 0)
 
     worker.run_worker(once=False, stop=stop)
 
@@ -236,13 +236,6 @@ def test_run_worker_runs_archive_jobs_without_blocking_fast_queues(monkeypatch):
 
 
 def test_run_worker_does_not_advance_cadence_when_drain_fails(monkeypatch):
-    class _DummySession:
-        def rollback(self) -> None:
-            pass
-
-        def close(self) -> None:
-            pass
-
     stop = threading.Event()
     calls: list[tuple[bool, bool]] = []
 
@@ -266,10 +259,6 @@ def test_run_worker_does_not_advance_cadence_when_drain_fails(monkeypatch):
 
 
 def test_archive_worker_loop_forwards_stop_event(monkeypatch):
-    class _DummySession:
-        def close(self) -> None:
-            pass
-
     stop = threading.Event()
     seen_stops: list[threading.Event | None] = []
 

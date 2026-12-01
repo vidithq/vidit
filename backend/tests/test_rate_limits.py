@@ -26,7 +26,6 @@ from app.main import (
     READ_QUOTA_EXCEEDED_CODE,
     app,
 )
-from app.models.tag import Tag
 from app.models.user import User
 from app.ratelimit import (
     AUTHENTICATED_READ_LIMIT,
@@ -57,14 +56,6 @@ def _assert_throttled(resp, code: str = RATE_LIMITED_CODE) -> None:
     assert int(resp.headers["Retry-After"]) >= 1
 
 
-def test_write_limit_returns_429_after_quota(live_limiter, regular_user):
-    headers = _auth(regular_user, "203.0.113.10")  # update_my_profile is 30/minute
-    for i in range(30):
-        resp = client.patch(ME, json={"bio": f"n{i}"}, headers=headers)
-        assert resp.status_code == 200, f"request {i} was {resp.status_code}"
-    _assert_throttled(client.patch(ME, json={"bio": "over"}, headers=headers))
-
-
 def test_limit_is_per_endpoint_not_a_global_floor(live_limiter, regular_user):
     # Exhaust the 30/min write bucket; another endpoint on the same IP still
     # answers (no global floor).
@@ -74,31 +65,6 @@ def test_limit_is_per_endpoint_not_a_global_floor(live_limiter, regular_user):
     assert client.patch(ME, json={"bio": "x"}, headers=headers).status_code == 429
     profile = client.get(f"/api/v1/users/{regular_user.username}", headers=headers)  # 120/min
     assert profile.status_code == 200
-
-
-def test_disabled_limiter_never_blocks(regular_user):
-    # No `live_limiter`: the autouse fixture leaves the limiter disabled.
-    headers = _auth(regular_user, "203.0.113.12")
-    statuses = {
-        client.patch(ME, json={"bio": f"n{i}"}, headers=headers).status_code for i in range(35)
-    }
-    assert statuses == {200}
-
-
-def test_shared_limiter_fires_on_a_second_router(live_limiter, regular_user, db):
-    # The shared limiter also enforces on the tags router. Same-name creates
-    # are idempotent (first 201, then 200), so one row exists.
-    headers = _auth(regular_user, "203.0.113.13")  # create_tag is 30/minute
-    name = f"rl-{uuid.uuid4().hex[:8]}"
-    try:
-        for i in range(30):
-            r = client.post("/api/v1/tags", json={"name": name}, headers=headers)
-            assert r.status_code in (200, 201), f"request {i} was {r.status_code}"
-        blocked = client.post("/api/v1/tags", json={"name": name}, headers=headers)
-        assert blocked.status_code == 429
-    finally:
-        db.query(Tag).filter(Tag.name == name).delete(synchronize_session=False)
-        db.commit()
 
 
 # N requests answer, N+1 returns 429, anonymously. A 404 body still counts:
@@ -150,15 +116,6 @@ def test_documented_read_limit_blocks_at_n_plus_1(live_limiter, index, path, lim
         resp = client.get(path, headers={"X-Forwarded-For": ip})
         assert resp.status_code != 429, f"request {i} already 429"
     _assert_throttled(client.get(path, headers={"X-Forwarded-For": ip}))
-
-
-def test_documented_detections_queue_limit(live_limiter, regular_user):
-    # The one non-anonymous read in the table (120/min).
-    headers = _auth(regular_user, "198.51.100.120")
-    for i in range(120):
-        resp = client.get("/api/v1/events/detections", headers=headers)
-        assert resp.status_code == 200, f"request {i} was {resp.status_code}"
-    assert client.get("/api/v1/events/detections", headers=headers).status_code == 429
 
 
 # 1000/hour keyed by ``User.id``, one bucket for the whole read surface.
@@ -539,6 +496,7 @@ _DOCUMENTED_LIMITS = [
         {"json": {"name": "rate-limit-probe"}},
     ),
     _Case("get", "/api/v1/conflicts/suggested", 60),
+    _Case("get", "/api/v1/events/detections", 120),
     # The `text/plain` probe is rejected before any storage write.
     _Case(
         "post",

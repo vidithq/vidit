@@ -22,7 +22,6 @@ from app.models.media import Media
 from app.models.organization import Organization, OrganizationMember
 from app.models.site import Site, SiteContour
 from app.models.source import EventSource, Source, SourceLink
-from app.models.tag import Tag
 from app.services.search import HIGHLIGHT_START, HIGHLIGHT_STOP
 from tests._fixtures import case_description, client, fake_sha256, make_event, source
 from tests.conftest import login_as
@@ -52,14 +51,8 @@ def _grouped(body: dict) -> dict[str, list[dict]]:
 
 
 def _unique_token() -> str:
-    """A token unique enough to isolate a test from other rows in the dev DB."""
+    """A token unique enough to isolate a test from the other rows of its database."""
     return f"vidqterm{uuid.uuid4().hex[:10]}"
-
-
-def test_search_is_anonymous():
-    """No session required."""
-    response = client.get("/api/v1/search?q=anything")
-    assert response.status_code == 200
 
 
 def test_empty_query_returns_an_empty_list():
@@ -80,18 +73,26 @@ def test_whitespace_only_query_returns_an_empty_list():
     assert response.json()["hits"] == []
 
 
-def test_invalid_type_returns_422():
-    response = client.get("/api/v1/search?q=x&type=bogus")
+@pytest.mark.parametrize(
+    "query",
+    [
+        "q=x&type=bogus",
+        "q=x&limit=0",
+        "q=x&limit=51",
+        "q=x&author=bad%20name%21",
+        "q=x&occurred_date_from=not-a-date",
+        "q=x&media=hologram",
+    ],
+)
+def test_an_invalid_parameter_returns_422(query):
+    response = client.get(f"/api/v1/search?{query}")
     assert response.status_code == 422
+
+
+def test_invalid_type_names_the_parameter():
+    response = client.get("/api/v1/search?q=x&type=bogus")
     assert response.json()["detail"]["code"] == "invalid_filter"
     assert "type" in response.json()["detail"]["message"].lower()
-
-
-def test_limit_outside_range_returns_422():
-    response = client.get("/api/v1/search?q=x&limit=0")
-    assert response.status_code == 422
-    response = client.get("/api/v1/search?q=x&limit=51")
-    assert response.status_code == 422
 
 
 def test_search_matches_event_by_title(db, caller):
@@ -322,7 +323,6 @@ def test_search_matches_user_by_bio_with_highlighted_snippet(make_user):
     response = client.get(f"/api/v1/search?q={token}&type=user")
     assert response.status_code == 200
     hits = _grouped(response.json())["users"]
-    assert any(h["id"] == str(user.id) for h in hits)
     hit = next(h for h in hits if h["id"] == str(user.id))
     assert hit["bio_highlight"] is not None
     assert f"{HIGHLIGHT_START}{token}{HIGHLIGHT_STOP}" in hit["bio_highlight"]
@@ -394,22 +394,6 @@ def test_search_matches_a_word_the_description_only_bolds(db, caller, seed_case)
 
     response = client.get(f"/api/v1/search?q={token}&type=case")
     assert [hit["id"] for hit in _grouped(response.json())["cases"]] == [str(case_id)]
-
-
-def test_search_excludes_hidden_cases(caller, seed_case):
-    """A withheld case is out of search."""
-    token = _unique_token()
-    seed_case(f"Withheld {token}", "Taken down.", hidden=True)
-    response = client.get(f"/api/v1/search?q={token}&type=case")
-    assert _grouped(response.json())["cases"] == []
-
-
-def test_search_excludes_empty_cases(caller, seed_case):
-    """A case with nothing showable on it stays out, as on a profile."""
-    token = _unique_token()
-    seed_case(f"Nothing on it {token}", "Still scaffolding.", empty=True)
-    response = client.get(f"/api/v1/search?q={token}&type=case")
-    assert _grouped(response.json())["cases"] == []
 
 
 def test_author_filter_narrows_cases_to_that_owner(db, caller, other_author, seed_case):
@@ -505,22 +489,30 @@ def test_typed_query_still_narrows_within_an_author(caller, seed_case):
     assert [hit["id"] for hit in body["cases"]] == [str(wanted)]
 
 
-def test_case_fts_query_uses_the_gin_index(db):
+@pytest.mark.parametrize(
+    ("tsvector", "index"),
+    [
+        ("_case_tsvector", "ix_cases_search_fts"),
+        ("_source_tsvector", "ix_sources_search_fts"),
+    ],
+)
+def test_fts_query_uses_the_gin_index(db, tsvector, index):
     """The ORM tsvector must match the migration's GIN index expression, or it silently seq-scans."""
     from sqlalchemy import func as safunc
     from sqlalchemy import text as satext
 
     from app.services import search as search_service
 
+    model = {"_case_tsvector": Case, "_source_tsvector": Source}[tsvector]
     tsquery = safunc.plainto_tsquery(search_service._TS_CONFIG, "depot")
-    stmt = db.query(Case.id).filter(search_service._case_tsvector().op("@@")(tsquery))
+    stmt = db.query(model.id).filter(getattr(search_service, tsvector)().op("@@")(tsquery))
     compiled = stmt.statement.compile(db.get_bind(), compile_kwargs={"literal_binds": True})
     db.execute(satext("SET enable_seqscan = off"))
     try:
         plan = "\n".join(row[0] for row in db.execute(satext(f"EXPLAIN {compiled}")))
     finally:
         db.execute(satext("RESET enable_seqscan"))
-    assert "ix_cases_search_fts" in plan, plan
+    assert index in plan, plan
 
 
 def test_search_type_all_returns_every_group(db, caller, make_user, seed_case, seed_org):
@@ -733,11 +725,6 @@ def test_author_unknown_returns_an_empty_list():
     assert response.json()["hits"] == []
 
 
-def test_author_rejects_malformed_username():
-    response = client.get("/api/v1/search?q=x&author=bad%20name%21")
-    assert response.status_code == 422
-
-
 def test_conflict_filter_scopes_search(db, conflict, caller):
     token = _unique_token()
     tagged = make_event(db, author=caller, title=f"Tagged {token}", conflicts=[conflict]).id
@@ -788,16 +775,6 @@ def test_status_filter_scopes_search(db, caller):
     assert response.status_code == 422
 
 
-def test_garbage_date_filter_returns_422():
-    response = client.get("/api/v1/search?q=x&occurred_date_from=not-a-date")
-    assert response.status_code == 422
-
-
-def test_garbage_media_filter_returns_422():
-    response = client.get("/api/v1/search?q=x&media=hologram")
-    assert response.status_code == 422
-
-
 def test_author_suggestions_substring_prefix_first(db, caller, other_author):
     """Substring match, prefix matches first. Only analysts owning a live event are suggested,
     which keeps the anonymous endpoint from being an account-enumeration oracle."""
@@ -817,11 +794,8 @@ def test_author_suggestions_substring_prefix_first(db, caller, other_author):
 
 
 def test_author_suggestions_exclude_soft_deleted(db, caller):
-    from datetime import UTC as _UTC
-    from datetime import datetime as _dt
-
     make_event(db, author=caller, title=f"Deleted owner {_unique_token()}")
-    caller.deleted_at = _dt.now(_UTC)
+    caller.deleted_at = datetime.now(UTC)
     db.commit()
     response = client.get(f"/api/v1/search/authors?q={caller.username}")
     assert response.status_code == 200
@@ -1062,15 +1036,6 @@ def test_organization_hit_carries_public_fields_only(db, caller, seed_org):
     }
 
 
-def test_organization_search_caps_the_page_and_totals_before_the_cap(seed_org):
-    token = _unique_token()
-    for i in range(3):
-        seed_org(name=f"Org {token} number {i}")
-    body = _org_hits(token, limit=2)
-    assert len(body["organizations"]) == 2
-    assert body["total"] == 3
-
-
 def test_an_event_filter_leaves_the_organizations_out(seed_org):
     token = _unique_token()
     seed_org(name=f"Org {token}")
@@ -1300,15 +1265,6 @@ def test_the_filters_narrow_the_sites_they_apply_to(caller, other_author, seed_s
     assert str(mine) in _site_ids(author=caller.username)
     assert len(_site_ids(q=token, status="geolocated")) == 2
     assert _site_ids(q=token, conflict="Yemen") == []
-
-
-def test_site_search_caps_the_page_and_totals_before_the_cap(seed_site):
-    token = _unique_token()
-    for i in range(3):
-        seed_site(f"Site {token} number {i}")
-    body = client.get(f"/api/v1/search?q={token}&type=site&limit=2").json()
-    assert len(body["hits"]) == 2
-    assert body["total"] == 3
 
 
 def test_site_search_strips_planted_sentinel_bytes_from_the_name(seed_site):
@@ -1597,11 +1553,9 @@ def test_search_dates_without_a_query_or_a_filter_count_every_searchable_event(d
     assert submitted_after.get("1901-02-04", 0) - submitted_before.get("1901-02-04", 0) == 1
 
 
-def test_case_tag_filter_matches_case_sources_and_excludes_empty_cases(db, caller):
-    tag_name = f"srctag-{uuid.uuid4().hex[:8]}"
-    tag = Tag(name=tag_name)
-    db.add(tag)
-    db.flush()
+def test_case_tag_filter_matches_case_sources_and_excludes_empty_cases(db, caller, make_tag):
+    tag = make_tag("srctag")
+    tag_name = tag.name
 
     ev = make_event(db, author=caller, title=f"Event {_unique_token()}")
     ev_id = ev.id

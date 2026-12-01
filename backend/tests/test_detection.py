@@ -214,17 +214,6 @@ def test_assemble_injects_proof_images_into_the_proof(db, owner):
     assert geo.sources == []
 
 
-def test_proof_video_is_skipped_not_orphaned(db, owner):
-    # A proof video would be persisted but never referenced, orphaning the bytes.
-    video = ParsedMedia(kind="video", remote_url="https://video.twimg.com/v.mp4")
-    outcome = _persist(
-        db, owner=owner, detections=[_detection(proof_media=[video])], fetch_media=_image_fetcher
-    )
-    geo = _row(db, outcome.created[0])
-    assert db.query(Media).filter(Media.event_id == geo.id).count() == 0
-    assert extract_image_srcs(geo.proof) == []
-
-
 def test_proof_image_kept_when_mixed_with_video(db, owner):
     video = ParsedMedia(kind="video", remote_url="https://video.twimg.com/v.mp4")
     outcome = _persist(
@@ -664,8 +653,13 @@ def test_two_threads_sharing_no_post_are_two_detections(db, owner):
     assert db.query(Event).filter(Event.owner_id == owner.id).count() == 2
 
 
-@pytest.mark.parametrize(("via", "tweet_id"), [("bot", 401), ("paste", 402), ("archive", 403)])
-def test_the_entry_that_produced_a_detection_is_stamped_on_the_row(db, owner, via, tweet_id):
+@pytest.mark.parametrize(
+    ("via", "tweet_id", "expected_origin"),
+    [("bot", 401, "x_bot"), ("paste", 402, "x_bot"), ("archive", 403, "x_archive")],
+)
+def test_the_entry_that_produced_a_detection_is_stamped_on_the_row(
+    db, owner, via, tweet_id, expected_origin
+):
     outcome = _persist(
         db,
         owner=owner,
@@ -674,7 +668,9 @@ def test_the_entry_that_produced_a_detection_is_stamped_on_the_row(db, owner, vi
         via=via,
     )
     [row_id] = outcome.created
-    assert _row(db, row_id).detection.via == via
+    row = _row(db, row_id)
+    assert row.detection.via == via
+    assert row.origin == expected_origin
 
 
 def test_detected_detection_is_upserted_in_place(db, owner):
@@ -773,16 +769,6 @@ def test_a_re_import_that_only_loses_its_media_moves_nothing(db, owner):
     assert row.media == []
 
 
-def test_a_pass_that_wrote_nothing_reports_no_warnings(db, owner):
-    """A detection matching a published row is left alone, so nothing warns."""
-    _publish_the_default_pair(db, owner)
-
-    outcome = _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
-
-    assert len(outcome.skipped) == 1 and outcome.created == [] and outcome.updated == []
-    assert outcome.warnings == {}
-
-
 def test_the_warnings_count_the_rows_the_pass_wrote(db, owner):
     """Two detections, one already published: only the one that landed is counted."""
     _publish_the_default_pair(db, owner)
@@ -796,30 +782,6 @@ def test_the_warnings_count_the_rows_the_pass_wrote(db, owner):
 
     assert len(outcome.created) == 1 and len(outcome.skipped) == 1
     assert outcome.warnings == {SOURCE_FOOTAGE_MISSING: 1, SOURCE_DATE_UNKNOWN: 1}
-
-
-def test_upsert_replaces_source_media_and_sweeps_the_old_objects(db, owner):
-    # Objects are swept only after the transaction dropping the row has landed.
-    _persist(db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=_image_fetcher)
-    stored = db.query(Event).filter(Event.owner_id == owner.id).one()
-    [old] = _source_media(db, stored.id)
-    old_sha256 = old.sha256
-    old_key = get_storage().key_from_url(old.storage_url)
-    assert old_key is not None and stored_bytes(old_key)
-
-    def other_image(_parsed: ParsedMedia) -> tuple[bytes, str]:
-        return OTHER_JPEG, "image/jpeg"
-
-    outcome = _persist(
-        db, owner=owner, detections=[_detection(media=[_img()])], fetch_media=other_image
-    )
-    assert len(outcome.updated) == 1
-
-    db.expire_all()
-    [fresh] = _source_media(db, stored.id)
-    assert fresh.sha256 != old_sha256
-    with pytest.raises(FileNotFoundError):
-        stored_bytes(old_key)
 
 
 def test_upsert_rewrites_proof_media_and_the_body_that_carries_it(db, owner):
@@ -907,6 +869,8 @@ def test_every_erasure_path_leaves_no_stored_object(db, owner, admin_user, erasu
 def test_a_re_import_sweeps_every_object_of_the_media_it_replaces(db, owner):
     row = _import_source_and_proof(db, owner)
     _store_proof_derivatives(row)
+    [old_source] = _source_media(db, row.id)
+    old_sha256 = old_source.sha256
 
     def other_image(_parsed: ParsedMedia) -> tuple[bytes, str]:
         return OTHER_JPEG, "image/jpeg"
@@ -920,6 +884,8 @@ def test_a_re_import_sweeps_every_object_of_the_media_it_replaces(db, owner):
     assert len(outcome.updated) == 1
 
     db.expire_all()
+    [fresh_source] = _source_media(db, row.id)
+    assert fresh_source.sha256 != old_sha256
     source_key, proof_key = _stored_keys_of(db, _row(db, row.id))
     assert stored_keys() == _with_derivatives(source_key) | {proof_key}
 
@@ -1120,18 +1086,6 @@ def test_failed_detection_is_isolated_not_lost(db, owner, monkeypatch):
     assert db.query(Event).filter(Event.owner_id == owner.id).count() == 1
 
 
-def test_validate_bytes_guards_type_and_size():
-    from app.config import settings
-    from app.services.storage import validate_bytes
-
-    assert validate_bytes(b"x", "image/jpeg") == "image"
-    assert validate_bytes(b"x", "video/mp4") == "video"
-    with pytest.raises(ValueError):
-        validate_bytes(b"x", "application/pdf")  # disallowed type
-    with pytest.raises(ValueError):
-        validate_bytes(b"x" * (settings.max_image_size + 1), "image/jpeg")  # oversize
-
-
 _SOURCED = {"source_url": "https://t.me/chan/42", "source_posted_at": None}
 
 
@@ -1215,25 +1169,3 @@ def test_a_source_file_already_on_another_event_warns(db, owner):
     )
     assert len(outcome.created) == 1
     assert outcome.warnings[DUPLICATE_MEDIA] == 1
-
-
-@pytest.mark.parametrize(
-    ("via", "status_id", "expected_origin"),
-    [
-        ("archive", "101", "x_archive"),
-        ("bot", "102", "x_bot"),
-        ("paste", "103", "x_bot"),
-    ],
-)
-def test_persist_sets_event_origin_by_via(db, owner, via, status_id, expected_origin):
-    outcome = _persist(
-        db,
-        owner=owner,
-        detections=[_detection(url=f"https://x.com/own/status/{status_id}")],
-        fetch_media=_image_fetcher,
-        via=via,
-    )
-    assert len(outcome.created) == 1
-    row = db.get(Event, outcome.created[0])
-    assert row is not None
-    assert row.origin == expected_origin

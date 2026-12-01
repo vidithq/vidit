@@ -11,13 +11,20 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import or_
 
 import app.services.bot as bot_service
 from app.config import settings
-from app.models.bot_mention import BotCatchUpCursor, BotMention
+from app.models.bot_mention import BotMention
 from app.services.bot import catch_up, drain_mentions
-from tests._fixtures import BOT_USER_ID, client, syndication_client, write_client
+from tests._fixtures import (
+    BOT_USER_ID,
+    bot_settings,
+    clear_bot_state,
+    client,
+    mentions_response,
+    syndication_client,
+    write_client,
+)
 
 WEBHOOK_PATH = "/api/v1/webhooks/x"
 CONSUMER_SECRET = "test-consumer-secret"
@@ -137,20 +144,14 @@ def _queued_mentions(db) -> list[dict]:
 
 def _drain(db):
     posted: list[dict[str, object]] = []
-    liked: list[dict[str, object]] = []
-    with syndication_client(BODIES) as syn, write_client(posted, liked, "888") as write:
+    with syndication_client(BODIES) as syn, write_client(posted, "888") as write:
         outcome = drain_mentions(db, syndication_client=syn, x_write_client=write)
-    return outcome, posted, liked
+    return outcome, posted
 
 
 @pytest.fixture(autouse=True)
 def _webhook_settings(monkeypatch):
-    monkeypatch.setattr(settings, "x_bot_bearer_token", "tok")
-    monkeypatch.setattr(settings, "x_bot_user_id", BOT_USER_ID)
-    monkeypatch.setattr(settings, "x_api_consumer_key", "ck")
-    monkeypatch.setattr(settings, "x_api_consumer_secret", CONSUMER_SECRET)
-    monkeypatch.setattr(settings, "x_bot_access_token", "at")
-    monkeypatch.setattr(settings, "x_bot_access_token_secret", "ats")
+    bot_settings(monkeypatch, consumer_secret=CONSUMER_SECRET)
 
 
 @pytest.fixture
@@ -160,18 +161,8 @@ def linked_owner(make_user):
 
 @pytest.fixture(autouse=True)
 def _cleanup():
-    from app.database import SessionLocal
-
     yield
-    session = SessionLocal()
-    try:
-        session.query(BotCatchUpCursor).delete(synchronize_session=False)
-        session.query(BotMention).filter(
-            or_(BotMention.mention_post_id.in_(list(BODIES)), BotMention.status != "done")
-        ).delete(synchronize_session=False)
-        session.commit()
-    finally:
-        session.close()
+    clear_bot_state(BODIES, unfinished=True)
 
 
 # ── CRC challenge ──────────────────────────────────────────────────────────
@@ -212,32 +203,27 @@ def test_post_with_valid_signature_queues(db, monkeypatch):
     assert mention["author_handle"] == HANDLE
 
 
-def test_post_with_bad_signature_is_401_and_queues_nothing(db):
-    body = {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(COORD_ID)]}
-    resp = _post_payload(body, signature="sha256=" + base64.b64encode(b"0" * 32).decode())
+@pytest.mark.parametrize(
+    "signature",
+    [
+        "sha256=" + base64.b64encode(b"0" * 32).decode(),
+        None,
+        # Must mismatch cleanly, not 500 out of compare_digest. Sent as latin-1
+        # bytes because the client refuses a non-ASCII str.
+        "sha256=écorché".encode("latin-1"),
+    ],
+    ids=["bad", "missing", "non-ascii"],
+)
+def test_a_post_without_a_valid_signature_is_401_and_queues_nothing(db, signature):
+    body = json.dumps(
+        {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(COORD_ID)]}
+    ).encode()
+    headers: dict[str, str | bytes] = {"content-type": "application/json"}
+    if signature is not None:
+        headers["x-twitter-webhooks-signature"] = signature
+    resp = client.post(WEBHOOK_PATH, content=body, headers=headers)
     assert resp.status_code == 401
     assert _queued_mentions(db) == []
-
-
-def test_post_with_missing_signature_is_401(db):
-    body = json.dumps({"for_user_id": BOT_USER_ID}).encode()
-    resp = client.post(WEBHOOK_PATH, content=body, headers={"content-type": "application/json"})
-    assert resp.status_code == 401
-
-
-def test_post_with_non_ascii_signature_is_401(db):
-    # Must mismatch cleanly, not 500 out of compare_digest. Sent as latin-1
-    # bytes because the client refuses a non-ASCII str.
-    body = json.dumps({"for_user_id": BOT_USER_ID}).encode()
-    resp = client.post(
-        WEBHOOK_PATH,
-        content=body,
-        headers={
-            "content-type": "application/json",
-            "x-twitter-webhooks-signature": "sha256=écorché".encode("latin-1"),
-        },
-    )
-    assert resp.status_code == 401
 
 
 def test_post_with_oversized_body_is_413(db):
@@ -408,10 +394,9 @@ def test_drain_creates_detection_and_replies(db, linked_owner):
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(COORD_ID)]}
     )
 
-    outcome, posted, liked = _drain(db)
+    outcome, posted = _drain(db)
 
     assert outcome.created_event_count == 1
-    assert liked == []  # the like ack is gone: the reply is the only gesture
     (payload,) = posted
     assert payload["reply"] == {"in_reply_to_tweet_id": COORD_ID}
     ledger = db.query(BotMention).filter(BotMention.mention_post_id == COORD_ID).one()
@@ -426,10 +411,9 @@ def test_drain_failure_path_posts_the_diagnosis_to_linked_author(db, linked_owne
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(BARE_ID)]}
     )
 
-    outcome, posted, liked = _drain(db)
+    outcome, posted = _drain(db)
 
     assert outcome.outcomes["no_detection"] == 1
-    assert liked == []
     (payload,) = posted
     text = payload["text"]
     assert isinstance(text, str)
@@ -444,11 +428,10 @@ def test_drain_unlinked_author_is_fully_silent(db):
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(COORD_ID)]}
     )
 
-    outcome, posted, liked = _drain(db)
+    outcome, posted = _drain(db)
 
     assert outcome.outcomes["no_account"] == 1
     assert posted == []
-    assert liked == []
     ledger = db.query(BotMention).filter(BotMention.mention_post_id == COORD_ID).one()
     assert ledger.outcome == "no_account"
 
@@ -460,20 +443,15 @@ def test_webhook_then_catch_up_queues_nothing_new(db, linked_owner):
     _drain(db)
 
     def poll_handler(_req: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "data": [{"id": COORD_ID, "author_id": "u1", "text": BODIES[COORD_ID]["text"]}],
-                "includes": {"users": [{"id": "u1", "username": HANDLE}]},
-                "meta": {},
-            },
+        return mentions_response(
+            [{"id": COORD_ID, "author_id": "u1", "text": BODIES[COORD_ID]["text"]}], {"u1": HANDLE}
         )
 
     with httpx.Client(transport=httpx.MockTransport(poll_handler)) as read:
         outcome = catch_up(db, x_read_client=read)
 
     assert (outcome.mentions_seen, outcome.queued) == (1, 0)
-    drained, posted, _ = _drain(db)
+    drained, posted = _drain(db)
     assert drained.mentions_processed == 0 and posted == []
     assert db.query(BotMention).filter(BotMention.mention_post_id == COORD_ID).count() == 1
 
@@ -485,22 +463,22 @@ def test_a_redelivery_queues_the_mention_once(db):
     assert len(_queued_mentions(db)) == 1
 
 
-def test_poison_row_lands_failed_after_attempt_budget(db):
-    # A row whose attempts budget is already spent is buried, not retried.
-    row = BotMention(
-        mention_post_id=_POISON_ID,
-        author_x_handle=HANDLE,
-        payload={"nonsense": True},
-        attempt_count=3,
+def test_a_mention_past_its_attempt_budget_lands_failed_unprocessed(db, linked_owner):
+    # A valid mention: only the attempt budget can keep it from the pipeline.
+    _post_payload(
+        {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(COORD_ID)]}
     )
-    db.add(row)
+    row = db.query(BotMention).filter(BotMention.mention_post_id == COORD_ID).one()
+    row.attempt_count = 3
     db.commit()
 
-    outcome, posted, liked = _drain(db)
+    outcome, posted = _drain(db)
 
-    assert outcome.mentions_processed == 0
+    assert (outcome.mentions_processed, outcome.created_event_count) == (0, 0)
+    assert posted == []
     db.refresh(row)
-    assert row.status == "failed"
+    assert (row.status, row.attempt_count, row.outcome) == ("failed", 3, None)
+    assert row.processed_at is not None
 
 
 def test_a_malformed_payload_lands_failed(db):
@@ -508,7 +486,7 @@ def test_a_malformed_payload_lands_failed(db):
     db.add(row)
     db.commit()
 
-    outcome, _, _ = _drain(db)
+    outcome, _ = _drain(db)
 
     assert outcome.mentions_processed == 0
     db.refresh(row)
@@ -525,7 +503,7 @@ def test_a_row_left_running_by_a_dead_worker_is_claimed_again(db, linked_owner):
     row.processed_at = datetime.now(UTC) - bot_service.STALE_RUNNING_AFTER - timedelta(minutes=1)
     db.commit()
 
-    outcome, _, _ = _drain(db)
+    outcome, _ = _drain(db)
 
     assert outcome.created_event_count == 1
     db.refresh(row)
@@ -575,18 +553,16 @@ def test_gesture_budget_spans_drain_passes(db, linked_owner, monkeypatch):
     _post_payload(
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(BARE_ID)]}
     )
-    _, posted, liked = _drain(db)
+    _, posted = _drain(db)
     assert len(posted) == 1  # the failure reply spent the reply budget
-    assert liked == []
 
     _post_payload(
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(BARE2_ID)]}
     )
-    outcome, posted, liked = _drain(db)
+    outcome, posted = _drain(db)
 
     assert outcome.outcomes["no_detection"] == 1  # the mention still processed
     assert posted == []  # but the hourly caps held across passes
-    assert liked == []
 
 
 @pytest.mark.parametrize("bad_id", ["not-a-number", "²³", str(2**63)])

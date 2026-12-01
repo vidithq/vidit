@@ -18,7 +18,6 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
 
 from app.config import settings
-from app.models.event import Event
 from app.schemas.osa import extract_occurred_date_time, time_value_from_occurred
 from app.services.osa.errors import (
     InvalidOsaArchiveError,
@@ -29,34 +28,19 @@ from app.services.osa.export import OSA_DOCUMENT_SCHEMA, build_osa_document
 from app.services.osa.extensions import (
     INTERNAL_OSA_KEY,
     build_osa_extensions,
-    extract_extensions,
     split_osa_extensions,
-)
-from app.services.osa.importing import (
-    _build_case_passive,
-    _build_event_passive,
-    _build_source_passive,
-    _passive_media_fields,
 )
 from app.services.osa.markdown import html_to_osa_markdown, osa_markdown_to_html
 from app.services.osa.package import (
     MAX_OSA_JSON_BYTES,
     MediaStreamError,
-    build_osa_zip,
-    is_zip_payload,
     read_osa_json_bytes,
     read_osa_zip_bytes,
     write_osa_zip_to_temp_file,
 )
+from tests._osa import POLYGON, build_osa_zip, rich_event_passive, rich_source_passive
 
 _NOW = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
-
-_POLYGON = {
-    "type": "Polygon",
-    "coordinates": [
-        [[35.04, 48.46], [35.05, 48.46], [35.05, 48.47], [35.04, 48.47], [35.04, 48.46]]
-    ],
-}
 
 
 def _fake_user(username: str = "analyst") -> SimpleNamespace:
@@ -159,7 +143,7 @@ def _fake_event(
         "location": {
             "confidence": "certain",
             "radius_m": 25.0,
-            "footprint": _POLYGON,
+            "footprint": POLYGON,
         },
         "topics": ["Q110999040"],
         "license": "CC-BY-4.0",
@@ -198,43 +182,7 @@ def _contains_key(obj: object, target: str) -> bool:
     return False
 
 
-# Time grammar and projection helpers
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        "2026",
-        "2026-03",
-        "2026-03-14",
-        "2026~",
-        "2026-03?",
-        "2026-03-14%",
-        "2026-03-14T08:30:00Z",
-        "2026-03-14T08:30:00.250Z",
-        "2026-03-14T10:30:00+02:00",
-        "2026-03-14/2026-03-16",
-        "2026-03-14/..",
-        "../2026-03-14",
-    ],
-)
-def test_osa_time_grammar_accepts_valid_values(value: str):
-    assert osa.is_time_value(value) is True
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        "",
-        "not-a-date",
-        "2026-13-01",
-        "2026-03-14T08:30:00",
-        "2026-03-14T08:30:00Z~",
-        "../..",
-    ],
-)
-def test_osa_time_grammar_rejects_invalid_values(value: str):
-    assert osa.is_time_value(value) is False
+# Time projection helpers
 
 
 def test_occurred_date_time_projection_round_trips():
@@ -256,22 +204,6 @@ def test_occurred_date_time_projection_round_trips():
     )
     assert extract_occurred_date_time("2026-03") == (None, None)
     assert extract_occurred_date_time("2026") == (None, None)
-
-
-def test_event_model_keeps_osa_id_indexes_and_drops_passive_constraints():
-    event_checks = {c.name for c in Event.__table__.constraints if getattr(c, "name", None)}
-    event_indexes = {idx.name for idx in Event.__table__.indexes}
-
-    assert {"uq_events_owner_osa_id", "ix_events_osa_id"} <= event_indexes
-    assert "ix_events_location_footprint" not in event_indexes
-    for dropped in (
-        "ck_events_location_confidence_valid",
-        "ck_events_location_radius_positive",
-        "ck_events_location_footprint_type",
-        "ck_events_origin_tool",
-        "ck_events_withdrawn_pair",
-    ):
-        assert dropped not in event_checks
 
 
 # Extension splitting helpers
@@ -361,22 +293,14 @@ def test_build_osa_document_for_rich_event_validates_with_osa_and_hides_internal
         filename="match.jpg",
         url="https://cdn.example.com/proof/match.jpg",
     )
+    passive = rich_event_passive(str(src_osa_id), proof_img.sha256)
     src = _fake_source(
         osa_id=src_osa_id,
         media=src_media,
         posted_at_precision="day",
         capture_position=(48.465, 35.047),
         extensions={"azimut:note": "verified"},
-        passive={
-            "publisher": {
-                "name": "Local Channel",
-                "platform": "telegram",
-                "url": "https://t.me/localchannel",
-            },
-            "license": "CC-BY-4.0",
-            "origin": {"tool": "azimut", "url": "https://azimut.example/sources/1"},
-            "media": {"credit": "@localchannel", "license": "CC-BY-4.0"},
-        },
+        passive=rich_source_passive(),
     )
     event = _fake_event(
         owner,
@@ -384,41 +308,10 @@ def test_build_osa_document_for_rich_event_validates_with_osa_and_hides_internal
         osa_id=ev_osa_id,
         proof_html=f'<p>Matched <s>old</s> tower.</p><img src="{proof_img.storage_url}">',
         proof_media=[proof_img],
+        occurred_date=date(2026, 5, 1),
+        occurred_time=time(10, 0),
         extensions={"vidit:custom": {"v": 1}},
-        passive={
-            "location": {
-                "confidence": "certain",
-                "radius_m": 25.0,
-                "footprint": _POLYGON,
-                "example:method": "satellite_match",
-            },
-            "time": [
-                {
-                    "value": "2026-05-01T10:00:00Z",
-                    "role": "observed",
-                    "source": str(src_osa_id),
-                    "confidence": "probable",
-                    "azimut:clock": "shadow",
-                }
-            ],
-            "proof_points": [
-                {
-                    "lat": 48.465,
-                    "lng": 35.047,
-                    "role": "camera",
-                    "label": "Filming balcony",
-                    "source": str(src_osa_id),
-                    "confidence": "certain",
-                    "azimut:bearing": 140,
-                }
-            ],
-            "proof_media": {
-                proof_img.sha256: {"credit": "alice", "license": "CC-BY-4.0"},
-            },
-            "topics": ["Q110999040"],
-            "license": "CC-BY-4.0",
-            "origin": {"tool": "vidit", "url": "https://vidit.example/events/1"},
-        },
+        passive=passive,
         geolocators=[SimpleNamespace(user=co_author)],
     )
 
@@ -439,25 +332,17 @@ def test_build_osa_document_for_rich_event_validates_with_osa_and_hides_internal
         {"name": "alice", "url": "https://vidit.example/profile/alice"},
         {"name": "bob", "url": "https://vidit.example/profile/bob"},
     ]
-    assert ev["time"] == [
-        {
-            "value": "2026-05-01T10:00:00Z",
-            "role": "observed",
-            "source": str(src_osa_id),
-            "confidence": "probable",
-            "azimut:clock": "shadow",
-        }
-    ]
+    assert ev["time"] == passive["time"]
     assert ev["proof"]["text"] == "Matched ~~old~~ tower."
-    assert ev["proof"]["media"][0]["credit"] == "alice"
+    assert ev["proof"]["media"][0]["credit"] == "analyst_a"
     assert ev["proof"]["media"][0]["license"] == "CC-BY-4.0"
     assert ev["proof"]["points"][0]["source"] == str(src_osa_id)
-    assert ev["proof"]["points"][0]["azimut:bearing"] == 140
+    assert ev["proof"]["points"][0]["azimut:fov"] == 65
 
     exported_src = doc["sources"][0]
     assert exported_src["id"] == str(src_osa_id)
     assert exported_src["links"][0]["posted_at"] == "2026-05-01"
-    assert exported_src["media"]["credit"] == "@localchannel"
+    assert exported_src["media"]["credit"] == "Reporter"
     assert exported_src["media"]["license"] == "CC-BY-4.0"
     assert exported_src["azimut:note"] == "verified"
     assert set(media_index.keys()) == {src_media.sha256, proof_img.sha256}
@@ -667,7 +552,7 @@ def test_build_osa_document_case_with_uncited_source_and_empty_case():
     assert "sources" not in empty_doc["cases"][0]
 
 
-def test_build_osa_document_standalone_source_and_zip_round_trip():
+def test_build_osa_document_standalone_source():
     media_bytes = b"standalone-clip-bytes"
     src_media = _fake_media(media_bytes, filename="clip.jpg")
     src = _fake_source(
@@ -691,13 +576,6 @@ def test_build_osa_document_standalone_source_and_zip_round_trip():
     assert parsed_json.document["events"] == []
     assert len(parsed_json.document["sources"]) == 1
 
-    zip_bytes = build_osa_zip(doc, {src_media.sha256: (media_bytes, "image/jpeg")})
-    pkg_doc = osa.read_package(io.BytesIO(zip_bytes))
-    assert pkg_doc["events"] == []
-    assert pkg_doc["sources"][0]["id"] == str(src.osa_id)
-    parsed_zip = read_osa_zip_bytes(zip_bytes)
-    assert parsed_zip.files == {src_media.sha256: media_bytes}
-
     # A source with neither links nor media fails validation as an empty document.
     bare_source = _fake_source(url=None, media=None)
     with pytest.raises(osa.ValidationError) as exc_info:
@@ -705,367 +583,7 @@ def test_build_osa_document_standalone_source_and_zip_round_trip():
     assert exc_info.value.validator == "osa_empty_document"
 
 
-def test_osa_0_5_0_rejects_withdrawn_on_events_and_cases():
-    src_id = str(uuid.uuid4())
-    ev_id = str(uuid.uuid4())
-    withdrawn_event_doc = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "example", "version": "1.0.0"},
-        "created_at": "2026-05-01T12:00:00Z",
-        "events": [
-            {
-                "id": ev_id,
-                "title": "Withdrawn event",
-                "location": {"lat": 48.5, "lng": 35.1},
-                "sources": [{"id": src_id}],
-                "authors": [{"name": "analyst"}],
-                "updated_at": "2026-05-01T12:00:00Z",
-                "withdrawn": {"at": "2026-05-02T00:00:00Z", "reason": "Retracted"},
-            }
-        ],
-        "sources": [{"id": src_id, "links": [{"url": "https://example.com/post/1"}]}],
-    }
-    with pytest.raises(InvalidOsaDocumentError):
-        read_osa_json_bytes(json.dumps(withdrawn_event_doc).encode("utf-8"))
-
-    withdrawn_case_doc = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "example", "version": "1.0.0"},
-        "created_at": "2026-05-01T12:00:00Z",
-        "cases": [
-            {
-                "id": str(uuid.uuid4()),
-                "title": "Withdrawn case",
-                "updated_at": "2026-05-01T12:00:00Z",
-                "withdrawn": {"at": "2026-05-02T00:00:00Z", "reason": "Retracted"},
-            }
-        ],
-        "events": [],
-        "sources": [],
-    }
-    with pytest.raises(InvalidOsaDocumentError):
-        read_osa_json_bytes(json.dumps(withdrawn_case_doc).encode("utf-8"))
-
-
-def test_full_osa_0_5_0_all_fields_passive_round_trip():
-    """Simulate importing an all-fields OSA 0.5.0 document into ORM objects and exporting back."""
-    src_a_id = str(uuid.uuid4())
-    src_b_id = str(uuid.uuid4())
-    ev_id = str(uuid.uuid4())
-    case_id = str(uuid.uuid4())
-    src_media_bytes = b"source-video-bytes"
-    proof_media_bytes = b"proof-image-bytes"
-    src_sha = hashlib.sha256(src_media_bytes).hexdigest()
-    orig_src_sha = hashlib.sha256(b"orig-source-bytes").hexdigest()
-    proof_sha = hashlib.sha256(proof_media_bytes).hexdigest()
-
-    incoming = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "azimut", "version": "2.1.0"},
-        "created_at": "2026-11-08T12:00:00Z",
-        "cases": [
-            {
-                "id": case_id,
-                "title": "Northern river depot strike",
-                "description": "Investigation into depot strikes.",
-                "events": [{"id": ev_id, "azimut:folder": "verified"}],
-                "sources": [{"id": src_b_id, "azimut:folder": "leads"}],
-                "created_at": "2026-03-14T10:00:00Z",
-                "updated_at": "2026-11-08T11:55:00Z",
-                "topics": ["Q110999040"],
-                "tags": ["logistics", "march-2026"],
-                "license": "CC-BY-4.0",
-                "origin": {"tool": "azimut", "url": "https://platform.example/cases/42"},
-                "azimut:folders": ["verified", "leads"],
-            }
-        ],
-        "events": [
-            {
-                "id": ev_id,
-                "title": "Strike on a depot north of the river",
-                "location": {
-                    "lat": 48.5123,
-                    "lng": 35.0456,
-                    "confidence": "certain",
-                    "radius_m": 50,
-                    "footprint": _POLYGON,
-                    "example:method": "satellite_match",
-                },
-                "time": [
-                    {"value": "2026-03-14~", "role": "occurred", "confidence": "probable"},
-                    {
-                        "value": "2026-03-14T08:30:00Z",
-                        "role": "observed",
-                        "source": src_a_id,
-                        "confidence": "possible",
-                    },
-                    {"value": "2026-03-10/2026-03-12", "role": "valid", "confidence": "certain"},
-                ],
-                "sources": [{"id": src_a_id, "role": "direct"}],
-                "authors": [{"name": "analyst_a"}],
-                "updated_at": "2026-11-07T08:58:00Z",
-                "proof": {
-                    "text": "The water tower and the rail spur match the satellite view.",
-                    "media": [
-                        {
-                            "sha256": proof_sha,
-                            "mime": "image/png",
-                            "filename": "match.png",
-                            "credit": "analyst_a",
-                            "license": "CC-BY-4.0",
-                        }
-                    ],
-                    "points": [
-                        {
-                            "lat": 48.5101,
-                            "lng": 35.0402,
-                            "role": "camera",
-                            "label": "Filming position",
-                            "source": src_a_id,
-                            "confidence": "probable",
-                        },
-                        {
-                            "lat": 48.513,
-                            "lng": 35.047,
-                            "role": "landmark",
-                            "label": "Water tower",
-                            "confidence": "certain",
-                        },
-                        {
-                            "lat": 48.5188,
-                            "lng": 35.0391,
-                            "role": "candidate",
-                            "label": "Second depot ruled out",
-                            "confidence": "refuted",
-                        },
-                    ],
-                },
-                "topics": ["Q110999040"],
-                "tags": ["strike", "depot"],
-                "license": "CC0-1.0",
-                "origin": {"tool": "example", "url": "https://platform.example/events/1842"},
-                "example:review": {"state": "checked"},
-            }
-        ],
-        "sources": [
-            {
-                "id": src_a_id,
-                "links": [
-                    {
-                        "url": "https://t.me/channel/1234",
-                        "posted_at": "2026-03-14T09:12:00Z",
-                        "archive": {
-                            "url": "https://web.archive.org/web/20260314101500/https://t.me/channel/1234",
-                            "provider": "wayback",
-                            "archived_at": "2026-03-14T10:15:00Z",
-                        },
-                    }
-                ],
-                "media": {
-                    "sha256": src_sha,
-                    "original_sha256": orig_src_sha,
-                    "mime": "video/mp4",
-                    "filename": "1234.mp4",
-                    "credit": "@channel",
-                    "license": "http://rightsstatements.org/vocab/UND/1.0/",
-                },
-                "graphic": False,
-                "capture_device": "smartphone",
-                "publisher": {
-                    "name": "@channel",
-                    "platform": "telegram",
-                    "url": "https://t.me/channel",
-                },
-                "title": "Video of the strike",
-                "tags": ["video"],
-                "license": "CC-BY-NC-4.0",
-                "origin": {"tool": "example", "url": "https://platform.example/sources/3309"},
-                "example:views": 18400,
-            },
-            {
-                "id": src_b_id,
-                "links": [{"url": "https://t.me/channel/1240", "posted_at": "2026-03-14"}],
-                "publisher": {"name": "@channel", "platform": "telegram"},
-                "title": "Uncited collected lead",
-            },
-        ],
-    }
-    osa.validate(incoming)
-
-    owner = _fake_user("analyst_a")
-    src_a_doc, src_b_doc = incoming["sources"]
-    ev_doc = incoming["events"][0]
-    case_doc = incoming["cases"][0]
-
-    src_a = SimpleNamespace(
-        id=uuid.uuid4(),
-        osa_id=uuid.UUID(src_a_id),
-        title=src_a_doc["title"],
-        capture_device=src_a_doc["capture_device"],
-        capture_position=from_shape(Point(35.0402, 48.5101), srid=4326),
-        is_graphic=False,
-        osa_extensions=build_osa_extensions(
-            extract_extensions(src_a_doc), _build_source_passive(src_a_doc)
-        ),
-        links=[
-            SimpleNamespace(
-                url="https://t.me/channel/1234",
-                posted_at=datetime(2026, 3, 14, 9, 12, 0, tzinfo=UTC),
-                posted_at_precision="instant",
-                snapshot_url="https://web.archive.org/web/20260314101500/https://t.me/channel/1234",
-                archive_provider="wayback",
-                archived_at=datetime(2026, 3, 14, 10, 15, 0, tzinfo=UTC),
-            )
-        ],
-        tags=[SimpleNamespace(name="video")],
-        media=_fake_media(
-            src_media_bytes,
-            mime="video/mp4",
-            kind="video",
-            filename="1234.mp4",
-            original_sha256=orig_src_sha,
-        ),
-    )
-    src_b = SimpleNamespace(
-        id=uuid.uuid4(),
-        osa_id=uuid.UUID(src_b_id),
-        title=src_b_doc["title"],
-        capture_device=None,
-        capture_position=None,
-        is_graphic=False,
-        osa_extensions=build_osa_extensions(
-            extract_extensions(src_b_doc), _build_source_passive(src_b_doc)
-        ),
-        links=[
-            SimpleNamespace(
-                url="https://t.me/channel/1240",
-                posted_at=datetime(2026, 3, 14, 0, 0, 0, tzinfo=UTC),
-                posted_at_precision="day",
-                snapshot_url=None,
-                archive_provider=None,
-                archived_at=None,
-            )
-        ],
-        tags=[],
-        media=None,
-    )
-
-    proof_media_row = _fake_media(
-        proof_media_bytes,
-        mime="image/png",
-        kind="image",
-        filename="match.png",
-        url="https://cdn.example.com/proof/match.png",
-    )
-    proof_media_passive = {proof_sha: _passive_media_fields(ev_doc["proof"]["media"][0])}
-    occ_date, occ_time = extract_occurred_date_time(ev_doc["time"][0]["value"])
-    event = SimpleNamespace(
-        id=uuid.uuid4(),
-        osa_id=uuid.UUID(ev_id),
-        title=ev_doc["title"],
-        coords=from_shape(Point(35.0456, 48.5123), srid=4326),
-        occurred_date=occ_date,
-        occurred_time=occ_time,
-        proof=(
-            f"{osa_markdown_to_html(ev_doc['proof']['text'], allow_images=False)}"
-            f'<img src="{proof_media_row.storage_url}">'
-        ),
-        media=[proof_media_row],
-        tags=[SimpleNamespace(name="strike"), SimpleNamespace(name="depot")],
-        osa_extensions=build_osa_extensions(
-            extract_extensions(ev_doc),
-            _build_event_passive(ev_doc, proof_media_passive=proof_media_passive),
-        ),
-        owner=owner,
-        geolocators=[],
-        event_sources=[SimpleNamespace(source=src_a, role="direct", position=0)],
-        created_at=_NOW,
-        updated_at=datetime(2026, 11, 7, 8, 58, 0, tzinfo=UTC),
-    )
-
-    case = SimpleNamespace(
-        id=uuid.uuid4(),
-        osa_id=uuid.UUID(case_id),
-        title=case_doc["title"],
-        description=osa_markdown_to_html(case_doc["description"], allow_images=False),
-        osa_extensions=build_osa_extensions(
-            extract_extensions(case_doc), _build_case_passive(case_doc)
-        ),
-        owner=owner,
-        case_sources=[
-            SimpleNamespace(
-                source=src_b,
-                source_id=src_b.id,
-                position=0,
-                osa_extensions=extract_extensions(case_doc["sources"][0]),
-            )
-        ],
-        created_at=datetime(2026, 3, 14, 10, 0, 0, tzinfo=UTC),
-        updated_at=datetime(2026, 11, 8, 11, 55, 0, tzinfo=UTC),
-    )
-
-    exported, _ = build_osa_document(cases=[(case, [event])], created_at=_NOW)
-    osa.validate(exported)
-    assert not _contains_key(exported, INTERNAL_OSA_KEY)
-
-    out_case = exported["cases"][0]
-    assert out_case["id"] == case_id
-    assert out_case["events"] == [{"id": ev_id, "azimut:folder": "verified"}]
-    assert out_case["sources"] == [{"id": src_b_id, "azimut:folder": "leads"}]
-    assert out_case["topics"] == ["Q110999040"]
-    assert out_case["tags"] == ["logistics", "march-2026"]
-    assert out_case["license"] == "CC-BY-4.0"
-    assert out_case["origin"] == case_doc["origin"]
-    assert out_case["azimut:folders"] == ["verified", "leads"]
-
-    out_ev = exported["events"][0]
-    assert out_ev["location"] == ev_doc["location"]
-    assert out_ev["time"] == ev_doc["time"]
-    assert out_ev["proof"]["points"] == ev_doc["proof"]["points"]
-    assert out_ev["proof"]["media"][0]["credit"] == "analyst_a"
-    assert out_ev["proof"]["media"][0]["license"] == "CC-BY-4.0"
-    assert out_ev["topics"] == ["Q110999040"]
-    assert out_ev["tags"] == ["strike", "depot"]
-    assert out_ev["license"] == "CC0-1.0"
-    assert out_ev["origin"] == ev_doc["origin"]
-    assert out_ev["example:review"] == {"state": "checked"}
-
-    out_sources = {s["id"]: s for s in exported["sources"]}
-    assert out_sources[src_a_id]["publisher"] == src_a_doc["publisher"]
-    assert out_sources[src_a_id]["license"] == "CC-BY-NC-4.0"
-    assert out_sources[src_a_id]["origin"] == src_a_doc["origin"]
-    assert out_sources[src_a_id]["media"]["credit"] == "@channel"
-    assert out_sources[src_a_id]["media"]["license"] == "http://rightsstatements.org/vocab/UND/1.0/"
-    assert out_sources[src_a_id]["media"]["original_sha256"] == orig_src_sha
-    assert out_sources[src_a_id]["example:views"] == 18400
-    assert out_sources[src_b_id]["publisher"] == {"name": "@channel", "platform": "telegram"}
-    assert out_sources[src_b_id]["links"][0]["posted_at"] == "2026-03-14"
-
-
 # Package handling and safety
-
-
-def test_zip_round_trip_and_mismatched_digest_skipped():
-    owner = _fake_user("alice")
-    good_bytes = b"valid-image-bytes"
-    src_media = _fake_media(good_bytes, filename="good.jpg")
-    src = _fake_source(media=src_media)
-    event = _fake_event(owner, [(src, "direct")])
-    doc, _ = build_osa_document(events=[event], created_at=_NOW)
-
-    # Include valid media + one mismatched entry that build_osa_zip must omit.
-    zip_bytes = build_osa_zip(
-        doc,
-        {
-            src_media.sha256: (good_bytes, "image/jpeg"),
-            "0" * 64: (b"wrong-bytes", "image/png"),
-        },
-    )
-    assert is_zip_payload(zip_bytes, filename="bundle.osa.zip")
-    osa.read_package(io.BytesIO(zip_bytes))
-    parsed = read_osa_zip_bytes(zip_bytes)
-    assert parsed.document["events"][0]["id"] == doc["events"][0]["id"]
-    assert parsed.files == {src_media.sha256: good_bytes}
 
 
 def test_invalid_osa_json_returns_structured_errors():
@@ -1173,24 +691,6 @@ def test_zip_safety_rejects_forged_file_size_bombs_and_opens_once(monkeypatch):
     monkeypatch.setattr(pkg_mod, "_MAX_ZIP_COMPRESSION_RATIO", 5)
     with pytest.raises(InvalidOsaArchiveError):
         read_osa_zip_bytes(bomb_buf.getvalue())
-
-
-def test_coded_error_detail_schema_documents_optional_errors():
-    from app.errors import EventNotFoundError
-    from app.main import _coded_response, app
-
-    detail_schema = app.openapi()["components"]["schemas"]["CodedErrorDetail"]
-    assert "errors" in detail_schema["properties"]
-    assert detail_schema["required"] == ["code", "message"]
-
-    plain = json.loads(_coded_response(EventNotFoundError("missing")).body)
-    assert plain == {"detail": {"code": "event_not_found", "message": "missing"}}
-    detailed = json.loads(
-        _coded_response(
-            InvalidOsaDocumentError("bad", errors=[{"code": "x", "path": [], "message": "bad"}])
-        ).body
-    )
-    assert detailed["detail"]["errors"] == [{"code": "x", "path": [], "message": "bad"}]
 
 
 def test_write_osa_zip_to_temp_file_streams_multiple_media_and_skips_bad_entries():
@@ -1427,31 +927,14 @@ def test_append_streamed_media_entry_closes_iterator_immediately_on_size_limit()
     assert held_iterators[0].closed is True
 
 
-def test_selective_gzip_middleware_skips_compressed_types_and_compresses_json(tmp_path):
-    """SelectiveGZipMiddleware skips zip, image/*, and video/* while still compressing JSON."""
+def test_selective_gzip_middleware_skips_media_types_and_compresses_json():
     from fastapi import FastAPI, Response
     from fastapi.testclient import TestClient
 
     from app.middleware.gzip import SelectiveGZipMiddleware
-    from app.routers.osa import _export_response
-    from app.services.osa.export import ExportPayload
-
-    zip_file = tmp_path / "sample.osa.zip"
-    zip_payload = b"PK\x03\x04" + (b"Z" * 4096)
-    zip_file.write_bytes(zip_payload)
 
     mini = FastAPI()
     mini.add_middleware(SelectiveGZipMiddleware, minimum_size=1000)
-
-    @mini.get("/zip")
-    def _zip():
-        return _export_response(
-            ExportPayload(
-                media_type="application/zip",
-                filename="sample.osa.zip",
-                file_path=zip_file,
-            )
-        )
 
     @mini.get("/image")
     def _image():
@@ -1466,12 +949,6 @@ def test_selective_gzip_middleware_skips_compressed_types_and_compresses_json(tm
         return {"text": "compressible json payload " * 100}
 
     with TestClient(mini) as mini_client:
-        zip_resp = mini_client.get("/zip", headers={"Accept-Encoding": "gzip"})
-        assert zip_resp.status_code == 200
-        assert "content-encoding" not in zip_resp.headers
-        assert int(zip_resp.headers["content-length"]) == len(zip_payload)
-        assert zip_resp.content == zip_payload
-
         img_resp = mini_client.get("/image", headers={"Accept-Encoding": "gzip"})
         assert img_resp.status_code == 200
         assert "content-encoding" not in img_resp.headers

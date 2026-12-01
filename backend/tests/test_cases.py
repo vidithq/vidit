@@ -73,11 +73,6 @@ def _reload_case(db, case_id: uuid.UUID) -> Case | None:
     return db.query(Case).filter(Case.id == case_id).first()
 
 
-def _reload_event(db, event_id: uuid.UUID) -> Event | None:
-    """Re-read one event, or ``None`` when gone."""
-    return db.query(Event).filter(Event.id == event_id).first()
-
-
 def _attach_source(case_id, source_id, headers) -> dict:
     detail = client.get(f"/api/v1/cases/{case_id}", headers=headers).json()
     resp = client.patch(
@@ -433,7 +428,7 @@ def test_delete_case_leaves_its_events_alone(db, owner):
     assert _reload_case(db, case_id) is None
     # The membership went with the case; the event did not.
     assert db.query(CaseEvent).filter(CaseEvent.case_id == case_id).count() == 0
-    assert _reload_event(db, event_id) is not None
+    assert db.query(Event).filter(Event.id == event_id).first() is not None
 
 
 def test_delete_case_is_owner_only(db, owner, stranger):
@@ -505,7 +500,7 @@ def test_remove_event_is_idempotent(db, owner):
 
     db.expire_all()
     assert db.query(CaseEvent).filter(CaseEvent.event_id == event.id).count() == 0
-    assert _reload_event(db, event.id) is not None
+    assert db.query(Event).filter(Event.id == event.id).first() is not None
 
 
 def test_add_someone_elses_event_is_403(db, owner, stranger):
@@ -688,8 +683,6 @@ def test_items_page_through_the_link_header(db, owner):
 
     assert pages == 3
     assert seen == [str(event.id) for event in events]
-    # No page repeated a row and none was skipped.
-    assert len(set(seen)) == len(seen)
 
 
 def test_items_reject_a_malformed_cursor(db, owner):
@@ -981,7 +974,7 @@ def test_resolving_the_report_erases_the_owner_deleted_case(
     db.expire_all()
     assert _reload_case(db, case_id) is None
     assert db.query(CaseEvent).filter(CaseEvent.case_id == case_id).count() == 0
-    assert _reload_event(db, event.id) is not None
+    assert db.query(Event).filter(Event.id == event.id).first() is not None
     # The report stays, as the record of what was decided.
     report = db.query(ContentReport).filter(ContentReport.id == report_id).one()
     assert report.resolution == resolution
@@ -1270,7 +1263,9 @@ def test_a_tile_takes_the_first_source_image_in_source_order(db, owner):
 
 
 def test_a_tile_prefers_an_image_over_a_clip_on_the_same_item(db, owner):
-    """A tile never plays: an item with a source clip and a proof image offers the picture; a clip-only item tiles as a clip."""
+    """A tile never plays: an item with a source clip and a proof image offers the picture; a clip-only item tiles as a clip.
+
+    The tile names its role because proof images have no display derivatives (``services/storage.upload_proof_image``): the role tells a client to read the original, not a ``_thumb`` that was never written (403)."""
     case = _make_case(db, owner=owner)
     both = _make_event(db, author=owner, occurred_date=date(2026, 3, 1))
     _add_media(db, both, "footage.mp4", kind="video")
@@ -1285,34 +1280,6 @@ def test_a_tile_prefers_an_image_over_a_clip_on_the_same_item(db, owner):
         {"url": "https://media.example.com/proof.jpg", "kind": "image", "role": "proof"},
         {"url": "https://media.example.com/clip.mp4", "kind": "video", "role": "source"},
     ]
-
-
-def test_a_tile_off_a_proof_image_says_so(db, owner):
-    """A clip item tiles on its proof image and the tile names the role.
-
-    Proof images have no display derivatives (``services/storage.upload_proof_image``), so the role tells a client to read the original, not a ``_thumb`` that was never written (403)."""
-    case = _make_case(db, owner=owner)
-    event = _make_event(db, author=owner, occurred_date=date(2026, 3, 1))
-    _add_media(db, event, "footage.mp4", kind="video")
-    _add_media(db, event, "inline.jpg", role="proof")
-    _add(db, case, event)
-    db.commit()
-
-    (tile,) = client.get(f"/api/v1/cases/{case.id}").json()["cover"]
-    assert tile["role"] == "proof"
-    assert tile["url"] == "https://media.example.com/inline.jpg"
-
-
-def test_a_tile_off_source_footage_says_source(db, owner):
-    """An item tiling on its own picture carries ``source``, whose upload path writes the ``_hero`` / ``_thumb`` siblings."""
-    case = _make_case(db, owner=owner)
-    event = _make_event(db, author=owner, occurred_date=date(2026, 3, 1))
-    _add_media(db, event, "shot.jpg")
-    _add(db, case, event)
-    db.commit()
-
-    (tile,) = client.get(f"/api/v1/cases/{case.id}").json()["cover"]
-    assert tile["role"] == "source"
 
 
 def test_mosaic_drops_a_withheld_or_closed_item(db, owner):

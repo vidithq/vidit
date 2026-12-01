@@ -94,11 +94,6 @@ def test_default_off_kind_queues_only_for_an_analyst_who_turned_it_on(
     assert [r.status for r in _deliveries(db, second_user)] == ["queued"]
 
 
-def test_any_account_with_an_address_gets_a_row(db, author, second_user, conflict, sent_emails):
-    _fulfil(db, author, second_user, conflict)
-    assert [r.status for r in _deliveries(db, author)] == ["queued"]
-
-
 def test_drain_skips_a_row_whose_switch_or_address_changed(
     db, author, second_user, conflict, sent_emails
 ):

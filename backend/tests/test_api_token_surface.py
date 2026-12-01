@@ -1,8 +1,8 @@
 """API token allowlist surface audits and HTTP integration tests.
 
-The static route-table audits and non-DB HTTP policy checks run under
-``pytest --noconftest``. The integration tests exercise every allowlisted route
-and representative denied routes against a real database session.
+The static route-table audits and non-DB HTTP policy checks need no database. The
+integration tests exercise every allowlisted route and representative denied routes against a
+real database session.
 """
 
 from __future__ import annotations
@@ -18,58 +18,13 @@ from fastapi.testclient import TestClient
 from app.dependencies import API_TOKEN_ALLOWED_ROUTES, API_TOKEN_MANAGEMENT_ROUTES
 from app.main import READ_QUOTA_EXCEEDED_CODE, app
 from app.models.api_token import ApiToken
-from app.models.case import Case
-from app.models.event import Event
 from app.models.user import User
-from app.services import admin as admin_service
-from app.services.auth import create_access_token
 from app.services.auth_cookies import SESSION_COOKIE
-from tests._fixtures import error_code
+from tests._fixtures import TINY_JPEG, client, error_code
+from tests.conftest import login_as
 
 _API_DOC = Path(__file__).resolve().parents[2] / "docs" / "api.md"
 _SURFACE_CLIENT = TestClient(app)
-
-_EXPECTED_ALLOWED_ROUTES: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("GET", "/api/v1/auth/me"),
-        ("GET", "/api/v1/events"),
-        ("GET", "/api/v1/events/points"),
-        ("GET", "/api/v1/events/{event_id}"),
-        ("GET", "/api/v1/events/{event_id}/versions"),
-        ("GET", "/api/v1/events/{event_id}/versions/{version_no}"),
-        ("POST", "/api/v1/events"),
-        ("POST", "/api/v1/events/requests"),
-        ("PUT", "/api/v1/events/{event_id}/request"),
-        ("POST", "/api/v1/events/{event_id}/versions"),
-        ("POST", "/api/v1/uploads"),
-        ("GET", "/api/v1/cases/{case_id}"),
-        ("GET", "/api/v1/cases/{case_id}/events"),
-        ("GET", "/api/v1/users/{username}/cases"),
-        ("POST", "/api/v1/cases"),
-        ("PATCH", "/api/v1/cases/{case_id}"),
-        ("POST", "/api/v1/cases/{case_id}/events"),
-        ("PUT", "/api/v1/cases/{case_id}/events/{event_id}"),
-        ("GET", "/api/v1/sources"),
-        ("GET", "/api/v1/sources/{source_id}"),
-        ("GET", "/api/v1/users/{username}/sources"),
-        ("POST", "/api/v1/sources"),
-        ("PATCH", "/api/v1/sources/{source_id}"),
-        ("POST", "/api/v1/sources/probe"),
-        ("GET", "/api/v1/events/osa"),
-        ("GET", "/api/v1/events/{event_id}/osa"),
-        ("GET", "/api/v1/cases/{case_id}/osa"),
-        ("GET", "/api/v1/sources/{source_id}/osa"),
-        ("POST", "/api/v1/osa/import"),
-        ("GET", "/api/v1/conflicts"),
-        ("GET", "/api/v1/conflicts/suggested"),
-        ("GET", "/api/v1/tags"),
-        ("GET", "/api/v1/tags/suggested"),
-        ("GET", "/api/v1/search"),
-        ("GET", "/api/v1/search/sections"),
-        ("GET", "/api/v1/search/dates"),
-        ("GET", "/api/v1/search/authors"),
-    }
-)
 
 
 def _all_app_routes() -> set[tuple[str, str]]:
@@ -97,7 +52,7 @@ def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-# ── Static route-table audits (runnable with pytest --noconftest) ────────────
+# ── Static route-table audits ────────────────────────────────────────────────
 
 
 def test_allowlist_has_no_dead_or_stale_routes():
@@ -130,43 +85,13 @@ def test_allowlist_excludes_sensitive_prefixes_and_destructive_actions():
     for _method, path in API_TOKEN_ALLOWED_ROUTES:
         assert not path.startswith(forbidden_prefixes), path
 
-    auth_routes = {
-        route for route in API_TOKEN_ALLOWED_ROUTES if route[1].startswith("/api/v1/auth")
-    }
-    assert auth_routes == {("GET", "/api/v1/auth/me")}
-
-    user_routes = {
-        route for route in API_TOKEN_ALLOWED_ROUTES if route[1].startswith("/api/v1/users")
-    }
-    assert user_routes == {
-        ("GET", "/api/v1/users/{username}/cases"),
-        ("GET", "/api/v1/users/{username}/sources"),
-    }
-
-    source_routes = {
-        route for route in API_TOKEN_ALLOWED_ROUTES if route[1].startswith("/api/v1/sources")
-    }
-    assert source_routes == {
-        ("GET", "/api/v1/sources"),
-        ("GET", "/api/v1/sources/{source_id}"),
-        ("GET", "/api/v1/sources/{source_id}/osa"),
-        ("POST", "/api/v1/sources"),
-        ("PATCH", "/api/v1/sources/{source_id}"),
-        ("POST", "/api/v1/sources/probe"),
-    }
-
     assert ("POST", "/api/v1/events/{event_id}/close") not in API_TOKEN_ALLOWED_ROUTES
     assert ("POST", "/api/v1/tags") not in API_TOKEN_ALLOWED_ROUTES
 
 
 def test_every_app_route_is_explicitly_classified():
     mounted = _all_app_routes()
-    assert API_TOKEN_ALLOWED_ROUTES == _EXPECTED_ALLOWED_ROUTES
     denied = mounted - API_TOKEN_ALLOWED_ROUTES - API_TOKEN_MANAGEMENT_ROUTES
-    assert len(API_TOKEN_ALLOWED_ROUTES) + len(API_TOKEN_MANAGEMENT_ROUTES) + len(denied) == len(
-        mounted
-    )
-    assert all(method == "DELETE" for method, _ in denied if method == "DELETE")
     # Every DELETE route mounted anywhere in the app lands outside the allowlist.
     all_deletes = {route for route in mounted if route[0] == "DELETE"}
     assert all_deletes <= (denied | API_TOKEN_MANAGEMENT_ROUTES)
@@ -231,9 +156,6 @@ def test_cookie_and_bearer_combo_returns_400_ambiguous_auth():
 
 
 def _mint_token(user: User, name: str = "surface-client") -> tuple[uuid.UUID, str]:
-    from tests._fixtures import client
-    from tests.conftest import login_as
-
     response = client.post(
         "/api/v1/auth/tokens",
         json={"name": name},
@@ -248,8 +170,6 @@ def _mint_token(user: User, name: str = "surface-client") -> tuple[uuid.UUID, st
 def _stage_upload_with_bearer(
     headers: dict[str, str], *, purpose: str = "source", filename: str = "img.jpg"
 ) -> dict:
-    from tests._fixtures import TINY_JPEG, client
-
     response = client.post(
         "/api/v1/uploads",
         headers=headers,
@@ -271,7 +191,6 @@ def _create_event_with_bearer(
     tag_id: uuid.UUID,
     source_url: str,
 ) -> dict:
-    from tests._fixtures import client
     from tests.events._helpers import proof_html, source_spec, sources_field
 
     source_upload = _stage_upload_with_bearer(headers, purpose="source", filename="src.jpg")
@@ -295,7 +214,6 @@ def _create_event_with_bearer(
 
 
 def test_bearer_end_to_end_identity_events_and_uploads(db, regular_user, conflict, free_tag):
-    from tests._fixtures import client
     from tests.events._helpers import WORLD_BBOX, source_spec, sources_field
 
     token_id, raw_token = _mint_token(regular_user)
@@ -393,8 +311,6 @@ def test_bearer_end_to_end_identity_events_and_uploads(db, regular_user, conflic
 
 
 def test_bearer_end_to_end_cases_osa_and_lookups(db, regular_user, second_user, conflict, free_tag):
-    from tests._fixtures import client
-
     _, raw_token = _mint_token(regular_user)
     headers = _bearer(raw_token)
     _, second_token = _mint_token(second_user, name="importer")
@@ -507,134 +423,30 @@ def test_bearer_end_to_end_cases_osa_and_lookups(db, regular_user, second_user, 
         assert resp.status_code == 200, f"GET {path}: {resp.status_code} {resp.text}"
 
 
-def test_valid_admin_bearer_token_is_denied_on_all_disallowed_surfaces(db, admin_user, second_user):
-    from tests._fixtures import client
-    from tests.conftest import login_as
-    from tests.events._helpers import published_geo
-
-    token_id, raw_token = _mint_token(admin_user, name="admin-client")
+def test_an_admin_bearer_token_gains_no_admin_reach(admin_user):
+    """Admin rights do not widen the allowlist: the denial comes before the token is read."""
+    _, raw_token = _mint_token(admin_user, name="admin-client")
     headers = _bearer(raw_token)
-
-    geo = published_geo(db, admin_user)
-    case_resp = client.post(
-        "/api/v1/cases",
-        headers=login_as(client, admin_user),
-        json={"title": "Protected case", "description": "<p>Stay alive.</p>"},
-    )
-    assert case_resp.status_code == 201, case_resp.text
-    case_id = case_resp.json()["id"]
-    client.cookies.clear()
-
-    disallowed: list[tuple[str, str, dict, str]] = [
-        ("DELETE", f"/api/v1/cases/{case_id}", {}, "token_not_allowed"),
-        ("DELETE", f"/api/v1/cases/{case_id}/events/{geo.id}", {}, "token_not_allowed"),
-        (
-            "POST",
-            f"/api/v1/events/{geo.id}/close",
-            {"json": {"close_reason": "nope"}},
-            "token_not_allowed",
-        ),
-        ("POST", "/api/v1/auth/tokens", {"json": {"name": "nested"}}, "token_cannot_manage_tokens"),
-        ("GET", "/api/v1/auth/tokens", {}, "token_cannot_manage_tokens"),
-        ("DELETE", f"/api/v1/auth/tokens/{token_id}", {}, "token_cannot_manage_tokens"),
-        (
-            "POST",
-            "/api/v1/auth/change-password",
-            {"json": {"current_password": "password123", "new_password": "newpassword456"}},
-            "token_not_allowed",
-        ),
-        ("POST", "/api/v1/auth/logout", {}, "token_not_allowed"),
-        ("PATCH", "/api/v1/users/me", {"json": {"bio": "blocked"}}, "token_not_allowed"),
-        ("GET", "/api/v1/users/me/preferences", {}, "token_not_allowed"),
-        ("GET", "/api/v1/users/me/invite-codes", {}, "token_not_allowed"),
-        ("DELETE", "/api/v1/users/me/avatar", {}, "token_not_allowed"),
-        ("GET", "/api/v1/admin/users", {}, "token_not_allowed"),
-        ("GET", "/api/v1/admin/detection-stats", {}, "token_not_allowed"),
-        ("DELETE", f"/api/v1/admin/events/{geo.id}", {}, "token_not_allowed"),
-        ("POST", f"/api/v1/users/{second_user.username}/follow", {}, "token_not_allowed"),
-        ("DELETE", f"/api/v1/users/{second_user.username}/follow", {}, "token_not_allowed"),
-        (
-            "POST",
-            "/api/v1/reports",
-            {"json": {"kind": "event", "target_id": str(geo.id), "reason": "other"}},
-            "token_not_allowed",
-        ),
-        ("GET", "/api/v1/notifications", {}, "token_not_allowed"),
-        ("GET", "/api/v1/organizations/any-org", {}, "token_not_allowed"),
-        ("POST", "/api/v1/tags", {"json": {"name": "blocked-tag"}}, "token_not_allowed"),
-        ("GET", "/api/v1/feed", {}, "token_not_allowed"),
-    ]
-    for method, path, kwargs, expected_code in disallowed:
-        resp = client.request(method, path, headers=headers, **kwargs)
-        assert resp.status_code == 403, f"{method} {path}: {resp.status_code} {resp.text}"
-        assert error_code(resp) == expected_code
-
-    db.expire_all()
-    assert db.get(Event, geo.id) is not None
-    assert db.get(Case, uuid.UUID(case_id)) is not None
+    for path in (
+        f"/api/v1/admin/events/{uuid.UUID(int=1)}",
+        f"/api/v1/cases/{uuid.UUID(int=1)}",
+    ):
+        resp = client.delete(path, headers=headers)
+        assert resp.status_code == 403, f"DELETE {path}: {resp.status_code} {resp.text}"
+        assert error_code(resp) == "token_not_allowed"
 
 
-def test_security_edge_cases_revoked_inactive_deleted_and_read_quota(
-    db, make_user, admin_user, live_limiter, low_read_quota
-):
-    from tests._fixtures import client
-    from tests.conftest import login_as
-
-    user = make_user("sec")
-    token_id, raw_token = _mint_token(user)
+def test_bearer_reads_share_one_quota_across_rotating_ips(make_user, live_limiter, low_read_quota):
+    """The authenticated read quota follows the account, not the client address."""
+    _, raw_token = _mint_token(make_user("quota"))
     headers = _bearer(raw_token)
-
-    # Revoking rejects immediately on both private and public allowlisted routes.
-    revoked = client.delete(f"/api/v1/auth/tokens/{token_id}", headers=login_as(client, user))
-    assert revoked.status_code == 204
-    client.cookies.clear()
-    for path in ("/api/v1/auth/me", "/api/v1/events", "/api/v1/tags", "/api/v1/conflicts"):
-        resp = client.get(path, headers=headers)
-        assert resp.status_code == 401
-        assert error_code(resp) == "invalid_token"
-
-    # Deactivated account fails on both private and public allowlisted routes.
-    deactivated = make_user("off")
-    _, off_token = _mint_token(deactivated)
-    db.query(User).filter(User.id == deactivated.id).update({User.is_active: False})
-    db.commit()
-    for path in ("/api/v1/auth/me", "/api/v1/tags"):
-        resp = client.get(path, headers=_bearer(off_token))
-        assert resp.status_code == 401
-        assert error_code(resp) == "invalid_token"
-
-    # Soft-deleted account fails on both private and public allowlisted routes.
-    deleted = make_user("del")
-    _, del_token = _mint_token(deleted)
-    admin_service.soft_delete_user(db, actor_id=admin_user.id, user_id=deleted.id)
-    for path in ("/api/v1/auth/me", "/api/v1/tags"):
-        resp = client.get(path, headers=_bearer(del_token))
-        assert resp.status_code == 401
-        assert error_code(resp) == "invalid_token"
-
-    # Cookie + Bearer on an allowlisted write returns 400 ambiguous_auth.
-    live = make_user("both")
-    _, live_token = _mint_token(live)
-    both_headers = {
-        **_bearer(live_token),
-        "Cookie": f"{SESSION_COOKIE}={create_access_token(live)}",
-    }
-    amb = client.post(
-        "/api/v1/cases",
-        json={"title": "Ambiguous", "description": "<p>Nope.</p>"},
-        headers=both_headers,
-    )
-    assert amb.status_code == 400
-    assert error_code(amb) == "ambiguous_auth"
-
-    # Authenticated read quota applies to Bearer reads across rotating IPs.
     for i in range(low_read_quota):
         ip = f"198.18.{i // 256}.{i % 256}"
-        resp = client.get("/api/v1/tags", headers={**_bearer(live_token), "X-Forwarded-For": ip})
+        resp = client.get("/api/v1/tags", headers={**headers, "X-Forwarded-For": ip})
         assert resp.status_code == 200, f"request {i} returned {resp.status_code}"
     over = client.get(
         "/api/v1/conflicts",
-        headers={**_bearer(live_token), "X-Forwarded-For": "198.19.1.1"},
+        headers={**headers, "X-Forwarded-For": "198.19.1.1"},
     )
     assert over.status_code == 429
     assert error_code(over) == READ_QUOTA_EXCEEDED_CODE

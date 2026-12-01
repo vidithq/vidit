@@ -1,7 +1,7 @@
 """Shared test helpers: the shared ``client``, the user reaper, the ``make_event``,
 ``make_detection`` and ``source`` row factories, the audit row read, upload bytes, the X-export
-file every archive test writes, direct reads / writes of the local storage root, and small HTTP
-and ingest stubs.
+file every archive test writes, direct reads / writes of the local storage root, small HTTP
+and ingest stubs, and the bot's settings, X mocks and ledger cleanup.
 
 The JPEG is real image bytes (the EXIF strip pre-decodes via Pillow, which
 rejects a stub). It is embedded as hex so collection needs no Pillow.
@@ -21,15 +21,19 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from fastapi import UploadFile
 from fastapi.testclient import TestClient
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
+from sqlalchemy import or_
 
 from app.config import settings
+from app.database import SessionLocal
 from app.main import app
 from app.models.approval import EventApproval
 from app.models.audit_log import AuditLog
+from app.models.bot_mention import BotCatchUpCursor, BotMention
 from app.models.conflict import Conflict
 from app.models.content_report import ContentReport
 from app.models.event import (
@@ -355,20 +359,55 @@ def syndication_client(
     return mock_http_client(handler)
 
 
-def write_client(
-    posted: list[dict[str, object]], liked: list[dict[str, object]], reply_id: str = "777"
-) -> httpx.Client:
-    """The bot's X write client: ``posted`` captures replies (answered ``reply_id``), ``liked``
-    the likes calls."""
+def write_client(posted: list[dict[str, object]], reply_id: str = "777") -> httpx.Client:
+    """The bot's X write client: ``posted`` captures replies (answered ``reply_id``); any other
+    write fails the test."""
 
     def handler(req: httpx.Request) -> httpx.Response:
-        if req.url.path.endswith("/likes"):
-            liked.append(json.loads(req.content))
-            return httpx.Response(200, json={"data": {"liked": True}})
+        if (req.method, req.url.path) != ("POST", "/2/tweets"):
+            # ``pytest.fail`` raises a ``BaseException``, which the bot's ``except Exception`` lets through.
+            pytest.fail(f"the bot made an unexpected X write: {req.method} {req.url.path}")
         posted.append(json.loads(req.content))
         return httpx.Response(201, json={"data": {"id": reply_id}})
 
     return mock_http_client(handler)
+
+
+def bot_settings(monkeypatch, *, consumer_secret: str = "cs") -> None:
+    """Configure every X credential the bot reads, with ``consumer_secret`` signing webhooks."""
+    monkeypatch.setattr(settings, "x_bot_bearer_token", "tok")
+    monkeypatch.setattr(settings, "x_bot_user_id", BOT_USER_ID)
+    monkeypatch.setattr(settings, "x_api_consumer_key", "ck")
+    monkeypatch.setattr(settings, "x_api_consumer_secret", consumer_secret)
+    monkeypatch.setattr(settings, "x_bot_access_token", "at")
+    monkeypatch.setattr(settings, "x_bot_access_token_secret", "ats")
+
+
+def mentions_response(data: list[dict[str, object]], users: dict[str, str]) -> httpx.Response:
+    """The X mentions read answering ``data``, with ``users`` (id to username) as its includes."""
+    return httpx.Response(
+        200,
+        json={
+            "data": data,
+            "includes": {"users": [{"id": uid, "username": name} for uid, name in users.items()]},
+            "meta": {},
+        },
+    )
+
+
+def clear_bot_state(mention_post_ids: Iterable[str], *, unfinished: bool = False) -> None:
+    """Delete the catch-up cursor and the ledger rows of ``mention_post_ids``, plus every row
+    not ``done`` when ``unfinished``. Commits on its own session."""
+    session = SessionLocal()
+    try:
+        session.query(BotCatchUpCursor).delete(synchronize_session=False)
+        ours = BotMention.mention_post_id.in_(list(mention_post_ids))
+        session.query(BotMention).filter(
+            or_(ours, BotMention.status != "done") if unfinished else ours
+        ).delete(synchronize_session=False)
+        session.commit()
+    finally:
+        session.close()
 
 
 def fake_sha256() -> str:
