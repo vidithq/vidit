@@ -99,7 +99,7 @@ const FILE_KIND_LABELS: Record<Media["kind"], string> = { image: "photo", video:
 
 /** A source's capture device as a reading surface prints it, with its file's kind when it has a
  *  file: `Drone · video`. When no capture device is set, prints the file's kind alone, or null
- *  without a file. */
+ *  without a file; a row named "Capture device" must not call it. */
 export function captureDeviceLabel(source: {
   capture_device: CaptureDevice | null;
   media: Pick<Media, "kind"> | null;

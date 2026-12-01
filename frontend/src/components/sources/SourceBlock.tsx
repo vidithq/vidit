@@ -201,7 +201,7 @@ function SourceRows({
   name: string;
   compact: boolean;
 }) {
-  const captureDevice = captureDeviceLabel(source);
+  const captureDevice = source.capture_device ? captureDeviceLabel(source) : null;
   const position = source.capture_position;
   return (
     <>
