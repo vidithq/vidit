@@ -56,6 +56,7 @@ const ROLE_OPTIONS = SOURCE_ROLES.map((value) => ({ value, label: ROLE_LABELS[va
 /** Which of the editor's fields a publish attempt flagged. */
 export interface SourceEditorInvalid {
   link?: boolean;
+  role?: boolean;
   captured?: boolean;
 }
 
@@ -262,7 +263,7 @@ export function SourceEditor({
   );
 
   const roleField = (
-    <div className="space-y-1.5">
+    <div className={invalid.role ? `space-y-1.5 ${FORM_INVALID_FIELD}` : "space-y-1.5"}>
       <FieldLabel {...SOURCE_FIELDS.role} />
       <OptionSearch
         single

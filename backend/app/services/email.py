@@ -209,19 +209,19 @@ def archive_import_complete_email(
     drafts_link: str,
 ) -> Email:
     # The four counts are disjoint. Only the headline is unconditional.
-    counts = [f"{_plural(created, 'new detection')} created"]
+    counts = [f"{_plural(created, 'new draft')} created"]
     if updated:
-        counts.append(f"{_plural(updated, 'existing detection')} updated")
+        counts.append(f"{_plural(updated, 'existing draft')} updated")
     if skipped:
         counts.append(f"{skipped} already imported")
     if failed:
         counts.append(f"{failed} could not be imported")
     # Warnings cut across two of the four buckets, so they get their own
     # heading. Wording comes from ``tweet_ingest.WARNING_MESSAGES``, shared with
-    # the bot reply and the import panel; the email counts detections, not posts.
+    # the bot reply and the import panel; the email counts drafts, not posts.
     raised = warnings or {}
     flagged = tuple(
-        f"{_plural(raised[code], 'detection')}: {message}"
+        f"{_plural(raised[code], 'draft')}: {message}"
         for code, message in WARNING_MESSAGES.items()
         if raised.get(code)
     )
@@ -229,7 +229,7 @@ def archive_import_complete_email(
     if flagged:
         blocks += ["What to look at first:", flagged]
     blocks.append(
-        "Each detection is attributed to you. Review them and geolocate the ones you vouch for."
+        "Each draft is attributed to you. Review them and geolocate the ones you vouch for."
     )
     return _compose(
         to=to,
@@ -237,7 +237,7 @@ def archive_import_complete_email(
         content=Content(
             heading="Your archive import is done",
             blocks=blocks,
-            action=Action("Review your detections", drafts_link),
+            action=Action("Review your drafts", drafts_link),
         ),
     )
 
@@ -264,17 +264,17 @@ def completion_digest_email(*, to: str, count: int, link: str) -> Email:
     plural = "s" if count != 1 else ""
     return _compose(
         to=to,
-        subject=f"{count} Vidit detection{plural} to review",
+        subject=f"{count} Vidit draft{plural} to review",
         content=Content(
-            heading=f"{_plural(count, 'detection')} to review",
+            heading=f"{_plural(count, 'draft')} to review",
             blocks=[
-                f"You have {_plural(count, 'imported detection')} not published yet. Each one "
+                f"You have {_plural(count, 'imported draft')} not published yet. Each one "
                 "waits on the two calls only you can make: which conflict it belongs to, and "
                 "what the footage was shot with.",
                 "Open the queue and choose Start reviewing to go through them one by one: "
                 "set the conflict and the source kind, then publish each.",
             ],
-            action=Action("Open your detections", link),
+            action=Action("Open your drafts", link),
         ),
     )
 

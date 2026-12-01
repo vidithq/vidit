@@ -317,8 +317,8 @@ export function OnboardingPanel() {
         <SectionEyebrow title="Onboarding" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
           Every code is single-use (one code, one analyst), so each row tracks
-          one analyst&apos;s journey: archives imported, bot detections, live
-          detections, geolocations, last seen. Mint, share via a trusted channel,
+          one analyst&apos;s journey: archives imported, bot drafts, live
+          drafts, geolocations, last seen. Mint, share via a trusted channel,
           then manage the code and the account from the row. Minted by names the
           analyst who minted a code from Settings.
         </p>
@@ -382,8 +382,8 @@ export function OnboardingPanel() {
               <th className="py-2 pr-3 font-medium">Used by</th>
               <th className="py-2 pr-3 font-medium">X handle</th>
               <StatHeader icon={FileArchive} label="Archives imported" />
-              <StatHeader icon={AtSign} label="Bot detections" />
-              <StatHeader icon={Bot} label="Detections" />
+              <StatHeader icon={AtSign} label="Bot drafts" />
+              <StatHeader icon={Bot} label="Drafts" />
               <StatHeader icon={MapPin} label="Geolocations" />
               <th className="py-2 pr-3 font-medium">Last seen</th>
               <th className="py-2"></th>

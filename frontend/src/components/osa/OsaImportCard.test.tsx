@@ -120,6 +120,14 @@ describe("OsaImportCard", () => {
     );
   });
 
+  it("refuses an oversized package before reading it", () => {
+    const { container } = render(<OsaImportCard username="ana" />);
+    const big = new File(["x"], "case.osa.zip", { type: "application/zip" });
+    Object.defineProperty(big, "size", { value: 101 * 1024 * 1024 });
+    pickFile(container, big);
+    expect(screen.getByRole("alert")).toHaveTextContent("over the 100 MiB import limit");
+  });
+
   it("stages a single-event .osa.zip into a submit handoff and redirects to /submit?mode=single", async () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
     const revokeSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
@@ -301,6 +309,35 @@ describe("OsaImportCard", () => {
     await waitFor(() => expect(importOsaFile).toHaveBeenCalledWith(zip, { conflictId: "c1" }));
     expect(refreshDetections).toHaveBeenCalledTimes(1);
     expect(routerPush).toHaveBeenCalledWith("/cases/case-row-1");
+  });
+
+  it("blocks Import and names the cause when an event has no location, and renders the case description as Markdown", async () => {
+    const doc = {
+      cases: [
+        {
+          id: "case-1",
+          title: "Dossier",
+          description: "### Overview\n\n- first point\n- second point",
+          events: ["ev-1", "ev-2"],
+        },
+      ],
+      events: [
+        { id: "ev-1", title: "Located", location: { lat: 48.5, lng: 35.1 }, sources: [] },
+        { id: "ev-2", title: "Floating", sources: [] },
+      ],
+      sources: [],
+    };
+    const { container } = render(<OsaImportCard username="ana" />);
+    pickFile(container, makeJsonFile(doc));
+
+    expect(await screen.findByRole("heading", { name: "Dossier" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(
+      expect.arrayContaining(["first point", "second point"]),
+    );
+    expect(screen.queryByText(/###/)).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("1 event in this file has no location");
+    expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
   });
 
   it("redirects multi-event non-case imports to drafts queue or event page, and shows errors on 422", async () => {

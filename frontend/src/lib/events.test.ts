@@ -8,7 +8,7 @@ import {
 } from "./events";
 import { ArchiveUploadError, uploadArchive } from "./archiveImport";
 
-const FULL_FLOOR = { hasEvidenceFile: true, missingLink: false };
+const FULL_FLOOR = { hasEvidenceFile: true, roleMissing: false, missingLink: false };
 
 // A fully-complete detection; each test knocks one field out. The proof carries an image node
 // (`proofHasImage`).
@@ -35,7 +35,7 @@ describe("missingEventFields", () => {
         lat: "",
         lng: "",
         proof: null,
-        sources: { hasEvidenceFile: false, missingLink: true },
+        sources: { hasEvidenceFile: false, roleMissing: false, missingLink: true },
         hasConflict: false,
       })
     ).toEqual([
@@ -70,6 +70,14 @@ describe("missingEventFields", () => {
     ).toEqual(["title", "source_file"]);
   });
 
+  it("names the role, not the file, when a source holds a file without a direct or indirect role", () => {
+    const missing = missingEventFields({
+      ...complete,
+      sources: { ...FULL_FLOOR, hasEvidenceFile: false, roleMissing: true },
+    });
+    expect(missing).toEqual([{ key: "source_role", label: "Source role" }]);
+  });
+
   it("treats a blank-string title as missing", () => {
     expect(labels({ ...complete, title: "   " })).toEqual(["Title"]);
   });
@@ -79,7 +87,7 @@ describe("missingEventFields", () => {
       ...complete,
       title: "",
       proof: null,
-      sources: { hasEvidenceFile: false, missingLink: true },
+      sources: { hasEvidenceFile: false, roleMissing: false, missingLink: true },
     };
     const request = missingEventRequestFields(state);
     expect(missingEventFields(state).slice(0, request.length)).toEqual(request);
@@ -117,13 +125,13 @@ describe("batchCompletionBlockers", () => {
     ]);
   });
 
-  it("counts a context source's file as no footage", () => {
+  it("names the role when only a context source holds a file", () => {
     expect(
       batchCompletionBlockers({
         ...importedDetection,
         sources: [{ role: "context", links: [LINK], media: FILE }],
       })
-    ).toEqual(["Source file"]);
+    ).toEqual(["Source role"]);
   });
 
   it("lists every miss at once, in floor order", () => {
@@ -198,7 +206,7 @@ describe("missingEventRequestFields", () => {
     expect(
       requestLabels({
         title: "",
-        sources: { hasEvidenceFile: false, missingLink: true },
+        sources: { hasEvidenceFile: false, roleMissing: false, missingLink: true },
       })
     ).toEqual(["Title", "Source file", "Source URL"]);
   });

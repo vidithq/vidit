@@ -102,8 +102,10 @@ describe("SourceBlock", () => {
     expect(within(block).getByRole("img", { name: ALT })).toBeInTheDocument();
   });
 
-  it("omits an unset capture device, leaving the file's kind alone", () => {
-    expect(within(renderBlock({ media: IMAGE })).getByText("Photo")).toBeInTheDocument();
+  it("shows no Capture device row for a source with no device, even with a file", () => {
+    const block = within(renderBlock({ media: IMAGE, capture_device: null }));
+    expect(block.queryByText("Capture device")).toBeNull();
+    expect(block.queryByText("Photo")).toBeNull();
   });
 
   it("shows no Capture device row for a source with no device and no file", () => {

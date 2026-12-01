@@ -108,6 +108,35 @@ describe("useEventWrite gate order", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it("holds a write while the first proof image uploads, before the floor reports it missing", () => {
+    const PROOF: MissingField = { key: "proof_image", label: "Proof image" };
+    const form = stubForm({ publishMissing: [PROOF], proofUploading: true });
+    const { hook, post, attempt } = renderWrite(form);
+    attempt();
+    expect(hook.result.current.error).toBe(PROOF_UPLOADS_RUNNING_MESSAGE);
+    expect(form.flagIncomplete).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("clears the upload hold when the uploads end", () => {
+    let proofUploading = true;
+    const post = vi.fn();
+    const hook = renderHook(() =>
+      useEventWrite(stubForm({ proofUploading }), {
+        floor: "publish",
+        post,
+        fallback: WRITE_FALLBACK.publish,
+        onSuccess: vi.fn(),
+      }),
+    );
+    act(() => hook.result.current.action.attempt());
+    expect(hook.result.current.error).toBe(PROOF_UPLOADS_RUNNING_MESSAGE);
+
+    proofUploading = false;
+    hook.rerender();
+    expect(hook.result.current.error).toBeNull();
+  });
+
   it("holds a full floor while a proof image uploads", () => {
     const form = stubForm({ proofUploading: true });
     const { hook, post, attempt } = renderWrite(form);

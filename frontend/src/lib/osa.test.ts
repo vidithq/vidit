@@ -14,6 +14,7 @@ import {
   importOsaFile,
   isEventOsaExportable,
   isOsaImportFile,
+  osaFileSizeRefusal,
   parseContentDispositionFilename,
 } from "./osa";
 import { eventDetail, source } from "@/test/eventDetail";
@@ -112,6 +113,18 @@ describe("predicates", () => {
     expect(isOsaImportFile({ name: "pack.osa.zip", type: "" })).toBe(true);
     expect(isOsaImportFile({ name: "raw", type: "application/json" })).toBe(true);
     expect(isOsaImportFile({ name: "notes.txt", type: "text/plain" })).toBe(false);
+  });
+
+  it("refuses a file over the import limit and names the limit in MiB", () => {
+    const MIB = 1024 * 1024;
+    expect(osaFileSizeRefusal({ name: "pack.osa.zip", size: 100 * MIB })).toBeNull();
+    expect(osaFileSizeRefusal({ name: "pack.osa.zip", size: 100 * MIB + 1 })).toBe(
+      "This package is over the 100 MiB import limit.",
+    );
+    expect(osaFileSizeRefusal({ name: "doc.osa.json", size: 10 * MIB })).toBeNull();
+    expect(osaFileSizeRefusal({ name: "doc.osa.json", size: 10 * MIB + 1 })).toBe(
+      "This file is over the 10 MiB import limit.",
+    );
   });
 });
 

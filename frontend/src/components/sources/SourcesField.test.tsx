@@ -399,6 +399,11 @@ describe("SourcesField", () => {
     expect(screen.getByText("Add a file to a direct or indirect source.")).toBeInTheDocument();
   });
 
+  it("flags the section when a file has no direct or indirect role", () => {
+    render(<Host initial={[newSourceDraft()]} invalidKeys={new Set(["source_role"])} />);
+    expect(screen.getByText("Set a source role to direct or indirect.")).toBeInTheDocument();
+  });
+
   it("replaces a single blank placeholder when attaching an own source and shows copy pill for another analyst's source", async () => {
     const own = standaloneSourceItem({ id: "s-own", title: "My clip", owner: OWNER });
     const other = standaloneSourceItem({ id: "s-bob", title: "Bob clip", owner: BOB });

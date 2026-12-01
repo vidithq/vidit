@@ -41,25 +41,25 @@ export function DetectionStatsPanel() {
   return (
     <Card as="section">
       <header>
-        <SectionEyebrow title="Detection quality" margin="none" />
+        <SectionEyebrow title="Draft quality" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
           Quality signal on the machine-extraction pipeline. A{" "}
-          <span className="text-neutral-300">machine detection</span> is a row
+          <span className="text-neutral-300">machine draft</span> is a row
           imported from X and never a request (the archive backfill or the bot;{" "}
           <code className="text-neutral-400">origin_url</code> set and{" "}
           <code className="text-neutral-400">requested_at</code> null). A
           request the bot opened carries both, and its stamp is never cleared,
           so it stays out of the cohort for its whole life. The{" "}
           <span className="text-neutral-300">reject-rate</span> is the share of
-          machine detections dismissed before publication, whichever door
+          machine drafts dismissed before publication, whichever door
           they left through: an owner closed straight out of{" "}
           <code className="text-neutral-400">detected</code>, or an admin
           soft-deleted while still{" "}
-          <code className="text-neutral-400">detected</code>. A detection
+          <code className="text-neutral-400">detected</code>. A draft
           vouched into{" "}
           <code className="text-neutral-400">geolocated</code>, or still
           awaiting review, is not a reject. The pending counts profile the live
-          review queue (machine detections only) for detections missing a piece the
+          review queue (machine drafts only) for drafts missing a piece the
           geolocate floor will demand.
         </p>
       </header>
@@ -78,11 +78,11 @@ export function DetectionStatsPanel() {
               label="Reject-rate"
               hint={
                 stats.machine_total > 0
-                  ? `${stats.machine_rejected} of ${stats.machine_total} machine detections`
-                  : "No machine detections yet"
+                  ? `${stats.machine_rejected} of ${stats.machine_total} machine drafts`
+                  : "No machine drafts yet"
               }
             />
-            <Stat value={String(stats.machine_total)} label="Machine detections" />
+            <Stat value={String(stats.machine_total)} label="Machine drafts" />
             <Stat
               value={String(stats.machine_rejected)}
               label="Rejected (closed from detected)"
@@ -91,7 +91,7 @@ export function DetectionStatsPanel() {
 
           <div>
             <p className="text-xs text-neutral-500 mb-2">
-              Pending machine detections (
+              Pending machine drafts (
               <span className="text-neutral-300">{stats.pending}</span> live{" "}
               <code className="text-neutral-400">detected</code> rows) missing a
               required piece:

@@ -191,6 +191,22 @@ describe("CaseDetailsForm", () => {
     expect(onDelete).toHaveBeenCalledOnce();
   });
 
+  it("disarms the delete confirm on Escape, from the page and from the focused button", async () => {
+    const onDelete = vi.fn();
+    await renderForm({ onDelete, deleteLabel: "Drop this case" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Drop this case" }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Drop this case" })).toBeInTheDocument();
+
+    const drop = screen.getByRole("button", { name: "Drop this case" });
+    fireEvent.click(drop);
+    drop.focus();
+    fireEvent.keyDown(drop, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Drop this case" })).toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
   it("opens an edit on the case's own description", async () => {
     await renderForm({
       initialTitle: "Kupiansk rail corridor",

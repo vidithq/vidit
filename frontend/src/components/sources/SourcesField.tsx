@@ -165,16 +165,16 @@ export function SourcesField({
   }, [sources]);
 
   const fileMissing = invalidKeys.has("source_file");
+  const roleMissing = invalidKeys.has("source_role");
 
   return (
     <SourcesRow
       ref={scroller}
       count={sources.length}
-      invalid={fileMissing}
+      invalid={fileMissing || roleMissing}
       note={
-        fileMissing && (
-          <FieldError>Add a file to a direct or indirect source.</FieldError>
-        )
+        (fileMissing && <FieldError>Add a file to a direct or indirect source.</FieldError>) ||
+        (roleMissing && <FieldError>Set a source role to direct or indirect.</FieldError>)
       }
       actions={
         <>
@@ -393,6 +393,7 @@ function RemoveSource({ index, onRemove }: { index: number; onRemove: () => void
 function sourceGaps(draft: SourceDraft, invalidKeys: ReadonlySet<MissingFieldKey>): SourceEditorInvalid {
   return {
     link: invalidKeys.has("source_link") && draftUrls(draft).length === 0 && !holdsFile(draft),
+    role: invalidKeys.has("source_role") && holdsFile(draft),
   };
 }
 
@@ -401,7 +402,8 @@ function sourceGaps(draft: SourceDraft, invalidKeys: ReadonlySet<MissingFieldKey
 function firstGap(drafts: SourceDraft[], invalidKeys: ReadonlySet<MissingFieldKey>): string | null {
   const gap =
     drafts.find((d) => sourceGaps(d, invalidKeys).link) ??
-    (invalidKeys.has("source_file") ? drafts.find((d) => isEvidenceRole(d.role)) : undefined);
+    (invalidKeys.has("source_file") ? drafts.find((d) => isEvidenceRole(d.role)) : undefined) ??
+    (invalidKeys.has("source_role") ? drafts.find(holdsFile) : undefined);
   return gap?.key ?? null;
 }
 

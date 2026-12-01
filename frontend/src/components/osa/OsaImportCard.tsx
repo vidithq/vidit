@@ -7,6 +7,7 @@ import { FileArchive, FileJson, FilePen, Link2, MapPin, Upload } from "lucide-re
 
 import type { ImportShell } from "@/components/event-form/importShell";
 import { StatusBadge } from "@/components/event/StatusBadge";
+import { renderProof } from "@/components/records/ProofBody";
 import { ACTION_ICONS, Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
@@ -27,13 +28,14 @@ import { caseHref } from "@/lib/cases";
 import { cn } from "@/lib/cn";
 import { conflictOption, sortConflicts } from "@/lib/conflicts";
 import { formatCoordinates } from "@/lib/coordinates";
-import { readError, type ReadableError } from "@/lib/errors";
+import { plainError, readError, type ReadableError } from "@/lib/errors";
 import { countLabel, formatDate, formatNumber, pluralNoun, safeHostname } from "@/lib/format";
 import { posterFrameUrl } from "@/lib/mediaUrls";
 import {
   OsaImportError,
   importOsaFile,
   isOsaImportFile,
+  osaFileSizeRefusal,
   type OsaImportResult,
   type OsaValidationIssue,
 } from "@/lib/osa";
@@ -45,6 +47,7 @@ import {
 import {
   evaluateOsaEventStatus,
   matchEventConflicts,
+  osaMarkdownToEditorHtml,
   osaSourceLabel,
   parseOsaFile,
   type ParsedOsaMedia,
@@ -206,6 +209,7 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
     [eventRows],
   );
   const draftCount = eventRows.length - geolocatedCount;
+  const unlocatedCount = eventRows.filter(({ event }) => event.coords === null).length;
   const anyMissingConflict = useMemo(
     () => resolvedEvents.some((event) => event.matchedConflicts.length === 0),
     [resolvedEvents],
@@ -230,6 +234,11 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
     resetFile();
     if (!valid) {
       setRefused(true);
+      return;
+    }
+    const tooLarge = osaFileSizeRefusal(picked);
+    if (tooLarge) {
+      setError(plainError(tooLarge));
       return;
     }
 
@@ -447,7 +456,7 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
         <Button
           action="import"
           variant="primary"
-          disabled={loading}
+          disabled={loading || unlocatedCount > 0}
           onClick={() => void handleImport()}
           className="whitespace-nowrap"
         >
@@ -459,6 +468,14 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
     const main = (
       <>
         {feedbackBlocks}
+
+        {unlocatedCount > 0 && (
+          <ErrorNotice
+            error={plainError(
+              `${countLabel(unlocatedCount, "event")} in this file ${unlocatedCount === 1 ? "has" : "have"} no location. Every event needs one before the file can be imported.`,
+            )}
+          />
+        )}
 
         {parsed.cases.map((caseRecord) => (
           <div key={caseRecord.osaId} className="space-y-4">
@@ -491,9 +508,9 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
               <section>
                 <SectionEyebrow title="Description" />
                 <Card dense>
-                  <p className="text-sm leading-relaxed text-neutral-300 whitespace-pre-line">
-                    {caseRecord.description}
-                  </p>
+                  <div className="text-sm text-neutral-300">
+                    {renderProof(osaMarkdownToEditorHtml(caseRecord.description))}
+                  </div>
                 </Card>
               </section>
             )}

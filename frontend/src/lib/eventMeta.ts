@@ -16,6 +16,7 @@ export type MissingFieldKey =
   | "title"
   | "coordinates"
   | "source_file"
+  | "source_role"
   | "source_link"
   | "proof"
   | "proof_image"
@@ -49,6 +50,7 @@ export const FIELD_LABELS: Record<MissingFieldKey, string> = {
   title: EVENT_FIELDS.title.label,
   coordinates: EVENT_FIELDS.coordinates.label,
   source_file: "Source file",
+  source_role: "Source role",
   source_link: "Source URL",
   proof: "Proof",
   proof_image: "Proof image",

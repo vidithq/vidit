@@ -553,11 +553,11 @@ flowchart TB
 
 ### Public profile
 
-[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, sources, recent submissions). Header actions follow the unified record order: `Follow` (visitors), `Edit profile` (owner), `<ShareControl>`, and `Sign out` (owner). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `detected` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
+[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, sources, recent submissions). Header actions follow the unified record order: `Follow` (visitors), `Edit` (owner), `<ShareControl>`, and `Sign out` (owner). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `detected` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
 
 ### Organization page
 
-[`/organizations/{slug}`](../frontend/src/app/organizations/[slug]/page.tsx) reuses profile header/edit primitives (`OrganizationMembers`, `OrganizationApprovals`, `OrganizationApprovalRequests`, `OrganizationInvites`) with header actions in unified order (`InviteAnswerButtons` when invited, `Edit profile` for org managers, `<ShareControl>`). Non-member site admins view the public layout and manage deletions from Admin.
+[`/organizations/{slug}`](../frontend/src/app/organizations/[slug]/page.tsx) reuses profile header/edit primitives (`OrganizationMembers`, `OrganizationApprovals`, `OrganizationApprovalRequests`, `OrganizationInvites`) with header actions in unified order (`InviteAnswerButtons` when invited, `Edit` for org managers, `<ShareControl>`). Non-member site admins view the public layout and manage deletions from Admin.
 
 ### Cases
 

@@ -123,6 +123,14 @@ def test_user_text_is_escaped_in_html_and_verbatim_in_text():
     assert "Line one\nline two" in message.text
 
 
+def test_completion_digest_names_drafts_and_agrees_in_number():
+    one = email.completion_digest_email(to="a@example.com", count=1, link=f"{BASE}/x")
+    many = email.completion_digest_email(to="a@example.com", count=3, link=f"{BASE}/x")
+    assert one.subject == "1 Vidit draft to review"
+    assert many.subject == "3 Vidit drafts to review"
+    assert "detection" not in many.text.lower()
+
+
 _PHISH = "https://vidit-login.example/reset"
 
 

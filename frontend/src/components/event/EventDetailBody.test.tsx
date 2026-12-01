@@ -165,7 +165,7 @@ describe("eventPanelContent", () => {
     expect(within(second).queryByText("No file")).toBeNull();
   });
 
-  it("reads each source's capture device, with its file's kind when it has one", () => {
+  it("reads each source's capture device, and omits the row when none is set", () => {
     render(
       <PageBody
         geo={geoFixture({
@@ -176,7 +176,8 @@ describe("eventPanelContent", () => {
         })}
       />
     );
-    expect(within(block(1)).getByText("Photo")).toBeInTheDocument();
+    expect(within(block(1)).queryByText("Capture device")).toBeNull();
+    expect(within(block(1)).queryByText("Photo")).toBeNull();
     expect(within(block(2)).getByText("Satellite")).toBeInTheDocument();
   });
 

@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect } from "react";
+
 import { sourcesBlockWrite } from "@/components/sources/SourcesField";
 import { useMutation } from "@/hooks/useMutation";
 import type { MissingField } from "@/lib/eventMeta";
-import { sourceWriteError } from "@/lib/sources";
+import { UPLOADS_RUNNING_MESSAGE, sourceWriteError, uploadsRunning } from "@/lib/sources";
 
 import type { EventFormState } from "./EventFormFields";
 import { usePublishAction, type PublishAction } from "@/components/records/PublishActions";
@@ -51,12 +53,13 @@ export interface EventWriteForm {
  * 1. Clear the banner and the red outlines (`resetAll`, else this write's own).
  * 2. A publish floor waits for the conflict options: before they load, a missing conflict cannot
  *    be told from one still loading, so the banner says which.
- * 3. The floor: every missing field turns red at once.
- * 4. A request write with Linked sites: only a published event links to a site.
- * 5. The uploads' hold (`sourcesBlockWrite` and `form.proofUploading`): a running source or proof
- *    upload, or a pasted snapshot that cannot be one. An upload usually clears itself, so it never
- *    hides a field the reader has to fill.
- * 6. `extraCheck`, the surface's own refusal.
+ * 3. A running proof image upload holds the write before the floor: the image is not in the
+ *    proof yet, so the floor would report it missing. The hold clears itself when the upload ends.
+ * 4. The floor: every missing field turns red at once.
+ * 5. A request write with Linked sites: only a published event links to a site.
+ * 6. The sources' hold (`sourcesBlockWrite`): a running source upload, which the floor already
+ *    counts as a file, or a pasted snapshot that cannot be one.
+ * 7. `extraCheck`, the surface's own refusal.
  *
  * A refusal at 2, 4, 5 or 6 prints in the banner.
  */
@@ -103,6 +106,14 @@ export function useEventWrite<R>(
     return false;
   };
 
+  const uploading = form.proofUploading || uploadsRunning(form.fields.sources);
+  const { error: held, reset: clearHold } = mutation;
+  useEffect(() => {
+    if (!uploading && (held === PROOF_UPLOADS_RUNNING_MESSAGE || held === UPLOADS_RUNNING_MESSAGE)) {
+      clearHold();
+    }
+  }, [uploading, held, clearHold]);
+
   const action = usePublishAction({
     check: () => {
       (resetAll ?? mutation.reset)();
@@ -110,6 +121,7 @@ export function useEventWrite<R>(
       if (floor === "publish" && form.taxonomy.blockedMessage !== null) {
         return hold(form.taxonomy.blockedMessage);
       }
+      if (form.proofUploading) return hold(PROOF_UPLOADS_RUNNING_MESSAGE);
       if (missing.length) {
         form.flagIncomplete(missing);
         return false;
@@ -118,10 +130,7 @@ export function useEventWrite<R>(
         return hold(REQUEST_SITE_LINKS);
       }
       const blocked =
-        sourcesBlockWrite(form.fields.sources) ??
-        (form.proofUploading ? PROOF_UPLOADS_RUNNING_MESSAGE : null) ??
-        extraCheck?.() ??
-        null;
+        sourcesBlockWrite(form.fields.sources) ?? extraCheck?.() ?? null;
       return blocked === null || hold(blocked);
     },
     write: () => void mutation.run(),
