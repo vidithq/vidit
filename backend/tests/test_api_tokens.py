@@ -17,7 +17,7 @@ from app.models.user import User
 from app.ratelimit import authenticated_read_key
 from app.services import admin as admin_service
 from app.services import api_tokens
-from tests._fixtures import client, error_code
+from tests._fixtures import bearer, client, error_code, mint_api_token
 from tests.conftest import DEFAULT_PASSWORD, login_as
 
 TOKENS = "/api/v1/auth/tokens"
@@ -29,22 +29,11 @@ def user(make_user):
     return make_user("tok")
 
 
-def _mint(user: User, name: str = "workstation") -> dict:
-    response = client.post(TOKENS, json={"name": name}, headers=login_as(client, user))
-    assert response.status_code == 201, response.text
-    client.cookies.clear()
-    return response.json()
-
-
-def _bearer(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
-
-
 # ── Lifecycle ────────────────────────────────────────────────────────────
 
 
 def test_create_returns_the_secret_once_and_stores_only_its_hash(user, db):
-    created = _mint(user, "  laptop  ")
+    created = mint_api_token(user, "  laptop  ")
     token = created["token"]
     assert token.startswith("vdt_") and len(token) == 44
     assert created["name"] == "laptop"
@@ -69,48 +58,48 @@ def test_name_is_required_and_bounded(user):
 
 def test_an_account_holds_at_most_ten_tokens(user):
     for index in range(api_tokens.MAX_ACTIVE_TOKENS_PER_USER):
-        _mint(user, f"t{index}")
+        mint_api_token(user, f"t{index}")
     response = client.post(TOKENS, json={"name": "one more"}, headers=login_as(client, user))
     assert response.status_code == 409
     assert error_code(response) == "token_limit"
 
 
 def test_revoke_is_immediate(user):
-    created = _mint(user)
-    assert client.get(ME, headers=_bearer(created["token"])).status_code == 200
+    created = mint_api_token(user)
+    assert client.get(ME, headers=bearer(created["token"])).status_code == 200
 
     response = client.delete(f"{TOKENS}/{created['id']}", headers=login_as(client, user))
     assert response.status_code == 204
     client.cookies.clear()
 
-    revoked = client.get(ME, headers=_bearer(created["token"]))
+    revoked = client.get(ME, headers=bearer(created["token"]))
     assert revoked.status_code == 401
     assert error_code(revoked) == "invalid_token"
 
 
 def test_revoking_another_accounts_token_is_a_404(user, make_user):
-    created = _mint(make_user())
+    created = mint_api_token(make_user())
     response = client.delete(f"{TOKENS}/{created['id']}", headers=login_as(client, user))
     assert response.status_code == 404
     assert error_code(response) == "token_not_found"
 
 
 def test_last_used_moves_at_most_once_a_minute(user, db):
-    created = _mint(user)
+    created = mint_api_token(user)
     token_id = uuid.UUID(created["id"])
-    client.get(ME, headers=_bearer(created["token"]))
+    client.get(ME, headers=bearer(created["token"]))
     db.expire_all()
     first = db.get(ApiToken, token_id).last_used_at
     assert first is not None
 
-    client.get(ME, headers=_bearer(created["token"]))
+    client.get(ME, headers=bearer(created["token"]))
     db.expire_all()
     assert db.get(ApiToken, token_id).last_used_at == first
 
     row = db.get(ApiToken, token_id)
     row.last_used_at = first - timedelta(minutes=2)
     db.commit()
-    client.get(ME, headers=_bearer(created["token"]))
+    client.get(ME, headers=bearer(created["token"]))
     db.expire_all()
     assert db.get(ApiToken, token_id).last_used_at > first
 
@@ -119,8 +108,8 @@ def test_last_used_moves_at_most_once_a_minute(user, db):
 
 
 def test_a_token_acts_as_its_account_without_csrf(user):
-    token = _mint(user)["token"]
-    me = client.get(ME, headers=_bearer(token))
+    token = mint_api_token(user)["token"]
+    me = client.get(ME, headers=bearer(token))
     assert me.status_code == 200
     assert me.json()["username"] == user.username
 
@@ -128,7 +117,7 @@ def test_a_token_acts_as_its_account_without_csrf(user):
     created = client.post(
         "/api/v1/cases",
         json={"title": "API case", "description": "<p>Created from a script.</p>"},
-        headers=_bearer(token),
+        headers=bearer(token),
     )
     assert created.status_code == 201, created.text
     assert created.json()["owner"]["username"] == user.username
@@ -139,7 +128,7 @@ def test_a_token_acts_as_its_account_without_csrf(user):
     ["vdt_" + "a" * 40, "not-a-token", "vdt_short"],
 )
 def test_an_unknown_or_malformed_token_is_a_401(value):
-    response = client.get(ME, headers=_bearer(value))
+    response = client.get(ME, headers=bearer(value))
     assert response.status_code == 401
     assert error_code(response) == "invalid_token"
 
@@ -155,16 +144,16 @@ def test_an_unknown_or_malformed_token_is_a_401(value):
     ],
 )
 def test_a_bad_token_on_a_public_read_is_not_read_as_anonymous(path):
-    response = client.get(path, headers=_bearer("vdt_" + "b" * 40))
+    response = client.get(path, headers=bearer("vdt_" + "b" * 40))
     assert response.status_code == 401
     assert error_code(response) == "invalid_token"
 
 
 def test_the_token_never_reaches_the_logs(user, caplog):
-    token = _mint(user)["token"]
+    token = mint_api_token(user)["token"]
     with caplog.at_level(logging.DEBUG):
-        client.get(ME, headers=_bearer(token))
-        client.get(ME, headers=_bearer(token[:-1] + "x"))
+        client.get(ME, headers=bearer(token))
+        client.get(ME, headers=bearer(token[:-1] + "x"))
     assert all(token not in record.getMessage() for record in caplog.records)
 
 
@@ -173,9 +162,9 @@ def test_the_token_never_reaches_the_logs(user, caplog):
     [("post", TOKENS), ("get", TOKENS), ("delete", f"{TOKENS}/{uuid.UUID(int=0)}")],
 )
 def test_a_token_cannot_manage_tokens(user, method, path):
-    token = _mint(user)["token"]
+    token = mint_api_token(user)["token"]
     kwargs = {"json": {"name": "child"}} if method == "post" else {}
-    response = getattr(client, method)(path, headers=_bearer(token), **kwargs)
+    response = getattr(client, method)(path, headers=bearer(token), **kwargs)
     assert response.status_code == 403
     assert error_code(response) == "token_cannot_manage_tokens"
 
@@ -183,15 +172,15 @@ def test_a_token_cannot_manage_tokens(user, method, path):
 @pytest.mark.parametrize("path", ["/api/v1/admin/detection-stats", "/api/v1/admin/users?q=a"])
 def test_a_token_cannot_reach_admin_routes(make_user, path):
     admin = make_user(is_admin=True)
-    token = _mint(admin)["token"]
-    response = client.get(path, headers=_bearer(token))
+    token = mint_api_token(admin)["token"]
+    response = client.get(path, headers=bearer(token))
     assert response.status_code == 403
     assert error_code(response) == "token_not_allowed"
 
 
 def test_a_cookie_and_a_token_together_are_refused(user):
-    token = _mint(user)["token"]
-    headers = {**login_as(client, user), **_bearer(token)}
+    token = mint_api_token(user)["token"]
+    headers = {**login_as(client, user), **bearer(token)}
     for response in (
         client.get(ME, headers=headers),
         client.patch("/api/v1/users/me", json={"bio": "x"}, headers=headers),
@@ -204,7 +193,7 @@ def test_a_cookie_and_a_token_together_are_refused(user):
 
 
 def test_a_password_change_revokes_every_token(user):
-    token = _mint(user)["token"]
+    token = mint_api_token(user)["token"]
     response = client.post(
         "/api/v1/auth/change-password",
         json={"current_password": DEFAULT_PASSWORD, "new_password": "brandnewpassword2"},
@@ -212,14 +201,14 @@ def test_a_password_change_revokes_every_token(user):
     )
     assert response.status_code == 204
     client.cookies.clear()
-    assert client.get(ME, headers=_bearer(token)).status_code == 401
+    assert client.get(ME, headers=bearer(token)).status_code == 401
 
 
 def test_a_password_reset_revokes_every_token(user, db):
     from app.config import settings
     from app.services import password_reset_tokens
 
-    token = _mint(user)["token"]
+    token = mint_api_token(user)["token"]
     raw = password_reset_tokens.mint(
         db, user_id=user.id, ttl_minutes=settings.password_reset_token_minutes
     )
@@ -228,27 +217,27 @@ def test_a_password_reset_revokes_every_token(user, db):
         "/api/v1/auth/reset-password", json={"token": raw, "new_password": "freshpassword3"}
     )
     assert response.status_code == 204
-    assert client.get(ME, headers=_bearer(token)).status_code == 401
+    assert client.get(ME, headers=bearer(token)).status_code == 401
 
 
 def test_a_soft_deleted_account_loses_its_tokens(user, make_user, db):
-    token = _mint(user)["token"]
+    token = mint_api_token(user)["token"]
     admin_service.soft_delete_user(db, actor_id=make_user().id, user_id=user.id)
-    assert client.get(ME, headers=_bearer(token)).status_code == 401
+    assert client.get(ME, headers=bearer(token)).status_code == 401
     assert db.query(ApiToken).filter(ApiToken.user_id == user.id).count() == 0
 
 
 def test_a_deactivated_account_cannot_use_its_tokens(user, db):
-    token = _mint(user)["token"]
+    token = mint_api_token(user)["token"]
     db.query(User).filter(User.id == user.id).update({User.is_active: False})
     db.commit()
-    assert client.get(ME, headers=_bearer(token)).status_code == 401
+    assert client.get(ME, headers=bearer(token)).status_code == 401
 
 
 def test_a_hard_deleted_account_takes_its_tokens(make_user, db):
     doomed = make_user()
     doomed_id = doomed.id
-    _mint(doomed)
+    mint_api_token(doomed)
     db.query(AuditLog).filter(AuditLog.actor_id == doomed_id).delete(synchronize_session=False)
     db.query(User).filter(User.id == doomed_id).delete(synchronize_session=False)
     db.commit()
@@ -259,8 +248,8 @@ def test_a_hard_deleted_account_takes_its_tokens(make_user, db):
 
 
 def test_bearer_requests_meet_the_per_ip_limit(live_limiter, user):
-    token = _mint(user)["token"]
-    headers = {**_bearer(token), "X-Forwarded-For": "203.0.113.90"}
+    token = mint_api_token(user)["token"]
+    headers = {**bearer(token), "X-Forwarded-For": "203.0.113.90"}
     body = {"title": "Rate limit case", "description": "<p>Probe.</p>"}
     for index in range(30):  # create_case is 30/minute
         response = client.post("/api/v1/cases", json=body, headers=headers)
@@ -271,7 +260,7 @@ def test_bearer_requests_meet_the_per_ip_limit(live_limiter, user):
 
 
 def test_every_token_of_an_account_shares_its_read_quota(user):
-    first, second = _mint(user, "a")["token"], _mint(user, "b")["token"]
+    first, second = mint_api_token(user, "a")["token"], mint_api_token(user, "b")["token"]
 
     def key(token: str) -> str:
         headers = [(b"authorization", f"Bearer {token}".encode())]
@@ -282,7 +271,7 @@ def test_every_token_of_an_account_shares_its_read_quota(user):
 
 
 def test_allowlisted_bearer_read_skips_redundant_user_id_of_lookup(live_limiter, monkeypatch, user):
-    token = _mint(user)["token"]
+    token = mint_api_token(user)["token"]
 
     def _fail(_raw: str):
         raise AssertionError("api_tokens.user_id_of should not run when _api_token_user_id is set")
@@ -293,5 +282,5 @@ def test_allowlisted_bearer_read_skips_redundant_user_id_of_lookup(live_limiter,
     request.state._api_token_user_id = user.id
     assert authenticated_read_key(request) == f"user:{user.id}"
 
-    response = client.get("/api/v1/events", headers=_bearer(token))
+    response = client.get("/api/v1/events", headers=bearer(token))
     assert response.status_code == 200

@@ -33,6 +33,7 @@ from app.models.user import User
 from app.services.auth import create_access_token
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
 from app.services.events import form as events_form
+from tests._fixtures import run_in_threads
 from tests.conftest import TEST_CSRF_TOKEN, login_as
 from tests.events._helpers import (
     REQUEST_POST_URL as _POST_URL,
@@ -85,9 +86,8 @@ def test_concurrent_geolocate_exactly_one_wins(db, author, second_user, third_us
 
     statuses: list[int] = []
     bodies: list[dict] = []
-    barrier = threading.Barrier(2)
 
-    def worker(fulfiller, payload: dict[str, object]) -> None:
+    def worker(barrier, fulfiller, payload: dict[str, object]) -> None:
         c = TestClient(app)
         headers = login_as(c, fulfiller)
         barrier.wait(timeout=2)
@@ -99,12 +99,12 @@ def test_concurrent_geolocate_exactly_one_wins(db, author, second_user, third_us
         statuses.append(response.status_code)
         bodies.append(response.json())
 
-    t1 = threading.Thread(target=worker, args=(second_user, body_second))
-    t2 = threading.Thread(target=worker, args=(third_user, body_third))
-    t1.start()
-    t2.start()
-    t1.join(timeout=10)
-    t2.join(timeout=10)
+    errors = run_in_threads(
+        lambda barrier: worker(barrier, second_user, body_second),
+        lambda barrier: worker(barrier, third_user, body_third),
+        timeout=10,
+    )
+    assert errors == []
 
     winners = [s for s in statuses if s == 200]
     losers = [s for s in statuses if s == 409]

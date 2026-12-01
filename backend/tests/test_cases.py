@@ -29,7 +29,8 @@ from app.models.user import User
 from app.schemas.case import DESCRIPTION_MAX_LENGTH, MAX_CREATE_EVENTS
 from app.services import cases as cases_service
 from app.services.sanitize import html_from_text
-from tests._fixtures import case_description, client, fake_sha256, make_event
+from tests._fixtures import client, fake_sha256, make_event
+from tests._fixtures import make_case as _make_case
 from tests.conftest import login_as
 
 
@@ -50,20 +51,6 @@ def owner(make_user):
 @pytest.fixture
 def stranger(make_user):
     return make_user("other")
-
-
-def _make_case(
-    db,
-    *,
-    owner: User,
-    title: str = "Dossier",
-    description: str = "What this shelf holds.",
-) -> Case:
-    case = Case(owner_id=owner.id, title=title, **case_description(description))
-    db.add(case)
-    db.commit()
-    db.refresh(case)
-    return case
 
 
 def _reload_case(db, case_id: uuid.UUID) -> Case | None:
@@ -677,8 +664,7 @@ def test_items_page_through_the_link_header(db, owner):
         assert response.status_code == 200
         seen.extend(row["id"] for row in response.json())
         pages += 1
-        link = response.headers.get("Link")
-        url = link.split(";")[0].strip("<>") if link else None
+        url = response.links.get("next", {}).get("url")
         assert pages < 10, "cursor walk did not terminate"
 
     assert pages == 3
@@ -1672,9 +1658,7 @@ def test_collectable_events_pages_the_set_the_count_counts(db, owner, stranger):
 
     first = client.post("/api/v1/cases/collectable-events?limit=2", json=match, headers=headers)
     assert first.status_code == 200
-    link = first.headers["link"]
-    next_url = link[link.index("<") + 1 : link.index(">")]
-    second = client.post(next_url, json=match, headers=headers)
+    second = client.post(first.links["next"]["url"], json=match, headers=headers)
 
     assert second.status_code == 200
     assert "link" not in second.headers
@@ -1700,8 +1684,7 @@ def test_profile_cases_page_by_cursor(db, owner):
 
     first = client.get(path, params={"limit": 2})
     assert len(first.json()) == 2
-    next_url = first.headers["link"].split(">")[0].lstrip("<")
-    second = client.get(next_url)
+    second = client.get(first.links["next"]["url"])
     assert len(second.json()) == 1
     assert "link" not in second.headers
     assert {item["title"] for item in first.json() + second.json()} == set(titles)

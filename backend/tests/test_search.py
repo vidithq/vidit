@@ -23,7 +23,7 @@ from app.models.organization import Organization, OrganizationMember
 from app.models.site import Site, SiteContour
 from app.models.source import EventSource, Source, SourceLink
 from app.services.search import HIGHLIGHT_START, HIGHLIGHT_STOP
-from tests._fixtures import case_description, client, fake_sha256, make_event, source
+from tests._fixtures import case_description, client, days, fake_sha256, make_event, source
 from tests.conftest import login_as
 
 
@@ -1436,10 +1436,6 @@ def _dates(**params) -> dict:
     return response.json()
 
 
-def _days(*pairs: tuple[str, int]) -> list[dict]:
-    return [{"date": day, "count": count} for day, count in pairs]
-
-
 @pytest.fixture
 def dated_events(db, caller):
     """Four events matching one token on known days, and one matching another token."""
@@ -1477,18 +1473,18 @@ def dated_events(db, caller):
 def test_search_dates_count_the_listed_events_per_day(dated_events):
     token, other = dated_events
     assert _dates(q=token) == {
-        "occurred_date": _days(("2024-01-10", 2), ("2024-03-05", 1)),
-        "submitted": _days(("2024-01-11", 1), ("2024-02-01", 2), ("2024-03-06", 1)),
+        "occurred_date": days(("2024-01-10", 2), ("2024-03-05", 1)),
+        "submitted": days(("2024-01-11", 1), ("2024-02-01", 2), ("2024-03-06", 1)),
         "total": 4,
     }
     assert _dates(q=other) == {
-        "occurred_date": _days(("2024-01-10", 1)),
-        "submitted": _days(("2024-01-11", 1)),
+        "occurred_date": days(("2024-01-10", 1)),
+        "submitted": days(("2024-01-11", 1)),
         "total": 1,
     }
     assert _dates(q=token, status="requested") == {
-        "occurred_date": _days(("2024-03-05", 1)),
-        "submitted": _days(("2024-03-06", 1)),
+        "occurred_date": days(("2024-03-05", 1)),
+        "submitted": days(("2024-03-06", 1)),
         "total": 1,
     }
 
@@ -1511,11 +1507,11 @@ def test_search_dates_drop_each_axis_own_window(dated_events):
 
     by_occurrence = _dates(q=token, occurred_date_from="2024-03-01")
     assert by_occurrence["occurred_date"] == everything["occurred_date"]
-    assert by_occurrence["submitted"] == _days(("2024-03-06", 1))
+    assert by_occurrence["submitted"] == days(("2024-03-06", 1))
 
     by_submission = _dates(q=token, submitted_from="2024-02-01")
     assert by_submission["submitted"] == everything["submitted"]
-    assert by_submission["occurred_date"] == _days(("2024-01-10", 1), ("2024-03-05", 1))
+    assert by_submission["occurred_date"] == days(("2024-01-10", 1), ("2024-03-05", 1))
 
 
 def test_search_dates_follow_the_types(dated_events):

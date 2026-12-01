@@ -28,9 +28,11 @@ from app.services.osa.export import OSA_DOCUMENT_SCHEMA
 from app.services.osa.extensions import INTERNAL_OSA_KEY, build_osa_extensions
 from tests._fixtures import (
     TINY_MP4,
+    bearer,
     case_description,
     client,
     make_event,
+    mint_api_token,
     storage_key,
     stored_keys,
 )
@@ -48,17 +50,6 @@ from tests._osa import (
 )
 from tests.conftest import login_as
 from tests.events._helpers import filed_source, staged_proof
-
-
-def _mint_bearer(user: User, name: str = "osa-client") -> dict[str, str]:
-    resp = client.post(
-        "/api/v1/auth/tokens",
-        json={"name": name},
-        headers=login_as(client, user),
-    )
-    assert resp.status_code == 201, resp.text
-    client.cookies.clear()
-    return {"Authorization": f"Bearer {resp.json()['token']}"}
 
 
 def _create_full_published_event(
@@ -186,8 +177,8 @@ def test_export_single_event_visibility_and_exportability(
     )
     client.cookies.clear()
 
-    bearer = _mint_bearer(regular_user)
-    owner_resp = client.get(f"/api/v1/events/{detected.id}/osa", headers=bearer)
+    auth = bearer(mint_api_token(regular_user)["token"])
+    owner_resp = client.get(f"/api/v1/events/{detected.id}/osa", headers=auth)
     assert owner_resp.status_code == 200, owner_resp.text
     osa.validate(owner_resp.json())
 
@@ -208,7 +199,7 @@ def test_export_single_event_visibility_and_exportability(
         status=STATUS_REQUESTED,
         source_url=None,
     )
-    unexportable = client.get(f"/api/v1/events/{req.id}/osa", headers=bearer)
+    unexportable = client.get(f"/api/v1/events/{req.id}/osa", headers=auth)
     assert unexportable.status_code == 422
     assert unexportable.json()["detail"]["code"] == "event_not_exportable"
 
@@ -378,11 +369,11 @@ def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(
     )
 
     # Import into second_user using a Bearer personal API token (no cookie / no CSRF).
-    bearer = _mint_bearer(second_user)
+    auth = bearer(mint_api_token(second_user)["token"])
     imp = client.post(
         "/api/v1/osa/import",
         files={"file": ("bundle.osa.zip", bundle_bytes, "application/zip")},
-        headers=bearer,
+        headers=auth,
     )
     assert imp.status_code == 200, imp.text
     result = imp.json()
@@ -411,7 +402,7 @@ def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(
     assert imported_case.case_sources[0].osa_extensions == {"azimut:ref": "pinned"}
 
     # Re-export keeps the ids the first export gave.
-    re_export = client.get(f"/api/v1/cases/{imported_case.id}/osa", headers=bearer)
+    re_export = client.get(f"/api/v1/cases/{imported_case.id}/osa", headers=auth)
     assert re_export.status_code == 200, re_export.text
     re_doc = re_export.json()
     assert re_doc["cases"][0]["id"] == exported_doc["cases"][0]["id"]
@@ -419,7 +410,7 @@ def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(
     assert {s["id"] for s in re_doc["sources"]} == {s["id"] for s in exported_doc["sources"]}
 
     # Re-importing the exact same document (tie on updated_at) skips both event and case.
-    tie = client.post("/api/v1/osa/import", json=exported_doc, headers=bearer)
+    tie = client.post("/api/v1/osa/import", json=exported_doc, headers=auth)
     assert tie.status_code == 200, tie.text
     assert tie.json()["events"] == {"created": 0, "updated": 0, "skipped": 1}
     assert tie.json()["cases"] == {"created": 0, "updated": 0, "skipped": 1}
@@ -432,7 +423,7 @@ def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(
     newer_doc["cases"][0]["updated_at"] = newer_ts
     newer_doc["cases"][0]["title"] = "Updated dossier"
 
-    updated = client.post("/api/v1/osa/import", json=newer_doc, headers=bearer)
+    updated = client.post("/api/v1/osa/import", json=newer_doc, headers=auth)
     assert updated.status_code == 200, updated.text
     assert updated.json()["events"] == {"created": 0, "updated": 1, "skipped": 0}
     assert updated.json()["cases"] == {"created": 0, "updated": 1, "skipped": 0}

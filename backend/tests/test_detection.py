@@ -6,7 +6,6 @@ import dataclasses
 import io
 import uuid
 from datetime import UTC, date, datetime
-from pathlib import Path
 
 import pytest
 
@@ -45,6 +44,7 @@ from app.services.tweet_ingest import (
 )
 from app.services.tweet_ingest.resolve import LinkSource
 from tests._fixtures import (
+    SYNTHETIC_ARCHIVE,
     TINY_JPEG,
     make_event,
     storage_key,
@@ -53,8 +53,6 @@ from tests._fixtures import (
     stored_keys,
     stored_path,
 )
-
-ARCHIVE = Path(__file__).parent / "data" / "synthetic_archive"
 
 
 def _blue_jpeg() -> bytes:
@@ -1002,7 +1000,7 @@ def test_a_backfill_refuses_an_owner_with_no_linked_handle(db, owner):
     db.commit()
 
     with pytest.raises(ValueError):
-        backfill_from_archive(db, owner=owner, archive_dir=ARCHIVE)
+        backfill_from_archive(db, owner=owner, archive_dir=SYNTHETIC_ARCHIVE)
     assert db.query(Event).filter(Event.owner_id == owner.id).all() == []
 
 

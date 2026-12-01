@@ -13,7 +13,7 @@ from app.models.follow import Follow
 from app.models.notification import Notification
 from app.models.organization import OrganizationMember
 from app.models.user import User
-from tests._fixtures import TINY_JPEG, client, error_code
+from tests._fixtures import TINY_JPEG, client, error_code, run_in_threads
 from tests.conftest import login_as
 
 _ADMIN_CREATE = "/api/v1/admin/organizations"
@@ -667,8 +667,6 @@ def test_deactivated_members_and_managers_are_excluded_from_liveness_and_handove
 
 
 def test_concurrent_org_avatar_updates_leave_zero_orphaned_objects(db, org, make_user, monkeypatch):
-    import threading
-
     from app.database import SessionLocal
     from app.models.organization import Organization
     from app.services import users as users_service
@@ -683,26 +681,16 @@ def test_concurrent_org_avatar_updates_leave_zero_orphaned_objects(db, org, make
     finally:
         s0.close()
 
-    barrier = threading.Barrier(2)
-    errors: list[BaseException] = []
-
-    def worker():
+    def worker(barrier):
         s = SessionLocal()
         try:
             o = s.get(Organization, org_id)
             barrier.wait(timeout=2)
             users_service.set_avatar(s, owner=o, data=TINY_JPEG, content_type="image/jpeg")
-        except BaseException as exc:
-            errors.append(exc)
         finally:
             s.close()
 
-    t1 = threading.Thread(target=worker)
-    t2 = threading.Thread(target=worker)
-    t1.start()
-    t2.start()
-    t1.join(timeout=5)
-    t2.join(timeout=5)
+    errors = run_in_threads(worker, worker)
 
     assert errors == []
     db.expire_all()

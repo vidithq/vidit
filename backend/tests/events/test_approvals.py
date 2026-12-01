@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from app.models.approval import EventApproval
 from app.models.audit_log import AuditLog
 from app.models.event import STATUS_CLOSED, Event, EventGeolocator
-from app.models.notification import Notification
 from app.models.user import User
 from app.services import approvals
 from tests.conftest import login_as
@@ -18,6 +17,7 @@ from tests.events._helpers import (
     WAYBACK,
     approve,
     client,
+    notification_rows,
     notifications_of,
     published_geo,
 )
@@ -60,12 +60,6 @@ def _may_approve(geo: Event, user: User | None) -> bool:
     return response.json()["viewer_can_approve"]
 
 
-def _kinds(db, user: User) -> list[tuple[str, uuid.UUID | None, uuid.UUID | None]]:
-    db.expire_all()
-    rows = db.query(Notification).filter(Notification.user_id == user.id).all()
-    return [(r.kind, r.actor_id, r.event_id) for r in rows]
-
-
 # ── Who may approve ──────────────────────────────────────────────────
 
 
@@ -80,7 +74,7 @@ def test_an_analyst_approves_and_the_owner_is_notified(db, author, second_user):
     assert set(body) == {"id", "version_no", "reviewer", "organization", "created_at", "current"}
 
     assert [a["id"] for a in _listed(geo)] == [body["id"]]
-    assert _kinds(db, author) == [("approval_received", second_user.id, geo.id)]
+    assert notification_rows(db, author) == [("approval_received", second_user.id, geo.id)]
 
 
 def test_the_analyst_who_requested_a_fulfilled_event_may_approve_it(db, author, second_user):
@@ -211,8 +205,8 @@ def test_a_new_version_resets_approvals_and_asks_reviewers_again(
     earlier = _listed(geo, version_no=1)
     assert {a["id"]: a["current"] for a in earlier} == {kept["id"]: False, other["id"]: False}
 
-    assert _kinds(db, second_user) == [("re_approve_requested", author.id, geo.id)]
-    assert _kinds(db, third) == [("re_approve_requested", author.id, geo.id)]
+    assert notification_rows(db, second_user) == [("re_approve_requested", author.id, geo.id)]
+    assert notification_rows(db, third) == [("re_approve_requested", author.id, geo.id)]
     feed = notifications_of(second_user)
     assert [n["kind"] for n in feed] == ["re_approve_requested"]
 
@@ -247,7 +241,7 @@ def test_an_archive_only_save_resets_approvals_too(db, author, second_user, conf
 
     assert _listed(geo) == []
     assert [a["current"] for a in _listed(geo, version_no=2)] == [False]
-    assert _kinds(db, second_user) == [("re_approve_requested", author.id, geo.id)]
+    assert notification_rows(db, second_user) == [("re_approve_requested", author.id, geo.id)]
 
 
 # ── A site admin deletes ─────────────────────────────────────────────

@@ -342,9 +342,7 @@ def test_list_sources_scopes_ranking_profile_cursor_and_excludes_site_sources(db
     page1 = client.get(f"/api/v1/users/{alice.username}/sources?limit=1")
     assert page1.status_code == 200
     assert [item["id"] for item in page1.json()] == [s_alice_2["id"]]
-    assert "next" in page1.headers.get("link", "")
-    next_url = page1.headers["link"].split("<", 1)[1].split(">", 1)[0]
-    page2 = client.get(next_url)
+    page2 = client.get(page1.links["next"]["url"])
     assert page2.status_code == 200
     assert [item["id"] for item in page2.json()] == [s_alice["id"]]
 

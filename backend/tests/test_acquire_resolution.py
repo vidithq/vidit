@@ -20,7 +20,7 @@ from app.services.tweet_ingest.records import ChaseResult, SourceLink, SourcePos
 from app.services.tweet_ingest.syndication import (
     extract_source_links,
 )
-from tests._fixtures import mock_http_client
+from tests._fixtures import TELEGRAM_POST_URL, mock_http_client
 
 
 def test_extract_source_links_expands_dedupes_skips_tco():
@@ -407,7 +407,6 @@ def test_a_dot_mention_tag_is_content_and_reads_one_hop_only():
 
 
 _CHASED_ID = "1940000000000000401"
-_TG_URL = "https://t.me/somechannel/12345"
 
 
 def _linking_body(url: str, *, wrapper: str = "https://t.co/fakeLINK") -> dict:
@@ -492,14 +491,14 @@ def test_a_chased_status_that_turns_out_to_be_the_analysts_own_is_dropped():
 
 def test_the_sole_telegram_candidate_is_chased_into_the_telegram_slot(monkeypatch):
     def fake_chase(target: str, **_kwargs) -> ChaseResult:
-        assert target == _TG_URL
+        assert target == TELEGRAM_POST_URL
         return ChaseResult(
             outcome="chased",
             post=SourcePost(url=target, posted_at="2026-03-04T09:00:00+00:00"),
         )
 
     monkeypatch.setattr(telegram_mod, "chase", fake_chase)
-    with _client({_POST_ID: _linking_body(_TG_URL)}) as client:
+    with _client({_POST_ID: _linking_body(TELEGRAM_POST_URL)}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
     [record] = acquired.records
     assert record.linked is not None
@@ -518,14 +517,14 @@ def test_a_chase_that_found_nothing_reports_its_class_to_the_resolution(
     monkeypatch.setattr(
         telegram_mod, "chase", lambda target, **_kwargs: ChaseResult(outcome=outcome)
     )
-    with _client({_POST_ID: _linking_body(_TG_URL)}) as client:
+    with _client({_POST_ID: _linking_body(TELEGRAM_POST_URL)}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
     [record] = acquired.records
     assert record.linked is None
     assert (record.chase_outcome == "transient_failure") is expected
 
     [detection] = resolve_threads([acquired.records]).detections
-    assert detection.source_url == _TG_URL
+    assert detection.source_url == TELEGRAM_POST_URL
     assert detection.source_fetch_failed is expected
 
 
@@ -534,7 +533,7 @@ def test_nothing_is_chased_when_the_candidates_are_ambiguous(monkeypatch):
         raise AssertionError("an ambiguous thread must not chase")
 
     monkeypatch.setattr(telegram_mod, "chase", fail)
-    body = _linking_body(_TG_URL)
+    body = _linking_body(TELEGRAM_POST_URL)
     body["entities"]["urls"].append(
         {"url": "https://t.co/second", "expanded_url": "https://youtu.be/xyz"}
     )

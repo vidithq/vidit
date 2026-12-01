@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import secrets
+import threading
 import uuid
 import zipfile
 from collections.abc import Callable, Iterable
@@ -34,6 +35,7 @@ from app.main import app
 from app.models.approval import EventApproval
 from app.models.audit_log import AuditLog
 from app.models.bot_mention import BotCatchUpCursor, BotMention
+from app.models.case import Case
 from app.models.conflict import Conflict
 from app.models.content_report import ContentReport
 from app.models.event import (
@@ -66,6 +68,33 @@ client = TestClient(app)
 
 BOT_USER_ID = "999000"
 DETECTION_URL = "https://x.com/a/status/1"
+TELEGRAM_POST_URL = "https://t.me/somechannel/12345"
+SYNTHETIC_ARCHIVE = Path(__file__).parent / "data" / "synthetic_archive"
+
+
+def run_in_threads(
+    *workers: Callable[[threading.Barrier], None], timeout: float = 5
+) -> list[BaseException]:
+    """Run each worker in its own thread, passing them one shared ``Barrier(len(workers))``.
+
+    Returns what the workers raised (empty when all finished cleanly). Each worker decides
+    where it waits on the barrier and what it collects.
+    """
+    barrier = threading.Barrier(len(workers))
+    errors: list[BaseException] = []
+
+    def run(worker: Callable[[threading.Barrier], None]) -> None:
+        try:
+            worker(barrier)
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run, args=(w,)) for w in workers]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=timeout)
+    return errors
 
 
 def reap_users(db, user_ids: Iterable[uuid.UUID]) -> None:
@@ -281,6 +310,49 @@ def source(
             **kw,
         ),
     )
+
+
+def days(*pairs: tuple[str, int]) -> list[dict]:
+    """The ``{date, count}`` rows of a day histogram, from ``(date, count)`` pairs."""
+    return [{"date": day, "count": count} for day, count in pairs]
+
+
+def extract_token(text: str) -> str:
+    """The ``?token=`` value of the link in an email body."""
+    return text.split("?token=", 1)[1].split()[0]
+
+
+def mint_api_token(user: User, name: str = "workstation") -> dict[str, Any]:
+    """``POST /auth/tokens`` as ``user``: the created token's body, secret included. Clears
+    the client's cookies afterwards so only the bearer authenticates."""
+    from tests.conftest import login_as
+
+    response = client.post(
+        "/api/v1/auth/tokens", json={"name": name}, headers=login_as(client, user)
+    )
+    assert response.status_code == 201, response.text
+    client.cookies.clear()
+    return response.json()
+
+
+def bearer(token: str) -> dict[str, str]:
+    """The ``Authorization`` header carrying ``token``."""
+    return {"Authorization": f"Bearer {token}"}
+
+
+def make_case(
+    db,
+    *,
+    owner: User,
+    title: str = "Dossier",
+    description: str = "What this shelf holds.",
+) -> Case:
+    """One live case owned by ``owner``, committed and refreshed."""
+    case = Case(owner_id=owner.id, title=title, **case_description(description))
+    db.add(case)
+    db.commit()
+    db.refresh(case)
+    return case
 
 
 def audit_row(db, actor: User, action: str) -> AuditLog | None:

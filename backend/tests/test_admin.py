@@ -187,10 +187,8 @@ def test_list_invite_codes_pages_on_a_cursor(admin_user):
     first = client.get("/api/v1/admin/invite-codes?limit=2", headers=headers)
     assert first.status_code == 200
     assert len(first.json()) == 2
-    link = first.headers["Link"]
-    assert link.endswith('; rel="next"')
 
-    second = client.get(link[1 : link.index(">")].replace("http://testserver", ""), headers=headers)
+    second = client.get(first.links["next"]["url"], headers=headers)
     assert second.status_code == 200
     walked = [row["id"] for row in first.json()] + [row["id"] for row in second.json()]
     assert len(walked) == len(set(walked)), "a row was served twice"

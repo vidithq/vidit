@@ -19,7 +19,7 @@ from app.models.media import Media
 from app.models.pending_registration import PendingRegistration
 from app.services import archive_jobs
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER
-from tests._fixtures import TINY_JPEG, reap_users, zip_bytes
+from tests._fixtures import TINY_JPEG, extract_token, reap_users, zip_bytes
 from tests.events._helpers import (
     WORLD_BBOX,
     client,
@@ -69,15 +69,6 @@ def invite_code(db):
     db.commit()
 
 
-def _extract_token(text: str) -> str:
-    marker = "?token="
-    idx = text.index(marker) + len(marker)
-    end = idx
-    while end < len(text) and not text[end].isspace():
-        end += 1
-    return text[idx:end]
-
-
 def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_code, conflict):
     handle = f"gold{uuid.uuid4().hex[:8]}"
     user_id = None
@@ -95,7 +86,7 @@ def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_cod
         assert registered.status_code == 202, registered.text
         confirmed = client.post(
             "/api/v1/auth/confirm-registration",
-            json={"token": _extract_token(sent_emails[-1].text)},
+            json={"token": extract_token(sent_emails[-1].text)},
         )
         assert confirmed.status_code == 200, confirmed.text
         user_id = uuid.UUID(confirmed.json()["id"])

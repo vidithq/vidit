@@ -38,7 +38,15 @@ from app.services.evidence_processing import (
     UNREADABLE_IMAGE_MESSAGE,
 )
 from app.services.storage import LOCAL_STORAGE_URL_PREFIX
-from tests._fixtures import TINY_JPEG, client, gif_bytes, make_event, storage_key, stored_path
+from tests._fixtures import (
+    TINY_JPEG,
+    client,
+    gif_bytes,
+    make_event,
+    run_in_threads,
+    storage_key,
+    stored_path,
+)
 from tests.conftest import DEFAULT_PASSWORD, login_as
 
 # ── GET /users/{username} — profile ───────────────────────────────────────
@@ -161,7 +169,7 @@ def test_feed_orders_published_rows_newest_event_date_first(db, live_user):
 
     first = client.get(f"{_published(live_user.username)}&limit=2")
     assert [row["title"] for row in first.json()] == ["new", "mid"]
-    rest = client.get(first.headers["link"].split(">")[0].lstrip("<")).json()
+    rest = client.get(first.links["next"]["url"]).json()
     # An undated event sorts last.
     assert [row["title"] for row in rest] == ["old", "undated"]
 
@@ -494,34 +502,23 @@ def test_auth_me_carries_the_handle_an_admin_bound(db, live_user):
 
 
 def test_concurrent_user_avatar_updates_leave_zero_orphaned_objects(db, live_user):
-    import threading
-
     from app.database import SessionLocal
     from app.services import users as users_service
     from tests._fixtures import stored_keys
 
     _put_avatar(live_user)
     user_id = live_user.id
-    barrier = threading.Barrier(2)
-    errors: list[BaseException] = []
 
-    def worker():
+    def worker(barrier):
         s = SessionLocal()
         try:
             u = s.get(User, user_id)
             barrier.wait(timeout=2)
             users_service.set_avatar(s, owner=u, data=TINY_JPEG, content_type="image/jpeg")
-        except BaseException as exc:
-            errors.append(exc)
         finally:
             s.close()
 
-    t1 = threading.Thread(target=worker)
-    t2 = threading.Thread(target=worker)
-    t1.start()
-    t2.start()
-    t1.join(timeout=5)
-    t2.join(timeout=5)
+    errors = run_in_threads(worker, worker)
 
     assert errors == []
     db.expire_all()

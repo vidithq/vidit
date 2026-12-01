@@ -37,11 +37,10 @@ from app.services.tweet_ingest import (
     resolve_threads,
     stitch,
 )
-from tests._fixtures import TINY_JPEG, TINY_MP4
+from tests._fixtures import TELEGRAM_POST_URL, TINY_JPEG, TINY_MP4
 
 from . import loader
 
-_TG_URL = "https://t.me/somechannel/12345"
 _TG_POSTED_AT = datetime.fromisoformat("2026-03-04T09:00:00+00:00")
 
 
@@ -210,16 +209,11 @@ def test_x_status_link_chase_persists_source_media(db, owner, tmp_path, monkeypa
     import app.services.tweet_ingest.chase as chase_mod
 
     typology = "x_status_link"
-    body = loader.load_body(typology)
     expected = loader.load_expected(typology)
     chased_body = loader.load_chased(typology, expected["chased_status_id"])
 
     archive = tmp_path / "chase_archive"
-    (archive / "tweets_media").mkdir(parents=True)
-    entry, files = loader.archive_tweet_from_body(body)
-    loader.write_archive_js(archive, [entry])
-    for media_file in files:
-        (archive / media_file.relative_path).write_bytes(media_file.data)
+    loader.build_consolidated_archive([typology], archive)
 
     def fake_fetch(tweet_id: str, *, client: Any = None) -> dict[str, Any]:
         return chased_body
@@ -257,13 +251,8 @@ def _run_telegram_chase(db, owner: User, tmp_path, monkeypatch, *, embed: Any) -
     import app.services.tweet_ingest.chase.telegram as telegram_mod
     from app.services.tweet_ingest.records import ChaseResult
 
-    body = loader.load_body("telegram_link")
     archive = tmp_path / "tg_archive"
-    (archive / "tweets_media").mkdir(parents=True)
-    entry, files = loader.archive_tweet_from_body(body)
-    loader.write_archive_js(archive, [entry])
-    for media_file in files:
-        (archive / media_file.relative_path).write_bytes(media_file.data)
+    loader.build_consolidated_archive(["telegram_link"], archive)
 
     def fake_chase(target: str, *, client: Any = None, **_kwargs: Any) -> Any:
         assert target == "https://t.me/somechannel/12345"
@@ -308,7 +297,7 @@ def test_telegram_chase_fills_date_and_source_media(db, owner, tmp_path, monkeyp
     )
     row = _run_telegram_chase(db, owner, tmp_path, monkeypatch, embed=embed)
 
-    assert _source_links(row) == [[(_TG_URL, _TG_POSTED_AT)]]
+    assert _source_links(row) == [[(TELEGRAM_POST_URL, _TG_POSTED_AT)]]
     source = _source_files(db, row)
     assert len(source) == 1 and source[0].kind == "video"
     assert [m.kind for m in row.media] == ["image", "image"]
@@ -321,7 +310,7 @@ def test_telegram_chase_sensitive_degrades_to_date_only(db, owner, tmp_path, mon
     embed = SourcePost(url="https://t.me/somechannel/12345", posted_at="2026-03-04T09:00:00+00:00")
     row = _run_telegram_chase(db, owner, tmp_path, monkeypatch, embed=embed)
 
-    assert _source_links(row) == [[(_TG_URL, _TG_POSTED_AT)]]
+    assert _source_links(row) == [[(TELEGRAM_POST_URL, _TG_POSTED_AT)]]
     assert _source_files(db, row) == []
     assert [m.kind for m in row.media] == ["image", "image"]
 
@@ -383,7 +372,7 @@ def test_reimport_fills_a_detection_an_earlier_run_left_bare(db, owner, tmp_path
     assert row.created_at == stale_created_at
     assert row.status == STATUS_DETECTED
     assert row.detection.from_url == permalink
-    assert _source_links(row) == [[(_TG_URL, _TG_POSTED_AT)]]
+    assert _source_links(row) == [[(TELEGRAM_POST_URL, _TG_POSTED_AT)]]
     assert [(es.role, es.source.capture_device) for es in row.event_sources] == [("direct", None)]
     source = _source_files(db, row)
     assert len(source) == 1 and source[0].kind == "video"

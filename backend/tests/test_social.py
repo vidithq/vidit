@@ -34,7 +34,7 @@ from app.models.user import User
 from app.services import social as social_service
 from app.services.event_filters import EventFilters
 from app.services.pagination import encode_cursor
-from tests._fixtures import client, fake_sha256, make_detection, make_event
+from tests._fixtures import client, days, fake_sha256, make_detection, make_event
 from tests.conftest import login_as
 
 
@@ -204,8 +204,7 @@ def _walk(headers: dict, url: str) -> list[dict]:
         response = client.get(next_url, headers=headers)
         assert response.status_code == 200
         rows.extend(response.json())
-        link = response.headers.get("Link")
-        next_url = link[1 : link.index(">")] if link else None
+        next_url = response.links.get("next", {}).get("url")
     return rows
 
 
@@ -632,10 +631,6 @@ def _feed_dates(headers: dict, **params) -> dict:
     return response.json()
 
 
-def _days(*pairs: tuple[str, int]) -> list[dict]:
-    return [{"date": day, "count": count} for day, count in pairs]
-
-
 def test_feed_dates_count_the_walked_rows_per_day(db, make_user):
     """Each axis counts the rows ``GET /feed`` walks per day, ignores its own window and keeps
     every other filter, the other window too. The submitted day is the UTC day. ``total``
@@ -661,34 +656,34 @@ def test_feed_dates_count_the_walked_rows_per_day(db, make_user):
 
     everything = _feed_dates(headers)
     assert everything == {
-        "occurred_date": _days(("2024-01-10", 2), ("2024-03-05", 1)),
-        "submitted": _days(("2024-01-11", 1), ("2024-02-01", 2), ("2024-03-06", 1)),
+        "occurred_date": days(("2024-01-10", 2), ("2024-03-05", 1)),
+        "submitted": days(("2024-01-11", 1), ("2024-02-01", 2), ("2024-03-06", 1)),
         "total": 4,
     }
 
     by_occurrence = _feed_dates(headers, occurred_date_from="2024-03-01")
     assert by_occurrence["occurred_date"] == everything["occurred_date"]
-    assert by_occurrence["submitted"] == _days(("2024-03-06", 1))
+    assert by_occurrence["submitted"] == days(("2024-03-06", 1))
     assert by_occurrence["total"] == 1
 
     by_submission = _feed_dates(headers, submitted_from="2024-02-01")
     assert by_submission["submitted"] == everything["submitted"]
-    assert by_submission["occurred_date"] == _days(("2024-01-10", 1), ("2024-03-05", 1))
+    assert by_submission["occurred_date"] == days(("2024-01-10", 1), ("2024-03-05", 1))
     assert by_submission["total"] == 3
 
     assert _feed_dates(headers, capture_device="drone") == {
-        "occurred_date": _days(("2024-01-10", 1)),
-        "submitted": _days(("2024-01-11", 1)),
+        "occurred_date": days(("2024-01-10", 1)),
+        "submitted": days(("2024-01-11", 1)),
         "total": 1,
     }
     assert _feed_dates(headers, status="requested") == {
-        "occurred_date": _days(("2024-03-05", 1)),
-        "submitted": _days(("2024-03-06", 1)),
+        "occurred_date": days(("2024-03-05", 1)),
+        "submitted": days(("2024-03-06", 1)),
         "total": 1,
     }
     assert _feed_dates(headers, scope="all", author=stranger.username) == {
-        "occurred_date": _days(("2024-01-10", 1)),
-        "submitted": _days(("2024-01-11", 1)),
+        "occurred_date": days(("2024-01-10", 1)),
+        "submitted": days(("2024-01-11", 1)),
         "total": 1,
     }
 

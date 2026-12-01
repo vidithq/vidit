@@ -18,10 +18,8 @@ from fastapi.testclient import TestClient
 from app.dependencies import API_TOKEN_ALLOWED_ROUTES, API_TOKEN_MANAGEMENT_ROUTES
 from app.main import READ_QUOTA_EXCEEDED_CODE, app
 from app.models.api_token import ApiToken
-from app.models.user import User
 from app.services.auth_cookies import SESSION_COOKIE
-from tests._fixtures import TINY_JPEG, client, error_code
-from tests.conftest import login_as
+from tests._fixtures import TINY_JPEG, bearer, client, error_code, mint_api_token
 
 _API_DOC = Path(__file__).resolve().parents[2] / "docs" / "api.md"
 _SURFACE_CLIENT = TestClient(app)
@@ -46,10 +44,6 @@ def _fill_path(template: str) -> str:
         return str(uuid.UUID(int=1))
 
     return re.sub(r"\{[^}]+\}", _replace, template)
-
-
-def _bearer(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
 
 
 # ── Static route-table audits ────────────────────────────────────────────────
@@ -112,7 +106,7 @@ def test_docs_api_token_allowlist_table_matches_code():
 
 
 def test_every_non_allowlisted_route_rejects_bearer_with_403():
-    headers = _bearer("vdt_" + "a" * 40)
+    headers = bearer("vdt_" + "a" * 40)
     denied = sorted(_all_app_routes() - API_TOKEN_ALLOWED_ROUTES)
     assert denied
     for method, template in denied:
@@ -128,7 +122,7 @@ def test_every_non_allowlisted_route_rejects_bearer_with_403():
 
 
 def test_every_allowlisted_route_rejects_malformed_bearer_with_401():
-    headers = _bearer("not-a-valid-token")
+    headers = bearer("not-a-valid-token")
     for method, template in sorted(API_TOKEN_ALLOWED_ROUTES):
         response = _SURFACE_CLIENT.request(method, _fill_path(template), headers=headers)
         assert response.status_code == 401, f"{method} {template}: {response.status_code}"
@@ -138,7 +132,7 @@ def test_every_allowlisted_route_rejects_malformed_bearer_with_401():
 
 def test_cookie_and_bearer_combo_returns_400_ambiguous_auth():
     headers = {
-        **_bearer("vdt_" + "a" * 40),
+        **bearer("vdt_" + "a" * 40),
         "Cookie": f"{SESSION_COOKIE}=dummy-session-jwt",
     }
     for method, path in (
@@ -153,18 +147,6 @@ def test_cookie_and_bearer_combo_returns_400_ambiguous_auth():
 
 
 # ── Full HTTP and DB integration tests ───────────────────────────────────────
-
-
-def _mint_token(user: User, name: str = "surface-client") -> tuple[uuid.UUID, str]:
-    response = client.post(
-        "/api/v1/auth/tokens",
-        json={"name": name},
-        headers=login_as(client, user),
-    )
-    assert response.status_code == 201, response.text
-    client.cookies.clear()
-    body = response.json()
-    return uuid.UUID(body["id"]), body["token"]
 
 
 def _stage_upload_with_bearer(
@@ -216,8 +198,9 @@ def _create_event_with_bearer(
 def test_bearer_end_to_end_identity_events_and_uploads(db, regular_user, conflict, free_tag):
     from tests.events._helpers import WORLD_BBOX, source_spec, sources_field
 
-    token_id, raw_token = _mint_token(regular_user)
-    headers = _bearer(raw_token)
+    minted = mint_api_token(regular_user)
+    token_id, raw_token = uuid.UUID(minted["id"]), minted["token"]
+    headers = bearer(raw_token)
 
     me = client.get("/api/v1/auth/me", headers=headers)
     assert me.status_code == 200, me.text
@@ -311,10 +294,10 @@ def test_bearer_end_to_end_identity_events_and_uploads(db, regular_user, conflic
 
 
 def test_bearer_end_to_end_cases_osa_and_lookups(db, regular_user, second_user, conflict, free_tag):
-    _, raw_token = _mint_token(regular_user)
-    headers = _bearer(raw_token)
-    _, second_token = _mint_token(second_user, name="importer")
-    second_headers = _bearer(second_token)
+    raw_token = mint_api_token(regular_user)["token"]
+    headers = bearer(raw_token)
+    second_token = mint_api_token(second_user, "importer")["token"]
+    second_headers = bearer(second_token)
 
     created_event = _create_event_with_bearer(
         headers,
@@ -425,8 +408,8 @@ def test_bearer_end_to_end_cases_osa_and_lookups(db, regular_user, second_user, 
 
 def test_an_admin_bearer_token_gains_no_admin_reach(admin_user):
     """Admin rights do not widen the allowlist: the denial comes before the token is read."""
-    _, raw_token = _mint_token(admin_user, name="admin-client")
-    headers = _bearer(raw_token)
+    raw_token = mint_api_token(admin_user, "admin-client")["token"]
+    headers = bearer(raw_token)
     for path in (
         f"/api/v1/admin/events/{uuid.UUID(int=1)}",
         f"/api/v1/cases/{uuid.UUID(int=1)}",
@@ -438,8 +421,8 @@ def test_an_admin_bearer_token_gains_no_admin_reach(admin_user):
 
 def test_bearer_reads_share_one_quota_across_rotating_ips(make_user, live_limiter, low_read_quota):
     """The authenticated read quota follows the account, not the client address."""
-    _, raw_token = _mint_token(make_user("quota"))
-    headers = _bearer(raw_token)
+    raw_token = mint_api_token(make_user("quota"))["token"]
+    headers = bearer(raw_token)
     for i in range(low_read_quota):
         ip = f"198.18.{i // 256}.{i % 256}"
         resp = client.get("/api/v1/tags", headers={**headers, "X-Forwarded-For": ip})
