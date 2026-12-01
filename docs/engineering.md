@@ -95,7 +95,7 @@ Declare nullable columns via `Mapped[T | None]` and use `CreatedAt` / `UpdatedAt
 - Specify `postgresql_using` on column type casts and state `spatial_index` explicitly on `geoalchemy2` columns.
 - Declare every index (including GIN, GIST, partial, and expression indexes) in its SQLAlchemy model matching `pg_get_indexdef(index_oid, 1, true)` so `uv run alembic check` stays clean.
 - Validate migrations from a clean database (`uv run alembic upgrade head` and `uv run alembic check`). Check heads with `uv run alembic heads`.
-- Baseline squashes preserve the previous head's revision id so deployed databases at head require no re-stamp; drop `<db>_test_tpl` locally after a squash so pytest rebuilds its template from the new baseline.
+- Baseline squashes preserve the previous head's revision id so deployed databases at head require no re-stamp; drop `<db>_test_tpl` locally after a squash so pytest rebuilds its template from the new baseline. A database at a revision older than the baseline first runs the last release that ships the incremental migrations: `alembic upgrade head` exits non-zero on a revision id the code does not contain.
 
 ### Frontend layering and map runtime
 
