@@ -201,9 +201,6 @@ def _serialize_media(
             entry["original_sha256"] = orig
     if media.original_filename and media.original_filename.strip():
         entry["filename"] = media.original_filename.strip()
-    media_url = _valid_osa_url(media.storage_url)
-    if media_url is not None:
-        entry["url"] = media_url
     if isinstance(passive_media, Mapping):
         credit = passive_media.get("credit")
         if isinstance(credit, str) and credit.strip():

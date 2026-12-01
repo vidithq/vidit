@@ -132,6 +132,14 @@ def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, c
     pkg_doc = osa.read_package(io.BytesIO(zip_resp.content))
     assert pkg_doc["events"][0]["id"] == ev["id"]
 
+    # Files are identified by digest only: no export names a media address.
+    for exported in (doc, pkg_doc):
+        media = [s["media"] for s in exported["sources"] if s.get("media")] + [
+            m for e in exported["events"] for m in e["proof"].get("media", [])
+        ]
+        assert media
+        assert all("url" not in m for m in media)
+
 
 def test_export_zip_over_the_media_cap_answers_before_streaming(
     db, regular_user, conflict, monkeypatch
