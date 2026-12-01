@@ -46,6 +46,11 @@ class OsaArchiveTooLargeError(OsaError):
     status_code = 413
 
 
+class OsaExportTooLargeError(OsaError):
+    code = "osa_export_too_large"
+    status_code = 413
+
+
 class UnsupportedOsaMediaTypeError(OsaError):
     code = "unsupported_osa_media_type"
     status_code = 415

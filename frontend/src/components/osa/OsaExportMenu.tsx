@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Download } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
@@ -11,12 +11,16 @@ import { cn } from "@/lib/cn";
 import { readError, type ReadableError } from "@/lib/errors";
 import type { OsaExportFormat } from "@/lib/osa";
 
+/** One export at a time. The caller's popover stays dismissable while it runs: a failure that
+ *  settles after a dismissal stays in `error` until the menu has been reopened and closed. */
 export function useOsaExport(onExport?: (format: OsaExportFormat) => Promise<unknown>) {
   const [busy, setBusy] = useState<OsaExportFormat | null>(null);
   const [error, setError] = useState<ReadableError | null>(null);
+  const pending = useRef(false);
 
   const run = async (format: OsaExportFormat, close: () => void) => {
-    if (!onExport || busy) return;
+    if (!onExport || pending.current) return;
+    pending.current = true;
     setBusy(format);
     setError(null);
     try {
@@ -25,6 +29,7 @@ export function useOsaExport(onExport?: (format: OsaExportFormat) => Promise<unk
     } catch (err: unknown) {
       setError(readError(err));
     } finally {
+      pending.current = false;
       setBusy(null);
     }
   };
@@ -94,8 +99,7 @@ export function OsaExportMenu({
       label={label}
       align={align}
       panelClassName="w-56 space-y-1 p-1.5"
-      locked={busy !== null}
-      onOpen={clearError}
+      onClose={clearError}
       renderTrigger={({ open, triggerProps }) =>
         iconOnly ? (
           <Button

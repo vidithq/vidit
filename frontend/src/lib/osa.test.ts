@@ -146,9 +146,55 @@ describe("OSA download helpers", () => {
     expect(filename).toBe("event-e1.osa.json");
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringMatching(/\/events\/e1\/osa\?format=json$/),
-      { credentials: "include" },
+      expect.objectContaining({ credentials: "include" }),
     );
     expect(click).toHaveBeenCalledTimes(1);
+    expect(click.mock.contexts[0]).toMatchObject({ href: "blob:osa-test" });
+  });
+
+  it("checks a ZIP export, aborts its body, and hands the API URL to the browser", async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const blob = vi.spyOn(Response.prototype, "blob");
+    fetchMock.mockResolvedValue(
+      new Response(new Uint8Array([0x50, 0x4b, 3, 4]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/zip",
+          "Content-Disposition": 'attachment; filename="vidit-events.osa.zip"',
+        },
+      }),
+    );
+
+    expect(await downloadEventsOsa("zip", { ids: ["e1"] })).toBe("vidit-events.osa.zip");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.signal?.aborted).toBe(true);
+    expect(blob).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(click.mock.contexts[0]).toMatchObject({ href: url });
+    expect(url).toMatch(/\/events\/osa\?format=zip&ids=e1$/);
+  });
+
+  it("keeps a ZIP export error readable and does not start a download", async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: {
+            code: "no_exportable_events",
+            message: "No exportable events match the requested filters.",
+          },
+        }),
+        { status: 422, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    await expect(downloadEventsOsa("zip")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 422,
+      code: "no_exportable_events",
+    });
+    expect(click).not.toHaveBeenCalled();
   });
 
   it("falls back to a sensible filename when Content-Disposition is absent", async () => {

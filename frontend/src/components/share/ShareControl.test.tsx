@@ -147,4 +147,23 @@ describe("ShareControl with OSA export", () => {
     expect(screen.getByRole("dialog", { name: "Share" })).toBeInTheDocument();
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Export unavailable");
   });
+
+  it("keeps the Share popover dismissable and Copy link usable while an export runs", async () => {
+    const writeText = withClipboard();
+    const onExport = vi.fn(() => new Promise<void>(() => {}));
+    render(<ShareControl path={PATH} onExport={onExport} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export OSA package" }));
+    expect(screen.getByRole("button", { name: "Export OSA JSON" })).toBeDisabled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    });
+    expect(writeText).toHaveBeenCalledWith(URL_OF_E1);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Share" })).toBeNull();
+    expect(onExport).toHaveBeenCalledTimes(1);
+  });
 });

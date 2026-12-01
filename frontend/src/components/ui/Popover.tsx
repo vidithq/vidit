@@ -81,7 +81,6 @@ export function Popover({
   align = "start",
   wide = false,
   panelClassName,
-  locked = false,
   onOpen,
   onClose,
   renderTrigger,
@@ -94,8 +93,6 @@ export function Popover({
   align?: "start" | "end";
   wide?: boolean;
   panelClassName?: string;
-  /** Keeps user dismissal (Escape, outside click, trigger toggle) blocked while a write runs. */
-  locked?: boolean;
   onOpen?: () => void;
   onClose?: () => void;
   renderTrigger?: (props: PopoverTriggerProps) => ReactNode;
@@ -114,16 +111,15 @@ export function Popover({
     if (restoreFocus) document.getElementById(triggerId)?.focus();
   };
 
-  const dismiss = (restoreFocus: boolean) => {
-    if (locked) return;
-    finishClose(restoreFocus);
+  // Content may call `close` after the reader dismissed the panel (a pending action settling);
+  // it must not move focus back to the trigger then.
+  const close = () => {
+    if (document.getElementById(panelId)) finishClose(true);
   };
-
-  const close = () => finishClose(true);
 
   const toggle = () => {
     if (open) {
-      dismiss(false);
+      finishClose(false);
     } else {
       onOpen?.();
       setOpen(true);
@@ -158,7 +154,7 @@ export function Popover({
           id={panelId}
           label={label}
           anchorRef={anchorRef}
-          onClose={dismiss}
+          onClose={finishClose}
           align={align}
           wide={wide}
           className={panelClassName}

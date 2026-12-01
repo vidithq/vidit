@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Generator
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from fastapi.responses import FileResponse
-from starlette.background import BackgroundTask
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile
 from starlette.types import Receive, Scope, Send
 
@@ -33,35 +33,31 @@ from app.services.osa import (
 router = APIRouter()
 
 
-def _unlink_temp_file(path: Path) -> None:
-    path.unlink(missing_ok=True)
+class _ClosingStreamingResponse(StreamingResponse):
+    """Close the export generator however the response ends, so a client disconnect stops storage reads."""
 
-
-class _TempFileResponse(FileResponse):
-    """``FileResponse`` that always unlinks its temporary file, even if streaming aborts early."""
-
-    def __init__(self, temp_path: Path, **kwargs: Any) -> None:
-        self._temp_path = temp_path
-        super().__init__(
-            path=temp_path,
-            background=BackgroundTask(_unlink_temp_file, temp_path),
-            **kwargs,
-        )
+    def __init__(self, chunks: Generator[bytes, None, None], **kwargs: Any) -> None:
+        super().__init__(chunks, **kwargs)
+        self._chunks = chunks
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
             await super().__call__(scope, receive, send)
         finally:
-            _unlink_temp_file(self._temp_path)
+            self._chunks.close()
 
 
-def _export_response(payload: ExportPayload) -> Response:
+def _export_response(payload: ExportPayload, db: Session) -> Response:
     headers = {
         "Content-Disposition": f'attachment; filename="{payload.filename}"',
     }
-    if payload.file_path is not None:
-        return _TempFileResponse(
-            payload.file_path,
+    if payload.chunks is not None:
+        # A ``yield`` dependency exits only after the whole body is sent: close the session now so
+        # a long download holds no connection, transaction or table lock. The chunks need no ORM
+        # state, and ``get_db`` closing it again later is a no-op.
+        db.close()
+        return _ClosingStreamingResponse(
+            payload.chunks,
             media_type=payload.media_type,
             headers=headers,
         )
@@ -98,7 +94,7 @@ def export_events_osa(
         viewer=current_user,
         fmt=format,
     )
-    return _export_response(payload)
+    return _export_response(payload, db)
 
 
 @router.get("/events/{event_id}/osa")
@@ -120,7 +116,7 @@ def export_event_osa(
     )
     if payload is None:
         raise EventNotFoundError("Event not found")
-    return _export_response(payload)
+    return _export_response(payload, db)
 
 
 @router.get("/cases/{case_id}/osa")
@@ -140,7 +136,7 @@ def export_case_osa(
         viewer=current_user,
         fmt=format,
     )
-    return _export_response(payload)
+    return _export_response(payload, db)
 
 
 @router.get("/sources/{source_id}/osa")
@@ -162,7 +158,7 @@ def export_source_osa(
     )
     if payload is None:
         raise OsaSourceNotFoundError("Source not found")
-    return _export_response(payload)
+    return _export_response(payload, db)
 
 
 @dataclass(frozen=True)

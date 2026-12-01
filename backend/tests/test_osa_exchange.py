@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import uuid
+import zipfile
 from datetime import UTC, datetime, timedelta
 
 import osa
@@ -131,9 +132,75 @@ def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, c
     pkg_doc = osa.read_package(io.BytesIO(zip_resp.content))
     assert pkg_doc["events"][0]["id"] == ev["id"]
 
+    # Files are identified by digest only: no export names a media address.
+    for exported in (doc, pkg_doc):
+        media = [s["media"] for s in exported["sources"] if s.get("media")] + [
+            m for e in exported["events"] for m in e["proof"].get("media", [])
+        ]
+        assert media
+        assert all("url" not in m for m in media)
+
+
+def test_streamed_zip_export_holds_no_database_connection_while_sending(db, regular_user, conflict):
+    import anyio
+
+    from app.database import engine
+    from app.main import app
+
+    created = _create_full_published_event(db, regular_user, conflict)
+    db.close()
+    baseline = engine.pool.checkedout()
+    checked_out_while_sending: list[int] = []
+    received: list[bytes] = []
+
+    async def _receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def _send(message):
+        if message["type"] == "http.response.body":
+            checked_out_while_sending.append(engine.pool.checkedout())
+            received.append(message.get("body", b""))
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": f"/api/v1/events/{created['id']}/osa",
+        "raw_path": f"/api/v1/events/{created['id']}/osa".encode(),
+        "query_string": b"format=zip",
+        "root_path": "",
+        "headers": [(b"host", b"testserver")],
+        "client": ("127.0.0.1", 50000),
+        "server": ("testserver", 80),
+    }
+    anyio.run(app, scope, _receive, _send)
+
+    assert len(checked_out_while_sending) > 2
+    assert checked_out_while_sending == [baseline] * len(checked_out_while_sending)
+    with zipfile.ZipFile(io.BytesIO(b"".join(received))) as bundle:
+        assert bundle.testzip() is None
+
+
+def test_export_zip_over_the_media_cap_answers_before_streaming(
+    db, regular_user, conflict, monkeypatch
+):
+    from app.services.osa import export as export_mod
+
+    created = _create_full_published_event(db, regular_user, conflict)
+    monkeypatch.setattr(export_mod, "MAX_OSA_EXPORT_MEDIA_BYTES", 1)
+
+    resp = client.get(f"/api/v1/events/{created['id']}/osa?format=zip")
+    assert resp.status_code == 413
+    assert resp.json()["detail"] == {
+        "code": "osa_export_too_large",
+        "message": "This export is too large for one package. Narrow the selection or export JSON.",
+    }
+
 
 def test_export_single_event_zip_bypasses_gzip_while_json_compresses(db, regular_user, conflict):
-    """Streamed .osa.zip bypasses GZipMiddleware and keeps Content-Length, while JSON compresses."""
+    """Streamed .osa.zip bypasses GZipMiddleware and sends no Content-Length, while JSON compresses."""
     created = _create_full_published_event(db, regular_user, conflict)
     event_id = uuid.UUID(created["id"])
     event = db.get(Event, event_id)
@@ -149,8 +216,7 @@ def test_export_single_event_zip_bypasses_gzip_while_json_compresses(db, regular
     assert zip_resp.status_code == 200, zip_resp.text
     assert zip_resp.headers["content-type"].startswith("application/zip")
     assert "content-encoding" not in zip_resp.headers
-    assert "content-length" in zip_resp.headers
-    assert int(zip_resp.headers["content-length"]) == len(zip_resp.content)
+    assert "content-length" not in zip_resp.headers
     osa.read_package(io.BytesIO(zip_resp.content))
 
     json_resp = client.get(
@@ -356,6 +422,9 @@ def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(
     zip_resp = client.get(f"/api/v1/cases/{case.id}/osa?format=zip")
     assert zip_resp.status_code == 200, zip_resp.text
     bundle_bytes = zip_resp.content
+    with zipfile.ZipFile(io.BytesIO(bundle_bytes)) as bundle:
+        assert bundle.testzip() is None
+        assert f"files/{proof_sha}.jpg" in bundle.namelist()
     exported_doc = osa.read_package(io.BytesIO(bundle_bytes))
 
     # Unauthenticated import is rejected.
