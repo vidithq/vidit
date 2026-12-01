@@ -95,7 +95,7 @@ export default function ProfilePage() {
   const shownProfile = { ...profile, followers_count: profile.followers_count + followersShift };
 
   // Portfolio order: identity block (`ProfileIdentity`, organization logos and linked-account icons
-  // included) and header actions (`ProfileActions`, with Follow for visitors, Edit profile for the
+  // included) and header actions (`ProfileActions`, with Follow for visitors, Edit for the
   // owner, Share for everyone, and Sign out for the owner), then the coverage map, Insights, cases,
   // recent submissions, open requests.
   // The detections entry is the exception: pending work, so it stays above the fold on the owner's profile.

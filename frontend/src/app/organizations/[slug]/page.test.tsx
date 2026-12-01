@@ -139,7 +139,7 @@ describe("OrganizationPage", () => {
     expect(within(lead).getByText("Org manager")).toBeInTheDocument();
     expect(within(lead).getByText(/^Joined/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Remove|Leave|Make/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit profile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
     expect(screen.queryByText("Invites")).toBeNull();
     expect(screen.queryByText("Approval requests")).toBeNull();
@@ -220,13 +220,13 @@ describe("OrganizationPage", () => {
     fireEvent.focus(screen.getByLabelText("Analyst"));
     expect(screen.getByText("No mutual follow to invite.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Invite" })).toBeDisabled();
-    const edit = screen.getByRole("button", { name: "Edit profile" });
+    const edit = screen.getByRole("button", { name: "Edit" });
     expect(edit).toBeInTheDocument();
     expect(
       [...edit.parentElement!.querySelectorAll("a, button")].map((el) =>
         el.getAttribute("aria-label"),
       ),
-    ).toEqual(["Edit profile", "Copy link"]);
+    ).toEqual(["Edit", "Copy link"]);
   });
 
   it("lists pending invites as rows to the invitee's profile, Withdraw outside the link", async () => {
@@ -275,7 +275,7 @@ describe("OrganizationPage", () => {
     const refetch = serve({ ...ORG, viewer_role: "manager", viewer_can_manage: true });
     render(<OrganizationPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(refetch).toHaveBeenCalled());
@@ -325,7 +325,7 @@ describe("OrganizationPage", () => {
 
     expect(screen.getByRole("link", { name: /^lead/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Remove|Leave|Make/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit profile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.queryByText("Approval requests")).toBeNull();
     expect(screen.queryByText("Invites")).toBeNull();
     expect(useApiResource).not.toHaveBeenCalledWith("/organizations/osw/approval-requests");

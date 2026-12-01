@@ -227,7 +227,7 @@ describe("public profile order", () => {
     expect(
       follow.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Edit profile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });
 
@@ -302,18 +302,18 @@ describe("public profile order", () => {
     ]);
   });
 
-  it("puts Edit profile, Share, and Sign out in the owner's header row without New case", async () => {
+  it("puts Edit, Share, and Sign out in the owner's header row without New case", async () => {
     const logout = vi.fn();
     useAuth.mockReturnValue({ ...signedInAs("ana", { id: "u1" }), logout });
     mountProfile();
     await screen.findByText("Insights");
 
-    const edit = screen.getByRole("button", { name: "Edit profile" });
+    const edit = screen.getByRole("button", { name: "Edit" });
     const row = edit.parentElement!;
     expect(
       [...row.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
     ).toEqual([
-      "Edit profile",
+      "Edit",
       "Copy link",
       "Sign out",
     ]);
@@ -326,7 +326,7 @@ describe("public profile order", () => {
     expect(logout).toHaveBeenCalledOnce();
   });
 
-  it("gives a visitor Share without Edit profile or Sign out", async () => {
+  it("gives a visitor Share without Edit or Sign out", async () => {
     mountProfile();
     await screen.findByText("Insights");
 
@@ -497,7 +497,7 @@ describe("public profile edit mode", () => {
     const { container } = mountProfile();
     await screen.findByText("Insights");
 
-    screen.getByRole("button", { name: "Edit profile" }).click();
+    screen.getByRole("button", { name: "Edit" }).click();
 
     await waitFor(() =>
       expect(screen.getByText("Profile picture")).toBeInTheDocument()
@@ -518,7 +518,7 @@ describe("public profile edit mode", () => {
     const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(within(actions).getByRole("button", { name: "Save" })).toBeInTheDocument();
     expect(within(actions).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit profile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     // The saved bio is not printed under the handle: the identity block drops out.
     expect(container.querySelector("h1 + div")).toBeNull();
   });
@@ -543,7 +543,7 @@ describe("public profile edit mode", () => {
     await screen.findByText("Insights");
     expect(container.querySelectorAll("img")).toHaveLength(1);
 
-    screen.getByRole("button", { name: "Edit profile" }).click();
+    screen.getByRole("button", { name: "Edit" }).click();
     await screen.findByText("Profile picture");
 
     expect(container.querySelectorAll("img")).toHaveLength(1);
@@ -574,7 +574,7 @@ describe("public profile edit mode", () => {
     );
     mountProfile();
     await screen.findByText("Insights");
-    screen.getByRole("button", { name: "Edit profile" }).click();
+    screen.getByRole("button", { name: "Edit" }).click();
     const website = await screen.findByLabelText("Website");
 
     fireEvent.change(website, { target: { value: "not a url" } });

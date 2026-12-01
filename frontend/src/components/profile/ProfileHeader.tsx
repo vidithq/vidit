@@ -177,7 +177,7 @@ export function IdentityLines({
 }
 
 /** The header action cluster in unified record order: `children` (Follow on someone else's
- * profile, or an organization invite response), then the icon row (Edit profile when `canEdit`,
+ * profile, or an organization invite response), then the icon row (Edit when `canEdit`,
  * Share when `share` is set, and trailing `icons` such as Sign out). `gap-1.5` matches the event
  * page's action cluster; the cluster's `gap-2` separates the CTA from the icon row. Returns
  * `null` when empty. Edit mode renders `ProfileEditActions` in its place. */
@@ -207,8 +207,8 @@ export function ProfileActions({
               icon
               variant="ghost"
               onClick={edit.startEditing}
-              aria-label="Edit profile"
-              title="Edit profile"
+              aria-label="Edit"
+              title="Edit"
             >
               <SquarePen size={14} />
             </Button>
