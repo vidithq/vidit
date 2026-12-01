@@ -114,7 +114,7 @@ CI verifies that this table matches `API_TOKEN_ALLOWED_ROUTES` in [`backend/app/
 |---|---|
 | **Identity** | `GET /auth/me` |
 | **Events and uploads** | `GET /events`, `GET /events/points`, `GET /events/{event_id}`, `GET /events/{event_id}/versions`, `GET /events/{event_id}/versions/{version_no}`, `POST /events`, `POST /events/requests`, `PUT /events/{event_id}/request`, `POST /events/{event_id}/versions`, `POST /uploads` |
-| **Cases** | `GET /cases/{case_id}`, `GET /cases/{case_id}/events`, `GET /users/{username}/cases`, `POST /cases`, `PATCH /cases/{case_id}`, `POST /cases/{case_id}/events`, `PUT /cases/{case_id}/events/{event_id}`, `POST /cases/{case_id}/sources` |
+| **Cases** | `GET /cases/{case_id}`, `GET /cases/{case_id}/events`, `GET /users/{username}/cases`, `POST /cases`, `PATCH /cases/{case_id}`, `POST /cases/{case_id}/events`, `PUT /cases/{case_id}/events/{event_id}` |
 | **Sources** | `GET /sources`, `GET /sources/{source_id}`, `GET /users/{username}/sources`, `POST /sources`, `PATCH /sources/{source_id}`, `POST /sources/probe` |
 | **OSA exchange** | `GET /events/osa`, `GET /events/{event_id}/osa`, `GET /cases/{case_id}/osa`, `GET /sources/{source_id}/osa`, `POST /osa/import` |
 | **Taxonomy and search** | `GET /conflicts`, `GET /conflicts/suggested`, `GET /tags`, `GET /tags/suggested`, `GET /search`, `GET /search/sections`, `GET /search/dates`, `GET /search/authors` |
@@ -216,7 +216,7 @@ Event `proof` and case `description` are HTML strings sanitized server-side by [
 
 ### Cases
 
-Cases ([`backend/app/services/cases.py`](../backend/app/services/cases.py)) are single-owner dossiers grouping visible `geolocated` or `detected` events the owner is credited on (as owner or co-geolocator) and collected sources. Titles hold 1 to 255 characters; descriptions are sanitized HTML (images stripped) whose plain-text projection holds 1 to 500 characters (`invalid_description`). Case events order chronologically by occurrence; collected sources keep an explicit `position`. `POST /cases`, `PATCH /cases/{id}` (when `source_ids` is present), and `POST /cases/{id}/sources` enforce the single-owner source reuse rule: own visible non-site sources link directly, already-attached sources on `PATCH` stay untouched without re-copying, and another analyst's visible source copies onto a new standalone row owned by the case owner while reusing stored media.
+Cases ([`backend/app/services/cases.py`](../backend/app/services/cases.py)) are single-owner dossiers grouping visible `geolocated` or `detected` events the owner is credited on (as owner or co-geolocator) and collected sources. Titles hold 1 to 255 characters; descriptions are sanitized HTML (images stripped) whose plain-text projection holds 1 to 500 characters (`invalid_description`). Case events order chronologically by occurrence; collected sources keep an explicit `position`. `POST /cases` and `PATCH /cases/{id}` (when `source_ids` is present) enforce the single-owner source reuse rule: own visible non-site sources link directly, already-attached sources on `PATCH` stay untouched without re-copying, and another analyst's visible source copies onto a new standalone row owned by the case owner while reusing stored media.
 
 ### Sites
 

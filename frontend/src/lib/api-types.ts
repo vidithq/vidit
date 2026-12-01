@@ -781,46 +781,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/cases/{case_id}/sources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Add Source To Case
-         * @description Attach an existing source or create a new collected source on your case.
-         */
-        post: operations["add_source_to_case_api_v1_cases__case_id__sources_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/sources/{source_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Remove Source From Case
-         * @description Detach one collected source from your case (owner only).
-         */
-        delete: operations["remove_source_from_case_api_v1_cases__case_id__sources__source_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/conflicts": {
         parameters: {
             query?: never;
@@ -3526,18 +3486,6 @@ export interface components {
             title: string;
             /** Updated At */
             updated_at?: string | null;
-        };
-        /**
-         * CaseSourceAdd
-         * @description Body of ``POST /cases/{id}/sources``: attach an existing source by ``source_id``
-         *     or create a new collected source via ``source``.
-         */
-        CaseSourceAdd: {
-            /** Position */
-            position?: number | null;
-            source?: components["schemas"]["SourceCreate"] | null;
-            /** Source Id */
-            source_id?: string | null;
         };
         /**
          * CaseUpdate
@@ -8062,75 +8010,6 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    add_source_to_case_api_v1_cases__case_id__sources_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CaseSourceAdd"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SourceRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_source_from_case_api_v1_cases__case_id__sources__source_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: string;
-                source_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

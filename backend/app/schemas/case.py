@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.models.event import TITLE_MAX_LENGTH
 from app.models.media import MediaKind, MediaRole
-from app.schemas.source import LIST_PARSE_CEILING, SourceCreate, SourceRead
+from app.schemas.source import LIST_PARSE_CEILING, SourceRead
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
 
@@ -58,27 +58,6 @@ class CaseCreate(CaseWrite):
 class CaseUpdate(CaseWrite):
     """Body of ``PATCH /cases/{id}``: title and description together, plus optional collected sources.
     Omitted optional fields keep their stored values."""
-
-
-class CaseSourceAdd(BaseModel):
-    """Body of ``POST /cases/{id}/sources``: attach an existing source by ``source_id``
-    or create a new collected source via ``source``."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    source_id: uuid.UUID | None = None
-    source: SourceCreate | None = None
-    position: int | None = Field(default=None, ge=0)
-
-    @model_validator(mode="after")
-    def _exactly_one(self) -> Self:
-        if (self.source_id is None) == (self.source is None):
-            raise ValueError("send exactly one of source_id or source")
-        if self.source is not None and (
-            self.source.id is not None or self.source.source_id is not None
-        ):
-            raise ValueError("new case source must not carry an id; use source_id to attach")
-        return self
 
 
 class CaseCoverTile(BaseModel):

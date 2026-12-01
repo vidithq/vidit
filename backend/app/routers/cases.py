@@ -18,16 +18,13 @@ from app.schemas.case import (
     CaseBulkAddSkipped,
     CaseCreate,
     CaseDetail,
-    CaseSourceAdd,
     CaseUpdate,
     CollectableCount,
     SearchMatch,
 )
 from app.schemas.event import EventList
-from app.schemas.source import SourceRead
 from app.services import cases as cases_service
 from app.services.events.queries import build_event_list
-from app.services.events.sources import build_source_read
 from app.services.pagination import (
     decode_chronological_cursor,
     decode_cursor,
@@ -129,40 +126,6 @@ def update_case(
 def delete_case(request: Request, case_id: uuid.UUID, db: DB, current_user: CurrentUser) -> None:
     """Drop your case (owner only)."""
     cases_service.delete_case(db, case_id=case_id, user=current_user)
-
-
-@router.post("/{case_id}/sources", response_model=SourceRead, status_code=status.HTTP_201_CREATED)
-@limiter.limit("30/minute")
-def add_source_to_case(
-    request: Request,
-    case_id: uuid.UUID,
-    body: CaseSourceAdd,
-    db: DB,
-    current_user: CurrentUser,
-) -> SourceRead:
-    """Attach an existing source or create a new collected source on your case."""
-    source = cases_service.add_source(
-        db,
-        case_id=case_id,
-        user=current_user,
-        source_id=body.source_id,
-        source_spec=body.source,
-        position=body.position,
-    )
-    return build_source_read(source, role=None)
-
-
-@router.delete("/{case_id}/sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
-@limiter.limit("60/minute")
-def remove_source_from_case(
-    request: Request,
-    case_id: uuid.UUID,
-    source_id: uuid.UUID,
-    db: DB,
-    current_user: CurrentUser,
-) -> None:
-    """Detach one collected source from your case (owner only)."""
-    cases_service.remove_source(db, case_id=case_id, source_id=source_id, user=current_user)
 
 
 @router.get("/{case_id}/events", response_model=list[EventList])
