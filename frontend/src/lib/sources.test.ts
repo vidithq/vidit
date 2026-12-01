@@ -192,10 +192,26 @@ describe("sourceFloor", () => {
 
   it("allows a media-only source and flags one with neither URL nor file", () => {
     const mediaOnly = { ...newSourceDraft(), links: [], file: { state: "stored" as const, media: FILE } };
-    expect(sourceFloor([mediaOnly])).toEqual({ hasEvidenceFile: true, missingLink: false });
+    expect(sourceFloor([mediaOnly])).toEqual({
+      hasEvidenceFile: true,
+      roleMissing: false,
+      missingLink: false,
+    });
 
     const bare = { ...newSourceDraft(), links: [], file: null };
-    expect(sourceFloor([bare])).toEqual({ hasEvidenceFile: false, missingLink: true });
+    expect(sourceFloor([bare])).toEqual({
+      hasEvidenceFile: false,
+      roleMissing: false,
+      missingLink: true,
+    });
+  });
+
+  it("reports the role as the gap when a source holds a file and none is direct or indirect", () => {
+    const withFile = linked("https://t.me/c/1", { file: { state: "stored", media: FILE } });
+    expect(sourceFloor([{ ...withFile, role: null }]).roleMissing).toBe(true);
+    expect(sourceFloor([{ ...withFile, role: "context" }]).roleMissing).toBe(true);
+    expect(sourceFloor([withFile]).roleMissing).toBe(false);
+    expect(sourceFloor([{ ...withFile, file: null, role: "direct" }]).roleMissing).toBe(false);
   });
 });
 

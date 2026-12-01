@@ -319,6 +319,42 @@ describe("evaluateOsaEventStatus", () => {
       "Missing proof image",
     ]);
   });
+
+  it("reports a missing source role when a bundled file has no direct or indirect role", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:img");
+    const doc = {
+      events: [
+        {
+          id: "ev-1",
+          title: "No role",
+          location: { lat: 48.5, lng: 35.1 },
+          sources: [{ id: "src-1" }],
+        },
+      ],
+      sources: [
+        {
+          id: "src-1",
+          links: [{ url: "https://example.com/1" }],
+          media: { sha256: "bbbb", mime: "image/jpeg", filename: "s.jpg" },
+        },
+      ],
+    };
+    const zip = makeZipFile({
+      "document.osa.json": strToU8(JSON.stringify(doc)),
+      "files/bbbb.jpg": new Uint8Array([4, 5, 6]),
+    });
+    const pkg = await parseOsaFile(zip);
+    expect(evaluateOsaEventStatus(pkg.events[0], null).missing).toContain("Missing source role");
+  });
+
+  it("reports a missing source file when no source carries one", async () => {
+    const file = makeJsonFile({
+      events: [{ id: "ev-1", title: "No file", sources: [{ id: "src-1", role: "direct" }] }],
+      sources: [{ id: "src-1", links: [{ url: "https://example.com/a" }] }],
+    });
+    const pkg = await parseOsaFile(file);
+    expect(evaluateOsaEventStatus(pkg.events[0], null).missing).toContain("Missing source file");
+  });
 });
 
 describe("osaSourceLabel and osaMarkdownToEditorHtml", () => {

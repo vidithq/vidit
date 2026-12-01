@@ -372,6 +372,8 @@ export const holdsFile = (draft: SourceDraft): boolean =>
 export interface SourceFloorState {
   /** A direct or indirect source carries a file. */
   hasEvidenceFile: boolean;
+  /** No source is direct or indirect, yet a source holds a file: the gap is the role. */
+  roleMissing: boolean;
   /** Some source has neither a URL nor a file. */
   missingLink: boolean;
 }
@@ -380,6 +382,7 @@ export interface SourceFloorState {
 export function sourceFloor(drafts: SourceDraft[]): SourceFloorState {
   return {
     hasEvidenceFile: drafts.some((d) => isEvidenceRole(d.role) && holdsFile(d)),
+    roleMissing: !drafts.some((d) => isEvidenceRole(d.role)) && drafts.some(holdsFile),
     missingLink: drafts.some((d) => draftUrls(d).length === 0 && !holdsFile(d)),
   };
 }

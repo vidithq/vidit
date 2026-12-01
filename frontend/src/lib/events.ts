@@ -546,7 +546,9 @@ export function batchCompletionBlockers(geo: {
     missing.push(FIELD_LABELS.source_link);
   }
   if (!geo.sources.some((s) => isEvidenceRole(s.role) && s.media !== null)) {
-    missing.push(FIELD_LABELS.source_file);
+    const roleMissing =
+      !geo.sources.some((s) => isEvidenceRole(s.role)) && geo.sources.some((s) => s.media !== null);
+    missing.push(roleMissing ? FIELD_LABELS.source_role : FIELD_LABELS.source_file);
   }
   return missing;
 }
@@ -601,7 +603,8 @@ export function missingEventRequestFields(s: {
   const missing: MissingField[] = [];
   const add = (key: MissingFieldKey) => missing.push({ key, label: FIELD_LABELS[key] });
   if (!s.title.trim()) add("title");
-  if (!s.sources.hasEvidenceFile) add("source_file");
+  if (s.sources.roleMissing) add("source_role");
+  else if (!s.sources.hasEvidenceFile) add("source_file");
   if (s.sources.missingLink) add("source_link");
   return missing;
 }

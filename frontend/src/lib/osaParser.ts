@@ -565,15 +565,17 @@ export function evaluateOsaEventStatus(
 
   const hasCoords = event.coords !== null;
   const hasConflict = resolvedConflicts.length > 0;
-  const hasEvidenceFile = event.sources.some(
-    (ref) => isEvidenceRole(ref.role) && ref.source.media !== null && ref.source.media.file !== null,
-  );
+  const holdsFile = (ref: (typeof event.sources)[number]) =>
+    ref.source.media !== null && ref.source.media.file !== null;
+  const hasEvidenceFile = event.sources.some((ref) => isEvidenceRole(ref.role) && holdsFile(ref));
+  const roleMissing =
+    !event.sources.some((ref) => isEvidenceRole(ref.role)) && event.sources.some(holdsFile);
   const hasProofImage = event.proofMedia.some((media) => media.file !== null && media.kind === "image");
 
   const missing: string[] = [];
   if (!hasCoords) missing.push("Missing coordinates");
   if (!hasConflict) missing.push("Missing conflict");
-  if (!hasEvidenceFile) missing.push("Missing source file");
+  if (!hasEvidenceFile) missing.push(roleMissing ? "Missing source role" : "Missing source file");
   if (!hasProofImage) missing.push("Missing proof image");
 
   return {
