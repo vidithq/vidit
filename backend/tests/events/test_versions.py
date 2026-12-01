@@ -8,7 +8,6 @@ concurrent edits serialize on.
 
 from __future__ import annotations
 
-import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
@@ -32,7 +31,7 @@ from app.models.notification import Notification
 from app.models.source import SourceLink
 from app.services import versions as versions_service
 from app.services.sanitize import extract_image_srcs
-from tests._fixtures import make_event, storage_key, stored_keys, stored_path
+from tests._fixtures import make_event, run_in_threads, storage_key, stored_keys, stored_path
 from tests.conftest import login_as
 from tests.events._helpers import (
     SOURCE_URL,
@@ -968,9 +967,8 @@ def test_concurrent_versions_take_their_number_in_order(db, author, conflict):
     sources = _kept(geo)
 
     statuses: list[int] = []
-    barrier = threading.Barrier(2)
 
-    def worker(title: str) -> None:
+    def worker(barrier, title: str) -> None:
         c = TestClient(app)
         headers = login_as(c, author)
         data = _form(conflict, sources, title=title)
@@ -979,15 +977,13 @@ def test_concurrent_versions_take_their_number_in_order(db, author, conflict):
             c.post(f"/api/v1/events/{geo_id}/versions", headers=headers, json=data).status_code
         )
 
-    threads = [
-        threading.Thread(target=worker, args=("First edit",)),
-        threading.Thread(target=worker, args=("Second edit",)),
-    ]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(timeout=10)
+    errors = run_in_threads(
+        lambda barrier: worker(barrier, "First edit"),
+        lambda barrier: worker(barrier, "Second edit"),
+        timeout=10,
+    )
 
+    assert errors == []
     assert statuses == [200, 200], statuses
     db.expire_all()
     assert db.get(Event, geo_id).version_no == 3
@@ -1066,9 +1062,7 @@ def test_history_orders_on_the_version_number_not_the_clock(db, author, conflict
     assert first.json()["total"] == 3
     assert [item["version_no"] for item in first.json()["items"]] == [3, 2]
 
-    link = first.headers["Link"]
-    assert link.endswith('; rel="next"')
-    cursor = parse_qs(urlparse(link[1 : link.index(">")]).query)["cursor"][0]
+    cursor = parse_qs(urlparse(first.links["next"]["url"]).query)["cursor"][0]
     second = client.get(f"/api/v1/events/{geo.id}/versions?limit=2&cursor={cursor}")
     assert second.status_code == 200, second.text
     assert [item["version_no"] for item in second.json()["items"]] == [1]

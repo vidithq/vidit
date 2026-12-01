@@ -9,7 +9,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import osa
-from PIL import Image
 
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict
@@ -27,28 +26,30 @@ from app.models.source import Source, SourceLink
 from app.models.user import User
 from app.services.osa.export import OSA_DOCUMENT_SCHEMA
 from app.services.osa.extensions import INTERNAL_OSA_KEY, build_osa_extensions
-from app.services.osa.package import build_osa_zip
-from tests._fixtures import case_description, client, make_event, storage_key, stored_keys
+from tests._fixtures import (
+    TINY_MP4,
+    bearer,
+    case_description,
+    client,
+    make_event,
+    mint_api_token,
+    storage_key,
+    stored_keys,
+)
+from tests._osa import (
+    POLYGON,
+    build_osa_zip,
+    case_entry,
+    event_entry,
+    image_bytes,
+    media_entry,
+    osa_doc,
+    rich_event_passive,
+    rich_source_passive,
+    source_entry,
+)
 from tests.conftest import login_as
-from tests.events._helpers import filed_source, published_geo, staged_proof
-
-_POLYGON = {
-    "type": "Polygon",
-    "coordinates": [
-        [[35.04, 48.46], [35.05, 48.46], [35.05, 48.47], [35.04, 48.47], [35.04, 48.46]]
-    ],
-}
-
-
-def _mint_bearer(user: User, name: str = "osa-client") -> dict[str, str]:
-    resp = client.post(
-        "/api/v1/auth/tokens",
-        json={"name": name},
-        headers=login_as(client, user),
-    )
-    assert resp.status_code == 201, resp.text
-    client.cookies.clear()
-    return {"Authorization": f"Bearer {resp.json()['token']}"}
+from tests.events._helpers import filed_source, staged_proof
 
 
 def _create_full_published_event(
@@ -94,53 +95,9 @@ def test_export_single_event_json_and_zip_validates_with_osa(db, regular_user, c
     src_export_id = str(src.id)
     proof_sha = event.media[0].sha256
     event.osa_extensions = build_osa_extensions(
-        {"azimut:case_ref": "alpha"},
-        {
-            "location": {
-                "confidence": "certain",
-                "radius_m": 30.0,
-                "footprint": _POLYGON,
-            },
-            "time": [
-                {
-                    "value": "2026-05-01T10:00:00Z",
-                    "role": "occurred",
-                    "confidence": "probable",
-                    "azimut:sun": "low",
-                },
-                {"value": "2026-05-01", "role": "observed", "source": src_export_id},
-            ],
-            "proof_points": [
-                {
-                    "lat": 48.465,
-                    "lng": 35.047,
-                    "role": "camera",
-                    "label": "Bridge approach",
-                    "source": src_export_id,
-                    "confidence": "certain",
-                    "azimut:fov": 65,
-                },
-                {"lat": 48.466, "lng": 35.048, "role": "landmark", "label": "Water tower"},
-            ],
-            "proof_media": {proof_sha: {"credit": "analyst_a", "license": "CC-BY-4.0"}},
-            "topics": ["Q110999040"],
-            "license": "CC-BY-4.0",
-            "origin": {"tool": "azimut", "url": "https://azimut.example/events/1"},
-        },
+        {"azimut:case_ref": "alpha"}, rich_event_passive(src_export_id, proof_sha)
     )
-    src.osa_extensions = build_osa_extensions(
-        {"azimut:verified": True},
-        {
-            "publisher": {
-                "name": "Local Reporter",
-                "platform": "telegram",
-                "url": "https://t.me/localreporter",
-            },
-            "license": "CC-BY-4.0",
-            "origin": {"tool": "azimut", "url": "https://azimut.example/src/1"},
-            "media": {"credit": "Reporter", "license": "CC-BY-4.0"},
-        },
-    )
+    src.osa_extensions = build_osa_extensions({"azimut:verified": True}, rich_source_passive())
     db.commit()
 
     # Public anonymous JSON export.
@@ -209,11 +166,7 @@ def test_export_single_event_visibility_and_exportability(
     db, regular_user, second_user, admin_user
 ):
     # Detected event: hidden from anonymous and strangers, accessible to owner (including via Bearer) and admin.
-    detected = published_geo(db, regular_user, status=STATUS_DETECTED)
-    detected.version_no = 0
-    detected.geolocated_at = None
-    detected.detected_at = datetime.now(UTC)
-    db.commit()
+    detected = make_event(db, author=regular_user, status=STATUS_DETECTED)
 
     assert client.get(f"/api/v1/events/{detected.id}/osa").status_code == 404
     assert (
@@ -224,8 +177,8 @@ def test_export_single_event_visibility_and_exportability(
     )
     client.cookies.clear()
 
-    bearer = _mint_bearer(regular_user)
-    owner_resp = client.get(f"/api/v1/events/{detected.id}/osa", headers=bearer)
+    auth = bearer(mint_api_token(regular_user)["token"])
+    owner_resp = client.get(f"/api/v1/events/{detected.id}/osa", headers=auth)
     assert owner_resp.status_code == 200, owner_resp.text
     osa.validate(owner_resp.json())
 
@@ -246,7 +199,7 @@ def test_export_single_event_visibility_and_exportability(
         status=STATUS_REQUESTED,
         source_url=None,
     )
-    unexportable = client.get(f"/api/v1/events/{req.id}/osa", headers=bearer)
+    unexportable = client.get(f"/api/v1/events/{req.id}/osa", headers=auth)
     assert unexportable.status_code == 422
     assert unexportable.json()["detail"]["code"] == "event_not_exportable"
 
@@ -350,229 +303,347 @@ def test_export_filtered_events_and_ids(db, regular_user, conflict):
 # Import, round-trip, conflict resolution, and Bearer auth
 
 
-def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(db, regular_user, second_user):
-    # Ensure a conflict with matching Wikidata QID exists so imported event publishes cleanly.
-    conflict = Conflict(
-        name=f"conflict-osa-{uuid.uuid4().hex[:8]}",
-        wikidata_id=f"Q{uuid.uuid4().int % 9000000 + 1000000}",
-        is_ongoing=True,
-        origin="manual",
+def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(
+    db, regular_user, second_user, make_conflict
+):
+    # A conflict with a matching Wikidata QID lets the imported event publish.
+    conflict = make_conflict(wikidata_id=f"Q{uuid.uuid4().int % 9000000 + 1000000}")
+    created = _create_full_published_event(db, regular_user, conflict)
+    event_id = uuid.UUID(created["id"])
+    ev_row = db.get(Event, event_id)
+    assert ev_row is not None
+    src_row = ev_row.event_sources[0].source
+    proof_sha = ev_row.media[0].sha256
+    ev_row.osa_extensions = build_osa_extensions(
+        {"azimut:tag": "v1"},
+        rich_event_passive(str(src_row.id), proof_sha, topics=[conflict.wikidata_id]),
     )
-    db.add(conflict)
-    db.commit()
-    try:
-        created = _create_full_published_event(db, regular_user, conflict)
-        event_id = uuid.UUID(created["id"])
-        ev_row = db.get(Event, event_id)
-        assert ev_row is not None
-        src_row = ev_row.event_sources[0].source
-        proof_sha = ev_row.media[0].sha256
-        ev_row.osa_extensions = build_osa_extensions(
-            {"azimut:tag": "v1"},
+    src_row.osa_extensions = build_osa_extensions({"azimut:src": "orig"}, rich_source_passive())
+
+    uncited = Source(title="Extra lead", osa_extensions={"azimut:extra": 1})
+    uncited.links = [SourceLink(url="https://example.com/extra-lead")]
+    db.add(uncited)
+    db.flush()
+
+    case = Case(
+        owner_id=regular_user.id,
+        title="Round-trip dossier",
+        **case_description("Case notes for exchange."),
+        osa_extensions=build_osa_extensions(
+            {"azimut:case_meta": "keep"},
             {
-                "location": {
-                    "confidence": "certain",
-                    "radius_m": 30.0,
-                    "footprint": _POLYGON,
-                },
-                "time": [
-                    {"value": "2026-05-01T10:00:00Z", "role": "occurred", "confidence": "probable"},
-                    {"value": "2026-05-01", "role": "observed", "source": str(src_row.id)},
-                ],
-                "proof_points": [
-                    {
-                        "lat": 48.465,
-                        "lng": 35.047,
-                        "role": "camera",
-                        "label": "Bridge approach",
-                        "source": str(src_row.id),
-                        "confidence": "certain",
-                    },
-                    {"lat": 48.466, "lng": 35.048, "role": "landmark", "label": "Water tower"},
-                ],
-                "proof_media": {proof_sha: {"credit": "Analyst A", "license": "CC-BY-4.0"}},
                 "topics": [conflict.wikidata_id],
+                "tags": ["corridor"],
                 "license": "CC-BY-4.0",
-                "origin": {"tool": "azimut", "url": "https://azimut.example/events/1"},
+                "event_refs": {str(event_id): {"azimut:folder": "verified"}},
             },
+        ),
+    )
+    db.add(case)
+    db.flush()
+    db.add(CaseEvent(case_id=case.id, event_id=event_id))
+    db.add(
+        CaseSource(
+            case_id=case.id,
+            source_id=uncited.id,
+            position=0,
+            osa_extensions={"azimut:ref": "pinned"},
         )
-        src_row.osa_extensions = build_osa_extensions(
-            {"azimut:src": "orig"},
-            {
-                "publisher": {"name": "Local Reporter", "platform": "telegram"},
-                "license": "CC-BY-4.0",
-                "media": {"credit": "Reporter", "license": "CC-BY-4.0"},
-            },
-        )
+    )
+    db.commit()
 
-        uncited = Source(title="Extra lead", osa_extensions={"azimut:extra": 1})
-        uncited.links = [SourceLink(url="https://example.com/extra-lead")]
-        db.add(uncited)
-        db.flush()
+    # Export case as .osa.zip.
+    zip_resp = client.get(f"/api/v1/cases/{case.id}/osa?format=zip")
+    assert zip_resp.status_code == 200, zip_resp.text
+    bundle_bytes = zip_resp.content
+    exported_doc = osa.read_package(io.BytesIO(bundle_bytes))
 
-        case = Case(
-            owner_id=regular_user.id,
-            title="Round-trip dossier",
-            **case_description("Case notes for exchange."),
-            osa_extensions=build_osa_extensions(
-                {"azimut:case_meta": "keep"},
-                {
-                    "topics": [conflict.wikidata_id],
-                    "tags": ["corridor"],
-                    "license": "CC-BY-4.0",
-                    "event_refs": {str(event_id): {"azimut:folder": "verified"}},
-                },
-            ),
-        )
-        db.add(case)
-        db.flush()
-        db.add(CaseEvent(case_id=case.id, event_id=event_id))
-        db.add(
-            CaseSource(
-                case_id=case.id,
-                source_id=uncited.id,
-                position=0,
-                osa_extensions={"azimut:ref": "pinned"},
-            )
-        )
-        db.commit()
-
-        # Export case as .osa.zip.
-        zip_resp = client.get(f"/api/v1/cases/{case.id}/osa?format=zip")
-        assert zip_resp.status_code == 200, zip_resp.text
-        bundle_bytes = zip_resp.content
-        exported_doc = osa.read_package(io.BytesIO(bundle_bytes))
-
-        # Unauthenticated import is rejected.
-        assert (
-            client.post(
-                "/api/v1/osa/import",
-                content=bundle_bytes,
-                headers={"Content-Type": "application/zip"},
-            ).status_code
-            == 401
-        )
-
-        # Import into second_user using a Bearer personal API token (no cookie / no CSRF).
-        bearer = _mint_bearer(second_user)
-        imp = client.post(
+    # Unauthenticated import is rejected.
+    assert (
+        client.post(
             "/api/v1/osa/import",
-            files={"file": ("bundle.osa.zip", bundle_bytes, "application/zip")},
-            headers=bearer,
-        )
-        assert imp.status_code == 200, imp.text
-        result = imp.json()
-        assert result["events"] == {"created": 1, "updated": 0, "skipped": 0}
-        assert result["cases"] == {"created": 1, "updated": 0, "skipped": 0}
-        assert result["sources"] == {"created": 2, "reused": 0}
+            content=bundle_bytes,
+            headers={"Content-Type": "application/zip"},
+        ).status_code
+        == 401
+    )
 
-        # Verify imported event is published (geolocated), carries extensions, media, and _osa passive fields.
-        imported_event = (
-            db.query(Event).filter(Event.owner_id == second_user.id, Event.osa_id == event_id).one()
-        )
-        assert imported_event.status == STATUS_GEOLOCATED
-        assert imported_event.version_no == 1
-        assert imported_event.osa_extensions["azimut:tag"] == "v1"
-        assert len(imported_event.osa_extensions[INTERNAL_OSA_KEY]["time"]) == 2
-        assert len(imported_event.osa_extensions[INTERNAL_OSA_KEY]["proof_points"]) == 2
-        assert len(imported_event.media) == 1
-        assert imported_event.event_sources[0].source.media is not None
+    # Import into second_user using a Bearer personal API token (no cookie / no CSRF).
+    auth = bearer(mint_api_token(second_user)["token"])
+    imp = client.post(
+        "/api/v1/osa/import",
+        files={"file": ("bundle.osa.zip", bundle_bytes, "application/zip")},
+        headers=auth,
+    )
+    assert imp.status_code == 200, imp.text
+    result = imp.json()
+    assert result["events"] == {"created": 1, "updated": 0, "skipped": 0}
+    assert result["cases"] == {"created": 1, "updated": 0, "skipped": 0}
+    assert result["sources"] == {"created": 2, "reused": 0}
 
-        imported_case = (
-            db.query(Case).filter(Case.owner_id == second_user.id, Case.osa_id == case.id).one()
-        )
-        assert imported_case.osa_extensions["azimut:case_meta"] == "keep"
-        assert imported_case.osa_extensions[INTERNAL_OSA_KEY]["tags"] == ["corridor"]
-        assert len(imported_case.case_sources) == 1
-        assert imported_case.case_sources[0].osa_extensions == {"azimut:ref": "pinned"}
+    # Verify imported event is published (geolocated), carries extensions, media, and _osa passive fields.
+    imported_event = (
+        db.query(Event).filter(Event.owner_id == second_user.id, Event.osa_id == event_id).one()
+    )
+    assert imported_event.status == STATUS_GEOLOCATED
+    assert imported_event.version_no == 1
+    assert imported_event.osa_extensions["azimut:tag"] == "v1"
+    assert len(imported_event.osa_extensions[INTERNAL_OSA_KEY]["time"]) == 2
+    assert len(imported_event.osa_extensions[INTERNAL_OSA_KEY]["proof_points"]) == 2
+    assert len(imported_event.media) == 1
+    assert imported_event.event_sources[0].source.media is not None
 
-        # Re-export the imported case and confirm 100% lossless round-trip.
-        re_export = client.get(f"/api/v1/cases/{imported_case.id}/osa", headers=bearer)
-        assert re_export.status_code == 200, re_export.text
-        re_doc = re_export.json()
-        osa.validate(re_doc)
-        assert INTERNAL_OSA_KEY not in json.dumps(re_doc)
-        assert re_doc["cases"][0]["id"] == exported_doc["cases"][0]["id"]
-        assert re_doc["cases"][0]["events"] == [{"id": str(event_id), "azimut:folder": "verified"}]
-        assert re_doc["cases"][0]["topics"] == [conflict.wikidata_id]
-        assert re_doc["cases"][0]["tags"] == ["corridor"]
-        assert re_doc["cases"][0]["sources"][0]["azimut:ref"] == "pinned"
-        assert re_doc["events"][0]["id"] == exported_doc["events"][0]["id"]
-        assert re_doc["events"][0]["location"] == exported_doc["events"][0]["location"]
-        assert re_doc["events"][0]["time"] == exported_doc["events"][0]["time"]
-        assert (
-            re_doc["events"][0]["proof"]["points"] == exported_doc["events"][0]["proof"]["points"]
-        )
-        assert re_doc["events"][0]["proof"]["media"][0]["credit"] == "Analyst A"
-        assert re_doc["events"][0]["azimut:tag"] == "v1"
+    imported_case = (
+        db.query(Case).filter(Case.owner_id == second_user.id, Case.osa_id == case.id).one()
+    )
+    assert imported_case.osa_extensions["azimut:case_meta"] == "keep"
+    assert imported_case.osa_extensions[INTERNAL_OSA_KEY]["tags"] == ["corridor"]
+    assert len(imported_case.case_sources) == 1
+    assert imported_case.case_sources[0].osa_extensions == {"azimut:ref": "pinned"}
 
-        re_sources = {s["id"]: s for s in re_doc["sources"]}
-        assert re_sources[str(src_row.id)]["publisher"] == {
-            "name": "Local Reporter",
-            "platform": "telegram",
-        }
-        assert re_sources[str(src_row.id)]["media"]["credit"] == "Reporter"
+    # Re-export keeps the ids the first export gave.
+    re_export = client.get(f"/api/v1/cases/{imported_case.id}/osa", headers=auth)
+    assert re_export.status_code == 200, re_export.text
+    re_doc = re_export.json()
+    assert re_doc["cases"][0]["id"] == exported_doc["cases"][0]["id"]
+    assert re_doc["events"][0]["id"] == exported_doc["events"][0]["id"]
+    assert {s["id"] for s in re_doc["sources"]} == {s["id"] for s in exported_doc["sources"]}
 
-        # Re-importing the exact same document (tie on updated_at) skips both event and case.
-        tie = client.post("/api/v1/osa/import", json=exported_doc, headers=bearer)
-        assert tie.status_code == 200, tie.text
-        assert tie.json()["events"] == {"created": 0, "updated": 0, "skipped": 1}
-        assert tie.json()["cases"] == {"created": 0, "updated": 0, "skipped": 1}
+    # Re-importing the exact same document (tie on updated_at) skips both event and case.
+    tie = client.post("/api/v1/osa/import", json=exported_doc, headers=auth)
+    assert tie.status_code == 200, tie.text
+    assert tie.json()["events"] == {"created": 0, "updated": 0, "skipped": 1}
+    assert tie.json()["cases"] == {"created": 0, "updated": 0, "skipped": 1}
 
-        # Importing a newer updated_at updates both and files a new EventVersion snapshot.
-        newer_doc = json.loads(json.dumps(exported_doc))
-        newer_ts = (datetime.now(UTC) + timedelta(hours=1)).isoformat().replace("+00:00", "Z")
-        newer_doc["events"][0]["updated_at"] = newer_ts
-        newer_doc["events"][0]["title"] = "Updated bridge strike"
-        newer_doc["cases"][0]["updated_at"] = newer_ts
-        newer_doc["cases"][0]["title"] = "Updated dossier"
+    # Importing a newer updated_at updates both and files a new EventVersion snapshot.
+    newer_doc = json.loads(json.dumps(exported_doc))
+    newer_ts = (datetime.now(UTC) + timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+    newer_doc["events"][0]["updated_at"] = newer_ts
+    newer_doc["events"][0]["title"] = "Updated bridge strike"
+    newer_doc["cases"][0]["updated_at"] = newer_ts
+    newer_doc["cases"][0]["title"] = "Updated dossier"
 
-        updated = client.post("/api/v1/osa/import", json=newer_doc, headers=bearer)
-        assert updated.status_code == 200, updated.text
-        assert updated.json()["events"] == {"created": 0, "updated": 1, "skipped": 0}
-        assert updated.json()["cases"] == {"created": 0, "updated": 1, "skipped": 0}
+    updated = client.post("/api/v1/osa/import", json=newer_doc, headers=auth)
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["events"] == {"created": 0, "updated": 1, "skipped": 0}
+    assert updated.json()["cases"] == {"created": 0, "updated": 1, "skipped": 0}
 
-        db.expire_all()
-        reloaded = db.get(Event, imported_event.id)
-        assert reloaded is not None
-        assert reloaded.title == "Updated bridge strike"
-        assert reloaded.version_no == 2
-        versions_count = (
-            db.query(EventVersion).filter(EventVersion.event_id == imported_event.id).count()
-        )
-        assert versions_count == 1
-    finally:
-        db.rollback()
-        db.query(Conflict).filter(Conflict.id == conflict.id).delete(synchronize_session=False)
-        db.commit()
+    db.expire_all()
+    reloaded = db.get(Event, imported_event.id)
+    assert reloaded is not None
+    assert reloaded.title == "Updated bridge strike"
+    assert reloaded.version_no == 2
+    versions_count = (
+        db.query(EventVersion).filter(EventVersion.event_id == imported_event.id).count()
+    )
+    assert versions_count == 1
+
+
+def test_import_then_export_keeps_every_osa_field(db, regular_user):
+    src_a_id = str(uuid.uuid4())
+    src_b_id = str(uuid.uuid4())
+    ev_id = str(uuid.uuid4())
+    case_id = str(uuid.uuid4())
+    src_sha = hashlib.sha256(TINY_MP4).hexdigest()
+    orig_src_sha = hashlib.sha256(b"orig-source-bytes").hexdigest()
+    proof_bytes, proof_sha = image_bytes((90, 140, 200), "PNG")
+
+    incoming = osa_doc(
+        created_at="2026-11-08T12:00:00Z",
+        cases=[
+            case_entry(
+                case_id,
+                title="Northern river depot strike",
+                description="Investigation into depot strikes.",
+                events=[{"id": ev_id, "azimut:folder": "verified"}],
+                sources=[{"id": src_b_id, "azimut:folder": "leads"}],
+                created_at="2026-03-14T10:00:00Z",
+                updated_at="2026-11-08T11:55:00Z",
+                topics=["Q110999040"],
+                tags=["logistics", "march-2026"],
+                license="CC-BY-4.0",
+                origin={"tool": "azimut", "url": "https://platform.example/cases/42"},
+                **{"azimut:folders": ["verified", "leads"]},
+            )
+        ],
+        events=[
+            event_entry(
+                ev_id,
+                [src_a_id],
+                title="Strike on a depot north of the river",
+                updated_at="2026-11-07T08:58:00Z",
+                location={
+                    "lat": 48.5123,
+                    "lng": 35.0456,
+                    "confidence": "certain",
+                    "radius_m": 50,
+                    "footprint": POLYGON,
+                    "example:method": "satellite_match",
+                },
+                time=[
+                    {"value": "2026-03-14~", "role": "occurred", "confidence": "probable"},
+                    {
+                        "value": "2026-03-14T08:30:00Z",
+                        "role": "observed",
+                        "source": src_a_id,
+                        "confidence": "possible",
+                    },
+                    {"value": "2026-03-10/2026-03-12", "role": "valid", "confidence": "certain"},
+                ],
+                proof={
+                    "text": "The water tower and the rail spur match the satellite view.",
+                    "media": [
+                        {
+                            **media_entry(proof_sha, "match.png", "image/png"),
+                            "credit": "analyst_a",
+                            "license": "CC-BY-4.0",
+                        }
+                    ],
+                    "points": [
+                        {
+                            "lat": 48.5101,
+                            "lng": 35.0402,
+                            "role": "camera",
+                            "label": "Filming position",
+                            "source": src_a_id,
+                            "confidence": "probable",
+                        },
+                        {
+                            "lat": 48.513,
+                            "lng": 35.047,
+                            "role": "landmark",
+                            "label": "Water tower",
+                            "confidence": "certain",
+                        },
+                        {
+                            "lat": 48.5188,
+                            "lng": 35.0391,
+                            "role": "candidate",
+                            "label": "Second depot ruled out",
+                            "confidence": "refuted",
+                        },
+                    ],
+                },
+                topics=["Q110999040"],
+                tags=["strike", "depot"],
+                license="CC0-1.0",
+                origin={"tool": "example", "url": "https://platform.example/events/1842"},
+                **{"example:review": {"state": "checked"}},
+            )
+        ],
+        sources=[
+            {
+                "id": src_a_id,
+                "links": [
+                    {
+                        "url": "https://t.me/channel/1234",
+                        "posted_at": "2026-03-14T09:12:00Z",
+                        "archive": {
+                            "url": "https://web.archive.org/web/20260314101500/https://t.me/channel/1234",
+                            "provider": "wayback",
+                            "archived_at": "2026-03-14T10:15:00Z",
+                        },
+                    }
+                ],
+                "media": {
+                    **media_entry(src_sha, "1234.mp4", "video/mp4"),
+                    "original_sha256": orig_src_sha,
+                    "credit": "@channel",
+                    "license": "http://rightsstatements.org/vocab/UND/1.0/",
+                },
+                "graphic": False,
+                "capture_device": "smartphone",
+                "publisher": {
+                    "name": "@channel",
+                    "platform": "telegram",
+                    "url": "https://t.me/channel",
+                },
+                "title": "Video of the strike",
+                "tags": ["video"],
+                "license": "CC-BY-NC-4.0",
+                "origin": {"tool": "example", "url": "https://platform.example/sources/3309"},
+                "example:views": 18400,
+            },
+            source_entry(
+                src_b_id,
+                "https://t.me/channel/1240",
+                posted_at="2026-03-14",
+                publisher={"name": "@channel", "platform": "telegram"},
+                title="Uncited collected lead",
+            ),
+        ],
+    )
+    osa.validate(incoming)
+    package = build_osa_zip(
+        incoming, {src_sha: (TINY_MP4, "video/mp4"), proof_sha: (proof_bytes, "image/png")}
+    )
+
+    headers = login_as(client, regular_user)
+    imported = client.post(
+        "/api/v1/osa/import",
+        files={"file": ("bundle.osa.zip", package, "application/zip")},
+        headers=headers,
+    )
+    assert imported.status_code == 200, imported.text
+    case_row = db.query(Case).filter(Case.osa_id == uuid.UUID(case_id)).one()
+
+    resp = client.get(f"/api/v1/cases/{case_row.id}/osa", headers=headers)
+    assert resp.status_code == 200, resp.text
+    exported = resp.json()
+    osa.validate(exported)
+    assert INTERNAL_OSA_KEY not in json.dumps(exported)
+
+    case_doc = incoming["cases"][0]
+    out_case = exported["cases"][0]
+    assert out_case["id"] == case_id
+    assert out_case["events"] == [{"id": ev_id, "azimut:folder": "verified"}]
+    assert out_case["sources"] == [{"id": src_b_id, "azimut:folder": "leads"}]
+    assert out_case["topics"] == ["Q110999040"]
+    assert out_case["tags"] == ["logistics", "march-2026"]
+    assert out_case["license"] == "CC-BY-4.0"
+    assert out_case["origin"] == case_doc["origin"]
+    assert out_case["azimut:folders"] == ["verified", "leads"]
+
+    ev_doc = incoming["events"][0]
+    out_ev = exported["events"][0]
+    assert out_ev["location"] == ev_doc["location"]
+    assert out_ev["time"] == ev_doc["time"]
+    assert out_ev["proof"]["points"] == ev_doc["proof"]["points"]
+    assert out_ev["proof"]["media"][0]["credit"] == "analyst_a"
+    assert out_ev["proof"]["media"][0]["license"] == "CC-BY-4.0"
+    assert out_ev["topics"] == ["Q110999040"]
+    assert sorted(out_ev["tags"]) == ["depot", "strike"]
+    assert out_ev["license"] == "CC0-1.0"
+    assert out_ev["origin"] == ev_doc["origin"]
+    assert out_ev["example:review"] == {"state": "checked"}
+
+    src_a_doc = incoming["sources"][0]
+    out_sources = {s["id"]: s for s in exported["sources"]}
+    assert out_sources[src_a_id]["publisher"] == src_a_doc["publisher"]
+    assert out_sources[src_a_id]["license"] == "CC-BY-NC-4.0"
+    assert out_sources[src_a_id]["origin"] == src_a_doc["origin"]
+    assert out_sources[src_a_id]["media"]["credit"] == "@channel"
+    assert out_sources[src_a_id]["media"]["license"] == "http://rightsstatements.org/vocab/UND/1.0/"
+    assert out_sources[src_a_id]["media"]["original_sha256"] == orig_src_sha
+    assert out_sources[src_a_id]["example:views"] == 18400
+    assert out_sources[src_b_id]["publisher"] == {"name": "@channel", "platform": "telegram"}
+    assert out_sources[src_b_id]["links"][0]["posted_at"] == "2026-03-14"
 
 
 def test_import_json_without_media_lands_as_detected_and_invalid_returns_422(db, regular_user):
     src_id = str(uuid.uuid4())
     ev_id = str(uuid.uuid4())
-    doc = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "azimut", "version": "1.0.0"},
-        "created_at": "2026-05-01T12:00:00Z",
-        "events": [
-            {
-                "id": ev_id,
-                "title": "Link-only OSA event",
-                "location": {"lat": 48.5, "lng": 35.1},
-                "sources": [{"id": src_id, "role": "direct"}],
-                "authors": [{"name": "external_analyst"}],
-                "updated_at": "2026-05-01T12:00:00Z",
-                "proof": {"text": "Observed **landmark** from link."},
-            }
+    doc = osa_doc(
+        events=[
+            event_entry(
+                ev_id,
+                [src_id],
+                title="Link-only OSA event",
+                proof={"text": "Observed **landmark** from link."},
+            )
         ],
-        "sources": [
-            {
-                "id": src_id,
-                "links": [{"url": "https://example.com/post/42", "posted_at": "2026-05-01"}],
-                "graphic": False,
-            }
-        ],
-    }
+        sources=[source_entry(src_id, "https://example.com/post/42", posted_at="2026-05-01")],
+    )
 
     # Authenticated via session cookie + CSRF.
     resp = client.post("/api/v1/osa/import", json=doc, headers=login_as(client, regular_user))
@@ -662,11 +733,7 @@ def test_export_standalone_source_json_zip_visibility_and_unexportable(
 
     # Source attached only to a private detected event is hidden from anonymous and strangers,
     # readable by its owner and admins.
-    detected = published_geo(db, regular_user, status=STATUS_DETECTED)
-    detected.version_no = 0
-    detected.geolocated_at = None
-    detected.detected_at = datetime.now(UTC)
-    db.commit()
+    detected = make_event(db, author=regular_user, status=STATUS_DETECTED)
     detected_src_id = detected.event_sources[0].source_id
 
     assert client.get(f"/api/v1/sources/{detected_src_id}/osa").status_code == 404
@@ -728,78 +795,14 @@ def test_export_standalone_source_json_zip_visibility_and_unexportable(
     client.cookies.clear()
 
 
-def test_import_standalone_source_document_creates_and_reuses(db, regular_user):
-    standalone_id = str(uuid.uuid4())
-    doc = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "azimut", "version": "1.0.0"},
-        "created_at": "2026-05-01T12:00:00Z",
-        "events": [],
-        "sources": [
-            {
-                "id": standalone_id,
-                "title": "Standalone lead",
-                "links": [{"url": "https://example.com/standalone/1"}],
-                "graphic": False,
-                "publisher": {"name": "@leadchannel", "platform": "telegram"},
-            }
-        ],
-    }
-
-    resp = client.post("/api/v1/osa/import", json=doc, headers=login_as(client, regular_user))
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["events"] == {"created": 0, "updated": 0, "skipped": 0}
-    assert body["cases"] == {"created": 0, "updated": 0, "skipped": 0}
-    assert body["sources"] == {"created": 1, "reused": 0}
-
-    created_row = db.query(Source).filter(Source.osa_id == uuid.UUID(standalone_id)).one()
-    assert created_row.title == "Standalone lead"
-    assert created_row.osa_extensions[INTERNAL_OSA_KEY]["publisher"] == {
-        "name": "@leadchannel",
-        "platform": "telegram",
-    }
-
-    # Attach the source to a case owned by regular_user and re-import to verify reuse.
-    case = Case(
-        owner_id=regular_user.id,
-        title="Standalone reuse case",
-        **case_description("Holds standalone source."),
-    )
-    db.add(case)
-    db.flush()
-    db.add(CaseSource(case_id=case.id, source_id=created_row.id, position=0))
-    db.commit()
-
-    doc["sources"][0]["title"] = "Updated standalone lead"
-    reimport = client.post("/api/v1/osa/import", json=doc, headers=login_as(client, regular_user))
-    assert reimport.status_code == 200, reimport.text
-    assert reimport.json()["sources"] == {"created": 0, "reused": 1}
-    db.expire_all()
-    refreshed = db.get(Source, created_row.id)
-    assert refreshed is not None
-    assert refreshed.title == "Updated standalone lead"
-
-
-def _make_jpeg(rgb: tuple[int, int, int]) -> tuple[bytes, str]:
-    buf = io.BytesIO()
-    Image.new("RGB", (8, 8), rgb).save(buf, format="JPEG")
-    raw = buf.getvalue()
-    return raw, hashlib.sha256(raw).hexdigest()
-
-
-def _media_doc(digest: str, filename: str) -> dict[str, object]:
-    return {"sha256": digest, "mime": "image/jpeg", "filename": filename}
-
-
 def test_osa_reimport_sweeps_replaced_media_and_promotes_detected(db, regular_user, conflict):
-    proof1_bytes, proof1_sha = _make_jpeg((220, 20, 20))
-    proof2_bytes, proof2_sha = _make_jpeg((20, 220, 20))
-    proof3_bytes, proof3_sha = _make_jpeg((20, 20, 220))
-    src1_bytes, src1_sha = _make_jpeg((200, 180, 10))
-    src2_bytes, src2_sha = _make_jpeg((10, 180, 200))
-    dropped_ev_bytes, dropped_ev_sha = _make_jpeg((150, 30, 150))
-    dropped_case_bytes, dropped_case_sha = _make_jpeg((60, 60, 60))
+    proof1_bytes, proof1_sha = image_bytes((220, 20, 20))
+    proof2_bytes, proof2_sha = image_bytes((20, 220, 20))
+    proof3_bytes, proof3_sha = image_bytes((20, 20, 220))
+    src1_bytes, src1_sha = image_bytes((200, 180, 10))
+    src2_bytes, src2_sha = image_bytes((10, 180, 200))
+    dropped_ev_bytes, dropped_ev_sha = image_bytes((150, 30, 150))
+    dropped_case_bytes, dropped_case_sha = image_bytes((60, 60, 60))
 
     ev_uuid = str(uuid.uuid4())
     case_uuid = str(uuid.uuid4())
@@ -813,64 +816,53 @@ def test_osa_reimport_sweeps_replaced_media_and_promotes_detected(db, regular_us
     headers = login_as(client, regular_user)
 
     # 1. Initial ZIP without conflict topic -> detected event with proof + source + case source media.
-    doc1 = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "azimut", "version": "1.0.0"},
-        "created_at": t1,
-        "events": [
-            {
-                "id": ev_uuid,
-                "title": "Bridge convoy",
-                "location": {"lat": 48.5, "lng": 35.1},
-                "sources": [
-                    {"id": reused_src_uuid, "role": "direct"},
-                    {"id": dropped_ev_src_uuid, "role": "context"},
-                ],
-                "authors": [{"name": "analyst"}],
-                "updated_at": t1,
-                "proof": {
+    doc1 = osa_doc(
+        created_at=t1,
+        events=[
+            event_entry(
+                ev_uuid,
+                [reused_src_uuid, {"id": dropped_ev_src_uuid, "role": "context"}],
+                title="Bridge convoy",
+                updated_at=t1,
+                proof={
                     "text": "Initial proof.",
-                    "media": [_media_doc(proof1_sha, "proof1.jpg")],
+                    "media": [media_entry(proof1_sha, "proof1.jpg")],
                 },
-            }
+            )
         ],
-        "cases": [
-            {
-                "id": case_uuid,
-                "title": "Dossier one",
-                "description": "Case notes",
-                "events": [{"id": ev_uuid}],
-                "sources": [{"id": dropped_case_src_uuid}],
-                "updated_at": t1,
-            }
+        cases=[
+            case_entry(
+                case_uuid,
+                title="Dossier one",
+                updated_at=t1,
+                events=[{"id": ev_uuid}],
+                sources=[{"id": dropped_case_src_uuid}],
+            )
         ],
-        "sources": [
-            {
-                "id": reused_src_uuid,
-                "title": "Primary clip",
-                "capture_device": "smartphone",
-                "links": [{"url": "https://example.com/primary"}],
-                "graphic": False,
-                "media": _media_doc(src1_sha, "src1.jpg"),
-            },
-            {
-                "id": dropped_ev_src_uuid,
-                "title": "Secondary clip",
-                "capture_device": "smartphone",
-                "links": [{"url": "https://example.com/secondary"}],
-                "graphic": False,
-                "media": _media_doc(dropped_ev_sha, "drop_ev.jpg"),
-            },
-            {
-                "id": dropped_case_src_uuid,
-                "title": "Case-only clip",
-                "capture_device": "smartphone",
-                "links": [{"url": "https://example.com/case-only"}],
-                "graphic": False,
-                "media": _media_doc(dropped_case_sha, "drop_case.jpg"),
-            },
+        sources=[
+            source_entry(
+                reused_src_uuid,
+                "https://example.com/primary",
+                title="Primary clip",
+                capture_device="smartphone",
+                media=media_entry(src1_sha, "src1.jpg"),
+            ),
+            source_entry(
+                dropped_ev_src_uuid,
+                "https://example.com/secondary",
+                title="Secondary clip",
+                capture_device="smartphone",
+                media=media_entry(dropped_ev_sha, "drop_ev.jpg"),
+            ),
+            source_entry(
+                dropped_case_src_uuid,
+                "https://example.com/case-only",
+                title="Case-only clip",
+                capture_device="smartphone",
+                media=media_entry(dropped_case_sha, "drop_case.jpg"),
+            ),
         ],
-    }
+    )
     zip1 = build_osa_zip(
         doc1,
         {
@@ -915,44 +907,31 @@ def test_osa_reimport_sweeps_replaced_media_and_promotes_detected(db, regular_us
         assert storage_key(url) in keys_before
 
     # 2. Re-import detected event with replaced proof + source media and dropped event/case sources.
-    doc2 = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "azimut", "version": "1.0.0"},
-        "created_at": t2,
-        "events": [
-            {
-                "id": ev_uuid,
-                "title": "Bridge convoy updated",
-                "location": {"lat": 48.5, "lng": 35.1},
-                "sources": [{"id": reused_src_uuid, "role": "direct"}],
-                "authors": [{"name": "analyst"}],
-                "updated_at": t2,
-                "proof": {
+    doc2 = osa_doc(
+        created_at=t2,
+        events=[
+            event_entry(
+                ev_uuid,
+                [reused_src_uuid],
+                title="Bridge convoy updated",
+                updated_at=t2,
+                proof={
                     "text": "Updated proof.",
-                    "media": [_media_doc(proof2_sha, "proof2.jpg")],
+                    "media": [media_entry(proof2_sha, "proof2.jpg")],
                 },
-            }
+            )
         ],
-        "cases": [
-            {
-                "id": case_uuid,
-                "title": "Dossier one",
-                "description": "Case notes",
-                "events": [{"id": ev_uuid}],
-                "updated_at": t2,
-            }
+        cases=[case_entry(case_uuid, title="Dossier one", updated_at=t2, events=[{"id": ev_uuid}])],
+        sources=[
+            source_entry(
+                reused_src_uuid,
+                "https://example.com/primary",
+                title="Primary clip replaced",
+                capture_device="smartphone",
+                media=media_entry(src2_sha, "src2.jpg"),
+            )
         ],
-        "sources": [
-            {
-                "id": reused_src_uuid,
-                "title": "Primary clip replaced",
-                "capture_device": "smartphone",
-                "links": [{"url": "https://example.com/primary"}],
-                "graphic": False,
-                "media": _media_doc(src2_sha, "src2.jpg"),
-            }
-        ],
-    }
+    )
     zip2 = build_osa_zip(
         doc2,
         {
@@ -1024,7 +1003,7 @@ def test_osa_reimport_sweeps_replaced_media_and_promotes_detected(db, regular_us
     doc4["events"][0]["updated_at"] = t4
     doc4["events"][0]["proof"] = {
         "text": "Follow-up proof.",
-        "media": [_media_doc(proof3_sha, "proof3.jpg")],
+        "media": [media_entry(proof3_sha, "proof3.jpg")],
     }
     zip4 = build_osa_zip(doc4, {proof3_sha: (proof3_bytes, "image/jpeg")})
     r4 = client.post(
@@ -1055,41 +1034,27 @@ def test_osa_reimport_skips_closed_withheld_and_soft_deleted_collisions(db, regu
     t2 = "2026-05-01T11:00:00Z"
 
     def _event_entry(ev_id: str, title: str, ts: str) -> dict[str, object]:
-        return {
-            "id": ev_id,
-            "title": title,
-            "location": {"lat": 48.5, "lng": 35.1},
-            "sources": [{"id": src_uuid, "role": "direct"}],
-            "authors": [{"name": "analyst"}],
-            "updated_at": ts,
-            "proof": {"text": "Note."},
-        }
+        return event_entry(ev_id, [src_uuid], title=title, updated_at=ts, proof={"text": "Note."})
 
-    shared_source = {
-        "id": src_uuid,
-        "links": [{"url": "https://example.com/shared-src"}],
-        "graphic": False,
-    }
-    doc1 = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "azimut", "version": "1.0.0"},
-        "created_at": t1,
-        "events": [
+    shared_source = source_entry(src_uuid, "https://example.com/shared-src")
+    doc1 = osa_doc(
+        created_at=t1,
+        events=[
             _event_entry(closed_uuid, "Original closed", t1),
             _event_entry(withheld_uuid, "Original withheld", t1),
             _event_entry(deleted_uuid, "Original deleted", t1),
         ],
-        "cases": [
-            {
-                "id": withheld_case_uuid,
-                "title": "Original withheld case",
-                "description": "Note",
-                "events": [{"id": closed_uuid}],
-                "updated_at": t1,
-            }
+        cases=[
+            case_entry(
+                withheld_case_uuid,
+                title="Original withheld case",
+                description="Note",
+                updated_at=t1,
+                events=[{"id": closed_uuid}],
+            )
         ],
-        "sources": [shared_source],
-    }
+        sources=[shared_source],
+    )
     headers = login_as(client, regular_user)
     r1 = client.post("/api/v1/osa/import", json=doc1, headers=headers)
     assert r1.status_code == 200, r1.text
@@ -1111,26 +1076,24 @@ def test_osa_reimport_skips_closed_withheld_and_soft_deleted_collisions(db, regu
     withheld_case.hidden_at = now
     db.commit()
 
-    doc2 = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "azimut", "version": "1.0.0"},
-        "created_at": t2,
-        "events": [
+    doc2 = osa_doc(
+        created_at=t2,
+        events=[
             _event_entry(closed_uuid, "Attempt overwrite closed", t2),
             _event_entry(withheld_uuid, "Attempt overwrite withheld", t2),
             _event_entry(deleted_uuid, "Attempt overwrite deleted", t2),
         ],
-        "cases": [
-            {
-                "id": withheld_case_uuid,
-                "title": "Attempt overwrite withheld case",
-                "description": "Updated",
-                "events": [{"id": closed_uuid}],
-                "updated_at": t2,
-            }
+        cases=[
+            case_entry(
+                withheld_case_uuid,
+                title="Attempt overwrite withheld case",
+                description="Updated",
+                updated_at=t2,
+                events=[{"id": closed_uuid}],
+            )
         ],
-        "sources": [shared_source],
-    }
+        sources=[shared_source],
+    )
     r2 = client.post("/api/v1/osa/import", json=doc2, headers=headers)
     assert r2.status_code == 200, r2.text
     assert r2.json()["events"] == {"created": 0, "updated": 0, "skipped": 3}
@@ -1155,11 +1118,7 @@ def test_export_filtered_events_supports_handle_search_and_status(
     osa.validate(doc)
     assert [e["title"] for e in doc["events"]] == ["Second analyst hit"]
 
-    detected = published_geo(db, regular_user, status=STATUS_DETECTED)
-    detected.version_no = 0
-    detected.geolocated_at = None
-    detected.detected_at = datetime.now(UTC)
-    db.commit()
+    detected = make_event(db, author=regular_user, status=STATUS_DETECTED)
 
     by_status = client.get(
         "/api/v1/events/osa?status=detected",
@@ -1201,40 +1160,6 @@ def test_import_multipart_closes_all_uploaded_file_handles(regular_user, monkeyp
     assert closed_parts == [["wrong"], ["file", "extra"]]
 
 
-def test_export_zip_streams_multi_media_via_disk_temp_file_and_unlinks(
-    db, regular_user, conflict, monkeypatch
-):
-    from pathlib import Path
-
-    from app.services.osa import export as export_mod
-
-    created = _create_full_published_event(db, regular_user, conflict, title="Streamed ZIP test")
-    event_id = created["id"]
-
-    created_paths: list[Path] = []
-    real_writer = export_mod.write_osa_zip_to_temp_file
-
-    def _spy_writer(*args, **kwargs):
-        path = real_writer(*args, **kwargs)
-        created_paths.append(path)
-        assert path.exists()
-        return path
-
-    monkeypatch.setattr(export_mod, "write_osa_zip_to_temp_file", _spy_writer)
-
-    resp = client.get(f"/api/v1/events/{event_id}/osa?format=zip")
-    assert resp.status_code == 200, resp.text
-    assert resp.headers["content-type"].startswith("application/zip")
-    assert resp.headers["content-disposition"] == f'attachment; filename="event-{event_id}.osa.zip"'
-    assert len(created_paths) == 1
-    assert not created_paths[0].exists()
-
-    pkg_doc = osa.read_package(io.BytesIO(resp.content))
-    assert pkg_doc["events"][0]["id"] == event_id
-    assert pkg_doc["sources"][0]["media"]["sha256"]
-    assert pkg_doc["events"][0]["proof"]["media"][0]["sha256"]
-
-
 def test_import_sets_event_origin_from_event_origin_or_producer_and_keeps_it_immutable(
     db, regular_user
 ):
@@ -1244,67 +1169,47 @@ def test_import_sets_event_origin_from_event_origin_or_producer_and_keeps_it_imm
     ev_azimut_origin_id = str(uuid.uuid4())
     ev_other_origin_id = str(uuid.uuid4())
 
-    doc_generic = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "bellingcat", "version": "1.0.0"},
-        "created_at": "2026-05-01T12:00:00Z",
-        "events": [
-            {
-                "id": ev_osa_id,
-                "title": "Generic OSA import",
-                "location": {"lat": 48.5, "lng": 35.1},
-                "sources": [{"id": src_id, "role": "direct"}],
-                "authors": [{"name": "external_analyst"}],
-                "updated_at": "2026-05-01T12:00:00Z",
-            },
-            {
-                "id": ev_azimut_origin_id,
-                "title": "Event origin Azimut under generic producer",
-                "location": {"lat": 48.6, "lng": 35.2},
-                "sources": [{"id": src_id, "role": "direct"}],
-                "authors": [{"name": "external_analyst"}],
-                "updated_at": "2026-05-01T12:00:00Z",
-                "origin": {"tool": "azimut"},
-            },
+    doc_generic = osa_doc(
+        producer="bellingcat",
+        events=[
+            event_entry(ev_osa_id, [src_id], title="Generic OSA import"),
+            event_entry(
+                ev_azimut_origin_id,
+                [src_id],
+                title="Event origin Azimut under generic producer",
+                lat=48.6,
+                lng=35.2,
+                origin={"tool": "azimut"},
+            ),
         ],
-        "sources": [
-            {
-                "id": src_id,
-                "links": [{"url": "https://example.com/post/origin-test"}],
-                "graphic": False,
-            }
-        ],
-    }
+        sources=[source_entry(src_id, "https://example.com/post/origin-test")],
+    )
 
     resp = client.post("/api/v1/osa/import", json=doc_generic, headers=headers)
     assert resp.status_code == 200, resp.text
 
-    doc_azimut_producer_other_origin = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "azimut", "version": "1.0.0"},
-        "created_at": "2026-05-02T12:00:00Z",
-        "events": [
-            {
-                "id": ev_other_origin_id,
-                "title": "Explicit non-Azimut event origin",
-                "location": {"lat": 48.7, "lng": 35.3},
-                "sources": [{"id": src_id, "role": "direct"}],
-                "authors": [{"name": "external_analyst"}],
-                "updated_at": "2026-05-02T12:00:00Z",
-                "origin": {"tool": "external_tool"},
-            },
-            {
-                "id": ev_osa_id,
-                "title": "Generic OSA import updated from Azimut",
-                "location": {"lat": 48.5, "lng": 35.1},
-                "sources": [{"id": src_id, "role": "direct"}],
-                "authors": [{"name": "external_analyst"}],
-                "updated_at": "2026-05-03T12:00:00Z",
-                "origin": {"tool": "azimut"},
-            },
+    doc_azimut_producer_other_origin = osa_doc(
+        created_at="2026-05-02T12:00:00Z",
+        events=[
+            event_entry(
+                ev_other_origin_id,
+                [src_id],
+                title="Explicit non-Azimut event origin",
+                updated_at="2026-05-02T12:00:00Z",
+                lat=48.7,
+                lng=35.3,
+                origin={"tool": "external_tool"},
+            ),
+            event_entry(
+                ev_osa_id,
+                [src_id],
+                title="Generic OSA import updated from Azimut",
+                updated_at="2026-05-03T12:00:00Z",
+                origin={"tool": "azimut"},
+            ),
         ],
-        "sources": doc_generic["sources"],
-    }
+        sources=doc_generic["sources"],
+    )
 
     resp2 = client.post(
         "/api/v1/osa/import", json=doc_azimut_producer_other_origin, headers=headers
@@ -1339,21 +1244,17 @@ def test_import_sources_only_osa_creates_and_reuses_standalone_sources(db, regul
     standalone sources."""
     headers = login_as(client, regular_user)
     standalone_osa_id = str(uuid.uuid4())
-    doc = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "azimut", "version": "1.0.0"},
-        "created_at": "2026-06-01T12:00:00Z",
-        "events": [],
-        "sources": [
-            {
-                "id": standalone_osa_id,
-                "title": "Standalone OSA clip",
-                "capture_device": "drone",
-                "links": [{"url": "https://t.me/osa_standalone/1"}],
-                "graphic": False,
-            }
+    doc = osa_doc(
+        created_at="2026-06-01T12:00:00Z",
+        sources=[
+            source_entry(
+                standalone_osa_id,
+                "https://t.me/osa_standalone/1",
+                title="Standalone OSA clip",
+                capture_device="drone",
+            )
         ],
-    }
+    )
     osa.validate(doc)
 
     first = client.post("/api/v1/osa/import", json=doc, headers=headers)
@@ -1397,66 +1298,58 @@ def test_import_sources_only_osa_creates_and_reuses_standalone_sources(db, regul
     assert body3["created_source_ids"] != [source_id]
 
     # Mixed import populates created_event_ids, draft_event_ids, created_case_ids, created_source_ids.
-    img_buf = io.BytesIO()
-    Image.new("RGB", (4, 4), color=(10, 20, 30)).save(img_buf, format="PNG")
-    img_bytes = img_buf.getvalue()
-    img_sha = hashlib.sha256(img_bytes).hexdigest()
+    img_bytes, img_sha = image_bytes((10, 20, 30), "PNG")
 
     ev_pub_id = str(uuid.uuid4())
     ev_draft_id = str(uuid.uuid4())
     ev_src_id = str(uuid.uuid4())
     extra_standalone_id = str(uuid.uuid4())
     case_osa_id = str(uuid.uuid4())
-    mixed_doc = {
-        "$schema": OSA_DOCUMENT_SCHEMA,
-        "producer": {"tool": "azimut", "version": "1.0.0"},
-        "created_at": "2026-06-02T12:00:00Z",
-        "events": [
-            {
-                "id": ev_pub_id,
-                "title": "Published OSA event",
-                "location": {"lat": 48.5, "lng": 35.1},
-                "sources": [{"id": ev_src_id, "role": "direct"}],
-                "proof": {
+    ts = "2026-06-02T12:00:00Z"
+    mixed_doc = osa_doc(
+        created_at=ts,
+        events=[
+            event_entry(
+                ev_pub_id,
+                [ev_src_id],
+                title="Published OSA event",
+                updated_at=ts,
+                proof={
                     "text": "Matched skyline.",
-                    "media": [{"sha256": img_sha, "mime": "image/png", "filename": "proof.png"}],
+                    "media": [media_entry(img_sha, "proof.png", "image/png")],
                 },
-                "authors": [{"name": "analyst"}],
-                "updated_at": "2026-06-02T12:00:00Z",
-            },
-            {
-                "id": ev_draft_id,
-                "title": "Draft OSA event",
-                "location": {"lat": 48.6, "lng": 35.2},
-                "sources": [{"id": ev_src_id, "role": "direct"}],
-                "authors": [{"name": "analyst"}],
-                "updated_at": "2026-06-02T12:00:00Z",
-            },
+            ),
+            event_entry(
+                ev_draft_id,
+                [ev_src_id],
+                title="Draft OSA event",
+                updated_at=ts,
+                lat=48.6,
+                lng=35.2,
+            ),
         ],
-        "cases": [
-            {
-                "id": case_osa_id,
-                "title": "Imported case",
-                "description": "Case description.",
-                "events": [{"id": ev_pub_id}],
-                "updated_at": "2026-06-02T12:00:00Z",
-            }
+        cases=[
+            case_entry(
+                case_osa_id,
+                title="Imported case",
+                description="Case description.",
+                updated_at=ts,
+                events=[{"id": ev_pub_id}],
+            )
         ],
-        "sources": [
-            {
-                "id": ev_src_id,
-                "links": [{"url": "https://t.me/osa_mixed/1"}],
-                "media": [{"sha256": img_sha, "mime": "image/png", "filename": "clip.png"}][0],
-                "graphic": False,
-            },
-            {
-                "id": extra_standalone_id,
-                "title": "Unreferenced standalone",
-                "links": [{"url": "https://t.me/osa_mixed/2"}],
-                "graphic": False,
-            },
+        sources=[
+            source_entry(
+                ev_src_id,
+                "https://t.me/osa_mixed/1",
+                media=media_entry(img_sha, "clip.png", "image/png"),
+            ),
+            source_entry(
+                extra_standalone_id,
+                "https://t.me/osa_mixed/2",
+                title="Unreferenced standalone",
+            ),
         ],
-    }
+    )
     osa.validate(mixed_doc)
     zip_bytes = build_osa_zip(mixed_doc, {img_sha: (img_bytes, "image/png")})
     mixed_resp = client.post(

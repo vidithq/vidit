@@ -19,9 +19,7 @@ from tests._fixtures import (
     stored_path,
 )
 from tests.conftest import login_as
-from tests.events._helpers import client, source_spec, sources_field, stage_file
-
-SOURCE_URL = "https://example.com/source"
+from tests.events._helpers import SOURCE_URL, client, source_spec, sources_field, stage_file
 
 
 def _with_proof_image(db, geo: Event, key: str = "proof/u/footage.jpg") -> str:

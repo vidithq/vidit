@@ -20,9 +20,9 @@ from app.services import email, geolocator_credit, notification_delivery, organi
 from app.services import notifications as notifications_service
 from app.services.event_filters import published_credited_to
 from app.services.sanitize import html_from_text
-from tests._fixtures import make_event
+from tests._fixtures import make_case, make_event
 from tests.conftest import login_as
-from tests.events._helpers import client, published_geo
+from tests.events._helpers import client, notification_rows, published_geo
 
 _EVENTS = "/api/v1/events"
 
@@ -55,12 +55,6 @@ def _geolocator_names(geo: Event) -> list[str]:
     return [g["username"] for g in response.json()["geolocators"]]
 
 
-def _notifications(db, user: User) -> list[tuple[str, uuid.UUID | None, uuid.UUID | None]]:
-    db.expire_all()
-    rows = db.query(Notification).filter(Notification.user_id == user.id).all()
-    return [(r.kind, r.actor_id, r.event_id) for r in rows]
-
-
 # ── Invitations ──────────────────────────────────────────────────────
 
 
@@ -70,7 +64,7 @@ def test_owner_invites_and_the_invitee_is_notified(db, author, second_user):
     assert response.status_code == 201, response.text
     assert response.json()["user"]["username"] == second_user.username
 
-    assert _notifications(db, second_user) == [("co_geolocator_invite", author.id, geo.id)]
+    assert notification_rows(db, second_user) == [("co_geolocator_invite", author.id, geo.id)]
     login_as(client, second_user)
     assert client.get(f"{_EVENTS}/{geo.id}").json()["viewer_invite_pending"] is True
 
@@ -194,7 +188,7 @@ def test_a_withdraw_and_invite_loop_notifies_once(db, author, second_user):
         assert client.delete(path, headers=login_as(client, author)).status_code == 204
     assert _invite(geo, author, second_user.username).status_code == 201
 
-    assert _notifications(db, second_user) == [("co_geolocator_invite", author.id, geo.id)]
+    assert notification_rows(db, second_user) == [("co_geolocator_invite", author.id, geo.id)]
 
 
 def test_one_actor_queues_a_capped_number_of_emails(db, author, make_user, monkeypatch):
@@ -213,7 +207,7 @@ def test_one_actor_queues_a_capped_number_of_emails(db, author, make_user, monke
         for invitee in invitees
     ]
     assert queued == [1, 1, 0]
-    assert all(_notifications(db, invitee) for invitee in invitees)
+    assert all(notification_rows(db, invitee) for invitee in invitees)
 
 
 def test_the_per_actor_cap_spares_fan_out_and_is_not_spent_by_it(
@@ -287,14 +281,7 @@ def test_the_invitation_and_the_hand_over_reach_the_inbox(
 
 
 def _case_with(db, owner: User, geo: Event) -> Case:
-    case = Case(
-        owner_id=owner.id,
-        title="Shelf",
-        description=html_from_text("A shelf."),
-        description_text="A shelf.",
-    )
-    db.add(case)
-    db.flush()
+    case = make_case(db, owner=owner, title="Shelf", description="A shelf.")
     db.add(CaseEvent(case_id=case.id, event_id=geo.id))
     db.commit()
     return case
@@ -310,7 +297,7 @@ def test_owner_removes_a_co_geolocator(db, author, second_user):
     assert client.delete(path, headers=headers).status_code == 204
 
     assert _geolocator_names(geo) == [author.username]
-    assert _notifications(db, second_user) == [("co_geolocator_removed", author.id, geo.id)]
+    assert notification_rows(db, second_user) == [("co_geolocator_removed", author.id, geo.id)]
     assert db.query(CaseEvent).filter_by(case_id=case.id).count() == 0
     again = client.delete(path, headers=login_as(client, author))
     assert again.json()["detail"]["code"] == "geolocator_not_found"
@@ -323,7 +310,7 @@ def test_a_co_geolocator_leaves_without_a_notification(db, author, second_user):
     path = f"{_EVENTS}/{geo.id}/geolocators/{second_user.username}"
     assert client.delete(path, headers=headers).status_code == 204
     assert _geolocator_names(geo) == [author.username]
-    assert _notifications(db, second_user) == []
+    assert notification_rows(db, second_user) == []
 
 
 def test_removal_refusals(db, author, second_user, make_user):
@@ -525,7 +512,7 @@ def test_erasure_hands_the_event_to_the_co_geolocator(db, admin_user, author, se
     kept = db.get(Event, geo.id)
     assert kept is not None and kept.owner_id == second_user.id
     assert _geolocator_names(geo) == [second_user.username]
-    assert _notifications(db, second_user) == [("ownership_transferred", None, geo.id)]
+    assert notification_rows(db, second_user) == [("ownership_transferred", None, geo.id)]
 
 
 def test_erasure_picks_the_earliest_live_co_geolocator(
@@ -542,7 +529,7 @@ def test_erasure_picks_the_earliest_live_co_geolocator(
     _erase(admin_user, author)
     db.expire_all()
     assert db.get(Event, geo.id).owner_id == second_user.id
-    assert _notifications(db, later) == []
+    assert notification_rows(db, later) == []
 
 
 def test_erasure_hands_over_a_retracted_event_too(db, admin_user, author, second_user):
@@ -572,7 +559,7 @@ def test_erasure_purges_a_soft_deleted_event_instead_of_handing_it_over(
     assert (body["cascaded_events"], body["transferred_events"]) == (1, 0)
     db.expire_all()
     assert db.get(Event, geo_id) is None
-    assert _notifications(db, second_user) == []
+    assert notification_rows(db, second_user) == []
 
 
 def _ban(admin: User, user: User) -> dict:
@@ -595,7 +582,7 @@ def test_a_ban_hands_co_credited_events_over_and_hides_the_rest(
     kept = db.get(Event, shared.id)
     assert (kept.owner_id, kept.deleted_at) == (second_user.id, None)
     assert db.get(Event, alone.id).deleted_at is not None
-    assert _notifications(db, second_user) == [("ownership_transferred", None, shared.id)]
+    assert notification_rows(db, second_user) == [("ownership_transferred", None, shared.id)]
 
 
 def test_erasure_after_a_ban_hands_over_what_the_ban_hid(db, admin_user, author, second_user):
@@ -681,7 +668,7 @@ def test_erasure_hands_over_events_and_the_org_manager_role_together(
     db.expire_all()
     assert db.get(Event, geo.id).owner_id == second_user.id
     assert _role(db, org, member) == "manager"
-    assert _notifications(db, second_user) == [("ownership_transferred", None, geo.id)]
+    assert notification_rows(db, second_user) == [("ownership_transferred", None, geo.id)]
     inherited = db.query(Notification).filter(Notification.user_id == member.id).all()
     assert [(n.kind, n.actor_id, n.organization_id) for n in inherited] == [
         ("organization_manager_inherited", None, org.id)
@@ -707,4 +694,4 @@ def test_a_failed_org_hand_over_rolls_back_the_event_hand_over(
     assert db.get(User, author.id) is not None
     assert db.get(Event, geo.id).owner_id == author.id
     assert _role(db, org, member) == "member"
-    assert _notifications(db, second_user) == []
+    assert notification_rows(db, second_user) == []

@@ -22,6 +22,7 @@ from app.models.user import User
 from app.services import auth as auth_service
 from app.services import registration
 from app.services.auth_cookies import CSRF_COOKIE, SESSION_COOKIE
+from tests._fixtures import extract_token, run_in_threads
 
 
 @pytest.fixture
@@ -48,15 +49,6 @@ def _unique_payload(invite_code: InviteCode) -> dict[str, str]:
         "password": "validpass123",
         "invite_code": invite_code.code,
     }
-
-
-def _extract_token(text: str) -> str:
-    marker = "?token="
-    idx = text.index(marker) + len(marker)
-    end = idx
-    while end < len(text) and not text[end].isspace():
-        end += 1
-    return text[idx:end]
 
 
 def test_register_returns_202_and_no_user_row(client, invite_code, sent_emails, db):
@@ -251,7 +243,7 @@ def test_register_schedules_email_send_via_background_tasks(
 def test_confirm_creates_user_and_signs_them_in(client, invite_code, sent_emails, db):
     payload = _unique_payload(invite_code)
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
 
     response = client.post("/api/v1/auth/confirm-registration", json={"token": token})
     assert response.status_code == 200, response.text
@@ -290,7 +282,7 @@ def test_confirm_with_invalid_token_returns_400(client, sent_emails):
 def test_confirm_with_expired_token_returns_400(client, invite_code, sent_emails, db):
     payload = _unique_payload(invite_code)
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
 
     pending = (
         db.query(PendingRegistration).filter(PendingRegistration.email == payload["email"]).first()
@@ -314,7 +306,7 @@ def test_confirm_with_revoked_invite_returns_400_and_releases_pending(
     """
     payload = _unique_payload(invite_code)
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
 
     invite_code.revoked_at = datetime.now(UTC)
     db.commit()
@@ -339,7 +331,7 @@ def test_confirm_with_expired_invite_returns_400_and_releases_pending(
     """Invite expires between register and confirm → 400, address released."""
     payload = _unique_payload(invite_code)
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
 
     invite_code.expires_at = datetime.now(UTC) - timedelta(minutes=1)
     db.commit()
@@ -365,7 +357,7 @@ def test_confirm_with_already_consumed_invite_returns_400_and_releases_pending(
     """
     payload = _unique_payload(invite_code)
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
 
     # Simulate another path having consumed the invite.
     invite_code.used_at = datetime.now(UTC)
@@ -387,7 +379,7 @@ def test_confirm_is_single_use(client, invite_code, sent_emails, db):
     """A second click on the same link fails: the first click deleted the pending row."""
     payload = _unique_payload(invite_code)
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
 
     first = client.post("/api/v1/auth/confirm-registration", json={"token": token})
     assert first.status_code == 200
@@ -413,11 +405,11 @@ def test_resend_confirmation_re_sends_for_live_pending(client, invite_code, sent
     payload = _unique_payload(invite_code)
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
     # The resend sends a second email with a different token (the old one is dead).
-    first_token = _extract_token(sent_emails[0].text)
+    first_token = extract_token(sent_emails[0].text)
     response = client.post("/api/v1/auth/resend-confirmation", json={"email": payload["email"]})
     assert response.status_code == 204
     assert len(sent_emails) == 2
-    second_token = _extract_token(sent_emails[1].text)
+    second_token = extract_token(sent_emails[1].text)
     assert second_token != first_token
 
     response = client.post("/api/v1/auth/confirm-registration", json={"token": first_token})
@@ -501,8 +493,6 @@ def test_consume_invite_code_does_not_over_consume_under_race(db, invite_code):
     Under READ COMMITTED a read-modify-write would let both threads stamp it;
     the atomic ``UPDATE ... WHERE used_at IS NULL RETURNING`` has one winner.
     """
-    import threading
-
     from app.services.invite_codes import consume_invite_code
 
     # Real users so the ``invite_codes.used_by_id`` FK does not fail the test.
@@ -521,10 +511,8 @@ def test_consume_invite_code_does_not_over_consume_under_race(db, invite_code):
 
     invite_id = invite_code.id
     results: list[bool] = []
-    errors: list[BaseException] = []
-    barrier = threading.Barrier(2)
 
-    def worker(user_id):
+    def worker(barrier, user_id):
         session = SessionLocal()
         try:
             invite = session.query(type(invite_code)).filter_by(id=invite_id).first()
@@ -532,17 +520,13 @@ def test_consume_invite_code_does_not_over_consume_under_race(db, invite_code):
             won = consume_invite_code(session, invite, user_id)
             session.commit()
             results.append(won)
-        except BaseException as exc:
-            errors.append(exc)
         finally:
             session.close()
 
-    t1 = threading.Thread(target=worker, args=(user_ids[0],))
-    t2 = threading.Thread(target=worker, args=(user_ids[1],))
-    t1.start()
-    t2.start()
-    t1.join(timeout=5)
-    t2.join(timeout=5)
+    errors = run_in_threads(
+        lambda barrier: worker(barrier, user_ids[0]),
+        lambda barrier: worker(barrier, user_ids[1]),
+    )
 
     try:
         assert errors == [], f"workers raised: {errors}"
@@ -564,30 +548,21 @@ def test_confirm_is_atomic_under_parallel_use(client, invite_code, sent_emails, 
     The DELETE-RETURNING claim on ``pending_registrations`` is the single-use
     guard; the loser sees zero rows and gets the opaque 400.
     """
-    import threading
-
     from app.main import app
 
     payload = _unique_payload(invite_code)
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
 
     statuses: list[int] = []
-    barrier = threading.Barrier(2)
 
-    def worker():
+    def worker(barrier):
         c = TestClient(app)
         barrier.wait(timeout=2)
         r = c.post("/api/v1/auth/confirm-registration", json={"token": token})
         statuses.append(r.status_code)
 
-    t1 = threading.Thread(target=worker)
-    t2 = threading.Thread(target=worker)
-    t1.start()
-    t2.start()
-    t1.join(timeout=5)
-    t2.join(timeout=5)
-
+    assert run_in_threads(worker, worker) == []
     winners = [s for s in statuses if s == 200]
     losers = [s for s in statuses if s == 400]
     assert len(winners) == 1, f"exactly one confirm must succeed; got {statuses}"
@@ -649,7 +624,7 @@ def test_confirm_copies_invite_x_handle_onto_account(client, invite_code, sent_e
 
     payload = _unique_payload(invite_code)
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
     response = client.post("/api/v1/auth/confirm-registration", json={"token": token})
     assert response.status_code == 200, response.text
 
@@ -682,7 +657,7 @@ def test_confirm_survives_taken_x_handle_and_skips_link(
 
     payload = _unique_payload(invite_code)
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
     with caplog.at_level(logging.WARNING, logger="app.services.registration"):
         response = client.post("/api/v1/auth/confirm-registration", json={"token": token})
     assert response.status_code == 200, response.text

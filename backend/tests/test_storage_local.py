@@ -16,6 +16,7 @@ from app.services.storage import (
     store,
     sweep_keys,
     upload_source_file,
+    validate_bytes,
 )
 from tests._fixtures import upload_file
 
@@ -419,3 +420,13 @@ def test_local_storage_read_probes_do_not_create_missing_parent_dirs(tmp_path: P
     with pytest.raises(FileNotFoundError):
         backend.get_to_path("other/nested/file.jpg", tmp_path / "out.jpg")
     assert not (tmp_path / "root" / "other").exists()
+
+
+def test_validate_bytes_guards_type_and_size():
+    assert validate_bytes(b"x", "image/jpeg") == "image"
+    assert validate_bytes(b"x", "video/mp4") == "video"
+    with pytest.raises(ValueError):
+        validate_bytes(b"x", "application/pdf")
+    oversize = b"x" * (storage_module.settings.max_image_size + 1)
+    with pytest.raises(ValueError):
+        validate_bytes(oversize, "image/jpeg")

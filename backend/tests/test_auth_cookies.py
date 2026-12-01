@@ -11,7 +11,7 @@ from app.services.auth_cookies import (
     CSRF_HEADER,
     SESSION_COOKIE,
 )
-from tests._fixtures import client
+from tests._fixtures import bearer, client
 from tests.conftest import DEFAULT_PASSWORD, login_as
 
 
@@ -51,10 +51,7 @@ def test_bearer_header_ignored_on_get(user_with_password):
     The cookie + CSRF pair is the only authenticated channel."""
     user, _ = user_with_password
     token = create_access_token(user)
-    response = client.get(
-        "/api/v1/auth/me",
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    response = client.get("/api/v1/auth/me", headers=bearer(token))
     assert response.status_code == 401
 
 

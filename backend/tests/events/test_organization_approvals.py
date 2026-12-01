@@ -30,6 +30,7 @@ from tests.events._helpers import (
 from tests.events._helpers import (
     approve,
     client,
+    decline_request,
     notifications_of,
     published_geo,
 )
@@ -99,13 +100,6 @@ def _ask(geo: Event, requester: User, org: Organization):
     headers = login_as(client, requester)
     return client.post(
         f"{_EVENTS}/{geo.id}/approval-requests", json={"organization": org.slug}, headers=headers
-    )
-
-
-def _decline(geo: Event, request_id: str, user: User):
-    headers = login_as(client, user)
-    return client.post(
-        f"{_EVENTS}/{geo.id}/approval-requests/{request_id}/decline", headers=headers
     )
 
 
@@ -233,8 +227,7 @@ def test_the_organization_approvals_page_by_cursor_and_skip_unreadable_events(
     client.cookies.clear()
     first = client.get(f"{_ORGS}/{org.slug}/approvals", params={"limit": 1})
     assert first.status_code == 200, first.text
-    next_url = first.headers["Link"].split(";")[0].strip("<>")
-    second = client.get(next_url)
+    second = client.get(first.links["next"]["url"])
     assert "Link" not in second.headers
     walked = [item["event"]["id"] for item in first.json() + second.json()]
     assert walked == [str(events[3].id), str(events[2].id)]
@@ -519,13 +512,13 @@ def test_any_member_declines_for_the_organization(db, author, make_user, make_or
     geo = published_geo(db, author)
     request_id = _ask(geo, author, org).json()["id"]
 
-    assert _decline(geo, request_id, make_user()).status_code == 404
-    response = _decline(geo, request_id, member)
+    assert decline_request(geo, request_id, make_user()).status_code == 404
+    response = decline_request(geo, request_id, member)
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "declined"
     [declined] = _rows(db, author, "approval_request_declined")
     assert (declined.actor_id, declined.organization_id) == (member.id, org.id)
-    assert _decline(geo, request_id, manager).status_code == 409
+    assert decline_request(geo, request_id, manager).status_code == 409
 
 
 def test_a_request_to_a_large_organization_stays_under_the_per_actor_email_cap(
@@ -598,7 +591,7 @@ def test_organization_rows_name_the_organization_in_email(
     [asked] = [m for m in sent if m.to == manager.email]
     assert asked.subject == f"{author.username} asks {org.name} to approve a geolocation"
 
-    assert _decline(geo, request_id, manager).status_code == 200
+    assert decline_request(geo, request_id, manager).status_code == 200
     _age_declines(db, geo)
     assert _ask(geo, author, org).status_code == 201
     assert _approve(geo, manager, org).status_code == 201

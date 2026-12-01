@@ -20,9 +20,12 @@ from app.services.tweet_ingest import (
     resolve_threads,
     stitch,
 )
-from tests._fixtures import mock_http_client_factory, single_detection, write_archive_js
-
-ARCHIVE = Path(__file__).parent / "data" / "synthetic_archive"
+from tests._fixtures import (
+    SYNTHETIC_ARCHIVE,
+    mock_http_client_factory,
+    single_detection,
+    write_archive_js,
+)
 
 
 def _chased(archive: Path, *, handle: str) -> list[TweetRecord]:
@@ -33,7 +36,7 @@ def _chased(archive: Path, *, handle: str) -> list[TweetRecord]:
 
 
 def test_read_tweets_parses_records():
-    records = read_tweets(ARCHIVE, handle="ana")
+    records = read_tweets(SYNTHETIC_ARCHIVE, handle="ana")
     by_id = {r.tweet_id: r for r in records}
     # 7001 is the fixture's retweet and is dropped; 8001 only says "RT" mid-text.
     assert set(by_id) == {"1001", "2001", "2002", "3001", "4001", "5001", "6001", "8001"}
@@ -48,7 +51,7 @@ def test_read_tweets_parses_records():
 
 
 def test_stitch_and_resolve_over_archive():
-    records = read_tweets(ARCHIVE, handle="ana")
+    records = read_tweets(SYNTHETIC_ARCHIVE, handle="ana")
     detections = resolve_threads(stitch(records)).detections
     # 1001(1) + thread 2001/2002(1) + 3001(1) + 4001(1) + 5001(0) + 6001(2) + 7001 dropped + 8001(0).
     assert len(detections) == 6
@@ -61,7 +64,7 @@ def test_stitch_and_resolve_over_archive():
 
 
 def test_archive_media_fetcher_reads_present_and_misses_absent():
-    fetch = archive_media_fetcher(ARCHIVE)
+    fetch = archive_media_fetcher(SYNTHETIC_ARCHIVE)
 
     present = ParsedMedia(kind="image", remote_url="tweets_media/1001-AAA1.jpg")
     got = fetch(present)

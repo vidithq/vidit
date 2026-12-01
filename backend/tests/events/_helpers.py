@@ -18,6 +18,7 @@ from app.models.event import (
     EventGeolocator,
 )
 from app.models.media import Media
+from app.models.notification import Notification
 from app.models.tag import Tag
 from app.models.user import User
 from tests._fixtures import TINY_JPEG, client, fake_sha256, make_event
@@ -308,3 +309,18 @@ def age_declines(db, geo: Event) -> None:
         ApprovalRequest.event_id == geo.id, ApprovalRequest.status == "declined"
     ).update({"resolved_at": datetime.now(UTC) - timedelta(days=8)})
     db.commit()
+
+
+def notification_rows(db, user: User) -> list[tuple[str, uuid.UUID | None, uuid.UUID | None]]:
+    """Every notification ``user`` holds as ``(kind, actor_id, event_id)``, read fresh."""
+    db.expire_all()
+    rows = db.query(Notification).filter(Notification.user_id == user.id).all()
+    return [(r.kind, r.actor_id, r.event_id) for r in rows]
+
+
+def decline_request(geo: Event, request_id: str, user: User):
+    """``POST`` the decline of one approval request on ``geo`` as ``user``."""
+    headers = login_as(client, user)
+    return client.post(
+        f"/api/v1/events/{geo.id}/approval-requests/{request_id}/decline", headers=headers
+    )

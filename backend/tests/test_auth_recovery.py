@@ -16,18 +16,7 @@ from app.models.password_reset_token import (
 )
 from app.services import auth as auth_service
 from app.services import email, password_reset_tokens
-
-# ── Helpers ───────────────────────────────────────────────────────────────
-
-
-def _extract_token(text: str) -> str:
-    marker = "?token="
-    idx = text.index(marker) + len(marker)
-    end = idx
-    while end < len(text) and not text[end].isspace():
-        end += 1
-    return text[idx:end]
-
+from tests._fixtures import extract_token, run_in_threads
 
 # ── Forgot password ───────────────────────────────────────────────────────
 
@@ -152,7 +141,7 @@ def test_forgot_password_swallows_email_send_failure(client, monkeypatch, make_u
 def test_reset_password_happy_path(client, make_user, sent_emails, db):
     user = make_user()
     client.post("/api/v1/auth/forgot-password", json={"email": user.email})
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
 
     new_password = "brandnewpassword2"
     response = client.post(
@@ -171,7 +160,7 @@ def test_reset_password_happy_path(client, make_user, sent_emails, db):
 def test_reset_password_refuses_a_password_over_72_bytes(client, make_user, sent_emails):
     user = make_user()
     client.post("/api/v1/auth/forgot-password", json={"email": user.email})
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
 
     # 40 characters, 80 bytes.
     refused = client.post(
@@ -192,7 +181,7 @@ def test_reset_password_refuses_a_password_over_72_bytes(client, make_user, sent
 def test_reset_password_rejects_replay(client, make_user, sent_emails):
     user = make_user()
     client.post("/api/v1/auth/forgot-password", json={"email": user.email})
-    token = _extract_token(sent_emails[0].text)
+    token = extract_token(sent_emails[0].text)
 
     r1 = client.post(
         "/api/v1/auth/reset-password",
@@ -247,8 +236,6 @@ def test_consume_atomic_under_parallel_use(make_user):
     A SELECT-then-mutate under READ COMMITTED lets both see `consumed_at IS NULL`;
     the atomic UPDATE...WHERE consumed_at IS NULL gives one winner.
     """
-    import threading
-
     user = make_user()
 
     # Own session, so the fixture session holds no row lock.
@@ -264,27 +251,18 @@ def test_consume_atomic_under_parallel_use(make_user):
         minting_session.close()
 
     results: list[PasswordResetToken | None] = []
-    errors: list[BaseException] = []
-    barrier = threading.Barrier(2)
 
-    def worker():
+    def worker(barrier):
         session = SessionLocal()
         try:
             barrier.wait(timeout=2)
             row = password_reset_tokens.consume(session, raw)
             session.commit()
             results.append(row)
-        except BaseException as exc:
-            errors.append(exc)
         finally:
             session.close()
 
-    t1 = threading.Thread(target=worker)
-    t2 = threading.Thread(target=worker)
-    t1.start()
-    t2.start()
-    t1.join(timeout=5)
-    t2.join(timeout=5)
+    errors = run_in_threads(worker, worker)
 
     assert errors == [], f"workers raised: {errors}"
     winners = [r for r in results if r is not None]
@@ -295,25 +273,13 @@ def test_consume_atomic_under_parallel_use(make_user):
 
 
 def test_concurrent_forgot_password_keeps_only_one_live_token(make_user, sent_emails, db):
-    import threading
-
     user = make_user()
-    barrier = threading.Barrier(2)
-    errors: list[BaseException] = []
 
-    def worker():
-        try:
-            barrier.wait(timeout=2)
-            auth_service.process_forgot_password(user.id, user.email)
-        except BaseException as exc:
-            errors.append(exc)
+    def worker(barrier):
+        barrier.wait(timeout=2)
+        auth_service.process_forgot_password(user.id, user.email)
 
-    t1 = threading.Thread(target=worker)
-    t2 = threading.Thread(target=worker)
-    t1.start()
-    t2.start()
-    t1.join(timeout=5)
-    t2.join(timeout=5)
+    errors = run_in_threads(worker, worker)
 
     assert errors == []
     db.expire_all()

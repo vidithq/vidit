@@ -236,8 +236,7 @@ def test_feed_pages_with_a_cursor(db, author, second_user):
     login_as(client, author)
     first = client.get(_FEED, params={"limit": 2})
     assert len(first.json()) == 2
-    next_url = first.headers["Link"].split(";")[0].strip("<>")
-    second = client.get(next_url)
+    second = client.get(first.links["next"]["url"])
     assert len(second.json()) == 1
     assert "Link" not in second.headers
 

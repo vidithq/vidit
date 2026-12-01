@@ -22,6 +22,7 @@ from app.services import auth as auth_service
 from app.services import password_reset_tokens
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
 from app.services.security import JWT_ALGORITHM
+from tests._fixtures import run_in_threads
 from tests.conftest import DEFAULT_PASSWORD, TEST_CSRF_TOKEN, login_as
 
 
@@ -226,34 +227,23 @@ def test_jwt_without_tv_claim_returns_401(client, make_user):
 
 
 def test_concurrent_bump_token_version_does_not_lose_updates(make_user, db):
-    import threading
-
     from app.database import SessionLocal
     from app.services.security import bump_token_version
 
     user = make_user()
     starting_tv = user.token_version
-    barrier = threading.Barrier(2)
-    errors: list[BaseException] = []
 
-    def worker():
+    def worker(barrier):
         s = SessionLocal()
         try:
             u = s.get(User, user.id)
             barrier.wait(timeout=2)
             bump_token_version(s, u)
             s.commit()
-        except BaseException as exc:
-            errors.append(exc)
         finally:
             s.close()
 
-    t1 = threading.Thread(target=worker)
-    t2 = threading.Thread(target=worker)
-    t1.start()
-    t2.start()
-    t1.join(timeout=5)
-    t2.join(timeout=5)
+    errors = run_in_threads(worker, worker)
 
     assert errors == []
     db.expire_all()

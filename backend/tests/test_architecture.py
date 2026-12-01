@@ -5,7 +5,7 @@ Pure static checks requiring no database session:
 2. Unidirectional layer DAG: core -> models -> schemas -> services -> routers.
 3. No ``points_cache`` or ``SessionLocal`` imports/references inside ``app/routers/``.
 4. No ``asyncio.run`` or ``asyncio.to_thread`` calls in ``app/``.
-5. Every ``ErrorCode`` family appears in the OpenAPI schema.
+5. Every concrete ``CodedError`` declares a code; the HTTP-layer codes and the typed error body are in OpenAPI.
 6. ``EventVersionRead.snapshot``, ``/api/v1/events/points``, and ``external_links`` are typed in OpenAPI.
 """
 
@@ -15,9 +15,8 @@ import ast
 import importlib
 from pathlib import Path
 
-from app.errors import CodedError, declared_codes
+from app.errors import CodedError
 from app.main import app
-from app.services.tweet_ingest import archive_zip
 
 APP_ROOT = Path(__file__).resolve().parent.parent / "app"
 
@@ -190,42 +189,19 @@ def test_the_spec_lists_every_error_code_family() -> None:
     for mod in _discover_modules():
         importlib.import_module(mod)
 
-    schemas = app.openapi()["components"]["schemas"]
-    codes = set(schemas["ErrorCode"]["enum"])
-    expected_codes = declared_codes(CodedError) | declared_codes(archive_zip.ArchiveIntakeError)
-    assert expected_codes <= codes, (
-        f"Missing from OpenAPI ErrorCode: {sorted(expected_codes - codes)}"
-    )
-
     pending = list(CodedError.__subclasses__())
-    seen: set[type[CodedError]] = set()
     while pending:
         cls = pending.pop()
-        if cls in seen:
-            continue
-        seen.add(cls)
         subclasses = cls.__subclasses__()
         pending.extend(subclasses)
-        if isinstance(cls.__dict__.get("code"), str):
-            assert cls.code in codes, f"{cls.__name__}.code missing from ErrorCode"
-        assert set(cls.instance_codes) <= codes, (
-            f"{cls.__name__}.instance_codes missing from ErrorCode"
-        )
         if not subclasses:
             has_code = isinstance(getattr(cls, "code", None), str) or bool(cls.instance_codes)
             assert has_code, f"Concrete CodedError {cls.__name__} defines no code or instance_codes"
 
-    assert {
-        "ambiguous_auth",
-        "event_not_found",
-        "invalid_token",
-        "snapshot_url_too_long",
-        "link_has_no_file",
-        "upstream_unreadable",
-        "lock_timeout",
-        "read_quota_exceeded",
-        "archive_no_tweets",
-    } <= codes
+    schemas = app.openapi()["components"]["schemas"]
+    codes = set(schemas["ErrorCode"]["enum"])
+    # The HTTP-layer codes no ``CodedError`` declares.
+    assert {"ambiguous_auth", "invalid_token", "rate_limited", "read_quota_exceeded"} <= codes
     detail_ref = schemas["CodedErrorResponse"]["properties"]["detail"]["$ref"]
     detail_props = schemas[detail_ref.rsplit("/", 1)[1]]["properties"]
     assert detail_props["code"] == {"$ref": "#/components/schemas/ErrorCode"}

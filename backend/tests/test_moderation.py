@@ -20,7 +20,7 @@ from app.models.case import Case
 from app.models.content_report import ContentReport
 from app.models.event import Event
 from app.models.source import EventSource, Source
-from tests._fixtures import audit_row, case_description, client, make_event, source
+from tests._fixtures import audit_row, client, make_case, make_event, source
 from tests.conftest import login_as
 
 
@@ -40,14 +40,7 @@ def event(db, regular_user):
 @pytest.fixture
 def case(db, regular_user):
     """One live case of the reporting user's, the other report target."""
-    row = Case(
-        owner_id=regular_user.id,
-        title=f"Shelf {uuid.uuid4().hex[:8]}",
-        **case_description(),
-    )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
+    row = make_case(db, owner=regular_user, title=f"Shelf {uuid.uuid4().hex[:8]}")
     yield row
     db.expire_all()
     db.query(ContentReport).filter(ContentReport.case_id == row.id).delete(

@@ -3,7 +3,6 @@ the daily cap, resolution by an approval or a decline, and the notifications and
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -14,7 +13,6 @@ from app.database import engine
 from app.models.approval_request import ApprovalRequest
 from app.models.event import STATUS_CLOSED, Event, EventGeolocator
 from app.models.follow import Follow
-from app.models.notification import Notification
 from app.models.user import User
 from app.models.user_preferences import UserPreferences
 from app.services import notification_delivery
@@ -27,6 +25,8 @@ from tests.events._helpers import (
 from tests.events._helpers import (
     approve,
     client,
+    decline_request,
+    notification_rows,
     notifications_of,
     published_geo,
 )
@@ -56,13 +56,6 @@ def _request(geo: Event, requester: User, target: User | str):
     )
 
 
-def _decline(geo: Event, request_id: str, user: User):
-    headers = login_as(client, user)
-    return client.post(
-        f"{_EVENTS}/{geo.id}/approval-requests/{request_id}/decline", headers=headers
-    )
-
-
 def _open(geo: Event, viewer: User) -> list[dict]:
     login_as(client, viewer)
     response = client.get(f"{_EVENTS}/{geo.id}/approval-requests")
@@ -75,12 +68,6 @@ def _targets(geo: Event, requester: User, q: str = "") -> list[str]:
     response = client.get(f"{_EVENTS}/{geo.id}/approval-request-targets", params={"q": q})
     assert response.status_code == 200, response.text
     return [u["username"] for u in response.json()["analysts"]]
-
-
-def _kinds(db, user: User) -> list[tuple[str, uuid.UUID | None, uuid.UUID | None]]:
-    db.expire_all()
-    rows = db.query(Notification).filter(Notification.user_id == user.id).all()
-    return [(r.kind, r.actor_id, r.event_id) for r in rows]
 
 
 # ── The target's audience ───────────────────────────────────────────
@@ -293,7 +280,7 @@ def test_one_open_request_per_requester_target_and_event(db, author, make_analys
     assert again.status_code == 409
     assert error_code(again) == "already_requested"
 
-    assert _decline(geo, first.json()["id"], target).status_code == 200
+    assert decline_request(geo, first.json()["id"], target).status_code == 200
     _age_declines(db, geo)
     assert _request(geo, author, target).status_code == 201
 
@@ -302,7 +289,7 @@ def test_a_decline_stops_the_same_request_for_seven_days(db, author, make_analys
     geo = published_geo(db, author)
     target = make_analyst(follows=author)
     first = _request(geo, author, target).json()
-    assert _decline(geo, first["id"], target).status_code == 200
+    assert decline_request(geo, first["id"], target).status_code == 200
 
     again = _request(geo, author, target)
     assert (again.status_code, error_code(again)) == (409, "recently_declined")
@@ -336,7 +323,7 @@ def test_the_daily_cap_counts_resolved_requests_too(db, author, make_analyst, mo
     a, b, c = (make_analyst(audience="everyone") for _ in range(3))
     first = _request(geo, author, a)
     assert first.status_code == 201
-    assert _decline(geo, first.json()["id"], a).status_code == 200
+    assert decline_request(geo, first.json()["id"], a).status_code == 200
     assert _request(geo, author, b).status_code == 201
 
     capped = _request(geo, author, c)
@@ -361,7 +348,7 @@ def test_a_request_notifies_the_target_and_shows_in_their_feed(db, author, make_
     assert created["version_no"] == 1
     assert created["target"]["username"] == target.username
 
-    assert _kinds(db, target) == [("approval_request_received", author.id, geo.id)]
+    assert notification_rows(db, target) == [("approval_request_received", author.id, geo.id)]
     [row] = notifications_of(target)
     assert row["kind"] == "approval_request_received"
 
@@ -388,8 +375,8 @@ def test_approving_resolves_the_request_and_tells_the_requester(db, author, make
         for r in db.query(ApprovalRequest).filter(ApprovalRequest.event_id == geo.id)
     }
     assert statuses == {by_owner["id"]: "approved", by_co["id"]: "approved"}
-    assert _kinds(db, author) == [("approval_received", target.id, geo.id)]
-    assert _kinds(db, co) == [("approval_received", target.id, geo.id)]
+    assert notification_rows(db, author) == [("approval_received", target.id, geo.id)]
+    assert notification_rows(db, co) == [("approval_received", target.id, geo.id)]
     assert _open(geo, author) == []
     rows = notifications_of(target)
     assert [r["approval_request_status"] for r in rows] == ["approved", "approved"]
@@ -400,28 +387,28 @@ def test_the_target_declines(db, author, second_user, make_analyst):
     target = make_analyst(audience="everyone")
     created = _request(geo, author, target).json()
 
-    assert _decline(geo, created["id"], second_user).status_code == 404
-    assert _decline(geo, created["id"], author).status_code == 404
+    assert decline_request(geo, created["id"], second_user).status_code == 404
+    assert decline_request(geo, created["id"], author).status_code == 404
 
-    response = _decline(geo, created["id"], target)
+    response = decline_request(geo, created["id"], target)
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "declined"
     assert response.json()["resolved_at"] is not None
-    again = _decline(geo, created["id"], target)
+    again = decline_request(geo, created["id"], target)
     assert again.status_code == 409
     assert error_code(again) == "already_resolved"
 
     assert _open(geo, author) == []
     [row] = notifications_of(target)
     assert row["approval_request_status"] == "declined"
-    assert _kinds(db, author) == [("approval_request_declined", target.id, geo.id)]
+    assert notification_rows(db, author) == [("approval_request_declined", target.id, geo.id)]
 
 
 def test_only_the_newest_row_of_a_request_reports_its_answer(db, author, make_analyst):
     geo = published_geo(db, author)
     target = make_analyst(audience="everyone")
     first = _request(geo, author, target).json()
-    assert _decline(geo, first["id"], target).status_code == 200
+    assert decline_request(geo, first["id"], target).status_code == 200
     _age_declines(db, geo)
     second = _request(geo, author, target)
     assert second.status_code == 201, second.text
@@ -502,7 +489,7 @@ def test_a_request_emails_the_target_and_a_decline_emails_only_on_opt_in(
     assert author.username in asked.subject
     assert f"/events/{geo.id}" in asked.text
 
-    assert _decline(geo, created["id"], target).status_code == 200
+    assert decline_request(geo, created["id"], target).status_code == 200
     notification_delivery.drain(db)
     assert [m for m in sent_emails if m.to == author.email] == []
 
@@ -515,7 +502,7 @@ def test_a_request_emails_the_target_and_a_decline_emails_only_on_opt_in(
     _age_declines(db, geo)
     assert _request(geo, author, target).status_code == 201
     [again] = _open(geo, author)
-    assert _decline(geo, again["id"], target).status_code == 200
+    assert decline_request(geo, again["id"], target).status_code == 200
     notification_delivery.drain(db)
     [declined] = [m for m in sent_emails if m.to == author.email]
     assert target.username in declined.subject

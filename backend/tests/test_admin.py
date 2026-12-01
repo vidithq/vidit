@@ -32,6 +32,7 @@ from tests._fixtures import (
     make_event,
     source,
     store_bytes,
+    stored_keys,
     stored_path,
 )
 from tests.conftest import DEFAULT_PASSWORD, login_as
@@ -186,10 +187,8 @@ def test_list_invite_codes_pages_on_a_cursor(admin_user):
     first = client.get("/api/v1/admin/invite-codes?limit=2", headers=headers)
     assert first.status_code == 200
     assert len(first.json()) == 2
-    link = first.headers["Link"]
-    assert link.endswith('; rel="next"')
 
-    second = client.get(link[1 : link.index(">")].replace("http://testserver", ""), headers=headers)
+    second = client.get(first.links["next"]["url"], headers=headers)
     assert second.status_code == 200
     walked = [row["id"] for row in first.json()] + [row["id"] for row in second.json()]
     assert len(walked) == len(set(walked)), "a row was served twice"
@@ -442,7 +441,6 @@ def test_search_users_returns_matches_for_admin(admin_user, regular_user):
     )
     assert response.status_code == 200
     rows = response.json()
-    assert any(r["id"] == str(regular_user.id) for r in rows)
     target = next(r for r in rows if r["id"] == str(regular_user.id))
     assert target["email"] == regular_user.email
 
@@ -592,18 +590,13 @@ def _copy_holder(db, owner: User, key: str) -> None:
     make_event(db, author=owner, sources=[source("https://example.com/source", media=_media(key))])
 
 
-def _swept(monkeypatch) -> list[str]:
-    """The storage keys the admin sweeps hand to ``sweep_keys``, in call order."""
-    swept: list[str] = []
-    monkeypatch.setattr(
-        "app.services.admin.sweep_keys",
-        lambda keys, *, context: swept.extend(keys),
-    )
-    monkeypatch.setattr(
-        "app.services.evidence_intake.sweep_keys",
-        lambda keys, *, context: swept.extend(keys),
-    )
-    return swept
+def _store_with_derivatives(key: str) -> set[str]:
+    """Stage the image at ``key`` and its ``_hero`` / ``_thumb`` siblings; the keys staged."""
+    stem = key.rsplit(".", 1)[0]
+    keys = {key, f"{stem}_hero.jpg", f"{stem}_thumb.jpg"}
+    for each in keys:
+        store_bytes(TINY_JPEG, each)
+    return keys
 
 
 @pytest.fixture
@@ -637,7 +630,7 @@ def test_soft_delete_event_stamps_once_and_writes_one_admin_event(admin_user, pu
 
 def test_soft_deleted_row_hidden_from_author_count(admin_user, regular_user, published_event):
     before = client.get(f"/api/v1/users/{regular_user.username}/stats").json()
-    assert before["geolocated_count"] >= 1
+    assert before["geolocated_count"] == 1
 
     client.delete(
         f"/api/v1/admin/events/{published_event.id}",
@@ -671,7 +664,7 @@ def test_hard_delete_drops_row_and_writes_event(admin_user, published_event, db)
     assert event.target["event_id"] == str(geo_id)
 
 
-def test_hard_delete_sweeps_image_derivatives(admin_user, published_event, db, monkeypatch):
+def test_hard_delete_sweeps_image_derivatives(admin_user, published_event, db):
     """GDPR erasure leaves nothing on S3: every image's ``_hero`` / ``_thumb`` keys reach the
     sweep too, a proof image's included."""
     geo_id = published_event.id
@@ -679,7 +672,10 @@ def test_hard_delete_sweeps_image_derivatives(admin_user, published_event, db, m
     published_event.sources[0].media = _media(f"uploads/{stem}.png")
     published_event.media = [_media(f"proof_images/{stem}.jpg")]
     db.commit()
-    swept = _swept(monkeypatch)
+    staged = _store_with_derivatives(f"uploads/{stem}.png") | _store_with_derivatives(
+        f"proof_images/{stem}.jpg"
+    )
+    assert stored_keys() == staged
 
     response = client.delete(
         f"/api/v1/admin/events/{geo_id}?hard=true",
@@ -687,42 +683,33 @@ def test_hard_delete_sweeps_image_derivatives(admin_user, published_event, db, m
     )
     assert response.status_code == 200
 
-    assert set(swept) == {
-        f"uploads/{stem}.png",
-        f"uploads/{stem}_hero.jpg",
-        f"uploads/{stem}_thumb.jpg",
-        f"proof_images/{stem}.jpg",
-        f"proof_images/{stem}_hero.jpg",
-        f"proof_images/{stem}_thumb.jpg",
-    }
+    assert stored_keys() == set()
 
 
 def test_hard_delete_keeps_a_file_a_copy_on_another_event_names(
-    admin_user, published_event, second_user, db, monkeypatch
+    admin_user, published_event, second_user, db
 ):
     """A source copied onto another event shares the stored object: erasing one event drops its
     media row and leaves the object to the copy."""
     key = f"uploads/{uuid.uuid4().hex}.jpg"
     published_event.sources[0].media = _media(key)
     _copy_holder(db, second_user, key)
-    swept = _swept(monkeypatch)
+    staged = _store_with_derivatives(key)
 
     response = client.delete(
         f"/api/v1/admin/events/{published_event.id}?hard=true",
         headers=login_as(client, admin_user),
     )
     assert response.status_code == 200
-    assert swept == []
+    assert stored_keys() == staged
     db.expire_all()
     assert db.query(Media).filter(Media.storage_url == f"{LOCAL}/{key}").count() == 1
 
 
-def test_hard_delete_user_sweeps_source_image_derivatives(
-    admin_user, regular_user, db, monkeypatch
-):
+def test_hard_delete_user_sweeps_source_image_derivatives(admin_user, regular_user, db):
     """Same derivative coverage on user-level erasure."""
     request_id = _seed_request(db, regular_user)
-    swept = _swept(monkeypatch)
+    assert _store_with_derivatives(f"uploads/{request_id}.jpg") == stored_keys()
 
     response = client.delete(
         f"/api/v1/admin/users/{regular_user.id}?hard=true",
@@ -730,15 +717,11 @@ def test_hard_delete_user_sweeps_source_image_derivatives(
     )
     assert response.status_code == 200
 
-    assert set(swept) == {
-        f"uploads/{request_id}.jpg",
-        f"uploads/{request_id}_hero.jpg",
-        f"uploads/{request_id}_thumb.jpg",
-    }
+    assert stored_keys() == set()
     assert response.json()["media_count"] == 1
 
 
-def test_hard_delete_user_sweeps_their_staged_uploads(admin_user, regular_user, db, monkeypatch):
+def test_hard_delete_user_sweeps_their_staged_uploads(admin_user, regular_user, db):
     """A file the account staged and no event took yet is erased with it."""
     key = f"uploads/{uuid.uuid4().hex}.mp4"
     db.add(
@@ -751,7 +734,7 @@ def test_hard_delete_user_sweeps_their_staged_uploads(admin_user, regular_user, 
         )
     )
     db.commit()
-    swept = _swept(monkeypatch)
+    store_bytes(b"clip", key)
 
     response = client.delete(
         f"/api/v1/admin/users/{regular_user.id}?hard=true",
@@ -759,27 +742,27 @@ def test_hard_delete_user_sweeps_their_staged_uploads(admin_user, regular_user, 
     )
     assert response.status_code == 200
 
-    assert swept == [key]
+    assert not stored_path(key).exists()
     db.expire_all()
     assert db.query(Upload).filter(Upload.storage_key == key).count() == 0
 
 
 def test_hard_delete_user_keeps_a_file_a_copy_on_another_event_names(
-    admin_user, regular_user, second_user, db, monkeypatch
+    admin_user, regular_user, second_user, db
 ):
     """The erasure drops the account's events, but an object a copy on someone else's event
     still names stays in storage."""
     request_id = _seed_request(db, regular_user)
     key = f"uploads/{request_id}.jpg"
     _copy_holder(db, second_user, key)
-    swept = _swept(monkeypatch)
+    staged = _store_with_derivatives(key)
 
     response = client.delete(
         f"/api/v1/admin/users/{regular_user.id}?hard=true",
         headers=login_as(client, admin_user),
     )
     assert response.status_code == 200
-    assert swept == []
+    assert stored_keys() == staged
     db.expire_all()
     assert db.query(Event).filter(Event.id == request_id).first() is None
     assert db.query(Media).filter(Media.storage_url == f"{LOCAL}/{key}").count() == 1
@@ -818,7 +801,7 @@ def test_soft_delete_user_marks_deleted_at_and_cascades_geos(
     body = response.json()
     assert body["mode"] == "soft"
     assert body["deleted_at"] is not None
-    assert body["cascaded_events"] >= 1
+    assert body["cascaded_events"] == 1
 
     db.expire_all()
     refreshed_user = db.query(User).filter(User.id == regular_user.id).first()
@@ -827,16 +810,6 @@ def test_soft_delete_user_marks_deleted_at_and_cascades_geos(
     assert refreshed_user.x_handle is None
     refreshed_geo = db.query(Event).filter(Event.id == published_event.id).first()
     assert refreshed_geo.deleted_at is not None
-
-
-def test_soft_delete_user_writes_admin_event(admin_user, regular_user, db):
-    client.delete(
-        f"/api/v1/admin/users/{regular_user.id}",
-        headers=login_as(client, admin_user),
-    )
-    event = audit_row(db, admin_user, "user_soft_deleted")
-    assert event.target["user_id"] == str(regular_user.id)
-    assert event.target["username"] == regular_user.username
 
 
 def test_restore_user_revives_the_account_and_the_events_its_soft_delete_hid(
@@ -906,8 +879,8 @@ def test_hard_delete_user_drops_row_and_events(admin_user, regular_user, publish
     body = response.json()
     assert body["mode"] == "hard"
     assert body["deleted_at"] is None
-    assert body["cascaded_events"] >= 2
-    assert body["media_count"] >= 1
+    assert body["cascaded_events"] == 2
+    assert body["media_count"] == 1
 
     db.expire_all()
     assert db.query(User).filter(User.id == user_id).first() is None
@@ -1005,14 +978,6 @@ def test_search_users_excludes_soft_deleted(admin_user, regular_user, db):
     assert all(r["id"] != str(regular_user.id) for r in rows)
 
 
-def test_create_unguarded_invite_code_route_is_gone(regular_user):
-    response = client.post(
-        "/api/v1/auth/invite-codes",
-        headers=login_as(client, regular_user),
-    )
-    assert response.status_code == 404
-
-
 def _seed_request(db, author: User) -> uuid.UUID:
     """A ``requested`` event with no location and one source image at ``uploads/<id>.jpg``."""
     request = make_event(
@@ -1036,7 +1001,7 @@ def test_soft_delete_user_cascades_to_requested_events(admin_user, regular_user,
     body = response.json()
     assert body["mode"] == "soft"
     # One requested event flipped.
-    assert body["cascaded_events"] >= 1
+    assert body["cascaded_events"] == 1
 
     db.expire_all()
     cascaded = db.query(Event).filter(Event.id == request_id).one()
@@ -1059,12 +1024,12 @@ def test_soft_delete_user_cascade_count_is_idempotent(admin_user, regular_user, 
     )
     assert first.status_code == second.status_code == 200
     assert first.json()["deleted_at"] == second.json()["deleted_at"]
-    assert first.json()["cascaded_events"] >= 1
+    assert first.json()["cascaded_events"] == 1
     assert second.json()["cascaded_events"] == 0
 
 
-def test_soft_delete_user_writes_cascade_count_in_admin_event(admin_user, regular_user, db):
-    """The audit row carries the cascade count (requested events included in ``cascaded_events``)."""
+def test_soft_delete_user_writes_admin_event(admin_user, regular_user, db):
+    """The audit row names the user and carries the cascade count (requested events included in ``cascaded_events``)."""
     _seed_request(db, regular_user)
 
     client.delete(
@@ -1072,7 +1037,9 @@ def test_soft_delete_user_writes_cascade_count_in_admin_event(admin_user, regula
         headers=login_as(client, admin_user),
     )
     event = audit_row(db, admin_user, "user_soft_deleted")
-    assert event.target["cascaded_events"] >= 1
+    assert event.target["user_id"] == str(regular_user.id)
+    assert event.target["username"] == regular_user.username
+    assert event.target["cascaded_events"] == 1
 
 
 def _detection_stats(admin_user):

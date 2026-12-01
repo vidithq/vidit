@@ -241,35 +241,6 @@ def is_zip_payload(
     return raw.startswith(_ZIP_MAGIC)
 
 
-def build_osa_zip(
-    document: Mapping[str, Any],
-    media_bytes: Mapping[str, tuple[bytes, str]],
-) -> bytes:
-    """Package a validated OSA 0.5.0 document and verified media blobs into a ``.osa.zip``.
-
-    ``media_bytes`` maps expected lowercase hex ``sha256`` to ``(data, mime)``. Entries whose
-    bytes do not match their declared digest are omitted so the package stays valid.
-    """
-    buf = io.BytesIO()
-    doc_bytes = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    with zipfile.ZipFile(buf, mode="w") as archive:
-        archive.writestr(
-            osa.PACKAGE_DOCUMENT,
-            doc_bytes,
-            compress_type=zipfile.ZIP_DEFLATED,
-        )
-        for sha256, (data, mime) in sorted(media_bytes.items()):
-            if hashlib.sha256(data).hexdigest() != sha256:
-                continue
-            ext = safe_storage_extension(mime)
-            archive.writestr(
-                f"files/{sha256}{ext}",
-                data,
-                compress_type=zipfile.ZIP_STORED,
-            )
-    return buf.getvalue()
-
-
 def _append_streamed_media_entry(
     archive: zipfile.ZipFile,
     *,

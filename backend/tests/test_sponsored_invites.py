@@ -12,7 +12,7 @@ from app.models.audit_log import AuditLog
 from app.models.invite_code import InviteCode
 from app.models.user import User
 from app.services.sponsored_invites import DAILY_MINT_LIMIT
-from tests._fixtures import audit_row, client
+from tests._fixtures import audit_row, client, extract_token
 from tests.conftest import login_as
 
 _MINE = "/api/v1/users/me/invite-codes"
@@ -265,7 +265,7 @@ def test_redemption_links_the_handle_and_the_sponsor(
         "invite_code": minted["code"],
     }
     assert client.post("/api/v1/auth/register", json=payload).status_code == 202
-    token = sent_emails[0].text.split("?token=", 1)[1].split()[0]
+    token = extract_token(sent_emails[0].text)
     response = client.post("/api/v1/auth/confirm-registration", json={"token": token})
     assert response.status_code == 200, response.text
 
