@@ -102,7 +102,7 @@ _HEADLINE_OPTS_FRAGMENT = (
 )
 
 
-# ``simple`` with accents folded (migration ``a8d4f2c6e1b3``): ``cafe`` finds ``café``.
+# ``simple`` with accents folded (the baseline migration creates it): ``cafe`` finds ``café``.
 # The config name stays a SQL literal, never a bound parameter: a
 # ``$1::regconfig`` would not match the index expression tree. The events and
 # cases vectors use ORM ``func`` calls to compose with the shared
@@ -301,7 +301,7 @@ def _case_tsvector():
 
     Uses the plain-text projection, not the HTML, which would index
     tag names. Expression-tree-equal to ``ix_cases_search_fts`` in
-    migration ``a1c3e5f7b9d1`` (the parenthesising is the parsing).
+    the baseline migration (the parenthesising is the parsing).
     """
     document = (
         func.coalesce(Case.title, literal_column("''"))
