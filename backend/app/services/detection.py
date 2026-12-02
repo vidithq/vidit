@@ -21,7 +21,7 @@ import httpx
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import Point
 from sqlalchemy import ColumnElement, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.cache import points_cache
 from app.errors import CodedError
@@ -329,38 +329,99 @@ def _resolve_media(
     return _DetectionMedia(resolved, not missing)
 
 
-def _store_media(
-    db: Session, geo: Event, resolved: list[_ResolvedMedia], uploaded_keys: list[str]
-) -> tuple[Media | None, list[str]]:
-    """Upload ``resolved``; returns the source file (not yet attached) and the proof image URLs.
+@dataclass(frozen=True)
+class _Siblings:
+    """What the owner's live events born from the same post already cite.
 
-    Proof rows are added to ``geo``. Appends landed keys to ``uploaded_keys`` so a failed
-    transaction can sweep them.
+    Read from the database, never carried across transactions: a sibling whose write rolled
+    back left no row, so nothing points at the objects its rollback swept.
     """
-    source_media: Media | None = None
-    proof_image_urls: list[str] = []
+
+    sources: list[Source]
+    # A proof row per ``sha256``, to name its stored object again.
+    proof: dict[str, Media]
+
+
+def _siblings(db: Session, owner_id: uuid.UUID, work: Detection) -> _Siblings:
+    """The sources and proof images of the owner's live events whose provenance shares a post
+    with ``work`` (the provenance legs of :func:`_match_legs`).
+
+    Site and standalone sources are left out: an import only ever writes plain sources.
+    """
+    legs = _match_legs(
+        tweet_id=work.detected_from_post_id,
+        thread_tweet_ids=work.thread_tweet_ids,
+        source_url=None,
+    )
+    if not legs:
+        return _Siblings([], {})
+    events = select(Event.id).where(
+        Event.owner_id == owner_id, Event.deleted_at.is_(None), or_(*legs)
+    )
+    sources = db.scalars(
+        select(Source)
+        .where(
+            Source.id.in_(select(EventSource.source_id).where(EventSource.event_id.in_(events))),
+            Source.owner_id == owner_id,
+            Source.site_id.is_(None),
+            Source.is_standalone.is_(False),
+            Source.deleted_at.is_(None),
+        )
+        .options(selectinload(Source.links), selectinload(Source.media))
+        .order_by(Source.created_at, Source.id)
+    ).all()
+    proof = {
+        m.sha256: m
+        for m in db.scalars(select(Media).where(Media.event_id.in_(events)).order_by(Media.id))
+    }
+    return _Siblings(list(sources), proof)
+
+
+def _new_media(file: _ResolvedMedia | Media, uploaded_keys: list[str]) -> Media:
+    """A media row for ``file``: a stored ``Media`` is named again, a resolved one uploaded.
+
+    Appends landed keys to ``uploaded_keys`` so a failed transaction can sweep them.
+    """
+    if isinstance(file, Media):
+        return Media(
+            storage_url=file.storage_url,
+            kind=file.kind,
+            sha256=file.sha256,
+            original_sha256=file.original_sha256,
+            mime=file.mime,
+            original_filename=file.original_filename,
+        )
+    result = upload_prepared_media(file.prepared, detected_media_key(file.prepared.content_type))
+    uploaded_keys.append(result.key)
+    uploaded_keys.extend(result.derivative_keys)
+    return Media(
+        storage_url=result.url,
+        kind=_media_type(file.prepared.content_type),
+        sha256=result.sha256,
+        original_sha256=result.original_sha256,
+        mime=result.mime,
+    )
+
+
+def _store_proof(
+    db: Session,
+    geo: Event,
+    resolved: list[_ResolvedMedia],
+    siblings: _Siblings,
+    uploaded_keys: list[str],
+) -> list[str]:
+    """Add ``geo``'s proof rows, naming a sibling's object for the same bytes; returns the
+    image URLs."""
+    urls: list[str] = []
     for item in resolved:
-        # Each event owns its S3 objects so a hard-delete sweep can't orphan a sibling's media.
-        result = upload_prepared_media(
-            item.prepared, detected_media_key(geo.id, item.prepared.content_type)
-        )
-        media = Media(
-            storage_url=result.url,
-            kind=_media_type(item.prepared.content_type),
-            sha256=result.sha256,
-            original_sha256=result.original_sha256,
-            mime=result.mime,
-        )
-        if item.role == "source":
-            source_media = media
-        else:
-            media.event_id = geo.id
-            db.add(media)
-            if media.kind == "image":
-                proof_image_urls.append(result.url)
-        uploaded_keys.append(result.key)
-        uploaded_keys.extend(result.derivative_keys)
-    return source_media, proof_image_urls
+        if item.role != "proof":
+            continue
+        media = _new_media(siblings.proof.get(item.sha256, item), uploaded_keys)
+        media.event_id = geo.id
+        db.add(media)
+        if media.kind == "image":
+            urls.append(media.storage_url)
+    return urls
 
 
 # What an import owns of one source: its role, capture device, title and ``(url, posted_at)`` links.
@@ -388,28 +449,56 @@ def _declared_shape(work: Detection | RequestDraft, has_footage: bool) -> list[_
     return shape
 
 
-def _import_sources(
-    detection: Detection, source_media: Media | None, *, owner_id: uuid.UUID
+def _cite_sources(
+    detection: Detection,
+    footage: _ResolvedMedia | Media | None,
+    siblings: _Siblings,
+    *,
+    owner_id: uuid.UUID,
+    uploaded_keys: list[str],
 ) -> list[EventSource]:
-    """The event-source links a detection declares, the footage on the declared one."""
-    links = [
-        EventSource(
-            role=role,
-            position=position,
-            source=Source(
-                owner_id=owner_id,
-                capture_device=capture_device,
-                title=title,
-                links=[SourceLink(url=url, posted_at=posted_at) for url, posted_at in urls],
-            ),
+    """The event-source links a detection declares, the footage on the declared one.
+
+    Each declared source cites a sibling's source with the same capture device, title, links and
+    file digest (or no file); only an unmatched one is created, and only its footage uploaded.
+    """
+    links: list[EventSource] = []
+    cited: set[uuid.UUID] = set()
+    for position, (role, capture_device, title, urls) in enumerate(
+        _declared_shape(detection, footage is not None)
+    ):
+        file = footage if position == 0 else None
+        wanted = (capture_device, title, urls, None if file is None else file.sha256)
+        source = next(
+            (s for s in siblings.sources if s.id not in cited and _source_key(s) == wanted),
+            None,
         )
-        for position, (role, capture_device, title, urls) in enumerate(
-            _declared_shape(detection, source_media is not None)
+        if source is not None:
+            cited.add(source.id)
+            # By id: a pending link on a persistent source's collection warns at autoflush.
+            links.append(EventSource(role=role, position=position, source_id=source.id))
+            continue
+        source = Source(
+            owner_id=owner_id,
+            capture_device=capture_device,
+            title=title,
+            links=[SourceLink(url=url, posted_at=posted_at) for url, posted_at in urls],
         )
-    ]
-    if source_media is not None:
-        links[0].source.media = source_media
+        if file is not None:
+            source.media = _new_media(file, uploaded_keys)
+        links.append(EventSource(role=role, position=position, source=source))
     return links
+
+
+def _source_key(
+    source: Source,
+) -> tuple[CaptureDevice | None, str, list[tuple[str, datetime | None]], str | None]:
+    return (
+        source.capture_device,
+        source.title,
+        [(sl.url, sl.posted_at) for sl in source.links],
+        None if source.media is None else source.media.sha256,
+    )
 
 
 def _import_shape(event_sources: Sequence[EventSource]) -> list[_SourceShape]:
@@ -459,11 +548,18 @@ def _persist_one(
         # Written once (see :func:`_apply_import_fields`).
         stamp_provenance(geo, _provenance(detection, via))
         db.add(geo)
-        db.flush()  # populate geo.id for media keys + the Media FK
+        db.flush()  # populate geo.id for the Media FK
 
-        source_media, proof_image_urls = _store_media(db, geo, resolved, uploaded_keys)
+        siblings = _siblings(db, owner.id, detection)
+        proof_image_urls = _store_proof(db, geo, resolved, siblings, uploaded_keys)
         # Mirrors and context links already normalized and capped by the resolution.
-        geo.event_sources = _import_sources(detection, source_media, owner_id=owner.id)
+        geo.event_sources = _cite_sources(
+            detection,
+            _footage(resolved),
+            siblings,
+            owner_id=owner.id,
+            uploaded_keys=uploaded_keys,
+        )
         if proof_image_urls:
             geo.proof = html_from_text(detection.proof_text, image_srcs=proof_image_urls)
         db.commit()
@@ -474,6 +570,23 @@ def _persist_one(
         raise
     # No post-commit refresh: a failure would misclassify a durable row as failed.
     return geo
+
+
+def _footage(resolved: list[_ResolvedMedia]) -> _ResolvedMedia | None:
+    return next((item for item in resolved if item.role == "source"), None)
+
+
+def _drop_sources(db: Session, row: Event) -> None:
+    """Unlink every source of ``row`` and delete those no other event or case cites.
+
+    A source a sibling still cites keeps its row, links and file; its object goes only through
+    the caller's :func:`evidence_intake.sweep_unreferenced`.
+    """
+    old_source_ids = [es.source_id for es in row.event_sources]
+    row.event_sources = []
+    # Flush the unlinks (and any proof deletes) before the new rows land beside them.
+    db.flush()
+    delete_orphan_sources(db, old_source_ids)
 
 
 def _media_unchanged(stored: list[Media], resolved: list[_ResolvedMedia]) -> bool:
@@ -580,36 +693,30 @@ def _upsert_one(
             proof_image_urls = extract_image_srcs(row.proof)
             footage = stored_source_media[0] if stored_source_media else None
             if _import_shape(row.event_sources) != _declared_shape(detection, footage is not None):
-                # The same stored object on a new row: the old row goes with its source.
-                copy = (
-                    Media(
-                        storage_url=footage.storage_url,
-                        kind=footage.kind,
-                        sha256=footage.sha256,
-                        original_sha256=footage.original_sha256,
-                        mime=footage.mime,
-                        original_filename=footage.original_filename,
-                    )
-                    if footage is not None
-                    else None
+                _drop_sources(db, row)
+                # The stored object is named again when no sibling's source holds it.
+                row.event_sources = _cite_sources(
+                    detection,
+                    footage,
+                    _siblings(db, row.owner_id, detection),
+                    owner_id=row.owner_id,
+                    uploaded_keys=uploaded_keys,
                 )
-                old_source_ids = [es.source_id for es in row.event_sources]
-                row.event_sources = []
-                db.flush()
-                delete_orphan_sources(db, old_source_ids)
-                row.event_sources = _import_sources(detection, copy, owner_id=row.owner_id)
                 changed = True
         else:
             replaced = media_objects(stored)
             for media in list(row.media):
                 db.delete(media)
-            old_source_ids = [es.source_id for es in row.event_sources]
-            row.event_sources = []
-            # Flush the deletes before the new rows land beside them.
-            db.flush()
-            delete_orphan_sources(db, old_source_ids)
-            source_media, proof_image_urls = _store_media(db, row, resolved, uploaded_keys)
-            row.event_sources = _import_sources(detection, source_media, owner_id=row.owner_id)
+            _drop_sources(db, row)
+            siblings = _siblings(db, row.owner_id, detection)
+            proof_image_urls = _store_proof(db, row, resolved, siblings, uploaded_keys)
+            row.event_sources = _cite_sources(
+                detection,
+                _footage(resolved),
+                siblings,
+                owner_id=row.owner_id,
+                uploaded_keys=uploaded_keys,
+            )
             changed = True
         proof = html_from_text(detection.proof_text, image_srcs=proof_image_urls)
         if row.proof != proof:

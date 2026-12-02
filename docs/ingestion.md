@@ -225,6 +225,57 @@ A `detected` row is **public immediately** on every read surface, badged as mach
 | Each context link in `secondary_sources` | One `context` source with [host](#context-hosts) kind, title, link, no file. |
 | Proof images | Inline `media` rows in proof HTML, never sources. |
 
+### One post, one source
+
+The detections of one post cite the same `sources` row and the same stored object.
+
+```mermaid
+flowchart LR
+  classDef spec fill:#eef1fb,stroke:#4a5fa5,color:#33417a
+  classDef shared fill:#e3f2f1,stroke:#0f7b7a,color:#0b5c5b
+  classDef core fill:#0f7b7a,stroke:#083f3e,stroke-width:3px,color:#ffffff
+  classDef store fill:#0b5c5b,stroke:#083f3e,color:#ffffff
+
+  subgraph legend [Legend]
+    direction LR
+    l1["`one per event`"]:::spec
+    l2["`shared by siblings`"]:::shared
+    l3["`write step`"]:::core
+    l4[("`storage`")]:::store
+    l1 ~~~ l2 ~~~ l3 ~~~ l4
+  end
+
+  d1["`**Detection**
+  coordinate 1`"]:::spec
+  d2["`**Detection**
+  coordinate 2`"]:::spec
+  sib["`**_siblings**
+  owner's live events sharing a post id`"]:::core
+  cite["`**_cite_sources**
+  match device, title, links, file digest`"]:::core
+  e1["`**events** row 1`"]:::spec
+  e2["`**events** row 2`"]:::spec
+  src["`**sources** row
+  footage, links`"]:::shared
+  obj[("`**detected/uuid**
+  one object`")]:::store
+
+  d1 --> sib
+  d2 --> sib
+  sib --> cite
+  cite --> e1
+  cite --> e2
+  e1 -- event_sources --> src
+  e2 -- event_sources --> src
+  src -- media --> obj
+```
+
+- **Siblings:** [`detection._siblings`](../backend/app/services/detection.py) reads the sources and proof images of the owner's live events whose `event_detections` share a post id with the detection (the provenance leg of [re-import](#re-import)). It reads them from the database on every write, so a sibling written earlier in the same pass counts and a rolled-back one does not.
+- **Match key:** [`detection._cite_sources`](../backend/app/services/detection.py) cites a sibling's source when its capture device, title, links and file `sha256` (or the absence of a file) equal what the detection declares. The links alone do not identify a source, because one post can carry several files. Only an unmatched source is created, and only its footage is uploaded.
+- **Proof images:** A proof image whose `sha256` matches a sibling's proof image gets its own `media` row on the same `storage_url`.
+- **Storage key:** Detected media is stored under `detected/<uuid>`, a key that names no event.
+- **Scope:** Another post with the same footage gets its own source. The `duplicate_media` warning reports it.
+
 ### Re-import
 
 `persist_detections` matches existing rows owned by the analyst at the same 6-decimal coordinate via two legs:
@@ -243,7 +294,16 @@ A `detected` row is **public immediately** on every read surface, badged as mach
 | `closed` (any prior status) | Skip (rejected detections and withdrawn requests stay closed). |
 | No match | Insert new `detected` row. |
 
-Protected rows and no-op updates count as `skipped`. A failed media fetch preserves existing stored media while updating other fields. Media deduplicates by `Media.sha256` so identical re-runs create no duplicate objects.
+Protected rows and no-op updates count as `skipped`. A failed media fetch preserves existing stored media while updating other fields. Media compares by `Media.sha256`, so an identical re-run uploads nothing.
+
+An update never edits a source in place. When the declared sources or the footage of the post change, the row drops its links and cites sources through [the sibling match](#one-post-one-source):
+
+- **New footage:** The first sibling re-imported uploads the new file onto a new source. Each later sibling in the pass cites that source.
+- **Moved links, same footage:** The row cites a new source that names the stored object again.
+- **Old source:** It keeps its row, links and file while any other event or case cites it. A sibling the pass does not re-import keeps the old footage.
+- **Old object:** [`sweep_unreferenced`](data-model.md#media-derivatives-two-layer-uploads-and-sha-256-tracking) deletes it after the commit once no `media` row and no readable version names it.
+
+Deleting or hard-deleting one sibling keeps the shared source and its object while another event cites them.
 
 ## The bot
 
