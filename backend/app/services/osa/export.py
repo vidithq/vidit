@@ -68,7 +68,13 @@ from .errors import (
     OsaExportTooLargeError,
     SourceNotExportableError,
 )
-from .extensions import merge_extensions, split_osa_extensions
+from .extensions import (
+    EXTENSION_SCHEMA_URL,
+    PRODUCER_TOOL,
+    VERSION_NO_FIELD,
+    merge_extensions,
+    split_osa_extensions,
+)
 from .markdown import html_to_osa_markdown
 from .package import (
     EXPORT_TOO_LARGE_MESSAGE,
@@ -82,7 +88,6 @@ logger = logging.getLogger(__name__)
 OsaExportFormat = Literal["json", "zip"]
 
 OSA_DOCUMENT_SCHEMA = f"{osa.SCHEMA_ROOT}document.schema.json"
-PRODUCER_TOOL = "vidit"
 MAX_EXPORT_EVENTS_JSON = 500
 MAX_EXPORT_EVENTS_ZIP = 100
 _SIZE_CHECK_WORKERS = 8
@@ -163,6 +168,35 @@ def _public_frontend_base() -> str | None:
 
 def _export_id(record_id: uuid.UUID, osa_id: uuid.UUID | None) -> str:
     return str(osa_id or record_id).lower()
+
+
+def _lineage_id(source: Source) -> str:
+    """The OSA id of every version of ``source``: its head's ``osa_id``, else the head's id."""
+    head = source.head if source.head_id is not None else source
+    return _export_id(head.id, head.osa_id)
+
+
+class _SourceEntries:
+    """The source entries of a document, one per OSA id. An entry an event cites holds the
+    latest version the document's events cite; otherwise it holds the first version added."""
+
+    def __init__(self) -> None:
+        self.by_id: dict[str, dict[str, Any]] = {}
+        self._cited: set[str] = set()
+
+    def cite(self, entry: dict[str, Any]) -> None:
+        export_id = entry["id"]
+        kept = self.by_id.get(export_id)
+        if (
+            kept is None
+            or export_id not in self._cited
+            or entry[VERSION_NO_FIELD] > kept[VERSION_NO_FIELD]
+        ):
+            self.by_id[export_id] = entry
+        self._cited.add(export_id)
+
+    def collect(self, entry: dict[str, Any]) -> None:
+        self.by_id.setdefault(entry["id"], entry)
 
 
 def _author_entry(user: User, *, frontend_base: str | None) -> dict[str, Any]:
@@ -278,7 +312,7 @@ def _serialize_source(
     if not links and media_obj is None:
         return None
 
-    entry: dict[str, Any] = {"id": _export_id(source.id, source.osa_id)}
+    entry: dict[str, Any] = {"id": _lineage_id(source)}
     if links:
         entry["links"] = links
     if media_obj is not None:
@@ -296,6 +330,7 @@ def _serialize_source(
         entry["license"] = lic
     if origin := _serialize_origin(passive.get("origin")):
         entry["origin"] = origin
+    entry[VERSION_NO_FIELD] = source.version_no
     return merge_extensions(third_party, entry)
 
 
@@ -485,7 +520,7 @@ def _serialize_event(
     *,
     frontend_base: str | None,
     media_index: dict[str, tuple[Media, str]],
-    sources_by_export_id: dict[str, dict[str, Any]],
+    source_entries: _SourceEntries,
     viewer: User | None,
 ) -> dict[str, Any] | None:
     coords = versions.point_shape(event.coords)
@@ -499,7 +534,7 @@ def _serialize_event(
     source_ref_map: dict[str, str] = {}
     source_by_export_id: dict[str, Source] = {}
     seen_cited: set[str] = set()
-    local_sources: dict[str, dict[str, Any]] = {}
+    local_sources: list[dict[str, Any]] = []
     shown = shown_event_sources(event, viewer)
 
     for es in shown:
@@ -511,14 +546,17 @@ def _serialize_event(
         source_id_to_export[src.id] = src_export_id
         source_ref_map[src_export_id] = src_export_id
         source_ref_map[str(src.id).lower()] = src_export_id
-        source_by_export_id.setdefault(src_export_id, src)
-        local_sources.setdefault(src_export_id, src_doc)
+        if src.head_id is not None:
+            source_ref_map[str(src.head_id).lower()] = src_export_id
         if src_export_id in seen_cited:
             continue
         seen_cited.add(src_export_id)
+        source_by_export_id[src_export_id] = src
+        local_sources.append(src_doc)
         ref: dict[str, Any] = {"id": src_export_id}
         if es.role is not None:
             ref["role"] = es.role
+        ref[VERSION_NO_FIELD] = src.version_no
         cited_sources.append(ref)
 
     if not cited_sources:
@@ -528,8 +566,8 @@ def _serialize_event(
     if not authors:
         return None
 
-    for src_export_id, src_doc in local_sources.items():
-        sources_by_export_id.setdefault(src_export_id, src_doc)
+    for src_doc in local_sources:
+        source_entries.cite(src_doc)
 
     location: dict[str, Any] = {"lat": coords["lat"], "lng": coords["lng"]}
     loc_passive = passive.get("location")
@@ -616,7 +654,7 @@ def build_osa_document(
     sources ``viewer`` reads (:func:`shown_event_sources`)."""
     frontend_base = _public_frontend_base()
     media_index: dict[str, tuple[Media, str]] = {}
-    sources_by_id: dict[str, dict[str, Any]] = {}
+    source_entries = _SourceEntries()
     events_by_id: dict[str, dict[str, Any]] = {}
     exported_cases: list[dict[str, Any]] = []
 
@@ -628,7 +666,7 @@ def build_osa_document(
             event,
             frontend_base=frontend_base,
             media_index=media_index,
-            sources_by_export_id=sources_by_id,
+            source_entries=source_entries,
             viewer=viewer,
         )
         if serialized is None:
@@ -642,7 +680,7 @@ def build_osa_document(
     for source in sources:
         src_doc = _serialize_source(source, media_index=media_index)
         if src_doc is not None:
-            sources_by_id.setdefault(src_doc["id"], src_doc)
+            source_entries.collect(src_doc)
 
     for case, case_events in cases:
         passive, third_party = split_osa_extensions(case.osa_extensions)
@@ -670,7 +708,7 @@ def build_osa_document(
             if src_doc is None:
                 continue
             src_export_id = src_doc["id"]
-            sources_by_id.setdefault(src_export_id, src_doc)
+            source_entries.collect(src_doc)
             if src_export_id in seen_case_sources:
                 continue
             seen_case_sources.add(src_export_id)
@@ -707,13 +745,27 @@ def build_osa_document(
         "producer": {"tool": PRODUCER_TOOL, "version": PRODUCER_VERSION},
         "created_at": format_instant(created_at or datetime.now(UTC)),
         "events": list(events_by_id.values()),
-        "sources": list(sources_by_id.values()),
+        "sources": list(source_entries.by_id.values()),
     }
+    if document["sources"]:
+        document["extensions"] = [EXTENSION_SCHEMA_URL]
     if exported_cases:
         document["cases"] = exported_cases
 
     osa.validate(document)
-    return document, media_index
+    # A package holds only the files its document names: an entry that a later version
+    # replaced leaves its file out.
+    named = {
+        media["sha256"]
+        for media in [source.get("media") for source in document["sources"]]
+        + [
+            image
+            for event in document["events"]
+            for image in event.get("proof", {}).get("media", [])
+        ]
+        if media
+    }
+    return document, {sha256: item for sha256, item in media_index.items() if sha256 in named}
 
 
 def _media_stream_for_key(storage: Storage, key: str) -> Callable[[], Iterator[bytes]]:

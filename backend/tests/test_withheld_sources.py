@@ -11,6 +11,7 @@ from app.models.case import CaseSource
 from app.models.event import Event, EventVersion
 from app.models.source import EventSource, Source
 from app.services import moderation
+from app.services.osa.extensions import VERSION_NO_FIELD
 from tests._fixtures import case_description, client, error_code
 from tests._osa import DEFAULT_TS
 from tests.conftest import login_as
@@ -372,6 +373,28 @@ def test_an_osa_import_keeps_the_citation_of_a_withheld_source(db, make_user, co
     assert result.json()["events"]["updated"] == 1
     assert _citations(db, event["id"]) == [(withheld, "context", 0), (footage, "direct", 1)]
     assert db.get(Source, uuid.UUID(withheld)) is not None
+
+
+def test_the_export_of_a_pinned_event_hands_a_withheld_version_only_to_an_admin(
+    db, make_user, conflict
+):
+    alice = make_user("wthalice")
+    admin = make_user("wthadmin", is_admin=True)
+    withheld = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/wth/18"}])
+    kept = _create_source(alice, title="Kept clip", links=[{"url": "https://t.me/wth/19"}])
+    event = _publish(alice, conflict, [_attach(withheld, "indirect"), _attach(kept)])
+    assert _patch(withheld["id"], alice, title="Alice clip, corrected").status_code == 200
+    _report_and_withhold(withheld["id"], admin)
+
+    export = _get(f"/events/{event['id']}/osa", alice)
+    assert export.status_code == 200, export.text
+    assert _ids(export.json()["sources"]) == [kept["id"]]
+    assert "Alice clip" not in export.text
+
+    admin_doc = _get(f"/events/{event['id']}/osa", admin).json()
+    entries = {entry["id"]: entry for entry in admin_doc["sources"]}
+    assert entries[withheld["id"]]["title"] == "Alice clip"
+    assert entries[withheld["id"]][VERSION_NO_FIELD] == 1
 
 
 def _moderate_source(source_id: str, user, *, hidden: bool):

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/vidithq/vidit/main/docs/osa-extension.schema.json",
+  "title": "Vidit OSA extension",
+  "description": "The extension fields Vidit writes in an OSA 0.5.0 document. A reader that knows none of them still reads the document.",
+  "type": "object",
+  "properties": {
+    "vidit:version_no": {
+      "description": "On a source entry: the number of the version of the source whose content the entry holds. On an event's citation of a source: the number of the version that event cites, which can be lower than the entry's. Versions of one source share its id and count up from 1.",
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

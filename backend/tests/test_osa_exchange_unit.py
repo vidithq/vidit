@@ -112,6 +112,8 @@ def _fake_source(
     return SimpleNamespace(
         id=uuid.uuid4(),
         osa_id=osa_id,
+        head_id=None,
+        version_no=1,
         title="Eyewitness clip",
         capture_device="smartphone",
         capture_position=(

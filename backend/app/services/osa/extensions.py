@@ -16,6 +16,12 @@ from app.schemas.osa import OSA_EXT_KEY_PATTERN
 
 INTERNAL_OSA_KEY = "_osa"
 
+PRODUCER_TOOL = "vidit"
+VERSION_NO_FIELD = f"{PRODUCER_TOOL}:version_no"
+EXTENSION_SCHEMA_URL = (
+    "https://raw.githubusercontent.com/vidithq/vidit/main/docs/osa-extension.schema.json"
+)
+
 
 def extract_extensions(obj: Mapping[str, Any]) -> dict[str, Any]:
     """Return every OSA extension field (``prefix:key``) carried by ``obj``."""

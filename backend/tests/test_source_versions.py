@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
+import osa
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -22,6 +23,7 @@ from app.models.user_preferences import UserPreferences
 from app.services import notification_delivery
 from app.services.events.errors import SourceNotFoundError
 from app.services.events.sources import cited_sources_still_exist, delete_orphan_sources
+from app.services.osa.extensions import EXTENSION_SCHEMA_URL, VERSION_NO_FIELD
 from tests._fixtures import (
     case_description,
     client,
@@ -665,6 +667,81 @@ def test_an_osa_import_never_writes_another_analysts_source(db, make_user, confl
     [imported] = _event(cited["id"])["sources"]
     assert imported["id"] != src["id"]
     assert (imported["title"], imported["owner"]["username"]) == ("Bob's reading", bob.username)
+
+
+def _versioned(alice, conflict, url: str) -> tuple[dict, dict]:
+    """A source at version 3 and a published event pinned to its version 2."""
+    src = _create_source(alice, title="Clip v1", links=[{"url": url}])
+    assert _patch(src["id"], alice, title="Clip v2").status_code == 200
+    pinned = _publish(alice, conflict, [_attach(src)], title="Pinned event")
+    assert _patch(src["id"], alice, title="Clip v3").status_code == 200
+    return src, pinned
+
+
+def _osa(path: str, user) -> dict:
+    resp = client.get(f"/api/v1{path}", headers=login_as(client, user))
+    client.cookies.clear()
+    assert resp.status_code == 200, resp.text
+    doc = resp.json()
+    osa.validate(doc)
+    return doc
+
+
+def test_an_event_exports_the_version_it_cites_under_the_lineage_id(db, make_user, conflict):
+    alice = make_user("veralice")
+    src, pinned = _versioned(alice, conflict, "https://t.me/versions/30")
+
+    doc = _osa(f"/events/{pinned['id']}/osa", alice)
+    [entry] = doc["sources"]
+    assert (entry["id"], entry["title"], entry[VERSION_NO_FIELD]) == (src["id"], "Clip v2", 2)
+    [citation] = doc["events"][0]["sources"]
+    assert (citation["id"], citation[VERSION_NO_FIELD]) == (src["id"], 2)
+    assert doc["extensions"] == [EXTENSION_SCHEMA_URL]
+
+
+def test_one_entry_per_source_holds_the_latest_version_the_events_cite(db, make_user, conflict):
+    alice = make_user("veralice")
+    src, pinned = _versioned(alice, conflict, "https://t.me/versions/31")
+    current = _publish(alice, conflict, [_attach(src)], title="Current event")
+
+    doc = _osa(f"/events/osa?ids={pinned['id']}&ids={current['id']}", alice)
+    [entry] = doc["sources"]
+    assert (entry["id"], entry["title"], entry[VERSION_NO_FIELD]) == (src["id"], "Clip v3", 3)
+    cited = {event["title"]: event["sources"] for event in doc["events"]}
+    assert cited["Pinned event"] == [{"id": src["id"], "role": "direct", VERSION_NO_FIELD: 2}]
+    assert cited["Current event"] == [{"id": src["id"], "role": "direct", VERSION_NO_FIELD: 3}]
+
+
+def test_a_case_exports_the_head_unless_an_event_of_the_document_cites_the_source(
+    db, make_user, conflict
+):
+    alice = make_user("veralice")
+    src, pinned = _versioned(alice, conflict, "https://t.me/versions/32")
+    case = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Case",
+            "description": case_description()["description"],
+            "source_ids": [src["id"]],
+        },
+        headers=login_as(client, alice),
+    )
+    assert case.status_code == 201, case.text
+    case_id = case.json()["id"]
+    client.cookies.clear()
+
+    [entry] = _osa(f"/cases/{case_id}/osa", alice)["sources"]
+    assert (entry["id"], entry["title"], entry[VERSION_NO_FIELD]) == (src["id"], "Clip v3", 3)
+
+    shelved = client.put(
+        f"/api/v1/cases/{case_id}/events/{pinned['id']}", headers=login_as(client, alice)
+    )
+    client.cookies.clear()
+    assert shelved.status_code == 204, shelved.text
+    doc = _osa(f"/cases/{case_id}/osa", alice)
+    [entry] = doc["sources"]
+    assert (entry["id"], entry["title"], entry[VERSION_NO_FIELD]) == (src["id"], "Clip v2", 2)
+    assert doc["cases"][0]["sources"] == [{"id": src["id"]}]
 
 
 def _source_count(db) -> int:
