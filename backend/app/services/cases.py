@@ -330,7 +330,7 @@ def sync_case_sources(
                     row.osa_extensions = exts
                 db.add(row)
     db.flush()
-    removed.extend(delete_orphan_sources(db, dropped_ids))
+    removed.extend(delete_orphan_sources(db, dropped_ids, owner_id=case.owner_id))
     return removed
 
 
@@ -453,9 +453,10 @@ def delete_case(db: Session, *, case_id: uuid.UUID, user: User) -> None:
             locked.deleted_at = datetime.now(UTC)
     else:
         source_ids, objects = _case_source_cleanup_targets(db, locked.id)
+        owner_id = locked.owner_id
         db.delete(locked)
         db.flush()
-        objects.extend(delete_orphan_sources(db, source_ids))
+        objects.extend(delete_orphan_sources(db, source_ids, owner_id=owner_id))
     db.commit()
     if objects:
         sweep_unreferenced(db, objects, context=f"case {case_id} delete")
@@ -468,9 +469,10 @@ def erase_if_released(db: Session, *, case: Case) -> list[StoredObject] | None:
     if case.deleted_at is None or _has_open_report(db, case.id):
         return None
     source_ids, objects = _case_source_cleanup_targets(db, case.id)
+    owner_id = case.owner_id
     db.delete(case)
     db.flush()
-    objects.extend(delete_orphan_sources(db, source_ids))
+    objects.extend(delete_orphan_sources(db, source_ids, owner_id=owner_id))
     return objects
 
 

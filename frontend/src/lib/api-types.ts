@@ -2178,7 +2178,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Source
-         * @description Delete a non-site source you own when no live event cites it.
+         * @description Delete a non-site source you own when no live event of yours cites it.
          */
         delete: operations["delete_source_api_v1_sources__source_id__delete"];
         options?: never;

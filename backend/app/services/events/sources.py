@@ -23,12 +23,12 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from geoalchemy2.elements import WKBElement
-from sqlalchemy import delete, exists, or_, select
+from sqlalchemy import ColumnElement, delete, exists, or_, select, update
 from sqlalchemy.orm import Session, aliased, joinedload, selectinload
 
 from app.core.urls import safe_link_href
 from app.errors import NotAuthorizedError
-from app.models.case import CaseSource
+from app.models.case import Case, CaseSource
 from app.models.event import PUBLIC_STATUSES, Event
 from app.models.media import Media, MediaKind
 from app.models.source import (
@@ -258,6 +258,119 @@ def _row_from_content(db: Session, content: SourceContent, **columns: Any) -> So
     row.tags = list(content.tags)
     _attach_file(db, row, upload=None, copy_of=content.file)
     return row
+
+
+def duplicate_row(db: Session, version: Source, **columns: Any) -> Source:
+    """Stage a duplicate of ``version``: a new head holding its content, its file a new row on
+    the same stored object, with its graphic flag and takedown, and ``copied_from_source_id``
+    naming the head of ``version``. ``columns`` set the owner and the rest."""
+    return _row_from_content(
+        db,
+        read_content(version),
+        copied_from_source_id=version.head_id or version.id,
+        is_graphic=version.is_graphic,
+        hidden_at=version.hidden_at,
+        **columns,
+    )
+
+
+def hand_over_citations(db: Session, head_ids: Collection[uuid.UUID]) -> None:
+    """Before the heads ``head_ids`` names are deleted, give each analyst other than the owner
+    whose event or case cites a version of one a duplicate of that version they own, and move
+    those citations onto it with their role, position, and case fields. Each event cites the
+    same content as before, so no event version is filed.
+
+    Locks the heads, then the citing events and cases without waiting: a write holds its event
+    or case before the source, so a busy one answers ``409 lock_timeout``.
+    """
+    if not head_ids:
+        return
+    for head in lock_row(db, Source, Source.id.in_(list(head_ids))).order_by(Source.id):
+        if head.owner_id is not None:
+            _hand_over_head(db, head, head.owner_id)
+
+
+def _hand_over_head(db: Session, head: Source, owner_id: uuid.UUID) -> None:
+    versions = {row.id: row for row in source_versions(db, head)}
+    events = (
+        lock_row(
+            db,
+            Event,
+            Event.id.in_(
+                select(EventSource.event_id).where(EventSource.source_id.in_(list(versions)))
+            ),
+            Event.owner_id != owner_id,
+            nowait=True,
+        )
+        .order_by(Event.id)
+        .all()
+    )
+    cases = (
+        lock_row(
+            db,
+            Case,
+            Case.id.in_(select(CaseSource.case_id).where(CaseSource.source_id.in_(list(versions)))),
+            Case.owner_id != owner_id,
+            nowait=True,
+        )
+        .order_by(Case.id)
+        .all()
+    )
+    if not events and not cases:
+        return
+    event_owners = {event.id: event.owner_id for event in events}
+    case_owners = {case.id: case.owner_id for case in cases}
+    duplicates: dict[tuple[uuid.UUID, uuid.UUID], Source] = {}
+
+    def duplicate_for(citer_id: uuid.UUID, version_id: uuid.UUID) -> Source:
+        key = (citer_id, version_id)
+        if key not in duplicates:
+            duplicates[key] = duplicate_row(
+                db,
+                versions[version_id],
+                id=uuid.uuid4(),
+                owner_id=citer_id,
+                is_standalone=head.is_standalone,
+            )
+        return duplicates[key]
+
+    with db.no_autoflush:
+        for link in db.query(EventSource).filter(
+            EventSource.source_id.in_(list(versions)),
+            EventSource.event_id.in_(list(event_owners)),
+        ):
+            duplicate = duplicate_for(event_owners[link.event_id], link.source_id)
+            db.add(
+                EventSource(
+                    event_id=link.event_id,
+                    source_id=duplicate.id,
+                    role=link.role,
+                    position=link.position,
+                )
+            )
+            db.delete(link)
+        for case_link in db.query(CaseSource).filter(
+            CaseSource.source_id.in_(list(versions)),
+            CaseSource.case_id.in_(list(case_owners)),
+        ):
+            duplicate = duplicate_for(case_owners[case_link.case_id], case_link.source_id)
+            db.add(
+                CaseSource(
+                    case_id=case_link.case_id,
+                    source_id=duplicate.id,
+                    position=case_link.position,
+                    added_at=case_link.added_at,
+                    osa_extensions=case_link.osa_extensions,
+                )
+            )
+            db.delete(case_link)
+    db.flush()
+    for row in versions.values():
+        db.expire(row, ["event_sources", "events", "case_sources", "cases"])
+    for event in events:
+        db.expire(event, ["event_sources", "sources"])
+    for case in cases:
+        db.expire(case, ["case_sources", "sources"])
 
 
 def source_versions(db: Session, source: Source) -> list[Source]:
@@ -641,13 +754,19 @@ def delete_orphan_sources(
     db: Session,
     source_ids: Iterable[uuid.UUID],
     *,
+    owner_id: uuid.UUID,
     preserve_case_links: bool = True,
 ) -> list[StoredObject]:
-    """Delete unreferenced non-site, non-standalone sources with no remaining event links.
+    """Delete unreferenced non-site, non-standalone sources with no remaining event links, once
+    an event or a case of ``owner_id`` let go of them.
+
+    Only the owner of a source deletes it: a head another analyst owns stays and becomes their
+    standalone source. A superseded version goes with its last citation, whoever owns it.
 
     When ``preserve_case_links`` is true (normal edits and detaches), sources still linked to a
     case stay. Hard-delete paths pass ``preserve_case_links=False`` so ``CaseSource.source_id``
-    and ``Media.source_id`` cascade, preventing erased event sources from resurfacing on cases.
+    and ``Media.source_id`` cascade, preventing erased event sources from resurfacing on cases;
+    the cases of other analysts first get their own duplicates (:func:`hand_over_citations`).
     Standalone sources are never swept as orphans.
 
     A head stays while it has a superseded version, and is judged again once its last one goes.
@@ -667,21 +786,35 @@ def delete_orphan_sources(
     head_files = db.query(Media).filter(Media.source_id.in_(head_ids)).all() if head_ids else []
     version = aliased(Source)
 
-    def orphans(candidates: list[uuid.UUID]):
-        stmt = delete(Source).where(
+    def orphans(candidates: list[uuid.UUID]) -> list[ColumnElement[bool]]:
+        criteria = [
             Source.id.in_(candidates),
             Source.site_id.is_(None),
             Source.is_standalone.is_(False),
             ~exists().where(EventSource.source_id == Source.id),
             ~exists().where(version.head_id == Source.id),
-        )
+        ]
         if preserve_case_links:
-            stmt = stmt.where(~exists().where(CaseSource.source_id == Source.id))
-        return stmt.returning(Source.id)
+            criteria.append(~exists().where(CaseSource.source_id == Source.id))
+        return criteria
 
-    # A statement reads the table as it stood when it began, so the heads take a second one.
-    db.execute(orphans(ids))
-    deleted = set(db.scalars(orphans([*ids, *head_ids])))
+    deleted: set[uuid.UUID] = set()
+    # A statement reads the table as it stood when it began, so the heads take a second round.
+    for candidates in (ids, [*ids, *head_ids]):
+        db.execute(
+            update(Source)
+            .where(*orphans(candidates), Source.head_id.is_(None), Source.owner_id != owner_id)
+            .values(is_standalone=True)
+            .execution_options(synchronize_session="fetch")
+        )
+        if not preserve_case_links:
+            hand_over_citations(
+                db,
+                db.scalars(
+                    select(Source.id).where(*orphans(candidates), Source.head_id.is_(None))
+                ).all(),
+            )
+        deleted.update(db.scalars(delete(Source).where(*orphans(candidates)).returning(Source.id)))
     return media_objects(file for file in head_files if file.source_id in deleted)
 
 
@@ -754,7 +887,7 @@ def apply_sources(
     this write, which may have changed it.
 
     Stored sources the list leaves out are detached from ``geo`` and deleted if no other event
-    or case cites them and they are not standalone. A kept or attached source whose content the
+    or case cites them and they are not standalone (:func:`delete_orphan_sources`). A kept or attached source whose content the
     list does not change is left untouched. Changed content is written onto the head of a source
     ``geo.owner_id`` owns: :func:`keep_cited_version` keeps the other published events on the
     content they cite. A stored superseded version refuses a change, and so does a source
@@ -820,7 +953,7 @@ def apply_sources(
                     removed += media_objects([p.origin.media])
                     p.origin.media = None
     db.flush()
-    removed += delete_orphan_sources(db, dropped_source_ids)
+    removed += delete_orphan_sources(db, dropped_source_ids, owner_id=geo.owner_id)
 
     applied: list[Source] = []
     with db.no_autoflush:
@@ -850,7 +983,7 @@ def apply_sources(
             if not p.keeps_media:
                 _attach_file(db, source, upload=p.upload, copy_of=p.copy_of)
     db.flush()
-    removed += delete_orphan_sources(db, deferred_orphan_ids)
+    removed += delete_orphan_sources(db, deferred_orphan_ids, owner_id=geo.owner_id)
     for index, content in before.items():
         keep_cited_version(
             db,

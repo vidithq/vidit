@@ -53,10 +53,11 @@ from app.services.events.sources import (
     _attach_file,
     _clean_links,
     _link_rows,
-    _row_from_content,
     build_source_read,
     create_standalone_source,
     delete_orphan_sources,
+    duplicate_row,
+    hand_over_citations,
     is_public_source,
     keep_cited_version,
     read_content,
@@ -308,12 +309,14 @@ def find_matching_sources(
     return results
 
 
-def _has_live_event_citation(db: Session, source_id: uuid.UUID) -> bool:
+def _owner_cites(db: Session, source: Source) -> bool:
+    """Whether a live event of the owner of ``source`` cites one of its versions."""
     return bool(
         db.query(
             exists().where(
-                EventSource.source_id.in_(version_ids(source_id)),
+                EventSource.source_id.in_(version_ids(source.id)),
                 EventSource.event_id == Event.id,
+                Event.owner_id == source.owner_id,
                 Event.deleted_at.is_(None),
             )
         ).scalar()
@@ -352,7 +355,7 @@ def build_source_detail(
         .all()
     )
     can_edit = viewer is not None and source.owner_id == viewer.id and source.head_id is None
-    can_delete = can_edit and not _has_live_event_citation(db, source.id)
+    can_delete = can_edit and not _owner_cites(db, source)
     head_id = source.head_id or source.id
     rows = sorted(source_versions(db, source), key=lambda row: row.version_no, reverse=True)
     counts = {
@@ -489,14 +492,7 @@ def duplicate_source(db: Session, *, source_id: uuid.UUID, user: User) -> Standa
         raise StandaloneSourceNotFoundError("Source not found")
     if source.owner_id == user.id:
         raise SourceAlreadyOwnedError("This source is already yours.")
-    duplicate = _row_from_content(
-        db,
-        read_content(source),
-        owner_id=user.id,
-        is_standalone=True,
-        copied_from_source_id=source.head_id or source.id,
-        is_graphic=source.is_graphic,
-    )
+    duplicate = duplicate_row(db, source, owner_id=user.id, is_standalone=True)
     db.flush()
     duplicate_id = duplicate.id
     db.commit()
@@ -751,22 +747,39 @@ def _publish_event_versions(
     db.expire(head, ["event_sources", "events"])
     for event in events.values():
         db.expire(event, ["event_sources", "sources"])
-    return files + delete_orphan_sources(db, [link.source_id for link in earlier.values()])
+    return files + delete_orphan_sources(
+        db, [link.source_id for link in earlier.values()], owner_id=user.id
+    )
 
 
 def delete_source(db: Session, *, source_id: uuid.UUID, user: User) -> None:
-    """Delete a non-site source owned by ``user`` unless a live event still cites any version
-    of it. Its superseded versions go with it (``ON DELETE CASCADE`` on ``head_id``)."""
+    """Delete a non-site source owned by ``user`` unless a live event of theirs cites any
+    version of it (:func:`delete_heads`)."""
     source = _lock_owned_source(db, source_id=source_id, user=user)
-    if _has_live_event_citation(db, source.id):
-        raise SourceInUseError("Remove this source from its events before deleting it.")
-    removed = media_objects(
-        version.media for version in source_versions(db, source) if version.media is not None
-    )
-    db.delete(source)
+    if _owner_cites(db, source):
+        raise SourceInUseError("Remove this source from your events before deleting it.")
+    removed = delete_heads(db, [source.id])
     db.commit()
     if removed:
         sweep_unreferenced(db, removed, context=f"source {source_id} delete")
+
+
+def delete_heads(db: Session, head_ids: Sequence[uuid.UUID]) -> list[StoredObject]:
+    """Delete the heads ``head_ids`` names that still exist, with their superseded versions
+    (``ON DELETE CASCADE`` on ``head_id``), once every other analyst who cites one holds their
+    own duplicate (:func:`hand_over_citations`). Returns the stored files to sweep after the
+    commit."""
+    hand_over_citations(db, head_ids)
+    heads = db.query(Source).filter(Source.id.in_(head_ids), Source.head_id.is_(None)).all()
+    removed = media_objects(
+        version.media
+        for head in heads
+        for version in source_versions(db, head)
+        if version.media is not None
+    )
+    for head in heads:
+        db.delete(head)
+    return removed
 
 
 def probe_sources(db: Session, *, body: SourceProbeRequest, user: User) -> SourceProbeRead:
@@ -793,22 +806,3 @@ def probe_sources(db: Session, *, body: SourceProbeRequest, user: User) -> Sourc
         owner_id=user.id,
     )
     return SourceProbeRead(matches=matches)
-
-
-def owned_standalone_source_cleanup_targets(
-    db: Session, owner_id: uuid.UUID
-) -> tuple[list[Source], list[StoredObject]]:
-    """Unreferenced standalone sources owned by ``owner_id`` and their stored media for erasure."""
-    rows = (
-        db.query(Source)
-        .options(joinedload(Source.media))
-        .filter(
-            Source.owner_id == owner_id,
-            Source.site_id.is_(None),
-            Source.is_standalone.is_(True),
-            ~exists().where(EventSource.source_id.in_(version_ids())),
-        )
-        .all()
-    )
-    objects = media_objects(row.media for row in rows if row.media is not None)
-    return rows, objects

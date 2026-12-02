@@ -158,7 +158,7 @@ def test_cited_source_cannot_be_deleted_and_orphan_sweep_keeps_standalone(db, ma
     src_uuid = uuid.UUID(created["id"])
 
     # Standalone source survives delete_orphan_sources even with zero links.
-    delete_orphan_sources(db, [src_uuid])
+    delete_orphan_sources(db, [src_uuid], owner_id=alice.id)
     db.commit()
     assert db.get(Source, src_uuid) is not None
 

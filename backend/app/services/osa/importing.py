@@ -929,7 +929,9 @@ def import_osa_payload(
                             dropped_objects.extend(media_objects([es.source.media]))
                     geo.event_sources.remove(es)
             db.flush()
-            dropped_objects.extend(delete_orphan_sources(db, dropped_source_ids))
+            dropped_objects.extend(
+                delete_orphan_sources(db, dropped_source_ids, owner_id=current_user.id)
+            )
 
             seen_event_sources: set[uuid.UUID] = set()
             for position, ref in enumerate(cited_refs):

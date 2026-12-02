@@ -273,7 +273,7 @@ export function StandaloneSourceForm({
             disabled={busy || !initial.can_delete}
             title={
               !initial.can_delete
-                ? "Remove this source from its events before deleting it."
+                ? "Remove this source from your events before deleting it."
                 : undefined
             }
             onConfirm={() => {

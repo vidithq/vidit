@@ -126,7 +126,9 @@ def visible_source_predicate(
     attached to a public case, so hiding or soft-deleting the originating event or site
     immediately filters the source out of every case read and export. A head is cited by the
     events that cite any of its versions (:func:`version_ids`). A standalone source is readable
-    whenever it is live, not withheld, and owned by a live account.
+    whenever it is live, not withheld, and owned by a live account. The owner of a non-site
+    source reads it wherever it is cited, unless it or an event of the owner that
+    cites it is withheld or deleted.
     """
     cited = EventSource.source_id.in_(version_ids())
     has_event = exists().where(cited)
@@ -208,10 +210,21 @@ def visible_source_predicate(
             case_cond,
         ),
     )
+    routes = [via_standalone, via_event, via_site, via_standalone_case]
+    if viewer is not None:
+        own_withdrawn_event = exists().where(
+            cited,
+            EventSource.event_id == Event.id,
+            Event.owner_id == viewer.id,
+            ~and_(*visible_events()),
+        )
+        routes.append(
+            and_(Source.site_id.is_(None), Source.owner_id == viewer.id, ~own_withdrawn_event)
+        )
     return and_(
         Source.deleted_at.is_(None),
         Source.hidden_at.is_(None),
-        or_(via_standalone, via_event, via_site, via_standalone_case),
+        or_(*routes),
     )
 
 

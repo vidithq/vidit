@@ -169,7 +169,7 @@ describe("StandaloneSourceForm", () => {
       if (path === "/tags") return Promise.resolve([]);
       if (init?.method === "DELETE") {
         return Promise.reject(
-          new ApiError("Remove this source from its events before deleting it.", 409, "source_in_use"),
+          new ApiError("Remove this source from your events before deleting it.", 409, "source_in_use"),
         );
       }
       return Promise.resolve(SAVED);
@@ -180,7 +180,7 @@ describe("StandaloneSourceForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm delete this source" }));
 
     expect(
-      await screen.findByText("Remove this source from its events before deleting it."),
+      await screen.findByText("Remove this source from your events before deleting it."),
     ).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });

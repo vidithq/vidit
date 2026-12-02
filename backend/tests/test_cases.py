@@ -1781,7 +1781,7 @@ def test_shared_source_survives_event_detach_and_cleans_up_on_case_detach_or_del
     # Detach source from the event and invoke orphan cleanup: Source must survive via case_sources.
     db.query(EventSource).filter(EventSource.source_id == shared_source_id).delete()
     db.flush()
-    delete_orphan_sources(db, [shared_source_id])
+    delete_orphan_sources(db, [shared_source_id], owner_id=owner.id)
     db.commit()
     db.expire_all()
     assert db.query(Source).filter(Source.id == shared_source_id).first() is not None

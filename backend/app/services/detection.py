@@ -588,7 +588,7 @@ def _drop_sources(db: Session, row: Event) -> None:
     row.event_sources = []
     # Flush the unlinks (and any proof deletes) before the new rows land beside them.
     db.flush()
-    delete_orphan_sources(db, old_source_ids)
+    delete_orphan_sources(db, old_source_ids, owner_id=row.owner_id)
 
 
 def _media_unchanged(stored: list[Media], resolved: list[_ResolvedMedia]) -> bool:

@@ -135,6 +135,6 @@ def update_source(
 def delete_source(
     request: Request, source_id: uuid.UUID, db: DB, current_user: CurrentUser
 ) -> Response:
-    """Delete a non-site source you own when no live event cites it."""
+    """Delete a non-site source you own when no live event of yours cites it."""
     sources_service.delete_source(db, source_id=source_id, user=current_user)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, delete, func, or_
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -53,7 +54,7 @@ from app.services.evidence_intake import (
 from app.services.row_locks import lock_row
 from app.services.security import bump_token_version
 from app.services.sites.reads import owned_site_objects
-from app.services.sources import owned_standalone_source_cleanup_targets
+from app.services.sources import delete_heads
 from app.services.storage import avatar_key_of, sweep_keys
 from app.services.uploads import upload_object
 from app.services.users import UserNotFoundError, XHandleConflictError, assert_x_handle_free
@@ -67,15 +68,16 @@ _EVENT_CLEANUP_LOADS = (
 def _purge_events(db: Session, events: list[Event]) -> list[StoredObject]:
     """Collect stored objects of ``events``, delete the events, flush, and purge their sources."""
     objects: list[StoredObject] = []
-    source_ids: list[uuid.UUID] = []
+    source_ids: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     for geo in events:
         objects.extend(event_objects(db, geo))
-        source_ids.extend(es.source_id for es in geo.event_sources)
+        source_ids[geo.owner_id].extend(es.source_id for es in geo.event_sources)
     for geo in events:
         db.delete(geo)
     db.flush()
     # Cascade case links and media off hard-deleted events so erased sources cannot resurface.
-    objects.extend(delete_orphan_sources(db, source_ids, preserve_case_links=False))
+    for owner_id, ids in source_ids.items():
+        objects.extend(delete_orphan_sources(db, ids, owner_id=owner_id, preserve_case_links=False))
     return objects
 
 
@@ -320,10 +322,18 @@ def hard_delete_user(
     avatar_key = avatar_key_of(user.avatar_url)
 
     objects.extend(_purge_events(db, deleted_events))
-    standalone_sources, standalone_objects = owned_standalone_source_cleanup_targets(db, user.id)
-    objects.extend(standalone_objects)
-    for src in standalone_sources:
-        db.delete(src)
+    objects.extend(
+        delete_heads(
+            db,
+            db.scalars(
+                select(Source.id).where(
+                    Source.owner_id == user.id,
+                    Source.site_id.is_(None),
+                    Source.head_id.is_(None),
+                )
+            ).all(),
+        )
+    )
 
     result = AdminUserDeleteResponse(
         user_id=user.id,
@@ -348,7 +358,7 @@ def hard_delete_user(
     )
     db.delete(user)
     db.flush()
-    objects.extend(delete_orphan_sources(db, case_source_ids))
+    objects.extend(delete_orphan_sources(db, case_source_ids, owner_id=user_id))
 
     log_admin_event(db, actor_id=actor_id, action=ACTION_USER_HARD_DELETED, target=target)
     db.commit()

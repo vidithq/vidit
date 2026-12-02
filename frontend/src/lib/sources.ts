@@ -625,7 +625,7 @@ const SOURCE_ERROR_MESSAGES = {
   too_many_source_links: `A source holds at most ${MAX_LINKS_PER_SOURCE} URLs.`,
   invalid_coordinates: `A position is out of range: latitude runs from ${LAT_MIN} to ${LAT_MAX}, longitude from ${LNG_MIN} to ${LNG_MAX}.`,
   source_not_found: "A source changed since this form loaded. Reload the page and try again.",
-  source_in_use: "Remove this source from its events before deleting it.",
+  source_in_use: "Remove this source from your events before deleting it.",
   source_media_not_found:
     "A source file changed since this form loaded. Reload the page and try again.",
   upload_not_found: "A staged file upload was not found. Remove the file and upload it again.",

@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import text
 
 from app.database import engine
+from app.models.case import CaseSource
 from app.models.event import STATUS_DETECTED, Event, EventVersion
 from app.models.media import Media
 from app.models.notification import Notification
@@ -19,6 +20,7 @@ from tests._fixtures import (
     case_description,
     client,
     error_code,
+    make_case,
     make_event,
     storage_key,
     stored_path,
@@ -868,12 +870,12 @@ def test_a_superseded_version_goes_with_its_last_citation_and_frees_its_head(db,
     head_id, version_id = head.id, version.id
 
     # While the event cites the version, neither row is an orphan.
-    assert delete_orphan_sources(db, [version_id, head_id]) == []
+    assert delete_orphan_sources(db, [version_id, head_id], owner_id=author.id) == []
     db.commit()
     assert db.get(Source, version_id) is not None
 
     db.query(EventSource).filter(EventSource.event_id == event.id).delete()
-    freed = delete_orphan_sources(db, [version_id])
+    freed = delete_orphan_sources(db, [version_id], owner_id=author.id)
     db.commit()
     db.expire_all()
     assert db.get(Source, version_id) is None
@@ -888,7 +890,7 @@ def test_a_standalone_head_outlives_its_superseded_versions(db, author):
     head_id, version_id = head.id, version.id
 
     db.query(EventSource).filter(EventSource.event_id == event.id).delete()
-    assert delete_orphan_sources(db, [version_id]) == []
+    assert delete_orphan_sources(db, [version_id], owner_id=author.id) == []
     db.commit()
     db.expire_all()
     assert db.get(Source, version_id) is None
@@ -1071,3 +1073,192 @@ def test_the_event_form_swaps_an_earlier_version_for_the_current_one(db, make_us
     ]
     assert _filed(db, published["id"])[0].note == "Cite the corrected clip"
     assert _superseded(db, src["id"]) == []
+
+
+def _delete(source_id: str, user):
+    resp = client.delete(f"/api/v1/sources/{source_id}", headers=login_as(client, user))
+    client.cookies.clear()
+    return resp
+
+
+def _owned_by(db, source_id: str) -> Source:
+    db.expire_all()
+    row = db.get(Source, uuid.UUID(source_id))
+    assert row is not None
+    return row
+
+
+def test_deleting_a_source_hands_each_citing_analyst_their_own_duplicate(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    carol = make_user("vercarol")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/30"}])
+    pinned = _publish(bob, conflict, [_attach(src, "indirect")], title="Pinned")
+    assert _patch(src["id"], alice, title="Alice clip, corrected").status_code == 200
+    current = _publish(bob, conflict, [_attach(src)], title="Current")
+    case = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Case",
+            "description": case_description()["description"],
+            "source_ids": [src["id"]],
+        },
+        headers=login_as(client, carol),
+    )
+    client.cookies.clear()
+    assert case.status_code == 201, case.text
+    before = {event["id"]: _event(event["id"])["sources"][0] for event in (pinned, current)}
+    assert _source(src["id"], alice).json()["can_delete"] is True
+
+    assert _delete(src["id"], alice).status_code == 204
+
+    assert _source(src["id"]).status_code == 404
+    assert _superseded(db, src["id"]) == []
+    for event in (pinned, current):
+        after = _event(event["id"])
+        [cited] = after["sources"]
+        assert cited["owner"]["username"] == bob.username
+        assert (cited["version_no"], cited["head_id"]) == (1, None)
+        shown = {**before[event["id"]], "owner": cited["owner"], "version_no": 1}
+        assert _shown([cited]) == _shown([shown])
+        assert after["version_no"] == 1
+        assert _filed(db, event["id"]) == []
+        duplicate = _owned_by(db, cited["id"])
+        assert (duplicate.copied_from_source_id, duplicate.is_standalone) == (None, True)
+    assert _event(pinned["id"])["sources"][0]["title"] == "Alice clip"
+    assert _event(current["id"])["sources"][0]["title"] == "Alice clip, corrected"
+    [shelved] = client.get(f"/api/v1/cases/{case.json()['id']}").json()["sources"]
+    assert shelved["owner"]["username"] == carol.username
+    assert shelved["title"] == "Alice clip, corrected"
+    assert stored_path(storage_key(src["media"]["storage_url"])).exists()
+    mine = client.get("/api/v1/sources?scope=mine", headers=login_as(client, bob)).json()
+    client.cookies.clear()
+    assert len(mine["items"]) == 2
+
+
+def test_the_owners_own_citing_event_still_blocks_a_delete(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/31"}])
+    _publish(bob, conflict, [_attach(src)])
+    _publish(alice, conflict, [_attach(src)])
+
+    assert _source(src["id"], alice).json()["can_delete"] is False
+    refused = _delete(src["id"], alice)
+    assert (refused.status_code, error_code(refused)) == (409, "source_in_use")
+    assert _owned_by(db, src["id"]).owner_id == alice.id
+    assert db.query(Source).filter(Source.owner_id == bob.id).count() == 0
+
+
+def test_an_owner_reads_their_source_that_only_another_analysts_draft_cites(db, make_user):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    source = Source(owner_id=alice.id, title="Alice lead", links=[SourceLink(url="https://a.b/1")])
+    make_event(
+        db, author=bob, status=STATUS_DETECTED, sources=[EventSource(role="direct", source=source)]
+    )
+    source_id = str(source.id)
+
+    assert _source(source_id).status_code == 404
+    assert _source(source_id, alice).status_code == 200
+    mine = client.get("/api/v1/sources?scope=mine", headers=login_as(client, alice)).json()
+    client.cookies.clear()
+    assert [item["id"] for item in mine["items"]] == [source_id]
+
+
+def test_a_hard_deleted_account_leaves_each_citing_analyst_a_duplicate(
+    db, make_user, admin_user, conflict
+):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    carol = make_user("vercarol")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/32"}])
+    own = _publish(alice, conflict, [_attach(src)], title="Alice's own")
+    cited = _publish(bob, conflict, [_attach(src)], title="Bob's")
+    case = make_case(db, owner=carol)
+    db.add(CaseSource(case_id=case.id, source_id=uuid.UUID(src["id"]), position=0))
+    db.commit()
+    case_id = case.id
+
+    resp = client.delete(
+        f"/api/v1/admin/users/{alice.id}?hard=true", headers=login_as(client, admin_user)
+    )
+    client.cookies.clear()
+    assert resp.status_code == 200, resp.text
+
+    db.expire_all()
+    assert db.get(Source, uuid.UUID(src["id"])) is None
+    assert db.get(Event, uuid.UUID(own["id"])) is None
+    assert db.query(Source).filter(Source.owner_id.is_(None), Source.site_id.is_(None)).count() == 0
+    [kept] = _event(cited["id"])["sources"]
+    assert (kept["owner"]["username"], kept["title"]) == (bob.username, "Alice clip")
+    [shelved] = db.query(CaseSource).filter(CaseSource.case_id == case_id).all()
+    assert _owned_by(db, str(shelved.source_id)).owner_id == carol.id
+
+
+def test_a_hard_deleted_event_strands_no_other_analysts_citation(
+    db, make_user, admin_user, conflict
+):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    bobs = _create_source(bob, title="Bob clip", links=[{"url": "https://t.me/versions/33"}])
+    event = _publish(
+        alice,
+        conflict,
+        [
+            {
+                "role": "direct",
+                "title": "Alice clip",
+                "links": [{"url": "https://t.me/versions/34"}],
+                "upload_id": stage_file(alice),
+            },
+            _attach(bobs, "context"),
+        ],
+    )
+    alices = event["sources"][0]["id"]
+    case = make_case(db, owner=bob)
+    db.add(CaseSource(case_id=case.id, source_id=uuid.UUID(alices), position=3))
+    db.commit()
+    case_id = case.id
+    db.query(Source).filter(Source.id == uuid.UUID(bobs["id"])).update({"is_standalone": False})
+    db.commit()
+
+    resp = client.delete(
+        f"/api/v1/admin/events/{event['id']}?hard=true", headers=login_as(client, admin_user)
+    )
+    client.cookies.clear()
+    assert resp.status_code == 200, resp.text
+
+    db.expire_all()
+    assert db.get(Source, uuid.UUID(alices)) is None
+    [shelved] = db.query(CaseSource).filter(CaseSource.case_id == case_id).all()
+    duplicate = _owned_by(db, str(shelved.source_id))
+    assert (duplicate.owner_id, duplicate.title, shelved.position) == (bob.id, "Alice clip", 3)
+    assert duplicate.media is not None
+    kept = _owned_by(db, bobs["id"])
+    assert (kept.owner_id, kept.is_standalone) == (bob.id, True)
+
+
+def test_a_deleted_case_keeps_another_analysts_source_as_their_standalone_source(db, make_user):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(bob, title="Bob clip", links=[{"url": "https://t.me/versions/35"}])
+    case = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Case",
+            "description": case_description()["description"],
+            "source_ids": [src["id"]],
+        },
+        headers=login_as(client, alice),
+    )
+    assert case.status_code == 201, case.text
+    db.query(Source).filter(Source.id == uuid.UUID(src["id"])).update({"is_standalone": False})
+    db.commit()
+
+    deleted = client.delete(f"/api/v1/cases/{case.json()['id']}", headers=login_as(client, alice))
+    client.cookies.clear()
+    assert deleted.status_code == 204
+
+    kept = _owned_by(db, src["id"])
+    assert (kept.owner_id, kept.is_standalone) == (bob.id, True)

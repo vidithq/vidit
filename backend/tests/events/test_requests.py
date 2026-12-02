@@ -370,7 +370,7 @@ def test_geolocate_fulfils_requested_and_transfers_ownership(db, author, second_
 
 def test_a_fulfiller_may_replace_the_requesters_sources(db, author, second_user, conflict):
     """The requester's sources are not locked at geolocate: the fulfiller's list replaces
-    them like any other field."""
+    them like any other field, and the requester keeps each one as a standalone source."""
     request = _make_request(db, author=author, source_url="https://requester.example/evidence")
     requester_source_id = request.sources[0].id
 
@@ -382,7 +382,9 @@ def test_a_fulfiller_may_replace_the_requesters_sources(db, author, second_user,
     assert source["id"] != str(requester_source_id)
 
     db.expire_all()
-    assert db.get(Source, requester_source_id) is None
+    kept = db.get(Source, requester_source_id)
+    assert kept is not None
+    assert (kept.owner_id, kept.is_standalone) == (author.id, True)
 
 
 def test_geolocate_fulfilled_event_leaves_requested_view(db, author, second_user, conflict):
