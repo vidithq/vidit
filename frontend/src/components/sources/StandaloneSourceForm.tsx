@@ -12,19 +12,23 @@ import {
   usePublishAction,
 } from "@/components/records/PublishActions";
 import { TitleField } from "@/components/records/TitleField";
+import { VersionNotePanel } from "@/components/records/VersionNotePanel";
 import { SourceEditor } from "@/components/sources/SourceEditor";
 import { sourcesBlockWrite, sourceDraftUpdaters } from "@/components/sources/SourcesField";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { Dialog } from "@/components/ui/Dialog";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { Item } from "@/components/ui/Item";
 import { PageShell } from "@/components/ui/PageShell";
+import { ToggleRow } from "@/components/ui/ToggleRow";
 import { WARNING_CALLOUT } from "@/components/ui/styles";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { countLabel, formatDate } from "@/lib/format";
 import { profileHref, sourceHref, submitHref } from "@/lib/routes";
 import {
   capturePositionInvalid,
@@ -36,6 +40,7 @@ import {
   probeStandaloneSource,
   SOURCE_TITLE_MAX_LEN,
   sourceDraftFromStandalone,
+  sourcesChanged,
   sourceWriteError,
   standaloneCreatePayload,
   standaloneUpdatePayload,
@@ -47,6 +52,30 @@ import {
 import type { Tag } from "@/types";
 
 const PROBE_DEBOUNCE_MS = 450;
+
+type MovableEvent = StandaloneSourceDetail["movable_events"][number];
+
+/** The events a save can move to the current version, as the move dialog holds them. */
+interface MoveChoice {
+  picked: string[];
+  note: string;
+  noteMissing: boolean;
+}
+
+/** Whether a save creates a version: it changes the content, which the graphic flag is not part
+ *  of. Mirrors backend events/sources.py::SourceContent; change both. */
+function changesContent(draft: SourceDraft, initial: StandaloneSourceDetail): boolean {
+  return sourcesChanged([initial], [{ ...draft, isGraphic: initial.is_graphic }]);
+}
+
+function movableDescription(event: MovableEvent): string {
+  return [
+    event.occurred_date ? formatDate(event.occurred_date) : null,
+    event.approval_count > 0 ? `approved by ${event.approval_count}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 function isProbeableUrl(url: string): boolean {
   try {
@@ -134,10 +163,15 @@ export function StandaloneSourceForm({
   const duplicateMatches =
     mode === "create" && probeResult.key === probeKey ? probeResult.matches : [];
 
-  const save = useMutation(
-    () => {
+  const [moving, setMoving] = useState<MoveChoice | null>(null);
+
+  const save = useMutation<StandaloneSourceDetail, [move?: { ids: string[]; note: string }]>(
+    (move) => {
       if (mode === "edit" && initial) {
-        return updateStandaloneSource(initial.id, standaloneUpdatePayload(draft, initial));
+        return updateStandaloneSource(initial.id, {
+          ...standaloneUpdatePayload(draft, initial),
+          ...(move && { move_event_ids: move.ids, version_note: move.note }),
+        });
       }
       return createStandaloneSource(standaloneCreatePayload(draft));
     },
@@ -178,7 +212,30 @@ export function StandaloneSourceForm({
     }
 
     setLinkInvalid(false);
+    if (
+      mode === "edit" &&
+      initial &&
+      initial.movable_events.length > 0 &&
+      changesContent(draft, initial)
+    ) {
+      setMoving({
+        picked: initial.movable_events.map((event) => event.id),
+        note: "",
+        noteMissing: false,
+      });
+      return;
+    }
     void save.run();
+  };
+
+  const saveAndMove = () => {
+    if (!moving || moving.picked.length === 0) return;
+    if (moving.note.trim() === "") {
+      setMoving({ ...moving, noteMissing: true });
+      return;
+    }
+    setMoving(null);
+    void save.run({ ids: moving.picked, note: moving.note });
   };
 
   const busy = save.loading || remove.loading;
@@ -329,6 +386,65 @@ export function StandaloneSourceForm({
             invalid={{ link: linkInvalid }}
           />
         </form>
+        {moving && initial && (
+          <Dialog
+            title={`This change creates version ${initial.next_version_no}`}
+            onClose={() => setMoving(null)}
+            showClose={false}
+            className="space-y-4"
+          >
+            <p className="text-neutral-300">Your published events that cite an earlier version:</p>
+            <div className="divide-y divide-neutral-800">
+              {initial.movable_events.map((event) => (
+                <ToggleRow
+                  key={event.id}
+                  variant="setting"
+                  label={event.title}
+                  description={movableDescription(event)}
+                  on={moving.picked.includes(event.id)}
+                  onToggle={() =>
+                    setMoving({
+                      ...moving,
+                      picked: moving.picked.includes(event.id)
+                        ? moving.picked.filter((id) => id !== event.id)
+                        : [...moving.picked, event.id],
+                    })
+                  }
+                  className="py-2"
+                />
+              ))}
+            </div>
+            <VersionNotePanel
+              note={moving.note}
+              setNote={(note) => setMoving({ ...moving, note, noteMissing: false })}
+              onSave={saveAndMove}
+            />
+            {moving.noteMissing && <FieldError alert>Add a version note.</FieldError>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button action="cancel" variant="ghost" onClick={() => setMoving(null)}>
+                Cancel
+              </Button>
+              <Button
+                action="save"
+                variant="secondary"
+                onClick={() => {
+                  setMoving(null);
+                  void save.run();
+                }}
+              >
+                Save without moving
+              </Button>
+              <Button
+                action="save"
+                variant="primary"
+                disabled={moving.picked.length === 0}
+                onClick={saveAndMove}
+              >
+                Save and move {countLabel(moving.picked.length, "event")}
+              </Button>
+            </div>
+          </Dialog>
+        )}
       </PageShell>
     </>
   );

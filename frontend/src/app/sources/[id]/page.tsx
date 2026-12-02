@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { CopyButton } from "@/components/ui/CopyButton";
-import { DetailRow } from "@/components/ui/DetailRow";
+import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
 import { IconLink } from "@/components/ui/IconLink";
 import { Item } from "@/components/ui/Item";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
@@ -24,7 +24,7 @@ import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
-import { formatDate } from "@/lib/format";
+import { countLabel, formatDate } from "@/lib/format";
 import { downloadSourceOsa } from "@/lib/osa";
 import { sourceEditHref, sourceHref } from "@/lib/routes";
 import {
@@ -33,6 +33,11 @@ import {
 } from "@/lib/sources";
 
 const CITED_PREVIEW_LIMIT = 5;
+
+function citedBy(count: number): string {
+  if (count === 0) return "No events cite it";
+  return `${countLabel(count, "event")} ${count === 1 ? "cites" : "cite"} it`;
+}
 
 export default function SourcePage() {
   const params = useParams();
@@ -155,6 +160,29 @@ export default function SourcePage() {
         )}
       </section>
 
+      {!source.head_id && source.versions.length > 1 && (
+        <section>
+          <SectionEyebrow title="Versions" />
+          <DetailCard>
+            {source.versions.map((version) => (
+              <DetailRow key={version.id} label={`Version ${version.version_no}`} align="center">
+                <span className="flex flex-wrap items-center justify-end gap-2 text-sm text-neutral-200">
+                  <span>{formatDate(version.updated_at)}</span>
+                  <span className="text-neutral-500">{citedBy(version.event_citation_count)}</span>
+                  {version.id === source.id ? (
+                    <Pill tone="neutral">Current version</Pill>
+                  ) : (
+                    <Link href={sourceHref(version.id)} className={TEXT_LINK}>
+                      View
+                    </Link>
+                  )}
+                </span>
+              </DetailRow>
+            ))}
+          </DetailCard>
+        </section>
+      )}
+
       {source.matching_copies.length > 0 && (
         <section>
           <SectionEyebrow title={`Matching copies (${source.matching_copies.length})`} />
@@ -189,6 +217,9 @@ export default function SourcePage() {
           <Pill tone="neutral" icon={<Link2 size={11} />}>
             Source
           </Pill>
+          {!source.head_id && source.version_no > 1 && (
+            <Pill tone="neutral">Version {source.version_no}</Pill>
+          )}
         </span>
       }
       stickyActions={actions}

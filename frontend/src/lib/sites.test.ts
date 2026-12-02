@@ -71,6 +71,7 @@ function source(id: string, capturedAt: string, createdAt: string): SiteSource {
     warnings: [],
     version_no: 1,
     head_id: null,
+    current_version_no: null,
     provider: null,
     author: null,
     note: null,

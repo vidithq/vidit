@@ -161,6 +161,7 @@ export const EVENT: EventDetail = {
       warnings: [],
       version_no: 1,
       head_id: null,
+      current_version_no: null,
     },
   ],
   thumbnail: {
@@ -631,6 +632,7 @@ const SITE_SOURCES: SiteSource[] = ["2025-03-10", "2025-11-14", "2026-06-18"].ma
   warnings: [],
   version_no: 1,
   head_id: null,
+  current_version_no: null,
   provider: {
     id: "copernicus_browser",
     name: "Copernicus Browser",

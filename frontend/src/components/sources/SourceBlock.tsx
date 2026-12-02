@@ -163,6 +163,20 @@ export function SourceBlock({
   );
 }
 
+/** On a reading surface, a source that cites an earlier version: its version, and the current
+ *  version, which links to that version's page. Null on a current version. */
+export function sourceVersionPills(source: Source): ReactNode {
+  if (!source.head_id || source.current_version_no === null) return null;
+  return (
+    <>
+      <Pill tone="neutral">Version {source.version_no}</Pill>
+      <Link href={sourceHref(source.head_id)} className="inline-flex rounded-full">
+        <Pill tone="warning">Version {source.current_version_no} available</Pill>
+      </Link>
+    </>
+  );
+}
+
 /** A source card's header: its title (or editable title field), then its controls at the right
  *  end. A source block and a source editor share it. */
 export function SourceHeader({

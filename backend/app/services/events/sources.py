@@ -83,6 +83,7 @@ SOURCE_RELATIONS = (
     selectinload(Source.links),
     selectinload(Source.tags),
     selectinload(Source.media),
+    selectinload(Source.head),
 )
 
 
@@ -114,7 +115,8 @@ class SourceContent:
     """What one version of a source holds, read off its row. Two reads of one row compare equal
     exactly when no write changed its content between them.
 
-    The graphic flag and the takedown are absent: both apply to every version of a source."""
+    The graphic flag and the takedown are absent: both apply to every version of a source.
+    Mirrored by frontend ``StandaloneSourceForm.tsx::changesContent``; change both."""
 
     title: str
     capture_device: CaptureDevice | None
@@ -760,8 +762,8 @@ def _action_for(
         return "keep"
     if origin.head_id is not None:
         raise SourceVersionSupersededError(
-            "This event cites a superseded version of this source, which cannot be edited. "
-            "Remove it and attach the source again to cite its current version."
+            "This event cites an earlier version of this source, which cannot be edited. "
+            "Use its current version to edit it."
         )
     return "copy" if origin.id in foreign_shared else "write"
 
@@ -1154,6 +1156,7 @@ def build_source_read(source: Source, *, role: SourceRole | None = None) -> Sour
         ),
         version_no=source.version_no,
         head_id=source.head_id,
+        current_version_no=source.head.version_no if source.head is not None else None,
     )
 
 

@@ -1,12 +1,20 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.models.source import SOURCE_TITLE_MAX_LENGTH, CaptureDevice
+from app.schemas import blank_is_none
 from app.schemas.case import CaseRead
-from app.schemas.event import EventList
+from app.schemas.event import VERSION_NOTE_MAX_LENGTH, EventList
 from app.schemas.media import MediaRead
 from app.schemas.osa import UtcDatetime
 from app.schemas.source import (
@@ -55,6 +63,13 @@ class StandaloneSourceUpdate(BaseModel):
     tag_ids: list[uuid.UUID] | None = Field(default=None, max_length=LIST_PARSE_CEILING)
     upload_id: uuid.UUID | None = None
     remove_media: bool = False
+    # Published events of yours that cite an earlier version of this source once the write is
+    # applied: each moves to the current version and files an event version with
+    # ``version_note``, which is then required.
+    move_event_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    version_note: str | None = Field(None, max_length=VERSION_NOTE_MAX_LENGTH)
+
+    _blank_note_is_none = field_validator("version_note")(blank_is_none)
 
     @model_validator(mode="after")
     def _media_mutation_exclusive(self) -> "StandaloneSourceUpdate":
@@ -100,6 +115,28 @@ class StandaloneSourceListResponse(BaseModel):
     total: int
 
 
+class SourceVersionRead(BaseModel):
+    """One version of a source: its head or an earlier version."""
+
+    id: uuid.UUID
+    version_no: int
+    # When this version's content was saved.
+    updated_at: datetime
+    # Events citing this version that the reader can see.
+    event_citation_count: int
+
+
+class MovableEventRead(BaseModel):
+    """A published event of the source's owner that cites the source, which a source edit can
+    move to the current version (``StandaloneSourceUpdate.move_event_ids``)."""
+
+    id: uuid.UUID
+    title: str
+    occurred_date: date | None
+    # Approvals of the event's live version.
+    approval_count: int
+
+
 class StandaloneSourceDetail(StandaloneSourceListItem):
     """Full source page payload for ``GET /sources/{source_id}``."""
 
@@ -108,6 +145,13 @@ class StandaloneSourceDetail(StandaloneSourceListItem):
     cited_events: list[EventList]
     cited_cases: list[CaseRead]
     matching_copies: list[MatchingSourceCopyRead]
+    # Every version of the source, newest first.
+    versions: list[SourceVersionRead]
+    # The version a write to the content creates: ``version_no`` + 1 while a published event
+    # cites the head, else ``version_no``.
+    next_version_no: int
+    # Empty unless the reader can edit the source.
+    movable_events: list[MovableEventRead]
 
 
 class SourceProbeRequest(BaseModel):

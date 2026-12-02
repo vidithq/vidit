@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { TAPPABLE_HOVER } from "@/components/ui/styles";
-import { SourceBlock, SourceBlocks } from "./SourceBlock";
+import { SourceBlock, SourceBlocks, sourceVersionPills } from "./SourceBlock";
 import { source } from "@/test/eventDetail";
 import { SOURCE_FIELDS, type Source } from "@/lib/sources";
 
@@ -380,5 +380,21 @@ describe("SourceBlocks", () => {
     const row = screen.getByRole("region", { name: "Sources" });
     expect(within(row).getAllByRole("region", { name: /^Source \d$/ })).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Next source" })).toBeInTheDocument();
+  });
+});
+
+describe("sourceVersionPills", () => {
+  it("names an earlier version and links the current one", () => {
+    render(<>{sourceVersionPills(source({ head_id: "head", version_no: 1, current_version_no: 3 }))}</>);
+
+    expect(screen.getByText("Version 1")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Version 3 available" })).toHaveAttribute(
+      "href",
+      "/sources/head",
+    );
+  });
+
+  it("marks nothing on a current version", () => {
+    expect(sourceVersionPills(source({ version_no: 2 }))).toBeNull();
   });
 });

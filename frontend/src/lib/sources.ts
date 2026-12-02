@@ -211,6 +211,9 @@ export interface SourceDraft {
   links: LinkDraft[];
   tagIds: string[];
   file: SourceFile | null;
+  /** The earlier version a stored source cites: the form shows it read-only until the analyst
+   *  swaps it for the current version (`currentVersionDraft`). */
+  pinned?: Source | null;
 }
 
 let keyCounter = 0;
@@ -304,6 +307,20 @@ export function sourceDraftFrom(source: Source): SourceDraft {
     graphicLocked: source.is_graphic,
     links: source.links.length > 0 ? linkDraftsOf(source.links) : [blankLink()],
     file: source.media ? { state: "stored", media: source.media } : null,
+    pinned: source.head_id ? source : null,
+  };
+}
+
+/** A pinned editor swapped for the current version of its source, which the write attaches in
+ *  the same place with the same role. */
+export function currentVersionDraft(
+  draft: SourceDraft,
+  current: StandaloneSourceDetail,
+  currentUsername: string | null,
+): SourceDraft {
+  return {
+    ...sourceDraftFromExisting(current, draft.role, currentUsername),
+    key: draft.key,
   };
 }
 
@@ -322,7 +339,7 @@ export function sourceDraftFromExisting(
     | "media"
     | "owner"
   >,
-  role: SourceRole,
+  role: SourceRole | null,
   currentUsername: string | null = null,
 ): SourceDraft {
   const isOwn = Boolean(currentUsername && source.owner.username === currentUsername);
@@ -695,6 +712,10 @@ export function updateStandaloneSource(
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+}
+
+export function getStandaloneSource(id: string): Promise<StandaloneSourceDetail> {
+  return apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(id)}`);
 }
 
 export function deleteStandaloneSource(id: string): Promise<void> {

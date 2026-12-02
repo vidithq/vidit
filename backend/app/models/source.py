@@ -129,6 +129,7 @@ class Source(Base):
     cases = relationship("Case", secondary="case_sources", back_populates="sources", viewonly=True)
     author = relationship("User", foreign_keys=[author_id])
     owner = relationship("User", foreign_keys=[owner_id])
+    head = relationship("Source", remote_side=[id], foreign_keys=[head_id], viewonly=True)
     links = relationship(
         "SourceLink",
         back_populates="source",

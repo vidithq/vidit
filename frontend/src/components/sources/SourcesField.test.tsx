@@ -9,6 +9,7 @@ const upload = vi.hoisted(() => vi.fn());
 const importFile = vi.hoisted(() => vi.fn());
 const copyProof = vi.hoisted(() => vi.fn());
 const listSourcesMock = vi.hoisted(() => vi.fn());
+const getSourceMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/sources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sources")>()),
@@ -16,10 +17,11 @@ vi.mock("@/lib/sources", async (importOriginal) => ({
   importSourceFile: importFile,
   stageProofImage: copyProof,
   listSources: listSourcesMock,
+  getStandaloneSource: getSourceMock,
 }));
 
-import { newSourceDraft } from "@/lib/sources";
-import { BOB, OWNER, standaloneSourceItem } from "@/test/eventDetail";
+import { newSourceDraft, sourceDraftFrom } from "@/lib/sources";
+import { BOB, OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
 import { tinyGif } from "@/test/gif";
 import { pastedSnapshotRefused, sourcesBlockWrite, SourcesField } from "./SourcesField";
 
@@ -436,5 +438,44 @@ describe("pastedSnapshotRefused", () => {
     ];
     expect(pastedSnapshotRefused(pasted("https://evil.example/x"))).toBe(true);
     expect(pastedSnapshotRefused(pasted("https://archive.ph/abcde"))).toBe(false);
+  });
+});
+
+describe("SourcesField with a source pinned to an earlier version", () => {
+  const pinned = source({
+    id: "v1",
+    title: "Clip",
+    role: "indirect",
+    head_id: "head",
+    version_no: 1,
+    current_version_no: 2,
+  });
+
+  it("shows the earlier version read-only and swaps it for the current version in place", async () => {
+    getSourceMock.mockResolvedValue({
+      ...standaloneSourceItem({ id: "head", title: "Clip, corrected", owner: OWNER }),
+      can_edit: true,
+      can_delete: false,
+      cited_events: [],
+      cited_cases: [],
+      matching_copies: [],
+      versions: [],
+      next_version_no: 2,
+      movable_events: [],
+    });
+    const first = withUrl("https://t.me/channel/1");
+    render(<Host initial={[first, sourceDraftFrom(pinned)]} currentUsername={OWNER.username} />);
+
+    expect(screen.getByText("This event cites version 1. Version 2 is current.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Source 2 title" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Use version 2" }));
+
+    await waitFor(() => expect(seen.current[1].sourceId).toBe("head"));
+    expect(getSourceMock).toHaveBeenCalledWith("head");
+    expect(seen.current[1]).toMatchObject({ id: null, role: "indirect", title: "Clip, corrected" });
+    expect(seen.current[1].pinned).toBeUndefined();
+    expect(screen.getByRole("textbox", { name: "Source 2 title" })).toHaveValue("Clip, corrected");
+    expect(screen.queryByText(/This event cites version 1/)).toBeNull();
   });
 });

@@ -12,7 +12,8 @@ export function VersionNotePanel({
 }: {
   note: string;
   setNote: (note: string) => void;
-  saveLabel: string;
+  /** Omitted when the caller holds the save buttons; Enter still saves. */
+  saveLabel?: string;
   onSave: () => void;
 }) {
   return (
@@ -39,11 +40,13 @@ export function VersionNotePanel({
           autoFocus
         />
       </div>
-      <div className="flex justify-end">
-        <Button action="save" variant="primary" onClick={onSave}>
-          {saveLabel}
-        </Button>
-      </div>
+      {saveLabel && (
+        <div className="flex justify-end">
+          <Button action="save" variant="primary" onClick={onSave}>
+            {saveLabel}
+          </Button>
+        </div>
+      )}
     </>
   );
 }

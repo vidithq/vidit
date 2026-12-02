@@ -45,6 +45,9 @@ function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSour
     can_delete: true,
     cited_events: [],
     cited_cases: [],
+    versions: [{ id: "src-1", version_no: 1, updated_at: "2026-05-09T08:00:00Z", event_citation_count: 0 }],
+    next_version_no: 1,
+    movable_events: [],
     matching_copies: [
       {
         id: "src-2",
@@ -159,5 +162,43 @@ describe("SourcePage", () => {
       "/sources/src-head",
     );
     expect(screen.queryByRole("link", { name: "Edit this source" })).toBeNull();
+  });
+
+  it("lists the versions of a source, newest first, with the events citing each", () => {
+    useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
+    useApiResource.mockReturnValue({
+      data: detail({
+        version_no: 3,
+        versions: [
+          { id: "src-1", version_no: 3, updated_at: "2026-07-02T08:00:00Z", event_citation_count: 0 },
+          { id: "src-v2", version_no: 2, updated_at: "2026-06-02T08:00:00Z", event_citation_count: 1 },
+          { id: "src-v1", version_no: 1, updated_at: "2026-05-09T08:00:00Z", event_citation_count: 2 },
+        ],
+      }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    expect(screen.getAllByText("Version 3")).toHaveLength(2);
+    expect(screen.getByText("Current version")).toBeInTheDocument();
+    expect(screen.getByText("No events cite it")).toBeInTheDocument();
+    expect(screen.getByText("1 event cites it")).toBeInTheDocument();
+    expect(screen.getByText("2 events cite it")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "View" }).map((a) => a.getAttribute("href"))).toEqual([
+      "/sources/src-v2",
+      "/sources/src-v1",
+    ]);
+  });
+
+  it("shows no versions section on a source with one version", () => {
+    useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
+    useApiResource.mockReturnValue({ data: detail(), error: null, refetch: vi.fn() });
+
+    render(<SourcePage />);
+
+    expect(screen.queryByText("Versions")).toBeNull();
+    expect(screen.queryByText("Version 1")).toBeNull();
   });
 });

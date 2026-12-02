@@ -11,7 +11,8 @@ from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.urls import normalised_host
-from app.errors import CodedError, NotAuthenticatedError
+from app.errors import CodedError, EventNotFoundError, NotAuthenticatedError
+from app.models.approval import EventApproval
 from app.models.case import Case, CaseSource
 from app.models.event import STATUS_GEOLOCATED, STATUS_REQUESTED, Event
 from app.models.media import Media
@@ -22,8 +23,10 @@ from app.models.user import User
 from app.schemas.source import SourceCreate
 from app.schemas.standalone_source import (
     MatchingSourceCopyRead,
+    MovableEventRead,
     SourceProbeRead,
     SourceProbeRequest,
+    SourceVersionRead,
     StandaloneSourceCreate,
     StandaloneSourceDetail,
     StandaloneSourceListItem,
@@ -31,7 +34,8 @@ from app.schemas.standalone_source import (
     StandaloneSourceUpdate,
 )
 from app.schemas.user import AuthorRef
-from app.services import uploads
+from app.services import uploads, versions
+from app.services.approvals import _reviewer_shown
 from app.services.case_reads import (
     build_case_reads,
     version_ids,
@@ -40,7 +44,11 @@ from app.services.case_reads import (
 )
 from app.services.event_filters import credited_to, owner_username_matches, visible_events
 from app.services.events.coordinates import _optional_point
-from app.services.events.errors import SourceLinkRequiredError, SourceVersionSupersededError
+from app.services.events.errors import (
+    EventStateError,
+    SourceLinkRequiredError,
+    SourceVersionSupersededError,
+)
 from app.services.events.queries import CARD_LOADS, SOURCE_RELATIONS, build_event_list
 from app.services.events.sources import (
     _attach_file,
@@ -48,6 +56,7 @@ from app.services.events.sources import (
     _link_rows,
     build_source_read,
     create_standalone_source,
+    delete_orphan_sources,
     keep_cited_version,
     read_content,
     set_graphic,
@@ -74,6 +83,20 @@ class StandaloneSourceNotFoundError(CodedError):
 
 class SourceInUseError(CodedError):
     code = "source_in_use"
+    status_code = 409
+
+
+class VersionNoteRequiredError(CodedError):
+    """A source write that moves events files a version of each, which carries the note."""
+
+    code = "version_note_required"
+    status_code = 400
+
+
+class SourceVersionNotCitedError(CodedError):
+    """An event to move cites no earlier version of the source once the write is applied."""
+
+    code = "source_version_not_cited"
     status_code = 409
 
 
@@ -344,6 +367,23 @@ def build_source_detail(
     )
     can_edit = viewer is not None and source.owner_id == viewer.id and source.head_id is None
     can_delete = can_edit and not _has_live_event_citation(db, source.id)
+    head_id = source.head_id or source.id
+    rows = sorted(source_versions(db, source), key=lambda row: row.version_no, reverse=True)
+    counts = {
+        source_id: int(count)
+        for source_id, count in db.query(EventSource.source_id, func.count(EventSource.event_id))
+        .join(Event, Event.id == EventSource.event_id)
+        .filter(EventSource.source_id.in_([row.id for row in rows]), _visible_event_filter(viewer))
+        .group_by(EventSource.source_id)
+    }
+    head_cited = db.query(
+        exists().where(
+            EventSource.source_id == head_id,
+            EventSource.event_id == Event.id,
+            Event.version_no > 0,
+        )
+    ).scalar()
+    head_version_no = next(row.version_no for row in rows if row.id == head_id)
     return StandaloneSourceDetail(
         **item.model_dump(),
         can_edit=can_edit,
@@ -351,7 +391,54 @@ def build_source_detail(
         cited_events=[build_event_list(ev) for ev in cited_event_rows],
         cited_cases=build_case_reads(db, cited_case_rows, viewer=viewer),
         matching_copies=matches,
+        versions=[
+            SourceVersionRead(
+                id=row.id,
+                version_no=row.version_no,
+                updated_at=row.updated_at,
+                event_citation_count=counts.get(row.id, 0),
+            )
+            for row in rows
+        ],
+        next_version_no=head_version_no + 1 if head_cited else head_version_no,
+        movable_events=_movable_events(db, source, owner=viewer) if can_edit and viewer else [],
     )
+
+
+def _movable_events(db: Session, head: Source, *, owner: User) -> list[MovableEventRead]:
+    events = (
+        db.query(Event)
+        .filter(
+            Event.id.in_(
+                select(EventSource.event_id).where(EventSource.source_id.in_(version_ids(head.id)))
+            ),
+            Event.owner_id == owner.id,
+            Event.status == STATUS_GEOLOCATED,
+            *visible_events(),
+        )
+        .order_by(Event.occurred_date.desc().nulls_last(), Event.created_at.desc())
+        .all()
+    )
+    approvals = {
+        event_id: int(count)
+        for event_id, count in db.query(EventApproval.event_id, func.count(EventApproval.id))
+        .join(
+            Event,
+            and_(Event.id == EventApproval.event_id, Event.version_no == EventApproval.version_no),
+        )
+        .outerjoin(User, User.id == EventApproval.reviewer_id)
+        .filter(EventApproval.event_id.in_([event.id for event in events]), _reviewer_shown())
+        .group_by(EventApproval.event_id)
+    }
+    return [
+        MovableEventRead(
+            id=event.id,
+            title=event.title,
+            occurred_date=event.occurred_date,
+            approval_count=approvals.get(event.id, 0),
+        )
+        for event in events
+    ]
 
 
 def create_source(
@@ -505,10 +592,18 @@ def update_source(
     user: User,
 ) -> StandaloneSourceDetail:
     """Update fields, links, tags, or media on a non-site source owned by ``user``. Published
-    events that cite it keep the content they cite (``keep_cited_version``)."""
+    events that cite it keep the content they cite (``keep_cited_version``), except those
+    ``move_event_ids`` names, which move to the current version."""
+    move_ids = list(dict.fromkeys(body.move_event_ids))
+    if move_ids and body.version_note is None:
+        raise VersionNoteRequiredError("Add a version note for the events that move.")
     # Events lock before sources, as in ``osa/importing``: the write may repoint these events.
     citing = select(EventSource.event_id).where(EventSource.source_id == source_id)
-    lock_row(db, Event, Event.id.in_(citing), Event.version_no > 0).order_by(Event.id).all()
+    lock_row(
+        db,
+        Event,
+        or_(and_(Event.id.in_(citing), Event.version_no > 0), Event.id.in_(move_ids)),
+    ).order_by(Event.id).all()
     source = _lock_owned_source(db, source_id=source_id, user=user)
     before = read_content(source)
     fields = body.model_fields_set
@@ -575,10 +670,63 @@ def update_source(
     if "is_graphic" in fields and body.is_graphic:
         set_graphic(db, source, True)
     keep_cited_version(db, source, before)
+    if move_ids:
+        removed.extend(_move_to_head(db, source, move_ids, note=body.version_note, user=user))
     db.commit()
     if removed:
         sweep_unreferenced(db, removed, context=f"source {source_id} update")
     return build_source_detail(db, _reload_source(db, source_id), viewer=user)
+
+
+def _move_to_head(
+    db: Session, head: Source, event_ids: list[uuid.UUID], *, note: str | None, user: User
+) -> list[StoredObject]:
+    """Point each event at ``head`` in place of the earlier version it cites, with the same role
+    and position, filing an event version as an event edit does. Returns the files of the
+    earlier versions no event cites any more."""
+    events = {
+        event.id: event
+        for event in db.query(Event).filter(Event.id.in_(event_ids), *visible_events())
+    }
+    earlier = {
+        link.event_id: link
+        for link in db.query(EventSource)
+        .join(Source, Source.id == EventSource.source_id)
+        .filter(EventSource.event_id.in_(event_ids), Source.head_id == head.id)
+    }
+    cites_head = set(
+        db.scalars(
+            select(EventSource.event_id).where(
+                EventSource.source_id == head.id, EventSource.event_id.in_(event_ids)
+            )
+        )
+    )
+    for event_id in event_ids:
+        event = events.get(event_id)
+        if event is None:
+            raise EventNotFoundError("Event not found")
+        ensure_owner(event, user)
+        if event.status != STATUS_GEOLOCATED:
+            raise EventStateError("Only a published event moves to the current version")
+        if event_id not in earlier or event_id in cites_head:
+            raise SourceVersionNotCitedError("This event cites no earlier version of this source.")
+    files = media_objects(
+        link.source.media for link in earlier.values() if link.source.media is not None
+    )
+    for event_id in event_ids:
+        event, link = events[event_id], earlier[event_id]
+        versions.file_version(db, geo=event, edited_by=user, note=note)
+        db.add(
+            EventSource(
+                event_id=event_id, source_id=head.id, role=link.role, position=link.position
+            )
+        )
+        db.delete(link)
+    db.flush()
+    db.expire(head, ["event_sources", "events"])
+    for event in events.values():
+        db.expire(event, ["event_sources", "sources"])
+    return files + delete_orphan_sources(db, [link.source_id for link in earlier.values()])
 
 
 def delete_source(db: Session, *, source_id: uuid.UUID, user: User) -> None:

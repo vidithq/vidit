@@ -259,6 +259,7 @@ function snapshotSource(
     warnings: [],
     version_no: 1,
     head_id: null,
+    current_version_no: null,
   };
 }
 

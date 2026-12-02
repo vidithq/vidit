@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { push } from "@/test/navigationStub";
@@ -33,6 +33,9 @@ const SAVED: StandaloneSourceDetail = {
   cited_events: [],
   cited_cases: [],
   matching_copies: [],
+  versions: [{ id: "src-new", version_no: 1, updated_at: "2026-05-09T08:00:00Z", event_citation_count: 0 }],
+  next_version_no: 1,
+  movable_events: [],
 };
 
 beforeEach(() => {
@@ -165,5 +168,73 @@ describe("StandaloneSourceForm", () => {
       await screen.findByText("Remove this source from its events before deleting it."),
     ).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  describe("when published events cite the source", () => {
+    const CITED: StandaloneSourceDetail = {
+      ...SAVED,
+      role: null,
+      version_no: 2,
+      next_version_no: 3,
+      movable_events: [
+        { id: "ev-1", title: "Strike on the depot", occurred_date: "2026-06-01", approval_count: 2 },
+        { id: "ev-2", title: "Fire at the port", occurred_date: null, approval_count: 0 },
+      ],
+    };
+
+    const patchBody = () => {
+      const call = apiFetch.mock.calls.find(([, init]) => init?.method === "PATCH");
+      return JSON.parse(call![1].body as string);
+    };
+
+    it("asks which events move before a save that creates a version", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      const dialog = screen.getByRole("dialog", { name: "This change creates version 3" });
+      expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", expect.anything());
+      expect(within(dialog).getByRole("switch", { name: "Strike on the depot" })).toBeChecked();
+      expect(within(dialog).getByText("1 Jun 2026 · approved by 2")).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole("switch", { name: "Fire at the port" }));
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save and move 1 event" }));
+      expect(within(dialog).getByText("Add a version note.")).toBeInTheDocument();
+
+      fireEvent.change(within(dialog).getByLabelText("Version note"), {
+        target: { value: "Fixed the title" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save and move 1 event" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(patchBody()).toMatchObject({
+        title: "Corrected",
+        move_event_ids: ["ev-1"],
+        version_note: "Fixed the title",
+      });
+    });
+
+    it("saves without moving, and disables the move once no event is picked", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      const dialog = screen.getByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("switch", { name: "Strike on the depot" }));
+      fireEvent.click(within(dialog).getByRole("switch", { name: "Fire at the port" }));
+      expect(within(dialog).getByRole("button", { name: "Save and move 0 events" })).toBeDisabled();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save without moving" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(patchBody()).not.toHaveProperty("move_event_ids");
+    });
+
+    it("saves at once when the content stays the same", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 });

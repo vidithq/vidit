@@ -164,6 +164,8 @@ class SourceRead(BaseModel):
     # NULL on a head, which holds the latest version. Set on a superseded version, which a
     # published event still cites and no write changes.
     head_id: uuid.UUID | None
+    # The head's ``version_no``, set with ``head_id``.
+    current_version_no: int | None
 
 
 class UploadRead(BaseModel):

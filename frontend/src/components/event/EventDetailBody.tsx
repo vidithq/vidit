@@ -12,7 +12,7 @@ import { RECORD_SECTIONS, type RecordSlot } from "@/components/records/SectionHe
 import { eventHref } from "@/lib/routes";
 import { OriginBadge } from "@/components/event/OriginBadge";
 import { StatusBadge } from "@/components/event/StatusBadge";
-import { SourceBlocks } from "@/components/sources/SourceBlock";
+import { SourceBlocks, sourceVersionPills } from "@/components/sources/SourceBlock";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Card } from "@/components/ui/Card";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
@@ -68,7 +68,13 @@ export function eventPanelContent(geo: EventDetail): MapPanelContent {
  */
 export function eventPageSlots(geo: EventDetail, location?: RecordSlot | null): EventLayoutSlots {
   return {
-    sources: <SourceBlocks sources={geo.sources} alt={geo.title} />,
+    sources: (
+      <SourceBlocks
+        sources={geo.sources}
+        alt={geo.title}
+        extras={(source) => ({ actions: sourceVersionPills(source) })}
+      />
+    ),
     proof: omitEmptyRequestProof(geo) ? null : { content: <ProofBlock geo={geo} compact={false} /> },
     details: { content: <DetailRows geo={geo} compact={false} /> },
     location,

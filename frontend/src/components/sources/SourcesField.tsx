@@ -1,20 +1,25 @@
 "use client";
 
-import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { MoveLeft, MoveRight } from "lucide-react";
 
+import { SourceBlock } from "@/components/sources/SourceBlock";
 import { SourceEditor, type SourceEditorInvalid } from "@/components/sources/SourceEditor";
 import { SourcePickerPopover } from "@/components/sources/SourcePickerPopover";
 import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Button } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import type { HorizontalScrollerHandle } from "@/components/ui/HorizontalScroller";
 import { isSnapshotUrl, SNAPSHOT_HINT } from "@/components/sources/ArchivedCopies";
 import { useOptionalAuth } from "@/contexts/AuthContext";
+import { useMutation } from "@/hooks/useMutation";
 import type { MissingFieldKey } from "@/lib/eventMeta";
 import {
+  currentVersionDraft,
   draftUrls,
   fileRunning,
+  getStandaloneSource,
   holdsFile,
   importSourceFile,
   isEvidenceRole,
@@ -30,8 +35,10 @@ import {
   UPLOADS_RUNNING_MESSAGE,
   type LinkPost,
   type ProofImages,
+  type Source,
   type SourceDraft,
   type SourceFile,
+  type StandaloneSourceDetail,
   type StandaloneSourceListItem,
   type Upload,
 } from "@/lib/sources";
@@ -192,46 +199,65 @@ export function SourcesField({
         </>
       }
     >
-      {sources.map((draft, index) => (
-        <SourceEditor
-          key={draft.key}
-          draft={draft}
-          index={index}
-          update={update(draft.key)}
-          onPickFile={(file) => void pickFile(draft.key)(file)}
-          onImportLink={(post) => void importLink(draft.key)(post)}
-          proofImages={proofImagesFor(draft, sources, proofImages)}
-          onCopyProofImage={(url) =>
-            proofImages && void copyProofImage(draft.key, proofImages.eventId)(url)
-          }
-          tags={tags}
-          setTags={setTags}
-          suggestedTags={suggestedTags}
-          invalid={sourceGaps(draft, invalidKeys)}
-          actions={
-            sources.length > 1 && (
-              <>
-                <MoveSource
-                  draftKey={draft.key}
-                  index={index}
-                  step={-1}
-                  disabled={index === 0}
-                  onMove={() => move(index, -1)}
-                />
-                <MoveSource
-                  draftKey={draft.key}
-                  index={index}
-                  step={1}
-                  disabled={index === sources.length - 1}
-                  onMove={() => move(index, 1)}
-                />
-                <RemoveSource index={index} onRemove={() => remove(index)} />
-              </>
-            )
-          }
-          wide={sources.length === 1}
-        />
-      ))}
+      {sources.map((draft, index) => {
+        const actions = sources.length > 1 && (
+          <>
+            <MoveSource
+              draftKey={draft.key}
+              index={index}
+              step={-1}
+              disabled={index === 0}
+              onMove={() => move(index, -1)}
+            />
+            <MoveSource
+              draftKey={draft.key}
+              index={index}
+              step={1}
+              disabled={index === sources.length - 1}
+              onMove={() => move(index, 1)}
+            />
+            <RemoveSource index={index} onRemove={() => remove(index)} />
+          </>
+        );
+        if (draft.pinned) {
+          return (
+            <PinnedSource
+              key={draft.key}
+              source={draft.pinned}
+              index={index}
+              actions={actions}
+              wide={sources.length === 1}
+              onSwap={(current) =>
+                setSources((prev) =>
+                  prev.map((d) =>
+                    d.key === draft.key ? currentVersionDraft(d, current, resolvedUsername) : d,
+                  ),
+                )
+              }
+            />
+          );
+        }
+        return (
+          <SourceEditor
+            key={draft.key}
+            draft={draft}
+            index={index}
+            update={update(draft.key)}
+            onPickFile={(file) => void pickFile(draft.key)(file)}
+            onImportLink={(post) => void importLink(draft.key)(post)}
+            proofImages={proofImagesFor(draft, sources, proofImages)}
+            onCopyProofImage={(url) =>
+              proofImages && void copyProofImage(draft.key, proofImages.eventId)(url)
+            }
+            tags={tags}
+            setTags={setTags}
+            suggestedTags={suggestedTags}
+            invalid={sourceGaps(draft, invalidKeys)}
+            actions={actions}
+            wide={sources.length === 1}
+          />
+        );
+      })}
     </SourcesRow>
   );
 }
@@ -379,6 +405,55 @@ function MoveSource({
     >
       <Icon size={14} />
     </Button>
+  );
+}
+
+/** A stored source that cites an earlier version: read-only, with the swap to the current version,
+ *  which loads that version and puts it in this place with the same role. */
+function PinnedSource({
+  source,
+  index,
+  actions,
+  wide,
+  onSwap,
+}: {
+  source: Source;
+  index: number;
+  actions: ReactNode;
+  wide: boolean;
+  onSwap: (current: StandaloneSourceDetail) => void;
+}) {
+  const swap = useMutation(() => getStandaloneSource(source.head_id ?? source.id), {
+    fallback: "Failed to load the current version.",
+    onSuccess: onSwap,
+  });
+  const current = source.current_version_no;
+  return (
+    <div className="space-y-2">
+      <Callout className="space-y-2">
+        <p>
+          This event cites version {source.version_no}. Version {current} is current.
+        </p>
+        <Button
+          action="continue"
+          variant="secondary"
+          disabled={swap.loading}
+          onClick={() => void swap.run()}
+        >
+          Use version {current}
+        </Button>
+        {swap.error && <FieldError alert>{swap.error}</FieldError>}
+      </Callout>
+      <SourceBlock
+        source={source}
+        index={index}
+        alt={sourceName(index)}
+        wide={wide}
+        hideExport
+        linkToSource={false}
+        actions={actions}
+      />
+    </div>
   );
 }
 
