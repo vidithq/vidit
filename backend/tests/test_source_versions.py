@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.database import engine
 from app.models.case import CaseSource
-from app.models.event import STATUS_DETECTED, Event, EventVersion
+from app.models.event import STATUS_DETECTED, Event, EventGeolocator, EventVersion
 from app.models.media import Media
 from app.models.notification import Notification
 from app.models.source import EventSource, Source, SourceLink
@@ -1433,6 +1433,46 @@ def test_a_hard_deleted_account_leaves_each_citing_analyst_a_duplicate(
     assert (kept["owner"]["username"], kept["title"]) == (bob.username, "Alice clip")
     [shelved] = db.query(CaseSource).filter(CaseSource.case_id == case_id).all()
     assert _owned_by(db, str(shelved.source_id)).owner_id == carol.id
+
+
+def test_a_soft_deleted_account_leaves_each_citing_analyst_a_source_they_maintain(
+    db, make_user, admin_user, conflict
+):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    carol = make_user("vercarol")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/35"}])
+    shared = _publish(alice, conflict, [_attach(src)], title="Shared")
+    db.add(
+        EventGeolocator(
+            event_id=uuid.UUID(shared["id"]),
+            user_id=bob.id,
+            state="active",
+            joined_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+    cited = _publish(carol, conflict, [_attach(src)], title="Carol's")
+
+    resp = client.delete(f"/api/v1/admin/users/{alice.id}", headers=login_as(client, admin_user))
+    client.cookies.clear()
+    assert resp.status_code == 200, resp.text
+
+    original = _owned_by(db, src["id"])
+    assert (original.owner_id, original.media is not None) == (alice.id, True)
+    [carols] = _event(cited["id"])["sources"]
+    assert (carols["owner"]["username"], carols["title"]) == (carol.username, "Alice clip")
+    assert carols["media"]["storage_url"] == src["media"]["storage_url"]
+    assert _filed(db, cited["id"]) == []
+    assert stored_path(storage_key(src["media"]["storage_url"])).exists()
+
+    event = _event(shared["id"], bob)
+    [heirs] = event["sources"]
+    assert heirs["owner"]["username"] == bob.username
+    saved = _save(event, bob, conflict, [_stored_form(heirs, title="Alice clip, checked")])
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["sources"][0]["title"] == "Alice clip, checked"
+    assert _owned_by(db, src["id"]).title == "Alice clip"
 
 
 def test_a_hard_deleted_event_strands_no_other_analysts_citation(

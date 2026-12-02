@@ -48,7 +48,7 @@ from app.schemas.admin import (
 from app.services import api_tokens, geolocator_credit, organizations
 from app.services.audit import log_admin_event
 from app.services.cases import owned_case_source_cleanup_targets
-from app.services.events.sources import delete_orphan_sources
+from app.services.events.sources import delete_orphan_sources, hand_over_citations
 from app.services.evidence_intake import (
     StoredObject,
     event_objects,
@@ -265,6 +265,18 @@ def _hand_over_on_departure(
     return owned, handed_over
 
 
+def _owned_heads(db: Session, user_id: uuid.UUID) -> list[uuid.UUID]:
+    return list(
+        db.scalars(
+            select(Source.id).where(
+                Source.owner_id == user_id,
+                Source.site_id.is_(None),
+                Source.head_id.is_(None),
+            )
+        ).all()
+    )
+
+
 def soft_delete_user(
     db: Session,
     *,
@@ -281,6 +293,8 @@ def soft_delete_user(
         )
 
     _, handed_over = _hand_over_on_departure(db, user, live_only=True)
+    # The sources stay with the account, which can no longer write them.
+    hand_over_citations(db, _owned_heads(db, user.id))
 
     now = datetime.now(UTC)
     bump_token_version(db, user)
@@ -373,18 +387,7 @@ def hard_delete_user(
     avatar_key = avatar_key_of(user.avatar_url)
 
     objects.extend(_purge_events(db, deleted_events))
-    objects.extend(
-        delete_heads(
-            db,
-            db.scalars(
-                select(Source.id).where(
-                    Source.owner_id == user.id,
-                    Source.site_id.is_(None),
-                    Source.head_id.is_(None),
-                )
-            ).all(),
-        )
-    )
+    objects.extend(delete_heads(db, _owned_heads(db, user.id)))
 
     result = AdminUserDeleteResponse(
         user_id=user.id,
