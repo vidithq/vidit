@@ -940,11 +940,11 @@ def _attach_file(
     upload: Upload | None,
     copy_of: Media | StoredFile | None,
 ) -> None:
-    """Give ``source`` its file: a taken upload, whose staged row goes, or a new row on the
-    stored object of ``copy_of``."""
+    """Give ``source`` its file: a taken upload, whose staged row is spent
+    (:func:`uploads.spend_upload`), or a new row on the stored object of ``copy_of``."""
     origin: Upload | Media | StoredFile
     if upload is not None:
-        origin, storage_url = upload, uploads.storage_url_of(upload)
+        origin, storage_url = upload, uploads.spend_upload(db, upload)
     elif copy_of is not None:
         origin, storage_url = copy_of, copy_of.storage_url
     else:
@@ -957,8 +957,6 @@ def _attach_file(
         mime=origin.mime,
         original_filename=origin.original_filename,
     )
-    if upload is not None:
-        db.delete(upload)
 
 
 def file_source(
