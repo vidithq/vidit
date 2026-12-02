@@ -697,12 +697,12 @@ def read_stored_bytes(key: str) -> bytes:
         return dest.read_bytes()
 
 
-def detected_media_key(event_id: UUID, content_type: str) -> str:
+def detected_media_key(content_type: str) -> str:
     """S3 key for a machine detection's media, under ``detected/`` to separate it from ``uploads/``.
 
-    A bot-opened request stores footage under ``uploads/`` like a manual one."""
-    ext = safe_storage_extension(content_type)
-    return f"detected/{event_id}/{uuid4()}{ext}"
+    It names no event: the detections of one post cite one stored object. A bot-opened request
+    stores footage under ``uploads/`` like a manual one."""
+    return f"detected/{uuid4()}{safe_storage_extension(content_type)}"
 
 
 def proof_image_key(user_id: UUID, content_type: str | None) -> str:
