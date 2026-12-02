@@ -4,7 +4,9 @@ import { coordinatePair, LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN } from "./coordinate
 import type { ErrorCode } from "./errors";
 import { countLabel, safeHostname, toDatetimeLocalUTC } from "./format";
 import type { FieldName } from "./fieldHelp";
+import { sourceHref } from "./routes";
 import { userPath } from "./users";
+import type { VersionedRecord } from "./versions";
 import type { ArchivedLink, Media } from "@/types";
 import {
   EVIDENCE_ROLES,
@@ -731,4 +733,18 @@ export function probeStandaloneSource(
     body: JSON.stringify(body),
     signal,
   });
+}
+
+/** The source as the version selector addresses it: only the stored versions exist, each one
+ *  a page of its own. */
+export function sourceVersioned(source: Pick<StandaloneSourceDetail, "versions">): VersionedRecord {
+  const stored = source.versions.map((version) => version.version_no);
+  const idOf = new Map(source.versions.map((version) => [version.version_no, version.id]));
+  return {
+    latest: stored[0],
+    first: 1,
+    stored,
+    label: (number) => `v${number}`,
+    href: (number) => sourceHref(idOf.get(number) ?? ""),
+  };
 }

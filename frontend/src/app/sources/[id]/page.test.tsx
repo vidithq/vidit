@@ -97,7 +97,7 @@ describe("SourcePage", () => {
     const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(
       [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
-    ).toEqual(["Edit this source", "Share"]);
+    ).toEqual(["v1: choose a version", "Edit this source", "Share"]);
     expect(within(actions).getByRole("link", { name: "Edit this source" })).toHaveAttribute(
       "href",
       "/sources/src-1/edit",
@@ -139,7 +139,7 @@ describe("SourcePage", () => {
     const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(
       [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
-    ).toEqual(["Share", "Report"]);
+    ).toEqual(["v1: choose a version", "Share", "Report"]);
     expect(screen.queryByRole("link", { name: "Edit this source" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete this source" })).toBeNull();
 
@@ -164,15 +164,14 @@ describe("SourcePage", () => {
     expect(screen.queryByRole("link", { name: "Edit this source" })).toBeNull();
   });
 
-  it("lists the versions of a source, newest first, with the events citing each", () => {
+  it("lists only the stored versions in the selector, newest first, with no history entry", () => {
     useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
     useApiResource.mockReturnValue({
       data: detail({
-        version_no: 3,
+        version_no: 4,
         versions: [
-          { id: "src-1", version_no: 3, updated_at: "2026-07-02T08:00:00Z", event_citation_count: 0 },
+          { id: "src-1", version_no: 4, updated_at: "2026-07-02T08:00:00Z", event_citation_count: 0 },
           { id: "src-v2", version_no: 2, updated_at: "2026-06-02T08:00:00Z", event_citation_count: 1 },
-          { id: "src-v1", version_no: 1, updated_at: "2026-05-09T08:00:00Z", event_citation_count: 2 },
         ],
       }),
       error: null,
@@ -181,24 +180,37 @@ describe("SourcePage", () => {
 
     render(<SourcePage />);
 
-    expect(screen.getAllByText("Version 3")).toHaveLength(2);
-    expect(screen.getByText("Current version")).toBeInTheDocument();
-    expect(screen.getByText("No events cite it")).toBeInTheDocument();
-    expect(screen.getByText("1 event cites it")).toBeInTheDocument();
-    expect(screen.getByText("2 events cite it")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "View" }).map((a) => a.getAttribute("href"))).toEqual([
-      "/sources/src-v2",
-      "/sources/src-v1",
+    fireEvent.click(screen.getByRole("button", { name: "v4: choose a version" }));
+    const items = within(screen.getByRole("menu", { name: "Versions" })).getAllByRole("menuitem");
+    expect(items.map((el) => [el.textContent, el.getAttribute("href")])).toEqual([
+      ["v4", "/sources/src-1"],
+      ["v2", "/sources/src-v2"],
     ]);
+    expect(items[0]).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByText("History")).toBeNull();
   });
 
-  it("shows no versions section on a source with one version", () => {
-    useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
-    useApiResource.mockReturnValue({ data: detail(), error: null, refetch: vi.fn() });
+  it("marks the version being read on the page of a superseded version", () => {
+    useAuth.mockReturnValue(signedOut());
+    useApiResource.mockReturnValue({
+      data: detail({
+        head_id: "src-head",
+        version_no: 2,
+        can_edit: false,
+        can_delete: false,
+        versions: [
+          { id: "src-head", version_no: 3, updated_at: "2026-07-02T08:00:00Z", event_citation_count: 0 },
+          { id: "src-1", version_no: 2, updated_at: "2026-06-02T08:00:00Z", event_citation_count: 1 },
+        ],
+      }),
+      error: null,
+      refetch: vi.fn(),
+    });
 
     render(<SourcePage />);
 
-    expect(screen.queryByText("Versions")).toBeNull();
-    expect(screen.queryByText("Version 1")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "v2: choose a version" }));
+    const items = within(screen.getByRole("menu", { name: "Versions" })).getAllByRole("menuitem");
+    expect(items.map((el) => el.getAttribute("aria-current"))).toEqual([null, "page"]);
   });
 });
