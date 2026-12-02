@@ -77,6 +77,9 @@ export interface paths {
         /**
          * Delete Event Admin
          * @description Remove an event: soft by default, `?hard=true` for GDPR erasure.
+         *
+         *     `keep_sources=true` keeps the sources of a hard-deleted event that nothing else cites as
+         *     standalone sources of their owner; a soft delete ignores it.
          */
         delete: operations["delete_event_admin_api_v1_admin_events__event_id__delete"];
         options?: never;
@@ -2748,6 +2751,29 @@ export interface components {
              * @enum {string}
              */
             mode: "soft" | "hard";
+            /**
+             * Sources
+             * @default []
+             */
+            sources: components["schemas"]["AdminEventDeleteSource"][];
+            /** Title */
+            title: string;
+        };
+        /**
+         * AdminEventDeleteSource
+         * @description A source the hard-deleted event cited, named by its head, and what became of it.
+         */
+        AdminEventDeleteSource: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "deleted" | "kept_in_owner_sources" | "cited_by_event" | "cited_by_case";
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
             /** Title */
             title: string;
         };
@@ -6751,6 +6777,7 @@ export interface operations {
         parameters: {
             query?: {
                 hard?: boolean;
+                keep_sources?: boolean;
             };
             header?: never;
             path: {

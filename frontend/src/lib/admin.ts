@@ -63,16 +63,18 @@ export function updateUser(
   });
 }
 
-/** `media_count` is every file swept, source and proof roles alike. */
+/** `media_count` is every stored file the hard delete freed; `sources` says what became of each
+ *  source the event cited. */
 export type AdminEventDeleteResponse =
   components["schemas"]["AdminEventDeleteResponse"];
 
+/** `keepSources` keeps the sources nothing else cites as standalone sources of their owner. */
 export function deleteEvent(
   id: string,
-  options: { hard: boolean }
+  options: { hard: boolean; keepSources?: boolean }
 ): Promise<AdminEventDeleteResponse> {
-  const path = `/admin/events/${id}${options.hard ? "?hard=true" : ""}`;
-  return apiFetch<AdminEventDeleteResponse>(path, { method: "DELETE" });
+  const query = options.hard ? `?hard=true${options.keepSources ? "&keep_sources=true" : ""}` : "";
+  return apiFetch<AdminEventDeleteResponse>(`/admin/events/${id}${query}`, { method: "DELETE" });
 }
 
 /** `media_count` is every file swept, source and proof roles alike. */

@@ -846,6 +846,7 @@ def delete_orphan_sources(
     *,
     owner_id: uuid.UUID,
     preserve_case_links: bool = True,
+    keep_owned: bool = False,
 ) -> list[StoredObject]:
     """Delete unreferenced non-site, non-standalone sources with no remaining event links, once
     an event or a case of ``owner_id`` let go of them.
@@ -854,10 +855,11 @@ def delete_orphan_sources(
     standalone source. A superseded version goes with its last citation, whoever owns it.
 
     When ``preserve_case_links`` is true (normal edits and detaches), sources still linked to a
-    case stay. Hard-delete paths pass ``preserve_case_links=False`` so ``CaseSource.source_id``
-    and ``Media.source_id`` cascade, preventing erased event sources from resurfacing on cases;
-    the cases of other analysts first get their own duplicates (:func:`hand_over_citations`).
-    Standalone sources are never swept as orphans.
+    case stay. Hard-delete paths pass ``preserve_case_links=False``: a source a case of its owner
+    cites stays, and the cases of other analysts first get their own duplicates
+    (:func:`hand_over_citations`). With ``keep_owned``, a head that would go becomes a standalone
+    source of its owner instead, after that hand-over. Standalone sources are never swept as
+    orphans.
 
     A head stays while it has a superseded version, and is judged again once its last one goes.
     Returns the stored files of the heads deleted that way, which the caller did not name, to
@@ -884,8 +886,12 @@ def delete_orphan_sources(
             ~exists().where(EventSource.source_id == Source.id),
             ~exists().where(version.head_id == Source.id),
         ]
-        if preserve_case_links:
-            criteria.append(~exists().where(CaseSource.source_id == Source.id))
+        case_link = exists().where(CaseSource.source_id == Source.id)
+        if not preserve_case_links:
+            case_link = case_link.where(
+                CaseSource.case_id == Case.id, Case.owner_id == Source.owner_id
+            )
+        criteria.append(~case_link)
         return criteria
 
     deleted: set[uuid.UUID] = set()
@@ -903,6 +909,13 @@ def delete_orphan_sources(
                 db.scalars(
                     select(Source.id).where(*orphans(candidates), Source.head_id.is_(None))
                 ).all(),
+            )
+        if keep_owned:
+            db.execute(
+                update(Source)
+                .where(*orphans(candidates), Source.head_id.is_(None))
+                .values(is_standalone=True)
+                .execution_options(synchronize_session="fetch")
             )
         deleted.update(db.scalars(delete(Source).where(*orphans(candidates)).returning(Source.id)))
     return media_objects(file for file in head_files if file.source_id in deleted)

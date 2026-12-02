@@ -236,11 +236,23 @@ def delete_user_admin(
 )
 @limiter.limit("60/hour")
 def delete_event_admin(
-    request: Request, event_id: uuid.UUID, db: DB, current_user: AdminUser, hard: bool = False
+    request: Request,
+    event_id: uuid.UUID,
+    db: DB,
+    current_user: AdminUser,
+    hard: bool = False,
+    keep_sources: bool = False,
 ) -> AdminEventDeleteResponse:
-    """Remove an event: soft by default, `?hard=true` for GDPR erasure."""
-    delete_event = admin_service.hard_delete_event if hard else admin_service.soft_delete_event
-    return delete_event(db, actor_id=current_user.id, event_id=event_id)
+    """Remove an event: soft by default, `?hard=true` for GDPR erasure.
+
+    `keep_sources=true` keeps the sources of a hard-deleted event that nothing else cites as
+    standalone sources of their owner; a soft delete ignores it.
+    """
+    if hard:
+        return admin_service.hard_delete_event(
+            db, actor_id=current_user.id, event_id=event_id, keep_sources=keep_sources
+        )
+    return admin_service.soft_delete_event(db, actor_id=current_user.id, event_id=event_id)
 
 
 @router.patch(

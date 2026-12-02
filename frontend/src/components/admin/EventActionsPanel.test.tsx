@@ -102,12 +102,62 @@ describe("<EventActionsPanel>", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers the unused-source choice only for a hard delete", () => {
+    render(<EventActionsPanel />);
+    expect(screen.queryByRole("group", { name: "Unused sources" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hard delete (GDPR)" }));
+    expect(screen.getByRole("button", { name: "Delete unused sources" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Soft delete (default)" }));
+    expect(screen.queryByRole("group", { name: "Unused sources" })).toBeNull();
+  });
+
+  it("keeps the unused sources when asked and lists each source on the receipt", async () => {
+    apiFetch.mockResolvedValue({
+      event_id: ID,
+      title: "Strike",
+      mode: "hard",
+      media_count: 1,
+      sources: [
+        { source_id: OTHER, title: "", outcome: "kept_in_owner_sources" },
+        { source_id: REQUEST, title: "Drone clip", outcome: "cited_by_case" },
+      ],
+    });
+    render(<EventActionsPanel />);
+    fireEvent.change(screen.getByLabelText(FIELD), { target: { value: ID } });
+    fireEvent.click(screen.getByRole("button", { name: "Hard delete (GDPR)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep them in the owner's sources" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Hard delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm hard delete" }));
+
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(`/admin/events/${ID}?hard=true&keep_sources=true`, {
+        method: "DELETE",
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "Kept sources: Untitled source (in the owner's sources), Drone clip (cited by a case).",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Deleted sources/)).toBeNull();
+  });
+
   it("hard deletes only on the second click of its in-place confirm", async () => {
     apiFetch.mockResolvedValue({
       event_id: ID,
       title: "Strike",
       mode: "hard",
       media_count: 2,
+      sources: [
+        { source_id: OTHER, title: "Phone clip", outcome: "deleted" },
+        { source_id: REQUEST, title: "Map", outcome: "cited_by_event" },
+      ],
     });
     render(<EventActionsPanel />);
     fireEvent.change(screen.getByLabelText(FIELD), { target: { value: ID } });
@@ -123,7 +173,9 @@ describe("<EventActionsPanel>", () => {
         method: "DELETE",
       }),
     );
-    expect(await screen.findByText("Swept 2 media rows (source and proof roles).")).toBeInTheDocument();
+    expect(await screen.findByText("Swept 2 storage objects.")).toBeInTheDocument();
+    expect(screen.getByText("Deleted sources: Phone clip.")).toBeInTheDocument();
+    expect(screen.getByText("Kept sources: Map (cited by another event).")).toBeInTheDocument();
   });
 
   it("rejects negative, fractional or blank version numbers for redaction", () => {

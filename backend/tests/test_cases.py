@@ -2113,8 +2113,8 @@ def test_editing_an_event_source_writes_the_source_its_owners_case_holds(
 def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(
     db, owner, stranger, admin_user, conflict
 ):
-    """Hard-deleting an event or user purges their event sources even when attached to their own
-    case, and spares another analyst's standalone source their case cites."""
+    """Hard-deleting an event keeps a source its owner's case cites, hard-deleting the user then
+    purges it, and both spare another analyst's standalone source their case cites."""
     from tests._fixtures import storage_key, stored_path
     from tests.events._helpers import filed_source, staged_proof
 
@@ -2162,22 +2162,21 @@ def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(
     assert hard_del.status_code == 200, hard_del.text
     client.cookies.clear()
 
-    # The source, its media row, its case link, and its stored file are all gone.
+    assert [(s["source_id"], s["outcome"]) for s in hard_del.json()["sources"]] == [
+        (str(source_id), "cited_by_case")
+    ]
+
+    # The owner's case still cites the source, which keeps its media row and stored file.
     db.expire_all()
-    assert db.query(Source).filter(Source.id == source_id).first() is None
-    assert db.query(Media).filter(Media.id == media_id).first() is None
+    assert db.query(Source).filter(Source.id == source_id).first() is not None
+    assert db.query(Media).filter(Media.id == media_id).first() is not None
     assert (
         db.query(CaseSource)
         .filter(CaseSource.case_id == owner_case.id, CaseSource.source_id == source_id)
         .first()
-        is None
+        is not None
     )
-    assert not stored_path(media_key).exists()
-
-    public_case = client.get(f"/api/v1/cases/{owner_case.id}").json()
-    assert public_case["source_count"] == 0
-    assert public_case["sources"] == []
-    assert client.get(f"/api/v1/sources/{source_id}/osa").status_code == 404
+    assert stored_path(media_key).exists()
 
     # Hard-deleting a user purges their own event sources and cases, while sparing a stranger's
     # standalone source that the user's case cites.
@@ -2230,8 +2229,9 @@ def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(
     client.cookies.clear()
 
     db.expire_all()
-    assert db.query(Source).filter(Source.id == owner_event_source_id).first() is None
-    assert not stored_path(owner_media_key).exists()
+    for gone_id, gone_key in ((source_id, media_key), (owner_event_source_id, owner_media_key)):
+        assert db.query(Source).filter(Source.id == gone_id).first() is None
+        assert not stored_path(gone_key).exists()
     assert db.query(Source).filter(Source.id == stranger_standalone_id).first() is not None
     after_user_del = client.get(f"/api/v1/cases/{stranger_case.id}").json()
     assert after_user_del["source_count"] == 1

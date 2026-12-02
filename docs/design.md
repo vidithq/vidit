@@ -672,7 +672,7 @@ flowchart LR
 ### Sanctioned one-offs
 
 - **`<Card dense>` on proof blocks:** [`ProofBlock`](../frontend/src/components/event/EventDetailBody.tsx) and the proof editor in [`EventFormFields.tsx`](../frontend/src/components/event-form/EventFormFields.tsx) wrap `<RichTextEditor bare>` / rendered proof in `<Card dense>` (`p-4` instead of default `p-5`) with focus and error outlines.
-- **Admin tooling:** [`admin/ActionReceipt.tsx`](../frontend/src/components/admin/ActionReceipt.tsx) uses lighter admin-local framing without creating a shared `ui/` primitive.
+- **Admin tooling:** [`admin/ActionReceipt.tsx`](../frontend/src/components/admin/ActionReceipt.tsx) uses lighter admin-local framing without creating a shared `ui/` primitive. In [`EventActionsPanel`](../frontend/src/components/admin/EventActionsPanel.tsx), choosing **Hard delete (GDPR)** shows a second `<SegmentedControl>` with **Delete unused sources** (the default) and **Keep them in the owner's sources**, and the delete receipt lists the deleted sources and the kept sources with their reason.
 - **Share cards (`app/_og/`):** server-rendered Satori PNGs compose `_og/card.tsx` directly because Satori lacks Tailwind class and browser CSS support.
 
 ## What we avoid

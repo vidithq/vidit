@@ -36,7 +36,7 @@ from tests._fixtures import (
     stored_keys,
     stored_path,
 )
-from tests._osa import DEFAULT_TS, build_osa_zip
+from tests._osa import DEFAULT_TS, build_osa_zip, image_bytes
 from tests.conftest import login_as
 from tests.events._helpers import stage_file, staged_proof
 
@@ -1476,6 +1476,76 @@ def test_a_hard_deleted_event_strands_no_other_analysts_citation(
     assert duplicate.media is not None
     kept = _owned_by(db, bobs["id"])
     assert (kept.owner_id, kept.is_standalone) == (bob.id, True)
+
+
+@pytest.mark.parametrize("keep_sources", [False, True])
+def test_a_hard_deleted_event_reports_what_became_of_each_source(
+    db, make_user, admin_user, conflict, keep_sources
+):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    unused, shared, cased, handed = (
+        _create_source(
+            alice,
+            title=title,
+            links=[{"url": f"https://t.me/versions/4{n}"}],
+            upload_id=stage_file(alice, image_bytes((201, 13, 7 + 40 * n))[0]),
+        )
+        for n, title in enumerate(["Unused clip", "Shared clip", "Cased clip", "Handed clip"])
+    )
+    event = _publish(alice, conflict, [_attach(s) for s in (unused, shared, cased, handed)])
+    _publish(alice, conflict, [_attach(shared)], title="Alice's other event")
+    own_case, bobs_case = make_case(db, owner=alice), make_case(db, owner=bob)
+    db.add(CaseSource(case_id=own_case.id, source_id=uuid.UUID(cased["id"]), position=0))
+    db.add(CaseSource(case_id=bobs_case.id, source_id=uuid.UUID(handed["id"]), position=0))
+    ids = [uuid.UUID(s["id"]) for s in (unused, shared, cased, handed)]
+    db.query(Source).filter(Source.id.in_(ids)).update({"is_standalone": False})
+    db.commit()
+    own_case_id, bobs_case_id = own_case.id, bobs_case.id
+    unused_file = stored_path(storage_key(unused["media"]["storage_url"]))
+
+    resp = client.delete(
+        f"/api/v1/admin/events/{event['id']}?hard=true&keep_sources={str(keep_sources).lower()}",
+        headers=login_as(client, admin_user),
+    )
+    client.cookies.clear()
+    assert resp.status_code == 200, resp.text
+
+    gone = "kept_in_owner_sources" if keep_sources else "deleted"
+    assert [(s["source_id"], s["title"], s["outcome"]) for s in resp.json()["sources"]] == [
+        (unused["id"], "Unused clip", gone),
+        (shared["id"], "Shared clip", "cited_by_event"),
+        (cased["id"], "Cased clip", "cited_by_case"),
+        (handed["id"], "Handed clip", gone),
+    ]
+    assert resp.json()["media_count"] == (1 if keep_sources else 2)
+    assert unused_file.exists() is keep_sources
+    db.expire_all()
+    for kept in (unused, handed) if keep_sources else ():
+        row = _owned_by(db, kept["id"])
+        assert (row.owner_id, row.is_standalone, row.media is not None) == (alice.id, True, True)
+    if not keep_sources:
+        assert db.get(Source, ids[0]) is None
+        assert db.get(Source, ids[3]) is None
+    assert [c.source_id for c in db.query(CaseSource).filter_by(case_id=own_case_id)] == [ids[2]]
+    [shelved] = db.query(CaseSource).filter(CaseSource.case_id == bobs_case_id).all()
+    duplicate = _owned_by(db, str(shelved.source_id))
+    assert (duplicate.owner_id, duplicate.title) == (bob.id, "Handed clip")
+
+
+def test_a_soft_delete_ignores_keep_sources(db, make_user, admin_user, conflict):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/49"}])
+    event = _publish(alice, conflict, [_attach(src)])
+
+    resp = client.delete(
+        f"/api/v1/admin/events/{event['id']}?keep_sources=true",
+        headers=login_as(client, admin_user),
+    )
+    client.cookies.clear()
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["mode"], resp.json()["sources"]) == ("soft", [])
+    assert _owned_by(db, src["id"]).is_standalone is True
 
 
 def test_a_deleted_case_keeps_another_analysts_source_as_their_standalone_source(db, make_user):
