@@ -61,6 +61,7 @@ from app.services.events.sources import (
     build_source_read,
     cited_sources_still_exist,
     delete_orphan_sources,
+    keep_withheld,
     resolve_attachable_sources,
 )
 from app.services.evidence_intake import StoredObject, media_objects, sweep_unreferenced
@@ -297,11 +298,19 @@ def sync_case_sources(
     *,
     case: Case,
     source_ids: Sequence[uuid.UUID],
+    viewer: User,
     extensions_by_source_id: Mapping[uuid.UUID, dict[str, Any]] | None = None,
 ) -> list[StoredObject]:
-    """Synchronize ``case.case_sources`` to ``source_ids``, delete orphaned sources, and return
-    any dropped stored objects to sweep post-commit."""
-    desired = list(dict.fromkeys(source_ids))
+    """Synchronize ``case.case_sources`` to ``source_ids`` as ``viewer`` posted them, delete
+    orphaned sources, and return any dropped stored objects to sweep post-commit. A citation of a
+    withheld source the list leaves out stays (:func:`keep_withheld`)."""
+    desired = keep_withheld(
+        case.case_sources,
+        list(dict.fromkeys(source_ids)),
+        viewer=viewer,
+        posted_id=lambda source_id: source_id,
+        keep=lambda cs: cs.source_id,
+    )
     desired_set = set(desired)
     existing_by_id = {cs.source_id: cs for cs in case.case_sources}
 
@@ -317,7 +326,7 @@ def sync_case_sources(
         for position, source_id in enumerate(desired):
             existing = existing_by_id.get(source_id)
             exts = (
-                extensions_by_source_id.get(source_id, {})
+                extensions_by_source_id.get(source_id)
                 if extensions_by_source_id is not None
                 else None
             )
@@ -392,7 +401,7 @@ def update_case_details(
         attached_ids = _checked_case_source_ids(
             db, source_ids=source_ids, user=user, existing_source_ids=existing_ids
         )
-        removed = sync_case_sources(db, case=case, source_ids=attached_ids)
+        removed = sync_case_sources(db, case=case, source_ids=attached_ids, viewer=user)
     db.commit()
     if removed:
         sweep_unreferenced(db, removed, context=f"case {case_id} update sources")

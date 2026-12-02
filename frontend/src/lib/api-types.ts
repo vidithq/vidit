@@ -5846,7 +5846,7 @@ export interface components {
          *     source (reusing an owned source when unchanged, or copying onto a new row on edit or when
          *     owned by another analyst). A source without either is created, and a stored source the list
          *     leaves out is detached (and deleted if no other event or case cites it and it is not
-         *     standalone).
+         *     standalone), except a withheld source when the caller is not an admin, which stays cited.
          *
          *     The file is one of ``upload_id`` (a staged file from ``POST /uploads``) and ``media_id``
          *     (a stored file of this event or of the source named by ``source_id``). Neither means no file

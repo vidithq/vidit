@@ -38,6 +38,7 @@ from app.models.source import (
     PostedAtPrecision,
     Source,
     SourceLink,
+    SourceRole,
 )
 from app.models.tag import NAME_MAX_LENGTH as TAG_NAME_MAX_LENGTH
 from app.models.tag import Tag
@@ -59,6 +60,7 @@ from app.services.events.sources import (
     delete_orphan_sources,
     is_public_source,
     keep_cited_version,
+    keep_withheld,
     publish_floor_missing,
     read_content,
     set_graphic,
@@ -918,11 +920,20 @@ def import_osa_payload(
                 db.flush()
 
             # Sync EventSource links
+            cited: dict[uuid.UUID, SourceRole | None] = {}
+            for ref in cited_refs:
+                if ref["id"] in source_map:
+                    cited.setdefault(source_map[ref["id"]].id, ref.get("role"))
+            citations = keep_withheld(
+                geo.event_sources,
+                list(cited.items()),
+                viewer=current_user,
+                posted_id=lambda item: item[0],
+                keep=lambda es: (es.source_id, es.role),
+            )
             dropped_source_ids: list[uuid.UUID] = []
             with db.no_autoflush:
-                desired_source_ids = {
-                    source_map[ref["id"]].id for ref in cited_refs if ref["id"] in source_map
-                }
+                desired_source_ids = {source_id for source_id, _role in citations}
                 for es in list(geo.event_sources):
                     if es.source_id not in desired_source_ids:
                         dropped_source_ids.append(es.source_id)
@@ -934,19 +945,9 @@ def import_osa_payload(
                 delete_orphan_sources(db, dropped_source_ids, owner_id=current_user.id)
             )
 
-            seen_event_sources: set[uuid.UUID] = set()
-            for position, ref in enumerate(cited_refs):
-                src = source_map.get(ref["id"])
-                if src is None or src.id in seen_event_sources:
-                    continue
-                seen_event_sources.add(src.id)
+            for position, (source_id, role) in enumerate(citations):
                 db.add(
-                    EventSource(
-                        event_id=geo.id,
-                        source_id=src.id,
-                        role=ref.get("role"),
-                        position=position,
-                    )
+                    EventSource(event_id=geo.id, source_id=source_id, role=role, position=position)
                 )
 
             geo.updated_at = incoming_updated_at
@@ -1024,6 +1025,7 @@ def import_osa_payload(
                     db,
                     case=case,
                     source_ids=ordered_case_source_ids,
+                    viewer=current_user,
                     extensions_by_source_id=exts_by_source_id,
                 )
             )

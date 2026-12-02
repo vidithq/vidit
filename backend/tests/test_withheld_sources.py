@@ -7,16 +7,22 @@ import json
 import uuid
 
 from app.models.audit_log import AuditLog
+from app.models.case import CaseSource
 from app.models.event import Event, EventVersion
-from app.models.source import Source
+from app.models.source import EventSource, Source
 from app.services import moderation
-from tests._fixtures import case_description, client
+from tests._fixtures import case_description, client, error_code
+from tests._osa import DEFAULT_TS
 from tests.conftest import login_as
+from tests.events._helpers import stage_file
 from tests.test_source_versions import (
     _attach,
     _create_source,
     _event,
+    _filed,
+    _fulfil,
     _publish,
+    _request,
     _save,
     _stored_form,
 )
@@ -196,3 +202,171 @@ def test_restoring_the_source_restores_only_the_events_it_withheld(db, make_user
     _restore(db, other["id"], admin)
     assert not _hidden(db, still_below["id"])
     assert _hidden(db, moderated["id"])
+
+
+def _inline(user, title: str, url: str, role: str = "direct") -> dict:
+    return {"title": title, "role": role, "links": [{"url": url}], "upload_id": stage_file(user)}
+
+
+def _citations(db, event_id: str) -> list[tuple[str, str | None, int]]:
+    db.expire_all()
+    rows = (
+        db.query(EventSource)
+        .filter(EventSource.event_id == uuid.UUID(event_id))
+        .order_by(EventSource.position)
+        .all()
+    )
+    return [(str(row.source_id), row.role, row.position) for row in rows]
+
+
+def test_an_owners_save_keeps_the_citation_of_a_withheld_source(db, make_user, conflict):
+    bob = make_user("wthbob")
+    admin = make_user("wthadmin", is_admin=True)
+    event = _publish(
+        bob,
+        conflict,
+        [
+            _inline(bob, "First", "https://t.me/wth/7"),
+            _inline(bob, "Withheld", "https://t.me/wth/8", "context"),
+            _inline(bob, "Last", "https://t.me/wth/9", "indirect"),
+        ],
+    )
+    first, withheld, last = _ids(event["sources"])
+    _report_and_withhold(withheld, admin)
+
+    event = _event(event["id"], bob)
+    shown = [_stored_form(source) for source in event["sources"]]
+    assert [form["id"] for form in shown] == [first, last]
+    unchanged = _save(event, bob, conflict, shown, note="Nothing")
+    assert (unchanged.status_code, error_code(unchanged)) == (409, "nothing_changed")
+    assert _filed(db, event["id"]) == []
+
+    saved = _save(event, bob, conflict, shown[::-1], note="Order")
+    assert saved.status_code == 200, saved.text
+    assert _ids(saved.json()["sources"]) == [last, first]
+    assert _citations(db, event["id"]) == [
+        (last, "indirect", 0),
+        (withheld, "context", 1),
+        (first, "direct", 2),
+    ]
+    assert db.get(Source, uuid.UUID(withheld)) is not None
+    [filed] = _filed(db, event["id"])
+    assert [s["title"] for s in filed.snapshot["sources"]] == ["First", "Withheld", "Last"]
+
+
+def test_an_admin_removes_the_citation_of_a_withheld_source(db, make_user, conflict):
+    admin = make_user("wthadmin", is_admin=True)
+    event = _publish(
+        admin,
+        conflict,
+        [
+            _inline(admin, "Kept", "https://t.me/wth/10"),
+            _inline(admin, "Withheld", "https://t.me/wth/11", "context"),
+        ],
+    )
+    kept, withheld = event["sources"]
+    _report_and_withhold(withheld["id"], admin)
+
+    saved = _save(_event(event["id"], admin), admin, conflict, [_stored_form(kept)])
+    assert saved.status_code == 200, saved.text
+    assert _citations(db, event["id"]) == [(kept["id"], "direct", 0)]
+    assert db.get(Source, uuid.UUID(withheld["id"])) is None
+
+
+def test_a_fulfilment_keeps_the_citation_of_a_withheld_source(db, make_user, conflict):
+    alice = make_user("wthalice")
+    bob = make_user("wthbob")
+    admin = make_user("wthadmin", is_admin=True)
+    request = _request(
+        alice,
+        [
+            _inline(alice, "Withheld", "https://t.me/wth/12", "context"),
+            _inline(alice, "Footage", "https://t.me/wth/13"),
+        ],
+    )
+    withheld, footage = _ids(request["sources"])
+    _report_and_withhold(withheld, admin)
+
+    request = _event(request["id"], bob)
+    fulfilled = _fulfil(request, bob, conflict, [_stored_form(s) for s in request["sources"]])
+    assert fulfilled.status_code == 200, fulfilled.text
+    assert _citations(db, request["id"]) == [
+        (withheld, "context", 0),
+        (footage, "direct", 1),
+    ]
+
+
+def test_a_case_save_keeps_the_citation_of_a_withheld_source(db, make_user):
+    bob = make_user("wthbob")
+    admin = make_user("wthadmin", is_admin=True)
+    sources = [
+        _create_source(bob, title=title, links=[{"url": f"https://t.me/wth/case/{n}"}])
+        for n, title in enumerate(("First", "Withheld", "Last"))
+    ]
+    first, withheld, last = _ids(sources)
+    case = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Case",
+            "description": case_description()["description"],
+            "source_ids": [first, withheld, last],
+        },
+        headers=login_as(client, bob),
+    )
+    client.cookies.clear()
+    assert case.status_code == 201, case.text
+    case_id = case.json()["id"]
+    _report_and_withhold(withheld, admin)
+
+    shown = _ids(_get(f"/cases/{case_id}", bob).json()["sources"])
+    assert shown == [first, last]
+    saved = client.patch(
+        f"/api/v1/cases/{case_id}",
+        json={
+            "title": "Case",
+            "description": case_description()["description"],
+            "source_ids": shown[::-1],
+        },
+        headers=login_as(client, bob),
+    )
+    client.cookies.clear()
+    assert saved.status_code == 200, saved.text
+    db.expire_all()
+    rows = (
+        db.query(CaseSource)
+        .filter(CaseSource.case_id == uuid.UUID(case_id))
+        .order_by(CaseSource.position)
+        .all()
+    )
+    assert [(str(row.source_id), row.position) for row in rows] == [
+        (last, 0),
+        (withheld, 1),
+        (first, 2),
+    ]
+
+
+def test_an_osa_import_keeps_the_citation_of_a_withheld_source(db, make_user, conflict):
+    bob = make_user("wthbob")
+    admin = make_user("wthadmin", is_admin=True)
+    event = _publish(
+        bob,
+        conflict,
+        [
+            _inline(bob, "Withheld", "https://t.me/wth/14", "context"),
+            _inline(bob, "Footage", "https://t.me/wth/15"),
+        ],
+    )
+    withheld, footage = _ids(event["sources"])
+    _report_and_withhold(withheld, admin)
+
+    headers = login_as(client, bob)
+    doc = client.get(f"/api/v1/events/{event['id']}/osa", headers=headers).json()
+    assert [source["id"] for source in doc["sources"]] == [footage]
+    doc["events"][0]["updated_at"] = "2099-01-01T00:00:00Z"
+    doc["created_at"] = DEFAULT_TS
+    result = client.post("/api/v1/osa/import", json=doc, headers=headers)
+    client.cookies.clear()
+    assert result.status_code == 200, result.text
+    assert result.json()["events"]["updated"] == 1
+    assert _citations(db, event["id"]) == [(withheld, "context", 0), (footage, "direct", 1)]
+    assert db.get(Source, uuid.UUID(withheld)) is not None

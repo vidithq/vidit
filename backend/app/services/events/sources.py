@@ -17,7 +17,7 @@ from __future__ import annotations
 import copy
 import json
 import uuid
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -556,9 +556,10 @@ def plan_sources(
     db: Session, *, geo: Event | None, specs: list[SourceCreate], uploader: User
 ) -> list[PlannedSource]:
     """Check a posted source list before anything is written, ``geo`` being the event whose
-    sources it replaces (None on a create). Locks the uploads it names."""
-    if len(specs) > MAX_SOURCES_PER_EVENT:
-        raise TooManySourcesError(f"An event holds at most {MAX_SOURCES_PER_EVENT} sources")
+    sources it replaces (None on a create). Locks the uploads it names.
+
+    A stored citation of a withheld source that the list leaves out stays where it stands
+    (:func:`keep_withheld`)."""
     stored_by_id = {es.source_id: es for es in geo.event_sources} if geo is not None else {}
     seen_ids: set[uuid.UUID] = set()
     attach_ids: list[uuid.UUID] = []
@@ -678,6 +679,16 @@ def plan_sources(
                 copy_of=copy_of,
             )
         )
+    if geo is not None:
+        planned = keep_withheld(
+            geo.event_sources,
+            planned,
+            viewer=uploader,
+            posted_id=lambda p: p.spec.id,
+            keep=_kept_plan,
+        )
+    if len(planned) > MAX_SOURCES_PER_EVENT:
+        raise TooManySourcesError(f"An event holds at most {MAX_SOURCES_PER_EVENT} sources")
     return planned
 
 
@@ -735,6 +746,47 @@ def shown_event_sources(geo: Event, viewer: User | None) -> list[EventSource]:
     if viewer is not None and viewer.is_admin:
         return list(geo.event_sources)
     return [es for es in geo.event_sources if es.source.hidden_at is None]
+
+
+def keep_withheld[C: (EventSource, CaseSource), T](
+    stored: Sequence[C],
+    posted: Sequence[T],
+    *,
+    viewer: User,
+    posted_id: Callable[[T], uuid.UUID | None],
+    keep: Callable[[C], T],
+) -> list[T]:
+    """``posted`` with each citation in ``stored`` of a withheld source that it leaves out put
+    back at its index in ``stored``: a caller who is not an admin does not read a withheld source,
+    so the list they post leaves it out without removing it."""
+    if viewer.is_admin:
+        return list(posted)
+    named = {posted_id(item) for item in posted}
+    merged = list(posted)
+    for index, citation in enumerate(stored):
+        if citation.source.hidden_at is not None and citation.source_id not in named:
+            merged.insert(index, keep(citation))
+    return merged
+
+
+def _kept_plan(es: EventSource) -> PlannedSource:
+    source = es.source
+    shape = versions.point_shape(source.capture_position)
+    return PlannedSource(
+        spec=SourceCreate(id=es.source_id, role=es.role),
+        title=source.title,
+        capture_device=source.capture_device,
+        captured_at=source.captured_at,
+        capture_position_coords=(shape["lat"], shape["lng"]) if shape is not None else None,
+        links=_clean_links_from_stored(source.links),
+        tags=list(source.tags),
+        capture_position=source.capture_position,
+        stored_link=es,
+        attached=None,
+        keeps_media=source.media is not None,
+        upload=None,
+        copy_of=None,
+    )
 
 
 def planned_floor(planned: list[PlannedSource]) -> list[tuple[SourceRole | None, bool]]:
