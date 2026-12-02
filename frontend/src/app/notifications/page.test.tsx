@@ -219,6 +219,26 @@ describe("NotificationsPage", () => {
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
   });
 
+  it("leads a new source version to the source page", async () => {
+    const versioned: Notification = {
+      ...follower,
+      id: "n11",
+      kind: "source_version_published",
+      source: { id: "s3", title: "Drone clip" },
+    };
+    serve([versioned, { ...versioned, id: "n12", source: { id: "s4", title: "" } }]);
+    render(<NotificationsPage />);
+
+    const named = await screen.findByRole("link", {
+      name: /cy published a new version of a source you cite: Drone clip/,
+    });
+    expect(named).toHaveAttribute("href", "/sources/s3");
+    expect(named).toHaveTextContent(/New source version · /);
+    expect(
+      screen.getByRole("link", { name: /cy published a new version of a source you cite$/ }),
+    ).toHaveAttribute("href", "/sources/s4");
+  });
+
   it("labels an answered approval request with how it ended", async () => {
     const asked: Notification = {
       ...follower,

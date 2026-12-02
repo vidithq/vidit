@@ -688,7 +688,7 @@ def update_source(
 
     if "is_graphic" in fields and body.is_graphic:
         set_graphic(db, source, True)
-    keep_cited_version(db, source, before, was_public=was_public)
+    keep_cited_version(db, source, before, was_public=was_public, actor_id=user.id)
     if publish_ids:
         removed.extend(
             _publish_event_versions(db, source, publish_ids, note=body.version_note, user=user)

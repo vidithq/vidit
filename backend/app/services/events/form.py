@@ -115,7 +115,7 @@ def commit_form(
     """Write sources onto ``geo``, promote proof images, commit, and reload detail relations."""
     event_id = geo.id
     removed, _applied_sources = apply_sources(
-        db, geo, prepared.sources, was_public=prepared.was_public
+        db, geo, prepared.sources, was_public=prepared.was_public, actor_id=uploader.id
     )
     attach_evidence_and_commit(
         db,

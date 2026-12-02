@@ -119,6 +119,7 @@ def _claim_next(db: Session, *, now: datetime) -> NotificationDelivery | None:
                 joinedload(Notification.actor),
                 joinedload(Notification.event),
                 joinedload(Notification.organization),
+                joinedload(Notification.source),
             )
         )
         .filter(NotificationDelivery.id == row.id)
@@ -303,6 +304,20 @@ def _approval_request_declined(n: Notification) -> _Copy:
     )
 
 
+def _source_version_published(n: Notification) -> _Copy:
+    actor, title = n.actor.username, n.source.title.strip()
+    named = f" “{title}”" if title else ""
+    return _Copy(
+        title=f"{actor} published a new version of a source you cite",
+        text=f"{actor} published a new version of the source{named}. Your published "
+        "geolocations that cite it keep the version they cite. To show the new version on one, "
+        "open its edit form and use the current version of the source.",
+        action="View the source",
+        path=f"/sources/{n.source.id}",
+        setting=NOTIFICATION_KIND_LABELS["source_version_published"],
+    )
+
+
 # One entry per kind; a kind missing here is skipped.
 _COPY: dict[NotificationKind, Callable[[Notification], _Copy]] = {
     **{kind: partial(_fill, template) for kind, template in _TEMPLATES.items()},
@@ -310,6 +325,7 @@ _COPY: dict[NotificationKind, Callable[[Notification], _Copy]] = {
     "approval_received": _approval_received,
     "approval_request_received": _approval_request_received,
     "approval_request_declined": _approval_request_declined,
+    "source_version_published": _source_version_published,
 }
 
 

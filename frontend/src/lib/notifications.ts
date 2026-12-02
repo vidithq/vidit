@@ -3,7 +3,7 @@ import type { components } from "./api-types";
 import { formatDate } from "./format";
 import { organizationPath } from "./organizations";
 import { withCursor } from "./pagination";
-import { eventHref, profileHref } from "./routes";
+import { eventHref, profileHref, sourceHref } from "./routes";
 import { MAX_PAGE_SIZE, NOTIFICATION_KIND_LABELS } from "./api-constants";
 
 export type Notification = components["schemas"]["NotificationRead"];
@@ -91,6 +91,10 @@ export const NOTIFICATION_KIND_COPY: Record<
   organization_approval_removed: {
     label: NOTIFICATION_KIND_LABELS.organization_approval_removed,
     setting: "An organization that approved your geolocation is removed from Vidit.",
+  },
+  source_version_published: {
+    label: NOTIFICATION_KIND_LABELS.source_version_published,
+    setting: "Someone publishes a new version of a source your published geolocations cite.",
   },
 };
 
@@ -201,6 +205,11 @@ export function describeNotification(n: Notification): { text: string; href: str
       return {
         text: `${n.organization_name ?? "An organization"} was removed from Vidit; its approval of ${title} is gone`,
         href: toEvent,
+      };
+    case "source_version_published":
+      return {
+        text: `${actor} published a new version of a source you cite${n.source?.title ? `: ${n.source.title}` : ""}`,
+        href: n.source ? sourceHref(n.source.id) : "/notifications",
       };
   }
 }

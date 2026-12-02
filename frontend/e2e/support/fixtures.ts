@@ -347,6 +347,7 @@ const DEFAULT_NOTIFICATION_EMAIL: Record<NotificationKind, boolean> = {
   approval_request_received: true,
   approval_request_declined: false,
   organization_approval_removed: false,
+  source_version_published: false,
 };
 
 /** The signed-in analyst's preferences with nothing saved: every value its default. */

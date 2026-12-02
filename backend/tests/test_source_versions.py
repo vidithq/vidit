@@ -15,6 +15,8 @@ from app.models.event import STATUS_DETECTED, Event, EventVersion
 from app.models.media import Media
 from app.models.notification import Notification
 from app.models.source import EventSource, Source, SourceLink
+from app.models.user_preferences import UserPreferences
+from app.services import notification_delivery
 from app.services.events.sources import delete_orphan_sources
 from tests._fixtures import (
     case_description,
@@ -1262,3 +1264,126 @@ def test_a_deleted_case_keeps_another_analysts_source_as_their_standalone_source
 
     kept = _owned_by(db, src["id"])
     assert (kept.owner_id, kept.is_standalone) == (bob.id, True)
+
+
+def _version_notices(db, user) -> list[tuple[uuid.UUID | None, uuid.UUID | None]]:
+    db.expire_all()
+    return [
+        (n.source_id, n.actor_id)
+        for n in db.query(Notification)
+        .filter(Notification.user_id == user.id, Notification.kind == "source_version_published")
+        .order_by(Notification.created_at)
+    ]
+
+
+def test_a_new_version_tells_each_other_citing_analyst_once(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    carol = make_user("vercarol")
+    dave = make_user("verdave")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/40"}])
+    _publish(alice, conflict, [_attach(src)], title="Alice's event")
+    _publish(bob, conflict, [_attach(src)], title="Bob's first event")
+    _publish(bob, conflict, [_attach(src)], title="Bob's second event")
+    _publish(carol, conflict, [_attach(src)], title="Carol's event")
+    _request(
+        dave, [{**_stored_form({**src, "role": "direct"}), "id": None, "source_id": src["id"]}]
+    )
+
+    assert _patch(src["id"], alice, is_graphic=True).status_code == 200
+    assert _patch(src["id"], alice, title="Clip").status_code == 200
+    assert [_version_notices(db, u) for u in (alice, bob, carol, dave)] == [[], [], [], []]
+
+    assert _patch(src["id"], alice, title="Clip, corrected").status_code == 200
+    head = (uuid.UUID(src["id"]), alice.id)
+    assert _version_notices(db, bob) == [head]
+    assert _version_notices(db, carol) == [head]
+    assert _version_notices(db, alice) == []
+    assert _version_notices(db, dave) == []
+
+    assert _patch(src["id"], alice, title="Clip, corrected again").status_code == 200
+    assert _version_notices(db, bob) == [head, head]
+
+    feed = client.get("/api/v1/notifications", headers=login_as(client, bob)).json()
+    client.cookies.clear()
+    assert [(n["kind"], n["actor"]["username"], n["source"]) for n in feed] == [
+        (
+            "source_version_published",
+            alice.username,
+            {"id": src["id"], "title": "Clip, corrected again"},
+        ),
+        (
+            "source_version_published",
+            alice.username,
+            {"id": src["id"], "title": "Clip, corrected again"},
+        ),
+    ]
+
+
+def test_an_event_form_edit_tells_the_analysts_it_pins(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/41"}])
+    mine = _publish(alice, conflict, [_attach(src)], title="Alice's event")
+    _publish(bob, conflict, [_attach(src)], title="Bob's event")
+
+    [stored] = mine["sources"]
+    saved = _save(mine, alice, conflict, [_stored_form(stored, title="Clip, corrected")])
+    assert saved.status_code == 200, saved.text
+    assert _version_notices(db, bob) == [(uuid.UUID(src["id"]), alice.id)]
+    assert _version_notices(db, alice) == []
+
+
+def test_a_deleted_citing_event_tells_nobody(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/42"}])
+    published = _publish(bob, conflict, [_attach(src)], title="Bob's event")
+    db.query(Event).filter(Event.id == uuid.UUID(published["id"])).update(
+        {"deleted_at": datetime.now(UTC)}
+    )
+    db.commit()
+
+    assert _patch(src["id"], alice, title="Clip, corrected").status_code == 200
+    assert _version_notices(db, bob) == []
+
+
+def test_a_withheld_source_leaves_the_feed(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/43"}])
+    _publish(bob, conflict, [_attach(src)], title="Bob's event")
+    assert _patch(src["id"], alice, title="Clip, corrected").status_code == 200
+    assert len(_version_notices(db, bob)) == 1
+
+    db.query(Source).filter(Source.id == uuid.UUID(src["id"])).update(
+        {"hidden_at": datetime.now(UTC)}
+    )
+    db.commit()
+    headers = login_as(client, bob)
+    assert client.get("/api/v1/notifications", headers=headers).json() == []
+    assert client.get("/api/v1/notifications/unread-count", headers=headers).json() == {"count": 0}
+    client.cookies.clear()
+
+
+def test_a_new_version_emails_only_an_analyst_who_turned_it_on(
+    db, make_user, conflict, sent_emails
+):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    carol = make_user("vercarol")
+    db.add(
+        UserPreferences(user_id=bob.id, notification_overrides={"source_version_published": True})
+    )
+    db.commit()
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/44"}])
+    _publish(bob, conflict, [_attach(src)], title="Bob's event")
+    _publish(carol, conflict, [_attach(src)], title="Carol's event")
+    assert _patch(src["id"], alice, title="Clip2").status_code == 200
+
+    assert notification_delivery.drain(db) == 1
+    [message] = sent_emails
+    assert message.to == bob.email
+    assert message.subject == f"{alice.username} published a new version of a source you cite"
+    assert "“Clip2”" in message.text
+    assert f"/sources/{src['id']}" in message.text

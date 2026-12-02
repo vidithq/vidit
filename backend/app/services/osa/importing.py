@@ -708,6 +708,7 @@ def import_osa_payload(
                     source,
                     before,
                     was_public=was_public,
+                    actor_id=current_user.id,
                     moving_event_ids=snapshots.keys(),
                 )
             source_map[src_id_str] = source

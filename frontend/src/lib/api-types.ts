@@ -4484,7 +4484,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "request_fulfilled" | "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed";
+            kind: "request_fulfilled" | "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed" | "source_version_published";
         };
         /**
          * NotificationRead
@@ -4494,6 +4494,8 @@ export interface components {
          *     ``approval_request_received`` row of a request that was answered.
          *     ``organization_name`` names the deleted organization on an
          *     ``organization_approval_removed`` row, and is null on every other kind.
+         *     ``source`` names the source a ``source_version_published`` row is about,
+         *     and is null on every other kind.
          */
         NotificationRead: {
             actor: components["schemas"]["AuthorRef"] | null;
@@ -4514,12 +4516,13 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "request_fulfilled" | "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed";
+            kind: "request_fulfilled" | "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed" | "source_version_published";
             organization: components["schemas"]["OrganizationRef"] | null;
             /** Organization Name */
             organization_name?: string | null;
             /** Read At */
             read_at: string | null;
+            source?: components["schemas"]["NotificationSourceRef"] | null;
         };
         /**
          * NotificationReadUpdate
@@ -4529,6 +4532,16 @@ export interface components {
         NotificationReadUpdate: {
             /** Ids */
             ids: string[];
+        };
+        /** NotificationSourceRef */
+        NotificationSourceRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** NotificationUnreadCount */
         NotificationUnreadCount: {

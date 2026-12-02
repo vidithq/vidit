@@ -8,6 +8,7 @@ import {
   CircleCheck,
   ClipboardCheck,
   ClipboardX,
+  Link2,
   RefreshCw,
   ShieldCheck,
   UserCheck,
@@ -54,6 +55,7 @@ const KIND_ICON: Record<NotificationKind, LucideIcon> = {
   approval_request_received: ClipboardCheck,
   approval_request_declined: ClipboardX,
   organization_approval_removed: Building2,
+  source_version_published: Link2,
 };
 
 function NotificationRow({ n, onChanged }: { n: Notification; onChanged: () => void }) {

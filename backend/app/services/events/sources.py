@@ -55,7 +55,7 @@ from app.schemas.source import (
     SourceRead,
     SourceWarning,
 )
-from app.services import uploads, versions
+from app.services import notifications, uploads, versions
 from app.services.case_reads import version_ids, visible_source_predicate
 from app.services.evidence_intake import StoredObject, media_objects
 from app.services.imagery import LinkCheck, source_warnings
@@ -410,14 +410,17 @@ def keep_cited_version(
     before: SourceContent,
     *,
     was_public: bool,
+    actor_id: uuid.UUID,
     moving_event_ids: Collection[uuid.UUID] = (),
 ) -> None:
-    """Close a write to ``head`` that started from ``before`` (:func:`read_content`).
+    """Close a write by ``actor_id`` to ``head`` that started from ``before``
+    (:func:`read_content`).
 
     When the content changed, ``head`` moves to its next version if it was public before the
     write (``was_public``, from :func:`is_public_source`) or a published event cites it. When a
     published event cites it, ``before`` is also filed as a superseded version and those events
-    are pointed at it. Otherwise the write edits ``head`` in place under the same version.
+    are pointed at it. Otherwise the write edits ``head`` in place under the same version. A new
+    version notifies the other analysts whose published events cite an earlier one.
 
     ``moving_event_ids`` are the events this write moves to the new content, each of which files
     its own event version.
@@ -473,6 +476,7 @@ def keep_cited_version(
             db.expire(event, ["event_sources", "sources"])
     if links or was_public:
         head.version_no += 1
+        notifications.notify_source_version_published(db, head=head, actor_id=actor_id)
 
 
 def _clean_links_from_stored(links: Sequence[SourceLink]) -> list[_CleanLink]:
@@ -880,11 +884,11 @@ def _action_for(planned: PlannedSource, new_links: list[SourceLink], *, geo: Eve
 
 
 def apply_sources(
-    db: Session, geo: Event, planned: list[PlannedSource], *, was_public: bool
+    db: Session, geo: Event, planned: list[PlannedSource], *, was_public: bool, actor_id: uuid.UUID
 ) -> tuple[list[StoredObject], list[Source]]:
-    """Write the planned list onto ``geo`` (already flushed) and return the dropped files and
-    applied sources in list order. ``was_public`` tells that ``geo`` had a public status before
-    this write, which may have changed it.
+    """Write the planned list onto ``geo`` (already flushed) for ``actor_id`` and return the
+    dropped files and applied sources in list order. ``was_public`` tells that ``geo`` had a
+    public status before this write, which may have changed it.
 
     Stored sources the list leaves out are detached from ``geo`` and deleted if no other event
     or case cites them and they are not standalone (:func:`delete_orphan_sources`). A kept or attached source whose content the
@@ -990,6 +994,7 @@ def apply_sources(
             applied[index],
             content,
             was_public=public_before[index],
+            actor_id=actor_id,
             moving_event_ids=(geo.id,),
         )
     for source, p in zip(applied, planned, strict=True):
