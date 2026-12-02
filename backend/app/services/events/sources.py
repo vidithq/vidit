@@ -236,7 +236,8 @@ def read_content(source: Source) -> SourceContent:
         capture_device=source.capture_device,
         captured_at=source.captured_at,
         capture_position=(shape["lat"], shape["lng"]) if shape is not None else None,
-        osa_extensions=copy.deepcopy(source.osa_extensions),
+        # An import writes ``{}`` where a form leaves ``None``: both hold no extension.
+        osa_extensions=copy.deepcopy(source.osa_extensions) or None,
         links=frozenset(shown_links),
         tags=tuple(sorted(source.tags, key=lambda tag: str(tag.id))),
         file=(

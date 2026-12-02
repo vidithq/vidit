@@ -24,11 +24,12 @@ EXTENSION_SCHEMA_URL = (
 
 
 def extract_extensions(obj: Mapping[str, Any]) -> dict[str, Any]:
-    """Return every OSA extension field (``prefix:key``) carried by ``obj``."""
+    """Return every OSA extension field (``prefix:key``) carried by ``obj``, except the
+    version number Vidit derives on export."""
     return {
         key: copy.deepcopy(value)
         for key, value in obj.items()
-        if isinstance(key, str) and OSA_EXT_KEY_PATTERN.match(key)
+        if isinstance(key, str) and OSA_EXT_KEY_PATTERN.match(key) and key != VERSION_NO_FIELD
     }
 
 

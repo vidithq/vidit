@@ -3,7 +3,9 @@ keeps the content it cites."""
 
 from __future__ import annotations
 
+import io
 import uuid
+import zipfile
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -31,9 +33,10 @@ from tests._fixtures import (
     make_case,
     make_event,
     storage_key,
+    stored_keys,
     stored_path,
 )
-from tests._osa import DEFAULT_TS
+from tests._osa import DEFAULT_TS, build_osa_zip
 from tests.conftest import login_as
 from tests.events._helpers import stage_file, staged_proof
 
@@ -747,6 +750,159 @@ def test_a_case_exports_the_head_unless_an_event_of_the_document_cites_the_sourc
 def _source_count(db) -> int:
     db.expire_all()
     return db.query(Source).count()
+
+
+def _import(doc: dict, user, *, newer: bool = True):
+    """Import ``doc`` as ``user``, each event made newer than the stored one when ``newer``."""
+    if newer:
+        for event in doc["events"]:
+            event["updated_at"] = "2099-01-01T00:00:00Z"
+    resp = client.post("/api/v1/osa/import", json=doc, headers=login_as(client, user))
+    client.cookies.clear()
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _head(db, source_id: str) -> Source:
+    db.expire_all()
+    return db.get(Source, uuid.UUID(source_id))
+
+
+def test_an_owners_export_imported_back_changes_nothing(db, make_user, conflict):
+    alice = make_user("veralice")
+    src, pinned = _versioned(alice, conflict, "https://t.me/versions/33")
+    current = _publish(alice, conflict, [_attach(src)], title="Current event")
+    events_doc = _osa(f"/events/osa?ids={pinned['id']}&ids={current['id']}", alice)
+    source_doc = _osa(f"/sources/{src['id']}/osa", alice)
+    count = _source_count(db)
+
+    result = _import(events_doc, alice, newer=False)
+    assert (result["events"]["skipped"], result["sources"]["reused"]) == (2, 1)
+    result = _import(source_doc, alice, newer=False)
+    assert result["sources"] == {"created": 0, "reused": 1}
+
+    assert _source_count(db) == count
+    assert _head(db, src["id"]).version_no == 3
+    assert [row.version_no for row in _superseded(db, src["id"])] == [2]
+    assert _filed(db, pinned["id"]) == [] and _filed(db, current["id"]) == []
+    assert _event(pinned["id"])["sources"][0]["version_no"] == 2
+
+
+def test_an_import_that_changes_a_public_source_moves_only_the_documents_events(
+    db, make_user, conflict
+):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/34"}])
+    first = _publish(alice, conflict, [_attach(src)], title="First event")
+    second = _publish(alice, conflict, [_attach(src)], title="Second event")
+    third = _publish(alice, conflict, [_attach(src)], title="Third event")
+    doc = _osa(f"/events/osa?ids={first['id']}&ids={second['id']}", alice)
+    doc["sources"][0]["title"] = "Clip, corrected"
+    doc["sources"][0][VERSION_NO_FIELD] = 7
+    count = _source_count(db)
+
+    assert _import(doc, alice)["events"]["updated"] == 2
+
+    head = _head(db, src["id"])
+    assert (head.title, head.version_no) == ("Clip, corrected", 2)
+    assert VERSION_NO_FIELD not in (head.osa_extensions or {})
+    [kept] = _superseded(db, src["id"])
+    assert (kept.title, kept.version_no) == ("Clip", 1)
+    assert _source_count(db) == count + 1
+    for moved in (first, second):
+        after = _event(moved["id"])
+        assert after["version_no"] == 2
+        assert (after["sources"][0]["id"], after["sources"][0]["version_no"]) == (src["id"], 2)
+    assert _event(third["id"])["version_no"] == 1
+    assert _event(third["id"])["sources"][0]["id"] == str(kept.id)
+    assert _filed(db, third["id"]) == []
+
+
+def test_an_owners_import_reuses_their_source_that_another_analyst_cites(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/35"}])
+    bobs = _publish(bob, conflict, [_attach(src)], title="Bob's event")
+    alices = _publish(alice, conflict, [_attach(src)], title="Alice's event")
+    case = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Bob's case",
+            "description": case_description()["description"],
+            "source_ids": [src["id"]],
+        },
+        headers=login_as(client, bob),
+    )
+    client.cookies.clear()
+    assert case.status_code == 201, case.text
+    doc = _osa(f"/events/{alices['id']}/osa", alice)
+    doc["sources"][0]["title"] = "Alice clip, corrected"
+    count = _source_count(db)
+
+    result = _import(doc, alice)
+    assert result["sources"] == {"created": 0, "reused": 1}
+
+    assert _head(db, src["id"]).title == "Alice clip, corrected"
+    assert _source_count(db) == count + 1
+    [pinned] = _event(bobs["id"])["sources"]
+    assert (pinned["head_id"], pinned["title"]) == (src["id"], "Alice clip")
+    [moved] = _event(alices["id"])["sources"]
+    assert (moved["id"], moved["title"]) == (src["id"], "Alice clip, corrected")
+
+
+def test_a_document_that_names_a_superseded_version_by_its_row_id_updates_the_head(
+    db, make_user, conflict
+):
+    alice = make_user("veralice")
+    src, pinned = _versioned(alice, conflict, "https://t.me/versions/36")
+    doc = _osa(f"/events/{pinned['id']}/osa", alice)
+    [version] = _superseded(db, src["id"])
+    [entry] = doc["sources"]
+    del doc["extensions"], entry[VERSION_NO_FIELD]
+    entry["id"] = str(version.id)
+    doc["events"][0]["sources"] = [{"id": str(version.id), "role": "direct"}]
+    count = _source_count(db)
+
+    result = _import(doc, alice)
+    assert result["sources"] == {"created": 0, "reused": 1}
+
+    head = _head(db, src["id"])
+    assert (head.title, head.version_no, head.osa_id) == ("Clip v2", 4, None)
+    assert _event(pinned["id"])["sources"][0]["id"] == src["id"]
+    assert _source_count(db) == count - 1
+
+
+def test_a_package_file_the_source_stores_is_not_stored_again(db, make_user, conflict):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/37"}])
+    event = _publish(alice, conflict, [_attach(src)])
+    resp = client.get(
+        f"/api/v1/events/{event['id']}/osa?format=zip", headers=login_as(client, alice)
+    )
+    client.cookies.clear()
+    assert resp.status_code == 200, resp.text
+    doc = osa.read_package(io.BytesIO(resp.content))
+    media = doc["sources"][0]["media"]
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as archive:
+        [name] = [n for n in archive.namelist() if n.startswith(f"files/{media['sha256']}")]
+        package = build_osa_zip(
+            {**doc, "events": [{**doc["events"][0], "updated_at": "2099-01-01T00:00:00Z"}]},
+            {media["sha256"]: (archive.read(name), media["mime"])},
+        )
+    keys = stored_keys()
+
+    imported = client.post(
+        "/api/v1/osa/import",
+        files={"file": ("event.osa.zip", package, "application/zip")},
+        headers=login_as(client, alice),
+    )
+    client.cookies.clear()
+    assert imported.status_code == 200, imported.text
+    assert imported.json()["warnings"] == []
+
+    assert {key for key in stored_keys() - keys if not key.startswith("proof/")} == set()
+    head = _head(db, src["id"])
+    assert (head.media.storage_url, head.version_no) == (src["media"]["storage_url"], 1)
 
 
 def _request(user, sources: list[dict]) -> dict:

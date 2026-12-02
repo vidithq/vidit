@@ -11,7 +11,7 @@ from typing import Any, Protocol
 
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
-from sqlalchemy import exists, or_
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -52,7 +52,6 @@ from app.schemas.osa import (
     extract_occurred_date_time,
 )
 from app.services import versions
-from app.services.case_reads import version_ids
 from app.services.cases import sync_case_sources
 from app.services.events.lifecycle import credit_geolocator
 from app.services.events.queries import CREDIT_LOAD, SOURCE_LOAD, SOURCE_RELATIONS
@@ -266,50 +265,38 @@ def _index_by_osa_or_id[T: _HasOsaIds](
 def _lock_reusable_sources(
     db: Session, *, source_uuids: Sequence[uuid.UUID], owner_id: uuid.UUID
 ) -> dict[uuid.UUID, Source]:
-    """Lock existing heads ``owner_id`` owns and cites alone matching ``source_uuids``. An event
-    that cites any version of a head cites the head."""
+    """Lock the live non-site heads ``owner_id`` owns that ``source_uuids`` name, by ``osa_id``,
+    by id, or by the id of one of their superseded versions."""
     ids = list(dict.fromkeys(source_uuids))
     if not ids:
         return {}
-    cited = EventSource.source_id.in_(version_ids())
-    owned_via_event = exists().where(
-        cited,
-        EventSource.event_id == Event.id,
-        Event.owner_id == owner_id,
-    )
-    owned_via_case = exists().where(
-        CaseSource.source_id == Source.id,
-        CaseSource.case_id == Case.id,
-        Case.owner_id == owner_id,
-    )
-    other_event = exists().where(
-        cited,
-        EventSource.event_id == Event.id,
-        Event.owner_id != owner_id,
-    )
-    other_case = exists().where(
-        CaseSource.source_id == Source.id,
-        CaseSource.case_id == Case.id,
-        Case.owner_id != owner_id,
-    )
+    head_of_version: dict[uuid.UUID, uuid.UUID] = {
+        version_id: head_id
+        for version_id, head_id in db.execute(
+            select(Source.id, Source.head_id).where(Source.id.in_(ids), Source.head_id.is_not(None))
+        ).tuples()
+        if head_id is not None
+    }
     rows = (
         lock_row(
             db,
             Source,
-            or_(Source.osa_id.in_(ids), Source.id.in_(ids)),
+            or_(Source.osa_id.in_(ids), Source.id.in_([*ids, *head_of_version.values()])),
             Source.site_id.is_(None),
             Source.head_id.is_(None),
             Source.deleted_at.is_(None),
             Source.owner_id == owner_id,
-            or_(owned_via_event, owned_via_case, Source.is_standalone.is_(True)),
-            ~other_event,
-            ~other_case,
         )
         .options(*SOURCE_RELATIONS)
         .order_by(Source.id)
         .all()
     )
-    return _index_by_osa_or_id(rows, ids)
+    matched = _index_by_osa_or_id(rows, ids)
+    heads = {row.id: row for row in rows}
+    for version_id, head_id in head_of_version.items():
+        if version_id not in matched and head_id in heads:
+            matched[version_id] = heads[head_id]
+    return matched
 
 
 def _lock_existing_events(
@@ -532,6 +519,14 @@ def import_osa_payload(
         source_uuids=[uuid.UUID(src_doc["id"]) for src_doc in raw_sources],
         owner_id=current_user.id,
     )
+    # The entry that writes each reused head: the one naming the head itself rather than one of
+    # its superseded versions, else the first.
+    writers: dict[uuid.UUID, str] = {}
+    for src_doc in raw_sources:
+        src_uuid = uuid.UUID(src_doc["id"])
+        head = existing_sources.get(src_uuid)
+        if head is not None and (head.id not in writers or src_uuid in (head.id, head.osa_id)):
+            writers[head.id] = src_doc["id"]
 
     event_plans: list[tuple[dict[str, Any], Event | None, bool]] = []
     active_source_ids: set[str] = set()
@@ -616,7 +611,9 @@ def import_osa_payload(
             src_id_str = src_doc["id"]
             src_uuid = uuid.UUID(src_id_str)
             existing_src = existing_sources.get(src_uuid)
-            if src_id_str in skipped_only_source_ids:
+            if src_id_str in skipped_only_source_ids or (
+                existing_src is not None and writers[existing_src.id] != src_id_str
+            ):
                 if existing_src is not None:
                     sources_reused += 1
                     source_map[src_id_str] = existing_src
@@ -644,7 +641,6 @@ def import_osa_payload(
             if is_unreferenced:
                 source.is_standalone = True
 
-            source.osa_id = src_uuid
             source.title = _trimmed(src_doc.get("title"), SOURCE_TITLE_MAX_LENGTH) or ""
             source.capture_device = src_doc.get("capture_device")
             if src_doc.get("graphic", False) and not source.is_graphic:
@@ -667,16 +663,23 @@ def import_osa_payload(
 
             media_doc = src_doc.get("media")
             if isinstance(media_doc, Mapping):
-                stored = _store_package_media(
-                    media_doc,
-                    package_files=package_files,
-                    role="source",
-                    user_id=current_user.id,
-                    uploaded_keys=uploaded_keys,
-                    warnings=warnings,
-                    context_label=f"Source {src_id_str}",
-                )
-                if stored is not None:
+                if _media_matches_digest(source.media, media_doc):
+                    assert source.media is not None
+                    if "filename" in media_doc:
+                        source.media.original_filename = safe_original_filename(
+                            media_doc.get("filename")
+                        )
+                elif (
+                    stored := _store_package_media(
+                        media_doc,
+                        package_files=package_files,
+                        role="source",
+                        user_id=current_user.id,
+                        uploaded_keys=uploaded_keys,
+                        warnings=warnings,
+                        context_label=f"Source {src_id_str}",
+                    )
+                ) is not None:
                     result, kind, original_sha256 = stored
                     if source.media is not None:
                         dropped_objects.extend(media_objects([source.media]))
@@ -691,12 +694,6 @@ def import_osa_payload(
                         mime=result.mime or str(media_doc["mime"]).lower(),
                         original_filename=safe_original_filename(media_doc.get("filename")),
                     )
-                elif _media_matches_digest(source.media, media_doc):
-                    assert source.media is not None
-                    if "filename" in media_doc:
-                        source.media.original_filename = safe_original_filename(
-                            media_doc.get("filename")
-                        )
                 else:
                     warnings.append(
                         f"Source {src_id_str} references media "

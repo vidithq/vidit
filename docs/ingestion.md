@@ -360,7 +360,7 @@ An X "Download your data" `.zip` export provides full reply edges and local medi
 
 ## OSA 0.5.0 import
 
-`POST /osa/import` ([`services/osa/importing.py`](../backend/app/services/osa/importing.py)) ingests validated OSA 0.5.0 JSON documents and `.osa.zip` packages for the signed-in analyst. Caller-owned live non-site sources (including standalone sources) match by `osa_id` or `id` for reuse without duplicating; sources not cited by any event or case in the document become standalone sources (`is_standalone = true`). Events meeting the publish floor land as `geolocated` (`created_event_ids`); incomplete events land as `detected` (`draft_event_ids`); imported cases return in `created_case_ids`, and imported standalone sources return in `created_source_ids`.
+`POST /osa/import` ([`services/osa/importing.py`](../backend/app/services/osa/importing.py)) ingests validated OSA 0.5.0 JSON documents and `.osa.zip` packages for the signed-in analyst. Caller-owned live non-site sources (including standalone sources) match by `osa_id`, by `id`, or by the `id` of one of their superseded versions for reuse without duplicating ([source versions in imports](api.md#osa-exchange)); sources not cited by any event or case in the document become standalone sources (`is_standalone = true`). Events meeting the publish floor land as `geolocated` (`created_event_ids`); incomplete events land as `detected` (`draft_event_ids`); imported cases return in `created_case_ids`, and imported standalone sources return in `created_source_ids`.
 
 On `/submit?mode=osa`, [`lib/osaParser.ts`](../frontend/src/lib/osaParser.ts) unpacks `.osa.json` and `.osa.zip` files client-side with `fflate` and routes by package shape:
 
