@@ -159,6 +159,8 @@ export const EVENT: EventDetail = {
         sha256: "0".repeat(64),
       },
       warnings: [],
+      version_no: 1,
+      head_id: null,
     },
   ],
   thumbnail: {
@@ -627,6 +629,8 @@ const SITE_SOURCES: SiteSource[] = ["2025-03-10", "2025-11-14", "2026-06-18"].ma
     sha256: "0".repeat(64),
   },
   warnings: [],
+  version_no: 1,
+  head_id: null,
   provider: {
     id: "copernicus_browser",
     name: "Copernicus Browser",

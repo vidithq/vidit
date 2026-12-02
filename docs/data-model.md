@@ -287,6 +287,8 @@ erDiagram
         UUID site_id FK "nullable, the site that holds it"
         UUID author_id FK "nullable, a site source's analyst"
         UUID copied_from_source_id FK "nullable, origin source when copied"
+        UUID head_id FK "nullable, set on a superseded version: the source it is a version of"
+        INTEGER version_no "moves on when content a published event cites changes"
         BOOLEAN is_standalone "published standalone source"
         TEXT note "nullable, a site source's note"
         TIMESTAMPTZ removed_at "nullable, a site source out of the live state"
@@ -556,6 +558,7 @@ erDiagram
     users |o--o{ sources : "author_id"
     users |o--o{ sources : "owner_id"
     sources |o--o{ sources : "copied_from_source_id"
+    sources |o--o{ sources : "head_id"
     sources ||--o{ source_links : "source_id"
     sources ||--o{ source_tags : "source_id"
     tags ||--o{ source_tags : "tag_id"
@@ -624,7 +627,7 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 
 ### Cross-table constraints and non-obvious indexes
 
-- **Single-parent and single-target CHECKs:** `media` enforces `ck_media_one_parent` (`num_nonnulls(source_id, event_id) = 1`) so every stored file belongs either to a source or to an event proof body. `content_reports` enforces `ck_content_reports_one_target` (`num_nonnulls(event_id, case_id, site_id, source_id) <= 1`); allowing zero targets lets `ON DELETE SET NULL` preserve a report row after its target is hard-deleted, while API routes always set exactly one target on insert. `sources` enforces `ck_sources_site_not_standalone` (`site_id IS NULL OR is_standalone IS FALSE`) so site sources remain scoped to their site.
+- **Single-parent and single-target CHECKs:** `media` enforces `ck_media_one_parent` (`num_nonnulls(source_id, event_id) = 1`) so every stored file belongs either to a source or to an event proof body. `content_reports` enforces `ck_content_reports_one_target` (`num_nonnulls(event_id, case_id, site_id, source_id) <= 1`); allowing zero targets lets `ON DELETE SET NULL` preserve a report row after its target is hard-deleted, while API routes always set exactly one target on insert. `sources` enforces `ck_sources_site_not_standalone` (`site_id IS NULL OR is_standalone IS FALSE`) so site sources remain scoped to their site, and `ck_sources_head_fields` (`head_id IS NULL OR (site_id IS NULL AND is_standalone IS FALSE AND osa_id IS NULL)`) so a superseded version is never a site source, a standalone source, or the target of an OSA import.
 - **Event lifecycle CHECKs:** `events` enforces status and origin integrity at the database level: `ck_events_status_valid`, `ck_events_origin_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, `ck_events_version_published` (`version_no = 0` iff `COALESCE(before_closed_status, status) IN ('requested', 'detected')`), and `ck_events_before_closed_status`.
 - **Unique partial indexes:**
   - `uq_events_owner_osa_id` and `uq_cases_owner_osa_id` on `(owner_id, osa_id) WHERE osa_id IS NOT NULL` keep OSA identifiers unique per owner while allowing multiple analysts to import independent copies of the same OSA record.
@@ -636,7 +639,7 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
   - `ix_events_timeline_at_id` (partial expression index on `(feed_at, id)` for visible non-closed events) must match `models/event.py::feed_at` verbatim so PostgreSQL uses the index for `GET /feed`.
   - `ix_content_reports_queue` on `((resolved_at IS NOT NULL), created_at DESC, id DESC)` must match the admin moderation queue `ORDER BY`.
   - GIN full-text indexes on `users`, `cases`, `organizations`, `events`, and `sources` (`ix_sources_search_fts`) use `to_tsvector('simple_unaccent', ...)` expressions that must match [`services/search.py`](../backend/app/services/search.py) verbatim.
-- **Single-owner source reuse, orphan safety, and singletons:** Non-site `sources` rows have one `owner_id` and can be standalone (`is_standalone = true`) or linked by `event_sources` and `case_sources`. Attaching an unchanged source owned by the target owner links that row directly; editing a shared or attached source forks on write (`copied_from_source_id`), and attaching another analyst's source copies it onto a new standalone row (`copied_from_source_id`) owned by the caller while cloning `media` onto the same `storage_url`. `services/events/sources.py::delete_orphan_sources` removes a non-standalone source only when neither join table references it. `bot_catch_up_cursor` enforces a single-row table via `ck_bot_catch_up_cursor_single_row` (`id = 1`). `follows` enforces `ck_follows_no_self_follow` (`follower_id <> followed_id`).
+- **Single-owner source reuse, orphan safety, and singletons:** Non-site `sources` rows have one `owner_id` and can be standalone (`is_standalone = true`) or linked by `event_sources` and `case_sources`. Attaching a source owned by the target owner links that row directly, and a form that also edits it writes that row ([Source versioning](#source-versioning)). Attaching another analyst's source copies it onto a new standalone row (`copied_from_source_id`) owned by the caller. Editing another analyst's source that another event, a case, or a standalone listing also holds copies it onto a new non-standalone row (`copied_from_source_id`) owned by the event owner. Both copies clone `media` onto the same `storage_url`. `services/events/sources.py::delete_orphan_sources` removes a non-standalone source only when neither join table references it or one of its superseded versions. `bot_catch_up_cursor` enforces a single-row table via `ck_bot_catch_up_cursor_single_row` (`id = 1`). `follows` enforces `ck_follows_no_self_follow` (`follower_id <> followed_id`).
 
 ---
 
@@ -668,6 +671,17 @@ Both `event_versions` and `site_versions` store full JSONB snapshots rather than
 
 - **Events:** Requests and detections stay at `version_no = 0`; publishing files version 0 and advances to version 1. Version numbers are permanent public addresses; admin redaction blanks `snapshot` in place (`redacted_at`) without renumbering.
 - **Sites:** Every edit, source addition, or source removal locks the site row, files a snapshot naming live sources and their contours, and increments `version_no`. Removed site sources keep their `sources` row (`removed_at`) and replaced contours keep their `site_contours` row (`superseded_at`) so historical versions stay readable. A site's zone on any date is computed at read time (`services/sites/reads.py::zones_at`) as the live contour of the latest source captured on or before that date. `event_site_links` holds semantic live links only, with no version history.
+
+### Source versioning
+
+A non-site source is one row, the head. The head holds the source's identity (`id`, `osa_id`, `is_standalone`, its case links) and its latest content. A published event keeps the content it cites when the source changes.
+
+- **Content:** A source's content is its title, capture fields, links with their archived copies, tags, file, and `osa_extensions`. `is_graphic` and `hidden_at` are moderation state: a change to either applies to the head and to every superseded version, and creates no version.
+- **When a version is created:** `services/events/sources.py::keep_cited_version` runs after every write to a source's content: `PATCH /sources/{id}`, an event form, and `POST /osa/import`. When the content changed and a published event (`version_no > 0`) cites the head, it stores the previous content on a new row, the superseded version. That row carries `head_id`, the previous `version_no`, the same owner, `is_standalone = false`, and a `media` row cloned onto the same `storage_url`. The `event_sources` rows of those published events move to the superseded version, and the head's `version_no` increments. A source that no published event cites changes in place and keeps its `version_no`. The write locks the head and the published events it moves, and answers `409 lock_timeout` when one of those events is being written.
+- **Which rows follow the head:** The event whose own form or import made the change stays on the head, and that write files the event version as any correction does. When that event is the only published event citing the head, the head's `version_no` still increments and no superseded version is stored: the filed event version holds the previous content. Unpublished events (`requested`, `detected`) and cases always cite the head.
+- **Superseded versions are immutable:** A write that changes or deletes one answers `409 source_version_superseded`. Lists, search, the source picker, profiles, `matching_copies`, and the duplicate probe read heads only. `GET /sources/{id}` serves a superseded version with its `head_id`.
+- **Lifetime:** A superseded version lives while an event cites it. `delete_orphan_sources` then deletes it, and deletes its head when the head is not standalone and nothing else references it. A head counts the events citing any of its versions: `DELETE /sources/{id}` answers `409 source_in_use` while a live event cites any version. Deleting a head deletes its superseded versions (`ON DELETE CASCADE`).
+- **Event snapshots:** `event_versions.snapshot` inlines source content, so an event's history reads without the `sources` rows.
 
 ### PostGIS geometry invariants
 

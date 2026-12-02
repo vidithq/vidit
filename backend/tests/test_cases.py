@@ -1972,10 +1972,11 @@ def test_case_detail_and_osa_filter_out_moderated_event_and_site_sources(
     client.cookies.clear()
 
 
-def test_editing_event_source_copy_on_write_protects_shared_case_source(
+def test_editing_an_event_source_writes_the_source_its_owners_case_holds(
     db, owner, stranger, conflict
 ):
-    """Editing an event's source must not silently overwrite a Source row shared by a CaseSource."""
+    """An event form that edits a source writes that source: its owner's case follows the latest
+    content, and another analyst's copy is a row of its own."""
     from tests.events._helpers import filed_source, staged_proof
 
     sources = filed_source(owner, "https://example.com/original-video")
@@ -2003,7 +2004,7 @@ def test_editing_event_source_copy_on_write_protects_shared_case_source(
     orig_media_url = orig_source["media"]["storage_url"]
     client.cookies.clear()
 
-    # Seed passive OSA 0.5.0 fields and an osa_id on the shared source to verify fork preservation.
+    # Seed passive OSA 0.5.0 fields and an osa_id on the shared source: an edit keeps them.
     orig_osa_id = uuid.uuid4()
     orig_extensions = {
         "azimut:verified": True,
@@ -2032,7 +2033,7 @@ def test_editing_event_source_copy_on_write_protects_shared_case_source(
     assert stranger_copy["media"]["storage_url"] == orig_media_url
     client.cookies.clear()
 
-    # 1) Editing only the event's title leaves the shared source ID and row untouched.
+    # 1) Editing only the event's title leaves the source at the version it holds.
     owner_headers = login_as(client, owner)
     unchanged_src_edit = client.post(
         f"/api/v1/events/{event_id}/versions",
@@ -2064,9 +2065,10 @@ def test_editing_event_source_copy_on_write_protects_shared_case_source(
     )
     assert unchanged_src_edit.status_code == 200, unchanged_src_edit.text
     assert unchanged_src_edit.json()["sources"][0]["id"] == orig_source_id
+    assert unchanged_src_edit.json()["sources"][0]["version_no"] == 1
 
-    # 2) Modifying the source's title and URL forks a new Source row for the event, leaving the
-    #    owner's CaseSource pointing at the untouched original Source and Media rows.
+    # 2) Modifying the source's title and URL writes the same Source row, which the owner's
+    #    CaseSource holds, and leaves the stranger's copy as it was attached.
     edited_src_resp = client.post(
         f"/api/v1/events/{event_id}/versions",
         json={
@@ -2090,33 +2092,30 @@ def test_editing_event_source_copy_on_write_protects_shared_case_source(
         headers=owner_headers,
     )
     assert edited_src_resp.status_code == 200, edited_src_resp.text
-    forked_source = edited_src_resp.json()["sources"][0]
-    assert forked_source["id"] != orig_source_id
-    assert forked_source["title"] == "Edited title on event"
-    assert [link["url"] for link in forked_source["links"]] == ["https://example.com/updated-video"]
-    assert forked_source["media"]["storage_url"] == orig_media_url
+    edited_source = edited_src_resp.json()["sources"][0]
+    assert edited_source["id"] == orig_source_id
+    assert edited_source["title"] == "Edited title on event"
+    assert edited_source["version_no"] == 2
+    assert [link["url"] for link in edited_source["links"]] == ["https://example.com/updated-video"]
+    assert edited_source["media"]["id"] == orig_media_id
 
     db.expire_all()
-    forked_row = db.query(Source).filter(Source.id == uuid.UUID(forked_source["id"])).one()
     reloaded_orig = db.query(Source).filter(Source.id == uuid.UUID(orig_source_id)).one()
     stranger_copy_row = db.query(Source).filter(Source.id == uuid.UUID(stranger_copy_id)).one()
-    assert forked_row.osa_extensions == orig_extensions
-    assert forked_row.osa_id is None
     assert reloaded_orig.osa_id == orig_osa_id
     assert reloaded_orig.osa_extensions == orig_extensions
+    assert db.query(Source).filter(Source.head_id == reloaded_orig.id).count() == 0
     assert stranger_copy_row.owner_id == stranger.id
     assert stranger_copy_row.is_standalone is True
     assert stranger_copy_row.copied_from_source_id == uuid.UUID(orig_source_id)
+    assert stranger_copy_row.title == "Original title"
 
     client.cookies.clear()
-    case_detail = client.get(f"/api/v1/cases/{owner_case.id}").json()
-    assert len(case_detail["sources"]) == 1
-    preserved = case_detail["sources"][0]
-    assert preserved["id"] == orig_source_id
-    assert preserved["title"] == "Original title"
-    assert [link["url"] for link in preserved["links"]] == ["https://example.com/original-video"]
-    assert preserved["media"]["id"] == orig_media_id
-    assert preserved["media"]["storage_url"] == orig_media_url
+    [followed] = client.get(f"/api/v1/cases/{owner_case.id}").json()["sources"]
+    assert followed["id"] == orig_source_id
+    assert followed["title"] == "Edited title on event"
+    assert [link["url"] for link in followed["links"]] == ["https://example.com/updated-video"]
+    assert followed["media"]["storage_url"] == orig_media_url
 
 
 def test_hard_deleting_event_cascades_shared_case_source_and_sweeps_media(

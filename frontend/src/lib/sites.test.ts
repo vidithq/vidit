@@ -69,6 +69,8 @@ function source(id: string, capturedAt: string, createdAt: string): SiteSource {
     tags: [],
     media: null,
     warnings: [],
+    version_no: 1,
+    head_id: null,
     provider: null,
     author: null,
     note: null,

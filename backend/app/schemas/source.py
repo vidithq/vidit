@@ -159,6 +159,11 @@ class SourceRead(BaseModel):
     media: MediaRead | None
     # Empty unless ``capture_device`` is ``satellite`` or ``aircraft``.
     warnings: list[SourceWarning]
+    # Moves on when a write changes content that a published event cites.
+    version_no: int
+    # NULL on a head, which holds the latest version. Set on a superseded version, which a
+    # published event still cites and no write changes.
+    head_id: uuid.UUID | None
 
 
 class UploadRead(BaseModel):

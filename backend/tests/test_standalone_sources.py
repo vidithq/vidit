@@ -529,9 +529,9 @@ def _event_body(conflict, title: str, lat: float, lng: float, occurred_date: str
 def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
     db, make_user, make_tag, conflict
 ):
-    """Attaching an existing source on events reuses own unchanged sources with zero duplication,
-    copies on write when edited, and always copies another analyst's source onto a standalone row
-    sharing the stored media object."""
+    """Attaching an existing source on events reuses own sources with zero duplication, writes the
+    source when the form edits it, and always copies another analyst's source onto a standalone
+    row sharing the stored media object."""
     from tests.events._helpers import staged_proof
 
     alice = make_user("reusealice")
@@ -590,7 +590,8 @@ def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
     assert ev2.status_code == 201, ev2.text
     assert ev2.json()["sources"][0]["id"] == alice_src_id
 
-    # 3) Full form payload with an edit forks (copy-on-write) without mutating alice_src.
+    # 3) Full form payload with an edit writes alice_src: the published events that cite it keep
+    #    the version they cite.
     ev3 = client.post(
         "/api/v1/events",
         json=_event_body(
@@ -606,17 +607,19 @@ def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
     )
     assert ev3.status_code == 201, ev3.text
     ev3_src = ev3.json()["sources"][0]
-    assert ev3_src["id"] != alice_src_id
+    assert ev3_src["id"] == alice_src_id
     assert ev3_src["title"] == "Alice drone clip cropped"
-    assert ev3_src["media"]["storage_url"] == alice_media_url
-    db.expire_all()
-    ev3_row = db.get(Source, uuid.UUID(ev3_src["id"]))
-    assert ev3_row is not None
-    assert ev3_row.owner_id == alice.id
-    assert ev3_row.copied_from_source_id == uuid.UUID(alice_src_id)
-    assert ev3_row.is_standalone is False
-    assert db.get(Source, uuid.UUID(alice_src_id)).title == "Alice drone clip"
+    assert ev3_src["version_no"] == 2
+    assert ev3_src["media"]["id"] == alice_src["media"]["id"]
     client.cookies.clear()
+    for pinned_event in (ev1, ev2):
+        [pinned] = client.get(f"/api/v1/events/{pinned_event.json()['id']}").json()["sources"]
+        assert (pinned["head_id"], pinned["version_no"]) == (alice_src_id, 1)
+        assert pinned["title"] == "Alice drone clip"
+        assert pinned["media"]["storage_url"] == alice_media_url
+    db.expire_all()
+    assert db.get(Source, uuid.UUID(alice_src_id)).is_standalone is True
+    assert db.query(Source).filter(Source.copied_from_source_id.isnot(None)).count() == 0
 
     # 4) Another analyst attaching alice_src always creates a new standalone copy reusing media.
     bob_ev = client.post(
@@ -635,7 +638,7 @@ def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
     assert bob_ev.status_code == 201, bob_ev.text
     bob_src = bob_ev.json()["sources"][0]
     assert bob_src["id"] != alice_src_id
-    assert bob_src["title"] == "Alice drone clip"
+    assert bob_src["title"] == "Alice drone clip cropped"
     assert bob_src["media"]["storage_url"] == alice_media_url
     assert bob_src["media"]["sha256"] == alice_src["media"]["sha256"]
     assert [t["id"] for t in bob_src["tags"]] == [str(tag.id)]

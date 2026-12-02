@@ -75,7 +75,7 @@ def _purge_events(db: Session, events: list[Event]) -> list[StoredObject]:
         db.delete(geo)
     db.flush()
     # Cascade case links and media off hard-deleted events so erased sources cannot resurface.
-    delete_orphan_sources(db, source_ids, preserve_case_links=False)
+    objects.extend(delete_orphan_sources(db, source_ids, preserve_case_links=False))
     return objects
 
 
@@ -348,7 +348,7 @@ def hard_delete_user(
     )
     db.delete(user)
     db.flush()
-    delete_orphan_sources(db, case_source_ids)
+    objects.extend(delete_orphan_sources(db, case_source_ids))
 
     log_admin_event(db, actor_id=actor_id, action=ACTION_USER_HARD_DELETED, target=target)
     db.commit()

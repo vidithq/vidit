@@ -9,6 +9,7 @@ from sqlalchemy import (
     Column,
     ForeignKey,
     Index,
+    Integer,
     SmallInteger,
     String,
     Table,
@@ -95,6 +96,11 @@ class Source(Base):
     copied_from_source_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sources.id", ondelete="SET NULL")
     )
+    # NULL on a head, the row that holds the latest content. Set on a superseded version, which
+    # holds the content a published event still cites
+    # (``services/events/sources.keep_cited_version``).
+    head_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
+    version_no: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     note: Mapped[str | None] = mapped_column(Text)
     removed_at: Mapped[datetime | None]
@@ -154,6 +160,10 @@ class Source(Base):
             "site_id IS NULL OR is_standalone IS FALSE",
             name="ck_sources_site_not_standalone",
         ),
+        CheckConstraint(
+            "head_id IS NULL OR (site_id IS NULL AND is_standalone IS FALSE AND osa_id IS NULL)",
+            name="ck_sources_head_fields",
+        ),
         Index("ix_sources_author_id", "author_id", postgresql_where=text("author_id IS NOT NULL")),
         Index("ix_sources_owner_id", "owner_id", postgresql_where=text("owner_id IS NOT NULL")),
         Index(
@@ -161,6 +171,7 @@ class Source(Base):
             "copied_from_source_id",
             postgresql_where=text("copied_from_source_id IS NOT NULL"),
         ),
+        Index("ix_sources_head_id", "head_id", postgresql_where=text("head_id IS NOT NULL")),
         Index(
             "ix_sources_standalone_created",
             "created_at",

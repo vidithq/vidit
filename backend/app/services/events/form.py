@@ -27,6 +27,8 @@ class PreparedForm:
     tags: list[Tag]
     conflicts: list[Conflict]
     sources: list[PlannedSource]
+    # Whether the event the form replaces was published before this write.
+    was_published: bool
 
 
 def _sanitize_proof(proof_data: str | None) -> str | None:
@@ -81,6 +83,7 @@ def prepare_form(
         tags=tags,
         conflicts=conflicts,
         sources=planned,
+        was_published=geo is not None and geo.version_no > 0,
     )
 
 
@@ -111,7 +114,9 @@ def commit_form(
 ) -> Event:
     """Write sources onto ``geo``, promote proof images, commit, and reload detail relations."""
     event_id = geo.id
-    removed, _applied_sources = apply_sources(db, geo, prepared.sources)
+    removed, _applied_sources = apply_sources(
+        db, geo, prepared.sources, was_published=prepared.was_published
+    )
     attach_evidence_and_commit(
         db,
         event=geo,

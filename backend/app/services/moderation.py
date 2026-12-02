@@ -25,6 +25,7 @@ from app.models.source import Source
 from app.services import versions
 from app.services.audit import log_admin_event
 from app.services.cases import CaseNotFoundError, erase_if_released
+from app.services.events.sources import set_graphic, source_versions
 from app.services.evidence_intake import (
     StoredObject,
     orphaned_source_media,
@@ -47,10 +48,14 @@ from app.services.sites.errors import SiteNotFoundError
 def move_takedown(
     db: Session, *, row: Event | Case | Site | Source, hidden: bool, actor_id: uuid.UUID
 ) -> bool:
-    """Stamp or clear one row's ``hidden_at`` and file an audit row (no commit)."""
+    """Stamp or clear one row's ``hidden_at`` and file an audit row (no commit). A source moves
+    with every version of it."""
     if hidden == (row.hidden_at is not None):
         return False
     row.hidden_at = datetime.now(UTC) if hidden else None
+    if isinstance(row, Source):
+        for version in source_versions(db, row):
+            version.hidden_at = row.hidden_at
     target: dict[str, str]
     if isinstance(row, Event):
         noun, restored, target = "event", "unhidden", {"event_id": str(row.id)}
@@ -95,7 +100,7 @@ def _mark_graphic(db: Session, *, event: Event, actor_id: uuid.UUID, graphic: bo
     if not moved:
         return False
     for source in moved:
-        source.is_graphic = graphic
+        set_graphic(db, source, graphic)
     log_admin_event(
         db,
         actor_id=actor_id,
@@ -138,8 +143,7 @@ def resolve_report(
                 hidden_changed = move_takedown(db, row=event, hidden=True, actor_id=actor_id)
         elif source is not None:
             if resolution == "marked_graphic":
-                if not source.is_graphic:
-                    source.is_graphic = True
+                if set_graphic(db, source, True):
                     log_admin_event(
                         db,
                         actor_id=actor_id,

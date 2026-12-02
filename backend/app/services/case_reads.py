@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, time
 from typing import Any, NamedTuple
 
-from sqlalchemy import ColumnElement, and_, exists, func, or_, select, union
+from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select, union
 from sqlalchemy.orm import Session, aliased
 
 from app.models.case import Case, CaseEvent, CaseSource
@@ -108,6 +108,13 @@ def stats_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Cas
     }
 
 
+def version_ids(of: Any = Source.id) -> Select[tuple[uuid.UUID]]:
+    """The ids of the source ``of`` names and, when it is a head, of its superseded versions:
+    an event that cites any of them cites the source. Correlated to ``Source`` by default."""
+    version = aliased(Source)
+    return select(version.id).where(or_(version.id == of, version.head_id == of)).correlate(Source)
+
+
 def visible_source_predicate(
     viewer: User | None,
     *,
@@ -117,13 +124,15 @@ def visible_source_predicate(
 
     A source originated by an event or a site keeps that record's visibility rules even when
     attached to a public case, so hiding or soft-deleting the originating event or site
-    immediately filters the source out of every case read and export. A standalone source is
-    readable whenever it is live, not withheld, and owned by a live account.
+    immediately filters the source out of every case read and export. A head is cited by the
+    events that cite any of its versions (:func:`version_ids`). A standalone source is readable
+    whenever it is live, not withheld, and owned by a live account.
     """
-    has_event = exists().where(EventSource.source_id == Source.id)
+    cited = EventSource.source_id.in_(version_ids())
+    has_event = exists().where(cited)
     if viewer is not None and viewer.is_admin:
         live_event = exists().where(
-            EventSource.source_id == Source.id,
+            cited,
             EventSource.event_id == Event.id,
             Event.deleted_at.is_(None),
         )
@@ -145,7 +154,7 @@ def visible_source_predicate(
         else public_event_status,
     )
     via_event = exists().where(
-        EventSource.source_id == Source.id,
+        cited,
         EventSource.event_id == Event.id,
         event_cond,
     )

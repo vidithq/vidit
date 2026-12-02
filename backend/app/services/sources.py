@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, and_, case, exists, func, or_
+from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.urls import normalised_host
@@ -34,12 +34,13 @@ from app.schemas.user import AuthorRef
 from app.services import uploads
 from app.services.case_reads import (
     build_case_reads,
+    version_ids,
     visible_cases,
     visible_source_predicate,
 )
 from app.services.event_filters import credited_to, owner_username_matches, visible_events
 from app.services.events.coordinates import _optional_point
-from app.services.events.errors import SourceLinkRequiredError
+from app.services.events.errors import SourceLinkRequiredError, SourceVersionSupersededError
 from app.services.events.queries import CARD_LOADS, SOURCE_RELATIONS, build_event_list
 from app.services.events.sources import (
     _attach_file,
@@ -47,6 +48,10 @@ from app.services.events.sources import (
     _link_rows,
     build_source_read,
     create_standalone_source,
+    keep_cited_version,
+    read_content,
+    set_graphic,
+    source_versions,
 )
 from app.services.evidence_intake import StoredObject, media_objects, sweep_unreferenced
 from app.services.pagination import keyset_before
@@ -76,8 +81,10 @@ def public_sources_criteria(
     viewer: User | None = None,
     *,
     include_hidden: bool = False,
+    include_superseded: bool = False,
 ) -> tuple[ColumnElement[bool], ...]:
-    """Criteria for non-site sources with a live owner that ``viewer`` may read."""
+    """Criteria for non-site sources with a live owner that ``viewer`` may read: heads alone,
+    unless ``include_superseded`` (a read by id)."""
     criteria: list[ColumnElement[bool]] = [
         Source.site_id.is_(None),
         Source.deleted_at.is_(None),
@@ -86,12 +93,14 @@ def public_sources_criteria(
     ]
     if not include_hidden:
         criteria.append(Source.hidden_at.is_(None))
+    if not include_superseded:
+        criteria.append(Source.head_id.is_(None))
     return tuple(criteria)
 
 
 def reportable_sources() -> tuple[ColumnElement[bool], ...]:
     """Publicly visible non-site sources that any reader can report."""
-    return public_sources_criteria(None)
+    return public_sources_criteria(None, include_superseded=True)
 
 
 def _visible_event_filter(viewer: User | None) -> ColumnElement[bool]:
@@ -115,15 +124,18 @@ def citation_counts_for(
     *,
     viewer: User | None = None,
 ) -> tuple[dict[uuid.UUID, int], dict[uuid.UUID, int]]:
-    """Batch-count visible citing events and cases for each id in ``source_ids``."""
+    """Batch-count visible citing events and cases for each id in ``source_ids``. An event
+    that cites any version of a head cites the head."""
     ids = list(dict.fromkeys(source_ids))
     if not ids:
         return {}, {}
     event_rows = (
-        db.query(EventSource.source_id, func.count(EventSource.event_id))
+        db.query(Source.id, func.count(func.distinct(EventSource.event_id)))
+        .select_from(Source)
+        .join(EventSource, EventSource.source_id.in_(version_ids()))
         .join(Event, Event.id == EventSource.event_id)
-        .filter(EventSource.source_id.in_(ids), _visible_event_filter(viewer))
-        .group_by(EventSource.source_id)
+        .filter(Source.id.in_(ids), _visible_event_filter(viewer))
+        .group_by(Source.id)
         .all()
     )
     case_rows = (
@@ -176,7 +188,7 @@ def find_matching_sources(
     exclude_source_id: uuid.UUID | None = None,
     owner_id: uuid.UUID | None = None,
 ) -> list[MatchingSourceCopyRead]:
-    """Find matching non-site sources sharing a media hash or normalized link URL."""
+    """Find matching non-site heads sharing a media hash or normalized link URL."""
     clean_hashes = list(dict.fromkeys(h.strip().lower() for h in sha256s if h and h.strip()))
     target_urls: set[tuple[str, str, str]] = set()
     target_hosts: list[str] = []
@@ -193,6 +205,7 @@ def find_matching_sources(
     if owner_id is not None:
         base_criteria: list[ColumnElement[bool]] = [
             Source.site_id.is_(None),
+            Source.head_id.is_(None),
             Source.deleted_at.is_(None),
             Source.hidden_at.is_(None),
             Source.owner_id == owner_id,
@@ -278,7 +291,7 @@ def _has_live_event_citation(db: Session, source_id: uuid.UUID) -> bool:
     return bool(
         db.query(
             exists().where(
-                EventSource.source_id == source_id,
+                EventSource.source_id.in_(version_ids(source_id)),
                 EventSource.event_id == Event.id,
                 Event.deleted_at.is_(None),
             )
@@ -298,12 +311,13 @@ def build_source_detail(
 ) -> StandaloneSourceDetail:
     """Assemble the full ``/sources/{id}`` payload with citations and matching copies."""
     item = build_source_list_items(db, [source], viewer=viewer)[0]
+    citing_event_ids = select(EventSource.event_id).where(
+        EventSource.source_id.in_(version_ids(source.id))
+    )
     cited_event_rows = (
         db.query(Event)
-        .select_from(EventSource)
-        .join(Event, Event.id == EventSource.event_id)
         .options(*CARD_LOADS)
-        .filter(EventSource.source_id == source.id, _visible_event_filter(viewer))
+        .filter(Event.id.in_(citing_event_ids), _visible_event_filter(viewer))
         .order_by(Event.created_at.desc(), Event.id.desc())
         .all()
     )
@@ -326,9 +340,9 @@ def build_source_detail(
         db,
         urls=[link.url for link in source.links],
         sha256s=sha256s,
-        exclude_source_id=source.id,
+        exclude_source_id=source.head_id or source.id,
     )
-    can_edit = viewer is not None and source.owner_id == viewer.id
+    can_edit = viewer is not None and source.owner_id == viewer.id and source.head_id is None
     can_delete = can_edit and not _has_live_event_citation(db, source.id)
     return StandaloneSourceDetail(
         **item.model_dump(),
@@ -371,7 +385,7 @@ def get_source_detail(
         .options(*SOURCE_ITEM_LOADS)
         .filter(
             Source.id == source_id,
-            *public_sources_criteria(viewer, include_hidden=is_admin),
+            *public_sources_criteria(viewer, include_hidden=is_admin, include_superseded=True),
         )
         .first()
     )
@@ -397,6 +411,7 @@ def list_sources(
             raise NotAuthenticatedError("Not authenticated")
         criteria: list[ColumnElement[bool]] = [
             Source.site_id.is_(None),
+            Source.head_id.is_(None),
             Source.deleted_at.is_(None),
             Source.hidden_at.is_(None),
             Source.owner_id == viewer.id,
@@ -475,6 +490,10 @@ def _lock_owned_source(db: Session, *, source_id: uuid.UUID, user: User) -> Sour
     if source is None:
         raise StandaloneSourceNotFoundError("Source not found")
     ensure_owner(source, user)
+    if source.head_id is not None:
+        raise SourceVersionSupersededError(
+            "This is a superseded version of the source. Edit or delete its current version."
+        )
     return source
 
 
@@ -485,8 +504,13 @@ def update_source(
     body: StandaloneSourceUpdate,
     user: User,
 ) -> StandaloneSourceDetail:
-    """Update fields, links, tags, or media on a non-site source owned by ``user``."""
+    """Update fields, links, tags, or media on a non-site source owned by ``user``. Published
+    events that cite it keep the content they cite (``keep_cited_version``)."""
+    # Events lock before sources, as in ``osa/importing``: the write may repoint these events.
+    citing = select(EventSource.event_id).where(EventSource.source_id == source_id)
+    lock_row(db, Event, Event.id.in_(citing), Event.version_no > 0).order_by(Event.id).all()
     source = _lock_owned_source(db, source_id=source_id, user=user)
+    before = read_content(source)
     fields = body.model_fields_set
 
     new_links = None
@@ -541,8 +565,6 @@ def update_source(
             source.captured_at = body.captured_at
         if position_set:
             source.capture_position = position_point
-        if "is_graphic" in fields and body.is_graphic:
-            source.is_graphic = True
         if new_links is not None:
             source.links = new_links
         if tags is not None:
@@ -550,6 +572,9 @@ def update_source(
         if upload is not None:
             _attach_file(db, source, upload=upload, copy_of=None)
 
+    if "is_graphic" in fields and body.is_graphic:
+        set_graphic(db, source, True)
+    keep_cited_version(db, source, before)
     db.commit()
     if removed:
         sweep_unreferenced(db, removed, context=f"source {source_id} update")
@@ -557,11 +582,14 @@ def update_source(
 
 
 def delete_source(db: Session, *, source_id: uuid.UUID, user: User) -> None:
-    """Delete a non-site source owned by ``user`` unless any live event still cites it."""
+    """Delete a non-site source owned by ``user`` unless a live event still cites any version
+    of it. Its superseded versions go with it (``ON DELETE CASCADE`` on ``head_id``)."""
     source = _lock_owned_source(db, source_id=source_id, user=user)
     if _has_live_event_citation(db, source.id):
         raise SourceInUseError("Remove this source from its events before deleting it.")
-    removed = media_objects([source.media]) if source.media is not None else []
+    removed = media_objects(
+        version.media for version in source_versions(db, source) if version.media is not None
+    )
     db.delete(source)
     db.commit()
     if removed:
@@ -605,7 +633,7 @@ def owned_standalone_source_cleanup_targets(
             Source.owner_id == owner_id,
             Source.site_id.is_(None),
             Source.is_standalone.is_(True),
-            ~exists().where(EventSource.source_id == Source.id),
+            ~exists().where(EventSource.source_id.in_(version_ids())),
         )
         .all()
     )

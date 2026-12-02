@@ -142,4 +142,22 @@ describe("SourcePage", () => {
 
     await waitFor(() => expect(useApiResource).toHaveBeenCalledWith("/sources/src-1"));
   });
+
+  it("links a superseded version to the current one and offers its owner no edit", () => {
+    useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
+    useApiResource.mockReturnValue({
+      data: detail({ head_id: "src-head", version_no: 1, can_edit: false, can_delete: false }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    expect(screen.getByText(/Version 1 of this source/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View the current version" })).toHaveAttribute(
+      "href",
+      "/sources/src-head",
+    );
+    expect(screen.queryByRole("link", { name: "Edit this source" })).toBeNull();
+  });
 });

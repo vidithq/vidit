@@ -26,6 +26,8 @@ export const source = (overrides: Partial<Source> = {}): Source => ({
   tags: [],
   media: null,
   warnings: [],
+  version_no: 1,
+  head_id: null,
   ...overrides,
 });
 

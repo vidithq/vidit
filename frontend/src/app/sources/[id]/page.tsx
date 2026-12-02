@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Copy, Link2, SquarePen } from "lucide-react";
 
@@ -11,6 +12,7 @@ import { ShareControl } from "@/components/share/ShareControl";
 import { SourceBlock } from "@/components/sources/SourceBlock";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Button } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { DetailRow } from "@/components/ui/DetailRow";
@@ -19,6 +21,7 @@ import { Item } from "@/components/ui/Item";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { TEXT_LINK } from "@/components/ui/styles";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import { formatDate } from "@/lib/format";
@@ -191,6 +194,15 @@ export default function SourcePage() {
       stickyActions={actions}
     >
       {source.hidden_at && <WithheldBanner since={source.hidden_at} noun="source" />}
+      {source.head_id && (
+        <Callout className="rounded-md">
+          Version {source.version_no} of this source.{" "}
+          <Link href={sourceHref(source.head_id)} className={TEXT_LINK}>
+            View the current version
+          </Link>
+          .
+        </Callout>
+      )}
       {!isOwner && report.panel}
 
       <PageColumns stickySide main={main} side={side} />

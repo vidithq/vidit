@@ -1,0 +1,676 @@
+"""Source versions: a published event keeps the content it cites while the head moves on."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from sqlalchemy import text
+
+from app.database import engine
+from app.models.event import Event, EventVersion
+from app.models.media import Media
+from app.models.source import EventSource, Source, SourceLink
+from app.services.events.sources import delete_orphan_sources
+from tests._fixtures import (
+    case_description,
+    client,
+    error_code,
+    make_event,
+    storage_key,
+    stored_path,
+)
+from tests._osa import DEFAULT_TS
+from tests.conftest import login_as
+from tests.events._helpers import stage_file, staged_proof
+
+
+def _create_source(user, **payload) -> dict:
+    payload.setdefault("upload_id", stage_file(user))
+    resp = client.post("/api/v1/sources", json=payload, headers=login_as(client, user))
+    assert resp.status_code == 201, resp.text
+    client.cookies.clear()
+    return resp.json()
+
+
+def _publish(user, conflict, sources: list[dict], title: str = "Published event") -> dict:
+    resp = client.post(
+        "/api/v1/events",
+        json={
+            "title": title,
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-06-01",
+            "conflict_ids": [str(conflict.id)],
+            "sources": sources,
+            "proof": staged_proof(user),
+        },
+        headers=login_as(client, user),
+    )
+    assert resp.status_code == 201, resp.text
+    client.cookies.clear()
+    return resp.json()
+
+
+def _attach(source: dict, role: str = "direct") -> dict:
+    return {"source_id": source["id"], "role": role}
+
+
+def _event(event_id: str, user=None) -> dict:
+    headers = login_as(client, user) if user is not None else {}
+    resp = client.get(f"/api/v1/events/{event_id}", headers=headers)
+    assert resp.status_code == 200, resp.text
+    client.cookies.clear()
+    return resp.json()
+
+
+def _source(source_id: str, user=None):
+    headers = login_as(client, user) if user is not None else {}
+    resp = client.get(f"/api/v1/sources/{source_id}", headers=headers)
+    client.cookies.clear()
+    return resp
+
+
+def _patch(source_id: str, user, **body):
+    resp = client.patch(f"/api/v1/sources/{source_id}", json=body, headers=login_as(client, user))
+    client.cookies.clear()
+    return resp
+
+
+def _shown(sources: list[dict]) -> list[dict]:
+    """What a reader sees of each source: its content, without the row ids that name it."""
+    shown = []
+    for source in sources:
+        content = {k: v for k, v in source.items() if k not in ("id", "head_id")}
+        if content["media"] is not None:
+            content["media"] = {k: v for k, v in content["media"].items() if k != "id"}
+        shown.append(content)
+    return shown
+
+
+def _stored_form(source: dict, **overrides: Any) -> dict:
+    """A stored source of an event as its edit form posts it back, with ``overrides`` applied."""
+    form = {
+        "id": source["id"],
+        "title": source["title"],
+        "role": source["role"],
+        "capture_device": source["capture_device"],
+        "captured_at": source["captured_at"],
+        "capture_position": source["capture_position"],
+        "is_graphic": source["is_graphic"],
+        "links": [
+            {
+                "url": link["url"],
+                "posted_at": link["posted_at"],
+                "posted_at_precision": link["posted_at_precision"],
+                "snapshot_url": link["archived"]["url"] if link["archived"] else None,
+            }
+            for link in source["links"]
+        ],
+        "tag_ids": [tag["id"] for tag in source["tags"]],
+        "media_id": source["media"]["id"] if source["media"] else None,
+    }
+    return {**form, **overrides}
+
+
+def _save(event: dict, user, conflict, sources: list[dict], **overrides: Any):
+    coords = event["coords"]
+    resp = client.post(
+        f"/api/v1/events/{event['id']}/versions",
+        json={
+            "title": event["title"],
+            **({"lat": coords["lat"], "lng": coords["lng"]} if coords else {}),
+            "occurred_date": event["occurred_date"],
+            "conflict_ids": [str(conflict.id)],
+            "sources": sources,
+            "version_no": event["version_no"],
+            **overrides,
+        },
+        headers=login_as(client, user),
+    )
+    client.cookies.clear()
+    return resp
+
+
+def _updated_at(db, event_id: str):
+    db.expire_all()
+    return db.get(Event, uuid.UUID(event_id)).updated_at
+
+
+def _superseded(db, head_id: str) -> list[Source]:
+    db.expire_all()
+    return (
+        db.query(Source)
+        .filter(Source.head_id == uuid.UUID(head_id))
+        .order_by(Source.version_no)
+        .all()
+    )
+
+
+def _filed(db, event_id: str) -> list[EventVersion]:
+    return (
+        db.query(EventVersion)
+        .filter(EventVersion.event_id == uuid.UUID(event_id))
+        .order_by(EventVersion.version_no)
+        .all()
+    )
+
+
+def test_a_patch_pins_the_published_event_and_moves_the_request_and_the_case(
+    db, make_user, conflict
+):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    links = [{"url": f"https://t.me/versions/1{n}"} for n in range(6)]
+    src = _create_source(alice, title="Clip", links=links)
+    assert (src["version_no"], src["head_id"]) == (1, None)
+
+    published = _publish(alice, conflict, [_attach(src)])
+    request = client.post(
+        "/api/v1/events/requests",
+        json={"title": "Open request", "sources": [_attach(src)]},
+        headers=login_as(client, alice),
+    )
+    assert request.status_code == 201, request.text
+    case = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Case",
+            "description": case_description()["description"],
+            "source_ids": [src["id"]],
+        },
+        headers=login_as(client, alice),
+    )
+    assert case.status_code == 201, case.text
+    approval = client.post(
+        f"/api/v1/events/{published['id']}/approvals",
+        json={"version_no": 1},
+        headers=login_as(client, bob),
+    )
+    assert approval.status_code == 201, approval.text
+    client.cookies.clear()
+    before = _event(published["id"])
+    updated_at = _updated_at(db, published["id"])
+
+    patched = _patch(src["id"], alice, title="Clip, corrected")
+    assert patched.status_code == 200, patched.text
+    head = patched.json()
+    assert (head["id"], head["title"]) == (src["id"], "Clip, corrected")
+    assert (head["version_no"], head["head_id"]) == (2, None)
+
+    after = _event(published["id"])
+    assert after["version_no"] == 1
+    assert _updated_at(db, published["id"]) == updated_at
+    assert _shown(after["sources"]) == _shown(before["sources"])
+    [pinned] = after["sources"]
+    assert pinned["id"] != src["id"]
+    assert (pinned["version_no"], pinned["head_id"], pinned["title"]) == (1, src["id"], "Clip")
+    assert _filed(db, published["id"]) == []
+    approvals = client.get(f"/api/v1/events/{published['id']}/approvals").json()["items"]
+    assert [(a["id"], a["current"]) for a in approvals] == [(approval.json()["id"], True)]
+
+    [requested] = _event(request.json()["id"])["sources"]
+    assert (requested["id"], requested["title"]) == (src["id"], "Clip, corrected")
+    [collected] = client.get(f"/api/v1/cases/{case.json()['id']}").json()["sources"]
+    assert (collected["id"], collected["title"]) == (src["id"], "Clip, corrected")
+
+    # No published event cites the head now, so the next write edits it in place.
+    again = _patch(src["id"], alice, title="Clip, corrected twice")
+    assert again.status_code == 200, again.text
+    assert again.json()["version_no"] == 2
+    assert [row.title for row in _superseded(db, src["id"])] == ["Clip"]
+    assert _event(published["id"])["sources"][0]["title"] == "Clip"
+
+
+def test_a_patch_that_changes_nothing_files_no_version(db, make_user, conflict):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/noop"}])
+    published = _publish(alice, conflict, [_attach(src)])
+
+    same = _patch(src["id"], alice, title="Clip", links=[{"url": "https://t.me/versions/noop"}])
+    assert same.status_code == 200, same.text
+    assert same.json()["version_no"] == 1
+    assert _superseded(db, src["id"]) == []
+    assert _event(published["id"])["sources"][0]["id"] == src["id"]
+
+
+def test_recording_an_archived_copy_on_a_cited_link_is_a_new_version(db, make_user, conflict):
+    alice = make_user("veralice")
+    url = "https://t.me/versions/archive"
+    src = _create_source(alice, title="Clip", links=[{"url": url}])
+    published = _publish(alice, conflict, [_attach(src)])
+
+    patched = _patch(
+        src["id"], alice, links=[{"url": url, "snapshot_url": "https://archive.ph/Vers1"}]
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["version_no"] == 2
+    assert patched.json()["links"][0]["archived"]["provider"] == "archive_today"
+    [pinned] = _event(published["id"])["sources"]
+    assert pinned["head_id"] == src["id"]
+    assert pinned["links"][0]["archived"] is None
+
+
+def test_an_event_form_edit_moves_its_event_and_pins_the_other(db, make_user, conflict):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Shared clip", links=[{"url": "https://t.me/versions/2"}])
+    editing = _publish(alice, conflict, [_attach(src)], title="Editing event")
+    other = _publish(alice, conflict, [_attach(src)], title="Other event")
+    other_before = _event(other["id"])
+    updated_at = _updated_at(db, other["id"])
+
+    saved = _save(
+        editing,
+        alice,
+        conflict,
+        [_stored_form(editing["sources"][0], title="Shared clip, cropped")],
+    )
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["version_no"] == 2
+    [moved] = body["sources"]
+    assert (moved["id"], moved["title"]) == (src["id"], "Shared clip, cropped")
+    assert (moved["version_no"], moved["head_id"]) == (2, None)
+    [filed] = _filed(db, editing["id"])
+    assert filed.version_no == 1
+    assert [s["title"] for s in filed.snapshot["sources"]] == ["Shared clip"]
+
+    other_after = _event(other["id"])
+    assert other_after["version_no"] == 1
+    assert _updated_at(db, other["id"]) == updated_at
+    assert _shown(other_after["sources"]) == _shown(other_before["sources"])
+    assert other_after["sources"][0]["head_id"] == src["id"]
+    assert _filed(db, other["id"]) == []
+    assert len(_superseded(db, src["id"])) == 1
+
+
+def test_an_attached_source_edited_in_a_form_writes_its_head(db, make_user, conflict):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Attached clip", links=[{"url": "https://t.me/versions/3"}])
+    first = _publish(alice, conflict, [_attach(src)])
+
+    second = _publish(
+        alice,
+        conflict,
+        [
+            {
+                **_stored_form({**src, "role": "direct"}, title="Attached clip, renamed"),
+                "id": None,
+                "source_id": src["id"],
+            }
+        ],
+    )
+    [attached] = second["sources"]
+    assert (attached["id"], attached["title"]) == (src["id"], "Attached clip, renamed")
+    assert attached["version_no"] == 2
+    [pinned] = _event(first["id"])["sources"]
+    assert (pinned["head_id"], pinned["title"]) == (src["id"], "Attached clip")
+    assert db.query(Source).filter(Source.copied_from_source_id == uuid.UUID(src["id"])).all() == []
+
+
+def test_a_source_edit_fails_fast_while_another_citing_event_is_being_written(
+    db, make_user, conflict
+):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Shared clip", links=[{"url": "https://t.me/versions/11"}])
+    editing = _publish(alice, conflict, [_attach(src)], title="Editing event")
+    other = _publish(alice, conflict, [_attach(src)], title="Other event")
+
+    with engine.connect() as holder, holder.begin():
+        holder.execute(text("SELECT id FROM events WHERE id = :id FOR UPDATE"), {"id": other["id"]})
+        refused = _save(
+            editing,
+            alice,
+            conflict,
+            [_stored_form(editing["sources"][0], title="Shared clip, cropped")],
+        )
+    assert (refused.status_code, error_code(refused)) == (409, "lock_timeout")
+    assert _source(src["id"]).json()["title"] == "Shared clip"
+    assert _event(editing["id"])["version_no"] == 1
+
+
+def test_a_version_moves_on_only_once_a_published_event_cites_it(db, make_user, conflict):
+    alice = make_user("veralice")
+    request = client.post(
+        "/api/v1/events/requests",
+        json={
+            "title": "Request",
+            "sources": [
+                {
+                    "role": "direct",
+                    "title": "Draft clip",
+                    "links": [{"url": "https://t.me/versions/4"}],
+                    "upload_id": stage_file(alice),
+                }
+            ],
+        },
+        headers=login_as(client, alice),
+    )
+    assert request.status_code == 201, request.text
+    event = request.json()
+
+    edited = client.put(
+        f"/api/v1/events/{event['id']}/request",
+        json={
+            "title": "Request",
+            "sources": [_stored_form(event["sources"][0], title="Draft clip, edited")],
+        },
+        headers=login_as(client, alice),
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["sources"][0]["version_no"] == 1
+
+    # The publish changes the source too, but the content it leaves was never published.
+    published = _save(
+        edited.json(),
+        alice,
+        conflict,
+        [_stored_form(edited.json()["sources"][0], title="Published clip")],
+        lat=48.5,
+        lng=37.8,
+        occurred_date="2026-06-01",
+        proof=staged_proof(alice),
+        version_no=0,
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["sources"][0]["version_no"] == 1
+
+    # Its only citer is published now: the event's own correction moves the source on, and the
+    # event version it files keeps the content, so no superseded row is kept.
+    corrected = _save(
+        published.json(),
+        alice,
+        conflict,
+        [_stored_form(published.json()["sources"][0], title="Published clip, corrected")],
+    )
+    assert corrected.status_code == 200, corrected.text
+    [source] = corrected.json()["sources"]
+    assert (source["version_no"], source["head_id"]) == (2, None)
+    assert _superseded(db, source["id"]) == []
+
+
+def test_a_superseded_version_refuses_every_write(db, make_user, conflict):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/5"}])
+    published = _publish(alice, conflict, [_attach(src)])
+    assert _patch(src["id"], alice, title="Clip, corrected").status_code == 200
+    event = _event(published["id"], alice)
+    [pinned] = event["sources"]
+
+    refused = _patch(pinned["id"], alice, title="Rewritten history")
+    assert (refused.status_code, error_code(refused)) == (409, "source_version_superseded")
+    deleted = client.delete(f"/api/v1/sources/{pinned['id']}", headers=login_as(client, alice))
+    assert (deleted.status_code, error_code(deleted)) == (409, "source_version_superseded")
+
+    # The head is cited through its superseded version, so it cannot be deleted either.
+    in_use = client.delete(f"/api/v1/sources/{src['id']}", headers=login_as(client, alice))
+    assert (in_use.status_code, error_code(in_use)) == (409, "source_in_use")
+    client.cookies.clear()
+
+    form_edit = _save(event, alice, conflict, [_stored_form(pinned, title="Rewritten history")])
+    assert (form_edit.status_code, error_code(form_edit)) == (409, "source_version_superseded")
+
+    # Posted back unchanged, it stays cited: the event's own fields and the source's role move.
+    kept = _save(
+        event, alice, conflict, [_stored_form(pinned, role="indirect")], title="Renamed event"
+    )
+    assert kept.status_code == 200, kept.text
+    assert [(s["id"], s["role"]) for s in kept.json()["sources"]] == [(pinned["id"], "indirect")]
+
+    # A superseded version is no source to attach.
+    attach = client.post(
+        "/api/v1/events/requests",
+        json={"title": "Request", "sources": [_attach(pinned)]},
+        headers=login_as(client, alice),
+    )
+    assert (attach.status_code, error_code(attach)) == (400, "source_not_found")
+
+
+def test_reads_list_heads_and_count_the_events_citing_any_version(db, make_user, conflict):
+    alice = make_user("veralice")
+    token = f"versrc{uuid.uuid4().hex[:8]}"
+    url = f"https://t.me/{token}/1"
+    src = _create_source(alice, title=f"Clip {token}", links=[{"url": url}])
+    twin = _create_source(alice, title="Twin", links=[{"url": url}], upload_id=None)
+    published = _publish(alice, conflict, [_attach(src)])
+    assert _patch(src["id"], alice, title=f"Clip {token} corrected").status_code == 200
+    [pinned] = _event(published["id"])["sources"]
+
+    headers = login_as(client, alice)
+    mine = client.get(f"/api/v1/sources?scope=mine&q={token}", headers=headers).json()
+    assert {item["id"]: item["event_citation_count"] for item in mine["items"]} == {
+        src["id"]: 1,
+        twin["id"]: 0,
+    }
+    probe = client.post("/api/v1/sources/probe", json={"urls": [url]}, headers=headers).json()
+    assert {m["id"] for m in probe["matches"]} == {src["id"], twin["id"]}
+    client.cookies.clear()
+    public = client.get(f"/api/v1/sources?scope=public&q={token}").json()
+    assert {item["id"] for item in public["items"]} == {src["id"], twin["id"]}
+    profile = client.get(f"/api/v1/users/{alice.username}/sources").json()
+    assert pinned["id"] not in [item["id"] for item in profile]
+    search = client.get(f"/api/v1/search?type=source&q={token}").json()
+    found = [hit["id"] for hit in search["hits"]]
+    assert src["id"] in found and pinned["id"] not in found
+    twin_detail = _source(twin["id"]).json()
+    assert [copy["id"] for copy in twin_detail["matching_copies"]] == [src["id"]]
+
+    head = _source(src["id"], alice).json()
+    assert [event["id"] for event in head["cited_events"]] == [published["id"]]
+    assert (head["event_citation_count"], head["can_edit"], head["can_delete"]) == (1, True, False)
+
+    version = _source(pinned["id"], alice).json()
+    assert (version["head_id"], version["version_no"]) == (src["id"], 1)
+    assert version["title"] == f"Clip {token}"
+    assert [event["id"] for event in version["cited_events"]] == [published["id"]]
+    assert (version["can_edit"], version["can_delete"]) == (False, False)
+    assert [copy["id"] for copy in version["matching_copies"]] == [twin["id"]]
+
+
+def test_a_replaced_file_stays_readable_on_the_pinned_event_and_is_stored_once(
+    db, make_user, conflict
+):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/6"}])
+    old_url = src["media"]["storage_url"]
+    published = _publish(alice, conflict, [_attach(src)])
+
+    replaced = _patch(src["id"], alice, upload_id=stage_file(alice, filename="recut.jpg"))
+    assert replaced.status_code == 200, replaced.text
+    new_url = replaced.json()["media"]["storage_url"]
+    assert new_url != old_url
+
+    [pinned] = _event(published["id"])["sources"]
+    assert pinned["media"]["storage_url"] == old_url
+    assert pinned["media"]["sha256"] == src["media"]["sha256"]
+    assert stored_path(storage_key(old_url)).exists()
+    assert stored_path(storage_key(new_url)).exists()
+    db.expire_all()
+    [old_row] = db.query(Media).filter(Media.storage_url == old_url).all()
+    assert str(old_row.source_id) == pinned["id"]
+
+    # Removing the head's file later leaves the pinned one alone.
+    assert _patch(src["id"], alice, remove_media=True).status_code == 200
+    assert not stored_path(storage_key(new_url)).exists()
+    assert stored_path(storage_key(old_url)).exists()
+
+
+def test_moderation_applies_to_every_version(db, make_user, conflict):
+    alice = make_user("veralice")
+    admin = make_user("veradmin", is_admin=True)
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/7"}])
+    published = _publish(alice, conflict, [_attach(src)])
+    assert _patch(src["id"], alice, title="Clip, corrected").status_code == 200
+    [pinned] = _event(published["id"])["sources"]
+
+    def resolve(target_id: str, reason: str, resolution: str) -> None:
+        report = client.post(
+            "/api/v1/reports", json={"kind": "source", "target_id": target_id, "reason": reason}
+        )
+        assert report.status_code == 201, report.text
+        resolved = client.post(
+            f"/api/v1/admin/reports/{report.json()['id']}/resolve",
+            json={"resolution": resolution},
+            headers=login_as(client, admin),
+        )
+        assert resolved.status_code == 200, resolved.text
+        client.cookies.clear()
+
+    # A verdict on the superseded version reaches the head, and one on the head reaches it.
+    resolve(pinned["id"], "graphic_not_flagged", "marked_graphic")
+    assert _source(src["id"]).json()["is_graphic"] is True
+    assert _event(published["id"])["sources"][0]["is_graphic"] is True
+    assert _event(published["id"])["version_no"] == 1
+
+    resolve(src["id"], "illegal_content", "hidden")
+    assert _source(src["id"]).status_code == 404
+    assert _source(pinned["id"]).status_code == 404
+    assert _source(pinned["id"], admin).json()["hidden_at"] is not None
+
+
+def test_a_graphic_flag_alone_reaches_every_version_without_a_new_one(db, make_user, conflict):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/8"}])
+    published = _publish(alice, conflict, [_attach(src)])
+    assert _patch(src["id"], alice, title="Clip, corrected").status_code == 200
+
+    flagged = _patch(src["id"], alice, is_graphic=True)
+    assert flagged.status_code == 200, flagged.text
+    assert (flagged.json()["is_graphic"], flagged.json()["version_no"]) == (True, 2)
+    [pinned] = _event(published["id"])["sources"]
+    assert (pinned["is_graphic"], pinned["version_no"]) == (True, 1)
+    assert len(_superseded(db, src["id"])) == 1
+
+
+def test_an_osa_import_files_the_content_as_it_stood_and_pins_the_other_event(
+    db, make_user, conflict
+):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Imported clip", links=[{"url": "https://t.me/versions/9"}])
+    imported = _publish(alice, conflict, [_attach(src)], title="Imported event")
+    other = _publish(alice, conflict, [_attach(src)], title="Other event")
+    other_before = _event(other["id"])
+    updated_at = _updated_at(db, other["id"])
+
+    headers = login_as(client, alice)
+    doc = client.get(f"/api/v1/events/{imported['id']}/osa", headers=headers).json()
+    [source_doc] = doc["sources"]
+    assert source_doc["id"] == src["id"]
+    source_doc["title"] = "Imported clip, rewritten"
+    doc["events"][0]["updated_at"] = "2099-01-01T00:00:00Z"
+    doc["created_at"] = DEFAULT_TS
+    result = client.post("/api/v1/osa/import", json=doc, headers=headers)
+    assert result.status_code == 200, result.text
+    assert result.json()["events"]["updated"] == 1
+    client.cookies.clear()
+
+    after = _event(imported["id"])
+    assert after["version_no"] == 2
+    [moved] = after["sources"]
+    assert (moved["id"], moved["title"]) == (src["id"], "Imported clip, rewritten")
+    assert moved["version_no"] == 2
+    [filed] = _filed(db, imported["id"])
+    assert [s["title"] for s in filed.snapshot["sources"]] == ["Imported clip"]
+
+    other_after = _event(other["id"])
+    assert other_after["version_no"] == 1
+    assert _updated_at(db, other["id"]) == updated_at
+    assert _shown(other_after["sources"]) == _shown(other_before["sources"])
+    assert other_after["sources"][0]["head_id"] == src["id"]
+    assert _filed(db, other["id"]) == []
+
+
+def test_another_analysts_shared_source_is_copied_when_a_fulfiller_changes_it(
+    db, make_user, conflict
+):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/10"}])
+    request = client.post(
+        "/api/v1/events/requests",
+        json={"title": "Request", "sources": [_attach(src)]},
+        headers=login_as(client, alice),
+    )
+    assert request.status_code == 201, request.text
+    client.cookies.clear()
+
+    fulfilled = _save(
+        request.json(),
+        bob,
+        conflict,
+        [_stored_form(request.json()["sources"][0], title="Bob's reading of it")],
+        lat=48.5,
+        lng=37.8,
+        occurred_date="2026-06-01",
+        proof=staged_proof(bob),
+        version_no=0,
+    )
+    assert fulfilled.status_code == 200, fulfilled.text
+    [copied] = fulfilled.json()["sources"]
+    assert copied["id"] != src["id"]
+    assert copied["media"]["storage_url"] == src["media"]["storage_url"]
+    db.expire_all()
+    row = db.get(Source, uuid.UUID(copied["id"]))
+    assert (row.owner_id, row.copied_from_source_id) == (bob.id, uuid.UUID(src["id"]))
+    assert (row.is_standalone, row.head_id) == (False, None)
+    assert _source(src["id"]).json()["title"] == "Alice clip"
+
+
+def _cited_version(db, author, *, standalone: bool) -> tuple[Event, Source, Source]:
+    """A published event citing the superseded version of a head that nothing else cites."""
+    event = make_event(db, author=author, source_url=None)
+    head = Source(
+        owner_id=author.id,
+        is_standalone=standalone,
+        version_no=2,
+        links=[SourceLink(url="https://example.com/head")],
+        media=Media(storage_url="http://localhost:8000/local-storage/uploads/head.jpg", **_FILE),
+    )
+    db.add(head)
+    db.flush()
+    version = Source(
+        owner_id=author.id,
+        head_id=head.id,
+        links=[SourceLink(url="https://example.com/version")],
+        media=Media(storage_url="http://localhost:8000/local-storage/uploads/old.jpg", **_FILE),
+    )
+    db.add(version)
+    db.flush()
+    db.add(EventSource(event_id=event.id, source_id=version.id, role="direct", position=0))
+    db.commit()
+    return event, head, version
+
+
+_FILE: dict[str, Any] = {"kind": "image", "sha256": "0" * 64}
+
+
+def test_a_superseded_version_goes_with_its_last_citation_and_frees_its_head(db, author):
+    event, head, version = _cited_version(db, author, standalone=False)
+    head_id, version_id = head.id, version.id
+
+    # While the event cites the version, neither row is an orphan.
+    assert delete_orphan_sources(db, [version_id, head_id]) == []
+    db.commit()
+    assert db.get(Source, version_id) is not None
+
+    db.query(EventSource).filter(EventSource.event_id == event.id).delete()
+    freed = delete_orphan_sources(db, [version_id])
+    db.commit()
+    db.expire_all()
+    assert db.get(Source, version_id) is None
+    assert db.get(Source, head_id) is None
+    assert [obj.storage_url for obj in freed] == [
+        "http://localhost:8000/local-storage/uploads/head.jpg"
+    ]
+
+
+def test_a_standalone_head_outlives_its_superseded_versions(db, author):
+    event, head, version = _cited_version(db, author, standalone=True)
+    head_id, version_id = head.id, version.id
+
+    db.query(EventSource).filter(EventSource.event_id == event.id).delete()
+    assert delete_orphan_sources(db, [version_id]) == []
+    db.commit()
+    db.expire_all()
+    assert db.get(Source, version_id) is None
+    assert db.get(Source, head_id) is not None
