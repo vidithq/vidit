@@ -402,6 +402,7 @@ export function StandaloneSourceForm({
                     key={event.id}
                     variant="list"
                     {...eventItem(event)}
+                    badge={undefined}
                     extra={[
                       `Cites version ${event.cited_version_no}`,
                       ...(event.approval_count > 0 ? [`Approved by ${event.approval_count}`] : []),
