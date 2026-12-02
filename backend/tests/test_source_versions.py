@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.database import engine
 from app.models.case import CaseSource
@@ -17,7 +20,8 @@ from app.models.notification import Notification
 from app.models.source import EventSource, Source, SourceLink
 from app.models.user_preferences import UserPreferences
 from app.services import notification_delivery
-from app.services.events.sources import delete_orphan_sources
+from app.services.events.errors import SourceNotFoundError
+from app.services.events.sources import cited_sources_still_exist, delete_orphan_sources
 from tests._fixtures import (
     case_description,
     client,
@@ -1387,3 +1391,16 @@ def test_a_new_version_emails_only_an_analyst_who_turned_it_on(
     assert message.subject == f"{alice.username} published a new version of a source you cite"
     assert "“Clip2”" in message.text
     assert f"/sources/{src['id']}" in message.text
+
+
+def _foreign_key_error(constraint: str) -> IntegrityError:
+    orig = SimpleNamespace(diag=SimpleNamespace(constraint_name=constraint))
+    return IntegrityError("INSERT INTO event_sources", {}, orig)
+
+
+def test_a_citation_of_a_source_deleted_meanwhile_answers_source_not_found():
+    for constraint in ("event_sources_source_id_fkey", "case_sources_source_id_fkey"):
+        with pytest.raises(SourceNotFoundError), cited_sources_still_exist():
+            raise _foreign_key_error(constraint)
+    with pytest.raises(IntegrityError), cited_sources_still_exist():
+        raise _foreign_key_error("event_sources_event_id_fkey")

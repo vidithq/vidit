@@ -17,16 +17,19 @@ from __future__ import annotations
 import copy
 import json
 import uuid
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from geoalchemy2.elements import WKBElement
 from sqlalchemy import ColumnElement, delete, exists, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, joinedload, selectinload
 
 from app.core.urls import safe_link_href
+from app.database import integrity_error_constraint
 from app.errors import NotAuthorizedError
 from app.models.case import Case, CaseSource
 from app.models.event import PUBLIC_STATUSES, Event
@@ -179,6 +182,21 @@ class PlannedSource:
             or (self.attached is not None and self.attached.is_graphic)
             or (self.copy_of is not None and self.copy_of.source.is_graphic)
         )
+
+
+_CITATION_SOURCE_KEYS = ("event_sources_source_id_fkey", "case_sources_source_id_fkey")
+
+
+@contextmanager
+def cited_sources_still_exist() -> Iterator[None]:
+    """Answer ``source_not_found`` for a flush that cites a source its owner deleted after
+    :func:`resolve_attachable_sources` read it."""
+    try:
+        yield
+    except IntegrityError as exc:
+        if integrity_error_constraint(exc, _CITATION_SOURCE_KEYS) in _CITATION_SOURCE_KEYS:
+            raise SourceNotFoundError("A source this write cites was deleted") from exc
+        raise
 
 
 def resolve_attachable_sources(
@@ -1001,7 +1019,8 @@ def apply_sources(
             source.tags = list(p.tags)
             if not p.keeps_media:
                 _attach_file(db, source, upload=p.upload, copy_of=p.copy_of)
-    db.flush()
+    with cited_sources_still_exist():
+        db.flush()
     removed += delete_orphan_sources(db, deferred_orphan_ids, owner_id=geo.owner_id)
     for index, content in before.items():
         keep_cited_version(

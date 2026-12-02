@@ -59,6 +59,7 @@ from app.services.event_filters import (
 from app.services.events.queries import CARD_LOADS, SOURCE_RELATIONS
 from app.services.events.sources import (
     build_source_read,
+    cited_sources_still_exist,
     delete_orphan_sources,
     resolve_attachable_sources,
 )
@@ -329,7 +330,8 @@ def sync_case_sources(
                 if exts is not None:
                     row.osa_extensions = exts
                 db.add(row)
-    db.flush()
+    with cited_sources_still_exist():
+        db.flush()
     removed.extend(delete_orphan_sources(db, dropped_ids, owner_id=case.owner_id))
     return removed
 
