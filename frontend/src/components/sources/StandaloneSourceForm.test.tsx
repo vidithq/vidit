@@ -58,6 +58,22 @@ describe("StandaloneSourceForm", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("counts the missing link or file on the publish button until one is added", () => {
+    render(<StandaloneSourceForm mode="create" />);
+    expect(screen.getByText("1 missing: A link or file")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Source link 1"), {
+      target: { value: "https://t.me/channel/99" },
+    });
+    expect(screen.queryByText(/missing:/)).toBeNull();
+  });
+
+  it("counts the missing link or file in edit mode too", () => {
+    render(<StandaloneSourceForm mode="edit" initial={{ ...SAVED, links: [], media: null }} />);
+
+    expect(screen.getByText("1 missing: A link or file")).toBeInTheDocument();
+  });
+
   it("probes matching sources on URL entry and still allows publishing", async () => {
     apiFetch.mockImplementation((path: string) => {
       if (path === "/tags") return Promise.resolve([]);
@@ -99,7 +115,7 @@ describe("StandaloneSourceForm", () => {
     const matchLink = screen.getByRole("link", { name: "Existing clip" });
     expect(matchLink).toHaveAttribute("href", "/sources/src-dup");
     expect(matchLink).toHaveAttribute("target", "_blank");
-    const warning = screen.getByRole("status");
+    const warning = screen.getByText("You already have 1 matching source").closest("section")!;
     const editor = screen.getByRole("region", { name: "Source" });
     expect(warning.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 

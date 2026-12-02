@@ -19,6 +19,7 @@ import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Dialog } from "@/components/ui/Dialog";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
+import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { Item } from "@/components/ui/Item";
 import { PageShell } from "@/components/ui/PageShell";
 import { Switch } from "@/components/ui/Switch";
@@ -35,11 +36,11 @@ import {
   createStandaloneSource,
   deleteStandaloneSource,
   draftUrls,
-  holdsFile,
   newSourceDraft,
   probeStandaloneSource,
   SOURCE_TITLE_MAX_LEN,
   sourceDraftFromStandalone,
+  sourceFloor,
   sourcesChanged,
   sourceWriteError,
   standaloneCreatePayload,
@@ -110,6 +111,8 @@ export function StandaloneSourceForm({
 
   const [linkInvalid, setLinkInvalid] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const missing = sourceFloor([draft]).missingLink ? [{ label: "A link or file" }] : [];
 
   const probeUrls = useMemo(() => draftUrls(draft).filter(isProbeableUrl), [draft]);
   const stagedUploadId = draft.file?.state === "staged" ? draft.file.upload.id : null;
@@ -190,7 +193,8 @@ export function StandaloneSourceForm({
       return;
     }
 
-    if (draftUrls(draft).length === 0 && !holdsFile(draft)) {
+    if (missing.length > 0) {
+      setAttempt((n) => n + 1);
       setLinkInvalid(true);
       setValidationError("Add at least one link or file.");
       return;
@@ -258,6 +262,7 @@ export function StandaloneSourceForm({
             busy: save.loading,
             variant: "primary",
             icon: "publish",
+            missing,
             form: formId,
           },
         ]}
@@ -279,16 +284,21 @@ export function StandaloneSourceForm({
         }
       />
     ) : (
-      <Button
-        action="publish"
-        type="submit"
-        form={formId}
-        variant="primary"
-        disabled={save.loading}
-        className="whitespace-nowrap"
-      >
-        {save.loading ? "Publishing…" : "Publish source"}
-      </Button>
+      <PublishActions
+        disabled={busy}
+        buttons={[
+          {
+            action: publishAction,
+            label: "Publish source",
+            busyLabel: PUBLISHING_LABEL,
+            busy: save.loading,
+            variant: "primary",
+            icon: "publish",
+            missing,
+            form: formId,
+          },
+        ]}
+      />
     );
 
   const pageTitle = mode === "edit" ? "Edit source" : "New source";
@@ -322,6 +332,7 @@ export function StandaloneSourceForm({
         <form id={formId} onSubmit={handleSubmit} noValidate className="space-y-4">
           {writeError && <ErrorNotice error={writeError} />}
           {validationError && <FieldError alert>{validationError}</FieldError>}
+          <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing.map((m) => m.label) : []} />
 
           {duplicateMatches.length > 0 && (
             <section
