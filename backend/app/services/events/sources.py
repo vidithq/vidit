@@ -702,6 +702,23 @@ def check_publish_floor(sources: Iterable[tuple[SourceRole | None, bool]]) -> No
         raise SourceFileRequiredError("A direct or indirect source needs its file")
 
 
+def meets_publish_floor(sources: Iterable[tuple[SourceRole | None, bool]]) -> bool:
+    """Whether :func:`check_publish_floor` lets ``sources`` through."""
+    try:
+        check_publish_floor(sources)
+    except (SourceRequiredError, SourceFileRequiredError):
+        return False
+    return True
+
+
+def shown_event_sources(geo: Event, viewer: User | None) -> list[EventSource]:
+    """The citations of ``geo`` whose source ``viewer`` reads: a withheld source only an admin
+    reads."""
+    if viewer is not None and viewer.is_admin:
+        return list(geo.event_sources)
+    return [es for es in geo.event_sources if es.source.hidden_at is None]
+
+
 def planned_floor(planned: list[PlannedSource]) -> list[tuple[SourceRole | None, bool]]:
     return [(p.spec.role, p.has_file) for p in planned]
 
@@ -716,9 +733,7 @@ def publish_floor_missing(
     missing: list[str] = []
     if not any(True for _ in conflicts):
         missing.append("conflict")
-    try:
-        check_publish_floor(sources)
-    except (SourceRequiredError, SourceFileRequiredError):
+    if not meets_publish_floor(sources):
         missing.append("direct or indirect source file")
     if not proof_html or not extract_image_srcs(proof_html):
         missing.append("proof image")

@@ -57,6 +57,7 @@ from app.services.event_filters import (
     visible_events,
 )
 from app.services.events.queries import DETAIL_LOADS, readable_events
+from app.services.events.sources import shown_event_sources
 from app.services.sanitize import extract_image_srcs
 from app.services.source_archive import provider_of as snapshot_provider
 from app.services.storage import Storage, content_type_of_key, get_storage
@@ -485,6 +486,7 @@ def _serialize_event(
     frontend_base: str | None,
     media_index: dict[str, tuple[Media, str]],
     sources_by_export_id: dict[str, dict[str, Any]],
+    viewer: User | None,
 ) -> dict[str, Any] | None:
     coords = versions.point_shape(event.coords)
     if coords is None:
@@ -498,8 +500,9 @@ def _serialize_event(
     source_by_export_id: dict[str, Source] = {}
     seen_cited: set[str] = set()
     local_sources: dict[str, dict[str, Any]] = {}
+    shown = shown_event_sources(event, viewer)
 
-    for es in event.event_sources:
+    for es in shown:
         src = es.source
         src_doc = _serialize_source(src, media_index=media_index)
         if src_doc is None:
@@ -607,8 +610,10 @@ def build_osa_document(
     sources: Sequence[Source] = (),
     allowed_case_source_ids: Collection[uuid.UUID] | None = None,
     created_at: datetime | None = None,
+    viewer: User | None = None,
 ) -> tuple[dict[str, Any], dict[str, tuple[Media, str]]]:
-    """Assemble and validate an OSA 0.5.0 document from loaded ORM records."""
+    """Assemble and validate an OSA 0.5.0 document from loaded ORM records, with the event
+    sources ``viewer`` reads (:func:`shown_event_sources`)."""
     frontend_base = _public_frontend_base()
     media_index: dict[str, tuple[Media, str]] = {}
     sources_by_id: dict[str, dict[str, Any]] = {}
@@ -624,6 +629,7 @@ def build_osa_document(
             frontend_base=frontend_base,
             media_index=media_index,
             sources_by_export_id=sources_by_id,
+            viewer=viewer,
         )
         if serialized is None:
             return None
@@ -843,12 +849,12 @@ def export_single_event(
     )
     if event is None or not _can_export_event(event, viewer):
         return None
-    if event.coords is None or not event.event_sources:
+    if event.coords is None or not shown_event_sources(event, viewer):
         raise EventNotExportableError(
             "Event cannot be exported to OSA without coordinates and at least one source."
         )
     try:
-        document, media_index = build_osa_document(events=[event])
+        document, media_index = build_osa_document(events=[event], viewer=viewer)
     except osa.ValidationError as exc:
         raise EventNotExportableError(
             "Event cannot be exported to OSA without coordinates and at least one valid source."
@@ -881,6 +887,7 @@ def export_single_case(
     document, media_index = build_osa_document(
         cases=[(case, case_events)],
         allowed_case_source_ids=visible_case_source_ids,
+        viewer=viewer,
     )
     return _encode_export(document, media_index, fmt=fmt, stem=f"case-{case.id}")
 
@@ -952,7 +959,7 @@ def export_filtered_events(
     if not events:
         raise NoExportableEventsError("No exportable events match the requested filters.")
     try:
-        document, media_index = build_osa_document(events=events)
+        document, media_index = build_osa_document(events=events, viewer=viewer)
     except osa.ValidationError as exc:
         raise NoExportableEventsError("No exportable events match the requested filters.") from exc
     return _encode_export(document, media_index, fmt=fmt, stem="vidit-events")

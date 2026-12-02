@@ -325,8 +325,9 @@ def tags_for(
         select(CaseEvent.case_id, source_tags.c.tag_id)
         .join(Event, Event.id == CaseEvent.event_id)
         .join(EventSource, EventSource.event_id == Event.id)
+        .join(Source, Source.id == EventSource.source_id)
         .join(source_tags, source_tags.c.source_id == EventSource.source_id)
-        .where(CaseEvent.case_id.in_(case_ids), collectable_events())
+        .where(CaseEvent.case_id.in_(case_ids), collectable_events(), Source.hidden_at.is_(None))
     )
     all_case_tags = union(collected_source_tags, event_item_tags, event_source_tags).subquery()
     rows = (

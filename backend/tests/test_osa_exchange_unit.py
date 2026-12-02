@@ -120,6 +120,7 @@ def _fake_source(
             else None
         ),
         is_graphic=False,
+        hidden_at=None,
         osa_extensions=build_osa_extensions(extensions or {}, merged_passive),
         links=links,
         tags=[SimpleNamespace(name="bridge")],

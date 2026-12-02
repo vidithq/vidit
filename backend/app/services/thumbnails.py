@@ -1,7 +1,7 @@
 """The card-thumbnail pick, in one home.
 
-Each event card shows the file of its first source that has one (in source order), else the
-first proof image (archive-imported and bot-created detections often carry only a proof
+Each event card shows the file of its first source that has one and is not withheld (in source
+order), else the first proof image (archive-imported and bot-created detections often carry only a proof
 image).
 
 Both halves live here so a surface cannot load one set of rows and pick from another:
@@ -9,7 +9,7 @@ Both halves live here so a surface cannot load one set of rows and pick from ano
 frontend never re-picks.
 """
 
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.strategy_options import _AbstractLoad
 from sqlalchemy.sql.elements import ColumnElement
@@ -33,15 +33,19 @@ def thumbnail_loads() -> tuple[_AbstractLoad, ...]:
 def has_thumbnail() -> ColumnElement[bool]:
     """Correlated EXISTS: the event carries a file a card may show."""
     return or_(
-        Event.sources.any(Source.media.has()),
+        Event.sources.any(and_(Source.hidden_at.is_(None), Source.media.has())),
         Event.media.any(Media.kind == "image"),
     )
 
 
 def thumbnail_candidates(geo: Event) -> list[Media]:
-    """The files a card may show, best first: sources' files in source order, then proof
-    images."""
-    files = [es.source.media for es in geo.event_sources if es.source.media is not None]
+    """The files a card may show, best first: the files of the sources that are not withheld in
+    source order, then proof images."""
+    files = [
+        es.source.media
+        for es in geo.event_sources
+        if es.source.media is not None and es.source.hidden_at is None
+    ]
     return files + [m for m in geo.media if m.kind == "image"]
 
 

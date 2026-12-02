@@ -12,7 +12,7 @@ from typing import Any
 import orjson
 from geoalchemy2 import Geography
 from geoalchemy2.functions import ST_X, ST_Y
-from sqlalchemy import ColumnElement, cast, func, not_, or_, tuple_
+from sqlalchemy import ColumnElement, cast, func, not_, or_, select, tuple_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.cache import points_cache
@@ -25,6 +25,7 @@ from app.models.event import (
     EventGeolocator,
     EventVersion,
 )
+from app.models.media import Media
 from app.models.source import EventSource, Source, SourceLink
 from app.models.user import User
 from app.schemas.event import (
@@ -60,7 +61,7 @@ from .readiness import DetectionReadiness, detection_ready_predicate
 from .sources import (
     SOURCE_RELATIONS as SOURCE_RELATIONS,
 )
-from .sources import build_source_read
+from .sources import build_source_read, shown_event_sources
 
 # Every relationship ``build_source_read`` reads, for a query that serves sources.
 SOURCE_LOAD = (
@@ -166,10 +167,49 @@ def build_version_read(row: EventVersion) -> EventVersionRead:
     )
 
 
-def build_event_read(geo: Event) -> EventRead:
+def build_version_reads(
+    db: Session, rows: list[EventVersion], *, viewer: User | None
+) -> list[EventVersionRead]:
+    """:func:`build_version_read` for ``viewer``. A snapshot names no source row, so a source
+    that shares a file or a link with a withheld source is left out for a reader who is not an
+    admin."""
+    reads = [build_version_read(row) for row in rows]
+    if viewer is not None and viewer.is_admin:
+        return reads
+    entries = [entry for read in reads for entry in read.snapshot.sources]
+    files = {entry.media.storage_url for entry in entries if entry.media is not None}
+    urls = {link.url for entry in entries for link in entry.links}
+    withheld_files = set(
+        db.scalars(
+            select(Media.storage_url)
+            .join(Source, Source.id == Media.source_id)
+            .where(Media.storage_url.in_(files), Source.hidden_at.is_not(None))
+        )
+    )
+    withheld_urls = set(
+        db.scalars(
+            select(SourceLink.url)
+            .join(Source, Source.id == SourceLink.source_id)
+            .where(SourceLink.url.in_(urls), Source.hidden_at.is_not(None))
+        )
+    )
+    for read in reads:
+        read.snapshot.sources = [
+            entry
+            for entry in read.snapshot.sources
+            if (entry.media is None or entry.media.storage_url not in withheld_files)
+            and not any(link.url in withheld_urls for link in entry.links)
+        ]
+    return reads
+
+
+def build_event_read(geo: Event, *, viewer: User | None) -> EventRead:
+    """The detail read ``viewer`` gets: a withheld source only for an admin."""
     return EventRead(
         **_card_fields(geo),
-        sources=[build_source_read(es.source, role=es.role) for es in geo.event_sources],
+        sources=[
+            build_source_read(es.source, role=es.role) for es in shown_event_sources(geo, viewer)
+        ],
         proof=geo.proof,
         occurred_time=geo.occurred_time,
         created_at=geo.created_at,
@@ -189,8 +229,8 @@ def build_event_read(geo: Event) -> EventRead:
     )
 
 
-def serialize_event(db: Session, geo: Event) -> EventRead:
-    read = build_event_read(geo)
+def serialize_event(db: Session, geo: Event, *, viewer: User | None) -> EventRead:
+    read = build_event_read(geo, viewer=viewer)
     read.version_zero = version_zero(db, geo)
     return read
 
@@ -202,7 +242,7 @@ def get_event_detail(db: Session, *, event_id: uuid.UUID, current_user: User | N
         .filter(Event.id == event_id, *readable_events(current_user))
         .first()
     )
-    read = serialize_event(db, geo)
+    read = serialize_event(db, geo, viewer=current_user)
     if current_user is not None:
         read.viewer_invite_pending = has_pending_invite(
             db, event_id=geo.id, user_id=current_user.id
@@ -354,7 +394,7 @@ def list_detections(
         .limit(per_page)
     )
 
-    items = [build_event_read(geo) for geo in window.all()]
+    items = [build_event_read(geo, viewer=None) for geo in window.all()]
     return PaginatedEventDetails(
         items=items,
         total=total,
@@ -435,7 +475,9 @@ def list_possible_duplicates(
             title=geo.title,
             coords=CoordsRead(lat=row_lat, lng=row_lng),
             occurred_date=geo.occurred_date,
-            source_urls=[link.url for es in geo.event_sources for link in es.source.links],
+            source_urls=[
+                link.url for es in shown_event_sources(geo, None) for link in es.source.links
+            ],
             distance_m=float(dist),
             owner=geo.owner,
         )
