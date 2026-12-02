@@ -1,9 +1,13 @@
-"""Merge the sources of one owner that hold the same content onto one row.
+"""Merge the sources of one owner that hold the same content onto one row, and turn the copies
+of one owner that hold the content of their original into citations of it.
 
 Two live, non-site heads of one owner merge when :func:`events.sources.read_content` reads the
 same content off both, their files compared by digest rather than by stored object. The oldest
 row survives and takes every citation of the others; the others are deleted, and the stored
 objects nothing names any more are swept after the commit.
+
+A head whose ``copied_from_source_id`` names a public head of another owner holding the same
+content, compared the same way, gives its citations to that original and is deleted.
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, exists, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models.case import Case, CaseSource
@@ -34,6 +38,7 @@ from app.services.evidence_intake import (
     unreferenced,
 )
 from app.services.row_locks import lock_row
+from app.services.sources import public_sources_criteria
 
 SKIP_VERSIONS = "a row has superseded versions"
 SKIP_OSA_IDS = "the rows carry different OSA ids"
@@ -41,6 +46,17 @@ SKIP_ROLES = "an event cites two rows under different roles"
 SKIP_CASE_FIELDS = "a case cites two rows with different OSA fields"
 SKIP_PROOF = "a proof displays the file of a row to delete"
 SKIP_BUSY = "a write cited these sources during the run"
+SKIP_UNCITED = "nothing cites the copy"
+SKIP_DIFFERS = "the copy differs from the original"
+SKIP_ORIGINAL_DELETED = "the original is deleted"
+SKIP_ORIGINAL_SUPERSEDED = "the original is a superseded version"
+SKIP_ORIGINAL_WITHHELD = "the original is withheld"
+SKIP_ORIGINAL_OWN = "the original belongs to the same owner"
+SKIP_ORIGINAL_PRIVATE = "the original is not public"
+SKIP_COPY_OSA_ID = "the copy carries an OSA id"
+SKIP_GRAPHIC = "the copy is graphic and the original is not"
+SKIP_REPORTED = "a report names the copy"
+SKIP_EARLIER_VERSION = "an event cites an earlier version of the original"
 
 
 @dataclass
@@ -63,6 +79,9 @@ class OwnerMerge:
     copies_repointed: int = 0
     objects_freed: int = 0
     skipped: list[SkippedGroup] = field(default_factory=list)
+    # Copies turned into citations of their original, and those left with the reason.
+    copies_cited: int = 0
+    copies_skipped: list[SkippedGroup] = field(default_factory=list)
     # Content groups that share a file digest, or a link URL, with another content group.
     apart_by_digest: int = 0
     apart_by_url: int = 0
@@ -86,7 +105,7 @@ def _candidates(owner_id: uuid.UUID):
 
 
 def owners_with_candidates(db: Session) -> list[uuid.UUID]:
-    """The owners holding at least two live, non-site heads."""
+    """The owners holding at least two live, non-site heads, or one that copies a source."""
     rows = db.execute(
         select(Source.owner_id)
         .where(
@@ -97,7 +116,7 @@ def owners_with_candidates(db: Session) -> list[uuid.UUID]:
             Source.hidden_at.is_(None),
         )
         .group_by(Source.owner_id)
-        .having(text("count(*) > 1"))
+        .having(or_(func.count() > 1, func.count(Source.copied_from_source_id) > 0))
         .order_by(Source.owner_id)
     ).all()
     return [owner_id for (owner_id,) in rows if owner_id is not None]
@@ -140,17 +159,12 @@ def _shown_in_proof(db: Session, urls: list[str]) -> bool:
     )
 
 
-def _skip_reason(
-    db: Session,
-    group: list[Source],
-    event_links: list[EventSource],
-    case_links: list[CaseSource],
-) -> str | None:
-    ids = [row.id for row in group]
-    if db.scalar(select(Source.id).where(Source.head_id.in_(ids)).limit(1)) is not None:
-        return SKIP_VERSIONS
-    if len({row.osa_id for row in group if row.osa_id is not None}) > 1:
-        return SKIP_OSA_IDS
+def _has_versions(db: Session, ids: list[uuid.UUID]) -> bool:
+    return db.scalar(select(Source.id).where(Source.head_id.in_(ids)).limit(1)) is not None
+
+
+def _links_disagree(event_links: list[EventSource], case_links: list[CaseSource]) -> str | None:
+    """Why one event or case cannot keep a single link for rows it cites more than once."""
     roles: dict[uuid.UUID, set[str | None]] = defaultdict(set)
     for link in event_links:
         roles[link.event_id].add(link.role)
@@ -162,14 +176,34 @@ def _skip_reason(
             fields[case_link.case_id].append(case_link.osa_extensions)
     if any(len(found) > 1 for found in fields.values()):
         return SKIP_CASE_FIELDS
-    survivor = group[0]
+    return None
+
+
+def _freed_files_shown(db: Session, survivor: Source, dropped: list[Source]) -> bool:
+    """Whether a proof displays a file of ``dropped`` that ``survivor`` does not store."""
     kept_url = survivor.media.storage_url if survivor.media is not None else None
     urls = [
         row.media.storage_url
-        for row in group[1:]
+        for row in dropped
         if row.media is not None and row.media.storage_url != kept_url
     ]
-    if _shown_in_proof(db, urls):
+    return _shown_in_proof(db, urls)
+
+
+def _skip_reason(
+    db: Session,
+    group: list[Source],
+    event_links: list[EventSource],
+    case_links: list[CaseSource],
+) -> str | None:
+    if _has_versions(db, [row.id for row in group]):
+        return SKIP_VERSIONS
+    if len({row.osa_id for row in group if row.osa_id is not None}) > 1:
+        return SKIP_OSA_IDS
+    disagreement = _links_disagree(event_links, case_links)
+    if disagreement is not None:
+        return disagreement
+    if _freed_files_shown(db, group[0], group[1:]):
         return SKIP_PROOF
     return None
 
@@ -201,6 +235,17 @@ def _fold_links(
                 .values(source_id=survivor.id)
             )
             result.citations_moved += 1
+
+
+def _repoint_copies(db: Session, of_ids: list[uuid.UUID], survivor: Source) -> int:
+    return len(
+        db.scalars(
+            update(Source)
+            .where(Source.copied_from_source_id.in_(of_ids), Source.id != survivor.id)
+            .values(copied_from_source_id=survivor.id)
+            .returning(Source.id)
+        ).all()
+    )
 
 
 def _merge_group(
@@ -246,18 +291,102 @@ def _merge_group(
             .returning(ContentReport.id)
         ).all()
     )
-    result.copies_repointed += len(
-        db.scalars(
-            update(Source)
-            .where(Source.copied_from_source_id.in_(merged_ids), Source.id != survivor.id)
-            .values(copied_from_source_id=survivor.id)
-            .returning(Source.id)
-        ).all()
-    )
+    result.copies_repointed += _repoint_copies(db, merged_ids, survivor)
     db.execute(delete(Source).where(Source.id.in_(merged_ids)))
     result.groups += 1
     result.rows_merged += len(merged)
     return files
+
+
+def _original_skip(original: Source | None, owner_id: uuid.UUID, db: Session) -> str | None:
+    if (
+        original is None
+        or original.deleted_at is not None
+        or original.owner is None
+        or original.owner.deleted_at is not None
+    ):
+        return SKIP_ORIGINAL_DELETED
+    if original.head_id is not None:
+        return SKIP_ORIGINAL_SUPERSEDED
+    if original.hidden_at is not None:
+        return SKIP_ORIGINAL_WITHHELD
+    if original.owner_id == owner_id:
+        return SKIP_ORIGINAL_OWN
+    if not db.scalar(
+        select(exists().where(Source.id == original.id, *public_sources_criteria(None)))
+    ):
+        return SKIP_ORIGINAL_PRIVATE
+    return None
+
+
+def _cite_original(
+    db: Session,
+    copy: Source,
+    original: Source | None,
+    locked_events: set[uuid.UUID],
+    locked_cases: set[uuid.UUID],
+    result: OwnerMerge,
+) -> tuple[str | None, list[StoredObject]]:
+    """Move the citations of ``copy`` onto ``original`` and delete ``copy``, or say why not."""
+    reason = _original_skip(original, result.owner_id, db)
+    if reason is not None or original is None:
+        return reason or SKIP_ORIGINAL_DELETED, []
+    if _has_versions(db, [copy.id]):
+        return SKIP_VERSIONS, []
+    copy_events = list(db.scalars(select(EventSource).where(EventSource.source_id == copy.id)))
+    copy_cases = list(db.scalars(select(CaseSource).where(CaseSource.source_id == copy.id)))
+    if not copy_events and not copy_cases:
+        return SKIP_UNCITED, []
+    if _merge_key(read_content(copy)) != _merge_key(read_content(original)):
+        return SKIP_DIFFERS, []
+    if copy.osa_id is not None:
+        return SKIP_COPY_OSA_ID, []
+    if copy.is_graphic and not original.is_graphic:
+        return SKIP_GRAPHIC, []
+    if db.scalar(select(ContentReport.id).where(ContentReport.source_id == copy.id).limit(1)):
+        return SKIP_REPORTED, []
+    if any(link.event_id not in locked_events for link in copy_events) or any(
+        link.case_id not in locked_cases for link in copy_cases
+    ):
+        return SKIP_BUSY, []
+    event_ids = [link.event_id for link in copy_events]
+    case_ids = [link.case_id for link in copy_cases]
+    earlier = select(Source.id).where(Source.head_id == original.id)
+    if db.scalar(
+        select(EventSource.event_id)
+        .where(EventSource.event_id.in_(event_ids), EventSource.source_id.in_(earlier))
+        .limit(1)
+    ):
+        return SKIP_EARLIER_VERSION, []
+    event_links = copy_events + list(
+        db.scalars(
+            select(EventSource).where(
+                EventSource.source_id == original.id, EventSource.event_id.in_(event_ids)
+            )
+        )
+    )
+    case_links = copy_cases + list(
+        db.scalars(
+            select(CaseSource).where(
+                CaseSource.source_id == original.id, CaseSource.case_id.in_(case_ids)
+            )
+        )
+    )
+    reason = _links_disagree(event_links, case_links)
+    if reason is not None:
+        return reason, []
+    if _freed_files_shown(db, original, [copy]):
+        return SKIP_PROOF, []
+    kept_url = original.media.storage_url if original.media is not None else None
+    files = media_objects(
+        [copy.media] if copy.media is not None and copy.media.storage_url != kept_url else []
+    )
+    _fold_links(db, EventSource, "event_id", original, event_links, result)
+    _fold_links(db, CaseSource, "case_id", original, case_links, result)
+    result.copies_repointed += _repoint_copies(db, [copy.id], original)
+    db.execute(delete(Source).where(Source.id == copy.id))
+    result.copies_cited += 1
+    return None, files
 
 
 def _count_apart(groups: list[list[Source]], result: OwnerMerge) -> None:
@@ -278,11 +407,12 @@ def _count_apart(groups: list[list[Source]], result: OwnerMerge) -> None:
 
 
 def merge_owner_sources(db: Session, owner_id: uuid.UUID, *, apply: bool) -> OwnerMerge:
-    """Merge ``owner_id``'s sources that hold the same content, in one transaction.
+    """Merge ``owner_id``'s sources that hold the same content, then turn their copies that hold
+    the content of their original into citations of it, in one transaction.
 
     Locks as the write paths do, events before sources: the citing events, the citing cases,
-    the reports on the rows, then the rows. With ``apply`` false the transaction rolls back and
-    the result tells what a run with ``apply`` would do.
+    the reports on the rows, the rows, then the originals of the copies. With ``apply`` false
+    the transaction rolls back and the result tells what a run with ``apply`` would do.
     """
     result = OwnerMerge(owner_id=owner_id)
     try:
@@ -307,6 +437,7 @@ def merge_owner_sources(db: Session, owner_id: uuid.UUID, *, apply: bool) -> Own
         groups = _group(rows)
         _count_apart(groups, result)
         objects: list[StoredObject] = []
+        merged: set[uuid.UUID] = set()
         for group in groups:
             if len(group) < 2:
                 continue
@@ -327,6 +458,29 @@ def merge_owner_sources(db: Session, owner_id: uuid.UUID, *, apply: bool) -> Own
                 result.skipped.append(SkippedGroup(owner_id, group_ids, reason))
                 continue
             objects += _merge_group(db, group, event_links, case_links, result)
+            merged.update(row.id for row in group[1:])
+        copies = [
+            row for row in rows if row.id not in merged and row.copied_from_source_id is not None
+        ]
+        originals = {
+            row.id: row
+            for row in lock_row(
+                db,
+                Source,
+                Source.id.in_([row.copied_from_source_id for row in copies]),
+            )
+            .options(*SOURCE_RELATIONS)
+            .order_by(Source.id)
+        }
+        for row in copies:
+            original_id = row.copied_from_source_id
+            assert original_id is not None
+            reason, files = _cite_original(
+                db, row, originals.get(original_id), locked_events, locked_cases, result
+            )
+            if reason is not None:
+                result.copies_skipped.append(SkippedGroup(owner_id, [row.id, original_id], reason))
+            objects += files
         db.flush()
         by_url = {obj.storage_url: obj for obj in objects}
         result.objects_freed = len(unreferenced(db, by_url))

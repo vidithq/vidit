@@ -1,7 +1,8 @@
-"""Merge the sources of each owner that hold the same content onto one row.
+"""Merge the sources of each owner that hold the same content onto one row, and turn each copy
+that holds the content of its original into a citation of it.
 
-Reports by default and writes nothing; ``--apply`` merges. Each owner runs in one transaction
-(``services/source_merge``), so a second run finds nothing to merge.
+Reports by default and writes nothing; ``--apply`` writes. Each owner runs in one transaction
+(``services/source_merge``), so a second run finds nothing to merge and no copy to turn.
     uv run python scripts/merge_duplicate_sources.py
     uv run python scripts/merge_duplicate_sources.py --apply
 """
@@ -20,7 +21,7 @@ from app.services.source_merge import merge_owner_sources, owners_with_candidate
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--apply", action="store_true", help="merge; without it, only report")
+    parser.add_argument("--apply", action="store_true", help="write; without it, only report")
     args = parser.parse_args()
     configure_logging()
     wait_for_schema_head(engine)
@@ -35,10 +36,14 @@ def main() -> None:
         db.close()
 
     skipped: dict[str, int] = {}
+    skipped_copies: dict[str, int] = {}
     for result in results:
         for group in result.skipped:
             skipped[group.reason] = skipped.get(group.reason, 0) + 1
             print(f"  skipped, owner {result.owner_id}: {group.reason}: {group.source_ids}")
+        for pair in result.copies_skipped:
+            skipped_copies[pair.reason] = skipped_copies.get(pair.reason, 0) + 1
+            print(f"  copy kept, owner {result.owner_id}: {pair.reason}: {pair.source_ids}")
         if result.apart_by_digest or result.apart_by_url:
             print(
                 f"  left apart, owner {result.owner_id}: {result.apart_by_digest} sharing a "
@@ -52,10 +57,13 @@ def main() -> None:
         f"{sum(r.citations_dropped for r in results)} repeated citations dropped, "
         f"{sum(r.reports_moved for r in results)} reports moved, "
         f"{sum(r.copies_repointed for r in results)} copies repointed, "
+        f"{sum(r.copies_cited for r in results)} copies turned into citations, "
         f"{sum(r.objects_freed for r in results)} objects freed."
     )
     for reason, count in sorted(skipped.items()):
         print(f"Skipped: {count} groups, {reason}.")
+    for reason, count in sorted(skipped_copies.items()):
+        print(f"Copies kept: {count}, {reason}.")
 
 
 if __name__ == "__main__":

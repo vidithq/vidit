@@ -14,7 +14,22 @@ from app.models.media import Media
 from app.models.source import EventSource, Source, SourceLink
 from app.models.upload import Upload
 from app.services.evidence_intake import unreferenced
-from app.services.source_merge import SKIP_VERSIONS, merge_owner_sources
+from app.services.source_merge import (
+    SKIP_COPY_OSA_ID,
+    SKIP_DIFFERS,
+    SKIP_EARLIER_VERSION,
+    SKIP_GRAPHIC,
+    SKIP_ORIGINAL_DELETED,
+    SKIP_ORIGINAL_PRIVATE,
+    SKIP_ORIGINAL_SUPERSEDED,
+    SKIP_ORIGINAL_WITHHELD,
+    SKIP_PROOF,
+    SKIP_REPORTED,
+    SKIP_ROLES,
+    SKIP_UNCITED,
+    SKIP_VERSIONS,
+    merge_owner_sources,
+)
 from app.services.storage import get_storage
 from tests._fixtures import (
     client,
@@ -289,3 +304,142 @@ def test_an_upload_of_a_stored_file_names_the_stored_object(db, make_user):
     assert spent is not None and spent.expires_at <= datetime.now(UTC)
     copy_url = get_storage().public_url(spent.storage_key)
     assert unreferenced(db, [copy_url]) == {copy_url}
+
+
+def _original(db, owner, link: str, **columns) -> Source:
+    """A public source of ``owner``, standalone unless ``columns`` say otherwise."""
+    columns.setdefault("is_standalone", True)
+    row = _row(owner, sha=fake_sha256(), link=link, title="Clip", **columns)
+    db.add(row)
+    db.commit()
+    return row
+
+
+def _copy(original: Source, owner, *, url: str | None = None, **columns) -> Source:
+    """A duplicate ``owner`` holds of ``original``: its content, on the same stored object."""
+    assert original.media is not None
+    columns.setdefault("title", original.title)
+    return Source(
+        owner_id=owner.id,
+        copied_from_source_id=original.id,
+        created_at=_START + timedelta(minutes=5),
+        links=[SourceLink(url=link.url, posted_at=link.posted_at) for link in original.links],
+        media=Media(
+            storage_url=url or original.media.storage_url,
+            kind=original.media.kind,
+            sha256=original.media.sha256,
+        ),
+        **columns,
+    )
+
+
+def test_an_identical_copy_becomes_a_citation_of_its_original(db, make_user):
+    alice, bob = make_user(), make_user()
+    original = _original(db, alice, "https://x.com/a/status/41")
+    copy = _copy(original, bob, is_standalone=True)
+    other = _row(bob, sha=fake_sha256(), link="https://x.com/b/status/2", title="Bob map")
+    geo = _cite(db, bob, other, copy, role="indirect")
+    case = make_case(db, owner=bob)
+    db.add(CaseSource(case_id=case.id, source_id=copy.id, position=2))
+    db.commit()
+    copy_id, original_id, case_id = copy.id, original.id, case.id
+
+    report = merge_owner_sources(db, bob.id, apply=False)
+
+    assert (report.copies_cited, report.citations_moved) == (1, 2)
+    assert _exists(db, copy_id)
+    assert _links(db, geo.id) == [(other.id, "indirect", 0), (copy_id, "indirect", 1)]
+
+    applied = merge_owner_sources(db, bob.id, apply=True)
+
+    assert (applied.copies_cited, applied.copies_skipped) == (1, [])
+    assert not _exists(db, copy_id)
+    assert _links(db, geo.id) == [(other.id, "indirect", 0), (original_id, "indirect", 1)]
+    [shelved] = db.query(CaseSource).filter(CaseSource.case_id == case_id).all()
+    assert (shelved.source_id, shelved.position) == (original_id, 2)
+    assert db.query(EventVersion).filter(EventVersion.event_id == geo.id).count() == 0
+    assert db.get(Event, geo.id).version_no == 1
+    assert _exists(db, original_id)
+
+    again = merge_owner_sources(db, bob.id, apply=True)
+    assert (again.copies_cited, again.copies_skipped, again.citations_moved) == (0, [], 0)
+
+
+def test_an_event_citing_the_copy_and_its_original_keeps_one_link(db, make_user):
+    alice, bob = make_user(), make_user()
+    original = _original(db, alice, "https://x.com/a/status/42")
+    copy = _copy(original, bob)
+    geo = _cite(db, bob, copy, original)
+
+    result = merge_owner_sources(db, bob.id, apply=True)
+
+    assert (result.copies_cited, result.citations_dropped) == (1, 1)
+    assert _links(db, geo.id) == [(original.id, "direct", 0)]
+
+
+def test_copies_the_pass_cannot_turn_into_citations_are_skipped(db, make_user):
+    alice, bob = make_user(), make_user()
+    cases: dict[str, Source] = {}
+    links = iter(f"https://x.com/a/status/{n}" for n in range(500, 600))
+
+    def pair(name: str, original: Source | None = None, **copy_columns) -> Source:
+        original = original or _original(db, alice, next(links))
+        cases[name] = _copy(original, bob, **copy_columns)
+        return original
+
+    pair("uncited")
+    pair("differs", title="Bob's reading")
+    pair("withheld", _original(db, alice, next(links), hidden_at=_START))
+    pair("deleted", _original(db, alice, next(links), deleted_at=_START))
+    pair("private", _original(db, alice, next(links), is_standalone=False))
+    head = _original(db, alice, next(links), version_no=2)
+    superseded = _original(db, alice, next(links), is_standalone=False, head_id=head.id)
+    pair("superseded", superseded)
+    pair("osa", osa_id=uuid.uuid4())
+    pair("graphic", is_graphic=True)
+    pair("reported")
+    proof_url = _stored_url(b"own copy")
+    pair("proof", url=proof_url)
+    versioned = pair("earlier")
+    earlier = _original(db, alice, next(links), is_standalone=False, head_id=versioned.id)
+    roles = pair("roles")
+    pair("versions", version_no=2)
+
+    db.add_all(cases.values())
+    for name, copy in cases.items():
+        if name not in ("uncited", "earlier", "roles"):
+            _cite(db, bob, copy)
+    _cite(db, bob, cases["earlier"], earlier)
+    make_event(
+        db,
+        author=bob,
+        sources=[
+            EventSource(role="direct", position=0, source=cases["roles"]),
+            EventSource(role="context", position=1, source=roles),
+        ],
+    )
+    db.add(ContentReport(source_id=cases["reported"].id, reason="other"))
+    db.add(_row(bob, sha=fake_sha256(), head_id=cases["versions"].id))
+    make_event(db, author=bob, proof=f'<p><img src="{proof_url}"></p>')
+    db.commit()
+
+    result = merge_owner_sources(db, bob.id, apply=True)
+
+    reasons = {group.source_ids[0]: group.reason for group in result.copies_skipped}
+    assert {name: reasons.get(copy.id) for name, copy in cases.items()} == {
+        "uncited": SKIP_UNCITED,
+        "differs": SKIP_DIFFERS,
+        "withheld": SKIP_ORIGINAL_WITHHELD,
+        "deleted": SKIP_ORIGINAL_DELETED,
+        "private": SKIP_ORIGINAL_PRIVATE,
+        "superseded": SKIP_ORIGINAL_SUPERSEDED,
+        "osa": SKIP_COPY_OSA_ID,
+        "graphic": SKIP_GRAPHIC,
+        "reported": SKIP_REPORTED,
+        "proof": SKIP_PROOF,
+        "earlier": SKIP_EARLIER_VERSION,
+        "roles": SKIP_ROLES,
+        "versions": SKIP_VERSIONS,
+    }
+    assert result.copies_cited == 0
+    assert all(_exists(db, copy.id) for copy in cases.values())
