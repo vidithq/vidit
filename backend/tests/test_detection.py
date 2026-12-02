@@ -1219,6 +1219,48 @@ def test_a_later_pass_of_the_same_post_cites_the_sources_it_already_holds(db, ow
     assert stored_keys() == before
 
 
+def test_a_new_detection_never_cites_a_superseded_version_of_a_sibling_source(db, owner):
+    head = Source(
+        owner_id=owner.id,
+        version_no=2,
+        links=[SourceLink(url="https://t.me/chan/1-edited")],
+    )
+    db.add(head)
+    db.flush()
+    version = Source(
+        owner_id=owner.id,
+        head_id=head.id,
+        links=[SourceLink(url="https://t.me/chan/1")],
+    )
+    db.add(version)
+    db.flush()
+    published = make_event(
+        db,
+        author=owner,
+        source_url=None,
+        detected_from_url="https://x.com/own/status/1",
+        sources=[EventSource(role="direct", position=0, source=version)],
+    )
+    published.detection.from_post_id = 1
+    db.commit()
+    version_id, head_id = version.id, head.id
+
+    outcome = _persist(
+        db,
+        owner=owner,
+        detections=[_detection(lat=49.5, source_url="https://t.me/chan/1")],
+        fetch_media=_missing_fetcher,
+    )
+    [created] = outcome.created
+
+    db.expire_all()
+    cited = db.query(Source).filter(Source.id.in_(_source_ids(db, created))).all()
+    assert cited and all(source.head_id is None for source in cited)
+    assert version_id not in _source_ids(db, created)
+    kept = db.get(Source, version_id)
+    assert (kept.head_id, [sl.url for sl in kept.links]) == (head_id, ["https://t.me/chan/1"])
+
+
 def test_another_post_with_the_same_footage_gets_its_own_source(db, owner):
     """Sharing follows the post: matching another post's file is the duplicate warning's job."""
     [first] = _persist(

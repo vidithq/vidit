@@ -275,6 +275,7 @@ flowchart LR
 - **Proof images:** A proof image whose `sha256` matches a sibling's proof image gets its own `media` row on the same `storage_url`.
 - **Storage key:** Detected media is stored under `detected/<uuid>`, a key that names no event.
 - **Scope:** Another post with the same footage gets its own source. The `duplicate_media` warning reports it.
+- **Current version:** A detection cites only the current version of a source, never a [superseded version](data-model.md#source-versioning) a published sibling still cites.
 
 ### Re-import
 
