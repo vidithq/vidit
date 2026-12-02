@@ -329,6 +329,26 @@ export interface paths {
         patch: operations["set_site_moderation_api_v1_admin_sites__site_id__moderation_patch"];
         trace?: never;
     };
+    "/api/v1/admin/sources/{source_id}/moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set Source Moderation
+         * @description Withhold a source and every version of it from every read but an admin's, or restore it.
+         */
+        patch: operations["set_source_moderation_api_v1_admin_sources__source_id__moderation_patch"];
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -2668,17 +2688,6 @@ export interface components {
             title: string;
         };
         /**
-         * AdminCaseModerationUpdate
-         * @description Body for ``PATCH /admin/cases/{id}/moderation``.
-         *
-         *     One axis, ``hidden``: a case holds no footage, so it has no
-         *     ``is_graphic`` like :class:`AdminEventModerationUpdate`.
-         */
-        AdminCaseModerationUpdate: {
-            /** Hidden */
-            hidden: boolean;
-        };
-        /**
          * AdminDetectionStatsRead
          * @description Quality signal on the machine-extraction pipeline (admin-only).
          *
@@ -2938,10 +2947,27 @@ export interface components {
             site_id: string;
         };
         /**
-         * AdminSiteModerationUpdate
-         * @description Body for ``PATCH /admin/sites/{id}/moderation``: withhold the site, or restore it.
+         * AdminSourceModerationRead
+         * @description Response for ``PATCH /admin/sources/{id}/moderation``: the stamp the source and every
+         *     version of it now carry (``None`` once restored).
          */
-        AdminSiteModerationUpdate: {
+        AdminSourceModerationRead: {
+            /** Hidden At */
+            hidden_at: string | null;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * AdminTakedownUpdate
+         * @description Body for ``PATCH /admin/{cases,sites,sources}/{id}/moderation``: withhold the row, or
+         *     restore it.
+         */
+        AdminTakedownUpdate: {
             /** Hidden */
             hidden: boolean;
         };
@@ -6666,7 +6692,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminCaseModerationUpdate"];
+                "application/json": components["schemas"]["AdminTakedownUpdate"];
             };
         };
         responses: {
@@ -7210,7 +7236,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminSiteModerationUpdate"];
+                "application/json": components["schemas"]["AdminTakedownUpdate"];
             };
         };
         responses: {
@@ -7221,6 +7247,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminSiteModerationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_source_moderation_api_v1_admin_sources__source_id__moderation_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTakedownUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSourceModerationRead"];
                 };
             };
             /** @description Validation Error */

@@ -680,6 +680,13 @@ _DOCUMENTED_LIMITS = [
         {"json": {"hidden": True}},
     ),
     _Case(
+        "patch",
+        f"/api/v1/admin/sources/{_MISSING_ID}/moderation",
+        60,
+        "admin",
+        {"json": {"hidden": True}},
+    ),
+    _Case(
         "post",
         f"/api/v1/admin/reports/{_MISSING_ID}/resolve",
         60,

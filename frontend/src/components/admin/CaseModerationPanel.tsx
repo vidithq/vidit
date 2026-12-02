@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { idIn, setCaseModeration, type AdminCaseModeration } from "@/lib/admin";
+import { idIn, setTakedown, type AdminCaseModeration } from "@/lib/admin";
 import { formatInstant } from "@/lib/format";
 import { useMutation } from "@/hooks/useMutation";
 import { ActionReceipt } from "@/components/admin/ActionReceipt";
@@ -24,7 +24,7 @@ export function CaseModerationPanel() {
   const [receipt, setReceipt] = useState<AdminCaseModeration | null>(null);
   const id = idIn(text);
 
-  const moderate = useMutation((hidden: boolean) => setCaseModeration(id ?? "", hidden), {
+  const moderate = useMutation((hidden: boolean) => setTakedown("case", id ?? "", hidden), {
     fallback: "Moderation failed",
     onSuccess: setReceipt,
   });

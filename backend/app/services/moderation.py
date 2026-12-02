@@ -51,6 +51,7 @@ from app.services.reports import (
 )
 from app.services.row_locks import lock_row
 from app.services.sites.errors import SiteNotFoundError
+from app.services.sources import StandaloneSourceNotFoundError
 
 _EVENT_HIDDEN = "event_hidden"
 
@@ -156,22 +157,26 @@ def _follow_source(db: Session, source: Source, *, actor_id: uuid.UUID) -> None:
             move_takedown(db, row=event, hidden=withheld, actor_id=actor_id, source=source)
 
 
-_TAKEDOWN_NOT_FOUND: dict[type[Case | Site], tuple[type[CodedError], str]] = {
+_TAKEDOWN_NOT_FOUND: dict[type[Case | Site | Source], tuple[type[CodedError], str]] = {
     Case: (CaseNotFoundError, "Case not found"),
     Site: (SiteNotFoundError, "Site not found"),
+    Source: (StandaloneSourceNotFoundError, "Source not found"),
 }
 
 
-def set_takedown[T: (Case, Site)](
+def set_takedown[T: (Case, Site, Source)](
     db: Session, model: type[T], row_id: uuid.UUID, *, hidden: bool, actor_id: uuid.UUID
 ) -> T:
-    """Move one row's takedown either way, by id, under lock."""
+    """Move one row's takedown either way, by id, under lock. A source moves with every version
+    of it, whichever version ``row_id`` names, and with the events it holds up."""
     row = lock_row(db, model, model.id == row_id).first()
     if row is None:
         error, message = _TAKEDOWN_NOT_FOUND[model]
         raise error(message)
-    move_takedown(db, row=row, hidden=hidden, actor_id=actor_id)
+    moved = move_takedown(db, row=row, hidden=hidden, actor_id=actor_id)
     db.commit()
+    if moved and isinstance(row, Source):
+        points_cache.invalidate()
     return row
 
 

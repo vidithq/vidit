@@ -21,10 +21,12 @@ from tests.test_source_versions import (
     _event,
     _filed,
     _fulfil,
+    _patch,
     _publish,
     _request,
     _save,
     _stored_form,
+    _superseded,
 )
 
 
@@ -370,3 +372,69 @@ def test_an_osa_import_keeps_the_citation_of_a_withheld_source(db, make_user, co
     assert result.json()["events"]["updated"] == 1
     assert _citations(db, event["id"]) == [(withheld, "context", 0), (footage, "direct", 1)]
     assert db.get(Source, uuid.UUID(withheld)) is not None
+
+
+def _moderate_source(source_id: str, user, *, hidden: bool):
+    resp = client.patch(
+        f"/api/v1/admin/sources/{source_id}/moderation",
+        json={"hidden": hidden},
+        headers=login_as(client, user),
+    )
+    client.cookies.clear()
+    return resp
+
+
+def test_an_admin_withholds_and_restores_a_source_with_the_events_it_holds_up(
+    db, make_user, conflict
+):
+    alice = make_user("wthalice")
+    bob = make_user("wthbob")
+    admin = make_user("wthadmin", is_admin=True)
+    source = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/wth/16"}])
+    held_up = _publish(bob, conflict, [_attach(source)], title="Held up by the source")
+
+    refused = _moderate_source(source["id"], bob, hidden=True)
+    assert refused.status_code == 403, refused.text
+    unknown = _moderate_source(str(uuid.uuid4()), admin, hidden=True)
+    assert (unknown.status_code, error_code(unknown)) == (404, "standalone_source_not_found")
+
+    withheld = _moderate_source(source["id"], admin, hidden=True)
+    assert withheld.status_code == 200, withheld.text
+    assert withheld.json()["source_id"] == source["id"]
+    assert withheld.json()["title"] == "Alice clip"
+    assert withheld.json()["hidden_at"] is not None
+    assert _get(f"/sources/{source['id']}", bob).status_code == 404
+    assert _get(f"/sources/{source['id']}", admin).json()["hidden_at"] is not None
+    assert _hidden(db, held_up["id"])
+
+    restored = _moderate_source(source["id"], admin, hidden=False)
+    assert restored.status_code == 200, restored.text
+    assert restored.json() == {"source_id": source["id"], "title": "Alice clip", "hidden_at": None}
+    assert _get(f"/sources/{source['id']}", bob).status_code == 200
+    assert not _hidden(db, held_up["id"])
+    actions = sorted(
+        row.action
+        for row in db.query(AuditLog).filter(
+            AuditLog.target["source_id"].as_string() == source["id"]
+        )
+    )
+    assert actions == ["event_hidden", "event_unhidden", "source_hidden", "source_restored"]
+
+
+def test_a_takedown_on_a_superseded_version_moves_every_version(db, make_user, conflict):
+    alice = make_user("wthalice")
+    admin = make_user("wthadmin", is_admin=True)
+    source = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/wth/17"}])
+    _publish(alice, conflict, [_attach(source)])
+    assert _patch(source["id"], alice, title="Alice clip, corrected").status_code == 200
+    [superseded] = _superseded(db, source["id"])
+
+    withheld = _moderate_source(str(superseded.id), admin, hidden=True)
+    assert withheld.status_code == 200, withheld.text
+    db.expire_all()
+    assert db.get(Source, uuid.UUID(source["id"])).hidden_at is not None
+    assert db.get(Source, superseded.id).hidden_at is not None
+
+    assert _moderate_source(source["id"], admin, hidden=False).status_code == 200
+    db.expire_all()
+    assert db.get(Source, superseded.id).hidden_at is None

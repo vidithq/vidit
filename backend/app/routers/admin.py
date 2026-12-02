@@ -9,12 +9,12 @@ from app.models.audit_log import (
 )
 from app.models.case import Case
 from app.models.site import Site
+from app.models.source import Source
 from app.models.user import User
 from app.ratelimit import limiter
 from app.routers._pagination import paged
 from app.schemas.admin import (
     AdminCaseHideResponse,
-    AdminCaseModerationUpdate,
     AdminDetectionStatsRead,
     AdminEventDeleteResponse,
     AdminEventModerationRead,
@@ -24,7 +24,8 @@ from app.schemas.admin import (
     AdminMaintenanceResponse,
     AdminPurgeDetectedResponse,
     AdminSiteModerationRead,
-    AdminSiteModerationUpdate,
+    AdminSourceModerationRead,
+    AdminTakedownUpdate,
     AdminUserDeleteResponse,
     AdminUserRead,
     AdminUserRestoreResponse,
@@ -250,7 +251,7 @@ def delete_event_admin(
 def set_case_moderation(
     request: Request,
     case_id: uuid.UUID,
-    body: AdminCaseModerationUpdate,
+    body: AdminTakedownUpdate,
     db: DB,
     current_user: AdminUser,
 ) -> AdminCaseHideResponse:
@@ -266,7 +267,7 @@ def set_case_moderation(
 def set_site_moderation(
     request: Request,
     site_id: uuid.UUID,
-    body: AdminSiteModerationUpdate,
+    body: AdminTakedownUpdate,
     db: DB,
     current_user: AdminUser,
 ) -> AdminSiteModerationRead:
@@ -275,6 +276,24 @@ def set_site_moderation(
         db, Site, site_id, hidden=body.hidden, actor_id=current_user.id
     )
     return AdminSiteModerationRead(site_id=site.id, name=site.name, hidden_at=site.hidden_at)
+
+
+@router.patch("/sources/{source_id}/moderation", response_model=AdminSourceModerationRead)
+@limiter.limit("60/hour")
+def set_source_moderation(
+    request: Request,
+    source_id: uuid.UUID,
+    body: AdminTakedownUpdate,
+    db: DB,
+    current_user: AdminUser,
+) -> AdminSourceModerationRead:
+    """Withhold a source and every version of it from every read but an admin's, or restore it."""
+    source = moderation_service.set_takedown(
+        db, Source, source_id, hidden=body.hidden, actor_id=current_user.id
+    )
+    return AdminSourceModerationRead(
+        source_id=source.id, title=source.title, hidden_at=source.hidden_at
+    )
 
 
 @router.get("/reports", response_model=ContentReportList)

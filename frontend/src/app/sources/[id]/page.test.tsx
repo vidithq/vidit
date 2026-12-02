@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANA, signedInAs, signedOut } from "@/test/auth";
-import { useAuth } from "@/test/authStub";
+import { authState, resetAuthStub, useAuth } from "@/test/authStub";
 import { navState, push } from "@/test/navigationStub";
 import { useApiResource } from "@/test/apiResourceStub";
 
@@ -14,11 +14,16 @@ vi.mock("@/lib/osa", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/osa")>()),
   downloadSourceOsa: vi.fn(),
 }));
+vi.mock("@/lib/admin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/admin")>()),
+  setTakedown: vi.fn(),
+}));
 vi.mock("@/lib/sources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sources")>()),
   duplicateSource: vi.fn(),
 }));
 
+import { setTakedown } from "@/lib/admin";
 import { downloadSourceOsa } from "@/lib/osa";
 import { duplicateSource, type StandaloneSourceDetail } from "@/lib/sources";
 import { source } from "@/test/eventDetail";
@@ -58,6 +63,7 @@ function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSour
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAuthStub();
   navState.params = { id: "src-1" };
 });
 
@@ -227,5 +233,72 @@ describe("SourcePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "v2: choose a version" }));
     const items = within(screen.getByRole("menu", { name: "Versions" })).getAllByRole("menuitem");
     expect(items.map((el) => el.getAttribute("aria-current"))).toEqual([null, "page"]);
+  });
+
+  it("gives an admin Withhold between Share and Report, confirmed in place", async () => {
+    authState.isAdmin = true;
+    useAuth.mockReturnValue(signedInAs("mod", { id: "u3", is_admin: true }));
+    const refetch = vi.fn();
+    useApiResource.mockReturnValue({
+      data: detail({ can_edit: false, can_delete: false }),
+      error: null,
+      refetch,
+    });
+    vi.mocked(setTakedown).mockResolvedValue({
+      source_id: "src-1",
+      title: "Bridge drone clip",
+      hidden_at: "2026-06-01T00:00:00Z",
+    });
+
+    render(<SourcePage />);
+
+    const actions = screen.getByRole("complementary", { name: "Actions" });
+    expect(
+      [...actions.querySelectorAll("a, button")].map(
+        (el) => el.getAttribute("aria-label") ?? el.textContent,
+      ),
+    ).toEqual([
+      "v1: choose a version",
+      "Duplicate to my sources",
+      "Share",
+      "Withhold the source",
+      "Report",
+    ]);
+    fireEvent.click(within(actions).getByRole("button", { name: "Withhold the source" }));
+    expect(setTakedown).not.toHaveBeenCalled();
+    fireEvent.click(within(actions).getByRole("button", { name: "Confirm withhold the source" }));
+    await waitFor(() => expect(setTakedown).toHaveBeenCalledWith("source", "src-1", true));
+    await waitFor(() => expect(refetch).toHaveBeenCalled());
+  });
+
+  it("gives an admin Restore at once on a withheld source", async () => {
+    authState.isAdmin = true;
+    useAuth.mockReturnValue(signedInAs("mod", { id: "u3", is_admin: true }));
+    useApiResource.mockReturnValue({
+      data: detail({ can_edit: false, can_delete: false, hidden_at: "2026-06-01T00:00:00Z" }),
+      error: null,
+      refetch: vi.fn(),
+    });
+    vi.mocked(setTakedown).mockResolvedValue({
+      source_id: "src-1",
+      title: "Bridge drone clip",
+      hidden_at: null,
+    });
+
+    render(<SourcePage />);
+
+    expect(screen.queryByRole("button", { name: "Withhold the source" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Restore the source" }));
+    await waitFor(() => expect(setTakedown).toHaveBeenCalledWith("source", "src-1", false));
+  });
+
+  it("offers no Withhold or Restore to a reader who is not an admin", () => {
+    for (const data of [detail({ can_edit: false }), detail({ hidden_at: "2026-06-01T00:00:00Z" })]) {
+      useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
+      useApiResource.mockReturnValue({ data, error: null, refetch: vi.fn() });
+      const { unmount } = render(<SourcePage />);
+      expect(screen.queryByRole("button", { name: /^(Withhold|Restore) the source$/ })).toBeNull();
+      unmount();
+    }
   });
 });

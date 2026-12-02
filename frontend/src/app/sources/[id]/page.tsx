@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Copy, Link2, SquarePen } from "lucide-react";
 
 import { WithheldBanner } from "@/components/WithheldBanner";
+import { useTakedown } from "@/components/admin/useTakedown";
 import { caseItem, eventItem } from "@/components/items";
 import { useReportContent } from "@/components/report/useReportContent";
 import { VersionSelector } from "@/components/records/VersionSelector";
@@ -57,6 +58,12 @@ export default function SourcePage() {
   const duplicate = useMutation(() => duplicateSource(id), {
     fallback: "Failed to duplicate the source.",
     onSuccess: (created) => router.push(sourceHref(created.id)),
+  });
+  const takedown = useTakedown({
+    kind: "source",
+    id,
+    withheld: source?.hidden_at != null,
+    onChanged: refetch,
   });
 
   if (error) {
@@ -114,6 +121,7 @@ export default function SourcePage() {
         path={sourceHref(source.id)}
         onExport={(format) => downloadSourceOsa(source.id, format)}
       />
+      {takedown.control}
       {!isOwner && report.trigger}
     </div>
   );
@@ -210,6 +218,7 @@ export default function SourcePage() {
       )}
       {!isOwner && report.panel}
       {duplicate.error && <FieldError alert>{duplicate.error}</FieldError>}
+      {takedown.error && <FieldError alert>{takedown.error}</FieldError>}
 
       <PageColumns stickySide main={main} side={side} />
     </PageShell>

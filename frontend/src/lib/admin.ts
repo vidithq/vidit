@@ -154,17 +154,6 @@ export function setEventModeration(
  *  backend `AdminDetectionStatsRead` schema. */
 export type DetectionStats = components["schemas"]["AdminDetectionStatsRead"];
 
-/** A site's takedown state after the PATCH: `hidden_at` is null once restored. */
-type AdminSiteModeration = components["schemas"]["AdminSiteModerationRead"];
-
-/** Withhold a site from every public read, or restore it. */
-export function setSiteModeration(id: string, hidden: boolean): Promise<AdminSiteModeration> {
-  return apiFetch<AdminSiteModeration>(`/admin/sites/${encodeURIComponent(id)}/moderation`, {
-    method: "PATCH",
-    body: JSON.stringify({ hidden }),
-  });
-}
-
 /** The first UUID in `text`: a pasted ID alone or inside a link (`/events/{id}/v2`). */
 export function idIn(text: string): string | null {
   return text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0].toLowerCase() ?? null;
@@ -183,15 +172,26 @@ export function redactEventVersion(id: string, versionNo: number): Promise<Admin
 /** A case's takedown state after the PATCH: `hidden_at` is null once restored. */
 export type AdminCaseModeration = components["schemas"]["AdminCaseHideResponse"];
 
-/** Withhold a case from every read but an admin's, or restore it. */
-export function setCaseModeration(
+/** The takedown state of each kind of record after the PATCH: `hidden_at` is null once
+ *  restored. */
+interface TakedownReads {
+  case: AdminCaseModeration;
+  site: components["schemas"]["AdminSiteModerationRead"];
+  source: components["schemas"]["AdminSourceModerationRead"];
+}
+
+export type TakedownKind = keyof TakedownReads;
+
+/** Withhold a case, a site or a source from every read but an admin's, or restore it. */
+export function setTakedown<K extends TakedownKind>(
+  kind: K,
   id: string,
   hidden: boolean
-): Promise<AdminCaseModeration> {
-  return apiFetch<AdminCaseModeration>(
-    `/admin/cases/${encodeURIComponent(id)}/moderation`,
-    { method: "PATCH", body: JSON.stringify({ hidden }) }
-  );
+): Promise<TakedownReads[K]> {
+  return apiFetch<TakedownReads[K]>(`/admin/${kind}s/${encodeURIComponent(id)}/moderation`, {
+    method: "PATCH",
+    body: JSON.stringify({ hidden }),
+  });
 }
 
 /** The maintenance jobs, each `POST /admin/maintenance/{job}`. */

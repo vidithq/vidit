@@ -159,20 +159,9 @@ class AdminCaseHideResponse(BaseModel):
     hidden_at: datetime | None
 
 
-class AdminCaseModerationUpdate(BaseModel):
-    """Body for ``PATCH /admin/cases/{id}/moderation``.
-
-    One axis, ``hidden``: a case holds no footage, so it has no
-    ``is_graphic`` like :class:`AdminEventModerationUpdate`.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    hidden: bool
-
-
-class AdminSiteModerationUpdate(BaseModel):
-    """Body for ``PATCH /admin/sites/{id}/moderation``: withhold the site, or restore it."""
+class AdminTakedownUpdate(BaseModel):
+    """Body for ``PATCH /admin/{cases,sites,sources}/{id}/moderation``: withhold the row, or
+    restore it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -185,6 +174,15 @@ class AdminSiteModerationRead(BaseModel):
 
     site_id: uuid.UUID
     name: str
+    hidden_at: datetime | None
+
+
+class AdminSourceModerationRead(BaseModel):
+    """Response for ``PATCH /admin/sources/{id}/moderation``: the stamp the source and every
+    version of it now carry (``None`` once restored)."""
+
+    source_id: uuid.UUID
+    title: str
     hidden_at: datetime | None
 
 
