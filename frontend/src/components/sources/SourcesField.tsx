@@ -4,7 +4,11 @@ import { useEffect, useRef, type Dispatch, type ReactNode, type SetStateAction }
 import { MoveLeft, MoveRight } from "lucide-react";
 
 import { SourceBlock } from "@/components/sources/SourceBlock";
-import { SourceEditor, type SourceEditorInvalid } from "@/components/sources/SourceEditor";
+import {
+  SourceEditor,
+  SourceRoleSearch,
+  type SourceEditorInvalid,
+} from "@/components/sources/SourceEditor";
 import { SourcePickerPopover } from "@/components/sources/SourcePickerPopover";
 import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Button } from "@/components/ui/Button";
@@ -18,14 +22,18 @@ import type { MissingFieldKey } from "@/lib/eventMeta";
 import {
   currentVersionDraft,
   draftUrls,
+  duplicatedDraft,
+  duplicateSource,
   fileRunning,
   getStandaloneSource,
   holdsFile,
   importSourceFile,
   isEvidenceRole,
+  isForeignSource,
   MAX_SOURCES_PER_EVENT,
   newSourceDraft,
   proofImagesFor,
+  readOnlySource,
   sourceDraftFromExisting,
   sourceName,
   stageProofImage,
@@ -38,6 +46,7 @@ import {
   type Source,
   type SourceDraft,
   type SourceFile,
+  type SourceRole,
   type StandaloneSourceDetail,
   type StandaloneSourceListItem,
   type Upload,
@@ -62,6 +71,10 @@ let uploadToken = 0;
  * way, through the link's post. On a form that edits a stored event, an empty direct or indirect
  * editor can take a copy of one of its `proofImages` while no such source holds a file. A file
  * picked, imported, copied or removed while an upload runs drops that upload's answer.
+ *
+ * Only the owner of a source edits it: a source another analyst owns, like a source the event
+ * cites an earlier version of, shows read-only (`ReadOnlySource`), with its role and place still
+ * the form's to set.
  */
 export function SourcesField({
   sources,
@@ -85,7 +98,7 @@ export function SourcesField({
   attempt?: number;
   /** The stored proof images of the edited event, which an empty slot can take a copy of. */
   proofImages?: ProofImages;
-  /** Signed-in analyst username, to tell own-source reuse from copying another analyst's source. */
+  /** Signed-in analyst username, to tell an own source from another analyst's. */
   currentUsername?: string | null;
 }) {
   const auth = useOptionalAuth();
@@ -119,7 +132,6 @@ export function SourcesField({
   const isBlankPlaceholder = (draft: SourceDraft) =>
     !draft.id &&
     !draft.sourceId &&
-    !draft.copiedFromSourceId &&
     draft.title.trim() === "" &&
     draft.captureDevice === null &&
     draft.capturedAt === "" &&
@@ -131,7 +143,7 @@ export function SourcesField({
     draftUrls(draft).length === 0;
 
   const attachExisting = (source: StandaloneSourceListItem) => {
-    const attached = sourceDraftFromExisting(source, "direct", resolvedUsername);
+    const attached = sourceDraftFromExisting(source, "direct");
     reveal.current = attached.key;
     setSources((prev) => {
       if (prev.length === 1 && isBlankPlaceholder(prev[0])) {
@@ -143,7 +155,7 @@ export function SourcesField({
   };
 
   const attachedIds = sources.flatMap((d) =>
-    [d.id, d.sourceId, d.copiedFromSourceId].filter((v): v is string => Boolean(v)),
+    [d.id, d.sourceId, d.duplicatedFromSourceId].filter((v): v is string => Boolean(v)),
   );
 
   const remove = (index: number) => {
@@ -219,21 +231,22 @@ export function SourcesField({
             <RemoveSource index={index} onRemove={() => remove(index)} />
           </>
         );
-        if (draft.pinned) {
+        const readOnly = readOnlySource(draft, resolvedUsername);
+        if (readOnly) {
+          const swap = (next: (d: SourceDraft) => SourceDraft) =>
+            setSources((prev) => prev.map((d) => (d.key === draft.key ? next(d) : d)));
           return (
-            <PinnedSource
+            <ReadOnlySource
               key={draft.key}
-              source={draft.pinned}
+              source={readOnly}
+              role={draft.role}
+              foreign={isForeignSource(readOnly, resolvedUsername)}
               index={index}
               actions={actions}
               wide={sources.length === 1}
-              onSwap={(current) =>
-                setSources((prev) =>
-                  prev.map((d) =>
-                    d.key === draft.key ? currentVersionDraft(d, current, resolvedUsername) : d,
-                  ),
-                )
-              }
+              onRole={(role) => update(draft.key)({ role })}
+              onCurrent={(current) => swap((d) => currentVersionDraft(d, current))}
+              onDuplicate={(duplicate) => swap((d) => duplicatedDraft(d, duplicate))}
             />
           );
         }
@@ -408,50 +421,82 @@ function MoveSource({
   );
 }
 
-/** A stored source that cites an earlier version: read-only, with the swap to the current version,
- *  which loads that version and puts it in this place with the same role. */
-function PinnedSource({
+/** A source the form cites as it stands, read-only: one the event cites an earlier version of,
+ *  with the swap to the current version, and one another analyst owns, named, with the swap to
+ *  the analyst's duplicate. Each swap loads its source and puts it in this place with the same
+ *  role. The role stays the form's to set. */
+function ReadOnlySource({
   source,
+  role,
+  foreign,
   index,
   actions,
   wide,
-  onSwap,
+  onRole,
+  onCurrent,
+  onDuplicate,
 }: {
   source: Source;
+  role: SourceRole | null;
+  foreign: boolean;
   index: number;
   actions: ReactNode;
   wide: boolean;
-  onSwap: (current: StandaloneSourceDetail) => void;
+  onRole: (role: SourceRole) => void;
+  onCurrent: (current: StandaloneSourceDetail) => void;
+  onDuplicate: (duplicate: StandaloneSourceDetail) => void;
 }) {
-  const swap = useMutation(() => getStandaloneSource(source.head_id ?? source.id), {
+  const current = useMutation(() => getStandaloneSource(source.head_id ?? source.id), {
     fallback: "Failed to load the current version.",
-    onSuccess: onSwap,
+    onSuccess: onCurrent,
   });
-  const current = source.current_version_no;
+  const duplicate = useMutation(() => duplicateSource(source.id), {
+    fallback: "Failed to duplicate the source.",
+    onSuccess: onDuplicate,
+  });
+  const name = sourceName(index);
   return (
     <div className="space-y-2">
-      <Callout className="space-y-2">
-        <p>
-          This event cites version {source.version_no}. Version {current} is current.
-        </p>
-        <Button
-          action="continue"
-          variant="secondary"
-          disabled={swap.loading}
-          onClick={() => void swap.run()}
-        >
-          Use version {current}
-        </Button>
-        {swap.error && <FieldError alert>{swap.error}</FieldError>}
-      </Callout>
+      {source.head_id && (
+        <Callout className="space-y-2">
+          <p>
+            This event cites version {source.version_no}. Version {source.current_version_no} is
+            current.
+          </p>
+          <Button
+            action="continue"
+            variant="secondary"
+            disabled={current.loading}
+            onClick={() => void current.run()}
+          >
+            Use version {source.current_version_no}
+          </Button>
+          {current.error && <FieldError alert>{current.error}</FieldError>}
+        </Callout>
+      )}
+      {foreign && (
+        <Callout className="space-y-2">
+          <p>Only {source.owner?.username ?? "its owner"} edits this source.</p>
+          <Button
+            action="duplicate"
+            variant="secondary"
+            disabled={duplicate.loading}
+            onClick={() => void duplicate.run()}
+          >
+            Duplicate to my sources
+          </Button>
+          {duplicate.error && <FieldError alert>{duplicate.error}</FieldError>}
+        </Callout>
+      )}
       <SourceBlock
         source={source}
         index={index}
-        alt={sourceName(index)}
+        alt={name}
         wide={wide}
         hideExport
         linkToSource={false}
         actions={actions}
+        roleControl={<SourceRoleSearch name={name} role={role} onChange={onRole} />}
       />
     </div>
   );

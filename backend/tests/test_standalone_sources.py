@@ -197,7 +197,7 @@ def test_cited_source_cannot_be_deleted_and_orphan_sweep_keeps_standalone(db, ma
     client.cookies.clear()
 
 
-def test_probe_and_matching_copies_match_normalized_url_and_sha256(db, make_user):
+def test_probe_matches_own_sources_by_normalized_url_and_sha256(db, make_user):
     alice = make_user("probealice")
     bob = make_user("probebob")
     token = uuid.uuid4().hex[:10]
@@ -241,7 +241,6 @@ def test_probe_and_matching_copies_match_normalized_url_and_sha256(db, make_user
     matches = url_probe.json()["matches"]
     assert [m["id"] for m in matches] == [src_a["id"]]
     assert matches[0]["match_reason"] == "Same source URL"
-    assert matches[0]["host"] == "example.com"
     assert matches[0]["capture_device"] == "drone"
     assert matches[0]["is_graphic"] is True
     assert matches[0]["media"]["sha256"] == upload_a["sha256"]
@@ -265,20 +264,14 @@ def test_probe_and_matching_copies_match_normalized_url_and_sha256(db, make_user
     assert src_a["id"] not in [m["id"] for m in excluded.json()["matches"]]
     client.cookies.clear()
 
-    # Creating a second copy links both through matching_copies across analysts on GET /sources/{id}.
+    # The source page lists no other analyst's matching sources.
     src_b = _create_source(
         bob,
         title=f"Mirror {token}",
         links=[{"url": f"https://example.com/post/{token}"}],
         upload_id=upload_b["id"],
     )
-    detail_b = client.get(f"/api/v1/sources/{src_b['id']}").json()
-    matched_a = next((m for m in detail_b["matching_copies"] if m["id"] == src_a["id"]), None)
-    assert matched_a is not None
-    assert matched_a["capture_device"] == "drone"
-    assert matched_a["is_graphic"] is True
-    assert matched_a["media"]["sha256"] == upload_a["sha256"]
-    assert all(m["id"] != src_b["id"] for m in detail_b["matching_copies"])
+    assert "matching_copies" not in client.get(f"/api/v1/sources/{src_b['id']}").json()
 
 
 def test_list_sources_scopes_ranking_profile_cursor_and_excludes_site_sources(db, make_user):
@@ -529,9 +522,8 @@ def _event_body(conflict, title: str, lat: float, lng: float, occurred_date: str
 def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
     db, make_user, make_tag, conflict
 ):
-    """Attaching an existing source on events reuses own sources with zero duplication, writes the
-    source when the form edits it, and always copies another analyst's source onto a standalone
-    row sharing the stored media object."""
+    """Attaching an existing source on events cites it with zero duplication, whoever owns it, and
+    writes the source when its owner's form edits it."""
     from tests.events._helpers import staged_proof
 
     alice = make_user("reusealice")
@@ -621,7 +613,7 @@ def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
     assert db.get(Source, uuid.UUID(alice_src_id)).is_standalone is True
     assert db.query(Source).filter(Source.copied_from_source_id.isnot(None)).count() == 0
 
-    # 4) Another analyst attaching alice_src always creates a new standalone copy reusing media.
+    # 4) Another analyst attaching alice_src cites the same row.
     bob_ev = client.post(
         "/api/v1/events",
         json=_event_body(
@@ -637,17 +629,11 @@ def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
     )
     assert bob_ev.status_code == 201, bob_ev.text
     bob_src = bob_ev.json()["sources"][0]
-    assert bob_src["id"] != alice_src_id
-    assert bob_src["title"] == "Alice drone clip cropped"
-    assert bob_src["media"]["storage_url"] == alice_media_url
-    assert bob_src["media"]["sha256"] == alice_src["media"]["sha256"]
-    assert [t["id"] for t in bob_src["tags"]] == [str(tag.id)]
+    assert bob_src["id"] == alice_src_id
+    assert bob_src["media"]["id"] == alice_src["media"]["id"]
+    assert bob_src["owner"]["username"] == alice.username
     db.expire_all()
-    bob_row = db.get(Source, uuid.UUID(bob_src["id"]))
-    assert bob_row is not None
-    assert bob_row.owner_id == bob.id
-    assert bob_row.is_standalone is True
-    assert bob_row.copied_from_source_id == uuid.UUID(alice_src_id)
+    assert db.query(Source).filter(Source.copied_from_source_id.isnot(None)).count() == 0
     client.cookies.clear()
 
 

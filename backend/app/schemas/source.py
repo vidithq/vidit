@@ -22,6 +22,7 @@ from app.models.source import (
 from app.schemas.media import MediaRead
 from app.schemas.osa import OsaUrl, UtcDatetime
 from app.schemas.tag import TagRead
+from app.schemas.user import AuthorRef
 
 SourceUrl = OsaUrl
 
@@ -166,6 +167,8 @@ class SourceRead(BaseModel):
     head_id: uuid.UUID | None
     # The head's ``version_no``, set with ``head_id``.
     current_version_no: int | None
+    # The analyst who owns the source and alone edits it; NULL once their account is gone.
+    owner: AuthorRef | None = None
 
 
 class UploadRead(BaseModel):

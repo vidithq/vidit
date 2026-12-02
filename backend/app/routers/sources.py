@@ -100,8 +100,21 @@ def create_source(
 def get_source(
     request: Request, source_id: uuid.UUID, db: DB, current_user: OptionalUser
 ) -> StandaloneSourceDetail:
-    """Read one non-site source with its citations and matching copies."""
+    """Read one non-site source with its citations and versions."""
     return sources_service.get_source_detail(db, source_id=source_id, viewer=current_user)
+
+
+@router.post(
+    "/{source_id}/duplicate",
+    response_model=StandaloneSourceDetail,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("30/minute")
+def duplicate_source(
+    request: Request, source_id: uuid.UUID, db: DB, current_user: CurrentUser
+) -> StandaloneSourceDetail:
+    """Duplicate another analyst's source to your sources, as the version you read."""
+    return sources_service.duplicate_source(db, source_id=source_id, user=current_user)
 
 
 @router.patch("/{source_id}", response_model=StandaloneSourceDetail)

@@ -32,7 +32,6 @@ const SAVED: StandaloneSourceDetail = {
   can_delete: true,
   cited_events: [],
   cited_cases: [],
-  matching_copies: [],
   versions: [{ id: "src-new", version_no: 1, updated_at: "2026-05-09T08:00:00Z", event_citation_count: 0 }],
   next_version_no: 1,
   citing_events: [],

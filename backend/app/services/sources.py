@@ -1,4 +1,4 @@
-"""Standalone sources: publish, browse, inspect, edit, delete, and duplicate-probe."""
+"""Standalone sources: publish, browse, inspect, edit, delete, duplicate, and probe."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from typing import Any, Literal
 from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.urls import normalised_host
 from app.errors import CodedError, EventNotFoundError, NotAuthenticatedError
 from app.models.approval import EventApproval
 from app.models.case import Case, CaseSource
@@ -23,7 +22,7 @@ from app.models.user import User
 from app.schemas.source import SourceCreate
 from app.schemas.standalone_source import (
     CitingEventRead,
-    MatchingSourceCopyRead,
+    SourceMatchRead,
     SourceProbeRead,
     SourceProbeRequest,
     SourceVersionRead,
@@ -54,6 +53,7 @@ from app.services.events.sources import (
     _attach_file,
     _clean_links,
     _link_rows,
+    _row_from_content,
     build_source_read,
     create_standalone_source,
     delete_orphan_sources,
@@ -69,9 +69,7 @@ from app.services.permissions import ensure_owner
 from app.services.row_locks import lock_row
 from app.services.source_archive import _normalised_target
 
-SOURCE_ITEM_LOADS = (joinedload(Source.owner), *SOURCE_RELATIONS)
-
-_MAX_MATCHING_COPIES = 20
+_MAX_MATCHES = 20
 _URL_CANDIDATE_CAP = 100
 _MATCH_REASON_SHA256 = "Same media file (SHA-256)"
 _MATCH_REASON_URL = "Same source URL"
@@ -80,6 +78,13 @@ _MATCH_REASON_URL = "Same source URL"
 class StandaloneSourceNotFoundError(CodedError):
     code = "standalone_source_not_found"
     status_code = 404
+
+
+class SourceAlreadyOwnedError(CodedError):
+    """The caller owns the source they ask to duplicate."""
+
+    code = "source_already_owned"
+    status_code = 409
 
 
 class SourceInUseError(CodedError):
@@ -190,7 +195,7 @@ def build_source_list_items(
         read = build_source_read(src, role=None)
         items.append(
             StandaloneSourceListItem(
-                **read.model_dump(),
+                **read.model_dump(exclude={"owner"}),
                 owner=AuthorRef.model_validate(src.owner),
                 is_standalone=src.is_standalone,
                 copied_from_source_id=src.copied_from_source_id,
@@ -209,10 +214,10 @@ def find_matching_sources(
     *,
     urls: Sequence[str],
     sha256s: Sequence[str],
+    owner_id: uuid.UUID,
     exclude_source_id: uuid.UUID | None = None,
-    owner_id: uuid.UUID | None = None,
-) -> list[MatchingSourceCopyRead]:
-    """Find matching non-site heads sharing a media hash or normalized link URL."""
+) -> list[SourceMatchRead]:
+    """The non-site heads ``owner_id`` owns that share a media hash or a normalized link URL."""
     clean_hashes = list(dict.fromkeys(h.strip().lower() for h in sha256s if h and h.strip()))
     target_urls: set[tuple[str, str, str]] = set()
     target_hosts: list[str] = []
@@ -226,16 +231,13 @@ def find_matching_sources(
     if not clean_hashes and not target_urls:
         return []
 
-    if owner_id is not None:
-        base_criteria: list[ColumnElement[bool]] = [
-            Source.site_id.is_(None),
-            Source.head_id.is_(None),
-            Source.deleted_at.is_(None),
-            Source.hidden_at.is_(None),
-            Source.owner_id == owner_id,
-        ]
-    else:
-        base_criteria = list(public_sources_criteria(None))
+    base_criteria: list[ColumnElement[bool]] = [
+        Source.site_id.is_(None),
+        Source.head_id.is_(None),
+        Source.deleted_at.is_(None),
+        Source.hidden_at.is_(None),
+        Source.owner_id == owner_id,
+    ]
     if exclude_source_id is not None:
         base_criteria.append(Source.id != exclude_source_id)
 
@@ -245,13 +247,13 @@ def find_matching_sources(
         hash_rows = (
             db.query(Source)
             .join(Media, Media.source_id == Source.id)
-            .options(*SOURCE_ITEM_LOADS)
+            .options(*SOURCE_RELATIONS)
             .filter(
                 *base_criteria,
                 or_(Media.sha256.in_(clean_hashes), Media.original_sha256.in_(clean_hashes)),
             )
             .order_by(Source.created_at.desc(), Source.id.desc())
-            .limit(_MAX_MATCHING_COPIES)
+            .limit(_MAX_MATCHES)
             .all()
         )
         for src in hash_rows:
@@ -263,7 +265,7 @@ def find_matching_sources(
         ]
         url_candidates = (
             db.query(Source)
-            .options(*SOURCE_ITEM_LOADS)
+            .options(*SOURCE_RELATIONS)
             .filter(*base_criteria, Source.links.any(or_(*host_predicates)))
             .order_by(Source.created_at.desc(), Source.id.desc())
             .limit(_URL_CANDIDATE_CAP)
@@ -274,30 +276,25 @@ def find_matching_sources(
                 continue
             if any(_normalised_target(link.url) in target_urls for link in src.links):
                 matched[src.id] = (src, _MATCH_REASON_URL)
-                if len(matched) >= _MAX_MATCHING_COPIES:
+                if len(matched) >= _MAX_MATCHES:
                     break
 
     ordered = sorted(
         matched.values(),
         key=lambda pair: (pair[0].created_at, pair[0].id),
         reverse=True,
-    )[:_MAX_MATCHING_COPIES]
+    )[:_MAX_MATCHES]
     if not ordered:
         return []
 
     event_counts, case_counts = citation_counts_for(db, [src.id for src, _ in ordered], viewer=None)
-    results: list[MatchingSourceCopyRead] = []
+    results: list[SourceMatchRead] = []
     for src, reason in ordered:
-        if src.owner is None:
-            continue
         read = build_source_read(src, role=None)
-        first_url = src.links[0].url if src.links else None
         results.append(
-            MatchingSourceCopyRead(
+            SourceMatchRead(
                 id=src.id,
                 title=src.title,
-                owner=AuthorRef.model_validate(src.owner),
-                host=normalised_host(first_url) if first_url else None,
                 links=read.links,
                 capture_device=read.capture_device,
                 is_graphic=read.is_graphic,
@@ -324,7 +321,7 @@ def _has_live_event_citation(db: Session, source_id: uuid.UUID) -> bool:
 
 
 def _reload_source(db: Session, source_id: uuid.UUID) -> Source:
-    return db.query(Source).options(*SOURCE_ITEM_LOADS).filter(Source.id == source_id).one()
+    return db.query(Source).options(*SOURCE_RELATIONS).filter(Source.id == source_id).one()
 
 
 def build_source_detail(
@@ -333,7 +330,7 @@ def build_source_detail(
     *,
     viewer: User | None,
 ) -> StandaloneSourceDetail:
-    """Assemble the full ``/sources/{id}`` payload with citations and matching copies."""
+    """Assemble the full ``/sources/{id}`` payload with citations and versions."""
     item = build_source_list_items(db, [source], viewer=viewer)[0]
     citing_event_ids = select(EventSource.event_id).where(
         EventSource.source_id.in_(version_ids(source.id))
@@ -353,18 +350,6 @@ def build_source_detail(
         .filter(CaseSource.source_id == source.id, _visible_case_filter(viewer))
         .order_by(Case.created_at.desc(), Case.id.desc())
         .all()
-    )
-    sha256s: list[str] = []
-    if source.media is not None:
-        if source.media.sha256:
-            sha256s.append(source.media.sha256)
-        if source.media.original_sha256:
-            sha256s.append(source.media.original_sha256)
-    matches = find_matching_sources(
-        db,
-        urls=[link.url for link in source.links],
-        sha256s=sha256s,
-        exclude_source_id=source.head_id or source.id,
     )
     can_edit = viewer is not None and source.owner_id == viewer.id and source.head_id is None
     can_delete = can_edit and not _has_live_event_citation(db, source.id)
@@ -392,7 +377,6 @@ def build_source_detail(
         can_delete=can_delete,
         cited_events=[build_event_list(ev) for ev in cited_event_rows],
         cited_cases=build_case_reads(db, cited_case_rows, viewer=viewer),
-        matching_copies=matches,
         versions=[
             SourceVersionRead(
                 id=row.id,
@@ -471,14 +455,12 @@ def create_source(
     return build_source_detail(db, _reload_source(db, source_id), viewer=owner)
 
 
-def get_source_detail(
-    db: Session, *, source_id: uuid.UUID, viewer: User | None
-) -> StandaloneSourceDetail:
-    """Read one non-site source if visible to ``viewer``, else raise 404."""
+def _readable_source(db: Session, *, source_id: uuid.UUID, viewer: User | None) -> Source:
+    """One non-site source, a head or a superseded version, if visible to ``viewer``, else 404."""
     is_admin = viewer is not None and viewer.is_admin
     source = (
         db.query(Source)
-        .options(*SOURCE_ITEM_LOADS)
+        .options(*SOURCE_RELATIONS)
         .filter(
             Source.id == source_id,
             *public_sources_criteria(viewer, include_hidden=is_admin, include_superseded=True),
@@ -487,7 +469,38 @@ def get_source_detail(
     )
     if source is None:
         raise StandaloneSourceNotFoundError("Source not found")
+    return source
+
+
+def get_source_detail(
+    db: Session, *, source_id: uuid.UUID, viewer: User | None
+) -> StandaloneSourceDetail:
+    """Read one non-site source if visible to ``viewer``, else raise 404."""
+    source = _readable_source(db, source_id=source_id, viewer=viewer)
     return build_source_detail(db, source, viewer=viewer)
+
+
+def duplicate_source(db: Session, *, source_id: uuid.UUID, user: User) -> StandaloneSourceDetail:
+    """Create a standalone source ``user`` owns holding the content of the version ``source_id``
+    names, its file a new row on the same stored object. ``copied_from_source_id`` names the
+    head of the original."""
+    source = _readable_source(db, source_id=source_id, viewer=user)
+    if source.hidden_at is not None:
+        raise StandaloneSourceNotFoundError("Source not found")
+    if source.owner_id == user.id:
+        raise SourceAlreadyOwnedError("This source is already yours.")
+    duplicate = _row_from_content(
+        db,
+        read_content(source),
+        owner_id=user.id,
+        is_standalone=True,
+        copied_from_source_id=source.head_id or source.id,
+        is_graphic=source.is_graphic,
+    )
+    db.flush()
+    duplicate_id = duplicate.id
+    db.commit()
+    return build_source_detail(db, _reload_source(db, duplicate_id), viewer=user)
 
 
 def list_sources(
@@ -542,7 +555,7 @@ def list_sources(
 
     rows = (
         db.query(Source)
-        .options(*SOURCE_ITEM_LOADS)
+        .options(*SOURCE_RELATIONS)
         .filter(*criteria)
         .order_by(*order_by)
         .offset(offset)
@@ -566,7 +579,7 @@ def list_user_sources(
     """One window of an analyst's visible non-site sources, newest first, over-fetched by one."""
     query = (
         db.query(Source)
-        .options(*SOURCE_ITEM_LOADS)
+        .options(*SOURCE_RELATIONS)
         .filter(Source.owner_id == owner_id, *public_sources_criteria(viewer))
     )
     if cursor is not None:

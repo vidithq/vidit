@@ -4,6 +4,7 @@ keeps the content it cites."""
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import text
@@ -508,8 +509,6 @@ def test_reads_list_heads_and_count_the_events_citing_any_version(db, make_user,
     search = client.get(f"/api/v1/search?type=source&q={token}").json()
     found = [hit["id"] for hit in search["hits"]]
     assert src["id"] in found and pinned["id"] not in found
-    twin_detail = _source(twin["id"]).json()
-    assert [copy["id"] for copy in twin_detail["matching_copies"]] == [src["id"]]
 
     head = _source(src["id"], alice).json()
     assert [event["id"] for event in head["cited_events"]] == [published["id"]]
@@ -520,7 +519,7 @@ def test_reads_list_heads_and_count_the_events_citing_any_version(db, make_user,
     assert version["title"] == f"Clip {token}"
     assert [event["id"] for event in version["cited_events"]] == [published["id"]]
     assert (version["can_edit"], version["can_delete"]) == (False, False)
-    assert [copy["id"] for copy in version["matching_copies"]] == [twin["id"]]
+    assert "matching_copies" not in version
 
 
 def test_a_replaced_file_stays_readable_on_the_pinned_event_and_is_stored_once(
@@ -636,40 +635,204 @@ def test_an_osa_import_files_the_content_as_it_stood_and_pins_the_other_event(
     assert _filed(db, other["id"]) == []
 
 
-def test_another_analysts_shared_source_is_copied_when_a_fulfiller_changes_it(
+def test_an_osa_import_never_writes_another_analysts_source(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/18"}])
+    cited = _publish(bob, conflict, [_attach(src)], title="Bob's event")
+
+    headers = login_as(client, bob)
+    doc = client.get(f"/api/v1/events/{cited['id']}/osa", headers=headers).json()
+    [source_doc] = doc["sources"]
+    assert source_doc["id"] == src["id"]
+    source_doc["title"] = "Bob's reading"
+    doc["events"][0]["updated_at"] = "2099-01-01T00:00:00Z"
+    doc["created_at"] = DEFAULT_TS
+    result = client.post("/api/v1/osa/import", json=doc, headers=headers)
+    assert result.status_code == 200, result.text
+    client.cookies.clear()
+
+    fresh = _source(src["id"]).json()
+    assert (fresh["title"], fresh["version_no"]) == ("Alice clip", 1)
+    [imported] = _event(cited["id"])["sources"]
+    assert imported["id"] != src["id"]
+    assert (imported["title"], imported["owner"]["username"]) == ("Bob's reading", bob.username)
+
+
+def _source_count(db) -> int:
+    db.expire_all()
+    return db.query(Source).count()
+
+
+def _request(user, sources: list[dict]) -> dict:
+    resp = client.post(
+        "/api/v1/events/requests",
+        json={"title": "Request", "sources": sources},
+        headers=login_as(client, user),
+    )
+    assert resp.status_code == 201, resp.text
+    client.cookies.clear()
+    return resp.json()
+
+
+def _fulfil(request: dict, user, conflict, sources: list[dict]):
+    return _save(
+        request,
+        user,
+        conflict,
+        sources,
+        lat=48.5,
+        lng=37.8,
+        occurred_date="2026-06-01",
+        proof=staged_proof(user),
+        version_no=0,
+    )
+
+
+def test_an_event_cites_another_analysts_source_and_pins_its_published_version(
     db, make_user, conflict
 ):
     alice = make_user("veralice")
     bob = make_user("verbob")
-    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/10"}])
-    request = client.post(
-        "/api/v1/events/requests",
-        json={"title": "Request", "sources": [_attach(src)]},
-        headers=login_as(client, alice),
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/12"}])
+    count = _source_count(db)
+
+    published = _publish(bob, conflict, [_attach(src)], title="Bob's event")
+    request = _request(
+        bob, [{**_stored_form({**src, "role": "direct"}), "id": None, "source_id": src["id"]}]
     )
-    assert request.status_code == 201, request.text
+    [cited] = published["sources"]
+    assert (cited["id"], cited["owner"]["username"]) == (src["id"], alice.username)
+    assert request["sources"][0]["id"] == src["id"]
+    assert _source_count(db) == count
+    assert db.query(Source).filter(Source.copied_from_source_id.is_not(None)).count() == 0
+
+    assert _patch(src["id"], alice, title="Alice clip, corrected").status_code == 200
+    [pinned] = _event(published["id"])["sources"]
+    assert (pinned["head_id"], pinned["title"]) == (src["id"], "Alice clip")
+    assert _event(published["id"])["version_no"] == 1
+    [followed] = _event(request["id"])["sources"]
+    assert (followed["id"], followed["title"]) == (src["id"], "Alice clip, corrected")
+
+
+def test_no_event_form_changes_another_analysts_source(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/13"}])
+    attached = {**_stored_form({**src, "role": "direct"}), "id": None, "source_id": src["id"]}
+
+    for change in ({"title": "Bob's reading"}, {"links": []}, {"is_graphic": True}):
+        refused = client.post(
+            "/api/v1/events/requests",
+            json={"title": "Request", "sources": [{**attached, **change}]},
+            headers=login_as(client, bob),
+        )
+        assert (refused.status_code, error_code(refused)) == (403, "not_authorized")
     client.cookies.clear()
 
-    fulfilled = _save(
-        request.json(),
+    published = _publish(bob, conflict, [attached])
+    [stored] = published["sources"]
+    refused = _save(published, bob, conflict, [_stored_form(stored, title="Bob's reading")])
+    assert (refused.status_code, error_code(refused)) == (403, "not_authorized")
+    replaced = _save(
+        published, bob, conflict, [_stored_form(stored, media_id=None, upload_id=stage_file(bob))]
+    )
+    assert (replaced.status_code, error_code(replaced)) == (403, "not_authorized")
+
+    # The role and the place of the citation are the event's own.
+    kept = _save(published, bob, conflict, [_stored_form(stored, role="indirect")])
+    assert kept.status_code == 200, kept.text
+    assert [(s["id"], s["role"]) for s in kept.json()["sources"]] == [(src["id"], "indirect")]
+    fresh = _source(src["id"]).json()
+    assert (fresh["title"], fresh["is_graphic"], fresh["version_no"]) == ("Alice clip", False, 1)
+
+
+def test_a_fulfiller_cites_the_requesters_sources_and_adds_their_own(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    request = _request(
+        alice,
+        [
+            {
+                "role": "direct",
+                "title": "Alice clip",
+                "links": [{"url": "https://t.me/versions/14"}],
+                "upload_id": stage_file(alice),
+            }
+        ],
+    )
+    [stored] = request["sources"]
+
+    refused = _fulfil(request, bob, conflict, [_stored_form(stored, title="Bob's reading")])
+    assert (refused.status_code, error_code(refused)) == (403, "not_authorized")
+
+    fulfilled = _fulfil(
+        request,
         bob,
         conflict,
-        [_stored_form(request.json()["sources"][0], title="Bob's reading of it")],
-        lat=48.5,
-        lng=37.8,
-        occurred_date="2026-06-01",
-        proof=staged_proof(bob),
-        version_no=0,
+        [
+            _stored_form(stored),
+            {
+                "role": "indirect",
+                "title": "Bob clip",
+                "links": [{"url": "https://t.me/versions/15"}],
+                "upload_id": stage_file(bob),
+            },
+        ],
     )
     assert fulfilled.status_code == 200, fulfilled.text
-    [copied] = fulfilled.json()["sources"]
-    assert copied["id"] != src["id"]
-    assert copied["media"]["storage_url"] == src["media"]["storage_url"]
+    cited, added = fulfilled.json()["sources"]
+    assert (cited["id"], cited["owner"]["username"]) == (stored["id"], alice.username)
+    assert added["owner"]["username"] == bob.username
     db.expire_all()
-    row = db.get(Source, uuid.UUID(copied["id"]))
-    assert (row.owner_id, row.copied_from_source_id) == (bob.id, uuid.UUID(src["id"]))
-    assert (row.is_standalone, row.head_id) == (False, None)
-    assert _source(src["id"]).json()["title"] == "Alice clip"
+    row = db.get(Source, uuid.UUID(stored["id"]))
+    assert (row.owner_id, row.title) == (alice.id, "Alice clip")
+
+
+def test_duplicate_creates_an_owned_source_from_the_version_read(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/16"}])
+    published = _publish(alice, conflict, [_attach(src)])
+    assert _patch(src["id"], alice, title="Alice clip, corrected").status_code == 200
+    [pinned] = _event(published["id"])["sources"]
+    count = _source_count(db)
+
+    resp = client.post(f"/api/v1/sources/{pinned['id']}/duplicate", headers=login_as(client, bob))
+    client.cookies.clear()
+    assert resp.status_code == 201, resp.text
+    duplicate = resp.json()
+    assert duplicate["id"] not in (src["id"], pinned["id"])
+    assert (duplicate["title"], duplicate["owner"]["username"]) == ("Alice clip", bob.username)
+    assert (duplicate["version_no"], duplicate["head_id"], duplicate["can_edit"]) == (1, None, True)
+    assert duplicate["copied_from_source_id"] == src["id"]
+    assert duplicate["is_standalone"] is True
+    assert duplicate["media"]["storage_url"] == src["media"]["storage_url"]
+    assert duplicate["media"]["id"] != src["media"]["id"]
+    assert _source_count(db) == count + 1
+    assert db.query(Media).filter(Media.storage_url == src["media"]["storage_url"]).count() == 3
+
+    head = client.post(f"/api/v1/sources/{src['id']}/duplicate", headers=login_as(client, bob))
+    client.cookies.clear()
+    assert head.json()["title"] == "Alice clip, corrected"
+
+
+def test_duplicate_refuses_the_owner_a_reader_who_cannot_see_it_and_a_visitor(db, make_user):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/17"}])
+
+    own = client.post(f"/api/v1/sources/{src['id']}/duplicate", headers=login_as(client, alice))
+    assert (own.status_code, error_code(own)) == (409, "source_already_owned")
+    client.cookies.clear()
+    visitor = client.post(f"/api/v1/sources/{src['id']}/duplicate")
+    assert visitor.status_code == 401
+
+    db.get(Source, uuid.UUID(src["id"])).hidden_at = datetime.now(UTC)
+    db.commit()
+    hidden = client.post(f"/api/v1/sources/{src['id']}/duplicate", headers=login_as(client, bob))
+    client.cookies.clear()
+    assert (hidden.status_code, error_code(hidden)) == (404, "standalone_source_not_found")
 
 
 def _cited_version(db, author, *, standalone: bool) -> tuple[Event, Source, Source]:

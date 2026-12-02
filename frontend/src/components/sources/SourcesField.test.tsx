@@ -10,6 +10,7 @@ const importFile = vi.hoisted(() => vi.fn());
 const copyProof = vi.hoisted(() => vi.fn());
 const listSourcesMock = vi.hoisted(() => vi.fn());
 const getSourceMock = vi.hoisted(() => vi.fn());
+const duplicateMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/sources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sources")>()),
@@ -18,11 +19,13 @@ vi.mock("@/lib/sources", async (importOriginal) => ({
   stageProofImage: copyProof,
   listSources: listSourcesMock,
   getStandaloneSource: getSourceMock,
+  duplicateSource: duplicateMock,
 }));
 
 import { newSourceDraft, sourceDraftFrom } from "@/lib/sources";
 import { BOB, OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
 import { tinyGif } from "@/test/gif";
+import { pickOption } from "@/test/options";
 import { pastedSnapshotRefused, sourcesBlockWrite, SourcesField } from "./SourcesField";
 
 /** The list as the host last rendered it. */
@@ -406,7 +409,7 @@ describe("SourcesField", () => {
     expect(screen.getByText("Set a source role to direct or indirect.")).toBeInTheDocument();
   });
 
-  it("replaces a single blank placeholder when attaching an own source and shows copy pill for another analyst's source", async () => {
+  it("replaces a single blank placeholder when attaching an own source and shows another analyst's read-only", async () => {
     const own = standaloneSourceItem({ id: "s-own", title: "My clip", owner: OWNER });
     const other = standaloneSourceItem({ id: "s-bob", title: "Bob clip", owner: BOB });
     listSourcesMock.mockResolvedValue({ items: [own, other], total: 2 });
@@ -418,14 +421,15 @@ describe("SourcesField", () => {
 
     expect(seen.current).toHaveLength(1);
     expect(seen.current[0].sourceId).toBe("s-own");
-    expect(screen.queryByText(/Copied from/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Source 1 title" })).toHaveValue("My clip");
 
     fireEvent.click(screen.getByRole("button", { name: "Attach existing" }));
     fireEvent.click(await screen.findByRole("option", { name: /Bob clip/ }));
 
     expect(seen.current).toHaveLength(2);
     expect(seen.current[1].sourceId).toBe("s-bob");
-    expect(screen.getByText("Copied from bob, media reused")).toBeInTheDocument();
+    expect(screen.getByText("Only bob edits this source.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Source 2 title" })).toBeNull();
   });
 });
 
@@ -458,7 +462,6 @@ describe("SourcesField with a source pinned to an earlier version", () => {
       can_delete: false,
       cited_events: [],
       cited_cases: [],
-      matching_copies: [],
       versions: [],
       next_version_no: 2,
       citing_events: [],
@@ -474,8 +477,78 @@ describe("SourcesField with a source pinned to an earlier version", () => {
     await waitFor(() => expect(seen.current[1].sourceId).toBe("head"));
     expect(getSourceMock).toHaveBeenCalledWith("head");
     expect(seen.current[1]).toMatchObject({ id: null, role: "indirect", title: "Clip, corrected" });
-    expect(seen.current[1].pinned).toBeUndefined();
+    expect(seen.current[1].stored?.head_id).toBeNull();
     expect(screen.getByRole("textbox", { name: "Source 2 title" })).toHaveValue("Clip, corrected");
     expect(screen.queryByText(/This event cites version 1/)).toBeNull();
+  });
+});
+
+describe("SourcesField with another analyst's source", () => {
+  const cited = source({
+    id: "s-bob",
+    title: "Bob clip",
+    role: "direct",
+    owner: BOB,
+    capture_device: "drone",
+  });
+  const detail = (overrides = {}) => ({
+    ...standaloneSourceItem({ id: "dup", title: "Bob clip", owner: OWNER, capture_device: "drone" }),
+    copied_from_source_id: "s-bob",
+    can_edit: true,
+    can_delete: true,
+    cited_events: [],
+    cited_cases: [],
+    versions: [],
+    next_version_no: 2,
+    citing_events: [],
+    ...overrides,
+  });
+
+  it("shows it read-only, names its owner, and keeps its role the form's to set", () => {
+    render(<Host initial={[sourceDraftFrom(cited)]} currentUsername={OWNER.username} />);
+
+    expect(screen.getByText("Only bob edits this source.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Source 1 title" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Source 1 capture device" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Bob clip" })).toBeInTheDocument();
+
+    pickOption(screen.getByRole("combobox", { name: "Source 1 role" }), "Indirect");
+    expect(seen.current[0]).toMatchObject({ id: "s-bob", role: "indirect", title: "Bob clip" });
+  });
+
+  it("swaps the citation for the analyst's duplicate, which the analyst edits", async () => {
+    duplicateMock.mockResolvedValue(detail());
+    render(<Host initial={[sourceDraftFrom({ ...cited, role: "indirect" })]} currentUsername={OWNER.username} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate to my sources" }));
+
+    await waitFor(() => expect(seen.current[0].sourceId).toBe("dup"));
+    expect(duplicateMock).toHaveBeenCalledWith("s-bob");
+    expect(seen.current[0]).toMatchObject({ id: null, role: "indirect", duplicatedFromSourceId: "s-bob" });
+    expect(screen.getByRole("textbox", { name: "Source 1 title" })).toHaveValue("Bob clip");
+    expect(screen.getByText("Duplicate of bob's source, media reused")).toBeInTheDocument();
+    expect(screen.queryByText("Only bob edits this source.")).toBeNull();
+  });
+
+  it("duplicates the earlier version an event cites, as it reads", async () => {
+    duplicateMock.mockResolvedValue(detail());
+    const pinned = { ...cited, id: "s-bob-v1", head_id: "s-bob", current_version_no: 2 };
+    render(<Host initial={[sourceDraftFrom(pinned)]} currentUsername={OWNER.username} />);
+
+    expect(screen.getByText("This event cites version 1. Version 2 is current.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate to my sources" }));
+
+    await waitFor(() => expect(seen.current[0].sourceId).toBe("dup"));
+    expect(duplicateMock).toHaveBeenCalledWith("s-bob-v1");
+  });
+
+  it("prints a refused duplicate under the call", async () => {
+    duplicateMock.mockRejectedValue(new Error("Network down"));
+    render(<Host initial={[sourceDraftFrom(cited)]} currentUsername={OWNER.username} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate to my sources" }));
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(seen.current[0].id).toBe("s-bob");
   });
 });

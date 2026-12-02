@@ -162,6 +162,7 @@ export const EVENT: EventDetail = {
       version_no: 1,
       head_id: null,
       current_version_no: null,
+      owner: { id: SIGNED_IN_USER.id, username: SIGNED_IN_USER.username, avatar_url: null },
     },
   ],
   thumbnail: {

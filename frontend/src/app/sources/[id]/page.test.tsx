@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANA, signedInAs, signedOut } from "@/test/auth";
 import { useAuth } from "@/test/authStub";
-import { navState } from "@/test/navigationStub";
+import { navState, push } from "@/test/navigationStub";
 import { useApiResource } from "@/test/apiResourceStub";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
@@ -14,9 +14,13 @@ vi.mock("@/lib/osa", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/osa")>()),
   downloadSourceOsa: vi.fn(),
 }));
+vi.mock("@/lib/sources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sources")>()),
+  duplicateSource: vi.fn(),
+}));
 
 import { downloadSourceOsa } from "@/lib/osa";
-import type { StandaloneSourceDetail } from "@/lib/sources";
+import { duplicateSource, type StandaloneSourceDetail } from "@/lib/sources";
 import { source } from "@/test/eventDetail";
 import SourcePage from "./page";
 
@@ -48,28 +52,6 @@ function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSour
     versions: [{ id: "src-1", version_no: 1, updated_at: "2026-05-09T08:00:00Z", event_citation_count: 0 }],
     next_version_no: 1,
     citing_events: [],
-    matching_copies: [
-      {
-        id: "src-2",
-        title: "Mirror clip",
-        owner: { id: "u2", username: "bob", avatar_url: null },
-        host: "t.me",
-        links: [],
-        capture_device: "drone",
-        is_graphic: false,
-        media: {
-          id: "m2",
-          role: "source",
-          storage_url: "/local-storage/mirror.jpg",
-          kind: "image",
-          sha256: "b".repeat(64),
-        },
-        created_at: "2026-05-08T08:00:00Z",
-        match_reason: "Same media file (SHA-256)",
-        event_citation_count: 1,
-        case_citation_count: 0,
-      },
-    ],
     ...overrides,
   };
 }
@@ -80,7 +62,7 @@ beforeEach(() => {
 });
 
 describe("SourcePage", () => {
-  it("renders SHA-256, Added, empty Cited by, Matching copies, and owner actions in unified order", async () => {
+  it("renders SHA-256, Added, empty Cited by, and owner actions in unified order", async () => {
     useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
     useApiResource.mockReturnValue({ data: detail(), error: null, refetch: vi.fn() });
 
@@ -90,10 +72,7 @@ describe("SourcePage", () => {
     expect(screen.getByText("SHA-256")).toBeInTheDocument();
     expect(screen.getByText("Added")).toBeInTheDocument();
     expect(screen.getByText("Not cited by any event or case yet.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Mirror clip/ })).toHaveAttribute(
-      "href",
-      "/sources/src-2",
-    );
+    expect(screen.queryByText(/Matching/)).toBeNull();
     const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(
       [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
@@ -144,6 +123,42 @@ describe("SourcePage", () => {
     expect(screen.queryByRole("button", { name: "Delete this source" })).toBeNull();
 
     await waitFor(() => expect(useApiResource).toHaveBeenCalledWith("/sources/src-1"));
+  });
+
+  it("offers another signed-in analyst the duplicate as the record call to action", async () => {
+    useAuth.mockReturnValue(signedInAs("bob", { id: "u2" }));
+    useApiResource.mockReturnValue({
+      data: detail({ can_edit: false, can_delete: false }),
+      error: null,
+      refetch: vi.fn(),
+    });
+    vi.mocked(duplicateSource).mockResolvedValue(detail({ id: "src-dup" }));
+
+    render(<SourcePage />);
+
+    const actions = screen.getByRole("complementary", { name: "Actions" });
+    expect(
+      [...actions.querySelectorAll("a, button")].map(
+        (el) => el.getAttribute("aria-label") ?? el.textContent,
+      ),
+    ).toEqual(["v1: choose a version", "Duplicate to my sources", "Share", "Report"]);
+    fireEvent.click(within(actions).getByRole("button", { name: "Duplicate to my sources" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-dup"));
+    expect(duplicateSource).toHaveBeenCalledWith("src-1");
+  });
+
+  it("offers no duplicate to its owner, a visitor, or on a withheld source", () => {
+    for (const [auth, data] of [
+      [signedInAs(ANA.username, { id: ANA.id }), detail({ head_id: "src-head", can_edit: false })],
+      [signedOut(), detail({ can_edit: false })],
+      [signedInAs("bob", { id: "u2" }), detail({ can_edit: false, hidden_at: "2026-06-01T00:00:00Z" })],
+    ] as const) {
+      useAuth.mockReturnValue(auth);
+      useApiResource.mockReturnValue({ data, error: null, refetch: vi.fn() });
+      const { unmount } = render(<SourcePage />);
+      expect(screen.queryByRole("button", { name: "Duplicate to my sources" })).toBeNull();
+      unmount();
+    }
   });
 
   it("links a superseded version to the current one and offers its owner no edit", () => {

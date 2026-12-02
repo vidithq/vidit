@@ -103,18 +103,15 @@ export function caseItem(caseRecord: ItemCase): ItemData {
 }
 
 export type ItemSource = Pick<Source, "id" | "title" | "links"> &
-  Partial<Pick<Source, "capture_device" | "media" | "is_graphic">> &
+  Partial<Pick<Source, "capture_device" | "media" | "is_graphic" | "owner">> &
   Partial<
-    Pick<
-      StandaloneSourceListItem,
-      "created_at" | "owner" | "event_citation_count" | "case_citation_count"
-    >
-  > & { host?: string | null };
+    Pick<StandaloneSourceListItem, "created_at" | "event_citation_count" | "case_citation_count">
+  >;
 
 /** A source: its media preview, capture device, author, and citation count badge. */
 export function sourceItem(source: ItemSource): ItemData {
   const title = sourceDisplayTitle(source);
-  const host = source.host ?? (source.links[0]?.url ? safeHostname(source.links[0].url) : null);
+  const host = source.links[0]?.url ? safeHostname(source.links[0].url) : null;
   const device = captureDeviceLabel({
     capture_device: source.capture_device ?? null,
     media: source.media ?? null,

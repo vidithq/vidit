@@ -346,7 +346,9 @@ def test_geolocate_fulfils_requested_and_transfers_ownership(db, author, second_
     request = _make_request(db, author=author)
     request_id = request.id
 
-    response = _geolocate_fulfilment(request_id, second_user, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request_id, second_user, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["id"] == str(request_id)
@@ -387,7 +389,9 @@ def test_geolocate_fulfilled_event_leaves_requested_view(db, author, second_user
     request = _make_request(db, author=author)
     request_id = request.id
 
-    response = _geolocate_fulfilment(request_id, second_user, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request_id, second_user, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 200, response.text
 
     assert all(row["id"] != str(request_id) for row in client.get(_LIST).json())
@@ -404,7 +408,9 @@ def test_geolocate_fulfilment_reuses_existing_media(db, author, second_user, con
     request_id = request.id
     media_id = request.sources[0].media.id
 
-    response = _geolocate_fulfilment(request_id, second_user, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request_id, second_user, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 200, response.text
     assert response.json()["sources"][0]["media"]["id"] == str(media_id)
 
@@ -433,7 +439,7 @@ def test_geolocate_fulfilment_honors_analyst_title_and_tags(
         request.id,
         second_user,
         conflict,
-        _kept(request),
+        _kept(request, capture_device=None),
         title="Refined title with place name",
         tag_ids=[str(free_tag.id)],
     )
@@ -448,7 +454,7 @@ def test_geolocate_fulfilment_blocked_without_a_conflict(db, author, second_user
     """The floor applies to fulfilment although the request itself may name no conflict."""
     request = _make_request(db, author=author)
     response = _geolocate_fulfilment(
-        request.id, second_user, conflict, _kept(request), conflict_ids=[]
+        request.id, second_user, conflict, _kept(request, capture_device=None), conflict_ids=[]
     )
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "conflict_required"
@@ -457,7 +463,9 @@ def test_geolocate_fulfilment_blocked_without_a_conflict(db, author, second_user
 def test_geolocate_fulfilment_rejected_when_closed(db, author, second_user, conflict):
     """A withdrawn request is terminal: geolocate 409s with ``invalid_state``."""
     request = _make_request(db, author=author, status=STATUS_CLOSED)
-    response = _geolocate_fulfilment(request.id, second_user, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request.id, second_user, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "invalid_state"
 

@@ -47,7 +47,7 @@ import {
   standaloneUpdatePayload,
   updateStandaloneSource,
   type SourceDraft,
-  type SourceMatchingCopy,
+  type SourceMatch,
   type StandaloneSourceDetail,
 } from "@/lib/sources";
 import type { Tag } from "@/types";
@@ -128,7 +128,7 @@ export function StandaloneSourceForm({
 
   const [probeResult, setProbeResult] = useState<{
     key: string | null;
-    matches: SourceMatchingCopy[];
+    matches: SourceMatch[];
   }>({ key: null, matches: [] });
 
   useDebouncedEffect(

@@ -11,7 +11,7 @@ from typing import Any, Protocol
 
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
-from sqlalchemy import and_, exists, or_
+from sqlalchemy import exists, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -264,7 +264,7 @@ def _index_by_osa_or_id[T: _HasOsaIds](
 def _lock_reusable_sources(
     db: Session, *, source_uuids: Sequence[uuid.UUID], owner_id: uuid.UUID
 ) -> dict[uuid.UUID, Source]:
-    """Lock existing heads owned exclusively by ``owner_id`` matching ``source_uuids``. An event
+    """Lock existing heads ``owner_id`` owns and cites alone matching ``source_uuids``. An event
     that cites any version of a head cites the head."""
     ids = list(dict.fromkeys(source_uuids))
     if not ids:
@@ -279,10 +279,6 @@ def _lock_reusable_sources(
         CaseSource.source_id == Source.id,
         CaseSource.case_id == Case.id,
         Case.owner_id == owner_id,
-    )
-    owned_standalone = and_(
-        Source.owner_id == owner_id,
-        Source.is_standalone.is_(True),
     )
     other_event = exists().where(
         cited,
@@ -302,7 +298,8 @@ def _lock_reusable_sources(
             Source.site_id.is_(None),
             Source.head_id.is_(None),
             Source.deleted_at.is_(None),
-            or_(owned_via_event, owned_via_case, owned_standalone),
+            Source.owner_id == owner_id,
+            or_(owned_via_event, owned_via_case, Source.is_standalone.is_(True)),
             ~other_event,
             ~other_case,
         )

@@ -2171,7 +2171,7 @@ export interface paths {
         };
         /**
          * Get Source
-         * @description Read one non-site source with its citations and matching copies.
+         * @description Read one non-site source with its citations and versions.
          */
         get: operations["get_source_api_v1_sources__source_id__get"];
         put?: never;
@@ -2188,6 +2188,26 @@ export interface paths {
          * @description Edit a non-site source you own.
          */
         patch: operations["update_source_api_v1_sources__source_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duplicate Source
+         * @description Duplicate another analyst's source to your sources, as the version you read.
+         */
+        post: operations["duplicate_source_api_v1_sources__source_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/sources/{source_id}/osa": {
@@ -3766,7 +3786,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "sponsored_invite_error" | "standalone_source_not_found" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_already_owned" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "sponsored_invite_error" | "standalone_source_not_found" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseRequest
          * @description Body for ``POST /events/{id}/close``. The reason is required because a
@@ -4412,43 +4432,6 @@ export interface components {
             email: string;
             /** Password */
             password: string;
-        };
-        /**
-         * MatchingSourceCopyRead
-         * @description Another visible source that shares the same media hash or normalized URL.
-         */
-        MatchingSourceCopyRead: {
-            /** Capture Device */
-            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
-            /** Case Citation Count */
-            case_citation_count: number;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Event Citation Count */
-            event_citation_count: number;
-            /** Host */
-            host: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Is Graphic
-             * @default false
-             */
-            is_graphic: boolean;
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            /** Match Reason */
-            match_reason: string;
-            media?: components["schemas"]["MediaRead"] | null;
-            owner: components["schemas"]["AuthorRef"];
-            /** Title */
-            title: string;
         };
         /** MediaRead */
         MediaRead: {
@@ -5648,6 +5631,7 @@ export interface components {
             media: components["schemas"]["MediaRead"] | null;
             /** Note */
             note: string | null;
+            owner?: components["schemas"]["AuthorRef"] | null;
             provider: components["schemas"]["ImageryProviderRead"] | null;
             /** Role */
             role: ("direct" | "indirect" | "context") | null;
@@ -5692,6 +5676,7 @@ export interface components {
             media: components["schemas"]["MediaRead"] | null;
             /** Note */
             note: string | null;
+            owner?: components["schemas"]["AuthorRef"] | null;
             provider: components["schemas"]["ImageryProviderRead"] | null;
             /** Role */
             role: ("direct" | "indirect" | "context") | null;
@@ -5927,12 +5912,46 @@ export interface components {
             url: string;
         };
         /**
+         * SourceMatchRead
+         * @description One of the caller's sources that shares a media hash or a normalized URL with the probe.
+         */
+        SourceMatchRead: {
+            /** Capture Device */
+            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            /** Case Citation Count */
+            case_citation_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Event Citation Count */
+            event_citation_count: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Graphic
+             * @default false
+             */
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            /** Match Reason */
+            match_reason: string;
+            media?: components["schemas"]["MediaRead"] | null;
+            /** Title */
+            title: string;
+        };
+        /**
          * SourceProbeRead
          * @description Matches returned by ``POST /sources/probe``.
          */
         SourceProbeRead: {
             /** Matches */
-            matches: components["schemas"]["MatchingSourceCopyRead"][];
+            matches: components["schemas"]["SourceMatchRead"][];
         };
         /**
          * SourceProbeRequest
@@ -5972,6 +5991,7 @@ export interface components {
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
+            owner?: components["schemas"]["AuthorRef"] | null;
             /** Role */
             role: ("direct" | "indirect" | "context") | null;
             /** Tags */
@@ -6153,8 +6173,6 @@ export interface components {
             is_standalone: boolean;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
-            /** Matching Copies */
-            matching_copies: components["schemas"]["MatchingSourceCopyRead"][];
             media: components["schemas"]["MediaRead"] | null;
             /** Next Version No */
             next_version_no: number;
@@ -11085,6 +11103,39 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandaloneSourceDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    duplicate_source_api_v1_sources__source_id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

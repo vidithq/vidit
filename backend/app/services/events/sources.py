@@ -4,6 +4,9 @@ shape of a source.
 The file of a source is a staged upload (``services/uploads``) or a stored file of the same
 event: the source's own is kept, another source's is copied by row onto the same stored object.
 
+Only the owner of a source writes its content. An event cites another analyst's source as it
+stands, and a write that changes it is refused.
+
 A source's row is its head and holds the latest content. Every write that changes the content
 of a head runs between :func:`read_content` and :func:`keep_cited_version`, which keeps the
 content a published event cites on a superseded version (``Source.head_id``).
@@ -24,6 +27,7 @@ from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.orm import Session, aliased, joinedload, selectinload
 
 from app.core.urls import safe_link_href
+from app.errors import NotAuthorizedError
 from app.models.case import CaseSource
 from app.models.event import PUBLIC_STATUSES, Event
 from app.models.media import Media, MediaKind
@@ -78,12 +82,13 @@ from .errors import (
     TooManySourcesError,
 )
 
-# Relations loaded on every ``Source`` when serving or copying source details.
+# Relations loaded on every ``Source`` when serving or duplicating source details.
 SOURCE_RELATIONS = (
     selectinload(Source.links),
     selectinload(Source.tags),
     selectinload(Source.media),
     selectinload(Source.head),
+    selectinload(Source.owner),
 )
 
 
@@ -253,26 +258,6 @@ def _row_from_content(db: Session, content: SourceContent, **columns: Any) -> So
     row.tags = list(content.tags)
     _attach_file(db, row, upload=None, copy_of=content.file)
     return row
-
-
-def copy_source_for_owner(
-    db: Session,
-    *,
-    source: Source,
-    owner_id: uuid.UUID,
-    is_standalone: bool = True,
-) -> Source:
-    """Clone ``source`` onto a new row owned by ``owner_id``, reusing stored media without re-upload."""
-    copied = _row_from_content(
-        db,
-        read_content(source),
-        owner_id=owner_id,
-        is_standalone=is_standalone,
-        copied_from_source_id=source.id,
-        is_graphic=source.is_graphic,
-    )
-    db.flush()
-    return copied
 
 
 def source_versions(db: Session, source: Source) -> list[Source]:
@@ -700,28 +685,6 @@ def delete_orphan_sources(
     return media_objects(file for file in head_files if file.source_id in deleted)
 
 
-def _shared_source_ids(
-    db: Session, *, event_id: uuid.UUID, source_ids: Iterable[uuid.UUID]
-) -> set[uuid.UUID]:
-    """Ids among ``source_ids`` also referenced by a case, a standalone source, or another event."""
-    ids = list(dict.fromkeys(source_ids))
-    if not ids:
-        return set()
-    in_case = exists().where(CaseSource.source_id == Source.id)
-    in_other_event = exists().where(
-        EventSource.source_id == Source.id,
-        EventSource.event_id != event_id,
-    )
-    return set(
-        db.scalars(
-            select(Source.id).where(
-                Source.id.in_(ids),
-                or_(Source.is_standalone.is_(True), in_case, in_other_event),
-            )
-        )
-    )
-
-
 def _link_key(link: SourceLink) -> tuple[Any, ...]:
     return (
         link.url,
@@ -755,25 +718,23 @@ def _source_content_changed(
 
 
 # What an event write does with one planned source: ``link`` an attached head as it stands,
-# ``keep`` a stored source as it stands, ``write`` new content onto a head, ``copy`` another
-# analyst's source onto a new row, or ``create`` a row.
-_Action = Literal["link", "keep", "write", "copy", "create"]
+# ``keep`` a stored source as it stands, ``write`` new content onto a head, or ``create`` a row.
+_Action = Literal["link", "keep", "write", "create"]
 
 
-def _action_for(
-    planned: PlannedSource,
-    new_links: list[SourceLink],
-    *,
-    geo: Event,
-    foreign_shared: set[uuid.UUID],
-) -> _Action:
+def _action_for(planned: PlannedSource, new_links: list[SourceLink], *, geo: Event) -> _Action:
     origin = planned.origin
     if origin is None:
         return "create"
     changed = _source_content_changed(origin, planned, new_links)
+    # Mirrored by frontend ``lib/sources.ts::isForeignSource``; change both.
+    if origin.owner_id != geo.owner_id:
+        if changed or (planned.spec.is_graphic and not origin.is_graphic):
+            raise NotAuthorizedError(
+                "Only the owner of a source edits it. Duplicate it to your sources to edit it."
+            )
+        return "link" if planned.attached is not None else "keep"
     if planned.attached is not None:
-        if origin.owner_id != geo.owner_id:
-            return "copy"
         return "write" if changed else "link"
     if not changed:
         return "keep"
@@ -782,7 +743,7 @@ def _action_for(
             "This event cites an earlier version of this source, which cannot be edited. "
             "Use its current version to edit it."
         )
-    return "copy" if origin.id in foreign_shared else "write"
+    return "write"
 
 
 def apply_sources(
@@ -794,13 +755,10 @@ def apply_sources(
 
     Stored sources the list leaves out are detached from ``geo`` and deleted if no other event
     or case cites them and they are not standalone. A kept or attached source whose content the
-    list does not change is left untouched. Changed content is written onto the head, for a
-    stored source and for an attached one that ``geo.owner_id`` owns:
-    :func:`keep_cited_version` keeps the other published events on the content they cite. A
-    stored superseded version refuses a change. Another analyst's source is copied onto a new
-    row owned by ``geo.owner_id``, reusing stored media without re-upload: standalone when
-    attached, and when a stored one shared with a case, a standalone source, or another event
-    is changed.
+    list does not change is left untouched. Changed content is written onto the head of a source
+    ``geo.owner_id`` owns: :func:`keep_cited_version` keeps the other published events on the
+    content they cite. A stored superseded version refuses a change, and so does a source
+    another analyst owns, which ``geo`` cites as it stands.
 
     Two flushes: the replaced files and links go first, since ``uq_media_source_id`` and
     ``uq_source_links_source_url`` would trip on an insert ahead of its delete. The dropped
@@ -808,15 +766,6 @@ def apply_sources(
     """
     cited_before = {es.source.head_id or es.source_id for es in geo.event_sources}
     kept = {p.stored.id for p in planned if p.stored is not None}
-    foreign_shared = _shared_source_ids(
-        db,
-        event_id=geo.id,
-        source_ids=[
-            p.stored.id
-            for p in planned
-            if p.stored is not None and p.stored.owner_id != geo.owner_id
-        ],
-    )
     attached_ids = {p.attached.id for p in planned if p.attached is not None}
     removed: list[StoredObject] = []
     dropped_source_ids: list[uuid.UUID] = []
@@ -829,11 +778,7 @@ def apply_sources(
         for index, p in enumerate(planned):
             if p.origin is not None:
                 links_by_source[index] = _link_rows(p.origin, p.links)
-            actions.append(
-                _action_for(
-                    p, links_by_source.get(index, []), geo=geo, foreign_shared=foreign_shared
-                )
-            )
+            actions.append(_action_for(p, links_by_source.get(index, []), geo=geo))
         written = {
             index: p.origin
             for index, (p, action) in enumerate(zip(planned, actions, strict=True))
@@ -869,9 +814,7 @@ def apply_sources(
                     removed += media_objects([es.source.media])
             geo.event_sources.remove(es)
         for p, action in zip(planned, actions, strict=True):
-            if action == "copy" and p.stored_link is not None:
-                geo.event_sources.remove(p.stored_link)
-            elif action == "write" and p.origin is not None:
+            if action == "write" and p.origin is not None:
                 p.origin.links.clear()
                 if p.origin.media is not None and not p.keeps_media:
                     removed += media_objects([p.origin.media])
@@ -883,16 +826,8 @@ def apply_sources(
     with db.no_autoflush:
         for index, (p, action) in enumerate(zip(planned, actions, strict=True)):
             origin = p.origin
-            if origin is None or action == "copy":
-                source = Source(
-                    owner_id=geo.owner_id,
-                    is_standalone=action == "copy" and p.attached is not None,
-                    copied_from_source_id=origin.id if origin is not None else None,
-                    osa_extensions=(
-                        copy.deepcopy(origin.osa_extensions) if origin is not None else None
-                    ),
-                    is_graphic=p.is_graphic,
-                )
+            if origin is None:
+                source = Source(owner_id=geo.owner_id, is_graphic=p.is_graphic)
                 db.add(source)
             else:
                 source = origin
@@ -912,9 +847,7 @@ def apply_sources(
                 links_by_source[index] if origin is not None else _link_rows(source, p.links)
             )
             source.tags = list(p.tags)
-            if action == "copy" and p.keeps_media and origin is not None:
-                _attach_file(db, source, upload=None, copy_of=origin.media)
-            elif not p.keeps_media:
+            if not p.keeps_media:
                 _attach_file(db, source, upload=p.upload, copy_of=p.copy_of)
     db.flush()
     removed += delete_orphan_sources(db, deferred_orphan_ids)
@@ -1176,6 +1109,9 @@ def build_source_read(source: Source, *, role: SourceRole | None = None) -> Sour
         version_no=source.version_no,
         head_id=source.head_id,
         current_version_no=source.head.version_no if source.head is not None else None,
+        owner=source.owner
+        if source.owner is not None and source.owner.deleted_at is None
+        else None,
     )
 
 

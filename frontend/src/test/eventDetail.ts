@@ -29,6 +29,7 @@ export const source = (overrides: Partial<Source> = {}): Source => ({
   version_no: 1,
   head_id: null,
   current_version_no: null,
+  owner: OWNER,
   ...overrides,
 });
 

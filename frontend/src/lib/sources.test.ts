@@ -4,11 +4,13 @@ import { ApiError } from "./api";
 import {
   isImportableLink,
   capturePositionInvalid,
+  duplicatedDraft,
   firstSourceUrl,
   isEvidenceRole,
   SOURCE_ROLES,
   newSourceDraft,
   proofImagesFor,
+  readOnlySource,
   restoredSourceDraft,
   sourceCreatePayload,
   sourceDraftFrom,
@@ -141,10 +143,9 @@ describe("sourceCreatePayload", () => {
       owner: OWNER,
       media: FILE,
     });
-    const ownDraft = sourceDraftFromExisting(own, "direct", OWNER.username);
+    const ownDraft = sourceDraftFromExisting(own, "direct");
     expect(ownDraft.sourceId).toBe("src-own");
-    expect(ownDraft.copiedFromSourceId).toBeNull();
-    expect(ownDraft.copiedFromUsername).toBeNull();
+    expect(readOnlySource(ownDraft, OWNER.username)).toBeNull();
     expect(sourceCreatePayload(ownDraft)).toMatchObject({
       id: null,
       source_id: "src-own",
@@ -159,10 +160,9 @@ describe("sourceCreatePayload", () => {
       owner: BOB,
       media: FILE,
     });
-    const otherDraft = sourceDraftFromExisting(other, "indirect", OWNER.username);
+    const otherDraft = sourceDraftFromExisting(other, "indirect");
     expect(otherDraft.sourceId).toBe("src-bob");
-    expect(otherDraft.copiedFromSourceId).toBe("src-bob");
-    expect(otherDraft.copiedFromUsername).toBe("bob");
+    expect(readOnlySource(otherDraft, OWNER.username)?.id).toBe("src-bob");
     expect(sourceCreatePayload(otherDraft)).toMatchObject({
       id: null,
       source_id: "src-bob",
@@ -328,9 +328,46 @@ describe("sourcesChanged", () => {
     const attached = sourceDraftFromExisting(
       standaloneSourceItem({ id: "s1", owner: OWNER }),
       "direct",
-      OWNER.username,
     );
     expect(sourcesChanged([STORED], [attached])).toBe(true);
+  });
+});
+
+describe("readOnlySource", () => {
+  it("shows a source read-only when the event cites an earlier version or another analyst owns it", () => {
+    expect(readOnlySource(sourceDraftFrom(source()), OWNER.username)).toBeNull();
+    const pinned = source({ head_id: "s0", version_no: 1, current_version_no: 2 });
+    expect(readOnlySource(sourceDraftFrom(pinned), OWNER.username)).toBe(pinned);
+    const foreign = source({ owner: BOB });
+    expect(readOnlySource(sourceDraftFrom(foreign), OWNER.username)).toBe(foreign);
+    const ownerGone = source({ owner: null });
+    expect(readOnlySource(sourceDraftFrom(ownerGone), OWNER.username)).toBe(ownerGone);
+    expect(readOnlySource(newSourceDraft(), OWNER.username)).toBeNull();
+  });
+});
+
+describe("duplicatedDraft", () => {
+  it("swaps a read-only draft for an editor of the duplicate, in its place with its role", () => {
+    const cited = { ...sourceDraftFrom(source({ id: "src-bob", owner: BOB })), role: "indirect" as const };
+    const duplicate = {
+      ...standaloneSourceItem({ id: "dup", owner: OWNER, copied_from_source_id: "src-bob" }),
+      can_edit: true,
+      can_delete: true,
+      cited_events: [],
+      cited_cases: [],
+      versions: [],
+      next_version_no: 2,
+      citing_events: [],
+    };
+    const swapped = duplicatedDraft(cited, duplicate);
+    expect(swapped).toMatchObject({
+      key: cited.key,
+      sourceId: "dup",
+      role: "indirect",
+      duplicatedFromSourceId: "src-bob",
+      duplicatedFromUsername: "bob",
+    });
+    expect(readOnlySource(swapped, OWNER.username)).toBeNull();
   });
 });
 

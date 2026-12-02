@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Copy, Link2, SquarePen } from "lucide-react";
 
 import { WithheldBanner } from "@/components/WithheldBanner";
-import { caseItem, eventItem, sourceItem } from "@/components/items";
+import { caseItem, eventItem } from "@/components/items";
 import { useReportContent } from "@/components/report/useReportContent";
 import { VersionSelector } from "@/components/records/VersionSelector";
 import { ShareControl } from "@/components/share/ShareControl";
@@ -17,18 +17,23 @@ import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { DetailRow } from "@/components/ui/DetailRow";
+import { FieldError } from "@/components/ui/ErrorNotice";
 import { IconLink } from "@/components/ui/IconLink";
 import { Item } from "@/components/ui/Item";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { TEXT_LINK } from "@/components/ui/styles";
+import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
+import { useMutation } from "@/hooks/useMutation";
 import { formatDate } from "@/lib/format";
 import { downloadSourceOsa } from "@/lib/osa";
 import { sourceEditHref, sourceHref } from "@/lib/routes";
 import {
+  duplicateSource,
+  isForeignSource,
   sourceDisplayTitle,
   sourceVersioned,
   type StandaloneSourceDetail,
@@ -47,6 +52,12 @@ export default function SourcePage() {
   const [showAllCited, setShowAllCited] = useState(false);
   const { copied: shaCopied, copy: copySha } = useCopyToClipboard();
   const report = useReportContent("source", id);
+  const router = useRouter();
+  const username = useOptionalAuth()?.user?.username ?? null;
+  const duplicate = useMutation(() => duplicateSource(id), {
+    fallback: "Failed to duplicate the source.",
+    onSuccess: (created) => router.push(sourceHref(created.id)),
+  });
 
   if (error) {
     return (
@@ -61,6 +72,8 @@ export default function SourcePage() {
   if (!source) return <PageLoading />;
 
   const isOwner = source.can_edit;
+  // A signed-in reader who does not own the source may duplicate the version on screen.
+  const canDuplicate = isForeignSource(source, username) && !source.hidden_at;
   const displayTitle = sourceDisplayTitle(source);
 
   const citedRows = [
@@ -80,6 +93,16 @@ export default function SourcePage() {
   const actions = (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       <VersionSelector record={sourceVersioned(source)} selected={source.version_no} />
+      {canDuplicate && (
+        <Button
+          action="duplicate"
+          variant="secondary"
+          disabled={duplicate.loading}
+          onClick={() => void duplicate.run()}
+        >
+          Duplicate to my sources
+        </Button>
+      )}
       {source.can_edit && (
         <IconLink
           href={sourceEditHref(source.id)}
@@ -129,54 +152,33 @@ export default function SourcePage() {
   );
 
   const side = (
-    <>
-      <section>
-        <SectionEyebrow
-          title={citedRows.length > 0 ? `Cited by (${citedRows.length})` : "Cited by"}
-        />
-        {citedRows.length === 0 ? (
-          <Card dense>
-            <p className="text-sm text-neutral-500">Not cited by any event or case yet.</p>
-          </Card>
-        ) : (
-          <div className="space-y-2">
-            {visibleCited.map(({ key, item }) => (
-              <Item key={key} variant="list" {...item} />
-            ))}
-            {!showAllCited && citedRows.length > CITED_PREVIEW_LIMIT && (
-              <div className="flex justify-center pt-1">
-                <Button
-                  action="more"
-                  variant="ghost"
-                  onClick={() => setShowAllCited(true)}
-                >
-                  Show more
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {source.matching_copies.length > 0 && (
-        <section>
-          <SectionEyebrow title={`Matching copies (${source.matching_copies.length})`} />
-          <div className="space-y-2">
-            {source.matching_copies.map((copy) => {
-              const item = sourceItem(copy);
-              return (
-                <Item
-                  key={copy.id}
-                  variant="list"
-                  {...item}
-                  extra={[...(item.extra ?? []), copy.match_reason]}
-                />
-              );
-            })}
-          </div>
-        </section>
+    <section>
+      <SectionEyebrow
+        title={citedRows.length > 0 ? `Cited by (${citedRows.length})` : "Cited by"}
+      />
+      {citedRows.length === 0 ? (
+        <Card dense>
+          <p className="text-sm text-neutral-500">Not cited by any event or case yet.</p>
+        </Card>
+      ) : (
+        <div className="space-y-2">
+          {visibleCited.map(({ key, item }) => (
+            <Item key={key} variant="list" {...item} />
+          ))}
+          {!showAllCited && citedRows.length > CITED_PREVIEW_LIMIT && (
+            <div className="flex justify-center pt-1">
+              <Button
+                action="more"
+                variant="ghost"
+                onClick={() => setShowAllCited(true)}
+              >
+                Show more
+              </Button>
+            </div>
+          )}
+        </div>
       )}
-    </>
+    </section>
   );
 
   return (
@@ -207,6 +209,7 @@ export default function SourcePage() {
         </Callout>
       )}
       {!isOwner && report.panel}
+      {duplicate.error && <FieldError alert>{duplicate.error}</FieldError>}
 
       <PageColumns stickySide main={main} side={side} />
     </PageShell>

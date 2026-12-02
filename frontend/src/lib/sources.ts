@@ -119,7 +119,7 @@ type StandaloneSourceUpdate = components["schemas"]["StandaloneSourceUpdate"];
 export type StandaloneSourceListItem = components["schemas"]["StandaloneSourceListItem"];
 type StandaloneSourceListResponse = components["schemas"]["StandaloneSourceListResponse"];
 export type StandaloneSourceDetail = components["schemas"]["StandaloneSourceDetail"];
-export type SourceMatchingCopy = components["schemas"]["MatchingSourceCopyRead"];
+export type SourceMatch = components["schemas"]["SourceMatchRead"];
 type SourceProbeRequest = components["schemas"]["SourceProbeRequest"];
 type SourceProbeResponse = components["schemas"]["SourceProbeRead"];
 
@@ -193,10 +193,10 @@ export interface SourceDraft {
   id: string | null;
   /** Existing visible source id to attach on write (`source_id`). */
   sourceId?: string | null;
-  /** Original source id when attaching another analyst's source. */
-  copiedFromSourceId?: string | null;
-  /** Owner username when attaching another analyst's source, shown as a header pill. */
-  copiedFromUsername?: string | null;
+  /** The source this one is a duplicate of, made in this form (`duplicatedDraft`). */
+  duplicatedFromSourceId?: string | null;
+  /** The owner of the source this one is a duplicate of, shown as a header pill. */
+  duplicatedFromUsername?: string | null;
   title: string;
   role: SourceRole | null;
   /** Null when not a capture or unknown. */
@@ -213,9 +213,9 @@ export interface SourceDraft {
   links: LinkDraft[];
   tagIds: string[];
   file: SourceFile | null;
-  /** The earlier version a stored source cites: the form shows it read-only until the analyst
-   *  swaps it for the current version (`currentVersionDraft`). */
-  pinned?: Source | null;
+  /** The stored or attached source as the server serves it, which the form shows read-only when
+   *  the event cites an earlier version of it or another analyst owns it (`readOnlySource`). */
+  stored?: Source | null;
 }
 
 let keyCounter = 0;
@@ -309,48 +309,57 @@ export function sourceDraftFrom(source: Source): SourceDraft {
     graphicLocked: source.is_graphic,
     links: source.links.length > 0 ? linkDraftsOf(source.links) : [blankLink()],
     file: source.media ? { state: "stored", media: source.media } : null,
-    pinned: source.head_id ? source : null,
+    stored: source,
+  };
+}
+
+/** Whether another analyst than the signed-in one owns `source`: only its owner edits it.
+ *  Mirrors backend `events/sources.py::_action_for`; change both. */
+export function isForeignSource(
+  source: Pick<Source, "owner">,
+  currentUsername: string | null,
+): boolean {
+  return currentUsername !== null && source.owner?.username !== currentUsername;
+}
+
+/** The source a draft shows read-only, or null for an editor: the event cites an earlier version
+ *  of it, or another analyst owns it. */
+export function readOnlySource(draft: SourceDraft, currentUsername: string | null): Source | null {
+  const source = draft.stored;
+  if (!source) return null;
+  return source.head_id || isForeignSource(source, currentUsername) ? source : null;
+}
+
+/** A read-only draft swapped for the analyst's duplicate of its source, in the same place with
+ *  the same role, which the analyst edits. */
+export function duplicatedDraft(draft: SourceDraft, duplicate: StandaloneSourceDetail): SourceDraft {
+  return {
+    ...sourceDraftFromExisting(duplicate, draft.role),
+    key: draft.key,
+    duplicatedFromSourceId: duplicate.copied_from_source_id,
+    duplicatedFromUsername: draft.stored?.owner?.username ?? null,
   };
 }
 
 /** A pinned editor swapped for the current version of its source, which the write attaches in
  *  the same place with the same role. */
-export function currentVersionDraft(
-  draft: SourceDraft,
-  current: StandaloneSourceDetail,
-  currentUsername: string | null,
-): SourceDraft {
+export function currentVersionDraft(draft: SourceDraft, current: StandaloneSourceDetail): SourceDraft {
   return {
-    ...sourceDraftFromExisting(current, draft.role, currentUsername),
+    ...sourceDraftFromExisting(current, draft.role),
     key: draft.key,
   };
 }
 
-/** An editor seeded from an existing visible source for reuse or copy in an event form. */
+/** An editor seeded from an existing visible source the event form attaches, which cites it:
+ *  read-only when another analyst owns it (`readOnlySource`). */
 export function sourceDraftFromExisting(
-  source: Pick<
-    StandaloneSourceListItem,
-    | "id"
-    | "title"
-    | "capture_device"
-    | "captured_at"
-    | "capture_position"
-    | "is_graphic"
-    | "links"
-    | "tags"
-    | "media"
-    | "owner"
-  >,
+  source: StandaloneSourceListItem,
   role: SourceRole | null,
-  currentUsername: string | null = null,
 ): SourceDraft {
-  const isOwn = Boolean(currentUsername && source.owner.username === currentUsername);
   return {
     key: nextKey(),
     id: null,
     sourceId: source.id,
-    copiedFromSourceId: isOwn ? null : source.id,
-    copiedFromUsername: isOwn ? null : source.owner.username,
     title: source.title,
     role,
     captureDevice: source.capture_device,
@@ -363,6 +372,7 @@ export function sourceDraftFromExisting(
     links: source.links.length > 0 ? linkDraftsOf(source.links) : [blankLink()],
     tagIds: source.tags.map((t) => t.id),
     file: source.media ? { state: "stored", media: source.media } : null,
+    stored: { ...source, role },
   };
 }
 
@@ -713,6 +723,14 @@ export function updateStandaloneSource(
   return apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
+  });
+}
+
+/** `POST /sources/{id}/duplicate`: a source the caller owns, holding the content of the version
+ *  `id` names. */
+export function duplicateSource(id: string): Promise<StandaloneSourceDetail> {
+  return apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(id)}/duplicate`, {
+    method: "POST",
   });
 }
 

@@ -78,13 +78,11 @@ class StandaloneSourceUpdate(BaseModel):
         return self
 
 
-class MatchingSourceCopyRead(BaseModel):
-    """Another visible source that shares the same media hash or normalized URL."""
+class SourceMatchRead(BaseModel):
+    """One of the caller's sources that shares a media hash or a normalized URL with the probe."""
 
     id: uuid.UUID
     title: str
-    owner: AuthorRef
-    host: str | None
     links: list[SourceLinkRead]
     capture_device: CaptureDevice | None = None
     is_graphic: bool = False
@@ -143,7 +141,6 @@ class StandaloneSourceDetail(StandaloneSourceListItem):
     can_delete: bool
     cited_events: list[EventList]
     cited_cases: list[CaseRead]
-    matching_copies: list[MatchingSourceCopyRead]
     # Every version of the source, newest first.
     versions: list[SourceVersionRead]
     # The version a write to the content creates: ``version_no`` + 1 while the source is
@@ -171,4 +168,4 @@ class SourceProbeRequest(BaseModel):
 class SourceProbeRead(BaseModel):
     """Matches returned by ``POST /sources/probe``."""
 
-    matches: list[MatchingSourceCopyRead]
+    matches: list[SourceMatchRead]

@@ -46,7 +46,9 @@ def _deliveries(db, user: User) -> list[NotificationDelivery]:
 
 def _fulfil(db, requester: User, fulfiller: User, conflict):
     request = _make_request(db, author=requester)
-    response = _geolocate_fulfilment(request.id, fulfiller, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request.id, fulfiller, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 200, response.text
     return request
 

@@ -71,7 +71,9 @@ def _fulfilment_body(conflict, request: Event, fulfiller: User, *, title: str) -
         "conflict_ids": [str(conflict.id)],
         "proof": staged_proof(fulfiller),
         "sources": sources_field(
-            source_spec(_POST_URL, id=str(source.id), media_id=str(source.media.id))
+            source_spec(
+                _POST_URL, id=str(source.id), media_id=str(source.media.id), capture_device=None
+            )
         ),
     }
 

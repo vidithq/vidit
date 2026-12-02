@@ -81,11 +81,11 @@ from app.services.event_filters import (
     taxonomy_predicates,
     visible_events,
 )
-from app.services.events.queries import CREDIT_LOAD
+from app.services.events.queries import CREDIT_LOAD, SOURCE_RELATIONS
 from app.services.geolocator_credit import live_geolocators
 from app.services.pagination import encode_ranked_cursor
 from app.services.sites.reads import last_sources, live_sources, site_images, visible_sites
-from app.services.sources import SOURCE_ITEM_LOADS, build_source_list_items, public_sources_criteria
+from app.services.sources import build_source_list_items, public_sources_criteria
 from app.services.thumbnails import pick_thumbnail, thumbnail_loads
 
 # ``ts_headline`` sentinels: STX / ETX, not an ASCII marker like ``[[HL]]``,
@@ -732,7 +732,7 @@ def _case_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list
 def _source_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list[dict]:
     rows = (
         db.query(Source, _headline(Source.title, parsed).label("title_highlight"))
-        .options(*SOURCE_ITEM_LOADS)
+        .options(*SOURCE_RELATIONS)
         .filter(Source.id.in_(ids))
         .all()
     )

@@ -53,6 +53,30 @@ import { FieldError } from "@/components/ui/ErrorNotice";
 
 const ROLE_OPTIONS = SOURCE_ROLES.map((value) => ({ value, label: ROLE_LABELS[value] }));
 
+/** The role picker of a source in an event form, named after the source (`name`). */
+export function SourceRoleSearch({
+  name,
+  role,
+  onChange,
+}: {
+  name: string;
+  role: SourceRole | null;
+  onChange: (role: SourceRole) => void;
+}) {
+  return (
+    <OptionSearch
+      single
+      aria-label={`${name} role`}
+      placeholder="Search roles"
+      options={ROLE_OPTIONS}
+      selected={role ? [role] : []}
+      onChange={(next) => {
+        if (next[0]) onChange(next[0] as SourceRole);
+      }}
+    />
+  );
+}
+
 /** Which of the editor's fields a publish attempt flagged. */
 export interface SourceEditorInvalid {
   link?: boolean;
@@ -265,16 +289,7 @@ export function SourceEditor({
   const roleField = (
     <div className={invalid.role ? `space-y-1.5 ${FORM_INVALID_FIELD}` : "space-y-1.5"}>
       <FieldLabel {...SOURCE_FIELDS.role} />
-      <OptionSearch
-        single
-        aria-label={`${name} role`}
-        placeholder="Search roles"
-        options={ROLE_OPTIONS}
-        selected={draft.role ? [draft.role] : []}
-        onChange={(next) => {
-          if (next[0]) update({ role: next[0] as SourceRole });
-        }}
-      />
+      <SourceRoleSearch name={name} role={draft.role} onChange={(role) => update({ role })} />
     </div>
   );
 
@@ -470,11 +485,11 @@ export function SourceEditor({
   ) : undefined;
 
   const headerActions =
-    draft.copiedFromUsername || actions ? (
+    draft.duplicatedFromUsername || actions ? (
       <>
-        {draft.copiedFromUsername && (
+        {draft.duplicatedFromUsername && (
           <Pill tone="neutral">
-            Copied from {draft.copiedFromUsername}, media reused
+            Duplicate of {draft.duplicatedFromUsername}&apos;s source, media reused
           </Pill>
         )}
         {actions}
