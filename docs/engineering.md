@@ -234,6 +234,30 @@ Nothing deploys automatically on merge to `main`; operators deploy a specific re
 
 Manage the X Account Activity webhook with [`backend/scripts/manage_x_webhook.py`](../backend/scripts/manage_x_webhook.py) (`register`, `subscribe`, `list`, `status`, `revalidate`, `delete`) after deploying `/api/v1/webhooks/x`, then set `X_WEBHOOK_ENABLED=true`. X runs hourly CRC checks answered purely via HMAC with no DB access. If a webhook silently deactivates, the daily 12:00 UTC catch-up logs a warning and reports `webhook gap: mention <id> arrived via the catch-up` to Sentry while `X_WEBHOOK_ENABLED=true`.
 
+### Merge duplicate sources
+
+[`backend/scripts/merge_duplicate_sources.py`](../backend/scripts/merge_duplicate_sources.py) merges the live, non-site, unhidden heads of one owner that hold the same content ([Source versioning](data-model.md#source-versioning)) onto the oldest row. Run it from `backend/` against the database `DATABASE_URL` names:
+
+1. Report what a merge does. This run writes nothing:
+
+   ```bash
+   uv run python scripts/merge_duplicate_sources.py
+   ```
+
+2. Merge:
+
+   ```bash
+   uv run python scripts/merge_duplicate_sources.py --apply
+   ```
+
+The output gives the groups merged, the rows merged, the citations moved, the repeated citations dropped, the reports moved, the copies repointed, and the stored objects freed. It lists each skipped group with its reason, and counts per owner the heads that share a file or a URL with a head of other content.
+
+- **Survivor:** The oldest row keeps its id, `version_no`, `created_at`, and file. It is graphic when any row of the group is, and standalone when any row is. It takes the first `osa_id` and `copied_from_source_id` of the other rows when it has none.
+- **Citations:** Each event and case that cites a row of the group cites the survivor instead, and keeps the role, OSA fields, and position of its link. An event or case that cites two rows of the group keeps the first one. Reports on a merged row, and rows copied from one, name the survivor. Event versions and approvals stay as they are.
+- **Skipped groups:** The script leaves a group as it is when a row has superseded versions, the rows carry different OSA ids, an event cites two rows under different roles, a case cites two rows with different OSA fields, a proof displays the file of a row to delete, or a write cited the rows during the run.
+- **Transactions:** Each owner runs in one transaction that locks the citing events, the citing cases, the reports, and the rows, in that order. The report run takes the same locks and rolls back. After the commit, `sweep_unreferenced` deletes the stored objects no `media` row and no readable event version names.
+- **Reruns:** A second run finds nothing to merge.
+
 ### Observability and trust stores
 
 - **Logging:** [`backend/app/observability.py`](../backend/app/observability.py) formats plain-text records as `<timestamp> <level> <logger> [<request id>] <message>`, sending `< WARNING` to stdout and `>= WARNING` to stderr (`LOG_LEVEL`, default `INFO`). Every request record and Sentry event carries the `X-Request-ID` tag.
