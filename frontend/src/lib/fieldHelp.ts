@@ -145,11 +145,11 @@ export const FIELD_HELP = {
     label: "Who sees the close reason?",
   },
   action_publish: {
-    text: "Publishes this event with your edits: it becomes a geolocation (a person stands behind it), public, at version 1. The request or draft it was stays readable in its history as version 0, and every later change is kept as a new version. Publishing a request makes you its owner. Give it a full read first, then click Publish twice to confirm.",
-    label: "What does Publish do?",
+    text: "Publishes this event with your edits: it becomes a geolocation (a person stands behind it), public, at version 1. The request or draft it was stays readable in its history as version 0, and every later change is kept as a new version. Publishing a request makes you its owner. Give it a full read first, then click Publish geolocation twice to confirm.",
+    label: "What does Publish geolocation do?",
   },
   action_submit: {
-    text: "Publish geolocation makes this event public as a geolocation, under your name, at version 1: it needs the coordinates, the proof and the conflict on top of the sources. Publish request makes it public as a request that anyone can geolocate. Click a button twice to confirm.",
+    text: "Publish geolocation makes this event and its sources public as a geolocation, under your name, at version 1: it needs the coordinates, the proof and the conflict on top of the sources. Publish request makes it public as a request that anyone can geolocate. Click a button twice to confirm.",
     label: "What do the publish buttons do?",
   },
   geolocate_request: {

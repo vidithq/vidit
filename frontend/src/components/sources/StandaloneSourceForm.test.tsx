@@ -217,7 +217,7 @@ describe("StandaloneSourceForm", () => {
     it("asks which events to publish to before an edit that creates a version", async () => {
       render(<StandaloneSourceForm mode="edit" initial={CITED} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
-      fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
 
       const dialog = screen.getByRole("dialog", { name: "Publish to your events too?" });
       expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", expect.anything());
@@ -248,7 +248,7 @@ describe("StandaloneSourceForm", () => {
     it("toggles an event from its whole row", () => {
       render(<StandaloneSourceForm mode="edit" initial={CITED} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
-      fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
 
       const dialog = screen.getByRole("dialog");
       fireEvent.click(within(dialog).getByRole("button", { name: "Include Fire at the port" }));
@@ -258,7 +258,7 @@ describe("StandaloneSourceForm", () => {
     it("publishes the source only, and disables the events button once none is picked", async () => {
       render(<StandaloneSourceForm mode="edit" initial={CITED} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
-      fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
 
       const dialog = screen.getByRole("dialog");
       fireEvent.click(within(dialog).getByRole("switch", { name: "Include Strike on the depot" }));
@@ -270,6 +270,13 @@ describe("StandaloneSourceForm", () => {
 
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
       expect(patchBody()).not.toHaveProperty("publish_event_ids");
+    });
+
+    it("names the version a content edit creates, and Publish changes otherwise", () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      expect(screen.getByRole("button", { name: "Publish changes" })).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      expect(screen.getByRole("button", { name: "Publish version 3" })).toBeInTheDocument();
     });
 
     it("publishes at once when the content stays the same", async () => {

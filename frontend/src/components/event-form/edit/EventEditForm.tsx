@@ -41,9 +41,9 @@ const EDIT_FORM_ID = "event-edit-form";
 /**
  * The one edit form of an event, in two shapes, each a write of `POST /events/{id}/versions`.
  *
- * **Publish** (a `requested` or `detected` row, version 0): the whole event is editable and
- * **Publish** applies the form and makes the row a geolocation at version 1, in one request.
- * The row as it stood stays readable as version 0. **Publish** counts the publish requirements
+ * **Publish geolocation** (a `requested` or `detected` row, version 0): the whole event is editable and
+ * **Publish geolocation** applies the form and makes the row a geolocation at version 1, in one request.
+ * The row as it stood stays readable as version 0. **Publish geolocation** counts the publish requirements
  * still missing, and the write takes a confirm, since publishing makes the event public. A detection is
  * the owner's to publish; a request is anyone's, and its owner may also **Publish changes**, which
  * overwrites it in place and leaves it version 0.
@@ -205,7 +205,7 @@ export function EventEditForm({
               busyLabel: PUBLISHING_LABEL,
               busy: submit.busy,
               variant: "primary",
-              icon: "geolocate",
+              icon: "publish",
               form: EDIT_FORM_ID,
               ask: {
                 label: "Version note",
@@ -214,13 +214,12 @@ export function EventEditForm({
                     note={editNote}
                     setNote={setEditNote}
                     publishLabel={publishLabel}
-                    publishIcon="geolocate"
                     onPublish={submit.action.confirmAsk}
                   />
                 ),
               },
             }
-          : { ...publishEventButton(submit, "Publish"), form: EDIT_FORM_ID },
+          : { ...publishEventButton(submit, "Publish geolocation"), form: EDIT_FORM_ID },
         ...(isRequest && isOwner
           ? [requestWriteButton(publishRequest, "Publish changes")]
           : []),

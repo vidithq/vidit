@@ -162,7 +162,7 @@ export default function NewSitePage() {
             action={write}
             label="Publish site"
             busyLabel={PUBLISHING_LABEL}
-            icon="newSite"
+            icon="publish"
             missing={missing}
             busy={create.loading}
             error={create.error}

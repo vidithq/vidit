@@ -225,7 +225,7 @@ export function SiteEditForm({
                 busyLabel: PUBLISHING_LABEL,
                 busy: save.loading,
                 variant: "primary",
-                icon: "newSite",
+                icon: "publish",
                 form: formId,
                 missing: missing.map((label) => ({ label })),
                 ask: {
@@ -235,7 +235,6 @@ export function SiteEditForm({
                       note={note}
                       setNote={setNote}
                       publishLabel={publishLabel}
-                      publishIcon="newSite"
                       onPublish={write.confirmAsk}
                     />
                   ),

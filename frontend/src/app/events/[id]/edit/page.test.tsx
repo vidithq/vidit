@@ -152,7 +152,7 @@ function fillTheFloor() {
 /** Fill the floor, then publish (the first click arms, the second writes). */
 async function publishDetection() {
   fillTheFloor();
-  fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+  fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
   fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
 }
 
@@ -241,7 +241,7 @@ describe("the detection edit surface", () => {
     ).toBeInTheDocument();
     // The sticky actions come before the fields; no Cancel, and no bare Close.
     const rail = screen.getByRole("complementary", { name: "Actions" });
-    const submit = within(rail).getByRole("button", { name: "Publish" });
+    const submit = within(rail).getByRole("button", { name: "Publish geolocation" });
     expect(screen.queryByRole("link", { name: "Cancel" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     expect(follows(submit, document.getElementById("event-edit-form")!)).toBe(true);
@@ -273,7 +273,7 @@ describe("the detection edit surface", () => {
 
     const rail = screen.getByRole("complementary", { name: "Actions" });
     // The import left no conflict: Publish counts it, and not the title it holds.
-    const publish = within(rail).getByRole("button", { name: "Publish" });
+    const publish = within(rail).getByRole("button", { name: "Publish geolocation" });
     expect(publish).toHaveAccessibleDescription(/^\d+ missing: .*Conflict/);
     expect(publish).not.toHaveAccessibleDescription(/Title/);
   });
@@ -314,7 +314,7 @@ describe("the publish gate", () => {
     row = detectionFixture({ title: "", coords: null, proof: null });
     render(<EditEventPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
     expect(screen.getByText(/^Fill in the required fields/)).toHaveTextContent(
       "Title, Proof, Coordinates, Conflict."
     );
@@ -325,7 +325,7 @@ describe("the publish confirm", () => {
   it("arms the one button in place and writes on the second click", async () => {
     render(<EditEventPage />);
     fillTheFloor();
-    const button = screen.getByRole("button", { name: "Publish" });
+    const button = screen.getByRole("button", { name: "Publish geolocation" });
 
     fireEvent.click(button);
     expect(button).toHaveAccessibleName("Confirm");
@@ -351,7 +351,7 @@ describe("editing a published geolocation", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Publish version 2" })).toBeInTheDocument();
     // Neither detection verb belongs here: the row is not skippable, and its close is named for the row.
-    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish geolocation" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
   });
 
@@ -576,7 +576,7 @@ describe("editing an open request", () => {
     row = requestFixture();
   });
 
-  it("opens the one form with Publish, Publish changes and the close for its owner", () => {
+  it("opens the one form with Publish geolocation, Publish changes and the close for its owner", () => {
     render(<EditEventPage />);
 
     expect(
@@ -584,7 +584,7 @@ describe("editing an open request", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/no edit form/)).toBeNull();
     const rail = screen.getByRole("complementary", { name: "Actions" });
-    expect(within(rail).getByRole("button", { name: "Publish" })).toBeInTheDocument();
+    expect(within(rail).getByRole("button", { name: "Publish geolocation" })).toBeInTheDocument();
     expect(within(rail).getByRole("button", { name: "Publish changes" })).toBeInTheDocument();
     expect(within(rail).getByRole("button", { name: "Close this request" })).toBeInTheDocument();
     // A request is version 0: nothing to supersede yet.
@@ -605,7 +605,7 @@ describe("editing an open request", () => {
     render(<EditEventPage />);
 
     fillTheFloor();
-    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
     expect(saveVersionMock.mock.calls[0][1].version_no).toBe(0);
@@ -679,7 +679,7 @@ describe("editing an open request", () => {
     expect(
       screen.getByRole("heading", { name: "Geolocate request" })
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Publish" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish geolocation" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Publish changes" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close this request" })).toBeNull();
   });
@@ -702,14 +702,14 @@ describe("a state with no owner edit", () => {
 
     expect(screen.getByText(/no edit form/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Publish version 2" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish geolocation" })).toBeNull();
   });
 
   it("sends a visitor of someone else's detection to the event", () => {
     auth.user = VISITOR;
     render(<EditEventPage />);
 
-    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish geolocation" })).toBeNull();
     expect(screen.getByRole("link", { name: "View this event" })).toHaveAttribute(
       "href",
       "/events/d1"

@@ -8,7 +8,7 @@ import { runAtOneWidth } from "./support/wideViewport";
 /**
  * The one edit form: the owner's correction of a published geolocation, and the publish of a
  * request. The writes are the page's sticky actions, top right of the header: they stay pinned at
- * the top of the viewport while the fields scroll under them, and Publish counts the requirements
+ * the top of the viewport while the fields scroll under them, and Publish geolocation counts the requirements
  * it still misses.
  */
 test.describe("event edit", () => {
@@ -144,7 +144,7 @@ test.describe("event edit", () => {
     });
     await page.goto(`/events/${EVENT_ID}/edit`);
 
-    const publish = page.getByRole("button", { name: "Publish", exact: true });
+    const publish = page.getByRole("button", { name: "Publish geolocation", exact: true });
     await expectNarrowViewportLayout(page, publish);
     const rail = page.getByRole("complementary", { name: "Actions" });
     await rail.getByRole("button", { name: /^\d+ missing: / }).hover();

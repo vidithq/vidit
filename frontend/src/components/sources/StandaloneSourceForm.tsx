@@ -229,6 +229,14 @@ export function StandaloneSourceForm({
   };
 
   const busy = save.loading || remove.loading;
+  const nextVersion =
+    mode === "edit" &&
+    initial &&
+    initial.next_version_no !== initial.version_no &&
+    changesContent(draft, initial)
+      ? initial.next_version_no
+      : null;
+  const publishLabel = nextVersion ? `Publish version ${nextVersion}` : "Publish changes";
   const publishAction = usePublishAction({ check: () => true, write: () => {} });
 
   const stickyActions =
@@ -244,11 +252,11 @@ export function StandaloneSourceForm({
         buttons={[
           {
             action: publishAction,
-            label: "Publish changes",
+            label: publishLabel,
             busyLabel: PUBLISHING_LABEL,
             busy: save.loading,
             variant: "primary",
-            icon: "send",
+            icon: "publish",
             form: formId,
           },
         ]}
@@ -271,7 +279,7 @@ export function StandaloneSourceForm({
       />
     ) : (
       <Button
-        action="send"
+        action="publish"
         type="submit"
         form={formId}
         variant="primary"
@@ -428,7 +436,7 @@ export function StandaloneSourceForm({
                 Cancel
               </Button>
               <Button
-                action="send"
+                action="publish"
                 variant="secondary"
                 onClick={() => {
                   setPublishing(null);
@@ -438,7 +446,7 @@ export function StandaloneSourceForm({
                 Publish source only
               </Button>
               <Button
-                action="send"
+                action="publish"
                 variant="primary"
                 disabled={publishing.picked.length === 0}
                 onClick={publishWithEvents}

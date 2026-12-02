@@ -215,7 +215,7 @@ describe("DraftsPage review workspace", () => {
     );
     pickOption(/capture device$/, "Drone");
 
-    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
 
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));

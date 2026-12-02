@@ -93,7 +93,7 @@ export function publishEventButton(
     label,
     busyLabel: PUBLISHING_LABEL,
     variant: "primary",
-    icon: "geolocate",
+    icon: "publish",
   };
 }
 
@@ -108,7 +108,7 @@ export function requestWriteButton(
     label,
     busyLabel: PUBLISHING_LABEL,
     variant: "secondary",
-    icon: "request",
+    icon: "publish",
   };
 }
 

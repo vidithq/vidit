@@ -122,7 +122,7 @@ export function CaseDetailsForm({
   username: string;
   /** A line under the description (the create page). */
   hint?: string;
-  /** The verb: *Publish case*, *Publish changes*, *Publish and add*. */
+  /** The verb: *Publish case*, *Publish changes*. */
   submitLabel: string;
   onSubmit: (
     title: string,
@@ -227,7 +227,7 @@ export function CaseDetailsForm({
           busyLabel: PUBLISHING_LABEL,
           busy,
           variant: "primary",
-          icon: "newCase",
+          icon: "publish",
           form: formId,
           missing,
         },

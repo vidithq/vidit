@@ -162,7 +162,7 @@ describe("NewCasePage", () => {
       }),
     ).toBeInTheDocument();
     await fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Publish and add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
 
     // `?event=` rides the create like any added row (one refusal takes the whole act), then back to the event.
     await waitFor(() =>
@@ -257,7 +257,7 @@ describe("NewCasePage with a search selection", () => {
     expect(screen.getByText("1 event")).toBeInTheDocument();
 
     await fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Publish and add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c9"));
     expect(createCase).toHaveBeenCalledWith("March strikes", expect.any(String), ["e8"], []);
@@ -294,7 +294,7 @@ describe("NewCasePage with a search selection", () => {
     expect(screen.getByText("43 events")).toBeInTheDocument();
 
     await fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Publish and add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c9"));
     expect(createCase).toHaveBeenCalledWith("March strikes", expect.any(String), [], []);
@@ -308,7 +308,7 @@ describe("NewCasePage with a search selection", () => {
     );
     render(<NewCasePage />);
     await fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Publish and add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
 
     expect(
       await screen.findByText(/The case is published, but the geolocations were not added/),
@@ -319,7 +319,7 @@ describe("NewCasePage with a search selection", () => {
       added: 1,
       skipped: { already_in_case: 0, not_collectable: 0 },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Publish and add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c9"));
     expect(createCase).toHaveBeenCalledOnce();
   });

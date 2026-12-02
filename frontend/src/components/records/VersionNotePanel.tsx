@@ -1,4 +1,4 @@
-import { Button, type ButtonAction } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { CharCounter } from "@/components/ui/CharCounter";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { Input } from "@/components/ui/Input";
@@ -8,15 +8,12 @@ export function VersionNotePanel({
   note,
   setNote,
   publishLabel,
-  publishIcon,
   onPublish,
 }: {
   note: string;
   setNote: (note: string) => void;
   /** Omitted when the caller holds the publish buttons; Enter still publishes. */
   publishLabel?: string;
-  /** The icon of the publish button: the one the button that creates the same object has. */
-  publishIcon?: ButtonAction;
   onPublish: () => void;
 }) {
   return (
@@ -43,9 +40,9 @@ export function VersionNotePanel({
           autoFocus
         />
       </div>
-      {publishLabel && publishIcon && (
+      {publishLabel && (
         <div className="flex justify-end">
-          <Button action={publishIcon} variant="primary" onClick={onPublish}>
+          <Button action="publish" variant="primary" onClick={onPublish}>
             {publishLabel}
           </Button>
         </div>

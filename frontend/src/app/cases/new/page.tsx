@@ -128,9 +128,7 @@ function NewCasePageBody() {
       backFallback={origin}
       username={user.username}
       initialEvents={event ? [pickableFromDetail(event)] : (checked ?? [])}
-      submitLabel={
-        eventId || ((match || checked) && total > 0) ? "Publish and add" : "Publish case"
-      }
+      submitLabel="Publish case"
       hint="Say what the case holds. Items order themselves by event date, so there is no order to set."
       busy={create.loading}
       error={create.error}
