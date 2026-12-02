@@ -584,7 +584,7 @@ def test_edit_request_clears_the_occurred_date(db, author):
 
 
 def test_edit_request_cannot_unset_the_graphic_flag(db, author):
-    """A source's ``is_graphic`` only ratchets up, as on ``geolocate`` and ``save_version``;
+    """A source's ``is_graphic`` only ratchets up, as on ``geolocate`` and ``publish_version``;
     only ``PATCH /admin/events/{id}/moderation`` clears it."""
     request = _make_request(db, author=author)
     request.sources[0].is_graphic = True

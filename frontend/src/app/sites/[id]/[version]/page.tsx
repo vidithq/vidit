@@ -41,7 +41,7 @@ export default function SiteVersionPage() {
       stickyActions={<VersionSelector record={versioned} selected={number} />}
       headerSide={null}
     >
-      <VersionBanner record={versioned} version={version} verb={number === 1 ? "created" : "edited"} />
+      <VersionBanner record={versioned} version={version} verb={number === 1 ? "published" : "edited"} />
       {version.view && <SiteBody site={version.view} />}
     </PageShell>
   );

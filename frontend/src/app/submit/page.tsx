@@ -19,7 +19,6 @@ import { SubmitChooser } from "@/components/event-form/SubmitChooser";
 import { OsaImportCard } from "@/components/osa/OsaImportCard";
 import { EventFormShell, useEventForm } from "@/components/event-form/EventFormFields";
 import {
-  PUBLISHING_LABEL,
   PUBLISH_CONFIRM,
   PublishActions,
   REQUEST_CONFIRM,
@@ -154,7 +153,7 @@ function SubmitForm() {
       helpFromSm
       buttons={[
         publishEventButton(publication, "Publish geolocation"),
-        requestWriteButton(request, "Publish request", PUBLISHING_LABEL),
+        requestWriteButton(request, "Publish request"),
       ]}
     />
   );

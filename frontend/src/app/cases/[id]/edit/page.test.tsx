@@ -139,7 +139,7 @@ describe("EditCasePage", () => {
     fireEvent.change(screen.getByLabelText("Title"), {
       target: { value: "Kupiansk rail corridor, March" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
     // Both fields and source_ids ride every write atomically.
     await waitFor(() =>
@@ -177,7 +177,7 @@ describe("EditCasePage", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Add event" }));
     fireEvent.click(await screen.findByRole("option", { name: /^Strike on the depot/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c1"));
     // Details first, then only what moved: a write per row would flood a long shelf.
@@ -197,7 +197,7 @@ describe("EditCasePage", () => {
         name: "Remove Strike e1",
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
     await waitFor(() =>
       expect(screen.getByText("Nope.")).toBeInTheDocument(),
@@ -209,7 +209,7 @@ describe("EditCasePage", () => {
     vi.mocked(updateCase).mockRejectedValue(new Error("Title already used."));
 
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
     await waitFor(() =>
       expect(screen.getByText("Title already used.")).toBeInTheDocument(),

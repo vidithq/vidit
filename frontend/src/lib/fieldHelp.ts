@@ -53,7 +53,7 @@ export const FIELD_HELP = {
     label: "What is the capture device?",
   },
   graphic_content: {
-    text: "Blurs this source's file behind an age confirmation for viewers. Flag footage showing death, injury or human remains. Once a source is saved flagged, only an admin removes the flag: ask a moderator to review it.",
+    text: "Blurs this source's file behind an age confirmation for viewers. Flag footage showing death, injury or human remains. Once a source is published flagged, only an admin removes the flag: ask a moderator to review it.",
     label: "What does the graphic flag do?",
   },
   source_file: {

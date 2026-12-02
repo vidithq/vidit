@@ -1,6 +1,6 @@
 """HTTP-level concurrency on the publish of a request.
 
-``services/events.save_version`` takes the row lock first, then compares the posted
+``services/events.publish_version`` takes the row lock first, then compares the posted
 ``version_no`` with the re-read row, so the loser reads the post-lock version 1 and
 gets a clean ``409 version_mismatch``. The first test races two independent ``TestClient`` instances (own
 DB sessions, as in

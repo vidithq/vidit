@@ -21,7 +21,7 @@ test.describe("event edit", () => {
     await page.goto(`/events/${EVENT_ID}/edit`);
 
     const actions = page.getByRole("complementary", { name: "Actions" });
-    const save = actions.getByRole("button", { name: "Save version 2" });
+    const save = actions.getByRole("button", { name: "Publish version 2" });
     await expectNarrowViewportLayout(page, save);
     // A version needs the publish floor too, but only a publish counts it.
     await expect(actions.getByRole("button", { name: /missing/ })).toHaveCount(0);
@@ -63,11 +63,11 @@ test.describe("event edit", () => {
     await effect.click();
     await page.getByRole("option", { name: "Destruction" }).click();
     await expect(
-      page.getByRole("complementary", { name: "Actions" }).getByRole("button", { name: "Save", exact: true }),
+      page.getByRole("complementary", { name: "Actions" }).getByRole("button", { name: "Publish changes", exact: true }),
     ).toBeVisible();
   });
 
-  test("asks for the version note in a panel on the save, inside a narrow column", async ({ page }) => {
+  test("asks for the version note in a panel on the publish, inside a narrow column", async ({ page }) => {
     // A proof image completes the floor, so the save goes on to ask for the note.
     await answerWith(page, `/events/${EVENT_ID}`, {
       ...EVENT,
@@ -77,7 +77,7 @@ test.describe("event edit", () => {
     await page.getByLabel("Title", { exact: true }).fill("Corrected title");
     const save = page
       .getByRole("complementary", { name: "Actions" })
-      .getByRole("button", { name: "Save version 2" });
+      .getByRole("button", { name: "Publish version 2" });
     await save.click();
 
     const panel = page.getByRole("dialog", { name: "Version note" });
@@ -91,7 +91,7 @@ test.describe("event edit", () => {
     await expect(panel).toHaveCount(0);
     // Escape writes nothing: the save is there to click again. Focus returning to it is the unit
     // test's to check.
-    await expect(save).toHaveAccessibleName("Save version 2");
+    await expect(save).toHaveAccessibleName("Publish version 2");
   });
 
   test("puts the actions top right, over the location and the details, on a wide screen", async ({
@@ -102,7 +102,7 @@ test.describe("event edit", () => {
     await page.goto(`/events/${EVENT_ID}/edit`);
 
     const rail = page.getByRole("complementary", { name: "Actions" });
-    await expect(rail.getByRole("button", { name: "Save version 2" })).toBeVisible();
+    await expect(rail.getByRole("button", { name: "Publish version 2" })).toBeVisible();
     const box = async (name: string) =>
       (await page.getByRole("heading", { name: new RegExp(`^${name}`) }).boundingBox())!;
     const railBox = (await rail.boundingBox())!;
@@ -129,7 +129,7 @@ test.describe("event edit", () => {
     const pinned = (await rail.boundingBox())!;
     expect(pinned.y).toBeGreaterThanOrEqual(0);
     expect(Math.abs(pinned.x - railBox.x)).toBeLessThanOrEqual(1);
-    await expect(rail.getByRole("button", { name: "Save version 2" })).toBeInViewport({ ratio: 1 });
+    await expect(rail.getByRole("button", { name: "Publish version 2" })).toBeInViewport({ ratio: 1 });
   });
 
   test("shows a request's missing count on hover, inside the phone layout", async ({ page }) => {

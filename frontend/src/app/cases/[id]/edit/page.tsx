@@ -22,9 +22,9 @@ import {
 import { profileHref } from "@/lib/routes";
 
 /**
- * Owner edit of one case, using the create page's form. The save writes details and collected
+ * Owner edit of one case, using the create page's form. The publish writes details and collected
  * sources atomically through `PATCH /cases/{id}`, then writes the event difference through the
- * idempotent membership routes. Deleting the case lives beside Save and Cancel here. A non-owner
+ * idempotent membership routes. Deleting the case lives beside Publish changes and Cancel here. A non-owner
  * gets the refusal before the form.
  */
 export default function EditCasePage() {
@@ -60,7 +60,7 @@ export default function EditCasePage() {
       }
     },
     {
-      fallback: "Failed to save the case",
+      fallback: "Failed to publish the case",
       onSuccess: () => router.push(caseHref(id)),
     },
   );
@@ -104,8 +104,7 @@ export default function EditCasePage() {
       initialDescription={caseRecord.description}
       initialEvents={items}
       initialSources={caseRecord.sources ?? []}
-      submitLabel="Save"
-      submitAction="save"
+      submitLabel="Publish changes"
       busy={save.loading}
       deleteBusy={remove.loading}
       onDelete={() => {

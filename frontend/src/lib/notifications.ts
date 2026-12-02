@@ -179,7 +179,7 @@ export function describeNotification(n: Notification): { text: string; href: str
     // The four kinds below name an organization when the approval or the request is one.
     case "re_approve_requested":
       return {
-        text: `${actor} saved a new version of a geolocation ${n.organization ? organization : "you"} approved: ${title}`,
+        text: `${actor} published a new version of a geolocation ${n.organization ? organization : "you"} approved: ${title}`,
         href: toEvent,
       };
     case "approval_received":

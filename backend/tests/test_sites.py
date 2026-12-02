@@ -969,7 +969,7 @@ def test_erasing_the_owner_takes_the_site_and_sweeps_its_source_files(db, make_u
     assert db.query(Source).filter(Source.site_id == site["id"]).count() == 0
 
 
-def test_save_version_batch_locks_added_upload_ids_in_sorted_order(make_user, monkeypatch):
+def test_publish_version_batch_locks_added_upload_ids_in_sorted_order(make_user, monkeypatch):
     from app.services import uploads as uploads_service
 
     owner = make_user("site")

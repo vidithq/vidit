@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/Button";
+import { Button, type ButtonAction } from "@/components/ui/Button";
 import { CharCounter } from "@/components/ui/CharCounter";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { Input } from "@/components/ui/Input";
@@ -7,14 +7,17 @@ import { VERSION_NOTE_MAX_LEN } from "@/lib/api-constants";
 export function VersionNotePanel({
   note,
   setNote,
-  saveLabel,
-  onSave,
+  publishLabel,
+  publishIcon,
+  onPublish,
 }: {
   note: string;
   setNote: (note: string) => void;
-  /** Omitted when the caller holds the save buttons; Enter still saves. */
-  saveLabel?: string;
-  onSave: () => void;
+  /** Omitted when the caller holds the publish buttons; Enter still publishes. */
+  publishLabel?: string;
+  /** The icon of the publish button: the one the button that creates the same object has. */
+  publishIcon?: ButtonAction;
+  onPublish: () => void;
 }) {
   return (
     <>
@@ -34,16 +37,16 @@ export function VersionNotePanel({
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
             e.preventDefault();
-            onSave();
+            onPublish();
           }}
           placeholder="What changed, and why"
           autoFocus
         />
       </div>
-      {saveLabel && (
+      {publishLabel && publishIcon && (
         <div className="flex justify-end">
-          <Button action="save" variant="primary" onClick={onSave}>
-            {saveLabel}
+          <Button action={publishIcon} variant="primary" onClick={onPublish}>
+            {publishLabel}
           </Button>
         </div>
       )}

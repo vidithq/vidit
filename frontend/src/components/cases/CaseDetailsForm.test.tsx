@@ -45,8 +45,7 @@ async function renderForm(props: Record<string, unknown> = {}) {
       owner={{ username: "ana", avatar_url: null }}
       backFallback="/profile/ana"
       username="ana"
-      submitLabel="Create case"
-      submitAction="newCase"
+      submitLabel="Publish case"
       onSubmit={onSubmit}
       onCancel={onCancel}
       {...props}
@@ -59,7 +58,7 @@ async function renderForm(props: Record<string, unknown> = {}) {
 const titleField = () => screen.getByLabelText("Title");
 const descriptionField = () =>
   screen.getByRole("textbox", { name: "Description" });
-const submit = () => screen.getByRole("button", { name: "Create case" });
+const submit = () => screen.getByRole("button", { name: "Publish case" });
 
 function fill(title: string, description: string) {
   fireEvent.change(titleField(), { target: { value: title } });

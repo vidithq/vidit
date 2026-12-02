@@ -171,17 +171,17 @@ function follows(earlier: Element, later: Element): boolean {
   return !!(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
 
-/** Save a version: the first click opens the note panel on the button, whose save writes. */
+/** Publish a version: the first click opens the note panel on the button, whose publish writes. */
 function saveNewVersion(note?: string) {
   const rail = screen.getByRole("complementary", { name: "Actions" });
-  fireEvent.click(within(rail).getByRole("button", { name: "Save version 2" }));
+  fireEvent.click(within(rail).getByRole("button", { name: "Publish version 2" }));
   const panel = screen.getByRole("dialog", { name: "Version note" });
   if (note !== undefined) {
     fireEvent.change(within(panel).getByRole("textbox", { name: "Version note" }), {
       target: { value: note },
     });
   }
-  fireEvent.click(within(panel).getByRole("button", { name: "Save version 2" }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Publish version 2" }));
 }
 
 /** Close the row on screen: the red close button, then the reason dialog. */
@@ -349,7 +349,7 @@ describe("editing a published geolocation", () => {
     expect(
       screen.getByRole("heading", { name: "Edit geolocation" })
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save version 2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish version 2" })).toBeInTheDocument();
     // Neither detection verb belongs here: the row is not skippable, and its close is named for the row.
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
@@ -359,7 +359,7 @@ describe("editing a published geolocation", () => {
     render(<EditEventPage />);
 
     const rail = screen.getByRole("complementary", { name: "Actions" });
-    const save = within(rail).getByRole("button", { name: "Save version 2" });
+    const save = within(rail).getByRole("button", { name: "Publish version 2" });
     const close = within(rail).getByRole("button", { name: "Close this geolocation" });
     expect(follows(save, close)).toBe(true);
     // The note is asked for at save time, never in the page.
@@ -483,7 +483,7 @@ describe("editing a published geolocation", () => {
 
     // The form posts the whole editable state, so an untouched save would mint a version with no
     // changed fields: the first click refuses it before asking for a note.
-    fireEvent.click(screen.getByRole("button", { name: "Save version 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
 
     expect(
       await screen.findByText("Nothing changed since version 1.")
@@ -499,13 +499,13 @@ describe("editing a published geolocation", () => {
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
   });
 
-  it("saves a change to the Linked sites alone with Save, filing no version", async () => {
+  it("saves a change to the Linked sites alone with Publish changes, filing no version", async () => {
     siteLinks = [{ site: DEPOT, effect: "damage", linked_at: "2026-06-03T00:00:00Z" }];
     render(<EditEventPage />);
 
     expect(screen.getByRole("heading", { name: /^Linked sites/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove Depot" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
     await waitFor(() => expect(push).toHaveBeenCalled());
     expect(linkWrites()).toEqual([["/events/d1/site-links/s1", "DELETE", undefined]]);
@@ -517,12 +517,12 @@ describe("editing a published geolocation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Linked sites" }));
     fireEvent.click(await screen.findByRole("button", { name: /Bravo/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
     expect(linkWrites()).toEqual([]);
     expect(screen.getByRole("heading", { name: /^Linked sites/ })).toHaveClass(FORM_INVALID_LABEL);
 
     pickOption("Effect at Bravo", "Destruction");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
     await waitFor(() => expect(push).toHaveBeenCalled());
     expect(linkWrites()).toEqual([
@@ -537,7 +537,7 @@ describe("editing a published geolocation", () => {
       target: { value: "Corrected title" },
     });
     const save = within(screen.getByRole("complementary", { name: "Actions" })).getByRole("button", {
-      name: "Save version 2",
+      name: "Publish version 2",
     });
 
     fireEvent.click(save);
@@ -563,7 +563,7 @@ describe("editing a published geolocation", () => {
     row = publishedFixture({ conflicts: [] });
     render(<EditEventPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Save version 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
     expect(await screen.findByText(/^Fill in the required fields/)).toHaveTextContent("Conflict");
     expect(screen.queryByText("Nothing changed since version 1.")).toBeNull();
     expect(saveVersionMock).not.toHaveBeenCalled();
@@ -576,7 +576,7 @@ describe("editing an open request", () => {
     row = requestFixture();
   });
 
-  it("opens the one form with Publish, Save request and the close for its owner", () => {
+  it("opens the one form with Publish, Publish changes and the close for its owner", () => {
     render(<EditEventPage />);
 
     expect(
@@ -585,10 +585,10 @@ describe("editing an open request", () => {
     expect(screen.queryByText(/no edit form/)).toBeNull();
     const rail = screen.getByRole("complementary", { name: "Actions" });
     expect(within(rail).getByRole("button", { name: "Publish" })).toBeInTheDocument();
-    expect(within(rail).getByRole("button", { name: "Save request" })).toBeInTheDocument();
+    expect(within(rail).getByRole("button", { name: "Publish changes" })).toBeInTheDocument();
     expect(within(rail).getByRole("button", { name: "Close this request" })).toBeInTheDocument();
     // A request is version 0: nothing to supersede yet.
-    expect(screen.queryByRole("button", { name: /Save version/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Publish version/ })).toBeNull();
   });
 
   it("offers no Linked sites, since only a published event links to a site", () => {
@@ -642,7 +642,7 @@ describe("editing an open request", () => {
       target: { value: "Corrected ask" },
     });
     // No arming step and no version: the edit overwrites the question.
-    fireEvent.click(screen.getByRole("button", { name: "Save request" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
     await waitFor(() => expect(updateRequestMock).toHaveBeenCalledTimes(1));
     expect(updateRequestMock.mock.calls[0][0]).toBe("d1");
     expect(updateRequestMock.mock.calls[0][1]).toMatchObject({
@@ -657,7 +657,7 @@ describe("editing an open request", () => {
   it("saves a request whose source has no capture device", async () => {
     render(<EditEventPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Save request" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
     await waitFor(() => expect(updateRequestMock).toHaveBeenCalledTimes(1));
     expect(updateRequestMock.mock.calls[0][1].sources[0].capture_device).toBeNull();
   });
@@ -680,7 +680,7 @@ describe("editing an open request", () => {
       screen.getByRole("heading", { name: "Geolocate request" })
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Publish" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save request" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish changes" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close this request" })).toBeNull();
   });
 
@@ -690,7 +690,7 @@ describe("editing an open request", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
       target: { value: "  " },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save request" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
     expect(updateRequestMock).not.toHaveBeenCalled();
   });
 });
@@ -701,7 +701,7 @@ describe("a state with no owner edit", () => {
     render(<EditEventPage />);
 
     expect(screen.getByText(/no edit form/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save version 2" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish version 2" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
   });
 

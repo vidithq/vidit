@@ -137,7 +137,7 @@ test.describe("case create page", () => {
 
     await expectNarrowViewportLayout(
       page,
-      page.getByRole("button", { name: "Create case" }),
+      page.getByRole("button", { name: "Publish case" }),
     );
   });
 });
@@ -146,7 +146,7 @@ test.describe("case create page", () => {
  * The owner's edit page for that case.
  *
  * It is the same form over a case that exists: the title field, the
- * description editor, the picker holding what the case holds, and Cancel, Save,
+ * description editor, the picker holding what the case holds, and Cancel, Publish changes,
  * and Delete pinned in the page's actions above all three cards, which is the
  * shape that breaks on a phone when a field is laid out narrower than the
  * column or renders under the 16px mobile Safari zooms on. The owner is the
@@ -164,15 +164,15 @@ test.describe("case edit page", () => {
     ).toBeVisible();
     await expect(page.getByLabel("Title", { exact: true })).toHaveValue(CASE.title);
 
-    // The save is what the reader came here to press, and the fields above it,
+    // The publish is what the reader came here to press, and the fields above it,
     // the two text ones and the add block's search box, are what the shared
     // checks measure.
     await expectNarrowViewportLayout(
       page,
-      page.getByRole("button", { name: "Save" }),
+      page.getByRole("button", { name: "Publish changes" }),
     );
 
-    // Cancel and Delete sit beside Save in the page's sticky actions.
+    // Cancel and Delete sit beside Publish changes in the page's sticky actions.
     await expectControlInsideViewport(
       page,
       page.getByRole("button", { name: "Cancel" }),

@@ -35,7 +35,7 @@ const SAVED: StandaloneSourceDetail = {
   matching_copies: [],
   versions: [{ id: "src-new", version_no: 1, updated_at: "2026-05-09T08:00:00Z", event_citation_count: 0 }],
   next_version_no: 1,
-  movable_events: [],
+  citing_events: [],
 };
 
 beforeEach(() => {
@@ -121,7 +121,7 @@ describe("StandaloneSourceForm", () => {
     fireEvent.change(screen.getByLabelText("Source link 1"), {
       target: { value: "https://t.me/channel/99" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
     expect(apiFetch).toHaveBeenCalledWith(
@@ -171,14 +171,41 @@ describe("StandaloneSourceForm", () => {
   });
 
   describe("when published events cite the source", () => {
+    const citing = (
+      id: string,
+      title: string,
+      overrides: Partial<StandaloneSourceDetail["citing_events"][number]> = {},
+    ): StandaloneSourceDetail["citing_events"][number] => ({
+      id,
+      title,
+      coords: null,
+      occurred_date: null,
+      is_graphic: false,
+      status: "geolocated",
+      before_closed_status: null,
+      requested_at: null,
+      owner: { id: "u1", username: "ana", avatar_url: null },
+      geolocators: [],
+      media: null,
+      tags: [],
+      conflicts: [],
+      cited_version_no: 1,
+      approval_count: 0,
+      ...overrides,
+    });
+
     const CITED: StandaloneSourceDetail = {
       ...SAVED,
       role: null,
       version_no: 2,
       next_version_no: 3,
-      movable_events: [
-        { id: "ev-1", title: "Strike on the depot", occurred_date: "2026-06-01", approval_count: 2 },
-        { id: "ev-2", title: "Fire at the port", occurred_date: null, approval_count: 0 },
+      citing_events: [
+        citing("ev-1", "Strike on the depot", {
+          occurred_date: "2026-06-01",
+          approval_count: 2,
+          cited_version_no: 2,
+        }),
+        citing("ev-2", "Fire at the port"),
       ],
     };
 
@@ -187,51 +214,67 @@ describe("StandaloneSourceForm", () => {
       return JSON.parse(call![1].body as string);
     };
 
-    it("asks which events move before a save that creates a version", async () => {
+    it("asks which events to publish to before an edit that creates a version", async () => {
       render(<StandaloneSourceForm mode="edit" initial={CITED} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
-      const dialog = screen.getByRole("dialog", { name: "This change creates version 3" });
+      const dialog = screen.getByRole("dialog", { name: "Publish to your events too?" });
       expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", expect.anything());
-      expect(within(dialog).getByRole("switch", { name: "Strike on the depot" })).toBeChecked();
-      expect(within(dialog).getByText("1 Jun 2026 · approved by 2")).toBeInTheDocument();
-      fireEvent.click(within(dialog).getByRole("switch", { name: "Fire at the port" }));
+      expect(
+        within(dialog).getByRole("switch", { name: "Include Strike on the depot" }),
+      ).toBeChecked();
+      expect(within(dialog).getByText(/Cites version 2/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Approved by 2/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Cites version 1/)).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole("switch", { name: "Include Fire at the port" }));
 
-      fireEvent.click(within(dialog).getByRole("button", { name: "Save and move 1 event" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Publish source and 1 event" }));
       expect(within(dialog).getByText("Add a version note.")).toBeInTheDocument();
 
       fireEvent.change(within(dialog).getByLabelText("Version note"), {
         target: { value: "Fixed the title" },
       });
-      fireEvent.click(within(dialog).getByRole("button", { name: "Save and move 1 event" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Publish source and 1 event" }));
 
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
       expect(patchBody()).toMatchObject({
         title: "Corrected",
-        move_event_ids: ["ev-1"],
+        publish_event_ids: ["ev-1"],
         version_note: "Fixed the title",
       });
     });
 
-    it("saves without moving, and disables the move once no event is picked", async () => {
+    it("toggles an event from its whole row", () => {
       render(<StandaloneSourceForm mode="edit" initial={CITED} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
       const dialog = screen.getByRole("dialog");
-      fireEvent.click(within(dialog).getByRole("switch", { name: "Strike on the depot" }));
-      fireEvent.click(within(dialog).getByRole("switch", { name: "Fire at the port" }));
-      expect(within(dialog).getByRole("button", { name: "Save and move 0 events" })).toBeDisabled();
-      fireEvent.click(within(dialog).getByRole("button", { name: "Save without moving" }));
-
-      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
-      expect(patchBody()).not.toHaveProperty("move_event_ids");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Include Fire at the port" }));
+      expect(within(dialog).getByRole("switch", { name: "Include Fire at the port" })).not.toBeChecked();
     });
 
-    it("saves at once when the content stays the same", async () => {
+    it("publishes the source only, and disables the events button once none is picked", async () => {
       render(<StandaloneSourceForm mode="edit" initial={CITED} />);
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+
+      const dialog = screen.getByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("switch", { name: "Include Strike on the depot" }));
+      fireEvent.click(within(dialog).getByRole("switch", { name: "Include Fire at the port" }));
+      expect(
+        within(dialog).getByRole("button", { name: "Publish source and 0 events" }),
+      ).toBeDisabled();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Publish source only" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(patchBody()).not.toHaveProperty("publish_event_ids");
+    });
+
+    it("publishes at once when the content stays the same", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
       expect(screen.queryByRole("dialog")).toBeNull();

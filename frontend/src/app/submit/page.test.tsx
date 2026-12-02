@@ -223,13 +223,13 @@ describe("the request intent on /submit?mode=single&intent=request", () => {
 });
 
 describe("the submit chooser", () => {
-  it("groups Import before Create and links all eight paths", () => {
+  it("groups Import before New and links all eight paths", () => {
     navState.search = "";
     render(<SubmitPage />);
 
     const group = screen.getByRole("group", { name: "Submission mode" });
     expect(within(group).getByRole("region", { name: "Import" })).toBeInTheDocument();
-    expect(within(group).getByRole("region", { name: "Create" })).toBeInTheDocument();
+    expect(within(group).getByRole("region", { name: "New" })).toBeInTheDocument();
 
     const tiles = within(group).getAllByRole("link");
     expect(tiles.map((tile) => [tile.querySelector("h3")?.textContent, tile.getAttribute("href")])).toEqual([

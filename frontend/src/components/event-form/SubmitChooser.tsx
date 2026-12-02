@@ -279,7 +279,7 @@ const CREATE_PATHS = [
 
 const GRID_CLASS = "grid gap-2 sm:auto-rows-fr sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 lg:gap-6";
 
-/** The `/submit` chooser: Import first, then Create, in a 3-column grid from `lg` up. */
+/** The `/submit` chooser: Import first, then New, in a 3-column grid from `lg` up. */
 export function SubmitChooser() {
   return (
     <div role="group" aria-label="Submission mode" className="space-y-8">
@@ -291,8 +291,8 @@ export function SubmitChooser() {
           ))}
         </div>
       </section>
-      <section aria-label="Create" className="space-y-3">
-        <SectionEyebrow title="Create" margin="none" />
+      <section aria-label="New" className="space-y-3">
+        <SectionEyebrow title="New" margin="none" />
         <div className={GRID_CLASS}>
           {CREATE_PATHS.map((path) => (
             <IconTile key={path.title} {...path} />

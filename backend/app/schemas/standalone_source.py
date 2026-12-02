@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import (
@@ -64,9 +64,9 @@ class StandaloneSourceUpdate(BaseModel):
     upload_id: uuid.UUID | None = None
     remove_media: bool = False
     # Published events of yours that cite an earlier version of this source once the write is
-    # applied: each moves to the current version and files an event version with
-    # ``version_note``, which is then required.
-    move_event_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    # applied: each gets the current version and files an event version with ``version_note``,
+    # which is then required.
+    publish_event_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     version_note: str | None = Field(None, max_length=VERSION_NOTE_MAX_LENGTH)
 
     _blank_note_is_none = field_validator("version_note")(blank_is_none)
@@ -126,13 +126,12 @@ class SourceVersionRead(BaseModel):
     event_citation_count: int
 
 
-class MovableEventRead(BaseModel):
+class CitingEventRead(EventList):
     """A published event of the source's owner that cites the source, which a source edit can
-    move to the current version (``StandaloneSourceUpdate.move_event_ids``)."""
+    publish a new version of (``StandaloneSourceUpdate.publish_event_ids``)."""
 
-    id: uuid.UUID
-    title: str
-    occurred_date: date | None
+    # The version of the source the event cites before the edit.
+    cited_version_no: int
     # Approvals of the event's live version.
     approval_count: int
 
@@ -151,7 +150,7 @@ class StandaloneSourceDetail(StandaloneSourceListItem):
     # cites the head, else ``version_no``.
     next_version_no: int
     # Empty unless the reader can edit the source.
-    movable_events: list[MovableEventRead]
+    citing_events: list[CitingEventRead]
 
 
 class SourceProbeRequest(BaseModel):

@@ -129,7 +129,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 | `lib/events.ts::batchCompletionBlockers` | `events/readiness.py::detection_ready_predicate` | queue labels a row ready that the server refuses |
 | `lib/events.ts::missingEventFields`, `missingEventRequestFields` | `events/sources.py::check_publish_floor`, `events/sources.py::_clean_links`, `events/form.py::_require_conflict`, `_require_proof_image` | form calls a submission ready that the server refuses, or blocks one it accepts |
 | `lib/events.ts::changedFields`, `hasVersionChanges` (`EventSnapshotRead` + `COMPARED_VERSION_FIELDS`) | `versions.COMPARED_FIELDS`, `events/sources.comparable` | version pages or no-change checks disagree with the server |
-| `components/sources/StandaloneSourceForm.tsx::changesContent` (`sourcesChanged` without `is_graphic`) | `events/sources.py::SourceContent` | source edit form saves a new version without offering the move, or offers it for a save that creates none |
+| `components/sources/StandaloneSourceForm.tsx::changesContent` (`sourcesChanged` without `is_graphic`) | `events/sources.py::SourceContent` | source edit form publishes a new version without offering to publish to the citing events, or offers it for a publish that creates none |
 | `lib/proofHtml.ts::htmlText` | `sanitize.html_text` | description counter disagrees with the server cap |
 | `lib/proofHtml.ts::proofImageSrcs`, `proofHasImage` | `sanitize.extract_image_srcs`, `events/form.py::_require_proof_image` | form calls a proof ready that the server refuses |
 | `lib/sites.ts::siteSourceMissing` | `schemas/site.SiteSourceCreate` (capture time not in future, link required) | site forms accept a value the API refuses |

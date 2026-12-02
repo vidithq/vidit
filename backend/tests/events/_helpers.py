@@ -230,7 +230,7 @@ def version_form(
     return payload
 
 
-def save_version(geo_id: Any, user: User, *, data: dict[str, Any] | None = None, **kwargs: Any):
+def publish_version(geo_id: Any, user: User, *, data: dict[str, Any] | None = None, **kwargs: Any):
     if data is not None:
         kwargs["json"] = data
     return client.post(

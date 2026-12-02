@@ -157,7 +157,7 @@ export function useSiteActions({
         key="edit"
         href={siteEditHref(site.id)}
         label="Edit"
-        title="Edit (saves a new version)"
+        title="Edit (publishes a new version)"
         icon={<SquarePen size={14} />}
       />
     ),

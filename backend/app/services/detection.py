@@ -661,7 +661,7 @@ def _upsert_one(
     """
     media_resolution = _resolve_media(detection, fetch_media, media_cache)
     resolved = media_resolution.items
-    # Re-read under a lock and re-run the matrix, as ``events.save_version`` does: the owner may
+    # Re-read under a lock and re-run the matrix, as ``events.publish_version`` does: the owner may
     # have published, rejected or been taken down since the unlocked read.
     lock_event(db, row.id)
     if _row_disposition(row) != "upsert":

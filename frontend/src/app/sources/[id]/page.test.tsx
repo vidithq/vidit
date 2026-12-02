@@ -47,7 +47,7 @@ function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSour
     cited_cases: [],
     versions: [{ id: "src-1", version_no: 1, updated_at: "2026-05-09T08:00:00Z", event_citation_count: 0 }],
     next_version_no: 1,
-    movable_events: [],
+    citing_events: [],
     matching_copies: [
       {
         id: "src-2",

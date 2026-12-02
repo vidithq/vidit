@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 
-import { sourceItem } from "@/components/items";
+import { eventItem, sourceItem } from "@/components/items";
 import {
   PublishActions,
-  SAVING_LABEL,
+  PUBLISHING_LABEL,
   usePublishAction,
 } from "@/components/records/PublishActions";
 import { TitleField } from "@/components/records/TitleField";
@@ -21,7 +21,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { Item } from "@/components/ui/Item";
 import { PageShell } from "@/components/ui/PageShell";
-import { ToggleRow } from "@/components/ui/ToggleRow";
+import { Switch } from "@/components/ui/Switch";
 import { WARNING_CALLOUT } from "@/components/ui/styles";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
@@ -53,10 +53,8 @@ import type { Tag } from "@/types";
 
 const PROBE_DEBOUNCE_MS = 450;
 
-type MovableEvent = StandaloneSourceDetail["movable_events"][number];
-
-/** The events a save can move to the current version, as the move dialog holds them. */
-interface MoveChoice {
+/** The events an edit can publish a new version of, as the dialog holds them. */
+interface PublishChoice {
   picked: string[];
   note: string;
   noteMissing: boolean;
@@ -68,14 +66,6 @@ function changesContent(draft: SourceDraft, initial: StandaloneSourceDetail): bo
   return sourcesChanged([initial], [{ ...draft, isGraphic: initial.is_graphic }]);
 }
 
-function movableDescription(event: MovableEvent): string {
-  return [
-    event.occurred_date ? formatDate(event.occurred_date) : null,
-    event.approval_count > 0 ? `approved by ${event.approval_count}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
 
 function isProbeableUrl(url: string): boolean {
   try {
@@ -163,20 +153,20 @@ export function StandaloneSourceForm({
   const duplicateMatches =
     mode === "create" && probeResult.key === probeKey ? probeResult.matches : [];
 
-  const [moving, setMoving] = useState<MoveChoice | null>(null);
+  const [publishing, setPublishing] = useState<PublishChoice | null>(null);
 
-  const save = useMutation<StandaloneSourceDetail, [move?: { ids: string[]; note: string }]>(
-    (move) => {
+  const save = useMutation<StandaloneSourceDetail, [events?: { ids: string[]; note: string }]>(
+    (events) => {
       if (mode === "edit" && initial) {
         return updateStandaloneSource(initial.id, {
           ...standaloneUpdatePayload(draft, initial),
-          ...(move && { move_event_ids: move.ids, version_note: move.note }),
+          ...(events && { publish_event_ids: events.ids, version_note: events.note }),
         });
       }
       return createStandaloneSource(standaloneCreatePayload(draft));
     },
     {
-      fallback: mode === "edit" ? "Failed to save the source." : "Failed to publish the source.",
+      fallback: mode === "edit" ? "Failed to publish the changes." : "Failed to publish the source.",
       onError: sourceWriteError,
       onSuccess: (saved) => router.push(sourceHref(saved.id)),
     },
@@ -215,11 +205,11 @@ export function StandaloneSourceForm({
     if (
       mode === "edit" &&
       initial &&
-      initial.movable_events.length > 0 &&
+      initial.citing_events.length > 0 &&
       changesContent(draft, initial)
     ) {
-      setMoving({
-        picked: initial.movable_events.map((event) => event.id),
+      setPublishing({
+        picked: initial.citing_events.map((event) => event.id),
         note: "",
         noteMissing: false,
       });
@@ -228,18 +218,18 @@ export function StandaloneSourceForm({
     void save.run();
   };
 
-  const saveAndMove = () => {
-    if (!moving || moving.picked.length === 0) return;
-    if (moving.note.trim() === "") {
-      setMoving({ ...moving, noteMissing: true });
+  const publishWithEvents = () => {
+    if (!publishing || publishing.picked.length === 0) return;
+    if (publishing.note.trim() === "") {
+      setPublishing({ ...publishing, noteMissing: true });
       return;
     }
-    setMoving(null);
-    void save.run({ ids: moving.picked, note: moving.note });
+    setPublishing(null);
+    void save.run({ ids: publishing.picked, note: publishing.note });
   };
 
   const busy = save.loading || remove.loading;
-  const saveAction = usePublishAction({ check: () => true, write: () => {} });
+  const publishAction = usePublishAction({ check: () => true, write: () => {} });
 
   const stickyActions =
     mode === "edit" && initial ? (
@@ -253,12 +243,12 @@ export function StandaloneSourceForm({
         }
         buttons={[
           {
-            action: saveAction,
-            label: "Save",
-            busyLabel: SAVING_LABEL,
+            action: publishAction,
+            label: "Publish changes",
+            busyLabel: PUBLISHING_LABEL,
             busy: save.loading,
             variant: "primary",
-            icon: "save",
+            icon: "send",
             form: formId,
           },
         ]}
@@ -339,7 +329,7 @@ export function StandaloneSourceForm({
                       : `You already have ${duplicateMatches.length} matching sources`}
                   </h2>
                   <p className="text-xs text-amber-200/80">
-                    Check before publishing. Saving is not blocked.
+                    Check before publishing. Publishing is not blocked.
                   </p>
                 </div>
               </header>
@@ -386,61 +376,73 @@ export function StandaloneSourceForm({
             invalid={{ link: linkInvalid }}
           />
         </form>
-        {moving && initial && (
+        {publishing && initial && (
           <Dialog
-            title={`This change creates version ${initial.next_version_no}`}
-            onClose={() => setMoving(null)}
+            title="Publish to your events too?"
+            onClose={() => setPublishing(null)}
             showClose={false}
-            className="space-y-4"
+            className="w-[min(34rem,calc(100vw-3rem))] space-y-4"
           >
-            <p className="text-neutral-300">Your published events that cite an earlier version:</p>
-            <div className="divide-y divide-neutral-800">
-              {initial.movable_events.map((event) => (
-                <ToggleRow
-                  key={event.id}
-                  variant="setting"
-                  label={event.title}
-                  description={movableDescription(event)}
-                  on={moving.picked.includes(event.id)}
-                  onToggle={() =>
-                    setMoving({
-                      ...moving,
-                      picked: moving.picked.includes(event.id)
-                        ? moving.picked.filter((id) => id !== event.id)
-                        : [...moving.picked, event.id],
-                    })
-                  }
-                  className="py-2"
-                />
-              ))}
+            <p className="text-neutral-300">
+              These published events cite this source. Each event you include gets a new version
+              with the edited source, which asks for a new approval.
+            </p>
+            <div className="space-y-2">
+              {initial.citing_events.map((event) => {
+                const picked = publishing.picked.includes(event.id);
+                const toggle = () =>
+                  setPublishing({
+                    ...publishing,
+                    picked: picked
+                      ? publishing.picked.filter((id) => id !== event.id)
+                      : [...publishing.picked, event.id],
+                  });
+                return (
+                  <Item
+                    key={event.id}
+                    variant="list"
+                    {...eventItem(event)}
+                    extra={[
+                      `Cites version ${event.cited_version_no}`,
+                      ...(event.approval_count > 0 ? [`Approved by ${event.approval_count}`] : []),
+                    ]}
+                    actions={
+                      <Switch on={picked} onToggle={toggle} aria-label={`Include ${event.title}`} />
+                    }
+                    onSelect={toggle}
+                    selectLabel={`Include ${event.title}`}
+                    selected={picked}
+                  />
+                );
+              })}
             </div>
             <VersionNotePanel
-              note={moving.note}
-              setNote={(note) => setMoving({ ...moving, note, noteMissing: false })}
-              onSave={saveAndMove}
+              note={publishing.note}
+              setNote={(note) => setPublishing({ ...publishing, note, noteMissing: false })}
+              onPublish={publishWithEvents}
             />
-            {moving.noteMissing && <FieldError alert>Add a version note.</FieldError>}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button action="cancel" variant="ghost" onClick={() => setMoving(null)}>
+            {publishing.noteMissing && <FieldError alert>Add a version note.</FieldError>}
+            <div className="flex justify-end gap-2">
+              <Button action="cancel" variant="ghost" onClick={() => setPublishing(null)}>
                 Cancel
               </Button>
               <Button
-                action="save"
+                action="send"
                 variant="secondary"
                 onClick={() => {
-                  setMoving(null);
+                  setPublishing(null);
                   void save.run();
                 }}
               >
-                Save without moving
+                Publish source only
               </Button>
               <Button
-                action="save"
+                action="send"
                 variant="primary"
-                disabled={moving.picked.length === 0}
-                onClick={saveAndMove}
+                disabled={publishing.picked.length === 0}
+                onClick={publishWithEvents}
               >
-                Save and move {countLabel(moving.picked.length, "event")}
+                Publish source and {countLabel(publishing.picked.length, "event")}
               </Button>
             </div>
           </Dialog>

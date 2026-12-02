@@ -32,7 +32,7 @@ export default function SiteHistoryPage() {
             key={version.number}
             record={record}
             version={version}
-            summary={versionChangeSummary(version, { 1: "Created" })}
+            summary={versionChangeSummary(version, { 1: "Published" })}
           />
         ))}
       </VersionHistory>

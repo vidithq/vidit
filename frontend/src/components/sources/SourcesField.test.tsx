@@ -461,7 +461,7 @@ describe("SourcesField with a source pinned to an earlier version", () => {
       matching_copies: [],
       versions: [],
       next_version_no: 2,
-      movable_events: [],
+      citing_events: [],
     });
     const first = withUrl("https://t.me/channel/1");
     render(<Host initial={[first, sourceDraftFrom(pinned)]} currentUsername={OWNER.username} />);

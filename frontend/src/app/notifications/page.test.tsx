@@ -210,7 +210,7 @@ describe("NotificationsPage", () => {
 
     expect(
       await screen.findByRole("link", {
-        name: /cy saved a new version of a geolocation you approved: Depot fire/,
+        name: /cy published a new version of a geolocation you approved: Depot fire/,
       }),
     ).toHaveAttribute("href", "/events/e7");
     expect(

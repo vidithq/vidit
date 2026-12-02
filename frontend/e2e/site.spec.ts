@@ -88,7 +88,7 @@ test.describe("site page", () => {
 
     await expect(page.getByRole("heading", { level: 1, name: "Edit the site" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(SITE.name);
-    await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Save" }));
+    await expectNarrowViewportLayout(page, page.getByRole("button", { name: /Publish version/ }));
     await expectControlInsideViewport(page, page.getByRole("button", { name: "Back to the current contour" }));
     await expect(page.getByRole("button", { name: "Link event" })).toHaveCount(0);
   });
@@ -98,7 +98,7 @@ test.describe("site page", () => {
 
     await expect(page.getByRole("heading", { level: 1, name: "New site" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Link event" })).toHaveCount(0);
-    await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Create the site" }));
+    await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Publish site" }));
     await expectControlInsideViewport(page, page.getByRole("button", { name: "Start over" }));
   });
 });

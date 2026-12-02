@@ -22,8 +22,8 @@ from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.source import SourceCreate
 from app.schemas.standalone_source import (
+    CitingEventRead,
     MatchingSourceCopyRead,
-    MovableEventRead,
     SourceProbeRead,
     SourceProbeRequest,
     SourceVersionRead,
@@ -87,14 +87,14 @@ class SourceInUseError(CodedError):
 
 
 class VersionNoteRequiredError(CodedError):
-    """A source write that moves events files a version of each, which carries the note."""
+    """A source write that publishes event versions files a version of each, which carries the note."""
 
     code = "version_note_required"
     status_code = 400
 
 
 class SourceVersionNotCitedError(CodedError):
-    """An event to move cites no earlier version of the source once the write is applied."""
+    """An event to publish cites no earlier version of the source once the write is applied."""
 
     code = "source_version_not_cited"
     status_code = 409
@@ -401,13 +401,14 @@ def build_source_detail(
             for row in rows
         ],
         next_version_no=head_version_no + 1 if head_cited else head_version_no,
-        movable_events=_movable_events(db, source, owner=viewer) if can_edit and viewer else [],
+        citing_events=_citing_events(db, source, owner=viewer) if can_edit and viewer else [],
     )
 
 
-def _movable_events(db: Session, head: Source, *, owner: User) -> list[MovableEventRead]:
+def _citing_events(db: Session, head: Source, *, owner: User) -> list[CitingEventRead]:
     events = (
         db.query(Event)
+        .options(*CARD_LOADS)
         .filter(
             Event.id.in_(
                 select(EventSource.event_id).where(EventSource.source_id.in_(version_ids(head.id)))
@@ -419,6 +420,13 @@ def _movable_events(db: Session, head: Source, *, owner: User) -> list[MovableEv
         .order_by(Event.occurred_date.desc().nulls_last(), Event.created_at.desc())
         .all()
     )
+    event_ids = [event.id for event in events]
+    cited_versions = {
+        event_id: version_no
+        for event_id, version_no in db.query(EventSource.event_id, Source.version_no)
+        .join(Source, Source.id == EventSource.source_id)
+        .filter(EventSource.event_id.in_(event_ids), Source.id.in_(version_ids(head.id)))
+    }
     approvals = {
         event_id: int(count)
         for event_id, count in db.query(EventApproval.event_id, func.count(EventApproval.id))
@@ -427,14 +435,13 @@ def _movable_events(db: Session, head: Source, *, owner: User) -> list[MovableEv
             and_(Event.id == EventApproval.event_id, Event.version_no == EventApproval.version_no),
         )
         .outerjoin(User, User.id == EventApproval.reviewer_id)
-        .filter(EventApproval.event_id.in_([event.id for event in events]), _reviewer_shown())
+        .filter(EventApproval.event_id.in_(event_ids), _reviewer_shown())
         .group_by(EventApproval.event_id)
     }
     return [
-        MovableEventRead(
-            id=event.id,
-            title=event.title,
-            occurred_date=event.occurred_date,
+        CitingEventRead(
+            **dict(build_event_list(event)),
+            cited_version_no=cited_versions[event.id],
             approval_count=approvals.get(event.id, 0),
         )
         for event in events
@@ -593,16 +600,16 @@ def update_source(
 ) -> StandaloneSourceDetail:
     """Update fields, links, tags, or media on a non-site source owned by ``user``. Published
     events that cite it keep the content they cite (``keep_cited_version``), except those
-    ``move_event_ids`` names, which move to the current version."""
-    move_ids = list(dict.fromkeys(body.move_event_ids))
-    if move_ids and body.version_note is None:
-        raise VersionNoteRequiredError("Add a version note for the events that move.")
+    ``publish_event_ids`` names, which get a new version with the current one."""
+    publish_ids = list(dict.fromkeys(body.publish_event_ids))
+    if publish_ids and body.version_note is None:
+        raise VersionNoteRequiredError("Add a version note for the events you publish.")
     # Events lock before sources, as in ``osa/importing``: the write may repoint these events.
     citing = select(EventSource.event_id).where(EventSource.source_id == source_id)
     lock_row(
         db,
         Event,
-        or_(and_(Event.id.in_(citing), Event.version_no > 0), Event.id.in_(move_ids)),
+        or_(and_(Event.id.in_(citing), Event.version_no > 0), Event.id.in_(publish_ids)),
     ).order_by(Event.id).all()
     source = _lock_owned_source(db, source_id=source_id, user=user)
     before = read_content(source)
@@ -670,15 +677,17 @@ def update_source(
     if "is_graphic" in fields and body.is_graphic:
         set_graphic(db, source, True)
     keep_cited_version(db, source, before)
-    if move_ids:
-        removed.extend(_move_to_head(db, source, move_ids, note=body.version_note, user=user))
+    if publish_ids:
+        removed.extend(
+            _publish_event_versions(db, source, publish_ids, note=body.version_note, user=user)
+        )
     db.commit()
     if removed:
         sweep_unreferenced(db, removed, context=f"source {source_id} update")
     return build_source_detail(db, _reload_source(db, source_id), viewer=user)
 
 
-def _move_to_head(
+def _publish_event_versions(
     db: Session, head: Source, event_ids: list[uuid.UUID], *, note: str | None, user: User
 ) -> list[StoredObject]:
     """Point each event at ``head`` in place of the earlier version it cites, with the same role
@@ -707,7 +716,7 @@ def _move_to_head(
             raise EventNotFoundError("Event not found")
         ensure_owner(event, user)
         if event.status != STATUS_GEOLOCATED:
-            raise EventStateError("Only a published event moves to the current version")
+            raise EventStateError("Only a published event gets a new version with the source")
         if event_id not in earlier or event_id in cites_head:
             raise SourceVersionNotCitedError("This event cites no earlier version of this source.")
     files = media_objects(

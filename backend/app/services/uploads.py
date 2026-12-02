@@ -293,7 +293,7 @@ def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, url: s
     """Stage a copy of the proof image ``url`` of event ``event_id`` as a source file.
 
     The image must be a stored proof image of a live event ``uploader`` may edit, by the rule of
-    ``events.revision.save_version``: their own, or an open request. The proof keeps its image.
+    ``events.revision.publish_version``: their own, or an open request. The proof keeps its image.
     """
     now = datetime.now(UTC)
     _ensure_room(db, uploader, now)

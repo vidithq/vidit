@@ -121,7 +121,7 @@ def source_entry(link: EventSource) -> dict[str, Any]:
 def build_snapshot(geo: Event) -> dict[str, Any]:
     """The event's current editable state, as the JSON one version stores.
 
-    Exactly the field set :func:`services.events.save_version` writes, so snapshots plus the
+    Exactly the field set :func:`services.events.publish_version` writes, so snapshots plus the
     live row are a complete history. ``proof_media`` lists only images THIS version's proof
     body references, otherwise it would misreport the version and pin images forever.
     """

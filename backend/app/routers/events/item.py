@@ -65,7 +65,7 @@ def save_event_version(
     db: DB,
 ):
     """Publish a request or a detection, or correct a published event, filing a version."""
-    edited = events_service.save_version(
+    edited = events_service.publish_version(
         db,
         event_id=event_id,
         current_user=current_user,

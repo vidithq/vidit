@@ -3511,6 +3511,46 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /**
+         * CitingEventRead
+         * @description A published event of the source's owner that cites the source, which a source edit can
+         *     publish a new version of (``StandaloneSourceUpdate.publish_event_ids``).
+         */
+        CitingEventRead: {
+            /** Approval Count */
+            approval_count: number;
+            /** Before Closed Status */
+            before_closed_status: ("requested" | "detected" | "geolocated") | null;
+            /** Cited Version No */
+            cited_version_no: number;
+            /** Conflicts */
+            conflicts: components["schemas"]["ConflictRead"][];
+            coords: components["schemas"]["CoordsRead"] | null;
+            /** Geolocators */
+            geolocators: components["schemas"]["AuthorRef"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            media: components["schemas"]["MediaRead"] | null;
+            /** Occurred Date */
+            occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Requested At */
+            requested_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "requested" | "detected" | "geolocated" | "closed";
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+        };
         /** CodedErrorDetail */
         CodedErrorDetail: {
             code: components["schemas"]["ErrorCode"];
@@ -4437,24 +4477,6 @@ export interface components {
             sha256: string;
             /** Storage Url */
             storage_url: string;
-        };
-        /**
-         * MovableEventRead
-         * @description A published event of the source's owner that cites the source, which a source edit can
-         *     move to the current version (``StandaloneSourceUpdate.move_event_ids``).
-         */
-        MovableEventRead: {
-            /** Approval Count */
-            approval_count: number;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Occurred Date */
-            occurred_date: string | null;
-            /** Title */
-            title: string;
         };
         /** NotificationEventRef */
         NotificationEventRef: {
@@ -6103,6 +6125,8 @@ export interface components {
             cited_cases: components["schemas"]["CaseRead"][];
             /** Cited Events */
             cited_events: components["schemas"]["EventList"][];
+            /** Citing Events */
+            citing_events: components["schemas"]["CitingEventRead"][];
             /** Copied From Source Id */
             copied_from_source_id: string | null;
             /**
@@ -6132,8 +6156,6 @@ export interface components {
             /** Matching Copies */
             matching_copies: components["schemas"]["MatchingSourceCopyRead"][];
             media: components["schemas"]["MediaRead"] | null;
-            /** Movable Events */
-            movable_events: components["schemas"]["MovableEventRead"][];
             /** Next Version No */
             next_version_no: number;
             owner: components["schemas"]["AuthorRef"];
@@ -6235,8 +6257,8 @@ export interface components {
             is_graphic?: boolean | null;
             /** Links */
             links?: components["schemas"]["SourceLinkCreate"][] | null;
-            /** Move Event Ids */
-            move_event_ids?: string[];
+            /** Publish Event Ids */
+            publish_event_ids?: string[];
             /**
              * Remove Media
              * @default false

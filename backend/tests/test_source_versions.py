@@ -690,47 +690,50 @@ def _approve(event: dict, reviewer) -> dict:
     return resp.json()
 
 
-def test_a_source_save_moves_the_picked_events_and_pins_the_others(db, make_user, conflict):
+def test_a_source_publish_versions_the_picked_events_and_pins_the_others(db, make_user, conflict):
     alice = make_user("veralice")
     bob = make_user("verbob")
-    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/move"}])
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/publish"}])
     context = _create_source(alice, title="Context", links=[{"url": "https://t.me/versions/ctx"}])
-    moving = _publish(
+    picked = _publish(
         alice,
         conflict,
         [_attach(context, role="context"), _attach(src, role="indirect")],
-        title="Moving event",
+        title="Picked event",
     )
     staying = _publish(alice, conflict, [_attach(src)], title="Staying event")
-    approval = _approve(moving, bob)
+    approval = _approve(picked, bob)
 
     detail = _source(src["id"], alice).json()
     assert detail["next_version_no"] == 2
-    assert {e["id"]: e["approval_count"] for e in detail["movable_events"]} == {
-        moving["id"]: 1,
-        staying["id"]: 0,
+    assert {
+        e["id"]: (e["approval_count"], e["cited_version_no"]) for e in detail["citing_events"]
+    } == {
+        picked["id"]: (1, 1),
+        staying["id"]: (0, 1),
     }
+    assert {e["title"] for e in detail["citing_events"]} == {"Picked event", "Staying event"}
 
     patched = _patch(
         src["id"],
         alice,
         title="Clip, corrected",
-        move_event_ids=[moving["id"]],
+        publish_event_ids=[picked["id"]],
         version_note="Corrected the title of the clip",
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["version_no"] == 2
 
-    moved = _event(moving["id"])
-    assert moved["version_no"] == 2
-    assert [(s["id"], s["role"], s["title"]) for s in moved["sources"]] == [
+    published_event = _event(picked["id"])
+    assert published_event["version_no"] == 2
+    assert [(s["id"], s["role"], s["title"]) for s in published_event["sources"]] == [
         (context["id"], "context", "Context"),
         (src["id"], "indirect", "Clip, corrected"),
     ]
-    [filed] = _filed(db, moving["id"])
+    [filed] = _filed(db, picked["id"])
     assert (filed.version_no, filed.note) == (1, "Corrected the title of the clip")
     assert [s["title"] for s in filed.snapshot["sources"]] == ["Context", "Clip"]
-    approvals = client.get(f"/api/v1/events/{moving['id']}/approvals?all_versions=true").json()[
+    approvals = client.get(f"/api/v1/events/{picked['id']}/approvals?all_versions=true").json()[
         "items"
     ]
     assert [(a["id"], a["version_no"], a["current"]) for a in approvals] == [
@@ -741,16 +744,16 @@ def test_a_source_save_moves_the_picked_events_and_pins_the_others(db, make_user
         .filter(Notification.user_id == bob.id, Notification.kind == "re_approve_requested")
         .all()
     )
-    assert [n.event_id for n in asked] == [uuid.UUID(moving["id"])]
+    assert [n.event_id for n in asked] == [uuid.UUID(picked["id"])]
 
     [pinned] = _event(staying["id"])["sources"]
     assert (pinned["head_id"], pinned["version_no"], pinned["title"]) == (src["id"], 1, "Clip")
     assert pinned["current_version_no"] == 2
     assert _filed(db, staying["id"]) == []
 
-    # A save that changes nothing still moves an event off its earlier version, which goes.
+    # A save that changes nothing still publishes an event off its earlier version, which goes.
     caught_up = _patch(
-        src["id"], alice, move_event_ids=[staying["id"]], version_note="Cite the corrected clip"
+        src["id"], alice, publish_event_ids=[staying["id"]], version_note="Cite the corrected clip"
     )
     assert caught_up.status_code == 200, caught_up.text
     assert caught_up.json()["version_no"] == 2
@@ -759,7 +762,7 @@ def test_a_source_save_moves_the_picked_events_and_pins_the_others(db, make_user
     assert [v["version_no"] for v in caught_up.json()["versions"]] == [2]
 
 
-def test_a_move_the_rules_refuse_writes_nothing(db, make_user, conflict):
+def test_a_publish_the_rules_refuse_writes_nothing(db, make_user, conflict):
     alice = make_user("veralice")
     bob = make_user("verbob")
     src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/refuse"}])
@@ -776,21 +779,21 @@ def test_a_move_the_rules_refuse_writes_nothing(db, make_user, conflict):
     assert request.status_code == 201, request.text
     client.cookies.clear()
 
-    def move(event_id: str, **body: Any):
+    def publish(event_id: str, **body: Any):
         return _patch(
             src["id"],
             alice,
             title="Clip, corrected",
-            move_event_ids=[published["id"], event_id],
+            publish_event_ids=[published["id"], event_id],
             **body,
         )
 
     cases = [
-        (move(published["id"]), 400, "version_note_required"),
-        (move(bobs["id"], version_note="n"), 403, "not_authorized"),
-        (move(request.json()["id"], version_note="n"), 409, "invalid_state"),
-        (move(unrelated["id"], version_note="n"), 409, "source_version_not_cited"),
-        (move(str(uuid.uuid4()), version_note="n"), 404, "event_not_found"),
+        (publish(published["id"]), 400, "version_note_required"),
+        (publish(bobs["id"], version_note="n"), 403, "not_authorized"),
+        (publish(request.json()["id"], version_note="n"), 409, "invalid_state"),
+        (publish(unrelated["id"], version_note="n"), 409, "source_version_not_cited"),
+        (publish(str(uuid.uuid4()), version_note="n"), 404, "event_not_found"),
     ]
     for resp, status, code in cases:
         assert (resp.status_code, error_code(resp)) == (status, code)
@@ -817,11 +820,11 @@ def test_the_versions_of_a_source_count_the_events_a_reader_sees(db, make_user, 
         (src["id"], 2, 0),
         (pinned["id"], 1, 1),
     ]
-    assert (read["next_version_no"], read["movable_events"]) == (2, [])
-    assert [e["id"] for e in _source(src["id"], alice).json()["movable_events"]] == [shown["id"]]
+    assert (read["next_version_no"], read["citing_events"]) == (2, [])
+    assert [e["id"] for e in _source(src["id"], alice).json()["citing_events"]] == [shown["id"]]
     earlier = _source(pinned["id"], alice).json()
     assert [v["version_no"] for v in earlier["versions"]] == [2, 1]
-    assert earlier["movable_events"] == []
+    assert earlier["citing_events"] == []
 
 
 def test_the_event_form_swaps_an_earlier_version_for_the_current_one(db, make_user, conflict):

@@ -10,11 +10,11 @@ import { LazyRichTextEditor } from "@/components/editor/LazyRichTextEditor";
 import type { ItemSource } from "@/components/items";
 import {
   PublishActions,
-  SAVING_LABEL,
+  PUBLISHING_LABEL,
   usePublishAction,
 } from "@/components/records/PublishActions";
 import { TitleField } from "@/components/records/TitleField";
-import { Button, type ButtonAction } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { CharCounter } from "@/components/ui/CharCounter";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
@@ -78,7 +78,7 @@ function missingCaseFields(
  * The pending event set is rows, not ids, because the held card and the map render what the
  * case will hold. It is seeded from `initialEvents` and handed back as ids on submit.
  *
- * `matched` is a search match the caller adds after the save, shown a page at a time in the held
+ * `matched` is a search match the caller adds after the publish, shown a page at a time in the held
  * card (`EventPicker`). Its rows are not the form's: removing one goes to the caller, and the ids
  * handed back on submit are the picks alone. Details counts the whole match, and states the span
  * once every matched row has loaded.
@@ -94,7 +94,6 @@ export function CaseDetailsForm({
   username,
   hint,
   submitLabel,
-  submitAction,
   onSubmit,
   onCancel,
   onDelete,
@@ -123,10 +122,8 @@ export function CaseDetailsForm({
   username: string;
   /** A line under the description (the create page). */
   hint?: string;
-  /** The verb: *Create case*, *Save*, *Create and add*. */
+  /** The verb: *Publish case*, *Publish changes*, *Publish and add*. */
   submitLabel: string;
-  /** The action the verb names: *newCase* for a create, *save* for an edit. */
-  submitAction: ButtonAction;
   onSubmit: (
     title: string,
     description: CaseDescription,
@@ -134,14 +131,14 @@ export function CaseDetailsForm({
     sourceIds: string[],
   ) => void;
   onCancel: () => void;
-  /** When set, renders a red in-place confirming trash button beside Cancel and Save. */
+  /** When set, renders a red in-place confirming trash button beside Cancel and the publish button. */
   onDelete?: () => void;
   deleteBusy?: boolean;
   deleteLabel?: string;
   /** The caller's write is in flight. */
   busy?: boolean;
   error?: string | null;
-  /** A search match the caller adds after the save (`EventPicker`'s `matched`). */
+  /** A search match the caller adds after the publish (`EventPicker`'s `matched`). */
   matched?: ComponentProps<typeof EventPicker>["matched"];
   /** The held count, each time it changes, for a caller whose submit label follows it. */
   onEventsChange?: (count: number) => void;
@@ -188,7 +185,7 @@ export function CaseDetailsForm({
   const titleInvalid = titleOver || flagged("title");
   const descriptionInvalid = descriptionOver || flagged("description");
 
-  // What the save holds, for the map and Details: the picks, then the matched rows loaded so far.
+  // What the publish holds, for the map and Details: the picks, then the matched rows loaded so far.
   const { events: held, count: heldCount } = useMemo(
     () => dedupeHeldEvents(events, matched),
     [events, matched],
@@ -227,10 +224,10 @@ export function CaseDetailsForm({
         {
           action: submitWrite,
           label: submitLabel,
-          busyLabel: SAVING_LABEL,
+          busyLabel: PUBLISHING_LABEL,
           busy,
           variant: "primary",
-          icon: submitAction,
+          icon: "newCase",
           form: formId,
           missing,
         },

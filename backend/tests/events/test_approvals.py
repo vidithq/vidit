@@ -25,10 +25,10 @@ from tests.events._helpers import (
     kept_sources as _kept,
 )
 from tests.events._helpers import (
-    published_with_floor as _published_with_floor,
+    publish_version as _publish_version,
 )
 from tests.events._helpers import (
-    save_version as _save_version,
+    published_with_floor as _published_with_floor,
 )
 from tests.events._helpers import (
     version_form as _form,
@@ -197,7 +197,7 @@ def test_a_new_version_resets_approvals_and_asks_reviewers_again(
     kept = approve(geo, second_user).json()
     other = approve(geo, third).json()
 
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo)))
+    response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo)))
     assert response.status_code == 200, response.text
     assert response.json()["version_no"] == 2
 
@@ -232,10 +232,12 @@ def test_a_new_version_resets_approvals_and_asks_reviewers_again(
 
 def test_an_archive_only_save_resets_approvals_too(db, author, second_user, conflict):
     geo = _published_with_floor(db, author, conflict)
-    assert _save_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
+    assert _publish_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
     assert approve(geo, second_user, version_no=2).status_code == 201
 
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo, snapshot_url=WAYBACK)))
+    response = _publish_version(
+        geo.id, author, data=_form(conflict, _kept(geo, snapshot_url=WAYBACK))
+    )
     assert response.status_code == 200, response.text
     assert response.json()["version_no"] == 3
 

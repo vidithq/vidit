@@ -7,7 +7,7 @@ import { RotateCcw } from "lucide-react";
 import { RecordShell } from "@/components/records/RecordShell";
 import { SectionHeader } from "@/components/records/SectionHeader";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
-import { PublishActions, SAVING_LABEL, usePublishAction } from "@/components/records/PublishActions";
+import { PublishActions, PUBLISHING_LABEL, usePublishAction } from "@/components/records/PublishActions";
 import { SourceBlock } from "@/components/sources/SourceBlock";
 import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Button } from "@/components/ui/Button";
@@ -51,7 +51,7 @@ const ADDED = "added";
  * The owner's edit of a site, laid out like the site page: the name typed in the page title, the
  * Sources section (each source with its filer's Remove, and **Add a source**) in the main column;
  * the Location block, where the owner draws the contour of one
- * source, then the Details block with the kind, in the side column. One **Save version N** writes
+ * source, then the Details block with the kind, in the side column. One **Publish version N** writes
  * everything through `POST /sites/{id}/versions`, which files one version: like an event edit, its
  * first click asks for the optional note that version keeps, and an edit that changes nothing is
  * refused there, not counted on the button.
@@ -154,12 +154,12 @@ export function SiteEditForm({
         note,
       }),
     {
-      fallback: "The site was not saved. Try again.",
+      fallback: "The site was not published. Try again.",
       onError: sourceWriteError,
       onSuccess: () => router.push(siteHref(site.id)),
     },
   );
-  const saveLabel = `Save version ${site.version_no + 1}`;
+  const publishLabel = `Publish version ${site.version_no + 1}`;
   const write = usePublishAction({
     check: () => {
       setAttempt((n) => n + 1);
@@ -177,7 +177,7 @@ export function SiteEditForm({
     if (removed.has(source.id)) {
       return (
         <>
-          <Pill tone="danger">Removed on save</Pill>
+          <Pill tone="danger">Removed on publish</Pill>
           <Button
             icon
             variant="ghost"
@@ -221,11 +221,11 @@ export function SiteEditForm({
             buttons={[
               {
                 action: write,
-                label: saveLabel,
-                busyLabel: SAVING_LABEL,
+                label: publishLabel,
+                busyLabel: PUBLISHING_LABEL,
                 busy: save.loading,
                 variant: "primary",
-                icon: "save",
+                icon: "newSite",
                 form: formId,
                 missing: missing.map((label) => ({ label })),
                 ask: {
@@ -234,8 +234,9 @@ export function SiteEditForm({
                     <VersionNotePanel
                       note={note}
                       setNote={setNote}
-                      saveLabel={saveLabel}
-                      onSave={write.confirmAsk}
+                      publishLabel={publishLabel}
+                      publishIcon="newSite"
+                      onPublish={write.confirmAsk}
                     />
                   ),
                 },

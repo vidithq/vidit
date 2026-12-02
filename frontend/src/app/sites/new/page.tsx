@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 
-import { usePublishAction } from "@/components/records/PublishActions";
+import { PUBLISHING_LABEL, usePublishAction } from "@/components/records/PublishActions";
 import { RecordShell } from "@/components/records/RecordShell";
 import { SectionHeader } from "@/components/records/SectionHeader";
 import { SourcesRow } from "@/components/sources/SourcesRow";
@@ -131,7 +131,7 @@ export default function NewSitePage() {
         source: source.payload(),
       }),
     {
-      fallback: "The site was not created. Try again.",
+      fallback: "The site was not published. Try again.",
       onError: sourceWriteError,
       onSuccess: (site) => router.push(siteHref(site.id)),
     },
@@ -160,8 +160,8 @@ export default function NewSitePage() {
         pinned: (
           <SiteWriteActions
             action={write}
-            label="Create the site"
-            busyLabel="Creating…"
+            label="Publish site"
+            busyLabel={PUBLISHING_LABEL}
             icon="newSite"
             missing={missing}
             busy={create.loading}
