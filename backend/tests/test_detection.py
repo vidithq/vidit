@@ -1261,6 +1261,23 @@ def test_a_new_detection_never_cites_a_superseded_version_of_a_sibling_source(db
     assert (kept.head_id, [sl.url for sl in kept.links]) == (head_id, ["https://t.me/chan/1"])
 
 
+def test_a_new_detection_never_cites_a_withheld_sibling_source(db, owner):
+    [first] = _persist(
+        db, owner=owner, detections=[_sibling(48.5)], fetch_media=_image_fetcher
+    ).created
+    withheld = set(_source_ids(db, first))
+    db.query(Source).filter(Source.id.in_(withheld)).update(
+        {Source.hidden_at: datetime.now(UTC)}, synchronize_session=False
+    )
+    db.commit()
+
+    [second] = _persist(
+        db, owner=owner, detections=[_sibling(49.5)], fetch_media=_image_fetcher
+    ).created
+
+    assert not withheld & set(_source_ids(db, second))
+
+
 def test_another_post_with_the_same_footage_gets_its_own_source(db, owner):
     """Sharing follows the post: matching another post's file is the duplicate warning's job."""
     [first] = _persist(

@@ -461,3 +461,46 @@ def test_a_takedown_on_a_superseded_version_moves_every_version(db, make_user, c
     assert _moderate_source(source["id"], admin, hidden=False).status_code == 200
     db.expire_all()
     assert db.get(Source, superseded.id).hidden_at is None
+
+
+def _lead(title: str, url: str) -> dict:
+    return {"title": title, "role": "indirect", "links": [{"url": url}]}
+
+
+def test_a_publish_whose_only_file_evidence_is_withheld_is_refused(db, make_user, conflict):
+    alice = make_user("wthalice")
+    bob = make_user("wthbob")
+    admin = make_user("wthadmin", is_admin=True)
+    request = _request(
+        alice,
+        [_inline(alice, "Footage", "https://t.me/wth/20"), _lead("Lead", "https://t.me/wth/21")],
+    )
+    footage, lead = _ids(request["sources"])
+    _report_and_withhold(footage, admin)
+
+    request = _event(request["id"], bob)
+    refused = _fulfil(request, bob, conflict, [_stored_form(s) for s in request["sources"]])
+    assert (refused.status_code, error_code(refused)) == (400, "source_file_required")
+    assert _citations(db, request["id"]) == [(footage, "direct", 0), (lead, "indirect", 1)]
+
+
+def test_an_edit_that_leaves_only_withheld_evidence_is_refused(db, make_user, conflict):
+    bob = make_user("wthbob")
+    admin = make_user("wthadmin", is_admin=True)
+    event = _publish(
+        bob,
+        conflict,
+        [
+            _inline(bob, "Withheld", "https://t.me/wth/22"),
+            _inline(bob, "Shown", "https://t.me/wth/23", "indirect"),
+            _lead("Lead", "https://t.me/wth/24"),
+        ],
+    )
+    _report_and_withhold(event["sources"][0]["id"], admin)
+    assert not _hidden(db, event["id"])
+
+    event = _event(event["id"], bob)
+    _shown_file, lead = event["sources"]
+    refused = _save(event, bob, conflict, [_stored_form(lead)])
+    assert (refused.status_code, error_code(refused)) == (400, "source_file_required")
+    assert len(_citations(db, event["id"])) == 3

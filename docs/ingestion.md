@@ -270,7 +270,7 @@ flowchart LR
   src -- media --> obj
 ```
 
-- **Siblings:** [`detection._siblings`](../backend/app/services/detection.py) reads the sources and proof images of the owner's live events whose `event_detections` share a post id with the detection (the provenance leg of [re-import](#re-import)). It reads them from the database on every write, so a sibling written earlier in the same pass counts and a rolled-back one does not.
+- **Siblings:** [`detection._siblings`](../backend/app/services/detection.py) reads the sources and proof images of the owner's live events whose `event_detections` share a post id with the detection (the provenance leg of [re-import](#re-import)). It leaves out withheld sources. It reads them from the database on every write, so a sibling written earlier in the same pass counts and a rolled-back one does not.
 - **Match key:** [`detection._cite_sources`](../backend/app/services/detection.py) cites a sibling's source when its capture device, title, links and file `sha256` (or the absence of a file) equal what the detection declares. The links alone do not identify a source, because one post can carry several files. Only an unmatched source is created, and only its footage is uploaded.
 - **Proof images:** A proof image whose `sha256` matches a sibling's proof image gets its own `media` row on the same `storage_url`.
 - **Storage key:** Detected media is stored under `detected/<uuid>`, a key that names no event.

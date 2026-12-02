@@ -347,7 +347,8 @@ def _siblings(db: Session, owner_id: uuid.UUID, work: Detection) -> _Siblings:
     with ``work`` (the provenance legs of :func:`_match_legs`).
 
     Site and standalone sources are left out: an import only ever writes plain sources. So are
-    superseded versions: they are immutable, and only a head is cited anew.
+    superseded versions: they are immutable, and only a head is cited anew. So are withheld
+    sources, which no new citation names.
     """
     legs = _match_legs(
         tweet_id=work.detected_from_post_id,
@@ -367,6 +368,7 @@ def _siblings(db: Session, owner_id: uuid.UUID, work: Detection) -> _Siblings:
             Source.site_id.is_(None),
             Source.is_standalone.is_(False),
             Source.deleted_at.is_(None),
+            Source.hidden_at.is_(None),
             Source.head_id.is_(None),
         )
         .options(selectinload(Source.links), selectinload(Source.media))

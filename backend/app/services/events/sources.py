@@ -741,12 +741,18 @@ def meets_publish_floor(sources: Iterable[tuple[SourceRole | None, bool]]) -> bo
     return True
 
 
+def is_withheld(source: Source) -> bool:
+    """Whether a moderator withheld ``source``: only an admin reads it, and the publish floor of
+    an event counts it for nothing."""
+    return source.hidden_at is not None
+
+
 def shown_event_sources(geo: Event, viewer: User | None) -> list[EventSource]:
     """The citations of ``geo`` whose source ``viewer`` reads: a withheld source only an admin
     reads."""
     if viewer is not None and viewer.is_admin:
         return list(geo.event_sources)
-    return [es for es in geo.event_sources if es.source.hidden_at is None]
+    return [es for es in geo.event_sources if not is_withheld(es.source)]
 
 
 def keep_withheld[C: (EventSource, CaseSource), T](
@@ -765,7 +771,7 @@ def keep_withheld[C: (EventSource, CaseSource), T](
     named = {posted_id(item) for item in posted}
     merged = list(posted)
     for index, citation in enumerate(stored):
-        if citation.source.hidden_at is not None and citation.source_id not in named:
+        if is_withheld(citation.source) and citation.source_id not in named:
             merged.insert(index, keep(citation))
     return merged
 
@@ -791,7 +797,10 @@ def _kept_plan(es: EventSource) -> PlannedSource:
 
 
 def planned_floor(planned: list[PlannedSource]) -> list[tuple[SourceRole | None, bool]]:
-    return [(p.spec.role, p.has_file) for p in planned]
+    """The input :func:`check_publish_floor` takes for ``planned``, as a reader sees it."""
+    return [
+        (p.spec.role, p.has_file) for p in planned if p.origin is None or not is_withheld(p.origin)
+    ]
 
 
 def publish_floor_missing(
