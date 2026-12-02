@@ -11,7 +11,7 @@ from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select, u
 from sqlalchemy.orm import Session, aliased
 
 from app.models.case import Case, CaseEvent, CaseSource
-from app.models.event import STATUS_GEOLOCATED, STATUS_REQUESTED, Event
+from app.models.event import PUBLIC_STATUSES, Event
 from app.models.media import Media
 from app.models.site import Site
 from app.models.source import EventSource, Source, source_tags
@@ -146,7 +146,7 @@ def visible_source_predicate(
             else and_(Source.removed_at.is_(None), admin_visible)
         )
 
-    public_event_status = Event.status.in_((STATUS_GEOLOCATED, STATUS_REQUESTED))
+    public_event_status = Event.status.in_(PUBLIC_STATUSES)
     event_cond = and_(
         *visible_events(),
         or_(public_event_status, credited_to([viewer.id]))

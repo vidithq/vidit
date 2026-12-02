@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, aliased, joinedload, selectinload
 
 from app.core.urls import safe_link_href
 from app.models.case import CaseSource
-from app.models.event import Event
+from app.models.event import PUBLIC_STATUSES, Event
 from app.models.media import Media, MediaKind
 from app.models.source import (
     EVIDENCE_ROLES,
@@ -52,7 +52,7 @@ from app.schemas.source import (
     SourceWarning,
 )
 from app.services import uploads, versions
-from app.services.case_reads import visible_source_predicate
+from app.services.case_reads import version_ids, visible_source_predicate
 from app.services.evidence_intake import StoredObject, media_objects
 from app.services.imagery import LinkCheck, source_warnings
 from app.services.row_locks import lock_row
@@ -289,23 +289,40 @@ def set_graphic(db: Session, source: Source, graphic: bool) -> bool:
     return bool(moved)
 
 
+def is_public_source(
+    db: Session, head: Source, *, except_event_id: uuid.UUID | None = None
+) -> bool:
+    """Whether ``head`` is standalone or an event with a public status, other than
+    ``except_event_id``, cites one of its versions."""
+    if head.is_standalone:
+        return True
+    cited = exists().where(
+        EventSource.source_id.in_(version_ids(head.id)),
+        EventSource.event_id == Event.id,
+        Event.status.in_(PUBLIC_STATUSES),
+    )
+    if except_event_id is not None:
+        cited = cited.where(Event.id != except_event_id)
+    return bool(db.scalar(select(cited)))
+
+
 def keep_cited_version(
     db: Session,
     head: Source,
     before: SourceContent,
     *,
+    was_public: bool,
     moving_event_ids: Collection[uuid.UUID] = (),
-    moved_from_published: bool = False,
 ) -> None:
     """Close a write to ``head`` that started from ``before`` (:func:`read_content`).
 
-    When the content changed and a published event cites it, ``before`` is filed as a
-    superseded version, those events are pointed at it, and ``head`` moves to its next version.
-    A head that no published event cites keeps its version: the write edited it in place.
+    When the content changed, ``head`` moves to its next version if it was public before the
+    write (``was_public``, from :func:`is_public_source`) or a published event cites it. When a
+    published event cites it, ``before`` is also filed as a superseded version and those events
+    are pointed at it. Otherwise the write edits ``head`` in place under the same version.
 
     ``moving_event_ids`` are the events this write moves to the new content, each of which files
-    its own event version; ``moved_from_published`` tells that one of them cited ``head`` as a
-    published event before the write, so the content it leaves was a cited version.
+    its own event version.
     """
     if read_content(head) == before:
         return
@@ -356,7 +373,7 @@ def keep_cited_version(
         db.expire(head, ["event_sources", "events"])
         for event in pinned:
             db.expire(event, ["event_sources", "sources"])
-    if links or moved_from_published:
+    if links or was_public:
         head.version_no += 1
 
 
@@ -769,11 +786,11 @@ def _action_for(
 
 
 def apply_sources(
-    db: Session, geo: Event, planned: list[PlannedSource], *, was_published: bool = False
+    db: Session, geo: Event, planned: list[PlannedSource], *, was_public: bool
 ) -> tuple[list[StoredObject], list[Source]]:
     """Write the planned list onto ``geo`` (already flushed) and return the dropped files and
-    applied sources in list order. ``was_published`` tells that ``geo`` was published before
-    this write.
+    applied sources in list order. ``was_public`` tells that ``geo`` had a public status before
+    this write, which may have changed it.
 
     Stored sources the list leaves out are detached from ``geo`` and deleted if no other event
     or case cites them and they are not standalone. A kept or attached source whose content the
@@ -789,7 +806,7 @@ def apply_sources(
     ``uq_source_links_source_url`` would trip on an insert ahead of its delete. The dropped
     objects are the caller's to sweep after the commit (``evidence_intake.sweep_unreferenced``).
     """
-    cited_before = {es.source_id for es in geo.event_sources}
+    cited_before = {es.source.head_id or es.source_id for es in geo.event_sources}
     kept = {p.stored.id for p in planned if p.stored is not None}
     foreign_shared = _shared_source_ids(
         db,
@@ -807,6 +824,7 @@ def apply_sources(
     links_by_source: dict[int, list[SourceLink]] = {}
     actions: list[_Action] = []
     before: dict[int, SourceContent] = {}
+    public_before: dict[int, bool] = {}
     with db.no_autoflush:
         for index, p in enumerate(planned):
             if p.origin is not None:
@@ -830,6 +848,9 @@ def apply_sources(
                 db.expire(source, ["links", "tags", "media"])
                 links_by_source[index] = _link_rows(source, planned[index].links)
                 before[index] = read_content(source)
+                public_before[index] = (was_public and source.id in cited_before) or (
+                    is_public_source(db, source, except_event_id=geo.id)
+                )
 
         relinked_ids = {
             p.attached.id
@@ -902,8 +923,8 @@ def apply_sources(
             db,
             applied[index],
             content,
+            was_public=public_before[index],
             moving_event_ids=(geo.id,),
-            moved_from_published=was_published and applied[index].id in cited_before,
         )
     for source, p in zip(applied, planned, strict=True):
         if p.is_graphic and not source.is_graphic:

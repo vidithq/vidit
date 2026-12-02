@@ -57,6 +57,7 @@ from app.services.events.lifecycle import credit_geolocator
 from app.services.events.queries import CREDIT_LOAD, SOURCE_LOAD, SOURCE_RELATIONS
 from app.services.events.sources import (
     delete_orphan_sources,
+    is_public_source,
     keep_cited_version,
     publish_floor_missing,
     read_content,
@@ -626,9 +627,11 @@ def import_osa_payload(
                 src_id_str not in active_source_ids and src_id_str not in skipped_source_ids
             )
             before = None
+            was_public = False
             if existing_src is not None:
                 source = existing_src
                 before = read_content(source)
+                was_public = is_public_source(db, source)
                 sources_reused += 1
             else:
                 source = Source(
@@ -707,12 +710,8 @@ def import_osa_payload(
                     db,
                     source,
                     before,
+                    was_public=was_public,
                     moving_event_ids=snapshots.keys(),
-                    moved_from_published=any(
-                        event.version_no > 0
-                        and any(es.source_id == source.id for es in event.event_sources)
-                        for event in rewritten_events
-                    ),
                 )
             source_map[src_id_str] = source
             if source.is_standalone:

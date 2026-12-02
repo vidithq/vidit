@@ -272,8 +272,11 @@ describe("StandaloneSourceForm", () => {
       expect(patchBody()).not.toHaveProperty("publish_event_ids");
     });
 
-    it("names the version a content edit creates, and Publish changes otherwise", () => {
+    it("names the next version from the start, and Publish changes for a graphic flag alone", () => {
       render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      expect(screen.getByRole("button", { name: "Publish version 3" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Capture details" }));
+      fireEvent.click(screen.getByRole("switch", { name: /graphic content/ }));
       expect(screen.getByRole("button", { name: "Publish changes" })).toBeInTheDocument();
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
       expect(screen.getByRole("button", { name: "Publish version 3" })).toBeInTheDocument();
@@ -281,7 +284,7 @@ describe("StandaloneSourceForm", () => {
 
     it("publishes at once when the content stays the same", async () => {
       render(<StandaloneSourceForm mode="edit" initial={CITED} />);
-      fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
 
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
       expect(screen.queryByRole("dialog")).toBeNull();

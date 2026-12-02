@@ -14,7 +14,7 @@ from app.core.urls import normalised_host
 from app.errors import CodedError, EventNotFoundError, NotAuthenticatedError
 from app.models.approval import EventApproval
 from app.models.case import Case, CaseSource
-from app.models.event import STATUS_GEOLOCATED, STATUS_REQUESTED, Event
+from app.models.event import PUBLIC_STATUSES, STATUS_GEOLOCATED, Event
 from app.models.media import Media
 from app.models.source import CaptureDevice, EventSource, Source, SourceLink
 from app.models.tag import Tag
@@ -57,6 +57,7 @@ from app.services.events.sources import (
     build_source_read,
     create_standalone_source,
     delete_orphan_sources,
+    is_public_source,
     keep_cited_version,
     read_content,
     set_graphic,
@@ -129,7 +130,7 @@ def reportable_sources() -> tuple[ColumnElement[bool], ...]:
 def _visible_event_filter(viewer: User | None) -> ColumnElement[bool]:
     if viewer is not None and viewer.is_admin:
         return Event.deleted_at.is_(None)
-    public_status = Event.status.in_((STATUS_GEOLOCATED, STATUS_REQUESTED))
+    public_status = Event.status.in_(PUBLIC_STATUSES)
     if viewer is not None:
         return and_(*visible_events(), or_(public_status, credited_to([viewer.id])))
     return and_(*visible_events(), public_status)
@@ -383,7 +384,8 @@ def build_source_detail(
             Event.version_no > 0,
         )
     ).scalar()
-    head_version_no = next(row.version_no for row in rows if row.id == head_id)
+    head = next(row for row in rows if row.id == head_id)
+    moves = head_cited or is_public_source(db, head)
     return StandaloneSourceDetail(
         **item.model_dump(),
         can_edit=can_edit,
@@ -400,7 +402,7 @@ def build_source_detail(
             )
             for row in rows
         ],
-        next_version_no=head_version_no + 1 if head_cited else head_version_no,
+        next_version_no=head.version_no + 1 if moves else head.version_no,
         citing_events=_citing_events(db, source, owner=viewer) if can_edit and viewer else [],
     )
 
@@ -613,6 +615,7 @@ def update_source(
     ).order_by(Event.id).all()
     source = _lock_owned_source(db, source_id=source_id, user=user)
     before = read_content(source)
+    was_public = is_public_source(db, source)
     fields = body.model_fields_set
 
     new_links = None
@@ -676,7 +679,7 @@ def update_source(
 
     if "is_graphic" in fields and body.is_graphic:
         set_graphic(db, source, True)
-    keep_cited_version(db, source, before)
+    keep_cited_version(db, source, before, was_public=was_public)
     if publish_ids:
         removed.extend(
             _publish_event_versions(db, source, publish_ids, note=body.version_note, user=user)

@@ -1,4 +1,5 @@
-"""Source versions: a published event keeps the content it cites while the head moves on."""
+"""Source versions: a public source moves on with each content change, and a published event
+keeps the content it cites."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ from typing import Any
 from sqlalchemy import text
 
 from app.database import engine
-from app.models.event import Event, EventVersion
+from app.models.event import STATUS_DETECTED, Event, EventVersion
 from app.models.media import Media
 from app.models.notification import Notification
 from app.models.source import EventSource, Source, SourceLink
@@ -217,10 +218,11 @@ def test_a_patch_pins_the_published_event_and_moves_the_request_and_the_case(
     [collected] = client.get(f"/api/v1/cases/{case.json()['id']}").json()["sources"]
     assert (collected["id"], collected["title"]) == (src["id"], "Clip, corrected")
 
-    # No published event cites the head now, so the next write edits it in place.
+    # No published event cites the head now: the next write moves the standalone source on and
+    # files no superseded version.
     again = _patch(src["id"], alice, title="Clip, corrected twice")
     assert again.status_code == 200, again.text
-    assert again.json()["version_no"] == 2
+    assert again.json()["version_no"] == 3
     assert [row.title for row in _superseded(db, src["id"])] == ["Clip"]
     assert _event(published["id"])["sources"][0]["title"] == "Clip"
 
@@ -332,7 +334,7 @@ def test_a_source_edit_fails_fast_while_another_citing_event_is_being_written(
     assert _event(editing["id"])["version_no"] == 1
 
 
-def test_a_version_moves_on_only_once_a_published_event_cites_it(db, make_user, conflict):
+def test_a_source_a_request_cites_moves_on_with_each_change(db, make_user, conflict):
     alice = make_user("veralice")
     request = client.post(
         "/api/v1/events/requests",
@@ -351,6 +353,7 @@ def test_a_version_moves_on_only_once_a_published_event_cites_it(db, make_user, 
     )
     assert request.status_code == 201, request.text
     event = request.json()
+    assert _source(event["sources"][0]["id"], alice).json()["next_version_no"] == 2
 
     edited = client.put(
         f"/api/v1/events/{event['id']}/request",
@@ -361,9 +364,9 @@ def test_a_version_moves_on_only_once_a_published_event_cites_it(db, make_user, 
         headers=login_as(client, alice),
     )
     assert edited.status_code == 200, edited.text
-    assert edited.json()["sources"][0]["version_no"] == 1
+    assert edited.json()["sources"][0]["version_no"] == 2
 
-    # The publish changes the source too, but the content it leaves was never published.
+    # The fulfilment changes the source too, and the request made the content it leaves public.
     published = _save(
         edited.json(),
         alice,
@@ -376,10 +379,11 @@ def test_a_version_moves_on_only_once_a_published_event_cites_it(db, make_user, 
         version_no=0,
     )
     assert published.status_code == 200, published.text
-    assert published.json()["sources"][0]["version_no"] == 1
+    assert published.json()["sources"][0]["version_no"] == 3
+    assert _superseded(db, published.json()["sources"][0]["id"]) == []
 
-    # Its only citer is published now: the event's own correction moves the source on, and the
-    # event version it files keeps the content, so no superseded row is kept.
+    # The event's own correction moves the source on, and the event version it files keeps the
+    # content, so no superseded row is kept.
     corrected = _save(
         published.json(),
         alice,
@@ -388,8 +392,57 @@ def test_a_version_moves_on_only_once_a_published_event_cites_it(db, make_user, 
     )
     assert corrected.status_code == 200, corrected.text
     [source] = corrected.json()["sources"]
-    assert (source["version_no"], source["head_id"]) == (2, None)
+    assert (source["version_no"], source["head_id"]) == (4, None)
     assert _superseded(db, source["id"]) == []
+
+
+def test_an_uncited_standalone_source_moves_on_with_each_content_change(db, make_user):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/alone"}])
+    assert _source(src["id"], alice).json()["next_version_no"] == 2
+
+    patched = _patch(src["id"], alice, title="Clip, corrected")
+    assert patched.status_code == 200, patched.text
+    assert (patched.json()["version_no"], patched.json()["next_version_no"]) == (2, 3)
+    assert [v["version_no"] for v in patched.json()["versions"]] == [2]
+    assert _superseded(db, src["id"]) == []
+
+    flagged = _patch(src["id"], alice, is_graphic=True)
+    assert flagged.status_code == 200, flagged.text
+    assert (flagged.json()["is_graphic"], flagged.json()["version_no"]) == (True, 2)
+    assert flagged.json()["next_version_no"] == 3
+
+
+def test_a_source_only_a_draft_cites_stays_at_version_one_through_its_publish(
+    db, make_user, conflict
+):
+    alice = make_user("veralice")
+    draft = make_event(db, author=alice, status=STATUS_DETECTED, with_media=True)
+    [source_id] = [str(es.source_id) for es in draft.event_sources]
+    assert _source(source_id, alice).json()["next_version_no"] == 1
+
+    corrected = _patch(source_id, alice, title="Draft clip, corrected")
+    assert corrected.status_code == 200, corrected.text
+    assert (corrected.json()["version_no"], corrected.json()["next_version_no"]) == (1, 1)
+
+    event = _event(str(draft.id), alice)
+    published = _save(
+        event,
+        alice,
+        conflict,
+        [_stored_form(event["sources"][0], title="Published clip")],
+        proof=staged_proof(alice),
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["version_no"] == 1
+    [source] = published.json()["sources"]
+    assert (source["id"], source["title"], source["version_no"]) == (
+        source_id,
+        "Published clip",
+        1,
+    )
+    assert _superseded(db, source_id) == []
+    assert _source(source_id, alice).json()["next_version_no"] == 2
 
 
 def test_a_superseded_version_refuses_every_write(db, make_user, conflict):
@@ -820,7 +873,7 @@ def test_the_versions_of_a_source_count_the_events_a_reader_sees(db, make_user, 
         (src["id"], 2, 0),
         (pinned["id"], 1, 1),
     ]
-    assert (read["next_version_no"], read["citing_events"]) == (2, [])
+    assert (read["next_version_no"], read["citing_events"]) == (3, [])
     assert [e["id"] for e in _source(src["id"], alice).json()["citing_events"]] == [shown["id"]]
     earlier = _source(pinned["id"], alice).json()
     assert [v["version_no"] for v in earlier["versions"]] == [2, 1]

@@ -146,7 +146,8 @@ class StandaloneSourceDetail(StandaloneSourceListItem):
     matching_copies: list[MatchingSourceCopyRead]
     # Every version of the source, newest first.
     versions: list[SourceVersionRead]
-    # The version a write to the content creates: ``version_no`` + 1 while a published event
+    # The version a write to the content creates: ``version_no`` + 1 while the source is
+    # standalone, an event with a public status cites one of its versions, or a published event
     # cites the head, else ``version_no``.
     next_version_no: int
     # Empty unless the reader can edit the source.

@@ -8,7 +8,7 @@ from geoalchemy2.elements import WKBElement
 from sqlalchemy.orm import Session
 
 from app.models.conflict import Conflict
-from app.models.event import Event
+from app.models.event import PUBLIC_STATUSES, Event
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.event import EventWriteBase
@@ -27,8 +27,8 @@ class PreparedForm:
     tags: list[Tag]
     conflicts: list[Conflict]
     sources: list[PlannedSource]
-    # Whether the event the form replaces was published before this write.
-    was_published: bool
+    # Whether the event the form replaces had a public status before this write.
+    was_public: bool
 
 
 def _sanitize_proof(proof_data: str | None) -> str | None:
@@ -83,7 +83,7 @@ def prepare_form(
         tags=tags,
         conflicts=conflicts,
         sources=planned,
-        was_published=geo is not None and geo.version_no > 0,
+        was_public=geo is not None and geo.status in PUBLIC_STATUSES,
     )
 
 
@@ -115,7 +115,7 @@ def commit_form(
     """Write sources onto ``geo``, promote proof images, commit, and reload detail relations."""
     event_id = geo.id
     removed, _applied_sources = apply_sources(
-        db, geo, prepared.sources, was_published=prepared.was_published
+        db, geo, prepared.sources, was_public=prepared.was_public
     )
     attach_evidence_and_commit(
         db,

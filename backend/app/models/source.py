@@ -97,8 +97,8 @@ class Source(Base):
         ForeignKey("sources.id", ondelete="SET NULL")
     )
     # NULL on a head, the row that holds the latest content. Set on a superseded version, which
-    # holds the content a published event still cites
-    # (``services/events/sources.keep_cited_version``).
+    # holds the content a published event still cites. ``version_no`` moves on every content
+    # change of a public source (``services/events/sources.keep_cited_version``).
     head_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
     version_no: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

@@ -229,11 +229,12 @@ export function StandaloneSourceForm({
   };
 
   const busy = save.loading || remove.loading;
+  const graphicOnly =
+    initial !== undefined &&
+    draft.isGraphic !== initial.is_graphic &&
+    !changesContent(draft, initial);
   const nextVersion =
-    mode === "edit" &&
-    initial &&
-    initial.next_version_no !== initial.version_no &&
-    changesContent(draft, initial)
+    mode === "edit" && initial && initial.next_version_no !== initial.version_no && !graphicOnly
       ? initial.next_version_no
       : null;
   const publishLabel = nextVersion ? `Publish version ${nextVersion}` : "Publish changes";
