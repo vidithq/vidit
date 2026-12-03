@@ -13,14 +13,14 @@ describe("<CaseModerationPanel>", () => {
   it("enables its two actions once a case ID or link is pasted", () => {
     render(<CaseModerationPanel />);
     expect(screen.getByRole("button", { name: "Restore" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Hide" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Withhold" })).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText(FIELD), {
       target: { value: `https://example.org/cases/${ID}` },
     });
 
     expect(screen.getByRole("button", { name: "Restore" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Hide" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Withhold" })).toBeEnabled();
   });
 
   it("restores a withheld case in one click", async () => {
@@ -49,9 +49,9 @@ describe("<CaseModerationPanel>", () => {
     render(<CaseModerationPanel />);
     fireEvent.change(screen.getByLabelText(FIELD), { target: { value: ID } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    fireEvent.click(screen.getByRole("button", { name: "Withhold" }));
     expect(apiFetch).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm hide" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm withhold" }));
 
     await waitFor(() =>
       expect(apiFetch).toHaveBeenCalledWith(`/admin/cases/${ID}/moderation`, {
@@ -59,6 +59,6 @@ describe("<CaseModerationPanel>", () => {
         body: JSON.stringify({ hidden: true }),
       }),
     );
-    expect(await screen.findByText("Hidden")).toBeInTheDocument();
+    expect(await screen.findByText("Withheld")).toBeInTheDocument();
   });
 });

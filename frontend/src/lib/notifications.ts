@@ -3,7 +3,7 @@ import type { components } from "./api-types";
 import { formatDate } from "./format";
 import { organizationPath } from "./organizations";
 import { withCursor } from "./pagination";
-import { eventHref, profileHref } from "./routes";
+import { eventHref, profileHref, sourceHref } from "./routes";
 import { MAX_PAGE_SIZE, NOTIFICATION_KIND_LABELS } from "./api-constants";
 
 export type Notification = components["schemas"]["NotificationRead"];
@@ -92,6 +92,10 @@ export const NOTIFICATION_KIND_COPY: Record<
     label: NOTIFICATION_KIND_LABELS.organization_approval_removed,
     setting: "An organization that approved your geolocation is removed from Vidit.",
   },
+  source_version_published: {
+    label: NOTIFICATION_KIND_LABELS.source_version_published,
+    setting: "Someone publishes a new version of a source your published geolocations cite.",
+  },
 };
 
 const REQUEST_OUTCOME_LABEL: Record<NonNullable<Notification["approval_request_status"]>, string> =
@@ -179,7 +183,7 @@ export function describeNotification(n: Notification): { text: string; href: str
     // The four kinds below name an organization when the approval or the request is one.
     case "re_approve_requested":
       return {
-        text: `${actor} saved a new version of a geolocation ${n.organization ? organization : "you"} approved: ${title}`,
+        text: `${actor} published a new version of a geolocation ${n.organization ? organization : "you"} approved: ${title}`,
         href: toEvent,
       };
     case "approval_received":
@@ -201,6 +205,11 @@ export function describeNotification(n: Notification): { text: string; href: str
       return {
         text: `${n.organization_name ?? "An organization"} was removed from Vidit; its approval of ${title} is gone`,
         href: toEvent,
+      };
+    case "source_version_published":
+      return {
+        text: `${actor} published ${n.source ? `version ${n.source.version_no}` : "a new version"} of a source you cite${n.source?.title ? `: ${n.source.title}` : ""}`,
+        href: n.source ? sourceHref(n.source.id) : "/notifications",
       };
   }
 }

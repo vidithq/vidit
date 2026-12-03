@@ -123,7 +123,7 @@ def link_event(
 ) -> EventSiteLinkRead:
     """Link the caller's event to a site, or update its link effect. Files no version.
 
-    Locks Site before Event (matching ``save_version``) so concurrent writes serialize
+    Locks Site before Event (matching ``publish_version``) so concurrent writes serialize
     without deadlock.
     """
     site = lock_row(db, Site, Site.id == site_id, *visible_sites()).first()

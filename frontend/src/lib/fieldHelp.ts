@@ -53,7 +53,7 @@ export const FIELD_HELP = {
     label: "What is the capture device?",
   },
   graphic_content: {
-    text: "Blurs this source's file behind an age confirmation for viewers. Flag footage showing death, injury or human remains. Once a source is saved flagged, only an admin removes the flag: ask a moderator to review it.",
+    text: "Blurs this source's file behind an age confirmation for viewers. Flag footage showing death, injury or human remains. Once a source is published flagged, only an admin removes the flag: ask a moderator to review it.",
     label: "What does the graphic flag do?",
   },
   source_file: {
@@ -124,6 +124,10 @@ export const FIELD_HELP = {
     text: "Optional. One line on what you changed and why, kept with the version this edit replaces so a reader can follow the correction.",
     label: "What is the version note?",
   },
+  source_version_note: {
+    text: "Required when you include events. One line on what you changed and why, kept with the new version of the source and of each event you include.",
+    label: "What is the version note?",
+  },
   geolocators: {
     text: "An invited analyst is credited once they accept. Editing and closing stay with the owner. Invites, withdrawals and removals apply right away and do not create a new version.",
     label: "How does shared credit work?",
@@ -145,11 +149,11 @@ export const FIELD_HELP = {
     label: "Who sees the close reason?",
   },
   action_publish: {
-    text: "Publishes this event with your edits: it becomes a geolocation (a person stands behind it), public, at version 1. The request or draft it was stays readable in its history as version 0, and every later change is kept as a new version. Publishing a request makes you its owner. Give it a full read first, then click Publish twice to confirm.",
-    label: "What does Publish do?",
+    text: "Publishes this event with your edits: it becomes a geolocation (a person stands behind it), public, at version 1. The request or draft it was stays readable in its history as version 0, and every later change is kept as a new version. Publishing a request makes you its owner. Give it a full read first, then click Publish geolocation twice to confirm.",
+    label: "What does Publish geolocation do?",
   },
   action_submit: {
-    text: "Publish geolocation makes this event public as a geolocation, under your name, at version 1: it needs the coordinates, the proof and the conflict on top of the sources. Publish request makes it public as a request that anyone can geolocate. Click a button twice to confirm.",
+    text: "Publish geolocation makes this event and its sources public as a geolocation, under your name, at version 1: it needs the coordinates, the proof and the conflict on top of the sources. Publish request makes it public as a request that anyone can geolocate. Click a button twice to confirm.",
     label: "What do the publish buttons do?",
   },
   geolocate_request: {

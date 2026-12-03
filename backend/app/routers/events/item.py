@@ -52,7 +52,7 @@ def update_event_request(
         lat=body.lat,
         lng=body.lng,
     )
-    return events_service.serialize_event(db, edited)
+    return events_service.serialize_event(db, edited, viewer=current_user)
 
 
 @router.post("/{event_id}/versions", response_model=EventRead)
@@ -65,7 +65,7 @@ def save_event_version(
     db: DB,
 ):
     """Publish a request or a detection, or correct a published event, filing a version."""
-    edited = events_service.save_version(
+    edited = events_service.publish_version(
         db,
         event_id=event_id,
         current_user=current_user,
@@ -76,7 +76,7 @@ def save_event_version(
         expected_version=body.version_no,
         geolocator_invites=[invite.username for invite in body.geolocator_invites],
     )
-    return events_service.serialize_event(db, edited)
+    return events_service.serialize_event(db, edited, viewer=current_user)
 
 
 @router.get("/{event_id}/versions", response_model=EventVersionList)
@@ -104,7 +104,7 @@ def list_event_versions(
     )
     rows = paged(request, response, window, size, lambda r: encode_ordinal_cursor(r.version_no))
     return EventVersionList(
-        items=[events_service.build_version_read(row) for row in rows],
+        items=events_service.build_version_reads(db, rows, viewer=current_user),
         total=versions_service.count_versions(db, EventVersion, geo.id),
     )
 
@@ -120,7 +120,8 @@ def get_event_version(
     row = versions_service.get_version(db, EventVersion, geo.id, version_no)
     if row is None:
         raise VersionNotFoundError("Version not found")
-    return events_service.build_version_read(row)
+    [read] = events_service.build_version_reads(db, [row], viewer=current_user)
+    return read
 
 
 @router.get("/{event_id}/cases", response_model=list[CaseMembershipRead])
@@ -145,4 +146,4 @@ def close_event(
     closed = events_service.close(
         db, event_id=event_id, current_user=current_user, close_reason=body.close_reason
     )
-    return events_service.serialize_event(db, closed)
+    return events_service.serialize_event(db, closed, viewer=current_user)

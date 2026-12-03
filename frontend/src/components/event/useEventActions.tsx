@@ -155,7 +155,7 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
         key="edit"
         href={eventEditHref(event.id)}
         label="Edit"
-        title={event.status === "geolocated" ? "Edit (saves a new version)" : undefined}
+        title={event.status === "geolocated" ? "Edit (publishes a new version)" : undefined}
         icon={<SquarePen size={14} />}
       />
     ),

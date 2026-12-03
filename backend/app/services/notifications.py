@@ -6,7 +6,7 @@ switch for the kind is on, a ``notification_deliveries`` row joins it for the wo
 ``settings.notification_email_daily_cap_per_actor`` emails of the kinds they send straight at
 someone (:data:`ACTOR_CAPPED_KINDS`) in the trailing day queues no more of them: the row still
 reaches the feed. Reads hide a
-row whose event is soft-deleted or taken down, or whose actor is soft-deleted or
+row whose event or source is soft-deleted or taken down, or whose actor is soft-deleted or
 deactivated, whenever that happened.
 """
 
@@ -33,16 +33,18 @@ from app.models.notification import (
     NotificationKind,
 )
 from app.models.organization import OrganizationMember
+from app.models.source import EventSource, Source
 from app.models.user import User
 from app.models.user_preferences import UserPreferences
 from app.schemas.notification import (
     ApprovalRequestOutcome,
     NotificationEventRef,
     NotificationRead,
+    NotificationSourceRef,
 )
 from app.schemas.organization import OrganizationRef
 from app.schemas.user import AuthorRef
-from app.services.event_filters import ever_credited_ids, visible_events
+from app.services.event_filters import ever_credited_ids, published_events, visible_events
 from app.services.pagination import keyset_before
 from app.services.preferences import effective_email
 from app.services.row_locks import lock_row
@@ -68,6 +70,7 @@ class NotificationTarget:
     recipient_id: uuid.UUID
     event_id: uuid.UUID | None = None
     organization_id: uuid.UUID | None = None
+    source_id: uuid.UUID | None = None
 
 
 def _actor_email_queued_count(db: Session, actor_id: uuid.UUID) -> int:
@@ -92,6 +95,7 @@ def emit_many(
     actor_id: uuid.UUID | None = None,
     organization_name: str | None = None,
     approval: EventApproval | None = None,
+    source_version_no: int | None = None,
 ) -> None:
     """Stage ``Notification`` and eligible ``NotificationDelivery`` rows in batched queries."""
     kept = [t for t in targets if t.recipient_id != actor_id]
@@ -109,6 +113,8 @@ def emit_many(
             actor_id=actor_id,
             event_id=target.event_id,
             organization_id=target.organization_id,
+            source_id=target.source_id,
+            source_version_no=source_version_no,
             organization_name=organization_name,
             approval=approval,
         )
@@ -410,16 +416,44 @@ def notify_re_approve_requested(
     emit_many(db, kind="re_approve_requested", targets=targets, actor_id=editor_id)
 
 
+def notify_source_version_published(db: Session, *, head: Source, actor_id: uuid.UUID) -> None:
+    """Tell each analyst whose published event cites an earlier version of ``head`` that
+    ``actor_id`` published its version ``head.version_no``: one row per analyst, however many
+    of their events cite it."""
+    owner_ids = db.scalars(
+        select(Event.owner_id)
+        .join(EventSource, EventSource.event_id == Event.id)
+        .join(Source, Source.id == EventSource.source_id)
+        .where(Source.head_id == head.id, published_events(), *visible_events())
+        .distinct()
+    ).all()
+    emit_many(
+        db,
+        kind="source_version_published",
+        targets=[
+            NotificationTarget(recipient_id=owner_id, source_id=head.id)
+            for owner_id in sorted(owner_ids)
+        ],
+        actor_id=actor_id,
+        source_version_no=head.version_no,
+    )
+
+
 def _visible_rows(db: Session, user: User) -> Query[Notification]:
-    """``user``'s rows whose event and actor a reader may still see: the actor is neither
-    soft-deleted nor deactivated, the rule the drain applies to the recipient."""
+    """``user``'s rows whose event, source and actor a reader may still see: the actor is
+    neither soft-deleted nor deactivated, the rule the drain applies to the recipient."""
     return (
         db.query(Notification)
         .outerjoin(Event, Notification.event_id == Event.id)
+        .outerjoin(Source, Notification.source_id == Source.id)
         .outerjoin(_Actor, Notification.actor_id == _Actor.id)
         .filter(
             Notification.user_id == user.id,
             or_(Notification.event_id.is_(None), and_(*visible_events())),
+            or_(
+                Notification.source_id.is_(None),
+                and_(Source.deleted_at.is_(None), Source.hidden_at.is_(None)),
+            ),
             or_(
                 Notification.actor_id.is_(None),
                 and_(_Actor.deleted_at.is_(None), _Actor.is_active.is_(True)),
@@ -444,6 +478,7 @@ def list_feed(
     ``pagination.paged``."""
     query = _visible_rows(db, user).options(
         contains_eager(Notification.event),
+        contains_eager(Notification.source),
         contains_eager(Notification.actor.of_type(_Actor)),
         joinedload(Notification.organization),
     )
@@ -539,6 +574,13 @@ def build_read(
         created_at=row.created_at,
         actor=AuthorRef.model_validate(row.actor) if row.actor is not None else None,
         event=NotificationEventRef.model_validate(row.event) if row.event is not None else None,
+        source=(
+            NotificationSourceRef(
+                id=row.source.id, title=row.source.title, version_no=row.source_version_no
+            )
+            if row.source is not None and row.source_version_no is not None
+            else None
+        ),
         organization=(
             OrganizationRef.model_validate(row.organization)
             if row.organization is not None

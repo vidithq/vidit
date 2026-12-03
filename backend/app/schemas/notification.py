@@ -20,13 +20,22 @@ class NotificationEventRef(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class NotificationSourceRef(BaseModel):
+    id: uuid.UUID
+    title: str
+    # The version the row is about, not the source's latest.
+    version_no: int
+
+
 class NotificationRead(BaseModel):
     """One feed row. ``actor``, ``event`` and ``organization`` are null on a
     kind that names none; ``read_at`` is null until the feed has shown the row.
     ``approval_request_status`` is ``approved`` or ``declined`` on the newest
     ``approval_request_received`` row of a request that was answered.
     ``organization_name`` names the deleted organization on an
-    ``organization_approval_removed`` row, and is null on every other kind."""
+    ``organization_approval_removed`` row, and is null on every other kind.
+    ``source`` names the source a ``source_version_published`` row is about,
+    and is null on every other kind."""
 
     id: uuid.UUID
     kind: NotificationKind
@@ -35,6 +44,7 @@ class NotificationRead(BaseModel):
     event: NotificationEventRef | None
     organization: OrganizationRef | None
     organization_name: str | None = None
+    source: NotificationSourceRef | None = None
     read_at: datetime | None
     approval_request_status: ApprovalRequestOutcome | None = None
 

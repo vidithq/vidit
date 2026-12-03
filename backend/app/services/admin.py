@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, delete, func, or_
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -24,6 +25,7 @@ from app.models.audit_log import (
     ACTION_X_HANDLE_CLEARED,
     ACTION_X_HANDLE_LINKED,
 )
+from app.models.case import CaseSource
 from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
@@ -36,24 +38,27 @@ from app.models.user import User
 from app.schemas.admin import (
     AdminDetectionStatsRead,
     AdminEventDeleteResponse,
+    AdminEventDeleteSourceRead,
     AdminPurgeDetectedResponse,
     AdminUserDeleteResponse,
     AdminUserRestoreResponse,
     AdminUserUpdate,
+    SourceOutcome,
 )
 from app.services import api_tokens, geolocator_credit, organizations
 from app.services.audit import log_admin_event
 from app.services.cases import owned_case_source_cleanup_targets
-from app.services.events.sources import delete_orphan_sources
+from app.services.events.sources import delete_orphan_sources, hand_over_citations
 from app.services.evidence_intake import (
     StoredObject,
     event_objects,
     sweep_unreferenced,
+    unreferenced,
 )
 from app.services.row_locks import lock_row
 from app.services.security import bump_token_version
 from app.services.sites.reads import owned_site_objects
-from app.services.sources import owned_standalone_source_cleanup_targets
+from app.services.sources import delete_heads
 from app.services.storage import avatar_key_of, sweep_keys
 from app.services.uploads import upload_object
 from app.services.users import UserNotFoundError, XHandleConflictError, assert_x_handle_free
@@ -64,19 +69,55 @@ _EVENT_CLEANUP_LOADS = (
 )
 
 
-def _purge_events(db: Session, events: list[Event]) -> list[StoredObject]:
+def _purge_events(
+    db: Session, events: list[Event], *, keep_sources: bool = False
+) -> list[StoredObject]:
     """Collect stored objects of ``events``, delete the events, flush, and purge their sources."""
     objects: list[StoredObject] = []
-    source_ids: list[uuid.UUID] = []
+    source_ids: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     for geo in events:
         objects.extend(event_objects(db, geo))
-        source_ids.extend(es.source_id for es in geo.event_sources)
+        source_ids[geo.owner_id].extend(es.source_id for es in geo.event_sources)
     for geo in events:
         db.delete(geo)
     db.flush()
-    # Cascade case links and media off hard-deleted events so erased sources cannot resurface.
-    delete_orphan_sources(db, source_ids, preserve_case_links=False)
+    for owner_id, ids in source_ids.items():
+        objects.extend(
+            delete_orphan_sources(
+                db, ids, owner_id=owner_id, preserve_case_links=False, keep_owned=keep_sources
+            )
+        )
     return objects
+
+
+def _source_outcomes(db: Session, titles: dict[uuid.UUID, str]) -> list[AdminEventDeleteSourceRead]:
+    """What became of each head in ``titles`` once the event that cited it is gone."""
+    head = func.coalesce(Source.head_id, Source.id)
+    left = set(db.scalars(select(Source.id).where(Source.id.in_(list(titles)))))
+    by_event = set(
+        db.scalars(
+            select(head).join(EventSource, EventSource.source_id == Source.id).where(head.in_(left))
+        )
+    )
+    by_case = set(
+        db.scalars(
+            select(head).join(CaseSource, CaseSource.source_id == Source.id).where(head.in_(left))
+        )
+    )
+
+    def outcome(head_id: uuid.UUID) -> SourceOutcome:
+        if head_id not in left:
+            return "deleted"
+        if head_id in by_event:
+            return "cited_by_event"
+        if head_id in by_case:
+            return "cited_by_case"
+        return "kept_in_owner_sources"
+
+    return [
+        AdminEventDeleteSourceRead(source_id=head_id, title=title, outcome=outcome(head_id))
+        for head_id, title in titles.items()
+    ]
 
 
 def search_users(db: Session, *, query: str, limit: int = 20) -> list[User]:
@@ -172,6 +213,7 @@ def hard_delete_event(
     *,
     actor_id: uuid.UUID,
     event_id: uuid.UUID,
+    keep_sources: bool = False,
 ) -> AdminEventDeleteResponse:
     """Commit-then-sweep (:func:`services.evidence_intake.sweep_unreferenced`)."""
     geo = lock_row(db, Event, Event.id == event_id).options(*_EVENT_CLEANUP_LOADS).first()
@@ -179,14 +221,25 @@ def hard_delete_event(
         raise EventNotFoundError("Event not found")
 
     title = geo.title
-    objects = _purge_events(db, [geo])
+    head_ids = list(dict.fromkeys(es.source.head_id or es.source_id for es in geo.event_sources))
+    stored = dict(
+        db.execute(select(Source.id, Source.title).where(Source.id.in_(head_ids))).tuples().all()
+    )
+    titles = {head_id: stored[head_id] for head_id in head_ids}
+    objects = _purge_events(db, [geo], keep_sources=keep_sources)
+    media_count = len(unreferenced(db, (obj.storage_url for obj in objects)))
     result = AdminEventDeleteResponse(
-        event_id=event_id, title=title, mode="hard", media_count=len(objects)
+        event_id=event_id,
+        title=title,
+        mode="hard",
+        media_count=media_count,
+        sources=_source_outcomes(db, titles),
     )
     target = {
         "event_id": str(event_id),
         "title": title,
-        "media_count": len(objects),
+        "keep_sources": keep_sources,
+        "media_count": media_count,
     }
     log_admin_event(db, actor_id=actor_id, action=ACTION_EVENT_HARD_DELETED, target=target)
     db.commit()
@@ -212,6 +265,18 @@ def _hand_over_on_departure(
     return owned, handed_over
 
 
+def _owned_heads(db: Session, user_id: uuid.UUID) -> list[uuid.UUID]:
+    return list(
+        db.scalars(
+            select(Source.id).where(
+                Source.owner_id == user_id,
+                Source.site_id.is_(None),
+                Source.head_id.is_(None),
+            )
+        ).all()
+    )
+
+
 def soft_delete_user(
     db: Session,
     *,
@@ -228,6 +293,8 @@ def soft_delete_user(
         )
 
     _, handed_over = _hand_over_on_departure(db, user, live_only=True)
+    # The sources stay with the account, which can no longer write them.
+    hand_over_citations(db, _owned_heads(db, user.id))
 
     now = datetime.now(UTC)
     bump_token_version(db, user)
@@ -320,10 +387,7 @@ def hard_delete_user(
     avatar_key = avatar_key_of(user.avatar_url)
 
     objects.extend(_purge_events(db, deleted_events))
-    standalone_sources, standalone_objects = owned_standalone_source_cleanup_targets(db, user.id)
-    objects.extend(standalone_objects)
-    for src in standalone_sources:
-        db.delete(src)
+    objects.extend(delete_heads(db, _owned_heads(db, user.id)))
 
     result = AdminUserDeleteResponse(
         user_id=user.id,
@@ -348,7 +412,7 @@ def hard_delete_user(
     )
     db.delete(user)
     db.flush()
-    delete_orphan_sources(db, case_source_ids)
+    objects.extend(delete_orphan_sources(db, case_source_ids, owner_id=user_id))
 
     log_admin_event(db, actor_id=actor_id, action=ACTION_USER_HARD_DELETED, target=target)
     db.commit()

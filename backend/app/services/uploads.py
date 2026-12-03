@@ -17,11 +17,12 @@ from datetime import UTC, datetime
 
 import httpx
 from fastapi import UploadFile
-from sqlalchemy import delete, func, or_
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.event import STATUS_REQUESTED, Event
 from app.models.media import Media, MediaKind, MediaRole
+from app.models.source import Source
 from app.models.upload import UPLOAD_TTL, Upload
 from app.models.user import User
 from app.services.event_filters import visible_events
@@ -293,7 +294,7 @@ def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, url: s
     """Stage a copy of the proof image ``url`` of event ``event_id`` as a source file.
 
     The image must be a stored proof image of a live event ``uploader`` may edit, by the rule of
-    ``events.revision.save_version``: their own, or an open request. The proof keeps its image.
+    ``events.revision.publish_version``: their own, or an open request. The proof keeps its image.
     """
     now = datetime.now(UTC)
     _ensure_room(db, uploader, now)
@@ -331,6 +332,36 @@ def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, url: s
 
 def storage_url_of(upload: Upload) -> str:
     return get_storage().public_url(upload.storage_key)
+
+
+def spend_upload(db: Session, upload: Upload) -> str:
+    """The stored URL a source taking ``upload`` names, the staged row spent.
+
+    When a live source of the uploader stores the same bytes, its object is named and the staged
+    row expires, so :func:`reap_expired_uploads` sweeps the copy. ``FOR SHARE`` holds that file's
+    row until the commit, so a concurrent delete sweeps after this write names the object; a row
+    already locked is passed over.
+    """
+    stored = db.scalar(
+        select(Media.storage_url)
+        .join(Source, Source.id == Media.source_id)
+        .where(
+            Media.sha256 == upload.sha256,
+            Media.kind == upload.kind,
+            Source.owner_id == upload.uploader_id,
+            Source.site_id.is_(None),
+            Source.deleted_at.is_(None),
+            Source.hidden_at.is_(None),
+        )
+        .order_by(Media.created_at, Media.id)
+        .limit(1)
+        .with_for_update(read=True, skip_locked=True, of=Media)
+    )
+    if stored is None:
+        db.delete(upload)
+        return storage_url_of(upload)
+    upload.expires_at = datetime.now(UTC)
+    return stored
 
 
 def take_uploads(

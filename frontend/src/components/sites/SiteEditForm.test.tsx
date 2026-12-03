@@ -59,7 +59,7 @@ const SITE = siteRow({
 
 function renderForm() {
   render(<SiteEditForm site={SITE} owner={OWNER} initialSource={null} />);
-  return screen.getByRole("button", { name: "Save version 4" });
+  return screen.getByRole("button", { name: "Publish version 4" });
 }
 
 beforeEach(() => {
@@ -88,7 +88,7 @@ describe("SiteEditForm", () => {
     fireEvent.change(within(panel).getByLabelText("Version note"), {
       target: { value: "Renamed after the fire" },
     });
-    fireEvent.click(within(panel).getByRole("button", { name: "Save version 4" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Publish version 4" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/sites/s1"));
     expect(saveSiteVersion).toHaveBeenCalledWith(
@@ -97,7 +97,7 @@ describe("SiteEditForm", () => {
     );
   });
 
-  it("clears an abandoned open contour draft when switching sources so Save is unblocked", async () => {
+  it("clears an abandoned open contour draft when switching sources so Publish is unblocked", async () => {
     const twoSources = siteRow({
       name: "Depot North",
       version_no: 3,
@@ -131,9 +131,9 @@ describe("SiteEditForm", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Depot East" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save version 4" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish version 4" }));
     const panel = screen.getByRole("dialog", { name: "Version note" });
-    fireEvent.click(within(panel).getByRole("button", { name: "Save version 4" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Publish version 4" }));
 
     await waitFor(() => expect(saveSiteVersion).toHaveBeenCalledTimes(1));
   });

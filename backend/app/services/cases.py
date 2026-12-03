@@ -59,8 +59,9 @@ from app.services.event_filters import (
 from app.services.events.queries import CARD_LOADS, SOURCE_RELATIONS
 from app.services.events.sources import (
     build_source_read,
-    copy_source_for_owner,
+    cited_sources_still_exist,
     delete_orphan_sources,
+    keep_withheld,
     resolve_attachable_sources,
 )
 from app.services.evidence_intake import StoredObject, media_objects, sweep_unreferenced
@@ -276,35 +277,20 @@ def source_visible_to(
     )
 
 
-def _resolve_attachable_sources(
-    db: Session, *, source_ids: Sequence[uuid.UUID], user: User
-) -> dict[uuid.UUID, Source]:
-    return resolve_attachable_sources(db, source_ids=source_ids, user=user)
-
-
-def _prepare_case_source_ids(
+def _checked_case_source_ids(
     db: Session,
     *,
     source_ids: Sequence[uuid.UUID],
     user: User,
     existing_source_ids: set[uuid.UUID] | frozenset[uuid.UUID] = frozenset(),
 ) -> list[uuid.UUID]:
+    """``source_ids`` without repeats, each one the case already holds or an attachable head:
+    the case cites the row itself, whoever owns it."""
     unique_ids = list(dict.fromkeys(source_ids))
-    if not unique_ids:
-        return []
-    by_id = _resolve_attachable_sources(db, source_ids=unique_ids, user=user)
-    prepared: list[uuid.UUID] = []
-    for source_id in unique_ids:
-        if source_id in existing_source_ids:
-            prepared.append(source_id)
-            continue
-        source = by_id[source_id]
-        if source.owner_id == user.id:
-            prepared.append(source.id)
-        else:
-            copied = copy_source_for_owner(db, source=source, owner_id=user.id, is_standalone=True)
-            prepared.append(copied.id)
-    return prepared
+    resolve_attachable_sources(
+        db, source_ids=[i for i in unique_ids if i not in existing_source_ids], user=user
+    )
+    return unique_ids
 
 
 def sync_case_sources(
@@ -312,11 +298,19 @@ def sync_case_sources(
     *,
     case: Case,
     source_ids: Sequence[uuid.UUID],
+    viewer: User,
     extensions_by_source_id: Mapping[uuid.UUID, dict[str, Any]] | None = None,
 ) -> list[StoredObject]:
-    """Synchronize ``case.case_sources`` to ``source_ids``, delete orphaned sources, and return
-    any dropped stored objects to sweep post-commit."""
-    desired = list(dict.fromkeys(source_ids))
+    """Synchronize ``case.case_sources`` to ``source_ids`` as ``viewer`` posted them, delete
+    orphaned sources, and return any dropped stored objects to sweep post-commit. A citation of a
+    withheld source the list leaves out stays (:func:`keep_withheld`)."""
+    desired = keep_withheld(
+        case.case_sources,
+        list(dict.fromkeys(source_ids)),
+        viewer=viewer,
+        posted_id=lambda source_id: source_id,
+        keep=lambda cs: cs.source_id,
+    )
     desired_set = set(desired)
     existing_by_id = {cs.source_id: cs for cs in case.case_sources}
 
@@ -332,7 +326,7 @@ def sync_case_sources(
         for position, source_id in enumerate(desired):
             existing = existing_by_id.get(source_id)
             exts = (
-                extensions_by_source_id.get(source_id, {})
+                extensions_by_source_id.get(source_id)
                 if extensions_by_source_id is not None
                 else None
             )
@@ -345,8 +339,9 @@ def sync_case_sources(
                 if exts is not None:
                     row.osa_extensions = exts
                 db.add(row)
-    db.flush()
-    delete_orphan_sources(db, dropped_ids)
+    with cited_sources_still_exist():
+        db.flush()
+    removed.extend(delete_orphan_sources(db, dropped_ids, owner_id=case.owner_id))
     return removed
 
 
@@ -373,11 +368,13 @@ def create_case(
     ensure_collectable(db, event_ids=event_ids, user=owner)
     db.add_all(CaseEvent(case_id=case.id, event_id=event_id) for event_id in event_ids)
     if source_ids:
-        attached_ids = _prepare_case_source_ids(db, source_ids=source_ids, user=owner)
+        attached_ids = _checked_case_source_ids(db, source_ids=source_ids, user=owner)
         db.add_all(
             CaseSource(case_id=case.id, source_id=source_id, position=position)
             for position, source_id in enumerate(attached_ids)
         )
+        with cited_sources_still_exist():
+            db.flush()
     case_id = case.id
     db.commit()
     return _reload_case_detail(db, case_id)
@@ -403,10 +400,10 @@ def update_case_details(
     removed: list[StoredObject] = []
     if "source_ids" in fields:
         existing_ids = {cs.source_id for cs in case.case_sources}
-        attached_ids = _prepare_case_source_ids(
+        attached_ids = _checked_case_source_ids(
             db, source_ids=source_ids, user=user, existing_source_ids=existing_ids
         )
-        removed = sync_case_sources(db, case=case, source_ids=attached_ids)
+        removed = sync_case_sources(db, case=case, source_ids=attached_ids, viewer=user)
     db.commit()
     if removed:
         sweep_unreferenced(db, removed, context=f"case {case_id} update sources")
@@ -469,9 +466,10 @@ def delete_case(db: Session, *, case_id: uuid.UUID, user: User) -> None:
             locked.deleted_at = datetime.now(UTC)
     else:
         source_ids, objects = _case_source_cleanup_targets(db, locked.id)
+        owner_id = locked.owner_id
         db.delete(locked)
         db.flush()
-        delete_orphan_sources(db, source_ids)
+        objects.extend(delete_orphan_sources(db, source_ids, owner_id=owner_id))
     db.commit()
     if objects:
         sweep_unreferenced(db, objects, context=f"case {case_id} delete")
@@ -484,9 +482,10 @@ def erase_if_released(db: Session, *, case: Case) -> list[StoredObject] | None:
     if case.deleted_at is None or _has_open_report(db, case.id):
         return None
     source_ids, objects = _case_source_cleanup_targets(db, case.id)
+    owner_id = case.owner_id
     db.delete(case)
     db.flush()
-    delete_orphan_sources(db, source_ids)
+    objects.extend(delete_orphan_sources(db, source_ids, owner_id=owner_id))
     return objects
 
 

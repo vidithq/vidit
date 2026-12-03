@@ -291,7 +291,7 @@ export function useDraftGeolocatorsByline(resetKey?: string): {
             onAdd={add}
             onClearError={() => setError(null)}
             error={error}
-            note={`Invited when you publish the geolocation, credited once they accept. Publishing or saving a request invites no one. ${GEOLOCATOR_CAP_MESSAGE}`}
+            note={`Invited when you publish the geolocation, credited once they accept. Publishing or editing a request invites no one. ${GEOLOCATOR_CAP_MESSAGE}`}
           />
         }
       />

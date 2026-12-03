@@ -210,13 +210,33 @@ describe("NotificationsPage", () => {
 
     expect(
       await screen.findByRole("link", {
-        name: /cy saved a new version of a geolocation you approved: Depot fire/,
+        name: /cy published a new version of a geolocation you approved: Depot fire/,
       }),
     ).toHaveAttribute("href", "/events/e7");
     expect(
       screen.getByRole("link", { name: /cy asked Open Source Watch to approve: Bridge strike/ }),
     ).toHaveAttribute("href", "/events/e8");
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+  });
+
+  it("leads a new source version to the source page", async () => {
+    const versioned: Notification = {
+      ...follower,
+      id: "n11",
+      kind: "source_version_published",
+      source: { id: "s3", title: "Drone clip", version_no: 4 },
+    };
+    serve([versioned, { ...versioned, id: "n12", source: { id: "s4", title: "", version_no: 2 } }]);
+    render(<NotificationsPage />);
+
+    const named = await screen.findByRole("link", {
+      name: /cy published version 4 of a source you cite: Drone clip/,
+    });
+    expect(named).toHaveAttribute("href", "/sources/s3");
+    expect(named).toHaveTextContent(/New source version · /);
+    expect(
+      screen.getByRole("link", { name: /cy published version 2 of a source you cite$/ }),
+    ).toHaveAttribute("href", "/sources/s4");
   });
 
   it("labels an answered approval request with how it ended", async () => {

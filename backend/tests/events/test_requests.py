@@ -346,7 +346,9 @@ def test_geolocate_fulfils_requested_and_transfers_ownership(db, author, second_
     request = _make_request(db, author=author)
     request_id = request.id
 
-    response = _geolocate_fulfilment(request_id, second_user, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request_id, second_user, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["id"] == str(request_id)
@@ -368,7 +370,7 @@ def test_geolocate_fulfils_requested_and_transfers_ownership(db, author, second_
 
 def test_a_fulfiller_may_replace_the_requesters_sources(db, author, second_user, conflict):
     """The requester's sources are not locked at geolocate: the fulfiller's list replaces
-    them like any other field."""
+    them like any other field, and the requester keeps each one as a standalone source."""
     request = _make_request(db, author=author, source_url="https://requester.example/evidence")
     requester_source_id = request.sources[0].id
 
@@ -380,14 +382,18 @@ def test_a_fulfiller_may_replace_the_requesters_sources(db, author, second_user,
     assert source["id"] != str(requester_source_id)
 
     db.expire_all()
-    assert db.get(Source, requester_source_id) is None
+    kept = db.get(Source, requester_source_id)
+    assert kept is not None
+    assert (kept.owner_id, kept.is_standalone) == (author.id, True)
 
 
 def test_geolocate_fulfilled_event_leaves_requested_view(db, author, second_user, conflict):
     request = _make_request(db, author=author)
     request_id = request.id
 
-    response = _geolocate_fulfilment(request_id, second_user, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request_id, second_user, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 200, response.text
 
     assert all(row["id"] != str(request_id) for row in client.get(_LIST).json())
@@ -404,7 +410,9 @@ def test_geolocate_fulfilment_reuses_existing_media(db, author, second_user, con
     request_id = request.id
     media_id = request.sources[0].media.id
 
-    response = _geolocate_fulfilment(request_id, second_user, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request_id, second_user, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 200, response.text
     assert response.json()["sources"][0]["media"]["id"] == str(media_id)
 
@@ -433,7 +441,7 @@ def test_geolocate_fulfilment_honors_analyst_title_and_tags(
         request.id,
         second_user,
         conflict,
-        _kept(request),
+        _kept(request, capture_device=None),
         title="Refined title with place name",
         tag_ids=[str(free_tag.id)],
     )
@@ -448,7 +456,7 @@ def test_geolocate_fulfilment_blocked_without_a_conflict(db, author, second_user
     """The floor applies to fulfilment although the request itself may name no conflict."""
     request = _make_request(db, author=author)
     response = _geolocate_fulfilment(
-        request.id, second_user, conflict, _kept(request), conflict_ids=[]
+        request.id, second_user, conflict, _kept(request, capture_device=None), conflict_ids=[]
     )
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "conflict_required"
@@ -457,7 +465,9 @@ def test_geolocate_fulfilment_blocked_without_a_conflict(db, author, second_user
 def test_geolocate_fulfilment_rejected_when_closed(db, author, second_user, conflict):
     """A withdrawn request is terminal: geolocate 409s with ``invalid_state``."""
     request = _make_request(db, author=author, status=STATUS_CLOSED)
-    response = _geolocate_fulfilment(request.id, second_user, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request.id, second_user, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "invalid_state"
 
@@ -584,7 +594,7 @@ def test_edit_request_clears_the_occurred_date(db, author):
 
 
 def test_edit_request_cannot_unset_the_graphic_flag(db, author):
-    """A source's ``is_graphic`` only ratchets up, as on ``geolocate`` and ``save_version``;
+    """A source's ``is_graphic`` only ratchets up, as on ``geolocate`` and ``publish_version``;
     only ``PATCH /admin/events/{id}/moderation`` clears it."""
     request = _make_request(db, author=author)
     request.sources[0].is_graphic = True

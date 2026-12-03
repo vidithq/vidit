@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.cache import points_cache
@@ -16,15 +17,24 @@ from app.models.audit_log import (
     ACTION_EVENT_VERSION_REDACTED,
     ACTION_REPORT_RESOLVED,
     ACTION_SOURCE_MARKED_GRAPHIC,
+    AuditLog,
 )
 from app.models.case import Case
 from app.models.content_report import ContentReport, ContentReportResolution
 from app.models.event import Event, EventVersion
 from app.models.site import Site
-from app.models.source import Source
+from app.models.source import EventSource, Source
 from app.services import versions
 from app.services.audit import log_admin_event
 from app.services.cases import CaseNotFoundError, erase_if_released
+from app.services.event_filters import published_events
+from app.services.events.sources import (
+    keep_written_at,
+    meets_publish_floor,
+    set_graphic,
+    shown_event_sources,
+    source_versions,
+)
 from app.services.evidence_intake import (
     StoredObject,
     orphaned_source_media,
@@ -42,18 +52,41 @@ from app.services.reports import (
 )
 from app.services.row_locks import lock_row
 from app.services.sites.errors import SiteNotFoundError
+from app.services.sources import StandaloneSourceNotFoundError
+
+_EVENT_HIDDEN = "event_hidden"
 
 
 def move_takedown(
-    db: Session, *, row: Event | Case | Site | Source, hidden: bool, actor_id: uuid.UUID
+    db: Session,
+    *,
+    row: Event | Case | Site | Source,
+    hidden: bool,
+    actor_id: uuid.UUID,
+    source: Source | None = None,
 ) -> bool:
-    """Stamp or clear one row's ``hidden_at`` and file an audit row (no commit)."""
+    """Stamp or clear one row's ``hidden_at`` and file an audit row (no commit). A source moves
+    with every version of it, and with the published events it holds up (:func:`_follow_source`).
+    ``source`` names the source that moves an event, which the event's audit row records.
+
+    A moderator who withholds an event a source already withheld files an audit row of their
+    own, so restoring the source leaves the event withheld."""
     if hidden == (row.hidden_at is not None):
+        if hidden and source is None and isinstance(row, Event) and _source_withheld(db, row.id):
+            log_admin_event(
+                db, actor_id=actor_id, action=_EVENT_HIDDEN, target={"event_id": str(row.id)}
+            )
         return False
     row.hidden_at = datetime.now(UTC) if hidden else None
+    if isinstance(row, Source):
+        for version in source_versions(db, row):
+            version.hidden_at = row.hidden_at
+            keep_written_at(version)
     target: dict[str, str]
     if isinstance(row, Event):
         noun, restored, target = "event", "unhidden", {"event_id": str(row.id)}
+        if source is not None:
+            target["source_id"] = str(source.id)
     elif isinstance(row, Case):
         noun, restored = "case", "restored"
         target = {"case_id": str(row.id), "title": row.title}
@@ -68,25 +101,84 @@ def move_takedown(
         action=f"{noun}_hidden" if hidden else f"{noun}_{restored}",
         target=target,
     )
+    if isinstance(row, Source):
+        _follow_source(db, row, actor_id=actor_id)
     return True
 
 
-_TAKEDOWN_NOT_FOUND: dict[type[Case | Site], tuple[type[CodedError], str]] = {
+def _withheld_by_source(db: Session, event_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """The events among ``event_ids`` whose latest takedown a withheld source made."""
+    event_id = AuditLog.target["event_id"].as_string()
+    latest = (
+        select(event_id.label("event_id"), AuditLog.target["source_id"].as_string().label("by"))
+        .where(AuditLog.action == _EVENT_HIDDEN, event_id.in_([str(i) for i in event_ids]))
+        .order_by(event_id, AuditLog.created_at.desc(), AuditLog.id.desc())
+        .distinct(event_id)
+        .subquery()
+    )
+    return {
+        uuid.UUID(row_id)
+        for row_id in db.scalars(select(latest.c.event_id).where(latest.c.by.is_not(None)))
+    }
+
+
+def _source_withheld(db: Session, event_id: uuid.UUID) -> bool:
+    return event_id in _withheld_by_source(db, [event_id])
+
+
+def _follow_source(db: Session, source: Source, *, actor_id: uuid.UUID) -> None:
+    """Withhold each published event that ``source``, now withheld, leaves below the evidence
+    floor for readers, or restore each event a withheld source took down once it meets the floor
+    again. An event a moderator withheld stays withheld.
+
+    Locks the events without waiting: a write holds its event before the source, so a busy one
+    answers ``409 lock_timeout``."""
+    withheld = source.hidden_at is not None
+    versions = [version.id for version in source_versions(db, source)]
+    events = (
+        lock_row(
+            db,
+            Event,
+            Event.id.in_(select(EventSource.event_id).where(EventSource.source_id.in_(versions))),
+            Event.deleted_at.is_(None),
+            published_events(),
+            Event.hidden_at.is_(None) if withheld else Event.hidden_at.is_not(None),
+            nowait=True,
+        )
+        .order_by(Event.id)
+        .all()
+    )
+    if not withheld:
+        followed = _withheld_by_source(db, [event.id for event in events])
+        events = [event for event in events if event.id in followed]
+    for event in events:
+        readable = [
+            (es.role, es.source.media is not None) for es in shown_event_sources(event, None)
+        ]
+        if meets_publish_floor(readable) != withheld:
+            move_takedown(db, row=event, hidden=withheld, actor_id=actor_id, source=source)
+
+
+_TAKEDOWN_NOT_FOUND: dict[type[Case | Site | Source], tuple[type[CodedError], str]] = {
     Case: (CaseNotFoundError, "Case not found"),
     Site: (SiteNotFoundError, "Site not found"),
+    Source: (StandaloneSourceNotFoundError, "Source not found"),
 }
 
 
-def set_takedown[T: (Case, Site)](
+def set_takedown[T: (Case, Site, Source)](
     db: Session, model: type[T], row_id: uuid.UUID, *, hidden: bool, actor_id: uuid.UUID
 ) -> T:
-    """Move one row's takedown either way, by id, under lock."""
+    """Move one row's takedown either way, by id, under lock. A source moves with every version
+    of it, whichever version ``row_id`` names, and with the events it holds up."""
     row = lock_row(db, model, model.id == row_id).first()
     if row is None:
         error, message = _TAKEDOWN_NOT_FOUND[model]
         raise error(message)
-    move_takedown(db, row=row, hidden=hidden, actor_id=actor_id)
+    moved = move_takedown(db, row=row, hidden=hidden, actor_id=actor_id)
     db.commit()
+    if moved and isinstance(row, Source):
+        points_cache.invalidate()
     return row
 
 
@@ -95,7 +187,7 @@ def _mark_graphic(db: Session, *, event: Event, actor_id: uuid.UUID, graphic: bo
     if not moved:
         return False
     for source in moved:
-        source.is_graphic = graphic
+        set_graphic(db, source, graphic)
     log_admin_event(
         db,
         actor_id=actor_id,
@@ -138,8 +230,7 @@ def resolve_report(
                 hidden_changed = move_takedown(db, row=event, hidden=True, actor_id=actor_id)
         elif source is not None:
             if resolution == "marked_graphic":
-                if not source.is_graphic:
-                    source.is_graphic = True
+                if set_graphic(db, source, True):
                     log_admin_event(
                         db,
                         actor_id=actor_id,
@@ -147,7 +238,7 @@ def resolve_report(
                         target={"source_id": str(source.id)},
                     )
             elif resolution == "hidden":
-                move_takedown(db, row=source, hidden=True, actor_id=actor_id)
+                hidden_changed = move_takedown(db, row=source, hidden=True, actor_id=actor_id)
         elif case is not None or site is not None:
             if resolution == "marked_graphic":
                 raise ReportVerdictNotApplicableError(

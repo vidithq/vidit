@@ -41,7 +41,7 @@ from .reads import (
     zone_shape,
     zones_at,
 )
-from .writes import create_site, file_site_source, remove_site_source, save_version
+from .writes import create_site, file_site_source, publish_version, remove_site_source
 
 __all__ = [
     "DEFAULT_MARGIN_M",
@@ -78,7 +78,7 @@ __all__ = [
     "owned_site_objects",
     "remove_site_source",
     "resolve_site",
-    "save_version",
+    "publish_version",
     "site_images",
     "suggest_sites",
     "unlink_event",

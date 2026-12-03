@@ -12,13 +12,15 @@ export function VersionSelector({
   record: VersionedRecord;
   selected: number;
 }) {
-  const versions: ActionMenuItem[] = Array.from(
-    { length: record.latest - record.first + 1 },
-    (_, i) => {
-      const n = record.latest - i;
-      return { key: `v${n}`, label: record.label(n), href: record.href(n), current: n === selected };
-    },
-  );
+  const numbers =
+    record.stored ?? Array.from({ length: record.latest - record.first + 1 }, (_, i) => record.latest - i);
+  const versions: ActionMenuItem[] = numbers.map((n) => ({
+    key: `v${n}`,
+    label: record.label(n),
+    href: record.href(n),
+    current: n === selected,
+  }));
+  const { historyHref } = record;
   const name = record.label(selected);
   const compact = record.first === 1;
   return (
@@ -28,16 +30,20 @@ export function VersionSelector({
       icon={<ChevronDown size={14} />}
       menuLabel="Versions"
       matchTriggerWidth={compact}
-      items={[
-        ...versions,
-        {
-          key: "history",
-          label: "History",
-          icon: <History size={14} />,
-          href: record.historyHref,
-          iconOnly: compact,
-        },
-      ]}
+      items={
+        historyHref === undefined
+          ? versions
+          : [
+              ...versions,
+              {
+                key: "history",
+                label: "History",
+                icon: <History size={14} />,
+                href: historyHref,
+                iconOnly: compact,
+              },
+            ]
+      }
     />
   );
 }

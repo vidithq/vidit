@@ -51,7 +51,7 @@ describe("icon button tooltip", () => {
 
   it("shows a longer hint from title, and keeps the native title off", () => {
     render(
-      <Button icon variant="ghost" aria-label="Edit" title="Edit (saves a new version)">
+      <Button icon variant="ghost" aria-label="Edit" title="Edit (publishes a new version)">
         ✎
       </Button>,
     );
@@ -59,7 +59,7 @@ describe("icon button tooltip", () => {
     expect(button).not.toHaveAttribute("title");
     fireEvent.keyDown(document, { key: "Tab" });
     act(() => button.focus());
-    expect(bubble("Edit (saves a new version)")).toBeDefined();
+    expect(bubble("Edit (publishes a new version)")).toBeDefined();
   });
 
   it("stays shut while the button's own menu is open", () => {

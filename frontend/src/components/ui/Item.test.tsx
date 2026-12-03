@@ -180,6 +180,11 @@ describe("Item", () => {
     expect(link).not.toContainElement(screen.getByRole("button", { name: "Remove" }));
   });
 
+  it("keeps each separator with the segment it introduces", () => {
+    render(<Item variant="list" {...eventItem(EVENT)} extra={["Cites version 2"]} />);
+    expect(screen.getByText("Cites version 2").textContent).toBe("·Cites version 2");
+  });
+
   it("opens a new tab with newTab", () => {
     render(<Item variant="compact" {...eventItem(EVENT)} newTab />);
     expect(screen.getByRole("link", { name: "Strike on the depot" })).toHaveAttribute(

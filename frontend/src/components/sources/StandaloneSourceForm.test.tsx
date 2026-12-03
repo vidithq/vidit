@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { push } from "@/test/navigationStub";
@@ -22,7 +22,7 @@ const SAVED: StandaloneSourceDetail = {
   ...source({ id: "src-new", title: "Harbor clip" }),
   owner: { id: "u1", username: "ana", avatar_url: null },
   is_standalone: true,
-  copied_from_source_id: null,
+  duplicated_from_source_id: null,
   created_at: "2026-05-09T08:00:00Z",
   updated_at: "2026-05-09T08:00:00Z",
   event_citation_count: 0,
@@ -32,7 +32,9 @@ const SAVED: StandaloneSourceDetail = {
   can_delete: true,
   cited_events: [],
   cited_cases: [],
-  matching_copies: [],
+  versions: [{ id: "src-new", version_no: 1, updated_at: "2026-05-09T08:00:00Z", note: null, event_citation_count: 0 }],
+  next_version_no: 1,
+  citing_events: [],
 };
 
 beforeEach(() => {
@@ -53,6 +55,29 @@ describe("StandaloneSourceForm", () => {
 
     expect(await screen.findByText("Add at least one link or file.")).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("counts the missing link or file on the publish button until one is added", () => {
+    render(<StandaloneSourceForm mode="create" />);
+    expect(screen.getByText("1 missing: A link or file")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Source link 1"), {
+      target: { value: "https://t.me/channel/99" },
+    });
+    expect(screen.queryByText(/missing:/)).toBeNull();
+  });
+
+  it("leaves going back to the back arrow, with no Cancel in edit mode", () => {
+    render(<StandaloneSourceForm mode="edit" initial={SAVED} />);
+
+    expect(screen.queryByRole("link", { name: "Cancel" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+  });
+
+  it("counts the missing link or file in edit mode too", () => {
+    render(<StandaloneSourceForm mode="edit" initial={{ ...SAVED, links: [], media: null }} />);
+
+    expect(screen.getByText("1 missing: A link or file")).toBeInTheDocument();
   });
 
   it("probes matching sources on URL entry and still allows publishing", async () => {
@@ -96,7 +121,7 @@ describe("StandaloneSourceForm", () => {
     const matchLink = screen.getByRole("link", { name: "Existing clip" });
     expect(matchLink).toHaveAttribute("href", "/sources/src-dup");
     expect(matchLink).toHaveAttribute("target", "_blank");
-    const warning = screen.getByRole("status");
+    const warning = screen.getByText("You already have 1 matching source").closest("section")!;
     const editor = screen.getByRole("region", { name: "Source" });
     expect(warning.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -118,7 +143,7 @@ describe("StandaloneSourceForm", () => {
     fireEvent.change(screen.getByLabelText("Source link 1"), {
       target: { value: "https://t.me/channel/99" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
     expect(apiFetch).toHaveBeenCalledWith(
@@ -151,7 +176,7 @@ describe("StandaloneSourceForm", () => {
       if (path === "/tags") return Promise.resolve([]);
       if (init?.method === "DELETE") {
         return Promise.reject(
-          new ApiError("Remove this source from its events before deleting it.", 409, "source_in_use"),
+          new ApiError("Remove this source from your events before deleting it.", 409, "source_in_use"),
         );
       }
       return Promise.resolve(SAVED);
@@ -162,8 +187,182 @@ describe("StandaloneSourceForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm delete this source" }));
 
     expect(
-      await screen.findByText("Remove this source from its events before deleting it."),
+      await screen.findByText("Remove this source from your events before deleting it."),
     ).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  describe("on a version no published event of the owner cites", () => {
+    const PUBLIC: StandaloneSourceDetail = { ...SAVED, role: null, next_version_no: 2 };
+    const patchBody = () => {
+      const call = apiFetch.mock.calls.find(([, init]) => init?.method === "PATCH");
+      return JSON.parse(call![1].body as string);
+    };
+
+    it("asks for the optional version note on the first click, as an event version does", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+
+      const panel = screen.getByRole("dialog", { name: "Version note" });
+      expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", expect.anything());
+      fireEvent.change(within(panel).getByLabelText("Version note"), {
+        target: { value: "Fixed the title" },
+      });
+      fireEvent.click(within(panel).getByRole("button", { name: "Publish version 2" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(patchBody()).toMatchObject({ title: "Corrected", version_note: "Fixed the title" });
+    });
+
+    it("publishes without a note when the owner leaves it blank", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+      fireEvent.click(
+        within(screen.getByRole("dialog", { name: "Version note" })).getByRole("button", {
+          name: "Publish version 2",
+        }),
+      );
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(patchBody()).not.toHaveProperty("version_note");
+    });
+
+    it("asks for no note on a write that creates no version", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+      fireEvent.click(screen.getByRole("button", { name: "Capture details" }));
+      fireEvent.click(screen.getByRole("switch", { name: /graphic content/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(screen.queryByRole("dialog", { name: "Version note" })).toBeNull();
+    });
+  });
+
+  describe("when published events cite the source", () => {
+    const citing = (
+      id: string,
+      title: string,
+      overrides: Partial<StandaloneSourceDetail["citing_events"][number]> = {},
+    ): StandaloneSourceDetail["citing_events"][number] => ({
+      id,
+      title,
+      coords: null,
+      occurred_date: null,
+      is_graphic: false,
+      status: "geolocated",
+      before_closed_status: null,
+      requested_at: null,
+      owner: { id: "u1", username: "ana", avatar_url: null },
+      geolocators: [],
+      media: null,
+      tags: [],
+      conflicts: [],
+      cited_version_no: 1,
+      approval_count: 0,
+      ...overrides,
+    });
+
+    const CITED: StandaloneSourceDetail = {
+      ...SAVED,
+      role: null,
+      version_no: 2,
+      next_version_no: 3,
+      citing_events: [
+        citing("ev-1", "Strike on the depot", {
+          occurred_date: "2026-06-01",
+          approval_count: 2,
+          cited_version_no: 2,
+        }),
+        citing("ev-2", "Fire at the port"),
+      ],
+    };
+
+    const patchBody = () => {
+      const call = apiFetch.mock.calls.find(([, init]) => init?.method === "PATCH");
+      return JSON.parse(call![1].body as string);
+    };
+
+    it("asks which events to publish to before an edit that creates a version", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Publish to your events too?" });
+      expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", expect.anything());
+      expect(
+        within(dialog).getByRole("switch", { name: "Include Strike on the depot" }),
+      ).toBeChecked();
+      expect(within(dialog).getByText(/Cites version 2/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Approved by 2/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Cites version 1/)).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole("switch", { name: "Include Fire at the port" }));
+      expect(within(dialog).getByRole("button", { name: "1 missing: Version note" })).toBeInTheDocument();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Publish source and 1 event" }));
+      expect(within(dialog).getByText("Add a version note.")).toBeInTheDocument();
+
+      fireEvent.change(within(dialog).getByLabelText("Version note"), {
+        target: { value: "Fixed the title" },
+      });
+      expect(within(dialog).queryByRole("button", { name: /missing/ })).toBeNull();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Publish source and 1 event" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(patchBody()).toMatchObject({
+        title: "Corrected",
+        publish_event_ids: ["ev-1"],
+        version_note: "Fixed the title",
+      });
+    });
+
+    it("toggles an event from its whole row", () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
+
+      const dialog = screen.getByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Include Fire at the port" }));
+      expect(within(dialog).getByRole("switch", { name: "Include Fire at the port" })).not.toBeChecked();
+    });
+
+    it("publishes the source only, and drops the events button once none is picked", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
+
+      const dialog = screen.getByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("switch", { name: "Include Strike on the depot" }));
+      fireEvent.click(within(dialog).getByRole("switch", { name: "Include Fire at the port" }));
+      expect(within(dialog).queryByRole("button", { name: /Publish source and/ })).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "Version note" })).toBeNull();
+      fireEvent.change(within(dialog).getByLabelText("Version note"), {
+        target: { value: "Recut the clip" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Publish source only" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(patchBody()).not.toHaveProperty("publish_event_ids");
+      expect(patchBody()).toMatchObject({ version_note: "Recut the clip" });
+    });
+
+    it("names the next version from the start, and Publish changes for a graphic flag alone", () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      expect(screen.getByRole("button", { name: "Publish version 3" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Capture details" }));
+      fireEvent.click(screen.getByRole("switch", { name: /graphic content/ }));
+      expect(screen.getByRole("button", { name: "Publish changes" })).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      expect(screen.getByRole("button", { name: "Publish version 3" })).toBeInTheDocument();
+    });
+
+    it("publishes at once when the content stays the same", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 });

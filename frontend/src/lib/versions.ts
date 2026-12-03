@@ -3,14 +3,18 @@ import type { components } from "./api-types";
 type Author = components["schemas"]["AuthorRef"];
 
 /** What the version selector, the history rows and the version banner need of a versioned
- *  record (an event, a site): its live and first numbers, the name of each version and where
- *  each one opens. The live version opens the record's own page. */
+ *  record (an event, a site, a source): its live and first numbers, the name of each version
+ *  and where each one opens. The live version opens the record's own page. `stored` lists the
+ *  numbers that exist, newest first, for a record whose read lists its versions; without it
+ *  every number from `first` to `latest` exists. A record without `historyHref` has no history
+ *  page. */
 export interface VersionedRecord {
   latest: number;
   first: number;
+  stored?: readonly number[];
   label: (number: number) => string;
   href: (number: number) => string;
-  historyHref: string;
+  historyHref?: string;
 }
 
 /** One version as a history surface lists it, described by the write that produced it. */
@@ -158,7 +162,7 @@ export function versionChangeSummary(
   return version.changed.length === 0 ? "No versioned field changed" : version.changed.join(", ");
 }
 
-/** Word for word the sentence `services/events.save_version` raises with
+/** Word for word the sentence `services/events.publish_version` raises with
  *  `nothing_changed`; the form prefers the server's message when it has one. */
 export const nothingChangedMessage = (versionNo: number): string =>
   `Nothing changed since version ${versionNo}.`;

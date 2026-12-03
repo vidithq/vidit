@@ -51,7 +51,6 @@ from tests._fixtures import (
     store_bytes,
     stored_bytes,
     stored_keys,
-    stored_path,
 )
 
 
@@ -68,12 +67,6 @@ def _blue_jpeg() -> bytes:
 
 
 OTHER_JPEG = _blue_jpeg()
-
-
-def _stored_objects(event_id: uuid.UUID) -> set[str]:
-    """Objects under one event's prefix."""
-    prefix = stored_path(f"detected/{event_id}")
-    return {str(p.relative_to(prefix)) for p in prefix.rglob("*") if p.is_file()}
 
 
 @pytest.fixture
@@ -942,7 +935,7 @@ def test_upsert_whose_source_links_moved_keeps_the_unchanged_file(db, owner):
     stored = db.query(Event).filter(Event.owner_id == owner.id).one()
     [old] = _source_media(db, stored.id)
     old_url, old_sha = old.storage_url, old.sha256
-    before_objects = _stored_objects(stored.id)
+    before_objects = stored_keys()
 
     moved = _detection(
         source_url="https://t.me/chan/2",
@@ -959,7 +952,7 @@ def test_upsert_whose_source_links_moved_keeps_the_unchanged_file(db, owner):
         ("direct", None, [("https://www.youtube.com/watch?v=M1", None)], False),
     ]
     assert [(m.storage_url, m.sha256) for m in _source_media(db, row.id)] == [(old_url, old_sha)]
-    assert _stored_objects(row.id) == before_objects
+    assert stored_keys() == before_objects
 
 
 def test_reimporting_the_same_detection_twice_writes_nothing(db, owner):
@@ -978,7 +971,7 @@ def test_reimporting_the_same_detection_twice_writes_nothing(db, owner):
     before_updated_at = stored.updated_at
     before_sources = [source.id for source in stored.sources]
     before_media = _all_media(stored)
-    before_objects = _stored_objects(stored.id)
+    before_objects = stored_keys()
 
     outcome = _persist(db, owner=owner, detections=[detection], fetch_media=_image_fetcher)
     assert outcome.created == [] and len(outcome.updated) == 0 and len(outcome.skipped) == 1
@@ -988,7 +981,7 @@ def test_reimporting_the_same_detection_twice_writes_nothing(db, owner):
     assert row.updated_at == before_updated_at
     assert [source.id for source in row.sources] == before_sources
     assert _all_media(row) == before_media
-    assert _stored_objects(row.id) == before_objects
+    assert stored_keys() == before_objects
 
 
 def test_a_backfill_refuses_an_owner_with_no_linked_handle(db, owner):
@@ -1167,3 +1160,225 @@ def test_a_source_file_already_on_another_event_warns(db, owner):
     )
     assert len(outcome.created) == 1
     assert outcome.warnings[DUPLICATE_MEDIA] == 1
+
+
+def _other_image(_parsed: ParsedMedia) -> tuple[bytes, str]:
+    return OTHER_JPEG, "image/jpeg"
+
+
+def _sibling(lat: float, **kw) -> Detection:
+    """One coordinate of the default post, with footage, a mirror and a proof image."""
+    return _detection(
+        lat=lat,
+        source_url="https://t.me/chan/1",
+        secondary_source_urls=["https://www.youtube.com/watch?v=M1"],
+        media=[_img()],
+        proof_media=[ParsedMedia(kind="image", remote_url="https://pbs.twimg.com/media/p.jpg")],
+        **kw,
+    )
+
+
+def _source_ids(db, event_id: uuid.UUID) -> list[uuid.UUID]:
+    return [es.source_id for es in _row(db, event_id).event_sources]
+
+
+def _object_keys() -> set[str]:
+    """The stored originals, derivatives left out."""
+    return {key for key in stored_keys() if not key.endswith(("_hero.jpg", "_thumb.jpg"))}
+
+
+def test_the_coordinates_of_one_post_cite_one_source_and_one_stored_file(db, owner):
+    outcome = _persist(
+        db, owner=owner, detections=[_sibling(48.5), _sibling(49.5)], fetch_media=_image_fetcher
+    )
+    first, second = outcome.created
+
+    assert _source_ids(db, first) == _source_ids(db, second)
+    assert db.query(Source).filter(Source.owner_id == owner.id).count() == 2
+    proof_urls = {
+        m.storage_url for m in db.query(Media).filter(Media.event_id.in_([first, second]))
+    }
+    assert len(proof_urls) == 1
+    # One footage object with its derivatives, one proof image.
+    assert len(_object_keys()) == 2
+    assert DUPLICATE_MEDIA not in outcome.warnings
+
+
+def test_a_later_pass_of_the_same_post_cites_the_sources_it_already_holds(db, owner):
+    [first] = _persist(
+        db, owner=owner, detections=[_sibling(48.5)], fetch_media=_image_fetcher
+    ).created
+    before = stored_keys()
+
+    outcome = _persist(
+        db, owner=owner, detections=[_sibling(48.5), _sibling(49.5)], fetch_media=_image_fetcher
+    )
+    [second] = outcome.created
+
+    assert _source_ids(db, second) == _source_ids(db, first)
+    assert stored_keys() == before
+
+
+def test_a_new_detection_never_cites_a_superseded_version_of_a_sibling_source(db, owner):
+    head = Source(
+        owner_id=owner.id,
+        version_no=2,
+        links=[SourceLink(url="https://t.me/chan/1-edited")],
+    )
+    db.add(head)
+    db.flush()
+    version = Source(
+        owner_id=owner.id,
+        head_id=head.id,
+        links=[SourceLink(url="https://t.me/chan/1")],
+    )
+    db.add(version)
+    db.flush()
+    published = make_event(
+        db,
+        author=owner,
+        source_url=None,
+        detected_from_url="https://x.com/own/status/1",
+        sources=[EventSource(role="direct", position=0, source=version)],
+    )
+    published.detection.from_post_id = 1
+    db.commit()
+    version_id, head_id = version.id, head.id
+
+    outcome = _persist(
+        db,
+        owner=owner,
+        detections=[_detection(lat=49.5, source_url="https://t.me/chan/1")],
+        fetch_media=_missing_fetcher,
+    )
+    [created] = outcome.created
+
+    db.expire_all()
+    cited = db.query(Source).filter(Source.id.in_(_source_ids(db, created))).all()
+    assert cited and all(source.head_id is None for source in cited)
+    assert version_id not in _source_ids(db, created)
+    kept = db.get(Source, version_id)
+    assert (kept.head_id, [sl.url for sl in kept.links]) == (head_id, ["https://t.me/chan/1"])
+
+
+def test_a_new_detection_never_cites_a_withheld_sibling_source(db, owner):
+    [first] = _persist(
+        db, owner=owner, detections=[_sibling(48.5)], fetch_media=_image_fetcher
+    ).created
+    withheld = set(_source_ids(db, first))
+    db.query(Source).filter(Source.id.in_(withheld)).update(
+        {Source.hidden_at: datetime.now(UTC)}, synchronize_session=False
+    )
+    db.commit()
+
+    [second] = _persist(
+        db, owner=owner, detections=[_sibling(49.5)], fetch_media=_image_fetcher
+    ).created
+
+    assert not withheld & set(_source_ids(db, second))
+
+
+def test_another_post_with_the_same_footage_gets_its_own_source(db, owner):
+    """Sharing follows the post: matching another post's file is the duplicate warning's job."""
+    [first] = _persist(
+        db, owner=owner, detections=[_sibling(48.5)], fetch_media=_image_fetcher
+    ).created
+    outcome = _persist(
+        db,
+        owner=owner,
+        detections=[_sibling(49.5, url="https://x.com/own/status/2")],
+        fetch_media=_image_fetcher,
+    )
+    [second] = outcome.created
+
+    assert not set(_source_ids(db, first)) & set(_source_ids(db, second))
+    assert outcome.warnings[DUPLICATE_MEDIA] == 1
+
+
+def test_a_re_import_with_new_footage_moves_every_sibling_to_one_new_source(db, owner):
+    first, second = _persist(
+        db, owner=owner, detections=[_sibling(48.5), _sibling(49.5)], fetch_media=_image_fetcher
+    ).created
+    old_ids = _source_ids(db, first)
+
+    outcome = _persist(
+        db, owner=owner, detections=[_sibling(48.5), _sibling(49.5)], fetch_media=_other_image
+    )
+    assert sorted(outcome.updated) == sorted([first, second])
+
+    db.expire_all()
+    new_ids = _source_ids(db, first)
+    assert new_ids == _source_ids(db, second)
+    # The footage moved to a new source; the unchanged mirror stays cited.
+    assert new_ids[0] != old_ids[0] and new_ids[1] == old_ids[1]
+    assert db.query(Source).filter(Source.id == old_ids[0]).count() == 0
+    assert len(_object_keys()) == 2
+
+
+def test_a_re_import_of_one_sibling_leaves_the_source_the_other_cites(db, owner):
+    """The re-imported row moves to a new source; the sibling keeps its source, links and file."""
+    first, second = _persist(
+        db, owner=owner, detections=[_sibling(48.5), _sibling(49.5)], fetch_media=_image_fetcher
+    ).created
+    shared = _source_ids(db, second)
+    [footage] = _source_media(db, second)
+    kept_url, before = footage.storage_url, stored_keys()
+
+    outcome = _persist(db, owner=owner, detections=[_sibling(48.5)], fetch_media=_other_image)
+    assert outcome.updated == [first]
+
+    db.expire_all()
+    assert _source_ids(db, first)[0] != shared[0]
+    assert _source_ids(db, second) == shared
+    assert _sources(_row(db, second)) == [
+        ("direct", None, [("https://t.me/chan/1", None)], True),
+        ("direct", None, [("https://www.youtube.com/watch?v=M1", None)], False),
+    ]
+    assert [m.storage_url for m in _source_media(db, second)] == [kept_url]
+    assert before < stored_keys()
+
+
+def test_a_re_import_whose_links_moved_leaves_the_source_a_sibling_cites(db, owner):
+    first, second = _persist(
+        db, owner=owner, detections=[_sibling(48.5), _sibling(49.5)], fetch_media=_image_fetcher
+    ).created
+    shared = _source_ids(db, second)
+    before = stored_keys()
+
+    moved = dataclasses.replace(_sibling(48.5), source_url="https://t.me/chan/2")
+    assert _persist(db, owner=owner, detections=[moved], fetch_media=_image_fetcher).updated == [
+        first
+    ]
+
+    db.expire_all()
+    declared, mirror = _source_ids(db, first)
+    assert declared not in shared and mirror == shared[1]
+    assert _source_ids(db, second) == shared
+    assert {m.storage_url for m in _source_media(db, first)} == {
+        m.storage_url for m in _source_media(db, second)
+    }
+    assert stored_keys() == before
+
+
+@pytest.mark.parametrize("erasure", ["soft", "hard"])
+def test_deleting_one_sibling_keeps_the_source_and_file_the_other_cites(
+    db, owner, admin_user, erasure
+):
+    first, second = _persist(
+        db, owner=owner, detections=[_sibling(48.5), _sibling(49.5)], fetch_media=_image_fetcher
+    ).created
+    shared = _source_ids(db, second)
+    before = stored_keys()
+
+    if erasure == "soft":
+        admin.soft_delete_event(db, actor_id=admin_user.id, event_id=first)
+    else:
+        admin.hard_delete_event(db, actor_id=admin_user.id, event_id=first)
+
+    db.expire_all()
+    assert _source_ids(db, second) == shared
+    assert stored_keys() == before
+
+    admin.hard_delete_event(db, actor_id=admin_user.id, event_id=second)
+    if erasure == "hard":
+        assert stored_keys() == set()

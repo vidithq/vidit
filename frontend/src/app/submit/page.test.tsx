@@ -223,13 +223,13 @@ describe("the request intent on /submit?mode=single&intent=request", () => {
 });
 
 describe("the submit chooser", () => {
-  it("groups Import before Create and links all eight paths", () => {
+  it("groups Import before New and links all eight paths", () => {
     navState.search = "";
     render(<SubmitPage />);
 
     const group = screen.getByRole("group", { name: "Submission mode" });
     expect(within(group).getByRole("region", { name: "Import" })).toBeInTheDocument();
-    expect(within(group).getByRole("region", { name: "Create" })).toBeInTheDocument();
+    expect(within(group).getByRole("region", { name: "New" })).toBeInTheDocument();
 
     const tiles = within(group).getAllByRole("link");
     expect(tiles.map((tile) => [tile.querySelector("h3")?.textContent, tile.getAttribute("href")])).toEqual([
@@ -248,9 +248,15 @@ describe("the submit chooser", () => {
     navState.search = "";
     render(<SubmitPage />);
 
-    const request = screen.getByRole("link", { name: /^Request/ });
-    expect(within(request).getByText("Needs")).toBeInTheDocument();
-    expect(within(request).getByText("Source")).toBeInTheDocument();
+    const needs = (name: RegExp) => {
+      const row = within(screen.getByRole("link", { name })).getByText("Needs").parentElement!;
+      return [...row.children].slice(1).map((chip) => chip.textContent);
+    };
+    expect(needs(/^Geolocation/)).toEqual(["Title", "Source file", "Proof", "Coordinates", "Conflict"]);
+    expect(needs(/^Request/)).toEqual(["Title", "Source file"]);
+    expect(needs(/^Source/)).toEqual(["A link or file"]);
+    expect(needs(/^Site/)).toEqual(["Name", "Kind", "Contour", "Capture date", "A link"]);
+    expect(needs(/^Case/)).toEqual(["Title", "Description"]);
   });
 
   it("renders the clean OSA dropzone card without premature import actions on mode=osa", () => {

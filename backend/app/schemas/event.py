@@ -273,7 +273,7 @@ class EventRead(BaseModel):
     is_graphic: bool
     status: EventStatus
     # Version this payload is: 0 while a request or a detection, 1 once published, then one
-    # higher per edit (``save_version``).
+    # higher per edit (``publish_version``).
     version_no: int
     # NULL while open.
     close_reason: str | None

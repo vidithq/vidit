@@ -137,14 +137,26 @@ class AdminUserRestoreResponse(BaseModel):
     restored_events: int
 
 
+SourceOutcome = Literal["deleted", "kept_in_owner_sources", "cited_by_event", "cited_by_case"]
+
+
+class AdminEventDeleteSourceRead(BaseModel):
+    """A source the hard-deleted event cited, named by its head, and what became of it."""
+
+    source_id: uuid.UUID
+    title: str
+    outcome: SourceOutcome
+
+
 class AdminEventDeleteResponse(BaseModel):
     event_id: uuid.UUID
     title: str
     mode: Literal["soft", "hard"]
     deleted_at: datetime | None = None
-    # Media rows dropped (source and proof). Excludes the hero / thumb
-    # derivatives the sweep also removes.
+    # Stored files nothing names once the event is gone: proof images and the files of deleted
+    # sources. Excludes the hero / thumb derivatives the sweep also removes.
     media_count: int = 0
+    sources: list[AdminEventDeleteSourceRead] = []
 
 
 class AdminCaseHideResponse(BaseModel):
@@ -159,20 +171,9 @@ class AdminCaseHideResponse(BaseModel):
     hidden_at: datetime | None
 
 
-class AdminCaseModerationUpdate(BaseModel):
-    """Body for ``PATCH /admin/cases/{id}/moderation``.
-
-    One axis, ``hidden``: a case holds no footage, so it has no
-    ``is_graphic`` like :class:`AdminEventModerationUpdate`.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    hidden: bool
-
-
-class AdminSiteModerationUpdate(BaseModel):
-    """Body for ``PATCH /admin/sites/{id}/moderation``: withhold the site, or restore it."""
+class AdminTakedownUpdate(BaseModel):
+    """Body for ``PATCH /admin/{cases,sites,sources}/{id}/moderation``: withhold the row, or
+    restore it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -185,6 +186,15 @@ class AdminSiteModerationRead(BaseModel):
 
     site_id: uuid.UUID
     name: str
+    hidden_at: datetime | None
+
+
+class AdminSourceModerationRead(BaseModel):
+    """Response for ``PATCH /admin/sources/{id}/moderation``: the stamp the source and every
+    version of it now carry (``None`` once restored)."""
+
+    source_id: uuid.UUID
+    title: str
     hidden_at: datetime | None
 
 

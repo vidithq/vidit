@@ -90,10 +90,13 @@ def media_entry(media: Media) -> dict[str, Any]:
 
 
 def source_entry(link: EventSource) -> dict[str, Any]:
-    """One source as a snapshot stores it: the shape ``schemas/source.SourceRead`` serves,
-    minus the id (a source is re-filed by its content, not its row)."""
+    """One source as a snapshot stores it: the shape ``schemas/source.SourceRead`` serves, with
+    ``source_id`` naming the head of the source rather than the version cited. A source is
+    re-filed by its content, not its row: the read leaves ``source_id`` out, and only the
+    takedown of the source reads it (``events/queries.build_version_reads``)."""
     source = link.source
     return {
+        "source_id": str(source.head_id or source.id),
         "title": source.title,
         "role": link.role,
         "capture_device": source.capture_device,
@@ -121,7 +124,7 @@ def source_entry(link: EventSource) -> dict[str, Any]:
 def build_snapshot(geo: Event) -> dict[str, Any]:
     """The event's current editable state, as the JSON one version stores.
 
-    Exactly the field set :func:`services.events.save_version` writes, so snapshots plus the
+    Exactly the field set :func:`services.events.publish_version` writes, so snapshots plus the
     live row are a complete history. ``proof_media`` lists only images THIS version's proof
     body references, otherwise it would misreport the version and pin images forever.
     """

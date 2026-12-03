@@ -33,7 +33,7 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
  * (`PATCH /admin/events/{id}/moderation`, the one verb that undoes a takedown), the redaction of
  * one filed version (`POST /admin/events/{id}/versions/{version_no}/redact`) and the soft or
  * hard delete (`DELETE /admin/events/{id}`). The event comes from a title search over `GET /search`
- * or a pasted ID or event link. Hide, redact and delete confirm in place.
+ * or a pasted ID or event link. Withhold, redact and delete confirm in place.
  */
 
 type ModerationBody = { is_graphic?: boolean; hidden?: boolean };
@@ -62,7 +62,13 @@ const MODERATION_ACTIONS = [
     body: { hidden: false },
   },
 ] as const;
-const HIDE_DONE = "Hidden";
+const WITHHOLD_DONE = "Withheld";
+
+const KEPT_BECAUSE = {
+  kept_in_owner_sources: "in the owner's sources",
+  cited_by_event: "cited by another event",
+  cited_by_case: "cited by a case",
+} as const;
 
 type Receipt =
   | { kind: "moderation"; action: string; title: string | null; data: AdminEventModeration }
@@ -87,6 +93,10 @@ async function searchEvents(q: string): Promise<Target[]> {
   });
 }
 
+function sourceTitle(source: { title: string }): string {
+  return source.title || "Untitled source";
+}
+
 function pastedEvent(text: string): Target | null {
   const id = idIn(text);
   return id ? { id, title: null, item: { kind: "event", title: id } } : null;
@@ -95,6 +105,7 @@ function pastedEvent(text: string): Target | null {
 export function EventActionsPanel() {
   const [target, setTarget] = useState<Target | null>(null);
   const [mode, setMode] = useState<"soft" | "hard">("soft");
+  const [unused, setUnused] = useState<"delete" | "keep">("delete");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [versionNo, setVersionNo] = useState("");
   const id = target?.id ?? "";
@@ -124,13 +135,14 @@ export function EventActionsPanel() {
     }
   );
   const deleteMutation = useMutation(
-    () => deleteEvent(id, { hard: mode === "hard" }),
+    () => deleteEvent(id, { hard: mode === "hard", keepSources: unused === "keep" }),
     {
       fallback: "Delete failed",
       onSuccess: (data) => {
         setReceipt({ kind: "delete", data });
         setTarget(null);
         setMode("soft");
+        setUnused("delete");
       },
     }
   );
@@ -155,6 +167,11 @@ export function EventActionsPanel() {
   const disabled = busy || !target;
   const error = moderateMutation.error ?? redactMutation.error ?? deleteMutation.error;
   const deleteLabel = mode === "hard" ? "Hard delete" : "Soft delete";
+  const outcomes = receipt?.kind === "delete" ? receipt.data.sources : [];
+  const deleted = outcomes.filter((s) => s.outcome === "deleted").map(sourceTitle);
+  const kept = outcomes.flatMap((s) =>
+    s.outcome === "deleted" ? [] : [`${sourceTitle(s)} (${KEPT_BECAUSE[s.outcome]})`],
+  );
 
   return (
     <Card as="section">
@@ -162,11 +179,12 @@ export function EventActionsPanel() {
         <SectionEyebrow title="Manage an event" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
           Act on one event, with no report behind it. Graphic blurs the media
-          behind an age confirmation. Hide withholds the event from every
-          public read, and Restore undoes a hide. Redact blanks one filed
+          behind an age confirmation. Withhold takes the event out of every
+          public read, and Restore puts it back. Redact blanks one filed
           version of the event&apos;s history and keeps its number. Soft delete removes the event
           from public view and keeps its proof and S3 evidence. Hard delete
-          erases the row, its media rows and its S3 objects (the GDPR path).
+          erases the row, its media rows and its S3 objects (the GDPR path), and
+          deletes or keeps the sources nothing else cites.
           Every action is audited.
         </p>
       </header>
@@ -207,9 +225,9 @@ export function EventActionsPanel() {
           ))}
           <ConfirmButton
             action="hide"
-            label="Hide"
+            label="Withhold"
             disabled={disabled}
-            onConfirm={() => moderate({ hidden: true }, HIDE_DONE)}
+            onConfirm={() => moderate({ hidden: true }, WITHHOLD_DONE)}
           />
         </div>
       </div>
@@ -254,6 +272,18 @@ export function EventActionsPanel() {
           value={mode}
           onChange={setMode}
         />
+        {mode === "hard" && (
+          <SegmentedControl
+            aria-label="Unused sources"
+            fullWidth
+            options={[
+              { value: "delete", label: "Delete unused sources" },
+              { value: "keep", label: "Keep them in the owner's sources" },
+            ]}
+            value={unused}
+            onChange={setUnused}
+          />
+        )}
         <div className="flex gap-2">
           <ConfirmButton
             key={mode}
@@ -270,7 +300,7 @@ export function EventActionsPanel() {
       {receipt?.kind === "moderation" && (
         <ActionReceipt
           action={receipt.action}
-          danger={receipt.action === HIDE_DONE}
+          danger={receipt.action === WITHHOLD_DONE}
           header={
             <>
               <MapPin size={12} className="text-orange-400" />
@@ -323,7 +353,17 @@ export function EventActionsPanel() {
           </div>
           {receipt.data.mode === "hard" && (
             <div className="text-neutral-500">
-              Swept {countLabel(receipt.data.media_count, "media row")} (source and proof roles).
+              Swept {countLabel(receipt.data.media_count, "storage object")}.
+            </div>
+          )}
+          {deleted.length > 0 && (
+            <div className="text-neutral-500">
+              Deleted sources: {deleted.join(", ")}.
+            </div>
+          )}
+          {kept.length > 0 && (
+            <div className="text-neutral-500">
+              Kept sources: {kept.join(", ")}.
             </div>
           )}
         </ActionReceipt>

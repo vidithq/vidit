@@ -10,7 +10,7 @@ import type { TaxonomyState } from "@/hooks/useTaxonomy";
 import {
   PUBLISH_CONFIRM,
   PublishActions,
-  SAVING_LABEL,
+  PUBLISHING_LABEL,
   publishEventButton,
   requestWriteButton,
 } from "@/components/records/PublishActions";
@@ -41,16 +41,16 @@ const EDIT_FORM_ID = "event-edit-form";
 /**
  * The one edit form of an event, in two shapes, each a write of `POST /events/{id}/versions`.
  *
- * **Publish** (a `requested` or `detected` row, version 0): the whole event is editable and
- * **Publish** applies the form and makes the row a geolocation at version 1, in one request.
- * The row as it stood stays readable as version 0. **Publish** counts the publish requirements
+ * **Publish geolocation** (a `requested` or `detected` row, version 0): the whole event is editable and
+ * **Publish geolocation** applies the form and makes the row a geolocation at version 1, in one request.
+ * The row as it stood stays readable as version 0. **Publish geolocation** counts the publish requirements
  * still missing, and the write takes a confirm, since publishing makes the event public. A detection is
- * the owner's to publish; a request is anyone's, and its owner may also **Save request**, which
+ * the owner's to publish; a request is anyone's, and its owner may also **Publish changes**, which
  * overwrites it in place and leaves it version 0.
  *
- * **Save version** (a `geolocated` row): the same fields, and the write files the version it
+ * **Publish version N** (a `geolocated` row): the same fields, and the write files the version it
  * supersedes. The first click asks for the optional note that travels with that version, in a
- * panel on the button, whose save writes. A change to the Linked sites alone reads **Save** and
+ * panel on the button, whose publish writes. A change to the Linked sites alone reads **Publish changes** and
  * files no version.
  *
  * Built like the create form: `EventShell`, `eventFormSlots`, `useEventForm`. State is seeded
@@ -95,7 +95,7 @@ export function EventEditForm({
   const finish = onDone ?? (() => router.push(redirectTo));
 
   const form = useEventForm(geo, taxonomy);
-  // The publish posts the picks; Save request posts none.
+  // The publish posts the picks; the request write posts none.
   const draftCredit = useDraftGeolocatorsByline(geo.id);
 
   // Edit only: a publish files version 0, which keeps no note of its own.
@@ -162,16 +162,16 @@ export function EventEditForm({
     resetAll: () => writes.reset(),
   });
 
-  // The requester's in-place save of an open request: no version, the request floor only, and no
-  // confirm, since it publishes nothing.
-  const saveRequest = useEventWrite(form, {
+  // The requester's in-place edit of an open request: no version, the request floor only, and no
+  // confirm, since the request is already public.
+  const publishRequest = useEventWrite(form, {
     floor: "request",
     post: () => updateEventRequest(geo.id, form.requestInput()),
-    fallback: WRITE_FALLBACK.saveRequest,
+    fallback: WRITE_FALLBACK.publishRequest,
     onSuccess: () => router.push(redirectTo),
     resetAll: () => writes.reset(),
   });
-  const writes = writeGroup(submit, saveRequest);
+  const writes = writeGroup(submit, publishRequest);
 
   if (geo.id !== lastGeoId) {
     setLastGeoId(geo.id);
@@ -188,9 +188,9 @@ export function EventEditForm({
         : "Geolocate request"
       : "Publish draft";
 
-  // The version the save produces (live row N becomes N + 1). A change to the Linked sites alone
+  // The version the publish produces (live row N becomes N + 1). A change to the Linked sites alone
   // files no version.
-  const saveLabel = linksOnly ? "Save" : `Save version ${geo.version_no + 1}`;
+  const publishLabel = linksOnly ? "Publish changes" : `Publish version ${geo.version_no + 1}`;
 
   const actions = (
     <PublishActions
@@ -201,11 +201,11 @@ export function EventEditForm({
         editingPublished
           ? {
               action: submit.action,
-              label: saveLabel,
-              busyLabel: SAVING_LABEL,
+              label: publishLabel,
+              busyLabel: PUBLISHING_LABEL,
               busy: submit.busy,
               variant: "primary",
-              icon: "save",
+              icon: "publish",
               form: EDIT_FORM_ID,
               ask: {
                 label: "Version note",
@@ -213,15 +213,15 @@ export function EventEditForm({
                   <VersionNotePanel
                     note={editNote}
                     setNote={setEditNote}
-                    saveLabel={saveLabel}
-                    onSave={submit.action.confirmAsk}
+                    publishLabel={publishLabel}
+                    onPublish={submit.action.confirmAsk}
                   />
                 ),
               },
             }
-          : { ...publishEventButton(submit, "Publish"), form: EDIT_FORM_ID },
+          : { ...publishEventButton(submit, "Publish geolocation"), form: EDIT_FORM_ID },
         ...(isRequest && isOwner
-          ? [requestWriteButton(saveRequest, "Save request", SAVING_LABEL)]
+          ? [requestWriteButton(publishRequest, "Publish changes")]
           : []),
       ]}
       trailing={

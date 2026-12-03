@@ -101,14 +101,14 @@ function NewCasePageBody() {
           await addEventsToCase(id, { match, excludeEventIds: excluded });
         } catch (err) {
           throw new Error(
-            `The case is created, but the geolocations were not added: ${errorMessage(err)}`,
+            `The case is published, but the geolocations were not added: ${errorMessage(err)}`,
           );
         }
       }
       return id;
     },
     {
-      fallback: "Failed to create the case",
+      fallback: "Failed to publish the case",
       onSuccess: (id) => {
         if (token) clearSelectionHandoff(token);
         router.push(eventId ? origin : caseHref(id));
@@ -128,10 +128,7 @@ function NewCasePageBody() {
       backFallback={origin}
       username={user.username}
       initialEvents={event ? [pickableFromDetail(event)] : (checked ?? [])}
-      submitLabel={
-        eventId || ((match || checked) && total > 0) ? "Create and add" : "Create case"
-      }
-      submitAction="newCase"
+      submitLabel="Publish case"
       hint="Say what the case holds. Items order themselves by event date, so there is no order to set."
       busy={create.loading}
       error={create.error}
@@ -149,7 +146,6 @@ function NewCasePageBody() {
       onSubmit={(title, description, eventIds, sourceIds) =>
         void create.run(title, description, eventIds, sourceIds)
       }
-      onCancel={() => router.push(origin)}
     />
   );
 }

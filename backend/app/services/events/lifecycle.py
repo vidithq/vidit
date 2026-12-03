@@ -40,7 +40,7 @@ from .form import commit_form, prepare_form, write_form
 from .queries import reload_event_detail
 from .sources import comparable
 
-# The states ``save_version`` accepts. The first two are version 0 and leave it published.
+# The states ``publish_version`` accepts. The first two are version 0 and leave it published.
 _UNPUBLISHED = (STATUS_REQUESTED, STATUS_DETECTED)
 _WRITABLE = (*_UNPUBLISHED, STATUS_GEOLOCATED)
 
@@ -178,7 +178,7 @@ def update_request(
     )
 
 
-def save_version(
+def publish_version(
     db: Session,
     *,
     event_id: uuid.UUID,
@@ -257,7 +257,7 @@ def save_version(
         geo,
         prepared,
         uploader=current_user,
-        sweep_context=f"event {geo.id} save_version rollback",
+        sweep_context=f"event {geo.id} publish_version rollback",
     )
     points_cache.invalidate()
     return reloaded

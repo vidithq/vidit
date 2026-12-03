@@ -109,7 +109,7 @@ def save_site_version(
 ) -> SiteRead:
     """Edit your site in one transaction: name, kind, added and removed sources, contour changes
     and your linked events."""
-    site = sites_service.save_version(db, site_id=site_id, user=current_user, body=body)
+    site = sites_service.publish_version(db, site_id=site_id, user=current_user, body=body)
     return sites_service.build_site_read(db, site)
 
 

@@ -28,7 +28,7 @@ def create_event(
         lng=body.lng,
         geolocator_invites=[invite.username for invite in body.geolocator_invites],
     )
-    read = events_service.serialize_event(db, geo)
+    read = events_service.serialize_event(db, geo, viewer=current_user)
     read.coords = CoordsRead(lat=body.lat, lng=body.lng)
     return read
 
@@ -49,4 +49,4 @@ def create_event_request(
         lat=body.lat,
         lng=body.lng,
     )
-    return events_service.serialize_event(db, geo)
+    return events_service.serialize_event(db, geo, viewer=current_user)

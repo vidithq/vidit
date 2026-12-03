@@ -22,7 +22,6 @@ export const REQUEST_CONFIRM =
   "Click again to publish. The request becomes public, open for anyone to geolocate.";
 
 export const PUBLISHING_LABEL = "Publishing…";
-export const SAVING_LABEL = "Saving…";
 
 export function usePublishAction({
   check,
@@ -94,23 +93,22 @@ export function publishEventButton(
     label,
     busyLabel: PUBLISHING_LABEL,
     variant: "primary",
-    icon: "geolocate",
+    icon: "publish",
   };
 }
 
 export function requestWriteButton(
   { action, busy, missing }: ButtonWrite,
   label: string,
-  busyLabel: string,
 ): PublishButton {
   return {
     action,
     busy,
     missing,
     label,
-    busyLabel,
+    busyLabel: PUBLISHING_LABEL,
     variant: "secondary",
-    icon: "request",
+    icon: "publish",
   };
 }
 

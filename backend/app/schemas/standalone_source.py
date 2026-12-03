@@ -2,11 +2,19 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.models.source import SOURCE_TITLE_MAX_LENGTH, CaptureDevice
+from app.schemas import blank_is_none
 from app.schemas.case import CaseRead
-from app.schemas.event import EventList
+from app.schemas.event import VERSION_NOTE_MAX_LENGTH, EventList
 from app.schemas.media import MediaRead
 from app.schemas.osa import UtcDatetime
 from app.schemas.source import (
@@ -55,6 +63,14 @@ class StandaloneSourceUpdate(BaseModel):
     tag_ids: list[uuid.UUID] | None = Field(default=None, max_length=LIST_PARSE_CEILING)
     upload_id: uuid.UUID | None = None
     remove_media: bool = False
+    # Published events of yours that cite an earlier version of this source once the write is
+    # applied: each gets the current version and files an event version with ``version_note``,
+    # which is then required. ``version_note`` is also the note of the source version the write
+    # creates, and is stored only when it creates one.
+    publish_event_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    version_note: str | None = Field(None, max_length=VERSION_NOTE_MAX_LENGTH)
+
+    _blank_note_is_none = field_validator("version_note")(blank_is_none)
 
     @model_validator(mode="after")
     def _media_mutation_exclusive(self) -> "StandaloneSourceUpdate":
@@ -63,13 +79,11 @@ class StandaloneSourceUpdate(BaseModel):
         return self
 
 
-class MatchingSourceCopyRead(BaseModel):
-    """Another visible source that shares the same media hash or normalized URL."""
+class SourceMatchRead(BaseModel):
+    """One of the caller's sources that shares a media hash or a normalized URL with the probe."""
 
     id: uuid.UUID
     title: str
-    owner: AuthorRef
-    host: str | None
     links: list[SourceLinkRead]
     capture_device: CaptureDevice | None = None
     is_graphic: bool = False
@@ -85,7 +99,7 @@ class StandaloneSourceListItem(SourceRead):
 
     owner: AuthorRef
     is_standalone: bool
-    copied_from_source_id: uuid.UUID | None
+    duplicated_from_source_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
     event_citation_count: int
@@ -100,14 +114,49 @@ class StandaloneSourceListResponse(BaseModel):
     total: int
 
 
+class SourceVersionRead(BaseModel):
+    """One version of a source: its head or an earlier version."""
+
+    id: uuid.UUID
+    version_no: int
+    # When this version's content was saved.
+    updated_at: datetime
+    # The owner's note on the write that produced this version.
+    note: str | None
+    # Events citing this version that the reader can see.
+    event_citation_count: int
+
+
+class CitedEventRead(EventList):
+    """An event that cites a version of the source."""
+
+    # The version of the source the event cites.
+    cited_version_no: int
+
+
+class CitingEventRead(CitedEventRead):
+    """A published event of the source's owner that cites the source, which a source edit can
+    publish a new version of (``StandaloneSourceUpdate.publish_event_ids``)."""
+
+    # Approvals of the event's live version.
+    approval_count: int
+
+
 class StandaloneSourceDetail(StandaloneSourceListItem):
     """Full source page payload for ``GET /sources/{source_id}``."""
 
     can_edit: bool
     can_delete: bool
-    cited_events: list[EventList]
+    cited_events: list[CitedEventRead]
     cited_cases: list[CaseRead]
-    matching_copies: list[MatchingSourceCopyRead]
+    # Every version of the source, newest first.
+    versions: list[SourceVersionRead]
+    # The version a write to the content creates: ``version_no`` + 1 while the source is
+    # standalone, an event with a public status cites one of its versions, or a published event
+    # cites the head, else ``version_no``.
+    next_version_no: int
+    # Empty unless the reader can edit the source.
+    citing_events: list[CitingEventRead]
 
 
 class SourceProbeRequest(BaseModel):
@@ -127,4 +176,4 @@ class SourceProbeRequest(BaseModel):
 class SourceProbeRead(BaseModel):
     """Matches returned by ``POST /sources/probe``."""
 
-    matches: list[MatchingSourceCopyRead]
+    matches: list[SourceMatchRead]

@@ -56,7 +56,7 @@ Backend dependencies flow strictly upward through a five-layer acyclic DAG: `cor
 The API runs as a single uvicorn process with one event loop, so blocking the loop stalls every request including `/health`.
 
 - Declare every backend service and database route handler as synchronous `def` so FastAPI runs it in its worker threadpool. [`tests/test_request_concurrency.py`](../backend/tests/test_request_concurrency.py) fails on any `async def` handler depending on `get_db`, except the X webhook receiver ([`routers/webhooks.py`](../backend/app/routers/webhooks.py)), which reads raw bytes asynchronously for HMAC verification and delegates DB writes through `run_in_threadpool`. `POST /osa/import` ([`routers/osa.py`](../backend/app/routers/osa.py)) streams bounded upload bytes inside an `async` dependency before running its synchronous handler.
-- Acquire row locks through `lock_row`, `lock_event`, `lock_live_event`, or `claim_retryable_job` in [`services/row_locks.py`](../backend/app/services/row_locks.py), which pair `SELECT ... FOR UPDATE` with `populate_existing()` so the session refreshes values written before the lock was acquired.
+- Acquire row locks through `lock_row`, `lock_event`, `lock_live_event`, or `claim_retryable_job` in [`services/row_locks.py`](../backend/app/services/row_locks.py), which pair `SELECT ... FOR UPDATE` with `populate_existing()` so the session refreshes values written before the lock was acquired. Lock events before sources. A lock taken out of that order passes `nowait=True`, which answers `409 lock_timeout` at once where a wait could deadlock (`services/events/sources.py::keep_cited_version`).
 - `main.py` calls `bound_lock_waits()` at import to configure a 5-second PostgreSQL `lock_timeout` (`LOCK_TIMEOUT_MS`) on API connections. Timeouts return `409 lock_timeout` so queued lock waits do not exhaust API threads. Scheduler roles and Alembic migrations do not import `main.py` and wait without a short cap.
 
 ### Email
@@ -129,6 +129,8 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 | `lib/events.ts::batchCompletionBlockers` | `events/readiness.py::detection_ready_predicate` | queue labels a row ready that the server refuses |
 | `lib/events.ts::missingEventFields`, `missingEventRequestFields` | `events/sources.py::check_publish_floor`, `events/sources.py::_clean_links`, `events/form.py::_require_conflict`, `_require_proof_image` | form calls a submission ready that the server refuses, or blocks one it accepts |
 | `lib/events.ts::changedFields`, `hasVersionChanges` (`EventSnapshotRead` + `COMPARED_VERSION_FIELDS`) | `versions.COMPARED_FIELDS`, `events/sources.comparable` | version pages or no-change checks disagree with the server |
+| `lib/sources.ts::isForeignSource`, `readOnlySource` | `events/sources.py::_action_for` (only the owner of a source changes it through an event write) | event form lets an analyst edit a source the server refuses (`not_authorized`), or locks one the analyst owns |
+| `components/sources/StandaloneSourceForm.tsx::changesContent` (`sourcesChanged` without `is_graphic`) | `events/sources.py::SourceContent` | source edit form publishes a new version without offering to publish to the citing events, or offers it for a publish that creates none |
 | `lib/proofHtml.ts::htmlText` | `sanitize.html_text` | description counter disagrees with the server cap |
 | `lib/proofHtml.ts::proofImageSrcs`, `proofHasImage` | `sanitize.extract_image_srcs`, `events/form.py::_require_proof_image` | form calls a proof ready that the server refuses |
 | `lib/sites.ts::siteSourceMissing` | `schemas/site.SiteSourceCreate` (capture time not in future, link required) | site forms accept a value the API refuses |
@@ -232,6 +234,32 @@ Nothing deploys automatically on merge to `main`; operators deploy a specific re
 ### X webhook operations
 
 Manage the X Account Activity webhook with [`backend/scripts/manage_x_webhook.py`](../backend/scripts/manage_x_webhook.py) (`register`, `subscribe`, `list`, `status`, `revalidate`, `delete`) after deploying `/api/v1/webhooks/x`, then set `X_WEBHOOK_ENABLED=true`. X runs hourly CRC checks answered purely via HMAC with no DB access. If a webhook silently deactivates, the daily 12:00 UTC catch-up logs a warning and reports `webhook gap: mention <id> arrived via the catch-up` to Sentry while `X_WEBHOOK_ENABLED=true`.
+
+### Merge duplicate sources
+
+[`backend/scripts/merge_duplicate_sources.py`](../backend/scripts/merge_duplicate_sources.py) merges the identical sources of one owner, the live, non-site, unhidden heads that hold the same content ([Source versioning](data-model.md#source-versioning)) onto the oldest row. It then turns each duplicate of another analyst's source that still holds the content of its original into a citation of the original. Run it from `backend/` against the database `DATABASE_URL` names:
+
+1. Report what a run does. This run writes nothing:
+
+   ```bash
+   uv run python scripts/merge_duplicate_sources.py
+   ```
+
+2. Merge and turn duplicates into citations:
+
+   ```bash
+   uv run python scripts/merge_duplicate_sources.py --apply
+   ```
+
+The output gives the groups merged, the rows merged, the citations moved, the repeated citations dropped, the reports moved, the duplicates repointed, the duplicates turned into citations, and the stored objects freed. The citation counts cover both passes. It lists each skipped group and each kept duplicate with its reason, and counts per owner the heads that share a file or a URL with a head of other content.
+
+- **Survivor:** The oldest row keeps its id, `version_no`, `created_at`, and file. It is graphic when any row of the group is, and standalone when any row is. It takes the first `osa_id` and `duplicated_from_source_id` of the other rows when it has none.
+- **Citations:** Each event and case that cites a row of the group cites the survivor instead, and keeps the role, OSA fields, and position of its link. An event or case that cites two rows of the group keeps the first one. Reports on a merged row, and duplicates of one, name the survivor. Event versions and approvals stay as they are.
+- **Skipped groups:** The script leaves a group as it is when a row has superseded versions, the rows carry different OSA ids, an event cites two rows under different roles, a case cites two rows with different OSA fields, a proof displays the file of a row to delete, or a write cited the rows during the run.
+- **Duplicates:** A duplicate is a head of the owner whose `duplicated_from_source_id` names the original. When the original is a live, public, unwithheld head of another owner and `read_content` reads the same content off both, with the file compared by digest, each event and case that cites the duplicate cites the original instead with the same role, OSA fields, and position. An event or case that then cites the original twice keeps one link, as in a merge. Sources duplicated from the duplicate name the original. The duplicate is deleted, and no event version is filed.
+- **Kept duplicates:** The script leaves a duplicate as it is when nothing cites the duplicate, the duplicate differs from the original, the original is deleted, withheld, not public, a superseded version, or the owner's own, the duplicate has superseded versions, carries an OSA id, is graphic while the original is not, or is named by a report, a write cited the duplicate during the run, an event that cites the duplicate cites an earlier version of the original, an event cites the duplicate and the original under different roles, a case cites both with different OSA fields, or a proof displays the file of the duplicate.
+- **Transactions:** Each owner runs in one transaction that locks the citing events, the citing cases, the reports, the rows, and the originals of the duplicates, in that order. The report run takes the same locks and rolls back. After the commit, `sweep_unreferenced` deletes the stored objects no `media` row and no readable event version names. When the run of an owner fails, the script rolls that owner back, goes on with the next owner, lists each failure after the counts, and exits with a non-zero status.
+- **Reruns:** A second run finds nothing to merge and no duplicate to turn into a citation.
 
 ### Observability and trust stores
 

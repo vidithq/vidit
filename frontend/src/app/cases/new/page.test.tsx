@@ -135,7 +135,7 @@ describe("NewCasePage", () => {
   it("opens the case it created", async () => {
     render(<NewCasePage />);
     await fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Create case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
 
     // Both fields travel trimmed; nothing ticked, so the case opens empty.
     await waitFor(() =>
@@ -162,7 +162,7 @@ describe("NewCasePage", () => {
       }),
     ).toBeInTheDocument();
     await fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Create and add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
 
     // `?event=` rides the create like any added row (one refusal takes the whole act), then back to the event.
     await waitFor(() =>
@@ -190,7 +190,7 @@ describe("NewCasePage", () => {
     // The row moved onto the held list, which is what the create writes.
     expect(screen.getByRole("heading", { name: "Events (1)" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Create case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
     expect(createCase).toHaveBeenCalledWith(
       "March strikes",
       textHtml("Strikes on the corridor through March."),
@@ -204,28 +204,12 @@ describe("NewCasePage", () => {
 
     render(<NewCasePage />);
     await fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Create case" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
 
     await waitFor(() =>
       expect(screen.getByText("Title already used.")).toBeInTheDocument(),
     );
     expect(push).not.toHaveBeenCalled();
-  });
-
-  it("cancels back to the profile the section that offers it lives on", () => {
-    render(<NewCasePage />);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(push).toHaveBeenCalledWith("/profile/ana");
-  });
-
-  it("cancels back to the event, when it came from one", () => {
-    searchParams.set("event", "e1");
-
-    render(<NewCasePage />);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(push).toHaveBeenCalledWith("/events/e1");
   });
 });
 
@@ -257,7 +241,7 @@ describe("NewCasePage with a search selection", () => {
     expect(screen.getByText("1 event")).toBeInTheDocument();
 
     await fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Create and add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c9"));
     expect(createCase).toHaveBeenCalledWith("March strikes", expect.any(String), ["e8"], []);
@@ -294,7 +278,7 @@ describe("NewCasePage with a search selection", () => {
     expect(screen.getByText("43 events")).toBeInTheDocument();
 
     await fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Create and add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c9"));
     expect(createCase).toHaveBeenCalledWith("March strikes", expect.any(String), [], []);
@@ -308,10 +292,10 @@ describe("NewCasePage with a search selection", () => {
     );
     render(<NewCasePage />);
     await fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Create and add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
 
     expect(
-      await screen.findByText(/The case is created, but the geolocations were not added/),
+      await screen.findByText(/The case is published, but the geolocations were not added/),
     ).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
 
@@ -319,23 +303,15 @@ describe("NewCasePage with a search selection", () => {
       added: 1,
       skipped: { already_in_case: 0, not_collectable: 0 },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create and add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c9"));
     expect(createCase).toHaveBeenCalledOnce();
-  });
-
-  it("cancels back to the search the selection came from", () => {
-    handOff({ target: { eventIds: ["e7"] }, rows: [], count: 1, from: "/search?q=dam" });
-    render(<NewCasePage />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(push).toHaveBeenCalledWith("/search?q=dam");
   });
 
   it("opens the plain form on an unknown token", () => {
     searchParams.set("selection", "gone");
     render(<NewCasePage />);
 
-    expect(screen.getByRole("button", { name: "Create case" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish case" })).toBeInTheDocument();
   });
 });

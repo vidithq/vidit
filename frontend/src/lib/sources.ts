@@ -4,7 +4,9 @@ import { coordinatePair, LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN } from "./coordinate
 import type { ErrorCode } from "./errors";
 import { countLabel, safeHostname, toDatetimeLocalUTC } from "./format";
 import type { FieldName } from "./fieldHelp";
+import { sourceHref } from "./routes";
 import { userPath } from "./users";
+import type { VersionedRecord, VersionEntry } from "./versions";
 import type { ArchivedLink, Media } from "@/types";
 import {
   EVIDENCE_ROLES,
@@ -117,7 +119,7 @@ type StandaloneSourceUpdate = components["schemas"]["StandaloneSourceUpdate"];
 export type StandaloneSourceListItem = components["schemas"]["StandaloneSourceListItem"];
 type StandaloneSourceListResponse = components["schemas"]["StandaloneSourceListResponse"];
 export type StandaloneSourceDetail = components["schemas"]["StandaloneSourceDetail"];
-export type SourceMatchingCopy = components["schemas"]["MatchingSourceCopyRead"];
+export type SourceMatch = components["schemas"]["SourceMatchRead"];
 type SourceProbeRequest = components["schemas"]["SourceProbeRequest"];
 type SourceProbeResponse = components["schemas"]["SourceProbeRead"];
 
@@ -191,10 +193,10 @@ export interface SourceDraft {
   id: string | null;
   /** Existing visible source id to attach on write (`source_id`). */
   sourceId?: string | null;
-  /** Original source id when attaching another analyst's source. */
-  copiedFromSourceId?: string | null;
-  /** Owner username when attaching another analyst's source, shown as a header pill. */
-  copiedFromUsername?: string | null;
+  /** The source this one is a duplicate of, made in this form (`duplicatedDraft`). */
+  duplicatedFromSourceId?: string | null;
+  /** The owner of the source this one is a duplicate of, shown as a header pill. */
+  duplicatedFromUsername?: string | null;
   title: string;
   role: SourceRole | null;
   /** Null when not a capture or unknown. */
@@ -211,6 +213,9 @@ export interface SourceDraft {
   links: LinkDraft[];
   tagIds: string[];
   file: SourceFile | null;
+  /** The stored or attached source as the server serves it, which the form shows read-only when
+   *  the event cites an earlier version of it or another analyst owns it (`readOnlySource`). */
+  stored?: Source | null;
 }
 
 let keyCounter = 0;
@@ -304,34 +309,57 @@ export function sourceDraftFrom(source: Source): SourceDraft {
     graphicLocked: source.is_graphic,
     links: source.links.length > 0 ? linkDraftsOf(source.links) : [blankLink()],
     file: source.media ? { state: "stored", media: source.media } : null,
+    stored: source,
   };
 }
 
-/** An editor seeded from an existing visible source for reuse or copy in an event form. */
+/** Whether another analyst than the signed-in one owns `source`: only its owner edits it.
+ *  Mirrors backend `events/sources.py::_action_for`; change both. */
+export function isForeignSource(
+  source: Pick<Source, "owner">,
+  currentUsername: string | null,
+): boolean {
+  return currentUsername !== null && source.owner?.username !== currentUsername;
+}
+
+/** The source a draft shows read-only, or null for an editor: the event cites an earlier version
+ *  of it, or another analyst owns it. */
+export function readOnlySource(draft: SourceDraft, currentUsername: string | null): Source | null {
+  const source = draft.stored;
+  if (!source) return null;
+  return source.head_id || isForeignSource(source, currentUsername) ? source : null;
+}
+
+/** A read-only draft swapped for the analyst's duplicate of its source, in the same place with
+ *  the same role, which the analyst edits. */
+export function duplicatedDraft(draft: SourceDraft, duplicate: StandaloneSourceDetail): SourceDraft {
+  return {
+    ...sourceDraftFromExisting(duplicate, draft.role),
+    key: draft.key,
+    duplicatedFromSourceId: duplicate.duplicated_from_source_id,
+    duplicatedFromUsername: draft.stored?.owner?.username ?? null,
+  };
+}
+
+/** A pinned editor swapped for the current version of its source, which the write attaches in
+ *  the same place with the same role. */
+export function currentVersionDraft(draft: SourceDraft, current: StandaloneSourceDetail): SourceDraft {
+  return {
+    ...sourceDraftFromExisting(current, draft.role),
+    key: draft.key,
+  };
+}
+
+/** An editor seeded from an existing visible source the event form attaches, which cites it:
+ *  read-only when another analyst owns it (`readOnlySource`). */
 export function sourceDraftFromExisting(
-  source: Pick<
-    StandaloneSourceListItem,
-    | "id"
-    | "title"
-    | "capture_device"
-    | "captured_at"
-    | "capture_position"
-    | "is_graphic"
-    | "links"
-    | "tags"
-    | "media"
-    | "owner"
-  >,
-  role: SourceRole,
-  currentUsername: string | null = null,
+  source: StandaloneSourceListItem,
+  role: SourceRole | null,
 ): SourceDraft {
-  const isOwn = Boolean(currentUsername && source.owner.username === currentUsername);
   return {
     key: nextKey(),
     id: null,
     sourceId: source.id,
-    copiedFromSourceId: isOwn ? null : source.id,
-    copiedFromUsername: isOwn ? null : source.owner.username,
     title: source.title,
     role,
     captureDevice: source.capture_device,
@@ -344,6 +372,7 @@ export function sourceDraftFromExisting(
     links: source.links.length > 0 ? linkDraftsOf(source.links) : [blankLink()],
     tagIds: source.tags.map((t) => t.id),
     file: source.media ? { state: "stored", media: source.media } : null,
+    stored: { ...source, role },
   };
 }
 
@@ -596,7 +625,7 @@ const SOURCE_ERROR_MESSAGES = {
   too_many_source_links: `A source holds at most ${MAX_LINKS_PER_SOURCE} URLs.`,
   invalid_coordinates: `A position is out of range: latitude runs from ${LAT_MIN} to ${LAT_MAX}, longitude from ${LNG_MIN} to ${LNG_MAX}.`,
   source_not_found: "A source changed since this form loaded. Reload the page and try again.",
-  source_in_use: "Remove this source from its events before deleting it.",
+  source_in_use: "Remove this source from your events before deleting it.",
   source_media_not_found:
     "A source file changed since this form loaded. Reload the page and try again.",
   upload_not_found: "A staged file upload was not found. Remove the file and upload it again.",
@@ -697,6 +726,18 @@ export function updateStandaloneSource(
   });
 }
 
+/** `POST /sources/{id}/duplicate`: a source the caller owns, holding the content of the version
+ *  `id` names. */
+export function duplicateSource(id: string): Promise<StandaloneSourceDetail> {
+  return apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(id)}/duplicate`, {
+    method: "POST",
+  });
+}
+
+export function getStandaloneSource(id: string): Promise<StandaloneSourceDetail> {
+  return apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(id)}`);
+}
+
 export function deleteStandaloneSource(id: string): Promise<void> {
   return apiFetch<void>(`/sources/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
@@ -710,4 +751,33 @@ export function probeStandaloneSource(
     body: JSON.stringify(body),
     signal,
   });
+}
+
+/** The source as the version selector addresses it: the versions its detail lists, each one a
+ *  page of its own. */
+export function sourceVersioned(source: Pick<StandaloneSourceDetail, "versions">): VersionedRecord {
+  const stored = source.versions.map((version) => version.version_no);
+  const idOf = new Map(source.versions.map((version) => [version.version_no, version.id]));
+  return {
+    latest: stored[0],
+    first: 1,
+    stored,
+    label: (number) => `v${number}`,
+    href: (number) => sourceHref(idOf.get(number) ?? ""),
+  };
+}
+
+/** The version of the source on screen, as the version banner reads it: its owner wrote every
+ *  version, on the date the version's content was saved, with the note of that write. */
+export function sourceVersion(source: StandaloneSourceDetail): VersionEntry<null> {
+  return {
+    number: source.version_no,
+    current: source.head_id === null,
+    view: null,
+    editor: source.owner,
+    createdAt: source.updated_at,
+    note: source.versions.find((version) => version.id === source.id)?.note ?? null,
+    redacted: false,
+    changed: null,
+  };
 }

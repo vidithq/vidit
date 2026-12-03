@@ -63,6 +63,13 @@ class SourceMediaNotFoundError(EventError):
     code = "source_media_not_found"
 
 
+class SourceVersionSupersededError(EventError):
+    """The write changes or deletes a superseded version of a source: only its head is written."""
+
+    code = "source_version_superseded"
+    status_code = 409
+
+
 class EventStateError(EventError):
     code = "invalid_state"
     status_code = 409

@@ -91,7 +91,8 @@ export const NOTIFICATION_KIND_LABELS = {
   "approval_received": "Approval received",
   "approval_request_received": "Approval request",
   "approval_request_declined": "Approval request declined",
-  "organization_approval_removed": "Organization approval removed"
+  "organization_approval_removed": "Organization approval removed",
+  "source_version_published": "New source version"
 } as const;
 export const PASSWORD_MAX_BYTES = 72;
 export const PASSWORD_MIN_LENGTH = 8;

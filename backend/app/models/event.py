@@ -34,6 +34,7 @@ STATUS_REQUESTED: EventStatus = "requested"
 STATUS_DETECTED: EventStatus = "detected"
 STATUS_GEOLOCATED: EventStatus = "geolocated"
 STATUS_CLOSED: EventStatus = "closed"
+PUBLIC_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED, STATUS_REQUESTED)
 
 BeforeClosedStatus = Literal["requested", "detected", "geolocated"]
 

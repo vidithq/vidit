@@ -32,7 +32,6 @@ import { CASE_DESCRIPTION_MAX_LEN } from "@/lib/cases";
 import { CaseDetailsForm } from "./CaseDetailsForm";
 
 const onSubmit = vi.fn();
-const onCancel = vi.fn();
 
 /**
  * Render, then wait for the `next/dynamic` editor (one microtask after first
@@ -45,10 +44,8 @@ async function renderForm(props: Record<string, unknown> = {}) {
       owner={{ username: "ana", avatar_url: null }}
       backFallback="/profile/ana"
       username="ana"
-      submitLabel="Create case"
-      submitAction="newCase"
+      submitLabel="Publish case"
       onSubmit={onSubmit}
-      onCancel={onCancel}
       {...props}
     />,
   );
@@ -59,7 +56,7 @@ async function renderForm(props: Record<string, unknown> = {}) {
 const titleField = () => screen.getByLabelText("Title");
 const descriptionField = () =>
   screen.getByRole("textbox", { name: "Description" });
-const submit = () => screen.getByRole("button", { name: "Create case" });
+const submit = () => screen.getByRole("button", { name: "Publish case" });
 
 function fill(title: string, description: string) {
   fireEvent.change(titleField(), { target: { value: title } });
@@ -168,13 +165,12 @@ describe("CaseDetailsForm", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("puts Cancel beside the submit in the page's actions", async () => {
+  it("puts the submit alone in the page's actions, with no Cancel beside the back arrow", async () => {
     await renderForm();
 
     const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(actions).toContainElement(submit());
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(onCancel).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Drop this case" })).toBeNull();
   });
 

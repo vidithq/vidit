@@ -38,10 +38,10 @@ from tests.events._helpers import (
     kept_sources as _kept,
 )
 from tests.events._helpers import (
-    published_with_floor as _published_with_floor,
+    publish_version as _publish_version,
 )
 from tests.events._helpers import (
-    save_version as _save_version,
+    published_with_floor as _published_with_floor,
 )
 from tests.events._helpers import (
     version_form as _form,
@@ -188,7 +188,7 @@ def test_a_new_version_asks_no_org_manager_who_holds_credit(
     )
     db.commit()
 
-    saved = _save_version(geo.id, author, data=_form(conflict, _kept(geo)))
+    saved = _publish_version(geo.id, author, data=_form(conflict, _kept(geo)))
     assert saved.status_code == 200, saved.text
     assert len(_rows(db, acting, "re_approve_requested")) == 1
     assert _rows(db, co, "re_approve_requested") == []
@@ -315,7 +315,7 @@ def test_a_new_version_resets_and_asks_every_member(db, author, make_user, make_
     assert _approve(geo, acting, org).status_code == 201
     assert _approve(geo, acting).status_code == 201
 
-    saved = _save_version(geo.id, author, data=_form(conflict, _kept(geo)))
+    saved = _publish_version(geo.id, author, data=_form(conflict, _kept(geo)))
     assert saved.status_code == 200, saved.text
     db.refresh(geo)
 
@@ -337,7 +337,7 @@ def test_a_reapproval_email_names_the_organization(db, author, make_user, make_o
     org = make_org(managers=[manager], members=[member])
     geo = _published_with_floor(db, author, conflict)
     assert _approve(geo, manager, org).status_code == 201
-    saved = _save_version(geo.id, author, data=_form(conflict, _kept(geo)))
+    saved = _publish_version(geo.id, author, data=_form(conflict, _kept(geo)))
     assert saved.status_code == 200, saved.text
     [asked] = _rows(db, member, "re_approve_requested")
     built = notification_delivery._email_for(asked, "probe@example.com")

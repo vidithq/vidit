@@ -112,6 +112,8 @@ def _fake_source(
     return SimpleNamespace(
         id=uuid.uuid4(),
         osa_id=osa_id,
+        head_id=None,
+        version_no=1,
         title="Eyewitness clip",
         capture_device="smartphone",
         capture_position=(
@@ -120,6 +122,7 @@ def _fake_source(
             else None
         ),
         is_graphic=False,
+        hidden_at=None,
         osa_extensions=build_osa_extensions(extensions or {}, merged_passive),
         links=links,
         tags=[SimpleNamespace(name="bridge")],

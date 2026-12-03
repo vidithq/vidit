@@ -9,6 +9,7 @@ from sqlalchemy import (
     Column,
     ForeignKey,
     Index,
+    Integer,
     SmallInteger,
     String,
     Table,
@@ -92,9 +93,17 @@ class Source(Base):
     is_standalone: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
-    copied_from_source_id: Mapped[uuid.UUID | None] = mapped_column(
+    duplicated_from_source_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sources.id", ondelete="SET NULL")
     )
+    # NULL on a head, the row that holds the latest content. Set on a superseded version, which
+    # holds an earlier content and lives as long as its head. ``version_no`` moves on every
+    # content change of a public source (``services/events/sources.keep_cited_version``).
+    head_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
+    version_no: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    # The owner's words about the write that produced this version; NULL when they left none or
+    # the version came from an event form or an OSA import.
+    version_note: Mapped[str | None] = mapped_column(Text)
     author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     note: Mapped[str | None] = mapped_column(Text)
     removed_at: Mapped[datetime | None]
@@ -123,6 +132,7 @@ class Source(Base):
     cases = relationship("Case", secondary="case_sources", back_populates="sources", viewonly=True)
     author = relationship("User", foreign_keys=[author_id])
     owner = relationship("User", foreign_keys=[owner_id])
+    head = relationship("Source", remote_side=[id], foreign_keys=[head_id], viewonly=True)
     links = relationship(
         "SourceLink",
         back_populates="source",
@@ -154,13 +164,18 @@ class Source(Base):
             "site_id IS NULL OR is_standalone IS FALSE",
             name="ck_sources_site_not_standalone",
         ),
+        CheckConstraint(
+            "head_id IS NULL OR (site_id IS NULL AND is_standalone IS FALSE AND osa_id IS NULL)",
+            name="ck_sources_head_fields",
+        ),
         Index("ix_sources_author_id", "author_id", postgresql_where=text("author_id IS NOT NULL")),
         Index("ix_sources_owner_id", "owner_id", postgresql_where=text("owner_id IS NOT NULL")),
         Index(
-            "ix_sources_copied_from_source_id",
-            "copied_from_source_id",
-            postgresql_where=text("copied_from_source_id IS NOT NULL"),
+            "ix_sources_duplicated_from_source_id",
+            "duplicated_from_source_id",
+            postgresql_where=text("duplicated_from_source_id IS NOT NULL"),
         ),
+        Index("ix_sources_head_id", "head_id", postgresql_where=text("head_id IS NOT NULL")),
         Index(
             "ix_sources_standalone_created",
             "created_at",

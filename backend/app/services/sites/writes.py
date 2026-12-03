@@ -269,7 +269,9 @@ def remove_site_source(
     db.commit()
 
 
-def save_version(db: Session, *, site_id: uuid.UUID, user: User, body: SiteVersionCreate) -> Site:
+def publish_version(
+    db: Session, *, site_id: uuid.UUID, user: User, body: SiteVersionCreate
+) -> Site:
     """Apply the owner's edit in one transaction: record, sources, contours, and event links."""
     locked = _lock_visible_site(db, site_id)
     _require_site_owner(locked, user)

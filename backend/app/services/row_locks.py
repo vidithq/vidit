@@ -11,14 +11,20 @@ from app.models.event import Event
 from app.services.event_filters import visible_events
 
 
-def lock_row[T](db: Session, model: type[T], *criteria: ColumnElement[bool]) -> Query[T]:
+def lock_row[T](
+    db: Session, model: type[T], *criteria: ColumnElement[bool], nowait: bool = False
+) -> Query[T]:
     """``model``'s row matching ``criteria``, re-read under ``SELECT ... FOR UPDATE``; end it with
     ``.one()`` or ``.first()``.
 
     ``populate_existing()`` is load-bearing: without it the locked SELECT returns the stale
     identity-mapped object when the caller already loaded the row.
+
+    ``nowait`` is for a lock taken out of order, behind one the caller already holds: a row
+    another transaction holds fails the statement at once (``dependencies.LockTimeoutError``)
+    where a wait could deadlock.
     """
-    return db.query(model).filter(*criteria).populate_existing().with_for_update()
+    return db.query(model).filter(*criteria).populate_existing().with_for_update(nowait=nowait)
 
 
 def lock_event(db: Session, event_id: uuid.UUID) -> Event:

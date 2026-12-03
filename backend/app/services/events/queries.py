@@ -12,7 +12,7 @@ from typing import Any
 import orjson
 from geoalchemy2 import Geography
 from geoalchemy2.functions import ST_X, ST_Y
-from sqlalchemy import ColumnElement, cast, func, not_, or_, tuple_
+from sqlalchemy import ColumnElement, cast, func, not_, or_, select, tuple_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.cache import points_cache
@@ -25,6 +25,7 @@ from app.models.event import (
     EventGeolocator,
     EventVersion,
 )
+from app.models.media import Media
 from app.models.source import EventSource, Source, SourceLink
 from app.models.user import User
 from app.schemas.event import (
@@ -32,6 +33,7 @@ from app.schemas.event import (
     EventListSort,
     EventRead,
     EventSnapshotRead,
+    EventSnapshotSourceRead,
     EventVersionRead,
     PaginatedEventDetails,
     PossibleDuplicateRead,
@@ -60,7 +62,7 @@ from .readiness import DetectionReadiness, detection_ready_predicate
 from .sources import (
     SOURCE_RELATIONS as SOURCE_RELATIONS,
 )
-from .sources import build_source_read
+from .sources import build_source_read, shown_event_sources
 
 # Every relationship ``build_source_read`` reads, for a query that serves sources.
 SOURCE_LOAD = (
@@ -166,10 +168,78 @@ def build_version_read(row: EventVersion) -> EventVersionRead:
     )
 
 
-def build_event_read(geo: Event) -> EventRead:
+def build_version_reads(
+    db: Session, rows: list[EventVersion], *, viewer: User | None
+) -> list[EventVersionRead]:
+    """:func:`build_version_read` for ``viewer``: a reader who is not an admin reads no snapshot
+    entry of a withheld source. An entry names the head of its source by ``source_id``; an entry
+    filed without one, or whose head was since deleted or merged, is matched by the file and the
+    links of each withheld source."""
+    reads = [build_version_read(row) for row in rows]
+    if viewer is not None and viewer.is_admin:
+        return reads
+    named: list[list[tuple[EventSnapshotSourceRead, uuid.UUID | None]]] = []
+    for row, read in zip(rows, reads, strict=True):
+        raw = (row.snapshot or {}).get("sources") or []
+        named.append(
+            [
+                (entry, uuid.UUID(stored["source_id"]) if stored.get("source_id") else None)
+                for entry, stored in zip(read.snapshot.sources, raw, strict=True)
+            ]
+        )
+    pairs = [pair for entries in named for pair in entries]
+    hidden_by_id = dict(
+        db.execute(
+            select(Source.id, Source.hidden_at.is_not(None)).where(
+                Source.id.in_({source_id for _, source_id in pairs if source_id is not None})
+            )
+        )
+        .tuples()
+        .all()
+    )
+    named = [
+        [(entry, source_id if source_id in hidden_by_id else None) for entry, source_id in entries]
+        for entries in named
+    ]
+    unnamed = [entry for entries in named for entry, source_id in entries if source_id is None]
+    files = {entry.media.storage_url for entry in unnamed if entry.media is not None}
+    urls = {link.url for entry in unnamed for link in entry.links}
+    withheld_files = set(
+        db.scalars(
+            select(Media.storage_url)
+            .join(Source, Source.id == Media.source_id)
+            .where(Media.storage_url.in_(files), Source.hidden_at.is_not(None))
+        )
+    )
+    withheld_urls = set(
+        db.scalars(
+            select(SourceLink.url)
+            .join(Source, Source.id == SourceLink.source_id)
+            .where(SourceLink.url.in_(urls), Source.hidden_at.is_not(None))
+        )
+    )
+
+    def withheld(entry: EventSnapshotSourceRead, source_id: uuid.UUID | None) -> bool:
+        if source_id is not None:
+            return hidden_by_id[source_id]
+        return (entry.media is not None and entry.media.storage_url in withheld_files) or any(
+            link.url in withheld_urls for link in entry.links
+        )
+
+    for read, entries in zip(reads, named, strict=True):
+        read.snapshot.sources = [
+            entry for entry, source_id in entries if not withheld(entry, source_id)
+        ]
+    return reads
+
+
+def build_event_read(geo: Event, *, viewer: User | None) -> EventRead:
+    """The detail read ``viewer`` gets: a withheld source only for an admin."""
     return EventRead(
         **_card_fields(geo),
-        sources=[build_source_read(es.source, role=es.role) for es in geo.event_sources],
+        sources=[
+            build_source_read(es.source, role=es.role) for es in shown_event_sources(geo, viewer)
+        ],
         proof=geo.proof,
         occurred_time=geo.occurred_time,
         created_at=geo.created_at,
@@ -189,8 +259,8 @@ def build_event_read(geo: Event) -> EventRead:
     )
 
 
-def serialize_event(db: Session, geo: Event) -> EventRead:
-    read = build_event_read(geo)
+def serialize_event(db: Session, geo: Event, *, viewer: User | None) -> EventRead:
+    read = build_event_read(geo, viewer=viewer)
     read.version_zero = version_zero(db, geo)
     return read
 
@@ -202,7 +272,7 @@ def get_event_detail(db: Session, *, event_id: uuid.UUID, current_user: User | N
         .filter(Event.id == event_id, *readable_events(current_user))
         .first()
     )
-    read = serialize_event(db, geo)
+    read = serialize_event(db, geo, viewer=current_user)
     if current_user is not None:
         read.viewer_invite_pending = has_pending_invite(
             db, event_id=geo.id, user_id=current_user.id
@@ -354,7 +424,7 @@ def list_detections(
         .limit(per_page)
     )
 
-    items = [build_event_read(geo) for geo in window.all()]
+    items = [build_event_read(geo, viewer=None) for geo in window.all()]
     return PaginatedEventDetails(
         items=items,
         total=total,
@@ -435,7 +505,9 @@ def list_possible_duplicates(
             title=geo.title,
             coords=CoordsRead(lat=row_lat, lng=row_lng),
             occurred_date=geo.occurred_date,
-            source_urls=[link.url for es in geo.event_sources for link in es.source.links],
+            source_urls=[
+                link.url for es in shown_event_sources(geo, None) for link in es.source.links
+            ],
             distance_m=float(dist),
             owner=geo.owner,
         )

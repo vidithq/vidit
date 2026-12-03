@@ -11,7 +11,7 @@ from typing import Any, Protocol
 
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
-from sqlalchemy import and_, exists, or_
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -38,6 +38,7 @@ from app.models.source import (
     PostedAtPrecision,
     Source,
     SourceLink,
+    SourceRole,
 )
 from app.models.tag import NAME_MAX_LENGTH as TAG_NAME_MAX_LENGTH
 from app.models.tag import Tag
@@ -54,7 +55,15 @@ from app.services import versions
 from app.services.cases import sync_case_sources
 from app.services.events.lifecycle import credit_geolocator
 from app.services.events.queries import CREDIT_LOAD, SOURCE_LOAD, SOURCE_RELATIONS
-from app.services.events.sources import delete_orphan_sources, publish_floor_missing
+from app.services.events.sources import (
+    delete_orphan_sources,
+    is_public_source,
+    keep_cited_version,
+    keep_withheld,
+    publish_floor_missing,
+    read_content,
+    set_graphic,
+)
 from app.services.evidence_intake import (
     StoredObject,
     media_objects,
@@ -256,50 +265,38 @@ def _index_by_osa_or_id[T: _HasOsaIds](
 def _lock_reusable_sources(
     db: Session, *, source_uuids: Sequence[uuid.UUID], owner_id: uuid.UUID
 ) -> dict[uuid.UUID, Source]:
-    """Lock existing sources owned exclusively by ``owner_id`` matching ``source_uuids``."""
+    """Lock the live non-site heads ``owner_id`` owns that ``source_uuids`` name, by ``osa_id``,
+    by id, or by the id of one of their superseded versions."""
     ids = list(dict.fromkeys(source_uuids))
     if not ids:
         return {}
-    owned_via_event = exists().where(
-        EventSource.source_id == Source.id,
-        EventSource.event_id == Event.id,
-        Event.owner_id == owner_id,
-    )
-    owned_via_case = exists().where(
-        CaseSource.source_id == Source.id,
-        CaseSource.case_id == Case.id,
-        Case.owner_id == owner_id,
-    )
-    owned_standalone = and_(
-        Source.owner_id == owner_id,
-        Source.is_standalone.is_(True),
-    )
-    other_event = exists().where(
-        EventSource.source_id == Source.id,
-        EventSource.event_id == Event.id,
-        Event.owner_id != owner_id,
-    )
-    other_case = exists().where(
-        CaseSource.source_id == Source.id,
-        CaseSource.case_id == Case.id,
-        Case.owner_id != owner_id,
-    )
+    head_of_version: dict[uuid.UUID, uuid.UUID] = {
+        version_id: head_id
+        for version_id, head_id in db.execute(
+            select(Source.id, Source.head_id).where(Source.id.in_(ids), Source.head_id.is_not(None))
+        ).tuples()
+        if head_id is not None
+    }
     rows = (
         lock_row(
             db,
             Source,
-            or_(Source.osa_id.in_(ids), Source.id.in_(ids)),
+            or_(Source.osa_id.in_(ids), Source.id.in_([*ids, *head_of_version.values()])),
             Source.site_id.is_(None),
+            Source.head_id.is_(None),
             Source.deleted_at.is_(None),
-            or_(owned_via_event, owned_via_case, owned_standalone),
-            ~other_event,
-            ~other_case,
+            Source.owner_id == owner_id,
         )
         .options(*SOURCE_RELATIONS)
         .order_by(Source.id)
         .all()
     )
-    return _index_by_osa_or_id(rows, ids)
+    matched = _index_by_osa_or_id(rows, ids)
+    heads = {row.id: row for row in rows}
+    for version_id, head_id in head_of_version.items():
+        if version_id not in matched and head_id in heads:
+            matched[version_id] = heads[head_id]
+    return matched
 
 
 def _lock_existing_events(
@@ -522,6 +519,14 @@ def import_osa_payload(
         source_uuids=[uuid.UUID(src_doc["id"]) for src_doc in raw_sources],
         owner_id=current_user.id,
     )
+    # The entry that writes each reused head: the one naming the head itself rather than one of
+    # its superseded versions, else the first.
+    writers: dict[uuid.UUID, str] = {}
+    for src_doc in raw_sources:
+        src_uuid = uuid.UUID(src_doc["id"])
+        head = existing_sources.get(src_uuid)
+        if head is not None and (head.id not in writers or src_uuid in (head.id, head.osa_id)):
+            writers[head.id] = src_doc["id"]
 
     event_plans: list[tuple[dict[str, Any], Event | None, bool]] = []
     active_source_ids: set[str] = set()
@@ -564,6 +569,29 @@ def import_osa_payload(
 
     skipped_only_source_ids = skipped_source_ids - active_source_ids
 
+    # The events this import rewrites, as they stand before it changes a source: the version
+    # each one files holds this state, and each moves to the new content of the sources it cites.
+    rewritten_events = [
+        existing for _ev_doc, existing, skip in event_plans if existing is not None and not skip
+    ]
+    snapshots = {event.id: versions.build_snapshot(event) for event in rewritten_events}
+
+    # A source's capture position is the camera point of the last rewritten event citing it.
+    capture_positions: dict[str, Any] = {}
+    for ev_doc, _existing, skip in event_plans:
+        if skip:
+            continue
+        cameras: dict[str, Any] = {}
+        for pt_doc in (ev_doc.get("proof") or {}).get("points", []):
+            src_ref = pt_doc.get("source")
+            if pt_doc.get("role") == "camera" and isinstance(src_ref, str):
+                cameras.setdefault(
+                    src_ref,
+                    from_shape(Point(float(pt_doc["lng"]), float(pt_doc["lat"])), srid=4326),
+                )
+        for ref in ev_doc.get("sources", []):
+            capture_positions[ref["id"]] = cameras.get(ref["id"])
+
     event_counts = OsaImportCounts()
     case_counts = OsaImportCounts()
     sources_created = 0
@@ -583,7 +611,9 @@ def import_osa_payload(
             src_id_str = src_doc["id"]
             src_uuid = uuid.UUID(src_id_str)
             existing_src = existing_sources.get(src_uuid)
-            if src_id_str in skipped_only_source_ids:
+            if src_id_str in skipped_only_source_ids or (
+                existing_src is not None and writers[existing_src.id] != src_id_str
+            ):
                 if existing_src is not None:
                     sources_reused += 1
                     source_map[src_id_str] = existing_src
@@ -592,8 +622,12 @@ def import_osa_payload(
             is_unreferenced = (
                 src_id_str not in active_source_ids and src_id_str not in skipped_source_ids
             )
+            before = None
+            was_public = False
             if existing_src is not None:
                 source = existing_src
+                before = read_content(source)
+                was_public = is_public_source(db, source)
                 sources_reused += 1
             else:
                 source = Source(
@@ -607,10 +641,15 @@ def import_osa_payload(
             if is_unreferenced:
                 source.is_standalone = True
 
-            source.osa_id = src_uuid
             source.title = _trimmed(src_doc.get("title"), SOURCE_TITLE_MAX_LENGTH) or ""
             source.capture_device = src_doc.get("capture_device")
-            source.is_graphic = source.is_graphic or bool(src_doc.get("graphic", False))
+            if src_doc.get("graphic", False) and not source.is_graphic:
+                if before is None:
+                    source.is_graphic = True
+                else:
+                    set_graphic(db, source, True)
+            if src_id_str in capture_positions:
+                source.capture_position = capture_positions[src_id_str]
             source.osa_extensions = build_osa_extensions(
                 extract_extensions(src_doc),
                 _build_source_passive(src_doc),
@@ -624,16 +663,23 @@ def import_osa_payload(
 
             media_doc = src_doc.get("media")
             if isinstance(media_doc, Mapping):
-                stored = _store_package_media(
-                    media_doc,
-                    package_files=package_files,
-                    role="source",
-                    user_id=current_user.id,
-                    uploaded_keys=uploaded_keys,
-                    warnings=warnings,
-                    context_label=f"Source {src_id_str}",
-                )
-                if stored is not None:
+                if _media_matches_digest(source.media, media_doc):
+                    assert source.media is not None
+                    if "filename" in media_doc:
+                        source.media.original_filename = safe_original_filename(
+                            media_doc.get("filename")
+                        )
+                elif (
+                    stored := _store_package_media(
+                        media_doc,
+                        package_files=package_files,
+                        role="source",
+                        user_id=current_user.id,
+                        uploaded_keys=uploaded_keys,
+                        warnings=warnings,
+                        context_label=f"Source {src_id_str}",
+                    )
+                ) is not None:
                     result, kind, original_sha256 = stored
                     if source.media is not None:
                         dropped_objects.extend(media_objects([source.media]))
@@ -648,12 +694,6 @@ def import_osa_payload(
                         mime=result.mime or str(media_doc["mime"]).lower(),
                         original_filename=safe_original_filename(media_doc.get("filename")),
                     )
-                elif _media_matches_digest(source.media, media_doc):
-                    assert source.media is not None
-                    if "filename" in media_doc:
-                        source.media.original_filename = safe_original_filename(
-                            media_doc.get("filename")
-                        )
                 else:
                     warnings.append(
                         f"Source {src_id_str} references media "
@@ -661,6 +701,15 @@ def import_osa_payload(
                     )
 
             db.flush()
+            if before is not None:
+                keep_cited_version(
+                    db,
+                    source,
+                    before,
+                    was_public=was_public,
+                    actor_id=current_user.id,
+                    moving_event_ids=snapshots.keys(),
+                )
             source_map[src_id_str] = source
             if source.is_standalone:
                 created_source_ids.append(source.id)
@@ -790,6 +839,7 @@ def import_osa_payload(
                         geo=existing,
                         edited_by=current_user,
                         note="OSA import",
+                        snapshot=snapshots[existing.id],
                         enforce_ceiling=True,
                     )
                 elif existing.status in (STATUS_DETECTED, STATUS_REQUESTED):
@@ -799,6 +849,7 @@ def import_osa_payload(
                             geo=existing,
                             edited_by=current_user,
                             note="OSA import",
+                            snapshot=snapshots[existing.id],
                             enforce_ceiling=True,
                         )
                         existing.status = STATUS_GEOLOCATED
@@ -866,11 +917,20 @@ def import_osa_payload(
                 db.flush()
 
             # Sync EventSource links
+            cited: dict[uuid.UUID, SourceRole | None] = {}
+            for ref in cited_refs:
+                if ref["id"] in source_map:
+                    cited.setdefault(source_map[ref["id"]].id, ref.get("role"))
+            citations = keep_withheld(
+                geo.event_sources,
+                list(cited.items()),
+                viewer=current_user,
+                posted_id=lambda item: item[0],
+                keep=lambda es: (es.source_id, es.role),
+            )
             dropped_source_ids: list[uuid.UUID] = []
             with db.no_autoflush:
-                desired_source_ids = {
-                    source_map[ref["id"]].id for ref in cited_refs if ref["id"] in source_map
-                }
+                desired_source_ids = {source_id for source_id, _role in citations}
                 for es in list(geo.event_sources):
                     if es.source_id not in desired_source_ids:
                         dropped_source_ids.append(es.source_id)
@@ -878,38 +938,14 @@ def import_osa_payload(
                             dropped_objects.extend(media_objects([es.source.media]))
                     geo.event_sources.remove(es)
             db.flush()
-            delete_orphan_sources(db, dropped_source_ids)
+            dropped_objects.extend(
+                delete_orphan_sources(db, dropped_source_ids, owner_id=current_user.id)
+            )
 
-            seen_event_sources: set[uuid.UUID] = set()
-            for position, ref in enumerate(cited_refs):
-                src = source_map.get(ref["id"])
-                if src is None or src.id in seen_event_sources:
-                    continue
-                seen_event_sources.add(src.id)
+            for position, (source_id, role) in enumerate(citations):
                 db.add(
-                    EventSource(
-                        event_id=geo.id,
-                        source_id=src.id,
-                        role=ref.get("role"),
-                        position=position,
-                    )
+                    EventSource(event_id=geo.id, source_id=source_id, role=role, position=position)
                 )
-
-            # Sync source.capture_position from camera proof points.
-            camera_by_source_id: dict[uuid.UUID, Any] = {}
-            for pt_doc in proof_doc.get("points", []):
-                if pt_doc.get("role") != "camera":
-                    continue
-                src_ref = pt_doc.get("source")
-                src_obj = source_map.get(src_ref) if isinstance(src_ref, str) else None
-                if src_obj is None:
-                    continue
-                pt_wkb = from_shape(Point(float(pt_doc["lng"]), float(pt_doc["lat"])), srid=4326)
-                camera_by_source_id.setdefault(src_obj.id, pt_wkb)
-            for ref in cited_refs:
-                src = source_map.get(ref["id"])
-                if src is not None:
-                    src.capture_position = camera_by_source_id.get(src.id)
 
             geo.updated_at = incoming_updated_at
             db.flush()
@@ -986,6 +1022,7 @@ def import_osa_payload(
                     db,
                     case=case,
                     source_ids=ordered_case_source_ids,
+                    viewer=current_user,
                     extensions_by_source_id=exts_by_source_id,
                 )
             )

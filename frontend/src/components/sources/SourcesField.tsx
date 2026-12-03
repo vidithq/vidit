@@ -1,26 +1,41 @@
 "use client";
 
-import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import Link from "next/link";
 import { MoveLeft, MoveRight } from "lucide-react";
 
-import { SourceEditor, type SourceEditorInvalid } from "@/components/sources/SourceEditor";
+import { SourceBlock } from "@/components/sources/SourceBlock";
+import {
+  SourceEditor,
+  SourceRoleSearch,
+  type SourceEditorInvalid,
+} from "@/components/sources/SourceEditor";
 import { SourcePickerPopover } from "@/components/sources/SourcePickerPopover";
 import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Button } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { TEXT_LINK } from "@/components/ui/styles";
 import type { HorizontalScrollerHandle } from "@/components/ui/HorizontalScroller";
 import { isSnapshotUrl, SNAPSHOT_HINT } from "@/components/sources/ArchivedCopies";
 import { useOptionalAuth } from "@/contexts/AuthContext";
+import { useMutation } from "@/hooks/useMutation";
 import type { MissingFieldKey } from "@/lib/eventMeta";
 import {
+  currentVersionDraft,
   draftUrls,
+  duplicatedDraft,
+  duplicateSource,
   fileRunning,
+  getStandaloneSource,
   holdsFile,
   importSourceFile,
   isEvidenceRole,
+  isForeignSource,
   MAX_SOURCES_PER_EVENT,
   newSourceDraft,
   proofImagesFor,
+  readOnlySource,
   sourceDraftFromExisting,
   sourceName,
   stageProofImage,
@@ -30,12 +45,16 @@ import {
   UPLOADS_RUNNING_MESSAGE,
   type LinkPost,
   type ProofImages,
+  type Source,
   type SourceDraft,
   type SourceFile,
+  type SourceRole,
+  type StandaloneSourceDetail,
   type StandaloneSourceListItem,
   type Upload,
 } from "@/lib/sources";
 import { safeHostname } from "@/lib/format";
+import { sourceHref } from "@/lib/routes";
 import { gifSplitFrames } from "@/lib/proofImages";
 import type { Tag } from "@/types";
 import { FieldError } from "@/components/ui/ErrorNotice";
@@ -55,6 +74,10 @@ let uploadToken = 0;
  * way, through the link's post. On a form that edits a stored event, an empty direct or indirect
  * editor can take a copy of one of its `proofImages` while no such source holds a file. A file
  * picked, imported, copied or removed while an upload runs drops that upload's answer.
+ *
+ * Only the owner of a source edits it: a source another analyst owns, like a source the event
+ * cites an earlier version of, shows read-only (`ReadOnlySource`), with its role and place still
+ * the form's to set.
  */
 export function SourcesField({
   sources,
@@ -78,7 +101,7 @@ export function SourcesField({
   attempt?: number;
   /** The stored proof images of the edited event, which an empty slot can take a copy of. */
   proofImages?: ProofImages;
-  /** Signed-in analyst username, to tell own-source reuse from copying another analyst's source. */
+  /** Signed-in analyst username, to tell an own source from another analyst's. */
   currentUsername?: string | null;
 }) {
   const auth = useOptionalAuth();
@@ -112,7 +135,6 @@ export function SourcesField({
   const isBlankPlaceholder = (draft: SourceDraft) =>
     !draft.id &&
     !draft.sourceId &&
-    !draft.copiedFromSourceId &&
     draft.title.trim() === "" &&
     draft.captureDevice === null &&
     draft.capturedAt === "" &&
@@ -124,7 +146,7 @@ export function SourcesField({
     draftUrls(draft).length === 0;
 
   const attachExisting = (source: StandaloneSourceListItem) => {
-    const attached = sourceDraftFromExisting(source, "direct", resolvedUsername);
+    const attached = sourceDraftFromExisting(source, "direct");
     reveal.current = attached.key;
     setSources((prev) => {
       if (prev.length === 1 && isBlankPlaceholder(prev[0])) {
@@ -136,7 +158,7 @@ export function SourcesField({
   };
 
   const attachedIds = sources.flatMap((d) =>
-    [d.id, d.sourceId, d.copiedFromSourceId].filter((v): v is string => Boolean(v)),
+    [d.id, d.sourceId, d.duplicatedFromSourceId].filter((v): v is string => Boolean(v)),
   );
 
   const remove = (index: number) => {
@@ -192,46 +214,66 @@ export function SourcesField({
         </>
       }
     >
-      {sources.map((draft, index) => (
-        <SourceEditor
-          key={draft.key}
-          draft={draft}
-          index={index}
-          update={update(draft.key)}
-          onPickFile={(file) => void pickFile(draft.key)(file)}
-          onImportLink={(post) => void importLink(draft.key)(post)}
-          proofImages={proofImagesFor(draft, sources, proofImages)}
-          onCopyProofImage={(url) =>
-            proofImages && void copyProofImage(draft.key, proofImages.eventId)(url)
-          }
-          tags={tags}
-          setTags={setTags}
-          suggestedTags={suggestedTags}
-          invalid={sourceGaps(draft, invalidKeys)}
-          actions={
-            sources.length > 1 && (
-              <>
-                <MoveSource
-                  draftKey={draft.key}
-                  index={index}
-                  step={-1}
-                  disabled={index === 0}
-                  onMove={() => move(index, -1)}
-                />
-                <MoveSource
-                  draftKey={draft.key}
-                  index={index}
-                  step={1}
-                  disabled={index === sources.length - 1}
-                  onMove={() => move(index, 1)}
-                />
-                <RemoveSource index={index} onRemove={() => remove(index)} />
-              </>
-            )
-          }
-          wide={sources.length === 1}
-        />
-      ))}
+      {sources.map((draft, index) => {
+        const actions = sources.length > 1 && (
+          <>
+            <MoveSource
+              draftKey={draft.key}
+              index={index}
+              step={-1}
+              disabled={index === 0}
+              onMove={() => move(index, -1)}
+            />
+            <MoveSource
+              draftKey={draft.key}
+              index={index}
+              step={1}
+              disabled={index === sources.length - 1}
+              onMove={() => move(index, 1)}
+            />
+            <RemoveSource index={index} onRemove={() => remove(index)} />
+          </>
+        );
+        const readOnly = readOnlySource(draft, resolvedUsername);
+        if (readOnly) {
+          const swap = (next: (d: SourceDraft) => SourceDraft) =>
+            setSources((prev) => prev.map((d) => (d.key === draft.key ? next(d) : d)));
+          return (
+            <ReadOnlySource
+              key={draft.key}
+              source={readOnly}
+              role={draft.role}
+              foreign={isForeignSource(readOnly, resolvedUsername)}
+              index={index}
+              actions={actions}
+              wide={sources.length === 1}
+              onRole={(role) => update(draft.key)({ role })}
+              onCurrent={(current) => swap((d) => currentVersionDraft(d, current))}
+              onDuplicate={(duplicate) => swap((d) => duplicatedDraft(d, duplicate))}
+            />
+          );
+        }
+        return (
+          <SourceEditor
+            key={draft.key}
+            draft={draft}
+            index={index}
+            update={update(draft.key)}
+            onPickFile={(file) => void pickFile(draft.key)(file)}
+            onImportLink={(post) => void importLink(draft.key)(post)}
+            proofImages={proofImagesFor(draft, sources, proofImages)}
+            onCopyProofImage={(url) =>
+              proofImages && void copyProofImage(draft.key, proofImages.eventId)(url)
+            }
+            tags={tags}
+            setTags={setTags}
+            suggestedTags={suggestedTags}
+            invalid={sourceGaps(draft, invalidKeys)}
+            actions={actions}
+            wide={sources.length === 1}
+          />
+        );
+      })}
     </SourcesRow>
   );
 }
@@ -379,6 +421,100 @@ function MoveSource({
     >
       <Icon size={14} />
     </Button>
+  );
+}
+
+/** A source the form cites as it stands, read-only: one the event cites an earlier version of,
+ *  with the swap to the current version, and one another analyst owns, named, with the swap to
+ *  the analyst's duplicate. Each swap loads its source and puts it in this place with the same
+ *  role. The role stays the form's to set. */
+function ReadOnlySource({
+  source,
+  role,
+  foreign,
+  index,
+  actions,
+  wide,
+  onRole,
+  onCurrent,
+  onDuplicate,
+}: {
+  source: Source;
+  role: SourceRole | null;
+  foreign: boolean;
+  index: number;
+  actions: ReactNode;
+  wide: boolean;
+  onRole: (role: SourceRole) => void;
+  onCurrent: (current: StandaloneSourceDetail) => void;
+  onDuplicate: (duplicate: StandaloneSourceDetail) => void;
+}) {
+  const current = useMutation(() => getStandaloneSource(source.head_id ?? source.id), {
+    fallback: "Failed to load the current version.",
+    onSuccess: onCurrent,
+  });
+  const duplicate = useMutation(() => duplicateSource(source.id), {
+    fallback: "Failed to duplicate the source.",
+    onSuccess: onDuplicate,
+  });
+  const name = sourceName(index);
+  const owner = source.owner?.username ?? "its owner";
+  const reason = !source.head_id
+    ? `Only ${owner} edits this source.`
+    : foreign
+      ? `This event cites version ${source.version_no} of a source only ${owner} edits.`
+      : `This event cites version ${source.version_no}, which cannot be edited.`;
+  return (
+    <div className="space-y-2">
+      <Callout className="space-y-2">
+        <p>
+          {reason}
+          {source.head_id && (
+            <>
+              {" "}
+              <Link href={sourceHref(source.head_id)} target="_blank" className={TEXT_LINK}>
+                View the current version
+              </Link>
+              .
+            </>
+          )}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {source.head_id && (
+            <Button
+              action="continue"
+              variant="secondary"
+              disabled={current.loading}
+              onClick={() => void current.run()}
+            >
+              Use version {source.current_version_no}
+            </Button>
+          )}
+          {foreign && (
+            <Button
+              action="duplicate"
+              variant="secondary"
+              disabled={duplicate.loading}
+              onClick={() => void duplicate.run()}
+            >
+              Duplicate to my sources
+            </Button>
+          )}
+        </div>
+        {current.error && <FieldError alert>{current.error}</FieldError>}
+        {duplicate.error && <FieldError alert>{duplicate.error}</FieldError>}
+      </Callout>
+      <SourceBlock
+        source={source}
+        index={index}
+        alt={name}
+        wide={wide}
+        hideExport
+        linkToSource={false}
+        actions={actions}
+        roleControl={<SourceRoleSearch name={name} role={role} onChange={onRole} />}
+      />
+    </div>
   );
 }
 

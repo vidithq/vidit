@@ -33,6 +33,8 @@ def _notification_email(kind: str, event_title: str = "Strike & smoke") -> email
         event=SimpleNamespace(id="e1", title=event_title),
         organization=SimpleNamespace(name="Open Source Watch", slug="osw"),
         organization_name="Open Source Watch",
+        source=SimpleNamespace(id="s1", title="Drone clip"),
+        source_version_no=2,
     )
     return notification_delivery._email_for(n, "a@example.com")
 

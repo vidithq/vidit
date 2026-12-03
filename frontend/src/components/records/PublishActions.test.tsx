@@ -84,7 +84,7 @@ describe("PublishActions", () => {
     render(<Host write={vi.fn()} error="Couldn't publish." />);
     const icon = screen.getByRole("button", { name: "Publish geolocation" }).querySelector("svg");
     expect(icon).not.toBeNull();
-    expect(screen.getByRole("button", { name: "What does Publish do?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "What does Publish geolocation do?" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't publish.");
   });
 });

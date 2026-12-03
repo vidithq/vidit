@@ -159,6 +159,10 @@ export const EVENT: EventDetail = {
         sha256: "0".repeat(64),
       },
       warnings: [],
+      version_no: 1,
+      head_id: null,
+      current_version_no: null,
+      owner: { id: SIGNED_IN_USER.id, username: SIGNED_IN_USER.username, avatar_url: null },
     },
   ],
   thumbnail: {
@@ -343,6 +347,7 @@ const DEFAULT_NOTIFICATION_EMAIL: Record<NotificationKind, boolean> = {
   approval_request_received: true,
   approval_request_declined: false,
   organization_approval_removed: false,
+  source_version_published: false,
 };
 
 /** The signed-in analyst's preferences with nothing saved: every value its default. */
@@ -627,6 +632,9 @@ const SITE_SOURCES: SiteSource[] = ["2025-03-10", "2025-11-14", "2026-06-18"].ma
     sha256: "0".repeat(64),
   },
   warnings: [],
+  version_no: 1,
+  head_id: null,
+  current_version_no: null,
   provider: {
     id: "copernicus_browser",
     name: "Copernicus Browser",

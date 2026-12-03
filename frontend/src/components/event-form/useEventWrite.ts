@@ -13,8 +13,8 @@ import { usePublishAction, type PublishAction } from "@/components/records/Publi
 /** What a failed write prints when the server names no reason, one sentence per write kind. */
 export const WRITE_FALLBACK = {
   publish: "Couldn't publish.",
-  version: "Couldn't save this version.",
-  saveRequest: "Couldn't save this request.",
+  version: "Couldn't publish this version.",
+  publishRequest: "Couldn't publish this request.",
 } as const;
 
 /** Why a request write with Linked sites holds. */

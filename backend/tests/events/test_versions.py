@@ -55,10 +55,10 @@ from tests.events._helpers import (
     proof_html as _proof_html,
 )
 from tests.events._helpers import (
-    published_with_floor as _published,
+    publish_version as _publish_version,
 )
 from tests.events._helpers import (
-    save_version as _save_version,
+    published_with_floor as _published,
 )
 from tests.events._helpers import (
     version_form as _form,
@@ -92,13 +92,15 @@ def _filed(db, geo_id) -> EventVersion:
     return db.query(EventVersion).filter(EventVersion.event_id == geo_id).one()
 
 
-def test_save_version_snapshots_the_old_version_and_bumps_the_row(db, author, conflict, free_tag):
+def test_publish_version_snapshots_the_old_version_and_bumps_the_row(
+    db, author, conflict, free_tag
+):
     """The edit lands, the superseded state is filed as version 1, the row becomes version 2."""
     geo = _published(db, author, conflict, title="Original title", tags=[free_tag])
     [source] = geo.sources
     assert geo.version_no == 1
 
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(
@@ -151,7 +153,7 @@ def test_a_source_correction_alone_files_the_superseded_source(db, author, confl
     edit, read = SOURCE_CHANGES[change]
     geo = _published(db, author, conflict)
     # Bring the row to exactly what the form posts, so the next save moves only the source.
-    assert _save_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
+    assert _publish_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
     before = client.get(f"/api/v1/events/{geo.id}").json()["sources"][0]
 
     [source] = geo.sources
@@ -160,7 +162,7 @@ def test_a_source_correction_alone_files_the_superseded_source(db, author, confl
         spec = source_spec(id=str(source.id), upload_id=stage_file(author))
     else:
         spec = _keep(source.id, source.media.id, **edit)
-    response = _save_version(geo.id, author, data=_form(conflict, sources_field(spec)))
+    response = _publish_version(geo.id, author, data=_form(conflict, sources_field(spec)))
     assert response.status_code == 200, response.text
     assert response.json()["version_no"] == 3
     [after] = response.json()["sources"]
@@ -180,7 +182,7 @@ def test_a_source_correction_alone_files_the_superseded_source(db, author, confl
 def test_a_graphic_source_stays_graphic_through_an_edit(db, author, conflict):
     """The flag ratchets: an edit posting false keeps a flagged source flagged."""
     geo = _published(db, author, conflict, is_graphic=True)
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo, is_graphic=False)))
+    response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo, is_graphic=False)))
     assert response.status_code == 200, response.text
     assert response.json()["is_graphic"] is True
     assert response.json()["sources"][0]["is_graphic"] is True
@@ -194,7 +196,7 @@ def test_a_version_cannot_leave_the_record_without_footage(db, author, conflict)
     without_file = source_spec(id=str(source.id))
     context_only = source_spec("https://news.example/report", role="context", capture_device=None)
     for spec, code in ((without_file, "source_file_required"), (context_only, "source_required")):
-        response = _save_version(geo.id, author, data=_form(conflict, sources_field(spec)))
+        response = _publish_version(geo.id, author, data=_form(conflict, sources_field(spec)))
         assert response.status_code == 400, response.text
         assert response.json()["detail"]["code"] == code
 
@@ -208,20 +210,20 @@ def test_a_source_without_a_url_or_file_is_refused(db, author, conflict):
     source with ``links=[]`` saves."""
     geo = _published(db, author, conflict)
     empty_context = source_spec("   ", role="context", capture_device=None)
-    response = _save_version(
+    response = _publish_version(
         geo.id, author, data=_form(conflict, sources_field(*_kept(geo), empty_context))
     )
     assert response.status_code == 400, response.text
     assert response.json()["detail"]["code"] == "source_link_required"
 
-    blank_link = _save_version(geo.id, author, data=_form(conflict, _kept(geo, url="   ")))
+    blank_link = _publish_version(geo.id, author, data=_form(conflict, _kept(geo, url="   ")))
     assert blank_link.status_code == 400, blank_link.text
     assert blank_link.json()["detail"]["code"] == "source_link_required"
 
     db.expire_all()
     assert db.get(Event, geo.id).version_no == 1
 
-    media_only = _save_version(geo.id, author, data=_form(conflict, _kept(geo, url=None)))
+    media_only = _publish_version(geo.id, author, data=_form(conflict, _kept(geo, url=None)))
     assert media_only.status_code == 200, media_only.text
     assert media_only.json()["sources"][0]["links"] == []
 
@@ -232,7 +234,8 @@ def test_a_superseded_source_file_outlives_its_row_until_the_last_version_naming
 ):
     """A replaced or dropped file stays stored while a readable version renders it.
 
-    Redacting the last version that names it frees the object.
+    Redacting the last event version that names a dropped file frees the object. A replaced
+    file stays on version 1 of its source.
     """
     body = _publish(
         author,
@@ -254,7 +257,9 @@ def test_a_superseded_source_file_outlives_its_row_until_the_last_version_naming
         )
     else:
         sources = sources_field(_keep(first["id"], first["media"]["id"]))
-    response = _save_version(body["id"], author, data=_form(conflict, sources, proof=body["proof"]))
+    response = _publish_version(
+        body["id"], author, data=_form(conflict, sources, proof=body["proof"])
+    )
     assert response.status_code == 200, response.text
     assert old_url not in {s["media"]["storage_url"] for s in response.json()["sources"]}
 
@@ -265,7 +270,7 @@ def test_a_superseded_source_file_outlives_its_row_until_the_last_version_naming
     assert old_url in {s["media"]["storage_url"] for s in served["snapshot"]["sources"]}
 
     assert _redact(body["id"], 1, admin_user).status_code == 200
-    assert not stored_path(key).exists()
+    assert stored_path(key).exists() == (how == "replaced")
 
 
 def test_hard_delete_erases_the_files_only_a_past_version_names(db, author, admin_user, conflict):
@@ -274,7 +279,7 @@ def test_hard_delete_erases_the_files_only_a_past_version_names(db, author, admi
     body = _publish(author, conflict, sources_field(source_spec(upload_id=stage_file(author))))
     [first] = body["sources"]
     sources = sources_field(source_spec(id=first["id"], upload_id=stage_file(author)))
-    response = _save_version(
+    response = _publish_version(
         body["id"],
         author,
         data=_form(conflict, sources, proof=staged_proof(author, filename="proof-2.jpg")),
@@ -298,7 +303,9 @@ def test_recording_a_links_archived_copy_files_one_version(db, author, conflict)
     the live link the new one."""
     geo = _published(db, author, conflict)
 
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo, snapshot_url=WAYBACK)))
+    response = _publish_version(
+        geo.id, author, data=_form(conflict, _kept(geo, snapshot_url=WAYBACK))
+    )
     assert response.status_code == 200, response.text
     assert response.json()["version_no"] == 2
     archived = response.json()["sources"][0]["links"][0]["archived"]
@@ -311,12 +318,12 @@ def test_recording_a_links_archived_copy_files_one_version(db, author, conflict)
 def test_a_new_archived_copy_is_a_change_and_the_same_one_is_not(db, author, conflict):
     """A copy the link does not hold yet is a change; re-posting the one it holds is not."""
     geo = _published(db, author, conflict, title="Original title")
-    assert _save_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
+    assert _publish_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
 
     data = _form(conflict, _kept(geo, snapshot_url=WAYBACK))
-    assert _save_version(geo.id, author, data=data).status_code == 200
+    assert _publish_version(geo.id, author, data=data).status_code == 200
 
-    response = _save_version(geo.id, author, data=data)
+    response = _publish_version(geo.id, author, data=data)
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "nothing_changed"
 
@@ -333,11 +340,11 @@ def test_moving_a_source_is_a_change_that_files_a_version(db, author, conflict):
     keep_second = source_spec(mirror, id=str(second.id), capture_device=None, posted_at=None)
 
     data = _form(conflict, sources_field(keep_first, keep_second))
-    assert _save_version(geo.id, author, data=data).status_code == 200
-    assert _save_version(geo.id, author, data=data).status_code == 409
+    assert _publish_version(geo.id, author, data=data).status_code == 200
+    assert _publish_version(geo.id, author, data=data).status_code == 409
 
     data["sources"] = sources_field(keep_second, keep_first)
-    response = _save_version(geo.id, author, data=data)
+    response = _publish_version(geo.id, author, data=data)
     assert response.status_code == 200, response.text
     assert [s["id"] for s in response.json()["sources"]] == [str(second.id), str(first.id)]
     db.expire_all()
@@ -354,10 +361,10 @@ def test_a_non_canonical_re_paste_of_the_stored_copy_is_no_change(db, author, co
     """A trailing slash added in a browser names the same capture, so the save is refused."""
     geo = _published(db, author, conflict)
     data = _form(conflict, _kept(geo, snapshot_url=WAYBACK))
-    assert _save_version(geo.id, author, data=data).status_code == 200
+    assert _publish_version(geo.id, author, data=data).status_code == 200
 
     data["sources"] = _kept(geo, snapshot_url=f"{WAYBACK}/")
-    response = _save_version(geo.id, author, data=data)
+    response = _publish_version(geo.id, author, data=data)
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "nothing_changed"
 
@@ -375,7 +382,7 @@ def test_a_replaced_link_leaves_its_archived_copy_in_the_version(db, author, con
     link.archived_at = datetime.now(UTC)
     db.commit()
 
-    response = _save_version(
+    response = _publish_version(
         geo.id, author, data=_form(conflict, _kept(geo, url="https://example.com/original"))
     )
     assert response.status_code == 200, response.text
@@ -387,11 +394,11 @@ def test_a_replaced_link_leaves_its_archived_copy_in_the_version(db, author, con
     assert (old["url"], old["snapshot_url"]) == (SOURCE_URL, WAYBACK)
 
 
-def test_save_version_refuses_a_snapshot_that_is_not_one(db, author, conflict):
+def test_publish_version_refuses_a_snapshot_that_is_not_one(db, author, conflict):
     """A paste that is not a snapshot address is a 400 and files no version."""
     geo = _published(db, author, conflict)
 
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(conflict, _kept(geo, snapshot_url=f"https://archive.ph/newest/{SOURCE_URL}")),
@@ -407,10 +414,10 @@ def test_save_version_refuses_a_snapshot_that_is_not_one(db, author, conflict):
 # ── Guards ───────────────────────────────────────────────────────────────────
 
 
-def test_save_version_is_owner_only(db, author, second_user, conflict):
+def test_publish_version_is_owner_only(db, author, second_user, conflict):
     """Another analyst cannot correct someone else's record; nothing is filed."""
     geo = _published(db, author, conflict)
-    response = _save_version(geo.id, second_user, data=_form(conflict, _kept(geo)))
+    response = _publish_version(geo.id, second_user, data=_form(conflict, _kept(geo)))
     assert response.status_code == 403
     db.expire_all()
     assert db.query(EventVersion).filter(EventVersion.event_id == geo.id).count() == 0
@@ -422,7 +429,7 @@ def test_a_row_created_published_has_no_version_0(db, author, conflict):
     assert client.get(f"/api/v1/events/{geo.id}").json()["version_zero"] is None
 
 
-def test_save_version_refuses_a_closed_row(db, author, conflict):
+def test_publish_version_refuses_a_closed_row(db, author, conflict):
     """A closed row takes no write: 409."""
     geo = make_event(
         db,
@@ -432,7 +439,7 @@ def test_save_version_refuses_a_closed_row(db, author, conflict):
         proof=_proof_html(STORED_PROOF_URL),
         conflicts=[conflict],
     )
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo)))
+    response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo)))
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "invalid_state"
 
@@ -451,7 +458,7 @@ def test_publishing_a_detection_files_it_as_version_0(db, author, conflict):
     """The publish is an edit: the detection's state is filed as version 0, the row is v1."""
     geo = _unpublished(db, author, conflict, STATUS_DETECTED)
     assert client.get(f"/api/v1/events/{geo.id}").json()["version_zero"] == "detection"
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo), version_no=0))
+    response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo), version_no=0))
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == STATUS_GEOLOCATED
@@ -473,7 +480,7 @@ def test_publishing_a_detection_files_it_as_version_0(db, author, conflict):
 def test_a_publish_that_changes_no_field_still_publishes(db, author, conflict):
     """The status moves, so an untouched detection is not ``nothing_changed``."""
     geo = _unpublished(db, author, conflict, STATUS_DETECTED)
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(
@@ -492,7 +499,7 @@ def test_a_publish_that_changes_no_field_still_publishes(db, author, conflict):
 
 def test_publishing_someone_elses_detection_is_refused(db, author, second_user, conflict):
     geo = _unpublished(db, author, conflict, STATUS_DETECTED)
-    response = _save_version(geo.id, second_user, data=_form(conflict, _kept(geo)))
+    response = _publish_version(geo.id, second_user, data=_form(conflict, _kept(geo)))
     assert response.status_code == 403
     db.expire_all()
     assert db.get(Event, geo.id).version_no == 0
@@ -506,7 +513,7 @@ def test_fulfilling_a_request_files_it_as_version_0(db, author, second_user, con
     geo.requested_by_id = author.id
     db.commit()
     assert client.get(f"/api/v1/events/{geo.id}").json()["version_zero"] == "request"
-    response = _save_version(geo.id, second_user, data=_form(conflict, _kept(geo)))
+    response = _publish_version(geo.id, second_user, data=_form(conflict, _kept(geo)))
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == STATUS_GEOLOCATED
@@ -582,7 +589,7 @@ def test_a_refused_invitation_creates_no_event(db, author, conflict):
 
 def test_publishing_a_detection_invites_co_geolocators(db, author, second_user, conflict):
     geo = _unpublished(db, author, conflict, STATUS_DETECTED)
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(conflict, _kept(geo), geolocator_invites=_invites(second_user.username)),
@@ -598,7 +605,7 @@ def test_the_fulfiller_of_a_request_invites_as_its_new_owner(db, author, second_
     geo = _unpublished(db, author, conflict, STATUS_REQUESTED)
     geo.requested_by_id = author.id
     db.commit()
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         second_user,
         data=_form(conflict, _kept(geo), geolocator_invites=_invites(author.username)),
@@ -615,7 +622,7 @@ def test_the_fulfiller_of_a_request_invites_as_its_new_owner(db, author, second_
 def test_a_refused_invitation_publishes_nothing(db, author, second_user, conflict, names, code):
     geo = _unpublished(db, author, conflict, STATUS_DETECTED)
     usernames = {"self": author.username, "other": second_user.username}
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(
@@ -633,7 +640,7 @@ def test_a_refused_invitation_publishes_nothing(db, author, second_user, conflic
 
 def test_a_published_edit_takes_no_invitations(db, author, second_user, conflict):
     geo = _published(db, author, conflict)
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(conflict, _kept(geo), geolocator_invites=_invites(second_user.username)),
@@ -644,7 +651,7 @@ def test_a_published_edit_takes_no_invitations(db, author, second_user, conflict
 
 def test_the_invitation_list_is_validated(db, author, conflict):
     geo = _unpublished(db, author, conflict, STATUS_DETECTED)
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(conflict, _kept(geo), geolocator_invites=[{"name": "x"}]),
@@ -656,7 +663,7 @@ def test_the_invitation_list_is_validated(db, author, conflict):
 def test_version_0_keeps_the_proof_image_a_publish_drops(db, author, conflict):
     """The detection's proof image survives a publish that replaces it: version 0 shows it."""
     geo = _unpublished(db, author, conflict, STATUS_DETECTED)
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(conflict, _kept(geo), proof=staged_proof(author)),
@@ -666,14 +673,14 @@ def test_version_0_keeps_the_proof_image_a_publish_drops(db, author, conflict):
     assert STORED_PROOF_URL in {m.storage_url for m in _proof_rows(db, geo.id)}
 
 
-def test_save_version_holds_the_published_floor(db, author, conflict):
+def test_publish_version_holds_the_published_floor(db, author, conflict):
     """An edit cannot drop a published row below its floor: the conflict and the proof image."""
     geo = _published(db, author, conflict)
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo), conflict_ids=[]))
+    response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo), conflict_ids=[]))
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "conflict_required"
 
-    response = _save_version(
+    response = _publish_version(
         geo.id, author, data=_form(conflict, _kept(geo), proof="<p>No image.</p>")
     )
     assert response.status_code == 400
@@ -699,7 +706,7 @@ def test_snapshot_lists_only_the_images_that_version_displayed(db, author, confl
     """
     geo = _published(db, author, conflict)
     assert (
-        _save_version(
+        _publish_version(
             geo.id,
             author,
             data=_form(conflict, _kept(geo), proof=staged_proof(author)),
@@ -709,7 +716,7 @@ def test_snapshot_lists_only_the_images_that_version_displayed(db, author, confl
     db.expire_all()
     new_proof = db.get(Event, geo.id).proof
     assert (
-        _save_version(
+        _publish_version(
             geo.id, author, data=_form(conflict, _kept(geo), title="v3", proof=new_proof)
         ).status_code
         == 200
@@ -733,7 +740,7 @@ def test_proof_image_cap_counts_what_the_new_body_displays(db, author, conflict,
     geo = _published(db, author, conflict)
 
     proof = _proof_html(STORED_PROOF_URL) + f'<img src="{stage_proof(author)}">'
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(conflict, _kept(geo), proof=proof),
@@ -755,7 +762,7 @@ def test_history_pinned_images_do_not_consume_the_cap(db, author, conflict, monk
     geo = _published(db, author, conflict)
 
     for filename in ("proof-1.jpg", "proof-2.jpg"):
-        response = _save_version(
+        response = _publish_version(
             geo.id,
             author,
             data=_form(conflict, _kept(geo), proof=staged_proof(author, filename=filename)),
@@ -768,7 +775,7 @@ def test_history_pinned_images_do_not_consume_the_cap(db, author, conflict, monk
     assert _proof_rows(db, geo.id).count() == 3
 
 
-def test_save_version_rejects_a_proof_image_belonging_to_another_event(
+def test_publish_version_rejects_a_proof_image_belonging_to_another_event(
     db, author, second_user, conflict
 ):
     """A stored image is admitted by its host, but has to be this event's own.
@@ -779,7 +786,7 @@ def test_save_version_rejects_a_proof_image_belonging_to_another_event(
     foreign = _published(db, second_user, conflict, proof_url=OTHER_EVENT_PROOF_URL)
     geo = _published(db, author, conflict)
 
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(conflict, _kept(geo), proof=_proof_html(OTHER_EVENT_PROOF_URL)),
@@ -792,7 +799,7 @@ def test_save_version_rejects_a_proof_image_belonging_to_another_event(
     assert db.query(EventVersion).filter(EventVersion.event_id == geo.id).count() == 0
     assert _proof_rows(db, foreign.id).count() == 1
 
-    assert _save_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
+    assert _publish_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
     db.expire_all()
     assert db.get(Event, geo.id).version_no == 2
 
@@ -810,7 +817,7 @@ def test_a_proof_body_may_cite_the_events_own_source_file(db, author, conflict):
     db.commit()
 
     body = f'<p>The frame.</p><img src="{STORED_PROOF_URL}"><img src="{source_file.storage_url}">'
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo), proof=body))
+    response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo), proof=body))
     assert response.status_code == 200, response.text
 
     db.expire_all()
@@ -832,7 +839,7 @@ def test_a_proof_may_cite_a_superseded_source_file_which_redaction_then_keeps(
     key = storage_key(old_url)
     cited = body["proof"] + f'<p>The frame.</p><img src="{old_url}">'
 
-    replaced = _save_version(
+    replaced = _publish_version(
         body["id"],
         author,
         data=_form(
@@ -846,7 +853,7 @@ def test_a_proof_may_cite_a_superseded_source_file_which_redaction_then_keeps(
     db.expire_all()
     assert db.query(Media).filter(Media.id == uuid.UUID(source["media"]["id"])).count() == 0
 
-    again = _save_version(
+    again = _publish_version(
         body["id"],
         author,
         data=_form(
@@ -874,9 +881,9 @@ def test_an_edit_that_moves_nothing_is_refused(db, author, conflict):
     """
     geo = _published(db, author, conflict, title="Original title")
     # One real edit first, so the row holds exactly what this form posts.
-    assert _save_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
+    assert _publish_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
 
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo)))
+    response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo)))
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "nothing_changed"
 
@@ -888,9 +895,9 @@ def test_an_edit_that_moves_nothing_is_refused(db, author, conflict):
 def test_a_note_alone_does_not_make_a_version(db, author, conflict):
     """The note annotates a change; on its own there is none to annotate."""
     geo = _published(db, author, conflict, title="Original title")
-    assert _save_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
+    assert _publish_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
 
-    response = _save_version(
+    response = _publish_version(
         geo.id, author, data=_form(conflict, _kept(geo), note="Checked it again.")
     )
     assert response.status_code == 409
@@ -906,7 +913,7 @@ def test_an_event_stops_at_the_version_ceiling(db, author, conflict):
     geo.version_no = versions_service.MAX_VERSIONS_PER_EVENT
     db.commit()
 
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo), title="One more"))
+    response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo), title="One more"))
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "version_limit"
     assert response.json()["detail"]["message"] == (
@@ -925,13 +932,15 @@ def test_a_save_that_only_archives_passes_the_ceiling(db, author, conflict):
     else a link dying at version 100 could never be archived.
     """
     geo = _published(db, author, conflict)
-    assert _save_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
+    assert _publish_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
     db.expire_all()
     geo = db.get(Event, geo.id)
     geo.version_no = versions_service.MAX_VERSIONS_PER_EVENT
     db.commit()
 
-    response = _save_version(geo.id, author, data=_form(conflict, _kept(geo, snapshot_url=WAYBACK)))
+    response = _publish_version(
+        geo.id, author, data=_form(conflict, _kept(geo, snapshot_url=WAYBACK))
+    )
     assert response.status_code == 200, response.text
     assert response.json()["version_no"] == versions_service.MAX_VERSIONS_PER_EVENT + 1
     assert response.json()["sources"][0]["links"][0]["archived"]["url"] == WAYBACK
@@ -943,7 +952,7 @@ def test_an_edit_carrying_a_copy_still_meets_the_ceiling(db, author, conflict):
     geo.version_no = versions_service.MAX_VERSIONS_PER_EVENT
     db.commit()
 
-    response = _save_version(
+    response = _publish_version(
         geo.id,
         author,
         data=_form(conflict, _kept(geo, snapshot_url=WAYBACK), title="One more"),
@@ -1002,7 +1011,7 @@ def test_concurrent_versions_take_their_number_in_order(db, author, conflict):
 def _edit_titles(geo, author, conflict, *titles: str, note: bool = False) -> None:
     for title in titles:
         extra = {"note": title} if note else {}
-        response = _save_version(
+        response = _publish_version(
             geo.id, author, data=_form(conflict, _kept(geo), title=title, **extra)
         )
         assert response.status_code == 200, response.text
@@ -1013,7 +1022,7 @@ def test_versions_read_lists_newest_first(db, author, conflict):
     geo = _published(db, author, conflict, title="v1 title")
     _edit_titles(geo, author, conflict, "v2 title")
     assert (
-        _save_version(
+        _publish_version(
             geo.id, author, data=_form(conflict, _kept(geo), title="v3 title", note="second")
         ).status_code
         == 200
@@ -1082,7 +1091,7 @@ def test_versions_read_serves_a_withheld_row_to_an_admin_only(
     """A takedown hides the history from all but an admin, who must read what was taken down;
     the direct read takes the same branch as the list."""
     geo = _published(db, author, conflict)
-    assert _save_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
+    assert _publish_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
     geo.hidden_at = datetime.now(UTC)
     db.commit()
 
@@ -1117,7 +1126,7 @@ def test_one_version_reads_by_its_number(db, author, conflict):
 def test_one_version_404s_outside_the_filed_history(db, author, conflict):
     """The live row's number, a number never carried, and an unknown event all answer 404."""
     geo = _published(db, author, conflict)
-    assert _save_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
+    assert _publish_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
 
     assert client.get(f"/api/v1/events/{geo.id}/versions/2").status_code == 404
     assert client.get(f"/api/v1/events/{geo.id}/versions/9").status_code == 404
@@ -1129,7 +1138,7 @@ def test_one_version_serves_a_redacted_version_blanked(db, author, admin_user, c
     """A redacted version is not a missing one: the page serves the blanked row, not a 404."""
     geo = _published(db, author, conflict)
     assert (
-        _save_version(geo.id, author, data=_form(conflict, _kept(geo), note="why")).status_code
+        _publish_version(geo.id, author, data=_form(conflict, _kept(geo), note="why")).status_code
         == 200
     )
     assert _redact(geo.id, 1, admin_user).status_code == 200
@@ -1156,7 +1165,7 @@ def _redact(geo_id, version_no, user):
 def test_redact_is_admin_only(db, author, conflict):
     """The owner cannot blank their own history; only an admin can."""
     geo = _published(db, author, conflict)
-    assert _save_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
+    assert _publish_version(geo.id, author, data=_form(conflict, _kept(geo))).status_code == 200
 
     assert _redact(geo.id, 1, author).status_code == 403
     row = _filed(db, geo.id)
@@ -1168,7 +1177,7 @@ def test_redact_blanks_the_version_and_keeps_its_number(db, author, admin_user, 
     """The content goes, the row and its number stay, and a second call is a no-op."""
     geo = _published(db, author, conflict, title="v1 title")
     assert (
-        _save_version(geo.id, author, data=_form(conflict, _kept(geo), note="why")).status_code
+        _publish_version(geo.id, author, data=_form(conflict, _kept(geo), note="why")).status_code
         == 200
     )
 
@@ -1201,7 +1210,7 @@ def test_redact_frees_the_image_only_that_version_displayed(db, author, admin_us
     geo = _published(db, author, conflict)
     # Version 1's snapshot is the only thing still pointing at the stored image.
     assert (
-        _save_version(
+        _publish_version(
             geo.id,
             author,
             data=_form(conflict, _kept(geo), proof=staged_proof(author)),

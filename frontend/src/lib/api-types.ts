@@ -77,6 +77,9 @@ export interface paths {
         /**
          * Delete Event Admin
          * @description Remove an event: soft by default, `?hard=true` for GDPR erasure.
+         *
+         *     `keep_sources=true` keeps the sources of a hard-deleted event that nothing else cites as
+         *     standalone sources of their owner; a soft delete ignores it.
          */
         delete: operations["delete_event_admin_api_v1_admin_events__event_id__delete"];
         options?: never;
@@ -327,6 +330,26 @@ export interface paths {
          * @description Withhold a site from every read but an admin's, or restore it.
          */
         patch: operations["set_site_moderation_api_v1_admin_sites__site_id__moderation_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/sources/{source_id}/moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set Source Moderation
+         * @description Withhold a source and every version of it from every read but an admin's, or restore it.
+         */
+        patch: operations["set_source_moderation_api_v1_admin_sources__source_id__moderation_patch"];
         trace?: never;
     };
     "/api/v1/admin/users": {
@@ -2171,14 +2194,14 @@ export interface paths {
         };
         /**
          * Get Source
-         * @description Read one non-site source with its citations and matching copies.
+         * @description Read one non-site source with its citations and versions.
          */
         get: operations["get_source_api_v1_sources__source_id__get"];
         put?: never;
         post?: never;
         /**
          * Delete Source
-         * @description Delete a non-site source you own when no live event cites it.
+         * @description Delete a non-site source you own when no live event of yours cites it.
          */
         delete: operations["delete_source_api_v1_sources__source_id__delete"];
         options?: never;
@@ -2188,6 +2211,26 @@ export interface paths {
          * @description Edit a non-site source you own.
          */
         patch: operations["update_source_api_v1_sources__source_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duplicate Source
+         * @description Duplicate another analyst's source to your sources, as the version you read.
+         */
+        post: operations["duplicate_source_api_v1_sources__source_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/sources/{source_id}/osa": {
@@ -2648,17 +2691,6 @@ export interface components {
             title: string;
         };
         /**
-         * AdminCaseModerationUpdate
-         * @description Body for ``PATCH /admin/cases/{id}/moderation``.
-         *
-         *     One axis, ``hidden``: a case holds no footage, so it has no
-         *     ``is_graphic`` like :class:`AdminEventModerationUpdate`.
-         */
-        AdminCaseModerationUpdate: {
-            /** Hidden */
-            hidden: boolean;
-        };
-        /**
          * AdminDetectionStatsRead
          * @description Quality signal on the machine-extraction pipeline (admin-only).
          *
@@ -2719,6 +2751,29 @@ export interface components {
              * @enum {string}
              */
             mode: "soft" | "hard";
+            /**
+             * Sources
+             * @default []
+             */
+            sources: components["schemas"]["AdminEventDeleteSourceRead"][];
+            /** Title */
+            title: string;
+        };
+        /**
+         * AdminEventDeleteSourceRead
+         * @description A source the hard-deleted event cited, named by its head, and what became of it.
+         */
+        AdminEventDeleteSourceRead: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "deleted" | "kept_in_owner_sources" | "cited_by_event" | "cited_by_case";
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
             /** Title */
             title: string;
         };
@@ -2918,10 +2973,27 @@ export interface components {
             site_id: string;
         };
         /**
-         * AdminSiteModerationUpdate
-         * @description Body for ``PATCH /admin/sites/{id}/moderation``: withhold the site, or restore it.
+         * AdminSourceModerationRead
+         * @description Response for ``PATCH /admin/sources/{id}/moderation``: the stamp the source and every
+         *     version of it now carry (``None`` once restored).
          */
-        AdminSiteModerationUpdate: {
+        AdminSourceModerationRead: {
+            /** Hidden At */
+            hidden_at: string | null;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * AdminTakedownUpdate
+         * @description Body for ``PATCH /admin/{cases,sites,sources}/{id}/moderation``: withhold the row, or
+         *     restore it.
+         */
+        AdminTakedownUpdate: {
             /** Hidden */
             hidden: boolean;
         };
@@ -3511,6 +3583,83 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /**
+         * CitedEventRead
+         * @description An event that cites a version of the source.
+         */
+        CitedEventRead: {
+            /** Before Closed Status */
+            before_closed_status: ("requested" | "detected" | "geolocated") | null;
+            /** Cited Version No */
+            cited_version_no: number;
+            /** Conflicts */
+            conflicts: components["schemas"]["ConflictRead"][];
+            coords: components["schemas"]["CoordsRead"] | null;
+            /** Geolocators */
+            geolocators: components["schemas"]["AuthorRef"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            media: components["schemas"]["MediaRead"] | null;
+            /** Occurred Date */
+            occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Requested At */
+            requested_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "requested" | "detected" | "geolocated" | "closed";
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+        };
+        /**
+         * CitingEventRead
+         * @description A published event of the source's owner that cites the source, which a source edit can
+         *     publish a new version of (``StandaloneSourceUpdate.publish_event_ids``).
+         */
+        CitingEventRead: {
+            /** Approval Count */
+            approval_count: number;
+            /** Before Closed Status */
+            before_closed_status: ("requested" | "detected" | "geolocated") | null;
+            /** Cited Version No */
+            cited_version_no: number;
+            /** Conflicts */
+            conflicts: components["schemas"]["ConflictRead"][];
+            coords: components["schemas"]["CoordsRead"] | null;
+            /** Geolocators */
+            geolocators: components["schemas"]["AuthorRef"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            media: components["schemas"]["MediaRead"] | null;
+            /** Occurred Date */
+            occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Requested At */
+            requested_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "requested" | "detected" | "geolocated" | "closed";
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+        };
         /** CodedErrorDetail */
         CodedErrorDetail: {
             code: components["schemas"]["ErrorCode"];
@@ -3726,7 +3875,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "sponsored_invite_error" | "standalone_source_not_found" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_already_owned" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "sponsored_invite_error" | "standalone_source_not_found" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseRequest
          * @description Body for ``POST /events/{id}/close``. The reason is required because a
@@ -4373,43 +4522,6 @@ export interface components {
             /** Password */
             password: string;
         };
-        /**
-         * MatchingSourceCopyRead
-         * @description Another visible source that shares the same media hash or normalized URL.
-         */
-        MatchingSourceCopyRead: {
-            /** Capture Device */
-            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
-            /** Case Citation Count */
-            case_citation_count: number;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Event Citation Count */
-            event_citation_count: number;
-            /** Host */
-            host: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Is Graphic
-             * @default false
-             */
-            is_graphic: boolean;
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            /** Match Reason */
-            match_reason: string;
-            media?: components["schemas"]["MediaRead"] | null;
-            owner: components["schemas"]["AuthorRef"];
-            /** Title */
-            title: string;
-        };
         /** MediaRead */
         MediaRead: {
             /**
@@ -4461,7 +4573,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "request_fulfilled" | "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed";
+            kind: "request_fulfilled" | "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed" | "source_version_published";
         };
         /**
          * NotificationRead
@@ -4471,6 +4583,8 @@ export interface components {
          *     ``approval_request_received`` row of a request that was answered.
          *     ``organization_name`` names the deleted organization on an
          *     ``organization_approval_removed`` row, and is null on every other kind.
+         *     ``source`` names the source a ``source_version_published`` row is about,
+         *     and is null on every other kind.
          */
         NotificationRead: {
             actor: components["schemas"]["AuthorRef"] | null;
@@ -4491,12 +4605,13 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "request_fulfilled" | "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed";
+            kind: "request_fulfilled" | "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed" | "source_version_published";
             organization: components["schemas"]["OrganizationRef"] | null;
             /** Organization Name */
             organization_name?: string | null;
             /** Read At */
             read_at: string | null;
+            source?: components["schemas"]["NotificationSourceRef"] | null;
         };
         /**
          * NotificationReadUpdate
@@ -4506,6 +4621,18 @@ export interface components {
         NotificationReadUpdate: {
             /** Ids */
             ids: string[];
+        };
+        /** NotificationSourceRef */
+        NotificationSourceRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Version No */
+            version_no: number;
         };
         /** NotificationUnreadCount */
         NotificationUnreadCount: {
@@ -5151,15 +5278,19 @@ export interface components {
             captured_at: string | null;
             /** Case Citation Count */
             case_citation_count: number;
-            /** Copied From Source Id */
-            copied_from_source_id: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
             /** Event Citation Count */
             event_citation_count: number;
+            /** Head Id */
+            head_id: string | null;
             /** Hidden At */
             hidden_at?: string | null;
             /**
@@ -5193,6 +5324,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Version No */
+            version_no: number;
             /** Warnings */
             warnings: components["schemas"]["SourceWarning"][];
         };
@@ -5584,8 +5717,12 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
             /** Duplicate Source Ids */
             duplicate_source_ids: string[];
+            /** Head Id */
+            head_id: string | null;
             /**
              * Id
              * Format: uuid
@@ -5598,6 +5735,7 @@ export interface components {
             media: components["schemas"]["MediaRead"] | null;
             /** Note */
             note: string | null;
+            owner?: components["schemas"]["AuthorRef"] | null;
             provider: components["schemas"]["ImageryProviderRead"] | null;
             /** Role */
             role: ("direct" | "indirect" | "context") | null;
@@ -5605,6 +5743,8 @@ export interface components {
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
+            /** Version No */
+            version_no: number;
             /** Warnings */
             warnings: components["schemas"]["SourceWarning"][];
         };
@@ -5624,6 +5764,10 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Head Id */
+            head_id: string | null;
             /**
              * Id
              * Format: uuid
@@ -5636,6 +5780,7 @@ export interface components {
             media: components["schemas"]["MediaRead"] | null;
             /** Note */
             note: string | null;
+            owner?: components["schemas"]["AuthorRef"] | null;
             provider: components["schemas"]["ImageryProviderRead"] | null;
             /** Role */
             role: ("direct" | "indirect" | "context") | null;
@@ -5643,6 +5788,8 @@ export interface components {
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
+            /** Version No */
+            version_no: number;
             /** Warnings */
             warnings: components["schemas"]["SourceWarning"][];
         };
@@ -5786,11 +5933,12 @@ export interface components {
          * @description One source block of an event form.
          *
          *     A write posts the event's whole list and the stored sources follow it. ``id`` names a
-         *     stored source of this event to update in place; ``source_id`` attaches an existing visible
-         *     source (reusing an owned source when unchanged, or copying onto a new row on edit or when
-         *     owned by another analyst). A source without either is created, and a stored source the list
-         *     leaves out is detached (and deleted if no other event or case cites it and it is not
-         *     standalone).
+         *     stored source of this event; ``source_id`` cites an existing visible source, whoever owns
+         *     it. A block that changes the content of a source the event owner owns writes that source,
+         *     and one that changes a source another analyst owns is refused. A source without either is
+         *     created, and a stored source the list leaves out is detached (and deleted if no other event
+         *     or case cites it and it is not standalone), except a withheld source when the caller is not
+         *     an admin, which stays cited.
          *
          *     The file is one of ``upload_id`` (a staged file from ``POST /uploads``) and ``media_id``
          *     (a stored file of this event or of the source named by ``source_id``). Neither means no file
@@ -5869,12 +6017,46 @@ export interface components {
             url: string;
         };
         /**
+         * SourceMatchRead
+         * @description One of the caller's sources that shares a media hash or a normalized URL with the probe.
+         */
+        SourceMatchRead: {
+            /** Capture Device */
+            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            /** Case Citation Count */
+            case_citation_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Event Citation Count */
+            event_citation_count: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Graphic
+             * @default false
+             */
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            /** Match Reason */
+            match_reason: string;
+            media?: components["schemas"]["MediaRead"] | null;
+            /** Title */
+            title: string;
+        };
+        /**
          * SourceProbeRead
          * @description Matches returned by ``POST /sources/probe``.
          */
         SourceProbeRead: {
             /** Matches */
-            matches: components["schemas"]["MatchingSourceCopyRead"][];
+            matches: components["schemas"]["SourceMatchRead"][];
         };
         /**
          * SourceProbeRequest
@@ -5900,6 +6082,10 @@ export interface components {
             capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Head Id */
+            head_id: string | null;
             /**
              * Id
              * Format: uuid
@@ -5910,14 +6096,39 @@ export interface components {
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
+            owner?: components["schemas"]["AuthorRef"] | null;
             /** Role */
             role: ("direct" | "indirect" | "context") | null;
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
+            /** Version No */
+            version_no: number;
             /** Warnings */
             warnings: components["schemas"]["SourceWarning"][];
+        };
+        /**
+         * SourceVersionRead
+         * @description One version of a source: its head or an earlier version.
+         */
+        SourceVersionRead: {
+            /** Event Citation Count */
+            event_citation_count: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version No */
+            version_no: number;
         };
         /**
          * SourceWarning
@@ -6040,16 +6251,22 @@ export interface components {
             /** Cited Cases */
             cited_cases: components["schemas"]["CaseRead"][];
             /** Cited Events */
-            cited_events: components["schemas"]["EventList"][];
-            /** Copied From Source Id */
-            copied_from_source_id: string | null;
+            cited_events: components["schemas"]["CitedEventRead"][];
+            /** Citing Events */
+            citing_events: components["schemas"]["CitingEventRead"][];
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
             /** Event Citation Count */
             event_citation_count: number;
+            /** Head Id */
+            head_id: string | null;
             /** Hidden At */
             hidden_at?: string | null;
             /**
@@ -6063,9 +6280,9 @@ export interface components {
             is_standalone: boolean;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
-            /** Matching Copies */
-            matching_copies: components["schemas"]["MatchingSourceCopyRead"][];
             media: components["schemas"]["MediaRead"] | null;
+            /** Next Version No */
+            next_version_no: number;
             owner: components["schemas"]["AuthorRef"];
             /** Role */
             role: ("direct" | "indirect" | "context") | null;
@@ -6078,6 +6295,10 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Version No */
+            version_no: number;
+            /** Versions */
+            versions: components["schemas"]["SourceVersionRead"][];
             /** Warnings */
             warnings: components["schemas"]["SourceWarning"][];
         };
@@ -6093,15 +6314,19 @@ export interface components {
             captured_at: string | null;
             /** Case Citation Count */
             case_citation_count: number;
-            /** Copied From Source Id */
-            copied_from_source_id: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
             /** Event Citation Count */
             event_citation_count: number;
+            /** Head Id */
+            head_id: string | null;
             /** Hidden At */
             hidden_at?: string | null;
             /**
@@ -6128,6 +6353,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Version No */
+            version_no: number;
             /** Warnings */
             warnings: components["schemas"]["SourceWarning"][];
         };
@@ -6155,6 +6382,8 @@ export interface components {
             is_graphic?: boolean | null;
             /** Links */
             links?: components["schemas"]["SourceLinkCreate"][] | null;
+            /** Publish Event Ids */
+            publish_event_ids?: string[];
             /**
              * Remove Media
              * @default false
@@ -6166,6 +6395,8 @@ export interface components {
             title?: string | null;
             /** Upload Id */
             upload_id?: string | null;
+            /** Version Note */
+            version_note?: string | null;
         };
         /**
          * TagCount
@@ -6529,7 +6760,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminCaseModerationUpdate"];
+                "application/json": components["schemas"]["AdminTakedownUpdate"];
             };
         };
         responses: {
@@ -6588,6 +6819,7 @@ export interface operations {
         parameters: {
             query?: {
                 hard?: boolean;
+                keep_sources?: boolean;
             };
             header?: never;
             path: {
@@ -7073,7 +7305,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminSiteModerationUpdate"];
+                "application/json": components["schemas"]["AdminTakedownUpdate"];
             };
         };
         responses: {
@@ -7084,6 +7316,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminSiteModerationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_source_moderation_api_v1_admin_sources__source_id__moderation_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTakedownUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSourceModerationRead"];
                 };
             };
             /** @description Validation Error */
@@ -10979,6 +11248,39 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandaloneSourceDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    duplicate_source_api_v1_sources__source_id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

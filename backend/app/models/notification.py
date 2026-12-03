@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Literal, get_args
 
 from sqlalchemy import (
+    CheckConstraint,
     ForeignKey,
     Index,
     Integer,
@@ -28,6 +29,7 @@ NotificationKind = Literal[
     "approval_request_received",
     "approval_request_declined",
     "organization_approval_removed",
+    "source_version_published",
 ]
 
 NOTIFICATION_KINDS: dict[NotificationKind, bool] = {
@@ -44,6 +46,7 @@ NOTIFICATION_KINDS: dict[NotificationKind, bool] = {
     "approval_request_received": True,
     "approval_request_declined": False,
     "organization_approval_removed": False,
+    "source_version_published": False,
 }
 assert set(NOTIFICATION_KINDS) == set(get_args(NotificationKind))
 
@@ -61,6 +64,7 @@ NOTIFICATION_KIND_LABELS: dict[NotificationKind, str] = {
     "approval_request_received": "Approval request",
     "approval_request_declined": "Approval request declined",
     "organization_approval_removed": "Organization approval removed",
+    "source_version_published": "New source version",
 }
 assert set(NOTIFICATION_KIND_LABELS) == set(get_args(NotificationKind))
 
@@ -80,6 +84,11 @@ class Notification(Base):
     approval_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("event_approvals.id", ondelete="CASCADE")
     )
+    source_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sources.id", ondelete="CASCADE")
+    )
+    # The version of ``source_id`` the row is about, which the head moves past.
+    source_version_no: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[CreatedAt]
     read_at: Mapped[datetime | None]
 
@@ -87,9 +96,14 @@ class Notification(Base):
     event = relationship("Event")
     organization = relationship("Organization")
     approval = relationship("EventApproval")
+    source = relationship("Source")
 
     __table_args__ = (
         literal_check("kind", NotificationKind, "ck_notifications_kind_valid"),
+        CheckConstraint(
+            "(source_id IS NULL) = (source_version_no IS NULL)",
+            name="ck_notifications_source_version",
+        ),
         Index("ix_notifications_user_created_at", "user_id", "created_at", "id"),
         Index(
             "ix_notifications_user_unread",
@@ -103,6 +117,11 @@ class Notification(Base):
             "ix_notifications_approval_id",
             "approval_id",
             postgresql_where=text("approval_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_notifications_source_id",
+            "source_id",
+            postgresql_where=text("source_id IS NOT NULL"),
         ),
     )
 

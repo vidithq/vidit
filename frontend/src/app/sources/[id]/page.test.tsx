@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANA, signedInAs, signedOut } from "@/test/auth";
-import { useAuth } from "@/test/authStub";
-import { navState } from "@/test/navigationStub";
+import { authState, resetAuthStub, useAuth } from "@/test/authStub";
+import { navState, push } from "@/test/navigationStub";
 import { useApiResource } from "@/test/apiResourceStub";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
@@ -14,9 +14,18 @@ vi.mock("@/lib/osa", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/osa")>()),
   downloadSourceOsa: vi.fn(),
 }));
+vi.mock("@/lib/admin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/admin")>()),
+  setTakedown: vi.fn(),
+}));
+vi.mock("@/lib/sources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sources")>()),
+  duplicateSource: vi.fn(),
+}));
 
+import { setTakedown } from "@/lib/admin";
 import { downloadSourceOsa } from "@/lib/osa";
-import type { StandaloneSourceDetail } from "@/lib/sources";
+import { duplicateSource, type StandaloneSourceDetail } from "@/lib/sources";
 import { source } from "@/test/eventDetail";
 import SourcePage from "./page";
 
@@ -35,7 +44,7 @@ function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSour
     }),
     owner: { id: ANA.id, username: ANA.username, avatar_url: null },
     is_standalone: true,
-    copied_from_source_id: null,
+    duplicated_from_source_id: null,
     created_at: "2026-05-09T08:00:00Z",
     updated_at: "2026-05-09T08:00:00Z",
     event_citation_count: 0,
@@ -45,39 +54,21 @@ function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSour
     can_delete: true,
     cited_events: [],
     cited_cases: [],
-    matching_copies: [
-      {
-        id: "src-2",
-        title: "Mirror clip",
-        owner: { id: "u2", username: "bob", avatar_url: null },
-        host: "t.me",
-        links: [],
-        capture_device: "drone",
-        is_graphic: false,
-        media: {
-          id: "m2",
-          role: "source",
-          storage_url: "/local-storage/mirror.jpg",
-          kind: "image",
-          sha256: "b".repeat(64),
-        },
-        created_at: "2026-05-08T08:00:00Z",
-        match_reason: "Same media file (SHA-256)",
-        event_citation_count: 1,
-        case_citation_count: 0,
-      },
-    ],
+    versions: [{ id: "src-1", version_no: 1, updated_at: "2026-05-09T08:00:00Z", note: null, event_citation_count: 0 }],
+    next_version_no: 1,
+    citing_events: [],
     ...overrides,
   };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAuthStub();
   navState.params = { id: "src-1" };
 });
 
 describe("SourcePage", () => {
-  it("renders SHA-256, Added, empty Cited by, Matching copies, and owner actions in unified order", async () => {
+  it("renders SHA-256, Added, empty Cited by, and owner actions in unified order", async () => {
     useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
     useApiResource.mockReturnValue({ data: detail(), error: null, refetch: vi.fn() });
 
@@ -87,14 +78,11 @@ describe("SourcePage", () => {
     expect(screen.getByText("SHA-256")).toBeInTheDocument();
     expect(screen.getByText("Added")).toBeInTheDocument();
     expect(screen.getByText("Not cited by any event or case yet.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Mirror clip/ })).toHaveAttribute(
-      "href",
-      "/sources/src-2",
-    );
+    expect(screen.queryByText(/Matching/)).toBeNull();
     const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(
       [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
-    ).toEqual(["Edit this source", "Share"]);
+    ).toEqual(["v1: choose a version", "Edit this source", "Share"]);
     expect(within(actions).getByRole("link", { name: "Edit this source" })).toHaveAttribute(
       "href",
       "/sources/src-1/edit",
@@ -136,10 +124,270 @@ describe("SourcePage", () => {
     const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(
       [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
-    ).toEqual(["Share", "Report"]);
+    ).toEqual(["v1: choose a version", "Share", "Report"]);
     expect(screen.queryByRole("link", { name: "Edit this source" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete this source" })).toBeNull();
 
     await waitFor(() => expect(useApiResource).toHaveBeenCalledWith("/sources/src-1"));
+  });
+
+  it("offers another signed-in analyst the duplicate as the record call to action", async () => {
+    useAuth.mockReturnValue(signedInAs("bob", { id: "u2" }));
+    useApiResource.mockReturnValue({
+      data: detail({ can_edit: false, can_delete: false }),
+      error: null,
+      refetch: vi.fn(),
+    });
+    vi.mocked(duplicateSource).mockResolvedValue(detail({ id: "src-dup" }));
+
+    render(<SourcePage />);
+
+    const actions = screen.getByRole("complementary", { name: "Actions" });
+    expect(
+      [...actions.querySelectorAll("a, button")].map(
+        (el) => el.getAttribute("aria-label") ?? el.textContent,
+      ),
+    ).toEqual(["v1: choose a version", "Duplicate to my sources", "Share", "Report"]);
+    fireEvent.click(within(actions).getByRole("button", { name: "Duplicate to my sources" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-dup"));
+    expect(duplicateSource).toHaveBeenCalledWith("src-1");
+  });
+
+  it("offers no duplicate to its owner, a visitor, or on a withheld source", () => {
+    for (const [auth, data] of [
+      [signedInAs(ANA.username, { id: ANA.id }), detail({ head_id: "src-head", can_edit: false })],
+      [signedOut(), detail({ can_edit: false })],
+      [signedInAs("bob", { id: "u2" }), detail({ can_edit: false, hidden_at: "2026-06-01T00:00:00Z" })],
+    ] as const) {
+      useAuth.mockReturnValue(auth);
+      useApiResource.mockReturnValue({ data, error: null, refetch: vi.fn() });
+      const { unmount } = render(<SourcePage />);
+      expect(screen.queryByRole("button", { name: "Duplicate to my sources" })).toBeNull();
+      unmount();
+    }
+  });
+
+  const SUPERSEDED = {
+    head_id: "src-head",
+    version_no: 2,
+    can_edit: false,
+    can_delete: false,
+    updated_at: "2026-06-02T08:00:00Z",
+    versions: [
+      { id: "src-head", version_no: 3, updated_at: "2026-07-02T08:00:00Z", note: null, event_citation_count: 0 },
+      { id: "src-1", version_no: 2, updated_at: "2026-06-02T08:00:00Z", note: null, event_citation_count: 1 },
+    ],
+  };
+
+  it("heads a superseded version with the version banner, linked to the current version", () => {
+    useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
+    useApiResource.mockReturnValue({ data: detail(SUPERSEDED), error: null, refetch: vi.fn() });
+
+    render(<SourcePage />);
+
+    const link = screen.getByRole("link", { name: "View the current version" });
+    expect(link).toHaveAttribute("href", "/sources/src-head");
+    expect(link.parentElement).toHaveTextContent(
+      "Version 2 of 3, edited by ana on 2 Jun 2026. View the current version.",
+    );
+  });
+
+  it("shows the note of the write that produced the version in its banner", () => {
+    useAuth.mockReturnValue(signedOut());
+    const versions = SUPERSEDED.versions.map((version) =>
+      version.version_no === 2 ? { ...version, note: "Recut the clip" } : version,
+    );
+    useApiResource.mockReturnValue({
+      data: detail({ ...SUPERSEDED, versions }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    expect(
+      screen.getByRole("link", { name: "View the current version" }).parentElement,
+    ).toHaveTextContent(/View the current version\.Recut the clip$/);
+  });
+
+  it("offers only the version selector on a superseded version, to its owner and to an admin", () => {
+    for (const auth of [
+      signedInAs(ANA.username, { id: ANA.id }),
+      signedInAs("mod", { id: "u3", is_admin: true }),
+    ]) {
+      authState.isAdmin = auth.user?.is_admin ?? false;
+      useAuth.mockReturnValue(auth);
+      useApiResource.mockReturnValue({ data: detail(SUPERSEDED), error: null, refetch: vi.fn() });
+      const { unmount } = render(<SourcePage />);
+      const actions = screen.getByRole("complementary", { name: "Actions" });
+      expect(
+        [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
+      ).toEqual(["v2: choose a version"]);
+      unmount();
+    }
+  });
+
+  it("offers its owner no Report on the current version once can_edit is false", () => {
+    useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
+    useApiResource.mockReturnValue({
+      data: detail({ can_edit: false }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    expect(screen.queryByRole("button", { name: /Report/ })).toBeNull();
+  });
+
+  it("names the version a Cited by row cites when it is not the version shown", () => {
+    useAuth.mockReturnValue(signedOut());
+    const cited = (id: string, title: string, cited_version_no: number) => ({
+      id,
+      title,
+      coords: null,
+      occurred_date: null,
+      is_graphic: false,
+      status: "geolocated" as const,
+      before_closed_status: null,
+      requested_at: null,
+      owner: { id: "u2", username: "bob", avatar_url: null },
+      geolocators: [],
+      media: null,
+      tags: [],
+      conflicts: [],
+      cited_version_no,
+    });
+    useApiResource.mockReturnValue({
+      data: detail({
+        version_no: 3,
+        cited_events: [cited("ev-1", "Strike on the depot", 3), cited("ev-2", "Fire at the port", 1)],
+      }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    expect(screen.getAllByText(/Cites version/).map((el) => el.textContent)).toEqual([
+      "·Cites version 1",
+    ]);
+  });
+
+  it("lists only the stored versions in the selector, newest first, with no history entry", () => {
+    useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
+    useApiResource.mockReturnValue({
+      data: detail({
+        version_no: 4,
+        versions: [
+          { id: "src-1", version_no: 4, updated_at: "2026-07-02T08:00:00Z", note: null, event_citation_count: 0 },
+          { id: "src-v2", version_no: 2, updated_at: "2026-06-02T08:00:00Z", note: null, event_citation_count: 1 },
+        ],
+      }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "v4: choose a version" }));
+    const items = within(screen.getByRole("menu", { name: "Versions" })).getAllByRole("menuitem");
+    expect(items.map((el) => [el.textContent, el.getAttribute("href")])).toEqual([
+      ["v4", "/sources/src-1"],
+      ["v2", "/sources/src-v2"],
+    ]);
+    expect(items[0]).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByText("History")).toBeNull();
+  });
+
+  it("marks the version being read on the page of a superseded version", () => {
+    useAuth.mockReturnValue(signedOut());
+    useApiResource.mockReturnValue({
+      data: detail({
+        head_id: "src-head",
+        version_no: 2,
+        can_edit: false,
+        can_delete: false,
+        versions: [
+          { id: "src-head", version_no: 3, updated_at: "2026-07-02T08:00:00Z", note: null, event_citation_count: 0 },
+          { id: "src-1", version_no: 2, updated_at: "2026-06-02T08:00:00Z", note: null, event_citation_count: 1 },
+        ],
+      }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "v2: choose a version" }));
+    const items = within(screen.getByRole("menu", { name: "Versions" })).getAllByRole("menuitem");
+    expect(items.map((el) => el.getAttribute("aria-current"))).toEqual([null, "page"]);
+  });
+
+  it("gives an admin Withhold between Share and Report, confirmed in place", async () => {
+    authState.isAdmin = true;
+    useAuth.mockReturnValue(signedInAs("mod", { id: "u3", is_admin: true }));
+    const refetch = vi.fn();
+    useApiResource.mockReturnValue({
+      data: detail({ can_edit: false, can_delete: false }),
+      error: null,
+      refetch,
+    });
+    vi.mocked(setTakedown).mockResolvedValue({
+      source_id: "src-1",
+      title: "Bridge drone clip",
+      hidden_at: "2026-06-01T00:00:00Z",
+    });
+
+    render(<SourcePage />);
+
+    const actions = screen.getByRole("complementary", { name: "Actions" });
+    expect(
+      [...actions.querySelectorAll("a, button")].map(
+        (el) => el.getAttribute("aria-label") ?? el.textContent,
+      ),
+    ).toEqual([
+      "v1: choose a version",
+      "Duplicate to my sources",
+      "Share",
+      "Withhold the source",
+      "Report",
+    ]);
+    fireEvent.click(within(actions).getByRole("button", { name: "Withhold the source" }));
+    expect(setTakedown).not.toHaveBeenCalled();
+    fireEvent.click(within(actions).getByRole("button", { name: "Confirm withhold the source" }));
+    await waitFor(() => expect(setTakedown).toHaveBeenCalledWith("source", "src-1", true));
+    await waitFor(() => expect(refetch).toHaveBeenCalled());
+  });
+
+  it("gives an admin Restore at once on a withheld source", async () => {
+    authState.isAdmin = true;
+    useAuth.mockReturnValue(signedInAs("mod", { id: "u3", is_admin: true }));
+    useApiResource.mockReturnValue({
+      data: detail({ can_edit: false, can_delete: false, hidden_at: "2026-06-01T00:00:00Z" }),
+      error: null,
+      refetch: vi.fn(),
+    });
+    vi.mocked(setTakedown).mockResolvedValue({
+      source_id: "src-1",
+      title: "Bridge drone clip",
+      hidden_at: null,
+    });
+
+    render(<SourcePage />);
+
+    expect(screen.queryByRole("button", { name: "Withhold the source" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Restore the source" }));
+    await waitFor(() => expect(setTakedown).toHaveBeenCalledWith("source", "src-1", false));
+  });
+
+  it("offers no Withhold or Restore to a reader who is not an admin", () => {
+    for (const data of [detail({ can_edit: false }), detail({ hidden_at: "2026-06-01T00:00:00Z" })]) {
+      useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
+      useApiResource.mockReturnValue({ data, error: null, refetch: vi.fn() });
+      const { unmount } = render(<SourcePage />);
+      expect(screen.queryByRole("button", { name: /^(Withhold|Restore) the source$/ })).toBeNull();
+      unmount();
+    }
   });
 });

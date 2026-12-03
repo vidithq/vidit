@@ -60,6 +60,7 @@ export function SourceBlock({
   hideHeader = false,
   hideExport = false,
   linkToSource = true,
+  roleControl,
   className,
   children,
 }: {
@@ -82,6 +83,8 @@ export function SourceBlock({
   hideExport?: boolean;
   /** Links persisted sources to `/sources/[id]` unless disabled or overridden by `href`. */
   linkToSource?: boolean;
+  /** Sets the role in place of reading it, in a form that cites the source as it stands. */
+  roleControl?: ReactNode;
   className?: string;
   /** More rows, after the source's own. */
   children?: ReactNode;
@@ -114,7 +117,7 @@ export function SourceBlock({
     );
   const rows = (
     <>
-      <SourceRows source={source} name={name} compact={compact} />
+      <SourceRows source={source} name={name} compact={compact} roleControl={roleControl} />
       {children}
     </>
   );
@@ -163,6 +166,20 @@ export function SourceBlock({
   );
 }
 
+/** On a reading surface, a source that cites an earlier version: its version, and the current
+ *  version, which links to that version's page. Null on a current version. */
+export function sourceVersionPills(source: Source): ReactNode {
+  if (!source.head_id || source.current_version_no === null) return null;
+  return (
+    <>
+      <Pill tone="neutral">Version {source.version_no}</Pill>
+      <Link href={sourceHref(source.head_id)} className="inline-flex rounded-full">
+        <Pill tone="warning">Version {source.current_version_no} is current</Pill>
+      </Link>
+    </>
+  );
+}
+
 /** A source card's header: its title (or editable title field), then its controls at the right
  *  end. A source block and a source editor share it. */
 export function SourceHeader({
@@ -196,18 +213,20 @@ function SourceRows({
   source,
   name,
   compact,
+  roleControl,
 }: {
   source: Source;
   name: string;
   compact: boolean;
+  roleControl?: ReactNode;
 }) {
   const captureDevice = source.capture_device ? captureDeviceLabel(source) : null;
   const position = source.capture_position;
   return (
     <>
-      {source.role && (
+      {(roleControl || source.role) && (
         <DetailRow {...SOURCE_FIELDS.role} compact={compact} align="center">
-          <Pill tone="neutral">{ROLE_LABELS[source.role]}</Pill>
+          {roleControl ?? (source.role && <Pill tone="neutral">{ROLE_LABELS[source.role]}</Pill>)}
         </DetailRow>
       )}
       {captureDevice && (

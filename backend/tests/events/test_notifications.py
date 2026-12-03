@@ -65,7 +65,9 @@ def third_user(make_user):
 
 def test_fulfilment_by_another_analyst_notifies_the_requester(db, author, second_user, conflict):
     request = _make_request(db, author=author)
-    response = _geolocate_fulfilment(request.id, second_user, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request.id, second_user, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 200, response.text
 
     rows = _rows(db, author)
@@ -84,7 +86,9 @@ def test_fulfilment_by_another_analyst_notifies_the_requester(db, author, second
 
 def test_self_fulfilment_notifies_nobody(db, author, conflict):
     request = _make_request(db, author=author)
-    response = _geolocate_fulfilment(request.id, author, conflict, _kept(request))
+    response = _geolocate_fulfilment(
+        request.id, author, conflict, _kept(request, capture_device=None)
+    )
     assert response.status_code == 200, response.text
     assert _rows(db, author) == []
 

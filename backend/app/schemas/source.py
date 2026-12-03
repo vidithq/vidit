@@ -22,6 +22,7 @@ from app.models.source import (
 from app.schemas.media import MediaRead
 from app.schemas.osa import OsaUrl, UtcDatetime
 from app.schemas.tag import TagRead
+from app.schemas.user import AuthorRef
 
 SourceUrl = OsaUrl
 
@@ -76,11 +77,12 @@ class SourceCreate(BaseModel):
     """One source block of an event form.
 
     A write posts the event's whole list and the stored sources follow it. ``id`` names a
-    stored source of this event to update in place; ``source_id`` attaches an existing visible
-    source (reusing an owned source when unchanged, or copying onto a new row on edit or when
-    owned by another analyst). A source without either is created, and a stored source the list
-    leaves out is detached (and deleted if no other event or case cites it and it is not
-    standalone).
+    stored source of this event; ``source_id`` cites an existing visible source, whoever owns
+    it. A block that changes the content of a source the event owner owns writes that source,
+    and one that changes a source another analyst owns is refused. A source without either is
+    created, and a stored source the list leaves out is detached (and deleted if no other event
+    or case cites it and it is not standalone), except a withheld source when the caller is not
+    an admin, which stays cited.
 
     The file is one of ``upload_id`` (a staged file from ``POST /uploads``) and ``media_id``
     (a stored file of this event or of the source named by ``source_id``). Neither means no file
@@ -159,6 +161,15 @@ class SourceRead(BaseModel):
     media: MediaRead | None
     # Empty unless ``capture_device`` is ``satellite`` or ``aircraft``.
     warnings: list[SourceWarning]
+    # Moves on when a write changes the content of a public source.
+    version_no: int
+    # NULL on a head, which holds the latest version. Set on a superseded version, which no
+    # write changes.
+    head_id: uuid.UUID | None
+    # The head's ``version_no``, set with ``head_id``.
+    current_version_no: int | None
+    # The analyst who owns the source and alone edits it; NULL once their account is gone.
+    owner: AuthorRef | None = None
 
 
 class UploadRead(BaseModel):

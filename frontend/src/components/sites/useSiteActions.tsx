@@ -2,11 +2,10 @@
 
 import { Fragment, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Eye, SquarePen } from "lucide-react";
+import { SquarePen } from "lucide-react";
 
-import { useAdmin, useAuth } from "@/contexts/AuthContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { useMutation } from "@/hooks/useMutation";
-import { setSiteModeration } from "@/lib/admin";
 import { apiFetch } from "@/lib/api";
 import {
   contourOfSource,
@@ -29,6 +28,7 @@ import { VersionSelector } from "@/components/records/VersionSelector";
 import { ShareControl } from "@/components/share/ShareControl";
 import { useReportContent } from "@/components/report/useReportContent";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
+import { useTakedown } from "@/components/admin/useTakedown";
 import { IconLink } from "@/components/ui/IconLink";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -92,7 +92,6 @@ export function useSiteActions({
   sourceControls: (source: SiteSource) => ReactNode;
 } {
   const { user } = useAuth();
-  const { isAdmin } = useAdmin();
   const report = useReportContent("site", site?.id ?? "");
   const [linking, setLinking] = useState(false);
   const offer = useSatelliteOffer();
@@ -100,9 +99,11 @@ export function useSiteActions({
     (siteId: string, sourceId: string) => removeSiteSource(siteId, sourceId),
     { fallback: "The source was not removed. Try again.", onSuccess: onChanged },
   );
-  const moderate = useMutation((siteId: string, hide: boolean) => setSiteModeration(siteId, hide), {
-    fallback: "The moderation failed. Try again.",
-    onSuccess: onChanged,
+  const takedown = useTakedown({
+    kind: "site",
+    id: site?.id ?? "",
+    withheld: site?.hidden_at != null,
+    onChanged,
   });
 
   if (!site) {
@@ -118,7 +119,7 @@ export function useSiteActions({
   const owner = ownsSite(site, user?.id);
   const withheld = site.hidden_at !== null;
   const linked = new Set(site.linked_events.map((e) => e.id));
-  const error = removeSource.error ?? moderate.error;
+  const error = removeSource.error ?? takedown.error;
 
   const sourceControls = (source: SiteSource) =>
     user?.id === source.author?.id && (
@@ -157,33 +158,12 @@ export function useSiteActions({
         key="edit"
         href={siteEditHref(site.id)}
         label="Edit"
-        title="Edit (saves a new version)"
+        title="Edit (publishes a new version)"
         icon={<SquarePen size={14} />}
       />
     ),
     <ShareControl key="share" path={siteHref(site.id)} />,
-    isAdmin &&
-      (withheld ? (
-        <Button
-          key="moderate"
-          icon
-          variant="ghost"
-          aria-label="Restore the site"
-          disabled={moderate.loading}
-          onClick={() => void moderate.run(site.id, false)}
-        >
-          <Eye size={14} />
-        </Button>
-      ) : (
-        <ConfirmButton
-          key="moderate"
-          icon
-          action="hide"
-          label="Withhold the site"
-          disabled={moderate.loading}
-          onConfirm={() => moderate.run(site.id, true)}
-        />
-      )),
+    takedown.control && <Fragment key="moderate">{takedown.control}</Fragment>,
     !owner && <Fragment key="report">{report.trigger}</Fragment>,
   ].filter(Boolean);
 

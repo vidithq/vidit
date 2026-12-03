@@ -7,11 +7,11 @@ from collections.abc import Sequence
 from datetime import date, datetime, time
 from typing import Any, NamedTuple
 
-from sqlalchemy import ColumnElement, and_, exists, func, or_, select, union
+from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select, union
 from sqlalchemy.orm import Session, aliased
 
 from app.models.case import Case, CaseEvent, CaseSource
-from app.models.event import STATUS_GEOLOCATED, STATUS_REQUESTED, Event
+from app.models.event import PUBLIC_STATUSES, Event
 from app.models.media import Media
 from app.models.site import Site
 from app.models.source import EventSource, Source, source_tags
@@ -108,6 +108,13 @@ def stats_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Cas
     }
 
 
+def version_ids(of: Any = Source.id) -> Select[tuple[uuid.UUID]]:
+    """The ids of the source ``of`` names and, when it is a head, of its superseded versions:
+    an event that cites any of them cites the source. Correlated to ``Source`` by default."""
+    version = aliased(Source)
+    return select(version.id).where(or_(version.id == of, version.head_id == of)).correlate(Source)
+
+
 def visible_source_predicate(
     viewer: User | None,
     *,
@@ -117,13 +124,17 @@ def visible_source_predicate(
 
     A source originated by an event or a site keeps that record's visibility rules even when
     attached to a public case, so hiding or soft-deleting the originating event or site
-    immediately filters the source out of every case read and export. A standalone source is
-    readable whenever it is live, not withheld, and owned by a live account.
+    immediately filters the source out of every case read and export. A head is cited by the
+    events that cite any of its versions (:func:`version_ids`). A standalone source is readable
+    whenever it is live, not withheld, and owned by a live account. The owner of a non-site
+    source reads it wherever it is cited, unless it or an event of the owner that
+    cites it is withheld or deleted.
     """
-    has_event = exists().where(EventSource.source_id == Source.id)
+    cited = EventSource.source_id.in_(version_ids())
+    has_event = exists().where(cited)
     if viewer is not None and viewer.is_admin:
         live_event = exists().where(
-            EventSource.source_id == Source.id,
+            cited,
             EventSource.event_id == Event.id,
             Event.deleted_at.is_(None),
         )
@@ -137,7 +148,7 @@ def visible_source_predicate(
             else and_(Source.removed_at.is_(None), admin_visible)
         )
 
-    public_event_status = Event.status.in_((STATUS_GEOLOCATED, STATUS_REQUESTED))
+    public_event_status = Event.status.in_(PUBLIC_STATUSES)
     event_cond = and_(
         *visible_events(),
         or_(public_event_status, credited_to([viewer.id]))
@@ -145,7 +156,7 @@ def visible_source_predicate(
         else public_event_status,
     )
     via_event = exists().where(
-        EventSource.source_id == Source.id,
+        cited,
         EventSource.event_id == Event.id,
         event_cond,
     )
@@ -199,10 +210,21 @@ def visible_source_predicate(
             case_cond,
         ),
     )
+    routes = [via_standalone, via_event, via_site, via_standalone_case]
+    if viewer is not None:
+        own_withdrawn_event = exists().where(
+            cited,
+            EventSource.event_id == Event.id,
+            Event.owner_id == viewer.id,
+            ~and_(*visible_events()),
+        )
+        routes.append(
+            and_(Source.site_id.is_(None), Source.owner_id == viewer.id, ~own_withdrawn_event)
+        )
     return and_(
         Source.deleted_at.is_(None),
         Source.hidden_at.is_(None),
-        or_(via_standalone, via_event, via_site, via_standalone_case),
+        or_(*routes),
     )
 
 
@@ -303,8 +325,9 @@ def tags_for(
         select(CaseEvent.case_id, source_tags.c.tag_id)
         .join(Event, Event.id == CaseEvent.event_id)
         .join(EventSource, EventSource.event_id == Event.id)
+        .join(Source, Source.id == EventSource.source_id)
         .join(source_tags, source_tags.c.source_id == EventSource.source_id)
-        .where(CaseEvent.case_id.in_(case_ids), collectable_events())
+        .where(CaseEvent.case_id.in_(case_ids), collectable_events(), Source.hidden_at.is_(None))
     )
     all_case_tags = union(collected_source_tags, event_item_tags, event_source_tags).subquery()
     rows = (
