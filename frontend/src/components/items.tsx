@@ -2,6 +2,13 @@ import { StatusBadge } from "@/components/event/StatusBadge";
 import { SiteKindPill } from "@/components/sites/SiteBadges";
 import { Highlighted, ITEM_KINDS, type ItemData, type ItemKind } from "@/components/ui/Item";
 import { Pill } from "@/components/ui/Pill";
+import {
+  ASSIST_MODE_LABELS,
+  assistRunDisplayTitle,
+  assistStatusBadge,
+  formatAssistDuration,
+  type AssistRunListItem,
+} from "@/lib/assist";
 import { accountName, type Account } from "@/lib/accounts";
 import {
   caseHref,
@@ -13,7 +20,7 @@ import { formatDate, safeHostname } from "@/lib/format";
 import { creditProps } from "@/lib/geolocatorCredit";
 import type { DisplayMedia } from "@/lib/mediaUrls";
 import { memberCountLabel, organizationPath } from "@/lib/organizations";
-import { eventHref, profileHref, requestHref, sourceHref } from "@/lib/routes";
+import { assistRunHref, eventHref, profileHref, requestHref, sourceHref } from "@/lib/routes";
 import { siteHref, type SiteKind } from "@/lib/sites";
 import {
   captureDeviceLabel,
@@ -201,5 +208,28 @@ export function accountItem(account: Account): ItemData {
       avatar: { src: account.avatar_url, name, square: account.kind === "organization" },
     },
     extra: account.kind === "organization" ? [account.slug] : [],
+  };
+}
+
+/** A public geolocation assist run: thumbnail, mode, date, duration, and status pill. */
+export function assistRunItem(
+  run: AssistRunListItem,
+  options?: { showAuthor?: boolean },
+): ItemData {
+  const badge = assistStatusBadge(run.status, run.outcome);
+  const duration = formatAssistDuration(run.duration_s);
+  const extra: string[] = [ASSIST_MODE_LABELS[run.mode]];
+  if (duration) extra.push(duration);
+  return {
+    kind: "assist",
+    title: assistRunDisplayTitle(run),
+    media: run.thumbnail_url
+      ? { file: { storage_url: run.thumbnail_url, kind: "image", role: "proof" } }
+      : undefined,
+    date: formatDate(run.created_at),
+    analyst: options?.showAuthor ? { author: run.author } : null,
+    extra,
+    badge: <Pill tone={badge.tone}>{badge.label}</Pill>,
+    href: assistRunHref(run.id),
   };
 }

@@ -2,6 +2,7 @@ from app.models.api_token import ApiToken
 from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest
 from app.models.archive_import_job import ArchiveImportJob
+from app.models.assist_run import AssistRun
 from app.models.audit_log import AuditLog
 from app.models.bot_mention import BotCatchUpCursor, BotMention
 from app.models.case import Case, CaseEvent, CaseSource

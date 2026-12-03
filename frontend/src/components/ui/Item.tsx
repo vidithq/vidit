@@ -14,6 +14,7 @@ import { META_LINE, TAPPABLE_HOVER } from "./styles";
 export type ItemKind =
   | "event"
   | "request"
+  | "assist"
   | "site"
   | "case"
   | "source"
@@ -27,6 +28,7 @@ export type ItemVariant = "compact" | "list" | "card";
 export const ITEM_KINDS: Record<ItemKind, { label: string; plural: string; icon: LucideIcon }> = {
   event: { label: "Event", plural: "Events", icon: ACTION_ICONS.geolocate },
   request: { label: "Request", plural: "Requests", icon: ACTION_ICONS.request },
+  assist: { label: "Assist", plural: "Assist runs", icon: ACTION_ICONS.assist },
   site: { label: "Site", plural: "Sites", icon: ACTION_ICONS.site },
   case: { label: "Case", plural: "Cases", icon: ACTION_ICONS.collect },
   source: { label: "Source", plural: "Sources", icon: ACTION_ICONS.link },

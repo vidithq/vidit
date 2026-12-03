@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import math
+import uuid
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.models.assist_run import (
+    AssistMode,
+    AssistOutcome,
+    AssistSourceKind,
+    AssistStatus,
+)
+from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGTH
+from app.models.source import SOURCE_URL_MAX_LENGTH
+
+ASSIST_CONTEXT_MAX_LENGTH = 4000
+
+
+def _check_finite(value: float, name: str) -> float:
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite")
+    return value
+
+
+class AssistCircleArea(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["circle"] = "circle"
+    lat: float = Field(ge=LAT_MIN, le=LAT_MAX)
+    lng: float = Field(ge=LNG_MIN, le=LNG_MAX)
+    radius_m: float = Field(gt=0)
+
+    @field_validator("lat", "lng", "radius_m")
+    @classmethod
+    def _finite(cls, value: float, info) -> float:
+        return _check_finite(value, info.field_name)
+
+
+class AssistPolygonArea(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["polygon"] = "polygon"
+    coordinates: list[list[list[float]]]
+
+    @field_validator("coordinates")
+    @classmethod
+    def _validate_rings(cls, rings: list[list[list[float]]]) -> list[list[list[float]]]:
+        if not rings:
+            raise ValueError("Polygon must contain at least one ring")
+        for ring in rings:
+            if len(ring) < 4:
+                raise ValueError("Each polygon ring must contain at least 4 positions")
+            for pos in ring:
+                if len(pos) < 2:
+                    raise ValueError("Each polygon position must be [lng, lat]")
+                lng, lat = pos[0], pos[1]
+                if not (math.isfinite(lng) and math.isfinite(lat)):
+                    raise ValueError("Polygon coordinates must be finite")
+                if not (LNG_MIN <= lng <= LNG_MAX and LAT_MIN <= lat <= LAT_MAX):
+                    raise ValueError("Polygon coordinates out of range")
+        return rings
+
+
+AssistSearchArea = Annotated[AssistCircleArea | AssistPolygonArea, Field(discriminator="kind")]
+
+
+class AssistTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lat: float = Field(ge=LAT_MIN, le=LAT_MAX)
+    lng: float = Field(ge=LNG_MIN, le=LNG_MAX)
+
+    @field_validator("lat", "lng")
+    @classmethod
+    def _finite(cls, value: float, info) -> float:
+        return _check_finite(value, info.field_name)
+
+
+class AssistQuotaRead(BaseModel):
+    geolocate_used: int
+    geolocate_limit: int
+    prove_used: int
+    prove_limit: int
+    has_active_run: bool
+    resets_at: datetime
+
+
+class AssistConfigRead(BaseModel):
+    enabled: bool
+    modes: list[AssistMode]
+    quota: AssistQuotaRead | None = None
+
+
+class AssistRunCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: AssistMode
+    source_kind: AssistSourceKind
+    source_url: str | None = Field(default=None, max_length=SOURCE_URL_MAX_LENGTH)
+    upload_id: uuid.UUID | None = None
+    source_id: uuid.UUID | None = None
+    title: str | None = Field(default=None, max_length=TITLE_MAX_LENGTH)
+    context: str | None = Field(default=None, max_length=ASSIST_CONTEXT_MAX_LENGTH)
+    search_area: AssistSearchArea | None = None
+    target: AssistTarget | None = None
+
+
+class AssistRunAuthorRead(BaseModel):
+    username: str
+    avatar_url: str | None = None
+
+
+class AssistPointRead(BaseModel):
+    lat: float
+    lng: float
+    label: str | None = None
+    confidence: str | None = None
+
+
+class AssistLocationRead(BaseModel):
+    lat: float
+    lng: float
+    radius_m: float | None = None
+    confidence: str | None = None
+
+
+class AssistAreaRead(BaseModel):
+    lat: float
+    lng: float
+    radius_m: float
+
+
+class AssistCandidateRead(BaseModel):
+    lat: float
+    lng: float
+    label: str | None = None
+
+
+class AssistResultSummary(BaseModel):
+    location: AssistLocationRead | None = None
+    camera: AssistPointRead | None = None
+    landmarks: list[AssistPointRead] = Field(default_factory=list)
+    proof_text: str | None = None
+    text: str | None = None
+    area: AssistAreaRead | None = None
+    candidates: list[AssistCandidateRead] = Field(default_factory=list)
+
+
+class AssistRunListItem(BaseModel):
+    id: uuid.UUID
+    mode: AssistMode
+    status: AssistStatus
+    outcome: AssistOutcome | None = None
+    title: str | None = None
+    source_kind: AssistSourceKind
+    source_url: str | None = None
+    thumbnail_url: str | None = None
+    author: AssistRunAuthorRead
+    published_event_id: uuid.UUID | None = None
+    duration_s: float | None = None
+    created_at: datetime
+    finished_at: datetime | None = None
+
+
+class AssistRunRead(AssistRunListItem):
+    stage: str | None = None
+    stage_detail: str | None = None
+    progress: float | None = None
+    source_id: uuid.UUID | None = None
+    context: str | None = None
+    search_area: AssistSearchArea | None = None
+    target_lat: float | None = None
+    target_lng: float | None = None
+    result_summary: AssistResultSummary | None = None
+    proof_image_url: str | None = None
+    has_osa_archive: bool = False
+    can_cancel: bool = False
+    error_message: str | None = None
+    started_at: datetime | None = None

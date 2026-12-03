@@ -56,6 +56,10 @@ const PUBLIC_PREFIXES = [
 // `/sources/<id>/edit` stay behind the edge auth wall.
 const PUBLIC_SOURCE_DETAIL_RE = /^\/sources\/(?!new(?:\/|$))[^/]+\/?$/;
 
+// Public geolocation assist run pages (`/assist/<uuid>`) read anonymously; `/assist` stays behind
+// the edge auth wall.
+const PUBLIC_ASSIST_DETAIL_RE = /^\/assist\/[0-9a-f-]{36}\/?$/i;
+
 // Private analyst draft workspaces under `/profile/<username>` stay behind the edge auth wall.
 const PRIVATE_PROFILE_RE = /^\/profile\/[^/]+\/drafts(?:\/|$)/;
 
@@ -63,6 +67,7 @@ function isPublic(pathname: string): boolean {
   if (PRIVATE_PROFILE_RE.test(pathname)) return false;
   if (PUBLIC_EXACT.has(pathname)) return true;
   if (PUBLIC_SOURCE_DETAIL_RE.test(pathname)) return true;
+  if (PUBLIC_ASSIST_DETAIL_RE.test(pathname)) return true;
   return PUBLIC_PREFIXES.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`),
   );
