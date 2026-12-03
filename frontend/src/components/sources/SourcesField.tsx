@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import Link from "next/link";
-import { MoveLeft, MoveRight } from "lucide-react";
+import { Lock, MoveLeft, MoveRight } from "lucide-react";
 
 import { SourceBlock } from "@/components/sources/SourceBlock";
 import {
@@ -13,7 +13,6 @@ import {
 import { SourcePickerPopover } from "@/components/sources/SourcePickerPopover";
 import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Button } from "@/components/ui/Button";
-import { Callout } from "@/components/ui/Callout";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { TEXT_LINK } from "@/components/ui/styles";
 import type { HorizontalScrollerHandle } from "@/components/ui/HorizontalScroller";
@@ -458,63 +457,73 @@ function ReadOnlySource({
     onSuccess: onDuplicate,
   });
   const name = sourceName(index);
-  const owner = source.owner?.username ?? "its owner";
+  const owner = source.owner?.username;
   const reason = !source.head_id
-    ? `Only ${owner} edits this source.`
+    ? owner
+      ? `Owned by ${owner} (read-only)`
+      : "Read-only source"
     : foreign
-      ? `This event cites version ${source.version_no} of a source only ${owner} edits.`
-      : `This event cites version ${source.version_no}, which cannot be edited.`;
-  return (
-    <div className="space-y-2">
-      <Callout className="space-y-2">
-        <p>
+      ? owner
+        ? `Version ${source.version_no} · Owned by ${owner}`
+        : `Version ${source.version_no} (read-only)`
+      : `Version ${source.version_no} (read-only)`;
+  const subtitle = (
+    <div className="space-y-1">
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-neutral-400">
+        <Lock size={11} aria-hidden className="shrink-0 text-neutral-500" />
+        <span>
           {reason}
           {source.head_id && (
             <>
-              {" "}
+              {" · "}
               <Link href={sourceHref(source.head_id)} target="_blank" className={TEXT_LINK}>
-                View the current version
+                View current version
               </Link>
-              .
             </>
           )}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {source.head_id && (
-            <Button
-              action="continue"
-              variant="secondary"
-              disabled={current.loading}
-              onClick={() => void current.run()}
-            >
-              Use version {source.current_version_no}
-            </Button>
-          )}
-          {foreign && (
-            <Button
-              action="duplicate"
-              variant="secondary"
-              disabled={duplicate.loading}
-              onClick={() => void duplicate.run()}
-            >
-              Duplicate to my sources
-            </Button>
-          )}
-        </div>
-        {current.error && <FieldError alert>{current.error}</FieldError>}
-        {duplicate.error && <FieldError alert>{duplicate.error}</FieldError>}
-      </Callout>
-      <SourceBlock
-        source={source}
-        index={index}
-        alt={name}
-        wide={wide}
-        hideExport
-        linkToSource={false}
-        actions={actions}
-        roleControl={<SourceRoleSearch name={name} role={role} onChange={onRole} />}
-      />
+        </span>
+      </p>
+      {current.error && <FieldError alert>{current.error}</FieldError>}
+      {duplicate.error && <FieldError alert>{duplicate.error}</FieldError>}
     </div>
+  );
+  const cardActions = (
+    <>
+      {source.head_id && (
+        <Button
+          action="continue"
+          variant="ghost"
+          disabled={current.loading}
+          onClick={() => void current.run()}
+        >
+          Use v{source.current_version_no}
+        </Button>
+      )}
+      {foreign && (
+        <Button
+          icon
+          action="duplicate"
+          variant="ghost"
+          aria-label="Duplicate to my sources"
+          disabled={duplicate.loading}
+          onClick={() => void duplicate.run()}
+        />
+      )}
+      {actions}
+    </>
+  );
+  return (
+    <SourceBlock
+      source={source}
+      index={index}
+      alt={name}
+      wide={wide}
+      hideExport
+      linkToSource={false}
+      subtitle={subtitle}
+      actions={cardActions}
+      roleControl={<SourceRoleSearch name={name} role={role} onChange={onRole} />}
+    />
   );
 }
 

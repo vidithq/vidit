@@ -428,7 +428,7 @@ describe("SourcesField", () => {
 
     expect(seen.current).toHaveLength(2);
     expect(seen.current[1].sourceId).toBe("s-bob");
-    expect(screen.getByText("Only bob edits this source.")).toBeInTheDocument();
+    expect(screen.getByText("Owned by bob (read-only)")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Source 2 title" })).toBeNull();
   });
 });
@@ -469,22 +469,23 @@ describe("SourcesField with a source pinned to an earlier version", () => {
     const first = withUrl("https://t.me/channel/1");
     render(<Host initial={[first, sourceDraftFrom(pinned)]} currentUsername={OWNER.username} />);
 
-    const current = screen.getByRole("link", { name: "View the current version" });
-    expect(current.parentElement).toHaveTextContent(
-      "This event cites version 1, which cannot be edited. View the current version.",
-    );
+    const block = screen.getByRole("region", { name: "Source 2" });
+    const current = within(block).getByRole("link", { name: "View current version" });
+    expect(current.parentElement).toHaveTextContent("Version 1 (read-only) · View current version");
     expect(current).toHaveAttribute("href", "/sources/head");
     expect(current).toHaveAttribute("target", "_blank");
     expect(screen.queryByRole("textbox", { name: "Source 2 title" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Use version 2" }));
+    const useCurrent = within(block).getByRole("button", { name: "Use v2" });
+    expect(useCurrent.className.split(" ")).not.toContain("border");
+    fireEvent.click(useCurrent);
 
     await waitFor(() => expect(seen.current[1].sourceId).toBe("head"));
     expect(getSourceMock).toHaveBeenCalledWith("head");
     expect(seen.current[1]).toMatchObject({ id: null, role: "indirect", title: "Clip, corrected" });
     expect(seen.current[1].stored?.head_id).toBeNull();
     expect(screen.getByRole("textbox", { name: "Source 2 title" })).toHaveValue("Clip, corrected");
-    expect(screen.queryByText(/This event cites version 1/)).toBeNull();
+    expect(screen.queryByText(/Version 1 \(read-only\)/)).toBeNull();
   });
 });
 
@@ -509,13 +510,18 @@ describe("SourcesField with another analyst's source", () => {
     ...overrides,
   });
 
-  it("shows it read-only, names its owner, and keeps its role the form's to set", () => {
+  it("shows it read-only inside the locked card header, names its owner, and keeps its role the form's to set", () => {
     render(<Host initial={[sourceDraftFrom(cited)]} currentUsername={OWNER.username} />);
 
-    expect(screen.getByText("Only bob edits this source.")).toBeInTheDocument();
+    const block = screen.getByRole("region", { name: "Source 1" });
+    expect(within(block).getByText("Owned by bob (read-only)")).toBeInTheDocument();
+    const duplicateBtn = within(block).getByRole("button", { name: "Duplicate to my sources" });
+    expect(duplicateBtn).toHaveTextContent("");
+    expect(duplicateBtn.className.split(" ")).not.toContain("border");
+    expect(duplicateBtn.className.split(" ")).toContain("sm:size-8");
     expect(screen.queryByRole("textbox", { name: "Source 1 title" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Source 1 capture device" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Bob clip" })).toBeInTheDocument();
+    expect(within(block).getByRole("heading", { name: "Bob clip" })).toBeInTheDocument();
 
     pickOption(screen.getByRole("combobox", { name: "Source 1 role" }), "Indirect");
     expect(seen.current[0]).toMatchObject({ id: "s-bob", role: "indirect", title: "Bob clip" });
@@ -532,33 +538,35 @@ describe("SourcesField with another analyst's source", () => {
     expect(seen.current[0]).toMatchObject({ id: null, role: "indirect", duplicatedFromSourceId: "s-bob" });
     expect(screen.getByRole("textbox", { name: "Source 1 title" })).toHaveValue("Bob clip");
     expect(screen.getByText("Duplicate of bob's source, media reused")).toBeInTheDocument();
-    expect(screen.queryByText("Only bob edits this source.")).toBeNull();
+    expect(screen.queryByText("Owned by bob (read-only)")).toBeNull();
   });
 
-  it("puts an earlier version of another analyst's source in one callout, and duplicates it as it reads", async () => {
+  it("puts an earlier version of another analyst's source in the card header, and duplicates it as it reads", async () => {
     duplicateMock.mockResolvedValue(detail());
     const pinned = { ...cited, id: "s-bob-v1", head_id: "s-bob", current_version_no: 2 };
     render(<Host initial={[sourceDraftFrom(pinned)]} currentUsername={OWNER.username} />);
 
-    const current = screen.getByRole("link", { name: "View the current version" });
-    expect(current.closest("div")).toHaveTextContent(
-      "This event cites version 1 of a source only bob edits. View the current version." +
-        "Use version 2Duplicate to my sources",
+    const block = screen.getByRole("region", { name: "Source 1" });
+    const current = within(block).getByRole("link", { name: "View current version" });
+    expect(current.parentElement).toHaveTextContent(
+      "Version 1 · Owned by bob · View current version",
     );
-    expect(screen.queryByText("Only bob edits this source.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Duplicate to my sources" }));
+    expect(within(block).getByRole("button", { name: "Use v2" })).toBeInTheDocument();
+    expect(screen.queryByText("Owned by bob (read-only)")).toBeNull();
+    fireEvent.click(within(block).getByRole("button", { name: "Duplicate to my sources" }));
 
     await waitFor(() => expect(seen.current[0].sourceId).toBe("dup"));
     expect(duplicateMock).toHaveBeenCalledWith("s-bob-v1");
   });
 
-  it("prints a refused duplicate under the call", async () => {
+  it("prints a refused duplicate inside the card header", async () => {
     duplicateMock.mockRejectedValue(new Error("Network down"));
     render(<Host initial={[sourceDraftFrom(cited)]} currentUsername={OWNER.username} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Duplicate to my sources" }));
+    const block = screen.getByRole("region", { name: "Source 1" });
+    fireEvent.click(within(block).getByRole("button", { name: "Duplicate to my sources" }));
 
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(await within(block).findByRole("alert")).toHaveTextContent("Network down");
     expect(seen.current[0].id).toBe("s-bob");
   });
 });

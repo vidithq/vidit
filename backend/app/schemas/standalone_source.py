@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -114,6 +114,17 @@ class StandaloneSourceListResponse(BaseModel):
     total: int
 
 
+SourceVersionField = Literal[
+    "file",
+    "title",
+    "capture_device",
+    "links",
+    "captured_at",
+    "capture_position",
+    "tags",
+]
+
+
 class SourceVersionRead(BaseModel):
     """One version of a source: its head or an earlier version."""
 
@@ -125,6 +136,7 @@ class SourceVersionRead(BaseModel):
     note: str | None
     # Events citing this version that the reader can see.
     event_citation_count: int
+    changed_fields: list[SourceVersionField] | None = None
 
 
 class CitedEventRead(EventList):

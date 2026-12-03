@@ -43,3 +43,7 @@ export function sourceHref(id: string): string {
 export function sourceEditHref(id: string): string {
   return `${sourceHref(id)}/edit`;
 }
+
+export function sourceHistoryHref(id: string): string {
+  return `${sourceHref(id)}/history`;
+}

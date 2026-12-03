@@ -3,7 +3,6 @@ import Link from "next/link";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Callout } from "@/components/ui/Callout";
 import { TEXT_LINK } from "@/components/ui/styles";
-import { VersionNote } from "./VersionRow";
 import { formatDate } from "@/lib/format";
 import type { VersionedRecord, VersionEntry } from "@/lib/versions";
 
@@ -12,14 +11,11 @@ export function VersionBanner({
   version,
   verb,
   lead = `Version ${version.number} of ${record.latest}`,
-  withNote = false,
 }: {
   record: VersionedRecord;
   version: VersionEntry<unknown>;
   verb: string;
   lead?: string;
-  /** Shows the version's note, for a record with no history page to show it on. */
-  withNote?: boolean;
 }) {
   return (
     <Callout className="rounded-md">
@@ -34,7 +30,6 @@ export function VersionBanner({
         View the current version
       </Link>
       .
-      {withNote && version.note && <VersionNote note={version.note} />}
     </Callout>
   );
 }

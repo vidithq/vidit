@@ -111,13 +111,13 @@ export default function SourcePage() {
       {selector}
       {canDuplicate && (
         <Button
+          icon
           action="duplicate"
-          variant="secondary"
+          variant="ghost"
+          aria-label="Duplicate to my sources"
           disabled={duplicate.loading}
           onClick={() => void duplicate.run()}
-        >
-          Duplicate to my sources
-        </Button>
+        />
       )}
       {source.can_edit && (
         <IconLink
@@ -221,7 +221,6 @@ export default function SourcePage() {
           record={versioned}
           version={sourceVersion(source)}
           verb={source.version_no === 1 ? "published" : "edited"}
-          withNote
         />
       )}
       {!superseded && !isOwner && report.panel}

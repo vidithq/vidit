@@ -7,7 +7,7 @@ import { formatDate } from "@/lib/format";
 import { versionChangeSummary, type VersionedRecord, type VersionEntry } from "@/lib/versions";
 
 /** The editor's note on the write that produced a version. */
-export function VersionNote({ note }: { note: string }) {
+function VersionNote({ note }: { note: string }) {
   return <p className="text-xs text-neutral-400 [overflow-wrap:anywhere]">{note}</p>;
 }
 
