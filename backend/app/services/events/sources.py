@@ -310,13 +310,13 @@ def hand_over_citations(db: Session, head_ids: Collection[uuid.UUID]) -> None:
 
 
 def _hand_over_head(db: Session, head: Source, owner_id: uuid.UUID) -> None:
-    versions = {row.id: row for row in source_versions(db, head)}
+    lineage = {row.id: row for row in source_versions(db, head)}
     events = (
         lock_row(
             db,
             Event,
             Event.id.in_(
-                select(EventSource.event_id).where(EventSource.source_id.in_(list(versions)))
+                select(EventSource.event_id).where(EventSource.source_id.in_(list(lineage)))
             ),
             Event.owner_id != owner_id,
             nowait=True,
@@ -328,7 +328,7 @@ def _hand_over_head(db: Session, head: Source, owner_id: uuid.UUID) -> None:
         lock_row(
             db,
             Case,
-            Case.id.in_(select(CaseSource.case_id).where(CaseSource.source_id.in_(list(versions)))),
+            Case.id.in_(select(CaseSource.case_id).where(CaseSource.source_id.in_(list(lineage)))),
             Case.owner_id != owner_id,
             nowait=True,
         )
@@ -346,7 +346,7 @@ def _hand_over_head(db: Session, head: Source, owner_id: uuid.UUID) -> None:
         if key not in duplicates:
             duplicates[key] = duplicate_row(
                 db,
-                versions[version_id],
+                lineage[version_id],
                 id=uuid.uuid4(),
                 owner_id=citer_id,
                 is_standalone=head.is_standalone,
@@ -355,7 +355,7 @@ def _hand_over_head(db: Session, head: Source, owner_id: uuid.UUID) -> None:
 
     with db.no_autoflush:
         for link in db.query(EventSource).filter(
-            EventSource.source_id.in_(list(versions)),
+            EventSource.source_id.in_(list(lineage)),
             EventSource.event_id.in_(list(event_owners)),
         ):
             duplicate = duplicate_for(event_owners[link.event_id], link.source_id)
@@ -369,7 +369,7 @@ def _hand_over_head(db: Session, head: Source, owner_id: uuid.UUID) -> None:
             )
             db.delete(link)
         for case_link in db.query(CaseSource).filter(
-            CaseSource.source_id.in_(list(versions)),
+            CaseSource.source_id.in_(list(lineage)),
             CaseSource.case_id.in_(list(case_owners)),
         ):
             duplicate = duplicate_for(case_owners[case_link.case_id], case_link.source_id)
@@ -384,7 +384,7 @@ def _hand_over_head(db: Session, head: Source, owner_id: uuid.UUID) -> None:
             )
             db.delete(case_link)
     db.flush()
-    for row in versions.values():
+    for row in lineage.values():
         db.expire(row, ["event_sources", "events", "case_sources", "cases"])
     for event in events:
         db.expire(event, ["event_sources", "sources"])

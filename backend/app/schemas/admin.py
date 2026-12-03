@@ -140,7 +140,7 @@ class AdminUserRestoreResponse(BaseModel):
 SourceOutcome = Literal["deleted", "kept_in_owner_sources", "cited_by_event", "cited_by_case"]
 
 
-class AdminEventDeleteSource(BaseModel):
+class AdminEventDeleteSourceRead(BaseModel):
     """A source the hard-deleted event cited, named by its head, and what became of it."""
 
     source_id: uuid.UUID
@@ -156,7 +156,7 @@ class AdminEventDeleteResponse(BaseModel):
     # Stored files nothing names once the event is gone: proof images and the files of deleted
     # sources. Excludes the hero / thumb derivatives the sweep also removes.
     media_count: int = 0
-    sources: list[AdminEventDeleteSource] = []
+    sources: list[AdminEventDeleteSourceRead] = []
 
 
 class AdminCaseHideResponse(BaseModel):

@@ -38,7 +38,7 @@ from app.models.user import User
 from app.schemas.admin import (
     AdminDetectionStatsRead,
     AdminEventDeleteResponse,
-    AdminEventDeleteSource,
+    AdminEventDeleteSourceRead,
     AdminPurgeDetectedResponse,
     AdminUserDeleteResponse,
     AdminUserRestoreResponse,
@@ -90,7 +90,7 @@ def _purge_events(
     return objects
 
 
-def _source_outcomes(db: Session, titles: dict[uuid.UUID, str]) -> list[AdminEventDeleteSource]:
+def _source_outcomes(db: Session, titles: dict[uuid.UUID, str]) -> list[AdminEventDeleteSourceRead]:
     """What became of each head in ``titles`` once the event that cited it is gone."""
     head = func.coalesce(Source.head_id, Source.id)
     left = set(db.scalars(select(Source.id).where(Source.id.in_(list(titles)))))
@@ -115,7 +115,7 @@ def _source_outcomes(db: Session, titles: dict[uuid.UUID, str]) -> list[AdminEve
         return "kept_in_owner_sources"
 
     return [
-        AdminEventDeleteSource(source_id=head_id, title=title, outcome=outcome(head_id))
+        AdminEventDeleteSourceRead(source_id=head_id, title=title, outcome=outcome(head_id))
         for head_id, title in titles.items()
     ]
 
