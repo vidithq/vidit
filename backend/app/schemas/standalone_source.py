@@ -124,12 +124,17 @@ class SourceVersionRead(BaseModel):
     event_citation_count: int
 
 
-class CitingEventRead(EventList):
+class CitedEventRead(EventList):
+    """An event that cites a version of the source."""
+
+    # The version of the source the event cites.
+    cited_version_no: int
+
+
+class CitingEventRead(CitedEventRead):
     """A published event of the source's owner that cites the source, which a source edit can
     publish a new version of (``StandaloneSourceUpdate.publish_event_ids``)."""
 
-    # The version of the source the event cites before the edit.
-    cited_version_no: int
     # Approvals of the event's live version.
     approval_count: int
 
@@ -139,7 +144,7 @@ class StandaloneSourceDetail(StandaloneSourceListItem):
 
     can_edit: bool
     can_delete: bool
-    cited_events: list[EventList]
+    cited_events: list[CitedEventRead]
     cited_cases: list[CaseRead]
     # Every version of the source, newest first.
     versions: list[SourceVersionRead]

@@ -167,22 +167,93 @@ describe("SourcePage", () => {
     }
   });
 
-  it("links a superseded version to the current one and offers its owner no edit", () => {
+  const SUPERSEDED = {
+    head_id: "src-head",
+    version_no: 2,
+    can_edit: false,
+    can_delete: false,
+    updated_at: "2026-06-02T08:00:00Z",
+    versions: [
+      { id: "src-head", version_no: 3, updated_at: "2026-07-02T08:00:00Z", event_citation_count: 0 },
+      { id: "src-1", version_no: 2, updated_at: "2026-06-02T08:00:00Z", event_citation_count: 1 },
+    ],
+  };
+
+  it("heads a superseded version with the version banner, linked to the current version", () => {
+    useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
+    useApiResource.mockReturnValue({ data: detail(SUPERSEDED), error: null, refetch: vi.fn() });
+
+    render(<SourcePage />);
+
+    const link = screen.getByRole("link", { name: "View the current version" });
+    expect(link).toHaveAttribute("href", "/sources/src-head");
+    expect(link.parentElement).toHaveTextContent(
+      "Version 2 of 3, edited by ana on 2 Jun 2026. View the current version.",
+    );
+  });
+
+  it("offers only the version selector on a superseded version, to its owner and to an admin", () => {
+    for (const auth of [
+      signedInAs(ANA.username, { id: ANA.id }),
+      signedInAs("mod", { id: "u3", is_admin: true }),
+    ]) {
+      authState.isAdmin = auth.user?.is_admin ?? false;
+      useAuth.mockReturnValue(auth);
+      useApiResource.mockReturnValue({ data: detail(SUPERSEDED), error: null, refetch: vi.fn() });
+      const { unmount } = render(<SourcePage />);
+      const actions = screen.getByRole("complementary", { name: "Actions" });
+      expect(
+        [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
+      ).toEqual(["v2: choose a version"]);
+      unmount();
+    }
+  });
+
+  it("offers its owner no Report on the current version once can_edit is false", () => {
     useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
     useApiResource.mockReturnValue({
-      data: detail({ head_id: "src-head", version_no: 1, can_edit: false, can_delete: false }),
+      data: detail({ can_edit: false }),
       error: null,
       refetch: vi.fn(),
     });
 
     render(<SourcePage />);
 
-    expect(screen.getByText(/Version 1 of this source/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View the current version" })).toHaveAttribute(
-      "href",
-      "/sources/src-head",
-    );
-    expect(screen.queryByRole("link", { name: "Edit this source" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Report/ })).toBeNull();
+  });
+
+  it("names the version a Cited by row cites when it is not the version shown", () => {
+    useAuth.mockReturnValue(signedOut());
+    const cited = (id: string, title: string, cited_version_no: number) => ({
+      id,
+      title,
+      coords: null,
+      occurred_date: null,
+      is_graphic: false,
+      status: "geolocated" as const,
+      before_closed_status: null,
+      requested_at: null,
+      owner: { id: "u2", username: "bob", avatar_url: null },
+      geolocators: [],
+      media: null,
+      tags: [],
+      conflicts: [],
+      cited_version_no,
+    });
+    useApiResource.mockReturnValue({
+      data: detail({
+        version_no: 3,
+        cited_events: [cited("ev-1", "Strike on the depot", 3), cited("ev-2", "Fire at the port", 1)],
+      }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    expect(screen.getAllByText(/Cites version/).map((el) => el.textContent)).toEqual([
+      "·Cites version 1",
+    ]);
   });
 
   it("lists only the stored versions in the selector, newest first, with no history entry", () => {

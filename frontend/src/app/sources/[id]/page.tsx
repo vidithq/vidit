@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Copy, Link2, SquarePen } from "lucide-react";
 
@@ -9,12 +8,12 @@ import { WithheldBanner } from "@/components/WithheldBanner";
 import { useTakedown } from "@/components/admin/useTakedown";
 import { caseItem, eventItem } from "@/components/items";
 import { useReportContent } from "@/components/report/useReportContent";
+import { VersionBanner } from "@/components/records/VersionBanner";
 import { VersionSelector } from "@/components/records/VersionSelector";
 import { ShareControl } from "@/components/share/ShareControl";
 import { SourceBlock } from "@/components/sources/SourceBlock";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Button } from "@/components/ui/Button";
-import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { DetailRow } from "@/components/ui/DetailRow";
@@ -24,7 +23,6 @@ import { Item } from "@/components/ui/Item";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { TEXT_LINK } from "@/components/ui/styles";
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
@@ -36,6 +34,7 @@ import {
   duplicateSource,
   isForeignSource,
   sourceDisplayTitle,
+  sourceVersion,
   sourceVersioned,
   type StandaloneSourceDetail,
 } from "@/lib/sources";
@@ -78,15 +77,22 @@ export default function SourcePage() {
   }
   if (!source) return <PageLoading />;
 
-  const isOwner = source.can_edit;
-  // A signed-in reader who does not own the source may duplicate the version on screen.
+  const superseded = source.head_id !== null;
+  const isOwner = username !== null && !isForeignSource(source, username);
   const canDuplicate = isForeignSource(source, username) && !source.hidden_at;
+  const versioned = sourceVersioned(source);
   const displayTitle = sourceDisplayTitle(source);
 
   const citedRows = [
     ...source.cited_events.map((ev) => ({
       key: `event:${ev.id}`,
-      item: eventItem(ev),
+      item: {
+        ...eventItem(ev),
+        extra:
+          ev.cited_version_no === source.version_no
+            ? undefined
+            : [`Cites version ${ev.cited_version_no}`],
+      },
     })),
     ...source.cited_cases.map((c) => ({
       key: `case:${c.id}`,
@@ -97,9 +103,12 @@ export default function SourcePage() {
 
   const sha = source.media?.sha256 ?? null;
 
-  const actions = (
+  const selector = <VersionSelector record={versioned} selected={source.version_no} />;
+  const actions = superseded ? (
+    selector
+  ) : (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
-      <VersionSelector record={sourceVersioned(source)} selected={source.version_no} />
+      {selector}
       {canDuplicate && (
         <Button
           action="duplicate"
@@ -207,16 +216,14 @@ export default function SourcePage() {
       stickyActions={actions}
     >
       {source.hidden_at && <WithheldBanner since={source.hidden_at} noun="source" />}
-      {source.head_id && (
-        <Callout className="rounded-md">
-          Version {source.version_no} of this source.{" "}
-          <Link href={sourceHref(source.head_id)} className={TEXT_LINK}>
-            View the current version
-          </Link>
-          .
-        </Callout>
+      {superseded && (
+        <VersionBanner
+          record={versioned}
+          version={sourceVersion(source)}
+          verb={source.version_no === 1 ? "published" : "edited"}
+        />
       )}
-      {!isOwner && report.panel}
+      {!superseded && !isOwner && report.panel}
       {duplicate.error && <FieldError alert>{duplicate.error}</FieldError>}
       {takedown.error && <FieldError alert>{takedown.error}</FieldError>}
 

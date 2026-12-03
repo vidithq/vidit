@@ -3584,6 +3584,43 @@ export interface components {
             new_password: string;
         };
         /**
+         * CitedEventRead
+         * @description An event that cites a version of the source.
+         */
+        CitedEventRead: {
+            /** Before Closed Status */
+            before_closed_status: ("requested" | "detected" | "geolocated") | null;
+            /** Cited Version No */
+            cited_version_no: number;
+            /** Conflicts */
+            conflicts: components["schemas"]["ConflictRead"][];
+            coords: components["schemas"]["CoordsRead"] | null;
+            /** Geolocators */
+            geolocators: components["schemas"]["AuthorRef"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            media: components["schemas"]["MediaRead"] | null;
+            /** Occurred Date */
+            occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Requested At */
+            requested_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "requested" | "detected" | "geolocated" | "closed";
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+        };
+        /**
          * CitingEventRead
          * @description A published event of the source's owner that cites the source, which a source edit can
          *     publish a new version of (``StandaloneSourceUpdate.publish_event_ids``).
@@ -6210,7 +6247,7 @@ export interface components {
             /** Cited Cases */
             cited_cases: components["schemas"]["CaseRead"][];
             /** Cited Events */
-            cited_events: components["schemas"]["EventList"][];
+            cited_events: components["schemas"]["CitedEventRead"][];
             /** Citing Events */
             citing_events: components["schemas"]["CitingEventRead"][];
             /** Copied From Source Id */

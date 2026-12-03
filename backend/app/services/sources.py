@@ -22,6 +22,7 @@ from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.source import SourceCreate
 from app.schemas.standalone_source import (
+    CitedEventRead,
     CitingEventRead,
     SourceMatchRead,
     SourceProbeRead,
@@ -356,6 +357,7 @@ def build_source_detail(
         .order_by(Case.created_at.desc(), Case.id.desc())
         .all()
     )
+    cited_versions = _cited_version_nos(db, source.id, [ev.id for ev in cited_event_rows])
     can_edit = viewer is not None and source.owner_id == viewer.id and source.head_id is None
     can_delete = can_edit and not _owner_cites(db, source)
     head_id = source.head_id or source.id
@@ -383,7 +385,10 @@ def build_source_detail(
         **item.model_dump(),
         can_edit=can_edit,
         can_delete=can_delete,
-        cited_events=[build_event_list(ev) for ev in cited_event_rows],
+        cited_events=[
+            CitedEventRead(**dict(build_event_list(ev)), cited_version_no=cited_versions[ev.id])
+            for ev in cited_event_rows
+        ],
         cited_cases=build_case_reads(db, cited_case_rows, viewer=viewer),
         versions=[
             SourceVersionRead(
@@ -397,6 +402,18 @@ def build_source_detail(
         next_version_no=head.version_no + 1 if moves else head.version_no,
         citing_events=_citing_events(db, source, owner=viewer) if can_edit and viewer else [],
     )
+
+
+def _cited_version_nos(
+    db: Session, source_id: uuid.UUID, event_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """The version of the source ``source_id`` names that each of ``event_ids`` cites."""
+    return {
+        event_id: version_no
+        for event_id, version_no in db.query(EventSource.event_id, Source.version_no)
+        .join(Source, Source.id == EventSource.source_id)
+        .filter(EventSource.event_id.in_(event_ids), Source.id.in_(version_ids(source_id)))
+    }
 
 
 def _citing_events(db: Session, head: Source, *, owner: User) -> list[CitingEventRead]:
@@ -415,12 +432,7 @@ def _citing_events(db: Session, head: Source, *, owner: User) -> list[CitingEven
         .all()
     )
     event_ids = [event.id for event in events]
-    cited_versions = {
-        event_id: version_no
-        for event_id, version_no in db.query(EventSource.event_id, Source.version_no)
-        .join(Source, Source.id == EventSource.source_id)
-        .filter(EventSource.event_id.in_(event_ids), Source.id.in_(version_ids(head.id)))
-    }
+    cited_versions = _cited_version_nos(db, head.id, event_ids)
     approvals = {
         event_id: int(count)
         for event_id, count in db.query(EventApproval.event_id, func.count(EventApproval.id))

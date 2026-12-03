@@ -6,7 +6,7 @@ import { countLabel, safeHostname, toDatetimeLocalUTC } from "./format";
 import type { FieldName } from "./fieldHelp";
 import { sourceHref } from "./routes";
 import { userPath } from "./users";
-import type { VersionedRecord } from "./versions";
+import type { VersionedRecord, VersionEntry } from "./versions";
 import type { ArchivedLink, Media } from "@/types";
 import {
   EVIDENCE_ROLES,
@@ -764,5 +764,20 @@ export function sourceVersioned(source: Pick<StandaloneSourceDetail, "versions">
     stored,
     label: (number) => `v${number}`,
     href: (number) => sourceHref(idOf.get(number) ?? ""),
+  };
+}
+
+/** The version of the source on screen, as the version banner reads it: its owner wrote every
+ *  version, on the date the version's content was saved. */
+export function sourceVersion(source: StandaloneSourceDetail): VersionEntry<null> {
+  return {
+    number: source.version_no,
+    current: source.head_id === null,
+    view: null,
+    editor: source.owner,
+    createdAt: source.updated_at,
+    note: null,
+    redacted: false,
+    changed: null,
   };
 }

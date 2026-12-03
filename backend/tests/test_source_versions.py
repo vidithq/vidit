@@ -605,13 +605,17 @@ def test_reads_list_heads_and_count_the_events_citing_any_version(db, make_user,
     assert src["id"] in found and pinned["id"] not in found
 
     head = _source(src["id"], alice).json()
-    assert [event["id"] for event in head["cited_events"]] == [published["id"]]
+    assert [(e["id"], e["cited_version_no"]) for e in head["cited_events"]] == [
+        (published["id"], 1)
+    ]
     assert (head["event_citation_count"], head["can_edit"], head["can_delete"]) == (1, True, False)
 
     version = _source(pinned["id"], alice).json()
     assert (version["head_id"], version["version_no"]) == (src["id"], 1)
     assert version["title"] == f"Clip {token}"
-    assert [event["id"] for event in version["cited_events"]] == [published["id"]]
+    assert [(e["id"], e["cited_version_no"]) for e in version["cited_events"]] == [
+        (published["id"], 1)
+    ]
     assert (version["can_edit"], version["can_delete"]) == (False, False)
     assert "matching_copies" not in version
 
