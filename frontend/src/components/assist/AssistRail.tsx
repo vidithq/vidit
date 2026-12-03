@@ -1,0 +1,61 @@
+"use client";
+
+import { assistRunItem } from "@/components/items";
+import { Card } from "@/components/ui/Card";
+import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
+import { Item } from "@/components/ui/Item";
+import { PageLoading } from "@/components/ui/PageShell";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import {
+  formatQuotaResetUtc,
+  type AssistQuotaRead,
+  type AssistRunListItem,
+} from "@/lib/assist";
+
+/**
+ * Sticky 280px right rail for `/assist`: daily quota summary and the signed-in analyst's five most
+ * recent public runs.
+ */
+export function AssistRail({
+  quota,
+  runs,
+  runsLoading,
+}: {
+  quota: AssistQuotaRead | null;
+  runs: AssistRunListItem[] | null;
+  runsLoading: boolean;
+}) {
+  return (
+    <div className="space-y-6">
+      <section>
+        <SectionEyebrow title="Quota" />
+        <DetailCard label="Quota">
+          <DetailRow
+            label="Geolocate"
+            value={quota ? `${quota.geolocate_used}/${quota.geolocate_limit}` : "0/0"}
+          />
+          <DetailRow
+            label="Build proof"
+            value={quota ? `${quota.prove_used}/${quota.prove_limit}` : "0/0"}
+          />
+          <DetailRow label="Resets" value={formatQuotaResetUtc(quota?.resets_at)} />
+        </DetailCard>
+      </section>
+
+      <Card dense as="section" aria-label="Recent runs">
+        <SectionEyebrow title="Recent runs" margin="none" />
+        {runsLoading ? (
+          <PageLoading variant="compact" />
+        ) : !runs || runs.length === 0 ? (
+          <p className="text-xs text-neutral-500">No runs yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {runs.map((run) => (
+              <Item key={run.id} variant="compact" {...assistRunItem(run)} />
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}

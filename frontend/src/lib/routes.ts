@@ -43,3 +43,35 @@ export function sourceHref(id: string): string {
 export function sourceEditHref(id: string): string {
   return `${sourceHref(id)}/edit`;
 }
+
+export interface AssistPrefillParams {
+  mode?: "geolocate" | "prove";
+  lat?: number;
+  lng?: number;
+  radiusM?: number;
+  sourceKind?: "link" | "osa" | "source";
+  sourceUrl?: string | null;
+  sourceId?: string | null;
+}
+
+/** The geolocation assist creation workspace, with optional query params to prefill a retry. */
+export function assistHref(params?: AssistPrefillParams): string {
+  if (!params) return "/assist";
+  const qs = new URLSearchParams();
+  if (params.mode) qs.set("mode", params.mode);
+  if (params.lat !== undefined && Number.isFinite(params.lat)) qs.set("lat", String(params.lat));
+  if (params.lng !== undefined && Number.isFinite(params.lng)) qs.set("lng", String(params.lng));
+  if (params.radiusM !== undefined && Number.isFinite(params.radiusM)) {
+    qs.set("radius_m", String(Math.round(params.radiusM)));
+  }
+  if (params.sourceKind) qs.set("source_kind", params.sourceKind);
+  if (params.sourceUrl) qs.set("source_url", params.sourceUrl);
+  if (params.sourceId) qs.set("source_id", params.sourceId);
+  const query = qs.toString();
+  return query ? `/assist?${query}` : "/assist";
+}
+
+/** Public detail page for one geolocation assist run. */
+export function assistRunHref(id: string): string {
+  return `/assist/${encodeURIComponent(id)}`;
+}

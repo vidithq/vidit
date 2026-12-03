@@ -54,3 +54,28 @@ describe("proxy profile drafts route access", () => {
     expect(proxy(req("/profile/ana/drafts", true)).headers.get("location")).toBeNull();
   });
 });
+
+describe("proxy assist route access", () => {
+  it("allows anonymous reads of /assist/<uuid>", () => {
+    const res = proxy(req("/assist/550e8400-e29b-41d4-a716-446655440000"));
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("redirects signed-out visits to /assist and non-uuid assist paths to login", () => {
+    expect(proxy(req("/assist")).headers.get("location")).toBe(
+      "http://localhost:3000/login?next=%2Fassist",
+    );
+    expect(proxy(req("/assist/new")).headers.get("location")).toBe(
+      "http://localhost:3000/login?next=%2Fassist%2Fnew",
+    );
+    expect(
+      proxy(req("/assist/550e8400-e29b-41d4-a716-446655440000/edit")).headers.get("location"),
+    ).toBe(
+      "http://localhost:3000/login?next=%2Fassist%2F550e8400-e29b-41d4-a716-446655440000%2Fedit",
+    );
+  });
+
+  it("allows signed-in visits to /assist", () => {
+    expect(proxy(req("/assist", true)).headers.get("location")).toBeNull();
+  });
+});

@@ -1,0 +1,237 @@
+"""Synchronous HTTP client for an external geolocation assist provider."""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+from app.config import settings
+from app.errors import AssistNotConfiguredError, AssistProviderError
+from app.services.storage import scrub_log
+
+logger = logging.getLogger(__name__)
+
+_SUBMIT_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=120.0, pool=10.0)
+_POLL_TIMEOUT = httpx.Timeout(connect=5.0, read=15.0, write=10.0, pool=5.0)
+_RESULT_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
+
+
+@dataclass(frozen=True)
+class ProviderSubmitResponse:
+    job_id: str
+    mode: str
+    status: str
+    created_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ProviderJobStatus:
+    job_id: str
+    mode: str
+    status: str
+    stage: str | None
+    stage_detail: str | None
+    progress: float | None
+    outcome: str | None
+    created_at: datetime | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    duration_s: float | None
+    error: str | None
+
+
+@dataclass(frozen=True)
+class ProviderJobResult:
+    outcome: str
+    raw_bytes: bytes | None = None
+    json_body: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class ProviderCancelResponse:
+    job_id: str
+    status: str
+
+
+def _base_url_and_headers() -> tuple[str, dict[str, str]]:
+    base_url = settings.geolocation_assist_url.strip().rstrip("/")
+    secret = settings.geolocation_assist_secret.strip()
+    if not base_url or not secret:
+        raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
+    return base_url, {"Authorization": f"Bearer {secret}"}
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
+def _parse_optional_float(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _parse_optional_str(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
+def _raise_for_provider_status(resp: httpx.Response, *, action: str) -> None:
+    if 200 <= resp.status_code < 300:
+        return
+    logger.warning("Geolocation assist provider %s returned HTTP %s", action, resp.status_code)
+    raise AssistProviderError(
+        f"Geolocation assist provider returned HTTP {resp.status_code} during {action}."
+    )
+
+
+def _decode_json_object(resp: httpx.Response, *, action: str) -> dict[str, Any]:
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise AssistProviderError(
+            f"Geolocation assist provider returned invalid JSON during {action}."
+        ) from exc
+    if not isinstance(data, dict):
+        raise AssistProviderError(
+            f"Geolocation assist provider returned an unexpected payload during {action}."
+        )
+    return data
+
+
+def submit_job(
+    request_payload: dict[str, Any],
+    osa_zip_bytes: bytes,
+    *,
+    filename: str = "input.osa.zip",
+) -> ProviderSubmitResponse:
+    base_url, headers = _base_url_and_headers()
+    try:
+        with httpx.Client(timeout=_SUBMIT_TIMEOUT, follow_redirects=False) as client:
+            resp = client.post(
+                f"{base_url}/v1/jobs",
+                headers=headers,
+                data={"request": json.dumps(request_payload)},
+                files={"osa_archive": (filename, osa_zip_bytes, "application/zip")},
+            )
+    except httpx.HTTPError as exc:
+        logger.warning("Geolocation assist provider submit failed: %s", scrub_log(str(exc)))
+        raise AssistProviderError("Could not reach the geolocation assist provider.") from exc
+
+    _raise_for_provider_status(resp, action="job submission")
+    data = _decode_json_object(resp, action="job submission")
+    job_id = _parse_optional_str(data.get("job_id"))
+    mode = _parse_optional_str(data.get("mode"))
+    status = _parse_optional_str(data.get("status"))
+    if not job_id or not mode or not status:
+        raise AssistProviderError("Geolocation assist provider returned an incomplete job receipt.")
+    return ProviderSubmitResponse(
+        job_id=job_id,
+        mode=mode,
+        status=status,
+        created_at=_parse_datetime(data.get("created_at")),
+    )
+
+
+def get_job(job_id: str) -> ProviderJobStatus:
+    base_url, headers = _base_url_and_headers()
+    encoded_id = quote(job_id, safe="")
+    try:
+        with httpx.Client(timeout=_POLL_TIMEOUT, follow_redirects=False) as client:
+            resp = client.get(f"{base_url}/v1/jobs/{encoded_id}", headers=headers)
+    except httpx.HTTPError as exc:
+        logger.warning(
+            "Geolocation assist provider status poll failed for %s: %s",
+            scrub_log(job_id),
+            scrub_log(str(exc)),
+        )
+        raise AssistProviderError("Could not reach the geolocation assist provider.") from exc
+
+    _raise_for_provider_status(resp, action="status check")
+    data = _decode_json_object(resp, action="status check")
+    parsed_id = _parse_optional_str(data.get("job_id")) or job_id
+    mode = _parse_optional_str(data.get("mode")) or ""
+    status = _parse_optional_str(data.get("status"))
+    if not status:
+        raise AssistProviderError("Geolocation assist provider omitted job status.")
+    return ProviderJobStatus(
+        job_id=parsed_id,
+        mode=mode,
+        status=status,
+        stage=_parse_optional_str(data.get("stage")),
+        stage_detail=_parse_optional_str(data.get("stage_detail")),
+        progress=_parse_optional_float(data.get("progress")),
+        outcome=_parse_optional_str(data.get("outcome")),
+        created_at=_parse_datetime(data.get("created_at")),
+        started_at=_parse_datetime(data.get("started_at")),
+        finished_at=_parse_datetime(data.get("finished_at")),
+        duration_s=_parse_optional_float(data.get("duration_s")),
+        error=_parse_optional_str(data.get("error")),
+    )
+
+
+def get_job_result(job_id: str) -> ProviderJobResult:
+    base_url, headers = _base_url_and_headers()
+    encoded_id = quote(job_id, safe="")
+    try:
+        with httpx.Client(timeout=_RESULT_TIMEOUT, follow_redirects=False) as client:
+            resp = client.get(f"{base_url}/v1/jobs/{encoded_id}/result", headers=headers)
+    except httpx.HTTPError as exc:
+        logger.warning(
+            "Geolocation assist provider result fetch failed for %s: %s",
+            scrub_log(job_id),
+            scrub_log(str(exc)),
+        )
+        raise AssistProviderError("Could not fetch geolocation assist result.") from exc
+
+    _raise_for_provider_status(resp, action="result fetch")
+    header_outcome = (resp.headers.get("x-assist-outcome") or "").strip().lower()
+    content_type = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+
+    if header_outcome == "place" or content_type in (
+        "application/zip",
+        "application/x-zip-compressed",
+    ):
+        return ProviderJobResult(outcome="place", raw_bytes=resp.content, json_body=None)
+
+    data = _decode_json_object(resp, action="result fetch")
+    outcome = _parse_optional_str(data.get("outcome")) or header_outcome
+    if outcome not in ("area", "none"):
+        raise AssistProviderError("Geolocation assist provider returned an unknown result outcome.")
+    return ProviderJobResult(outcome=outcome, raw_bytes=None, json_body=data)
+
+
+def cancel_job(job_id: str) -> ProviderCancelResponse:
+    base_url, headers = _base_url_and_headers()
+    encoded_id = quote(job_id, safe="")
+    try:
+        with httpx.Client(timeout=_POLL_TIMEOUT, follow_redirects=False) as client:
+            resp = client.delete(f"{base_url}/v1/jobs/{encoded_id}", headers=headers)
+    except httpx.HTTPError as exc:
+        logger.warning(
+            "Geolocation assist provider cancel failed for %s: %s",
+            scrub_log(job_id),
+            scrub_log(str(exc)),
+        )
+        raise AssistProviderError("Could not cancel geolocation assist job.") from exc
+
+    _raise_for_provider_status(resp, action="cancellation")
+    data = _decode_json_object(resp, action="cancellation")
+    return ProviderCancelResponse(
+        job_id=_parse_optional_str(data.get("job_id")) or job_id,
+        status=_parse_optional_str(data.get("status")) or "cancelled",
+    )

@@ -68,3 +68,38 @@ class OrganizationNotFoundError(CodedError):
 class VersionNotFoundError(CodedError):
     code = "version_not_found"
     status_code = 404
+
+
+class AssistNotConfiguredError(CodedError):
+    code = "assist_not_configured"
+    status_code = 503
+
+
+class AssistQuotaExceededError(CodedError):
+    code = "assist_quota_exceeded"
+    status_code = 429
+
+
+class AssistActiveRunExistsError(CodedError):
+    code = "assist_active_run_exists"
+    status_code = 409
+
+
+class AssistRunNotFoundError(CodedError):
+    code = "assist_run_not_found"
+    status_code = 404
+
+
+class AssistInvalidInputError(CodedError):
+    code = "assist_invalid_input"
+    status_code = 422
+
+
+class AssistProviderError(CodedError):
+    code = "assist_provider_error"
+    status_code = 502
+
+
+class AssistResultUnavailableError(CodedError):
+    code = "assist_result_unavailable"
+    status_code = 409

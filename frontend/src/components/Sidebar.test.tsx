@@ -9,8 +9,17 @@ import Sidebar from "./Sidebar";
 const viewer = vi.hoisted(() => ({
   detections: 0,
   unread: 0,
+  assistEnabled: false,
 }));
 vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
+vi.mock("@/contexts/AssistConfigContext", () => ({
+  useAssistConfig: () => ({
+    config: viewer.assistEnabled ? { enabled: true, modes: ["geolocate", "prove"], quota: null } : null,
+    enabled: viewer.assistEnabled,
+    loading: false,
+    refresh: () => {},
+  }),
+}));
 vi.mock("@/contexts/DetectionsContext", () => ({
   useDetectionsCount: () => ({ count: viewer.detections, refresh: () => {} }),
 }));
@@ -23,6 +32,7 @@ beforeEach(() => {
   authState.user = userRow({ username: "analyst" });
   viewer.detections = 0;
   viewer.unread = 0;
+  viewer.assistEnabled = false;
   navState.pathname = "/map";
 });
 
@@ -261,6 +271,18 @@ describe("Sidebar signed-out rail", () => {
       "href",
       "/requests",
     );
+    expect(screen.queryByRole("link", { name: "Assist" })).toBeNull();
+  });
+
+  it("shows Assist below Requests when enabled and highlights on /assist routes", () => {
+    authState.user = userRow({ username: "analyst" });
+    viewer.assistEnabled = true;
+    navState.pathname = "/assist/550e8400-e29b-41d4-a716-446655440000";
+    render(<Sidebar />);
+
+    const assist = screen.getByRole("link", { name: "Assist" });
+    expect(assist).toHaveAttribute("href", "/assist");
+    expect(assist).not.toHaveClass("text-neutral-400");
   });
 });
 

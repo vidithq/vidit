@@ -23,6 +23,7 @@ from app.observability import configure_logging, init_sentry
 from app.ratelimit import AUTHENTICATED_READ_SCOPE, limiter
 from app.routers import (
     admin,
+    assist,
     auth,
     cases,
     conflicts,
@@ -40,6 +41,7 @@ from app.routers import (
     users,
     webhooks,
 )
+from app.schemas.assist import AssistRunCreate
 from app.services import archive_jobs
 from app.services.storage import (
     DEV_STAGING_UPLOAD_PATH,
@@ -64,6 +66,7 @@ class _ViditAPI(FastAPI):
         schema = super().openapi()
         components = schema.setdefault("components", {}).setdefault("schemas", {})
         components.update(_error_envelope_schemas())
+        components.update(_assist_request_schemas())
         return schema
 
 
@@ -117,6 +120,15 @@ def _error_envelope_schemas() -> dict[str, Any]:
             "required": ["detail"],
         },
     }
+
+
+def _assist_request_schemas() -> dict[str, Any]:
+    """Register ``AssistRunCreate`` and its nested definitions for ``POST /assist/runs``."""
+    raw = AssistRunCreate.model_json_schema(ref_template="#/components/schemas/{model}")
+    defs = raw.pop("$defs", {})
+    schemas: dict[str, Any] = dict(defs)
+    schemas["AssistRunCreate"] = raw
+    return schemas
 
 
 app = _ViditAPI(
@@ -294,6 +306,7 @@ async def add_hsts_header(request: Request, call_next):
 
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
+app.include_router(assist.router, prefix="/api/v1/assist", tags=["assist"])
 # Mounted ahead of ``events`` so ``GET /events/osa`` beats ``GET /events/{event_id}``.
 app.include_router(osa.router, prefix="/api/v1", tags=["osa"])
 # Order is load-bearing: see ``routers/events/__init__.py``.
