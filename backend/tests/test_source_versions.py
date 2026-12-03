@@ -22,7 +22,7 @@ from app.models.media import Media
 from app.models.notification import Notification
 from app.models.source import EventSource, Source, SourceLink
 from app.models.user_preferences import UserPreferences
-from app.services import notification_delivery
+from app.services import cases, notification_delivery
 from app.services.events.errors import SourceNotFoundError
 from app.services.events.sources import cited_sources_still_exist, delete_orphan_sources
 from app.services.osa.extensions import EXTENSION_SCHEMA_URL, VERSION_NO_FIELD
@@ -1747,3 +1747,22 @@ def test_a_citation_of_a_source_deleted_meanwhile_answers_source_not_found():
             raise _foreign_key_error(constraint)
     with pytest.raises(IntegrityError), cited_sources_still_exist():
         raise _foreign_key_error("event_sources_event_id_fkey")
+
+
+def test_a_case_created_on_a_source_deleted_meanwhile_answers_source_not_found(
+    make_user, monkeypatch
+):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/45"}])
+    monkeypatch.setattr(cases, "_checked_case_source_ids", lambda *_a, **_k: [uuid.uuid4()])
+    resp = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Case",
+            "description": case_description()["description"],
+            "source_ids": [src["id"]],
+        },
+        headers=login_as(client, alice),
+    )
+    client.cookies.clear()
+    assert (resp.status_code, error_code(resp)) == (400, "source_not_found")

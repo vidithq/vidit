@@ -373,6 +373,8 @@ def create_case(
             CaseSource(case_id=case.id, source_id=source_id, position=position)
             for position, source_id in enumerate(attached_ids)
         )
+        with cited_sources_still_exist():
+            db.flush()
     case_id = case.id
     db.commit()
     return _reload_case_detail(db, case_id)
