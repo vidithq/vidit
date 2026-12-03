@@ -580,8 +580,9 @@ def _footage(resolved: list[_ResolvedMedia]) -> _ResolvedMedia | None:
     return next((item for item in resolved if item.role == "source"), None)
 
 
-def _drop_sources(db: Session, row: Event) -> None:
-    """Unlink every source of ``row`` and delete those no other event or case cites.
+def _drop_sources(db: Session, row: Event) -> list[StoredObject]:
+    """Unlink every source of ``row`` and delete those no other event or case cites. Returns
+    the files of the heads that went with them (:func:`delete_orphan_sources`), to sweep.
 
     A source a sibling still cites keeps its row, links and file; its object goes only through
     the caller's :func:`evidence_intake.sweep_unreferenced`.
@@ -590,7 +591,7 @@ def _drop_sources(db: Session, row: Event) -> None:
     row.event_sources = []
     # Flush the unlinks (and any proof deletes) before the new rows land beside them.
     db.flush()
-    delete_orphan_sources(db, old_source_ids, owner_id=row.owner_id)
+    return delete_orphan_sources(db, old_source_ids, owner_id=row.owner_id)
 
 
 def _media_unchanged(stored: list[Media], resolved: list[_ResolvedMedia]) -> bool:
@@ -697,7 +698,7 @@ def _upsert_one(
             proof_image_urls = extract_image_srcs(row.proof)
             footage = stored_source_media[0] if stored_source_media else None
             if _import_shape(row.event_sources) != _declared_shape(detection, footage is not None):
-                _drop_sources(db, row)
+                replaced.extend(_drop_sources(db, row))
                 # The stored object is named again when no sibling's source holds it.
                 row.event_sources = _cite_sources(
                     detection,
@@ -711,7 +712,7 @@ def _upsert_one(
             replaced = media_objects(stored)
             for media in list(row.media):
                 db.delete(media)
-            _drop_sources(db, row)
+            replaced.extend(_drop_sources(db, row))
             siblings = _siblings(db, row.owner_id, detection)
             proof_image_urls = _store_proof(db, row, resolved, siblings, uploaded_keys)
             row.event_sources = _cite_sources(
