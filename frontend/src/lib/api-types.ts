@@ -6120,6 +6120,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Note */
+            note: string | null;
             /**
              * Updated At
              * Format: date-time

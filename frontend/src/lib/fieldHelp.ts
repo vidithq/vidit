@@ -125,7 +125,7 @@ export const FIELD_HELP = {
     label: "What is the version note?",
   },
   source_version_note: {
-    text: "Required when you include events. One line on what you changed and why, kept with the new version of each event you include.",
+    text: "Required when you include events. One line on what you changed and why, kept with the new version of the source and of each event you include.",
     label: "What is the version note?",
   },
   geolocators: {

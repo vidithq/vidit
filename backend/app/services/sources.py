@@ -395,6 +395,7 @@ def build_source_detail(
                 id=row.id,
                 version_no=row.version_no,
                 updated_at=row.updated_at,
+                note=row.version_note,
                 event_citation_count=counts.get(row.id, 0),
             )
             for row in rows
@@ -722,7 +723,9 @@ def update_source(
 
     if "is_graphic" in fields and body.is_graphic:
         set_graphic(db, source, True)
-    keep_cited_version(db, source, before, was_public=was_public, actor_id=user.id)
+    keep_cited_version(
+        db, source, before, was_public=was_public, actor_id=user.id, note=body.version_note
+    )
     if publish_ids:
         _publish_event_versions(db, source, publish_ids, note=body.version_note, user=user)
     db.commit()

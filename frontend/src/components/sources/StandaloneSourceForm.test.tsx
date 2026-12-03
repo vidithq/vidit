@@ -32,7 +32,7 @@ const SAVED: StandaloneSourceDetail = {
   can_delete: true,
   cited_events: [],
   cited_cases: [],
-  versions: [{ id: "src-new", version_no: 1, updated_at: "2026-05-09T08:00:00Z", event_citation_count: 0 }],
+  versions: [{ id: "src-new", version_no: 1, updated_at: "2026-05-09T08:00:00Z", note: null, event_citation_count: 0 }],
   next_version_no: 1,
   citing_events: [],
 };
@@ -192,6 +192,54 @@ describe("StandaloneSourceForm", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  describe("on a version no published event of the owner cites", () => {
+    const PUBLIC: StandaloneSourceDetail = { ...SAVED, role: null, next_version_no: 2 };
+    const patchBody = () => {
+      const call = apiFetch.mock.calls.find(([, init]) => init?.method === "PATCH");
+      return JSON.parse(call![1].body as string);
+    };
+
+    it("asks for the optional version note on the first click, as an event version does", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+
+      const panel = screen.getByRole("dialog", { name: "Version note" });
+      expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", expect.anything());
+      fireEvent.change(within(panel).getByLabelText("Version note"), {
+        target: { value: "Fixed the title" },
+      });
+      fireEvent.click(within(panel).getByRole("button", { name: "Publish version 2" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(patchBody()).toMatchObject({ title: "Corrected", version_note: "Fixed the title" });
+    });
+
+    it("publishes without a note when the owner leaves it blank", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+      fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+      fireEvent.click(
+        within(screen.getByRole("dialog", { name: "Version note" })).getByRole("button", {
+          name: "Publish version 2",
+        }),
+      );
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(patchBody()).not.toHaveProperty("version_note");
+    });
+
+    it("asks for no note on a write that creates no version", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+      fireEvent.click(screen.getByRole("button", { name: "Capture details" }));
+      fireEvent.click(screen.getByRole("switch", { name: /graphic content/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(screen.queryByRole("dialog", { name: "Version note" })).toBeNull();
+    });
+  });
+
   describe("when published events cite the source", () => {
     const citing = (
       id: string,
@@ -288,10 +336,15 @@ describe("StandaloneSourceForm", () => {
       fireEvent.click(within(dialog).getByRole("switch", { name: "Include Strike on the depot" }));
       fireEvent.click(within(dialog).getByRole("switch", { name: "Include Fire at the port" }));
       expect(within(dialog).queryByRole("button", { name: /Publish source and/ })).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "Version note" })).toBeNull();
+      fireEvent.change(within(dialog).getByLabelText("Version note"), {
+        target: { value: "Recut the clip" },
+      });
       fireEvent.click(within(dialog).getByRole("button", { name: "Publish source only" }));
 
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
       expect(patchBody()).not.toHaveProperty("publish_event_ids");
+      expect(patchBody()).toMatchObject({ version_note: "Recut the clip" });
     });
 
     it("names the next version from the start, and Publish changes for a graphic flag alone", () => {

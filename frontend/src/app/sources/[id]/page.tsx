@@ -221,6 +221,7 @@ export default function SourcePage() {
           record={versioned}
           version={sourceVersion(source)}
           verb={source.version_no === 1 ? "published" : "edited"}
+          withNote
         />
       )}
       {!superseded && !isOwner && report.panel}

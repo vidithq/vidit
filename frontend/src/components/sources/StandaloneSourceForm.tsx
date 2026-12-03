@@ -58,7 +58,6 @@ const PROBE_DEBOUNCE_MS = 450;
 /** The events an edit can publish a new version of, as the dialog holds them. */
 interface PublishChoice {
   picked: string[];
-  note: string;
   noteMissing: boolean;
 }
 
@@ -158,13 +157,15 @@ export function StandaloneSourceForm({
     mode === "create" && probeResult.key === probeKey ? probeResult.matches : [];
 
   const [publishing, setPublishing] = useState<PublishChoice | null>(null);
+  const [note, setNote] = useState("");
 
-  const save = useMutation<StandaloneSourceDetail, [events?: { ids: string[]; note: string }]>(
-    (events) => {
+  const save = useMutation<StandaloneSourceDetail, [eventIds?: string[]]>(
+    (eventIds) => {
       if (mode === "edit" && initial) {
         return updateStandaloneSource(initial.id, {
           ...standaloneUpdatePayload(draft, initial),
-          ...(events && { publish_event_ids: events.ids, version_note: events.note }),
+          ...(note.trim() && { version_note: note }),
+          ...(eventIds && { publish_event_ids: eventIds }),
         });
       }
       return createStandaloneSource(standaloneCreatePayload(draft));
@@ -182,58 +183,52 @@ export function StandaloneSourceForm({
     onSuccess: () => router.push(profileHref(initial?.owner.username ?? "")),
   });
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (save.loading || remove.loading) return;
+  const changed = mode === "edit" && initial !== undefined && changesContent(draft, initial);
+  const asksEvents = changed && initial!.citing_events.length > 0;
+
+  const check = (): boolean => {
     setValidationError(null);
     remove.reset();
 
     const blocked = sourcesBlockWrite([draft]);
     if (blocked) {
       setValidationError(blocked);
-      return;
+      return false;
     }
 
     if (missing.length > 0) {
       setAttempt((n) => n + 1);
       setLinkInvalid(true);
       setValidationError("Add at least one link or file.");
-      return;
+      return false;
     }
 
     if (capturePositionInvalid(draft)) {
       setValidationError("Enter valid capture coordinates, or clear both fields.");
-      return;
+      return false;
     }
 
     setLinkInvalid(false);
-    if (
-      mode === "edit" &&
-      initial &&
-      initial.citing_events.length > 0 &&
-      changesContent(draft, initial)
-    ) {
+    if (asksEvents) {
       setPublishing({
-        picked: initial.citing_events.map((event) => event.id),
-        note: "",
+        picked: initial!.citing_events.map((event) => event.id),
         noteMissing: false,
       });
-      return;
+      return false;
     }
-    void save.run();
+    return true;
   };
 
-  const noteMissing =
-    publishing && publishing.note.trim() === "" ? [{ label: "Version note" }] : [];
+  const noteMissing = note.trim() === "" ? [{ label: "Version note" }] : [];
 
   const publishWithEvents = () => {
     if (!publishing || publishing.picked.length === 0) return;
-    if (publishing.note.trim() === "") {
+    if (noteMissing.length > 0) {
       setPublishing({ ...publishing, noteMissing: true });
       return;
     }
     setPublishing(null);
-    void save.run({ ids: publishing.picked, note: publishing.note });
+    void save.run(publishing.picked);
   };
 
   const busy = save.loading || remove.loading;
@@ -246,7 +241,8 @@ export function StandaloneSourceForm({
       ? initial.next_version_no
       : null;
   const publishLabel = nextVersion ? `Publish version ${nextVersion}` : "Publish changes";
-  const publishAction = usePublishAction({ check: () => true, write: () => {} });
+  const asksNote = nextVersion !== null && changed && !asksEvents;
+  const publishAction = usePublishAction({ check, write: () => void save.run(), ask: asksNote });
 
   const stickyActions =
     mode === "edit" && initial ? (
@@ -262,6 +258,19 @@ export function StandaloneSourceForm({
             icon: "publish",
             missing,
             form: formId,
+            ...(asksNote && {
+              ask: {
+                label: "Version note",
+                content: (
+                  <VersionNotePanel
+                    note={note}
+                    setNote={setNote}
+                    publishLabel={publishLabel}
+                    onPublish={publishAction.confirmAsk}
+                  />
+                ),
+              },
+            }),
           },
         ]}
         trailing={
@@ -327,7 +336,15 @@ export function StandaloneSourceForm({
         }
         stickyActions={stickyActions}
       >
-        <form id={formId} onSubmit={handleSubmit} noValidate className="space-y-4">
+        <form
+          id={formId}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy) publishAction.attempt();
+          }}
+          noValidate
+          className="space-y-4"
+        >
           {writeError && <ErrorNotice error={writeError} />}
           {validationError && <FieldError alert>{validationError}</FieldError>}
           <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing.map((m) => m.label) : []} />
@@ -436,8 +453,11 @@ export function StandaloneSourceForm({
               })}
             </div>
             <VersionNotePanel
-              note={publishing.note}
-              setNote={(note) => setPublishing({ ...publishing, note, noteMissing: false })}
+              note={note}
+              setNote={(next) => {
+                setNote(next);
+                setPublishing({ ...publishing, noteMissing: false });
+              }}
               onPublish={publishWithEvents}
               concept="source_version_note"
             />

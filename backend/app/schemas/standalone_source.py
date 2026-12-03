@@ -65,7 +65,8 @@ class StandaloneSourceUpdate(BaseModel):
     remove_media: bool = False
     # Published events of yours that cite an earlier version of this source once the write is
     # applied: each gets the current version and files an event version with ``version_note``,
-    # which is then required.
+    # which is then required. ``version_note`` is also the note of the source version the write
+    # creates, and is stored only when it creates one.
     publish_event_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     version_note: str | None = Field(None, max_length=VERSION_NOTE_MAX_LENGTH)
 
@@ -120,6 +121,8 @@ class SourceVersionRead(BaseModel):
     version_no: int
     # When this version's content was saved.
     updated_at: datetime
+    # The owner's note on the write that produced this version.
+    note: str | None
     # Events citing this version that the reader can see.
     event_citation_count: int
 

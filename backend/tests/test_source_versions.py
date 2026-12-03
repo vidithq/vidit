@@ -1291,6 +1291,10 @@ def test_a_source_publish_versions_the_picked_events_and_pins_the_others(db, mak
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["version_no"] == 2
+    assert [(v["version_no"], v["note"]) for v in patched.json()["versions"]] == [
+        (2, "Corrected the title of the clip"),
+        (1, None),
+    ]
     assert points_cache.get("points:stale") is None
 
     published_event = _event(picked["id"])
@@ -1726,6 +1730,36 @@ def test_a_deleted_case_keeps_another_analysts_source_as_their_standalone_source
 
     kept = _owned_by(db, src["id"])
     assert (kept.owner_id, kept.is_standalone) == (bob.id, True)
+
+
+def _version_notes(source_id: str, user) -> list[tuple[int, str | None]]:
+    return [(v["version_no"], v["note"]) for v in _source(source_id, user).json()["versions"]]
+
+
+def test_a_source_version_keeps_the_note_of_the_write_that_produced_it(db, make_user, conflict):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/45"}])
+    _publish(alice, conflict, [_attach(src)], title="Alice's event")
+
+    noted = _patch(src["id"], alice, title="Clip, corrected", version_note="Fixed the title")
+    assert noted.status_code == 200, noted.text
+    assert _version_notes(src["id"], alice) == [(2, "Fixed the title"), (1, None)]
+
+    # A write that creates no version stores no note.
+    assert _patch(src["id"], alice, is_graphic=True, version_note="Flagged").status_code == 200
+    assert _patch(src["id"], alice, title="Clip, corrected", version_note="Same").status_code == 200
+    assert _version_notes(src["id"], alice) == [(2, "Fixed the title"), (1, None)]
+
+    # A blank note is none, and the version it supersedes keeps its own.
+    assert _patch(src["id"], alice, title="Clip, recut", version_note="  ").status_code == 200
+    assert _version_notes(src["id"], alice) == [(3, None), (2, "Fixed the title"), (1, None)]
+
+    # A version an event form creates has no note.
+    later = _publish(alice, conflict, [_attach(src)], title="Alice's later event")
+    [stored] = later["sources"]
+    saved = _save(later, alice, conflict, [_stored_form(stored, title="Clip, from the form")])
+    assert saved.status_code == 200, saved.text
+    assert _version_notes(src["id"], alice)[:2] == [(4, None), (3, None)]
 
 
 def _version_notices(db, user) -> list[tuple[uuid.UUID | None, uuid.UUID | None]]:

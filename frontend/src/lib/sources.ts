@@ -768,7 +768,7 @@ export function sourceVersioned(source: Pick<StandaloneSourceDetail, "versions">
 }
 
 /** The version of the source on screen, as the version banner reads it: its owner wrote every
- *  version, on the date the version's content was saved. */
+ *  version, on the date the version's content was saved, with the note of that write. */
 export function sourceVersion(source: StandaloneSourceDetail): VersionEntry<null> {
   return {
     number: source.version_no,
@@ -776,7 +776,7 @@ export function sourceVersion(source: StandaloneSourceDetail): VersionEntry<null
     view: null,
     editor: source.owner,
     createdAt: source.updated_at,
-    note: null,
+    note: source.versions.find((version) => version.id === source.id)?.note ?? null,
     redacted: false,
     changed: null,
   };

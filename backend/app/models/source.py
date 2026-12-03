@@ -101,6 +101,9 @@ class Source(Base):
     # content change of a public source (``services/events/sources.keep_cited_version``).
     head_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
     version_no: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    # The owner's words about the write that produced this version; NULL when they left none or
+    # the version came from an event form or an OSA import.
+    version_note: Mapped[str | None] = mapped_column(Text)
     author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     note: Mapped[str | None] = mapped_column(Text)
     removed_at: Mapped[datetime | None]

@@ -54,7 +54,7 @@ function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSour
     can_delete: true,
     cited_events: [],
     cited_cases: [],
-    versions: [{ id: "src-1", version_no: 1, updated_at: "2026-05-09T08:00:00Z", event_citation_count: 0 }],
+    versions: [{ id: "src-1", version_no: 1, updated_at: "2026-05-09T08:00:00Z", note: null, event_citation_count: 0 }],
     next_version_no: 1,
     citing_events: [],
     ...overrides,
@@ -174,8 +174,8 @@ describe("SourcePage", () => {
     can_delete: false,
     updated_at: "2026-06-02T08:00:00Z",
     versions: [
-      { id: "src-head", version_no: 3, updated_at: "2026-07-02T08:00:00Z", event_citation_count: 0 },
-      { id: "src-1", version_no: 2, updated_at: "2026-06-02T08:00:00Z", event_citation_count: 1 },
+      { id: "src-head", version_no: 3, updated_at: "2026-07-02T08:00:00Z", note: null, event_citation_count: 0 },
+      { id: "src-1", version_no: 2, updated_at: "2026-06-02T08:00:00Z", note: null, event_citation_count: 1 },
     ],
   };
 
@@ -190,6 +190,24 @@ describe("SourcePage", () => {
     expect(link.parentElement).toHaveTextContent(
       "Version 2 of 3, edited by ana on 2 Jun 2026. View the current version.",
     );
+  });
+
+  it("shows the note of the write that produced the version in its banner", () => {
+    useAuth.mockReturnValue(signedOut());
+    const versions = SUPERSEDED.versions.map((version) =>
+      version.version_no === 2 ? { ...version, note: "Recut the clip" } : version,
+    );
+    useApiResource.mockReturnValue({
+      data: detail({ ...SUPERSEDED, versions }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    expect(
+      screen.getByRole("link", { name: "View the current version" }).parentElement,
+    ).toHaveTextContent(/View the current version\.Recut the clip$/);
   });
 
   it("offers only the version selector on a superseded version, to its owner and to an admin", () => {
@@ -262,8 +280,8 @@ describe("SourcePage", () => {
       data: detail({
         version_no: 4,
         versions: [
-          { id: "src-1", version_no: 4, updated_at: "2026-07-02T08:00:00Z", event_citation_count: 0 },
-          { id: "src-v2", version_no: 2, updated_at: "2026-06-02T08:00:00Z", event_citation_count: 1 },
+          { id: "src-1", version_no: 4, updated_at: "2026-07-02T08:00:00Z", note: null, event_citation_count: 0 },
+          { id: "src-v2", version_no: 2, updated_at: "2026-06-02T08:00:00Z", note: null, event_citation_count: 1 },
         ],
       }),
       error: null,
@@ -291,8 +309,8 @@ describe("SourcePage", () => {
         can_edit: false,
         can_delete: false,
         versions: [
-          { id: "src-head", version_no: 3, updated_at: "2026-07-02T08:00:00Z", event_citation_count: 0 },
-          { id: "src-1", version_no: 2, updated_at: "2026-06-02T08:00:00Z", event_citation_count: 1 },
+          { id: "src-head", version_no: 3, updated_at: "2026-07-02T08:00:00Z", note: null, event_citation_count: 0 },
+          { id: "src-1", version_no: 2, updated_at: "2026-06-02T08:00:00Z", note: null, event_citation_count: 1 },
         ],
       }),
       error: null,

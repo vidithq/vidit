@@ -449,6 +449,7 @@ def keep_cited_version(
     was_public: bool,
     actor_id: uuid.UUID,
     moving_event_ids: Collection[uuid.UUID] = (),
+    note: str | None = None,
 ) -> None:
     """Close a write by ``actor_id`` to ``head`` that started from ``before``
     (:func:`read_content`).
@@ -460,7 +461,8 @@ def keep_cited_version(
     notifies the other analysts whose published events cite an earlier one.
 
     ``moving_event_ids`` are the events this write moves to the new content, each of which files
-    its own event version.
+    its own event version. ``note`` is the version note of the new version; the superseded
+    version keeps the note it had.
     """
     if read_content(head) == before:
         return
@@ -499,6 +501,7 @@ def keep_cited_version(
         id=uuid.uuid4(),
         head_id=head.id,
         version_no=head.version_no,
+        version_note=head.version_note,
         owner_id=head.owner_id,
         is_graphic=head.is_graphic,
         hidden_at=head.hidden_at,
@@ -520,6 +523,7 @@ def keep_cited_version(
     for event in pinned:
         db.expire(event, ["event_sources", "sources"])
     head.version_no += 1
+    head.version_note = note
     notifications.notify_source_version_published(db, head=head, actor_id=actor_id)
 
 
