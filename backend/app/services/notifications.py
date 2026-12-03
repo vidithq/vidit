@@ -95,6 +95,7 @@ def emit_many(
     actor_id: uuid.UUID | None = None,
     organization_name: str | None = None,
     approval: EventApproval | None = None,
+    source_version_no: int | None = None,
 ) -> None:
     """Stage ``Notification`` and eligible ``NotificationDelivery`` rows in batched queries."""
     kept = [t for t in targets if t.recipient_id != actor_id]
@@ -113,6 +114,7 @@ def emit_many(
             event_id=target.event_id,
             organization_id=target.organization_id,
             source_id=target.source_id,
+            source_version_no=source_version_no,
             organization_name=organization_name,
             approval=approval,
         )
@@ -416,8 +418,8 @@ def notify_re_approve_requested(
 
 def notify_source_version_published(db: Session, *, head: Source, actor_id: uuid.UUID) -> None:
     """Tell each analyst whose published event cites an earlier version of ``head`` that
-    ``actor_id`` published a new one: one row per analyst, however many of their events cite
-    it."""
+    ``actor_id`` published its version ``head.version_no``: one row per analyst, however many
+    of their events cite it."""
     owner_ids = db.scalars(
         select(Event.owner_id)
         .join(EventSource, EventSource.event_id == Event.id)
@@ -433,6 +435,7 @@ def notify_source_version_published(db: Session, *, head: Source, actor_id: uuid
             for owner_id in sorted(owner_ids)
         ],
         actor_id=actor_id,
+        source_version_no=head.version_no,
     )
 
 
@@ -572,7 +575,11 @@ def build_read(
         actor=AuthorRef.model_validate(row.actor) if row.actor is not None else None,
         event=NotificationEventRef.model_validate(row.event) if row.event is not None else None,
         source=(
-            NotificationSourceRef.model_validate(row.source) if row.source is not None else None
+            NotificationSourceRef(
+                id=row.source.id, title=row.source.title, version_no=row.source_version_no
+            )
+            if row.source is not None and row.source_version_no is not None
+            else None
         ),
         organization=(
             OrganizationRef.model_validate(row.organization)

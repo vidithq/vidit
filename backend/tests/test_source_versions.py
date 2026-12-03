@@ -1772,12 +1772,12 @@ def test_a_new_version_tells_each_other_citing_analyst_once(db, make_user, confl
         (
             "source_version_published",
             alice.username,
-            {"id": src["id"], "title": "Clip, corrected again"},
+            {"id": src["id"], "title": "Clip, corrected again", "version_no": 3},
         ),
         (
             "source_version_published",
             alice.username,
-            {"id": src["id"], "title": "Clip, corrected again"},
+            {"id": src["id"], "title": "Clip, corrected again", "version_no": 2},
         ),
     ]
 
@@ -1846,8 +1846,8 @@ def test_a_new_version_emails_only_an_analyst_who_turned_it_on(
     assert notification_delivery.drain(db) == 1
     [message] = sent_emails
     assert message.to == bob.email
-    assert message.subject == f"{alice.username} published a new version of a source you cite"
-    assert "“Clip2”" in message.text
+    assert message.subject == f"{alice.username} published version 2 of a source you cite"
+    assert "published version 2 of the source “Clip2”" in message.text
     assert f"/sources/{src['id']}" in message.text
 
 

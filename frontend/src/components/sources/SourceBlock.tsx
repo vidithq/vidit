@@ -174,7 +174,7 @@ export function sourceVersionPills(source: Source): ReactNode {
     <>
       <Pill tone="neutral">Version {source.version_no}</Pill>
       <Link href={sourceHref(source.head_id)} className="inline-flex rounded-full">
-        <Pill tone="warning">Version {source.current_version_no} available</Pill>
+        <Pill tone="warning">Version {source.current_version_no} is current</Pill>
       </Link>
     </>
   );

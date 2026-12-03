@@ -208,7 +208,7 @@ export function describeNotification(n: Notification): { text: string; href: str
       };
     case "source_version_published":
       return {
-        text: `${actor} published a new version of a source you cite${n.source?.title ? `: ${n.source.title}` : ""}`,
+        text: `${actor} published ${n.source ? `version ${n.source.version_no}` : "a new version"} of a source you cite${n.source?.title ? `: ${n.source.title}` : ""}`,
         href: n.source ? sourceHref(n.source.id) : "/notifications",
       };
   }

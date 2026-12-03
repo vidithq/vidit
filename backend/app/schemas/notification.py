@@ -23,8 +23,8 @@ class NotificationEventRef(BaseModel):
 class NotificationSourceRef(BaseModel):
     id: uuid.UUID
     title: str
-
-    model_config = ConfigDict(from_attributes=True)
+    # The version the row is about, not the source's latest.
+    version_no: int
 
 
 class NotificationRead(BaseModel):

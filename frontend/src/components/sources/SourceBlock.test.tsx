@@ -388,7 +388,7 @@ describe("sourceVersionPills", () => {
     render(<>{sourceVersionPills(source({ head_id: "head", version_no: 1, current_version_no: 3 }))}</>);
 
     expect(screen.getByText("Version 1")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Version 3 available" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Version 3 is current" })).toHaveAttribute(
       "href",
       "/sources/head",
     );

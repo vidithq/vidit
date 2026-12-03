@@ -305,11 +305,11 @@ def _approval_request_declined(n: Notification) -> _Copy:
 
 
 def _source_version_published(n: Notification) -> _Copy:
-    actor, title = n.actor.username, n.source.title.strip()
+    actor, title, version = n.actor.username, n.source.title.strip(), n.source_version_no
     named = f" “{title}”" if title else ""
     return _Copy(
-        title=f"{actor} published a new version of a source you cite",
-        text=f"{actor} published a new version of the source{named}. Your published "
+        title=f"{actor} published version {version} of a source you cite",
+        text=f"{actor} published version {version} of the source{named}. Your published "
         "geolocations that cite it keep the version they cite. To show the new version on one, "
         "open its edit form and use the current version of the source.",
         action="View the source",

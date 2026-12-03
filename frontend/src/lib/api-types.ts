@@ -4631,6 +4631,8 @@ export interface components {
             id: string;
             /** Title */
             title: string;
+            /** Version No */
+            version_no: number;
         };
         /** NotificationUnreadCount */
         NotificationUnreadCount: {

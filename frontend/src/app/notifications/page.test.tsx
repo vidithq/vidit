@@ -224,18 +224,18 @@ describe("NotificationsPage", () => {
       ...follower,
       id: "n11",
       kind: "source_version_published",
-      source: { id: "s3", title: "Drone clip" },
+      source: { id: "s3", title: "Drone clip", version_no: 4 },
     };
-    serve([versioned, { ...versioned, id: "n12", source: { id: "s4", title: "" } }]);
+    serve([versioned, { ...versioned, id: "n12", source: { id: "s4", title: "", version_no: 2 } }]);
     render(<NotificationsPage />);
 
     const named = await screen.findByRole("link", {
-      name: /cy published a new version of a source you cite: Drone clip/,
+      name: /cy published version 4 of a source you cite: Drone clip/,
     });
     expect(named).toHaveAttribute("href", "/sources/s3");
     expect(named).toHaveTextContent(/New source version · /);
     expect(
-      screen.getByRole("link", { name: /cy published a new version of a source you cite$/ }),
+      screen.getByRole("link", { name: /cy published version 2 of a source you cite$/ }),
     ).toHaveAttribute("href", "/sources/s4");
   });
 

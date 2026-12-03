@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Literal, get_args
 
 from sqlalchemy import (
+    CheckConstraint,
     ForeignKey,
     Index,
     Integer,
@@ -86,6 +87,8 @@ class Notification(Base):
     source_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sources.id", ondelete="CASCADE")
     )
+    # The version of ``source_id`` the row is about, which the head moves past.
+    source_version_no: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[CreatedAt]
     read_at: Mapped[datetime | None]
 
@@ -97,6 +100,10 @@ class Notification(Base):
 
     __table_args__ = (
         literal_check("kind", NotificationKind, "ck_notifications_kind_valid"),
+        CheckConstraint(
+            "(source_id IS NULL) = (source_version_no IS NULL)",
+            name="ck_notifications_source_version",
+        ),
         Index("ix_notifications_user_created_at", "user_id", "created_at", "id"),
         Index(
             "ix_notifications_user_unread",
