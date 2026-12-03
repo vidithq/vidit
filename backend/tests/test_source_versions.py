@@ -4,8 +4,10 @@ keeps the content it cites."""
 from __future__ import annotations
 
 import io
+import time
 import uuid
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -1073,6 +1075,26 @@ def test_duplicate_creates_an_owned_source_from_the_version_read(db, make_user, 
     head = client.post(f"/api/v1/sources/{src['id']}/duplicate", headers=login_as(client, bob))
     client.cookies.clear()
     assert head.json()["title"] == "Alice clip, corrected"
+
+
+def test_a_duplicate_waits_for_a_delete_of_its_original_and_then_finds_it_gone(db, make_user):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/versions/46"}])
+    headers = login_as(client, bob)
+
+    with ThreadPoolExecutor(max_workers=1) as pool, engine.connect() as holder:
+        with holder.begin():
+            holder.execute(text("DELETE FROM sources WHERE id = :id"), {"id": src["id"]})
+            pending = pool.submit(
+                client.post, f"/api/v1/sources/{src['id']}/duplicate", headers=headers
+            )
+            time.sleep(0.5)
+            assert not pending.done()
+        resp = pending.result()
+    client.cookies.clear()
+    assert (resp.status_code, error_code(resp)) == (404, "standalone_source_not_found")
+    assert db.query(Media).filter(Media.storage_url == src["media"]["storage_url"]).count() == 0
 
 
 def test_duplicate_refuses_the_owner_a_reader_who_cannot_see_it_and_a_visitor(db, make_user):

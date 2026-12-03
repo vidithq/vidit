@@ -486,7 +486,15 @@ def get_source_detail(
 def duplicate_source(db: Session, *, source_id: uuid.UUID, user: User) -> StandaloneSourceDetail:
     """Create a standalone source ``user`` owns holding the content of the version ``source_id``
     names, its file a new row on the same stored object. ``copied_from_source_id`` names the
-    head of the original."""
+    head of the original.
+
+    ``FOR SHARE`` holds the row copied until the commit, so a concurrent delete or file change
+    sweeps after this write names the stored object, as :func:`uploads.spend_upload` does."""
+    if (
+        db.scalar(select(Source.id).where(Source.id == source_id).with_for_update(read=True))
+        is None
+    ):
+        raise StandaloneSourceNotFoundError("Source not found")
     source = _readable_source(db, source_id=source_id, viewer=user)
     if source.hidden_at is not None:
         raise StandaloneSourceNotFoundError("Source not found")
