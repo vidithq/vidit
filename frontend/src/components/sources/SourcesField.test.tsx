@@ -469,7 +469,12 @@ describe("SourcesField with a source pinned to an earlier version", () => {
     const first = withUrl("https://t.me/channel/1");
     render(<Host initial={[first, sourceDraftFrom(pinned)]} currentUsername={OWNER.username} />);
 
-    expect(screen.getByText("This event cites version 1. Version 2 is current.")).toBeInTheDocument();
+    const current = screen.getByRole("link", { name: "View the current version" });
+    expect(current.parentElement).toHaveTextContent(
+      "This event cites version 1, which cannot be edited. View the current version.",
+    );
+    expect(current).toHaveAttribute("href", "/sources/head");
+    expect(current).toHaveAttribute("target", "_blank");
     expect(screen.queryByRole("textbox", { name: "Source 2 title" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Use version 2" }));
@@ -530,12 +535,17 @@ describe("SourcesField with another analyst's source", () => {
     expect(screen.queryByText("Only bob edits this source.")).toBeNull();
   });
 
-  it("duplicates the earlier version an event cites, as it reads", async () => {
+  it("puts an earlier version of another analyst's source in one callout, and duplicates it as it reads", async () => {
     duplicateMock.mockResolvedValue(detail());
     const pinned = { ...cited, id: "s-bob-v1", head_id: "s-bob", current_version_no: 2 };
     render(<Host initial={[sourceDraftFrom(pinned)]} currentUsername={OWNER.username} />);
 
-    expect(screen.getByText("This event cites version 1. Version 2 is current.")).toBeInTheDocument();
+    const current = screen.getByRole("link", { name: "View the current version" });
+    expect(current.closest("div")).toHaveTextContent(
+      "This event cites version 1 of a source only bob edits. View the current version." +
+        "Use version 2Duplicate to my sources",
+    );
+    expect(screen.queryByText("Only bob edits this source.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Duplicate to my sources" }));
 
     await waitFor(() => expect(seen.current[0].sourceId).toBe("dup"));

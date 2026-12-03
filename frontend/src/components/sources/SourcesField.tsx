@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import Link from "next/link";
 import { MoveLeft, MoveRight } from "lucide-react";
 
 import { SourceBlock } from "@/components/sources/SourceBlock";
@@ -14,6 +15,7 @@ import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { TEXT_LINK } from "@/components/ui/styles";
 import type { HorizontalScrollerHandle } from "@/components/ui/HorizontalScroller";
 import { isSnapshotUrl, SNAPSHOT_HINT } from "@/components/sources/ArchivedCopies";
 import { useOptionalAuth } from "@/contexts/AuthContext";
@@ -52,6 +54,7 @@ import {
   type Upload,
 } from "@/lib/sources";
 import { safeHostname } from "@/lib/format";
+import { sourceHref } from "@/lib/routes";
 import { gifSplitFrames } from "@/lib/proofImages";
 import type { Tag } from "@/types";
 import { FieldError } from "@/components/ui/ErrorNotice";
@@ -455,39 +458,52 @@ function ReadOnlySource({
     onSuccess: onDuplicate,
   });
   const name = sourceName(index);
+  const owner = source.owner?.username ?? "its owner";
+  const reason = !source.head_id
+    ? `Only ${owner} edits this source.`
+    : foreign
+      ? `This event cites version ${source.version_no} of a source only ${owner} edits.`
+      : `This event cites version ${source.version_no}, which cannot be edited.`;
   return (
     <div className="space-y-2">
-      {source.head_id && (
-        <Callout className="space-y-2">
-          <p>
-            This event cites version {source.version_no}. Version {source.current_version_no} is
-            current.
-          </p>
-          <Button
-            action="continue"
-            variant="secondary"
-            disabled={current.loading}
-            onClick={() => void current.run()}
-          >
-            Use version {source.current_version_no}
-          </Button>
-          {current.error && <FieldError alert>{current.error}</FieldError>}
-        </Callout>
-      )}
-      {foreign && (
-        <Callout className="space-y-2">
-          <p>Only {source.owner?.username ?? "its owner"} edits this source.</p>
-          <Button
-            action="duplicate"
-            variant="secondary"
-            disabled={duplicate.loading}
-            onClick={() => void duplicate.run()}
-          >
-            Duplicate to my sources
-          </Button>
-          {duplicate.error && <FieldError alert>{duplicate.error}</FieldError>}
-        </Callout>
-      )}
+      <Callout className="space-y-2">
+        <p>
+          {reason}
+          {source.head_id && (
+            <>
+              {" "}
+              <Link href={sourceHref(source.head_id)} target="_blank" className={TEXT_LINK}>
+                View the current version
+              </Link>
+              .
+            </>
+          )}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {source.head_id && (
+            <Button
+              action="continue"
+              variant="secondary"
+              disabled={current.loading}
+              onClick={() => void current.run()}
+            >
+              Use version {source.current_version_no}
+            </Button>
+          )}
+          {foreign && (
+            <Button
+              action="duplicate"
+              variant="secondary"
+              disabled={duplicate.loading}
+              onClick={() => void duplicate.run()}
+            >
+              Duplicate to my sources
+            </Button>
+          )}
+        </div>
+        {current.error && <FieldError alert>{current.error}</FieldError>}
+        {duplicate.error && <FieldError alert>{duplicate.error}</FieldError>}
+      </Callout>
       <SourceBlock
         source={source}
         index={index}
