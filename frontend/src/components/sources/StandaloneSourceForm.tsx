@@ -17,6 +17,7 @@ import { SourceEditor } from "@/components/sources/SourceEditor";
 import { sourcesBlockWrite, sourceDraftUpdaters } from "@/components/sources/SourcesField";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { CountBadge } from "@/components/ui/CountBadge";
 import { Dialog } from "@/components/ui/Dialog";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
@@ -29,6 +30,7 @@ import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { missingSummary } from "@/lib/eventMeta";
 import { countLabel, formatDate } from "@/lib/format";
 import { profileHref, sourceHref, submitHref } from "@/lib/routes";
 import {
@@ -221,6 +223,9 @@ export function StandaloneSourceForm({
     }
     void save.run();
   };
+
+  const noteMissing =
+    publishing && publishing.note.trim() === "" ? [{ label: "Version note" }] : [];
 
   const publishWithEvents = () => {
     if (!publishing || publishing.picked.length === 0) return;
@@ -441,9 +446,10 @@ export function StandaloneSourceForm({
               note={publishing.note}
               setNote={(note) => setPublishing({ ...publishing, note, noteMissing: false })}
               onPublish={publishWithEvents}
+              concept="source_version_note"
             />
             {publishing.noteMissing && <FieldError alert>Add a version note.</FieldError>}
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2 max-sm:flex-col max-sm:items-end">
               <Button action="cancel" variant="ghost" onClick={() => setPublishing(null)}>
                 Cancel
               </Button>
@@ -457,14 +463,21 @@ export function StandaloneSourceForm({
               >
                 Publish source only
               </Button>
-              <Button
-                action="publish"
-                variant="primary"
-                disabled={publishing.picked.length === 0}
-                onClick={publishWithEvents}
-              >
-                Publish source and {countLabel(publishing.picked.length, "event")}
-              </Button>
+              {publishing.picked.length > 0 && (
+                <CountBadge count={noteMissing.length} label={missingSummary(noteMissing)}>
+                  {(describedBy) => (
+                    <Button
+                      action="publish"
+                      variant="primary"
+                      aria-describedby={describedBy}
+                      className={cn(noteMissing.length > 0 && "opacity-60")}
+                      onClick={publishWithEvents}
+                    >
+                      Publish source and {countLabel(publishing.picked.length, "event")}
+                    </Button>
+                  )}
+                </CountBadge>
+              )}
             </div>
           </Dialog>
         )}

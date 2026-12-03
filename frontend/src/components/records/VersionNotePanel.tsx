@@ -3,25 +3,28 @@ import { CharCounter } from "@/components/ui/CharCounter";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { Input } from "@/components/ui/Input";
 import { VERSION_NOTE_MAX_LEN } from "@/lib/api-constants";
+import type { Concept } from "@/lib/fieldHelp";
 
 export function VersionNotePanel({
   note,
   setNote,
   publishLabel,
   onPublish,
+  concept = "version_note",
 }: {
   note: string;
   setNote: (note: string) => void;
   /** Omitted when the caller holds the publish buttons; Enter still publishes. */
   publishLabel?: string;
   onPublish: () => void;
+  concept?: Concept;
 }) {
   return (
     <>
       <div className="space-y-1.5 px-1">
         <FieldLabel
           label="Version note"
-          concept="version_note"
+          concept={concept}
           htmlFor="version_note"
           trailing={<CharCounter length={note.length} max={VERSION_NOTE_MAX_LEN} />}
         />

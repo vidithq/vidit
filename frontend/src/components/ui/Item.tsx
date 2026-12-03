@@ -258,10 +258,10 @@ function DetailLine({
   return (
     <div className={cn(META_LINE, "flex-wrap gap-x-1.5 gap-y-0.5 [overflow-wrap:anywhere]")}>
       {parts.map((part, i) => (
-        <Fragment key={i}>
+        <span key={i} className="inline-flex min-w-0 max-w-full items-center gap-x-1.5">
           {i > 0 && <span aria-hidden="true">·</span>}
-          <span className="inline-flex min-w-0 max-w-full items-center">{part}</span>
-        </Fragment>
+          {part}
+        </span>
       ))}
     </div>
   );

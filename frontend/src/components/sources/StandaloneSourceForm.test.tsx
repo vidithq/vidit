@@ -243,6 +243,7 @@ describe("StandaloneSourceForm", () => {
       expect(within(dialog).getByText(/Approved by 2/)).toBeInTheDocument();
       expect(within(dialog).getByText(/Cites version 1/)).toBeInTheDocument();
       fireEvent.click(within(dialog).getByRole("switch", { name: "Include Fire at the port" }));
+      expect(within(dialog).getByRole("button", { name: "1 missing: Version note" })).toBeInTheDocument();
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Publish source and 1 event" }));
       expect(within(dialog).getByText("Add a version note.")).toBeInTheDocument();
@@ -250,6 +251,7 @@ describe("StandaloneSourceForm", () => {
       fireEvent.change(within(dialog).getByLabelText("Version note"), {
         target: { value: "Fixed the title" },
       });
+      expect(within(dialog).queryByRole("button", { name: /missing/ })).toBeNull();
       fireEvent.click(within(dialog).getByRole("button", { name: "Publish source and 1 event" }));
 
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
@@ -270,7 +272,7 @@ describe("StandaloneSourceForm", () => {
       expect(within(dialog).getByRole("switch", { name: "Include Fire at the port" })).not.toBeChecked();
     });
 
-    it("publishes the source only, and disables the events button once none is picked", async () => {
+    it("publishes the source only, and drops the events button once none is picked", async () => {
       render(<StandaloneSourceForm mode="edit" initial={CITED} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
       fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
@@ -278,9 +280,7 @@ describe("StandaloneSourceForm", () => {
       const dialog = screen.getByRole("dialog");
       fireEvent.click(within(dialog).getByRole("switch", { name: "Include Strike on the depot" }));
       fireEvent.click(within(dialog).getByRole("switch", { name: "Include Fire at the port" }));
-      expect(
-        within(dialog).getByRole("button", { name: "Publish source and 0 events" }),
-      ).toBeDisabled();
+      expect(within(dialog).queryByRole("button", { name: /Publish source and/ })).toBeNull();
       fireEvent.click(within(dialog).getByRole("button", { name: "Publish source only" }));
 
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));

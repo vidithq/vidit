@@ -124,6 +124,10 @@ export const FIELD_HELP = {
     text: "Optional. One line on what you changed and why, kept with the version this edit replaces so a reader can follow the correction.",
     label: "What is the version note?",
   },
+  source_version_note: {
+    text: "Required when you include events. One line on what you changed and why, kept with the new version of each event you include.",
+    label: "What is the version note?",
+  },
   geolocators: {
     text: "An invited analyst is credited once they accept. Editing and closing stay with the owner. Invites, withdrawals and removals apply right away and do not create a new version.",
     label: "How does shared credit work?",
