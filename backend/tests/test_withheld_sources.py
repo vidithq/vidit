@@ -504,3 +504,67 @@ def test_an_edit_that_leaves_only_withheld_evidence_is_refused(db, make_user, co
     refused = _save(event, bob, conflict, [_stored_form(lead)])
     assert (refused.status_code, error_code(refused)) == (400, "source_file_required")
     assert len(_citations(db, event["id"])) == 3
+
+
+def _snapshot_titles(event_id: str, reader) -> list[list[str]]:
+    items = _get(f"/events/{event_id}/versions", reader).json()["items"]
+    return [[s["title"] for s in item["snapshot"]["sources"]] for item in items]
+
+
+def test_a_version_filed_before_a_content_edit_hides_the_withheld_source(db, make_user, conflict):
+    bob = make_user("wthbob")
+    admin = make_user("wthadmin", is_admin=True)
+    event = _publish(
+        bob,
+        conflict,
+        [
+            _inline(bob, "Old clip", "https://t.me/wth/30"),
+            _inline(bob, "Kept", "https://t.me/wth/31", "indirect"),
+        ],
+    )
+    edited, kept = event["sources"]
+    saved = _save(
+        event,
+        bob,
+        conflict,
+        [
+            _stored_form(
+                edited,
+                title="New clip",
+                links=[{"url": "https://t.me/wth/32"}],
+                media_id=None,
+                upload_id=stage_file(bob),
+            ),
+            _stored_form(kept),
+        ],
+    )
+    assert saved.status_code == 200, saved.text
+    assert _superseded(db, edited["id"]) == []
+    _report_and_withhold(edited["id"], admin)
+
+    for reader in (None, bob):
+        assert _snapshot_titles(event["id"], reader) == [["Kept"]]
+    assert _snapshot_titles(event["id"], admin) == [["Old clip", "Kept"]]
+
+
+def test_another_analysts_source_on_the_same_file_stays_in_their_history(db, make_user, conflict):
+    alice = make_user("wthalice")
+    carol = make_user("wthcarol")
+    admin = make_user("wthadmin", is_admin=True)
+    original = _create_source(alice, title="Alice clip", links=[{"url": "https://t.me/wth/33"}])
+    resp = client.post(
+        f"/api/v1/sources/{original['id']}/duplicate", headers=login_as(client, carol)
+    )
+    client.cookies.clear()
+    assert resp.status_code == 201, resp.text
+    duplicate = resp.json()
+    assert duplicate["media"]["storage_url"] == original["media"]["storage_url"]
+    event = _publish(carol, conflict, [_attach(duplicate)])
+    saved = _save(
+        event, carol, conflict, [_stored_form(event["sources"][0])], title="Carol's, corrected"
+    )
+    assert saved.status_code == 200, saved.text
+
+    _report_and_withhold(original["id"], admin)
+
+    assert _snapshot_titles(event["id"], carol) == [["Alice clip"]]

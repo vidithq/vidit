@@ -33,6 +33,7 @@ from app.schemas.event import (
     EventListSort,
     EventRead,
     EventSnapshotRead,
+    EventSnapshotSourceRead,
     EventVersionRead,
     PaginatedEventDetails,
     PossibleDuplicateRead,
@@ -170,15 +171,39 @@ def build_version_read(row: EventVersion) -> EventVersionRead:
 def build_version_reads(
     db: Session, rows: list[EventVersion], *, viewer: User | None
 ) -> list[EventVersionRead]:
-    """:func:`build_version_read` for ``viewer``. A snapshot names no source row, so a source
-    that shares a file or a link with a withheld source is left out for a reader who is not an
-    admin."""
+    """:func:`build_version_read` for ``viewer``: a reader who is not an admin reads no snapshot
+    entry of a withheld source. An entry names the head of its source by ``source_id``; an entry
+    filed without one, or whose head was since deleted or merged, is matched by the file and the
+    links of each withheld source."""
     reads = [build_version_read(row) for row in rows]
     if viewer is not None and viewer.is_admin:
         return reads
-    entries = [entry for read in reads for entry in read.snapshot.sources]
-    files = {entry.media.storage_url for entry in entries if entry.media is not None}
-    urls = {link.url for entry in entries for link in entry.links}
+    named: list[list[tuple[EventSnapshotSourceRead, uuid.UUID | None]]] = []
+    for row, read in zip(rows, reads, strict=True):
+        raw = (row.snapshot or {}).get("sources") or []
+        named.append(
+            [
+                (entry, uuid.UUID(stored["source_id"]) if stored.get("source_id") else None)
+                for entry, stored in zip(read.snapshot.sources, raw, strict=True)
+            ]
+        )
+    pairs = [pair for entries in named for pair in entries]
+    hidden_by_id = dict(
+        db.execute(
+            select(Source.id, Source.hidden_at.is_not(None)).where(
+                Source.id.in_({source_id for _, source_id in pairs if source_id is not None})
+            )
+        )
+        .tuples()
+        .all()
+    )
+    named = [
+        [(entry, source_id if source_id in hidden_by_id else None) for entry, source_id in entries]
+        for entries in named
+    ]
+    unnamed = [entry for entries in named for entry, source_id in entries if source_id is None]
+    files = {entry.media.storage_url for entry in unnamed if entry.media is not None}
+    urls = {link.url for entry in unnamed for link in entry.links}
     withheld_files = set(
         db.scalars(
             select(Media.storage_url)
@@ -193,12 +218,17 @@ def build_version_reads(
             .where(SourceLink.url.in_(urls), Source.hidden_at.is_not(None))
         )
     )
-    for read in reads:
+
+    def withheld(entry: EventSnapshotSourceRead, source_id: uuid.UUID | None) -> bool:
+        if source_id is not None:
+            return hidden_by_id[source_id]
+        return (entry.media is not None and entry.media.storage_url in withheld_files) or any(
+            link.url in withheld_urls for link in entry.links
+        )
+
+    for read, entries in zip(reads, named, strict=True):
         read.snapshot.sources = [
-            entry
-            for entry in read.snapshot.sources
-            if (entry.media is None or entry.media.storage_url not in withheld_files)
-            and not any(link.url in withheld_urls for link in entry.links)
+            entry for entry, source_id in entries if not withheld(entry, source_id)
         ]
     return reads
 
