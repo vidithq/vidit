@@ -6,8 +6,8 @@ newly displayed staged proof upload owned by the caller into a ``media`` row on 
 deletes its ``uploads`` row; any other URL on this storage layer must already belong to the
 event.
 
-Several ``media`` rows may name one stored object (a source added to another event is copied
-by row, not by object), so a write never deletes an object outright: :func:`sweep_unreferenced`
+Several ``media`` rows may name one stored object (a version or a duplicate of a source reuses
+its file), so a write never deletes an object outright: :func:`sweep_unreferenced`
 deletes the ones no ``media`` row and no readable version still names, after the commit.
 """
 
@@ -106,8 +106,8 @@ def _object_keys(obj: StoredObject) -> list[str]:
 def unreferenced(db: Session, urls: Iterable[str]) -> set[str]:
     """The URLs among ``urls`` that no ``media`` row and no readable version's source names.
 
-    Read after the commit that dropped the rows, so a copy on another event, or a version
-    that still renders the file, keeps the object.
+    Read after the commit that dropped the rows, so another source that names the file, or a
+    version that still renders it, keeps the object.
     """
     candidates = set(urls)
     if not candidates:
