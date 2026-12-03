@@ -93,7 +93,7 @@ class Source(Base):
     is_standalone: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
-    copied_from_source_id: Mapped[uuid.UUID | None] = mapped_column(
+    duplicated_from_source_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sources.id", ondelete="SET NULL")
     )
     # NULL on a head, the row that holds the latest content. Set on a superseded version, which
@@ -171,9 +171,9 @@ class Source(Base):
         Index("ix_sources_author_id", "author_id", postgresql_where=text("author_id IS NOT NULL")),
         Index("ix_sources_owner_id", "owner_id", postgresql_where=text("owner_id IS NOT NULL")),
         Index(
-            "ix_sources_copied_from_source_id",
-            "copied_from_source_id",
-            postgresql_where=text("copied_from_source_id IS NOT NULL"),
+            "ix_sources_duplicated_from_source_id",
+            "duplicated_from_source_id",
+            postgresql_where=text("duplicated_from_source_id IS NOT NULL"),
         ),
         Index("ix_sources_head_id", "head_id", postgresql_where=text("head_id IS NOT NULL")),
         Index(

@@ -15,8 +15,8 @@ from app.models.source import EventSource, Source, SourceLink
 from app.models.upload import Upload
 from app.services.evidence_intake import unreferenced
 from app.services.source_merge import (
-    SKIP_COPY_OSA_ID,
     SKIP_DIFFERS,
+    SKIP_DUPLICATE_OSA_ID,
     SKIP_EARLIER_VERSION,
     SKIP_GRAPHIC,
     SKIP_ORIGINAL_DELETED,
@@ -315,13 +315,13 @@ def _original(db, owner, link: str, **columns) -> Source:
     return row
 
 
-def _copy(original: Source, owner, *, url: str | None = None, **columns) -> Source:
+def _duplicate(original: Source, owner, *, url: str | None = None, **columns) -> Source:
     """A duplicate ``owner`` holds of ``original``: its content, on the same stored object."""
     assert original.media is not None
     columns.setdefault("title", original.title)
     return Source(
         owner_id=owner.id,
-        copied_from_source_id=original.id,
+        duplicated_from_source_id=original.id,
         created_at=_START + timedelta(minutes=5),
         links=[SourceLink(url=link.url, posted_at=link.posted_at) for link in original.links],
         media=Media(
@@ -333,27 +333,27 @@ def _copy(original: Source, owner, *, url: str | None = None, **columns) -> Sour
     )
 
 
-def test_an_identical_copy_becomes_a_citation_of_its_original(db, make_user):
+def test_an_identical_duplicate_becomes_a_citation_of_its_original(db, make_user):
     alice, bob = make_user(), make_user()
     original = _original(db, alice, "https://x.com/a/status/41")
-    copy = _copy(original, bob, is_standalone=True)
+    duplicate = _duplicate(original, bob, is_standalone=True)
     other = _row(bob, sha=fake_sha256(), link="https://x.com/b/status/2", title="Bob map")
-    geo = _cite(db, bob, other, copy, role="indirect")
+    geo = _cite(db, bob, other, duplicate, role="indirect")
     case = make_case(db, owner=bob)
-    db.add(CaseSource(case_id=case.id, source_id=copy.id, position=2))
+    db.add(CaseSource(case_id=case.id, source_id=duplicate.id, position=2))
     db.commit()
-    copy_id, original_id, case_id = copy.id, original.id, case.id
+    duplicate_id, original_id, case_id = duplicate.id, original.id, case.id
 
     report = merge_owner_sources(db, bob.id, apply=False)
 
-    assert (report.copies_cited, report.citations_moved) == (1, 2)
-    assert _exists(db, copy_id)
-    assert _links(db, geo.id) == [(other.id, "indirect", 0), (copy_id, "indirect", 1)]
+    assert (report.duplicates_cited, report.citations_moved) == (1, 2)
+    assert _exists(db, duplicate_id)
+    assert _links(db, geo.id) == [(other.id, "indirect", 0), (duplicate_id, "indirect", 1)]
 
     applied = merge_owner_sources(db, bob.id, apply=True)
 
-    assert (applied.copies_cited, applied.copies_skipped) == (1, [])
-    assert not _exists(db, copy_id)
+    assert (applied.duplicates_cited, applied.duplicates_skipped) == (1, [])
+    assert not _exists(db, duplicate_id)
     assert _links(db, geo.id) == [(other.id, "indirect", 0), (original_id, "indirect", 1)]
     [shelved] = db.query(CaseSource).filter(CaseSource.case_id == case_id).all()
     assert (shelved.source_id, shelved.position) == (original_id, 2)
@@ -362,29 +362,29 @@ def test_an_identical_copy_becomes_a_citation_of_its_original(db, make_user):
     assert _exists(db, original_id)
 
     again = merge_owner_sources(db, bob.id, apply=True)
-    assert (again.copies_cited, again.copies_skipped, again.citations_moved) == (0, [], 0)
+    assert (again.duplicates_cited, again.duplicates_skipped, again.citations_moved) == (0, [], 0)
 
 
-def test_an_event_citing_the_copy_and_its_original_keeps_one_link(db, make_user):
+def test_an_event_citing_the_duplicate_and_its_original_keeps_one_link(db, make_user):
     alice, bob = make_user(), make_user()
     original = _original(db, alice, "https://x.com/a/status/42")
-    copy = _copy(original, bob)
-    geo = _cite(db, bob, copy, original)
+    duplicate = _duplicate(original, bob)
+    geo = _cite(db, bob, duplicate, original)
 
     result = merge_owner_sources(db, bob.id, apply=True)
 
-    assert (result.copies_cited, result.citations_dropped) == (1, 1)
+    assert (result.duplicates_cited, result.citations_dropped) == (1, 1)
     assert _links(db, geo.id) == [(original.id, "direct", 0)]
 
 
-def test_copies_the_pass_cannot_turn_into_citations_are_skipped(db, make_user):
+def test_duplicates_the_pass_cannot_turn_into_citations_are_skipped(db, make_user):
     alice, bob = make_user(), make_user()
     cases: dict[str, Source] = {}
     links = iter(f"https://x.com/a/status/{n}" for n in range(500, 600))
 
-    def pair(name: str, original: Source | None = None, **copy_columns) -> Source:
+    def pair(name: str, original: Source | None = None, **duplicate_columns) -> Source:
         original = original or _original(db, alice, next(links))
-        cases[name] = _copy(original, bob, **copy_columns)
+        cases[name] = _duplicate(original, bob, **duplicate_columns)
         return original
 
     pair("uncited")
@@ -406,9 +406,9 @@ def test_copies_the_pass_cannot_turn_into_citations_are_skipped(db, make_user):
     pair("versions", version_no=2)
 
     db.add_all(cases.values())
-    for name, copy in cases.items():
+    for name, duplicate in cases.items():
         if name not in ("uncited", "earlier", "roles"):
-            _cite(db, bob, copy)
+            _cite(db, bob, duplicate)
     _cite(db, bob, cases["earlier"], earlier)
     make_event(
         db,
@@ -425,15 +425,15 @@ def test_copies_the_pass_cannot_turn_into_citations_are_skipped(db, make_user):
 
     result = merge_owner_sources(db, bob.id, apply=True)
 
-    reasons = {group.source_ids[0]: group.reason for group in result.copies_skipped}
-    assert {name: reasons.get(copy.id) for name, copy in cases.items()} == {
+    reasons = {group.source_ids[0]: group.reason for group in result.duplicates_skipped}
+    assert {name: reasons.get(duplicate.id) for name, duplicate in cases.items()} == {
         "uncited": SKIP_UNCITED,
         "differs": SKIP_DIFFERS,
         "withheld": SKIP_ORIGINAL_WITHHELD,
         "deleted": SKIP_ORIGINAL_DELETED,
         "private": SKIP_ORIGINAL_PRIVATE,
         "superseded": SKIP_ORIGINAL_SUPERSEDED,
-        "osa": SKIP_COPY_OSA_ID,
+        "osa": SKIP_DUPLICATE_OSA_ID,
         "graphic": SKIP_GRAPHIC,
         "reported": SKIP_REPORTED,
         "proof": SKIP_PROOF,
@@ -441,5 +441,5 @@ def test_copies_the_pass_cannot_turn_into_citations_are_skipped(db, make_user):
         "roles": SKIP_ROLES,
         "versions": SKIP_VERSIONS,
     }
-    assert result.copies_cited == 0
-    assert all(_exists(db, copy.id) for copy in cases.values())
+    assert result.duplicates_cited == 0
+    assert all(_exists(db, duplicate.id) for duplicate in cases.values())

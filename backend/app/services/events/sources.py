@@ -282,12 +282,12 @@ def _row_from_content(db: Session, content: SourceContent, **columns: Any) -> So
 
 def duplicate_row(db: Session, version: Source, **columns: Any) -> Source:
     """Stage a duplicate of ``version``: a new head holding its content, its file a new row on
-    the same stored object, with its graphic flag and takedown, and ``copied_from_source_id``
+    the same stored object, with its graphic flag and takedown, and ``duplicated_from_source_id``
     naming the head of ``version``. ``columns`` set the owner and the rest."""
     return _row_from_content(
         db,
         read_content(version),
-        copied_from_source_id=version.head_id or version.id,
+        duplicated_from_source_id=version.head_id or version.id,
         is_graphic=version.is_graphic,
         hidden_at=version.hidden_at,
         **columns,

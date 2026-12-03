@@ -5278,8 +5278,6 @@ export interface components {
             captured_at: string | null;
             /** Case Citation Count */
             case_citation_count: number;
-            /** Copied From Source Id */
-            copied_from_source_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -5287,6 +5285,8 @@ export interface components {
             created_at: string;
             /** Current Version No */
             current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
             /** Event Citation Count */
             event_citation_count: number;
             /** Head Id */
@@ -6254,8 +6254,6 @@ export interface components {
             cited_events: components["schemas"]["CitedEventRead"][];
             /** Citing Events */
             citing_events: components["schemas"]["CitingEventRead"][];
-            /** Copied From Source Id */
-            copied_from_source_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -6263,6 +6261,8 @@ export interface components {
             created_at: string;
             /** Current Version No */
             current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
             /** Event Citation Count */
             event_citation_count: number;
             /** Head Id */
@@ -6314,8 +6314,6 @@ export interface components {
             captured_at: string | null;
             /** Case Citation Count */
             case_citation_count: number;
-            /** Copied From Source Id */
-            copied_from_source_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -6323,6 +6321,8 @@ export interface components {
             created_at: string;
             /** Current Version No */
             current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
             /** Event Citation Count */
             event_citation_count: number;
             /** Head Id */

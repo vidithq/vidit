@@ -202,7 +202,7 @@ def build_source_list_items(
                 **read.model_dump(exclude={"owner"}),
                 owner=AuthorRef.model_validate(src.owner),
                 is_standalone=src.is_standalone,
-                copied_from_source_id=src.copied_from_source_id,
+                duplicated_from_source_id=src.duplicated_from_source_id,
                 created_at=src.created_at,
                 updated_at=src.updated_at,
                 event_citation_count=event_counts.get(src.id, 0),
@@ -503,10 +503,10 @@ def get_source_detail(
 
 def duplicate_source(db: Session, *, source_id: uuid.UUID, user: User) -> StandaloneSourceDetail:
     """Create a standalone source ``user`` owns holding the content of the version ``source_id``
-    names, its file a new row on the same stored object. ``copied_from_source_id`` names the
+    names, its file a new row on the same stored object. ``duplicated_from_source_id`` names the
     head of the original.
 
-    ``FOR SHARE`` holds the row copied until the commit, so a concurrent delete or file change
+    ``FOR SHARE`` holds the row duplicated until the commit, so a concurrent delete or file change
     sweeps after this write names the stored object, as :func:`uploads.spend_upload` does."""
     if (
         db.scalar(select(Source.id).where(Source.id == source_id).with_for_update(read=True))

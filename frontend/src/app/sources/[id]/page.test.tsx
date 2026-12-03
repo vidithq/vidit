@@ -44,7 +44,7 @@ function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSour
     }),
     owner: { id: ANA.id, username: ANA.username, avatar_url: null },
     is_standalone: true,
-    copied_from_source_id: null,
+    duplicated_from_source_id: null,
     created_at: "2026-05-09T08:00:00Z",
     updated_at: "2026-05-09T08:00:00Z",
     event_citation_count: 0,

@@ -618,7 +618,7 @@ def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
         assert pinned["media"]["storage_url"] == alice_media_url
     db.expire_all()
     assert db.get(Source, uuid.UUID(alice_src_id)).is_standalone is True
-    assert db.query(Source).filter(Source.copied_from_source_id.isnot(None)).count() == 0
+    assert db.query(Source).filter(Source.duplicated_from_source_id.isnot(None)).count() == 0
 
     # 4) Another analyst attaching alice_src cites the same row.
     bob_ev = client.post(
@@ -640,7 +640,7 @@ def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
     assert bob_src["media"]["id"] == alice_src["media"]["id"]
     assert bob_src["owner"]["username"] == alice.username
     db.expire_all()
-    assert db.query(Source).filter(Source.copied_from_source_id.isnot(None)).count() == 0
+    assert db.query(Source).filter(Source.duplicated_from_source_id.isnot(None)).count() == 0
     client.cookies.clear()
 
 

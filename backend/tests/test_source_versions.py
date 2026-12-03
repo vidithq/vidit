@@ -343,7 +343,10 @@ def test_an_attached_source_edited_in_a_form_writes_its_head(db, make_user, conf
     assert attached["version_no"] == 2
     [pinned] = _event(first["id"])["sources"]
     assert (pinned["head_id"], pinned["title"]) == (src["id"], "Attached clip")
-    assert db.query(Source).filter(Source.copied_from_source_id == uuid.UUID(src["id"])).all() == []
+    assert (
+        db.query(Source).filter(Source.duplicated_from_source_id == uuid.UUID(src["id"])).all()
+        == []
+    )
 
 
 def test_a_source_edit_fails_fast_while_another_citing_event_is_being_written(
@@ -1039,7 +1042,7 @@ def test_an_event_cites_another_analysts_source_and_pins_its_published_version(
     assert (cited["id"], cited["owner"]["username"]) == (src["id"], alice.username)
     assert request["sources"][0]["id"] == src["id"]
     assert _source_count(db) == count
-    assert db.query(Source).filter(Source.copied_from_source_id.is_not(None)).count() == 0
+    assert db.query(Source).filter(Source.duplicated_from_source_id.is_not(None)).count() == 0
 
     assert _patch(src["id"], alice, title="Alice clip, corrected").status_code == 200
     [pinned] = _event(published["id"])["sources"]
@@ -1139,7 +1142,7 @@ def test_duplicate_creates_an_owned_source_from_the_version_read(db, make_user, 
     assert duplicate["id"] not in (src["id"], pinned["id"])
     assert (duplicate["title"], duplicate["owner"]["username"]) == ("Alice clip", bob.username)
     assert (duplicate["version_no"], duplicate["head_id"], duplicate["can_edit"]) == (1, None, True)
-    assert duplicate["copied_from_source_id"] == src["id"]
+    assert duplicate["duplicated_from_source_id"] == src["id"]
     assert duplicate["is_standalone"] is True
     assert duplicate["media"]["storage_url"] == src["media"]["storage_url"]
     assert duplicate["media"]["id"] != src["media"]["id"]
@@ -1485,7 +1488,7 @@ def test_deleting_a_source_hands_each_citing_analyst_their_own_duplicate(db, mak
         assert after["version_no"] == 1
         assert _filed(db, event["id"]) == []
         duplicate = _owned_by(db, cited["id"])
-        assert (duplicate.copied_from_source_id, duplicate.is_standalone) == (None, True)
+        assert (duplicate.duplicated_from_source_id, duplicate.is_standalone) == (None, True)
     assert _event(pinned["id"])["sources"][0]["title"] == "Alice clip"
     assert _event(current["id"])["sources"][0]["title"] == "Alice clip, corrected"
     [shelved] = client.get(f"/api/v1/cases/{case.json()['id']}").json()["sources"]

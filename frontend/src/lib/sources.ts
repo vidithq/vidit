@@ -336,7 +336,7 @@ export function duplicatedDraft(draft: SourceDraft, duplicate: StandaloneSourceD
   return {
     ...sourceDraftFromExisting(duplicate, draft.role),
     key: draft.key,
-    duplicatedFromSourceId: duplicate.copied_from_source_id,
+    duplicatedFromSourceId: duplicate.duplicated_from_source_id,
     duplicatedFromUsername: draft.stored?.owner?.username ?? null,
   };
 }

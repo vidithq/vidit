@@ -498,7 +498,7 @@ describe("SourcesField with another analyst's source", () => {
   });
   const detail = (overrides = {}) => ({
     ...standaloneSourceItem({ id: "dup", title: "Bob clip", owner: OWNER, capture_device: "drone" }),
-    copied_from_source_id: "s-bob",
+    duplicated_from_source_id: "s-bob",
     can_edit: true,
     can_delete: true,
     cited_events: [],

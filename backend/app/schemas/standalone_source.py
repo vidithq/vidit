@@ -99,7 +99,7 @@ class StandaloneSourceListItem(SourceRead):
 
     owner: AuthorRef
     is_standalone: bool
-    copied_from_source_id: uuid.UUID | None
+    duplicated_from_source_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
     event_citation_count: int

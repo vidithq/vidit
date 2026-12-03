@@ -350,7 +350,7 @@ describe("duplicatedDraft", () => {
   it("swaps a read-only draft for an editor of the duplicate, in its place with its role", () => {
     const cited = { ...sourceDraftFrom(source({ id: "src-bob", owner: BOB })), role: "indirect" as const };
     const duplicate = {
-      ...standaloneSourceItem({ id: "dup", owner: OWNER, copied_from_source_id: "src-bob" }),
+      ...standaloneSourceItem({ id: "dup", owner: OWNER, duplicated_from_source_id: "src-bob" }),
       can_edit: true,
       can_delete: true,
       cited_events: [],

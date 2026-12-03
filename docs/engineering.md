@@ -237,7 +237,7 @@ Manage the X Account Activity webhook with [`backend/scripts/manage_x_webhook.py
 
 ### Merge duplicate sources
 
-[`backend/scripts/merge_duplicate_sources.py`](../backend/scripts/merge_duplicate_sources.py) merges the live, non-site, unhidden heads of one owner that hold the same content ([Source versioning](data-model.md#source-versioning)) onto the oldest row. It then turns each copy of another analyst's source that still holds the content of its original into a citation of the original. Run it from `backend/` against the database `DATABASE_URL` names:
+[`backend/scripts/merge_duplicate_sources.py`](../backend/scripts/merge_duplicate_sources.py) merges the identical sources of one owner, the live, non-site, unhidden heads that hold the same content ([Source versioning](data-model.md#source-versioning)) onto the oldest row. It then turns each duplicate of another analyst's source that still holds the content of its original into a citation of the original. Run it from `backend/` against the database `DATABASE_URL` names:
 
 1. Report what a run does. This run writes nothing:
 
@@ -245,21 +245,21 @@ Manage the X Account Activity webhook with [`backend/scripts/manage_x_webhook.py
    uv run python scripts/merge_duplicate_sources.py
    ```
 
-2. Merge and turn copies into citations:
+2. Merge and turn duplicates into citations:
 
    ```bash
    uv run python scripts/merge_duplicate_sources.py --apply
    ```
 
-The output gives the groups merged, the rows merged, the citations moved, the repeated citations dropped, the reports moved, the copies repointed, the copies turned into citations, and the stored objects freed. The citation counts cover both passes. It lists each skipped group and each kept copy with its reason, and counts per owner the heads that share a file or a URL with a head of other content.
+The output gives the groups merged, the rows merged, the citations moved, the repeated citations dropped, the reports moved, the duplicates repointed, the duplicates turned into citations, and the stored objects freed. The citation counts cover both passes. It lists each skipped group and each kept duplicate with its reason, and counts per owner the heads that share a file or a URL with a head of other content.
 
-- **Survivor:** The oldest row keeps its id, `version_no`, `created_at`, and file. It is graphic when any row of the group is, and standalone when any row is. It takes the first `osa_id` and `copied_from_source_id` of the other rows when it has none.
+- **Survivor:** The oldest row keeps its id, `version_no`, `created_at`, and file. It is graphic when any row of the group is, and standalone when any row is. It takes the first `osa_id` and `duplicated_from_source_id` of the other rows when it has none.
 - **Citations:** Each event and case that cites a row of the group cites the survivor instead, and keeps the role, OSA fields, and position of its link. An event or case that cites two rows of the group keeps the first one. Reports on a merged row, and duplicates of one, name the survivor. Event versions and approvals stay as they are.
 - **Skipped groups:** The script leaves a group as it is when a row has superseded versions, the rows carry different OSA ids, an event cites two rows under different roles, a case cites two rows with different OSA fields, a proof displays the file of a row to delete, or a write cited the rows during the run.
-- **Copies:** A copy is a head of the owner whose `copied_from_source_id` names the original. When the original is a live, public, unwithheld head of another owner and `read_content` reads the same content off both, with the file compared by digest, each event and case that cites the copy cites the original instead with the same role, OSA fields, and position. An event or case that then cites the original twice keeps one link, as in a merge. Duplicates of the copy name the original. The copy is deleted, and no event version is filed.
-- **Kept copies:** The script leaves a copy as it is when nothing cites the copy, the copy differs from the original, the original is deleted, withheld, not public, a superseded version, or the owner's own, the copy has superseded versions, carries an OSA id, is graphic while the original is not, or is named by a report, a write cited the copy during the run, an event that cites the copy cites an earlier version of the original, an event cites the copy and the original under different roles, a case cites both with different OSA fields, or a proof displays the file of the copy.
-- **Transactions:** Each owner runs in one transaction that locks the citing events, the citing cases, the reports, the rows, and the originals of the copies, in that order. The report run takes the same locks and rolls back. After the commit, `sweep_unreferenced` deletes the stored objects no `media` row and no readable event version names. When the run of an owner fails, the script rolls that owner back, goes on with the next owner, lists each failure after the counts, and exits with a non-zero status.
-- **Reruns:** A second run finds nothing to merge and no copy to turn into a citation.
+- **Duplicates:** A duplicate is a head of the owner whose `duplicated_from_source_id` names the original. When the original is a live, public, unwithheld head of another owner and `read_content` reads the same content off both, with the file compared by digest, each event and case that cites the duplicate cites the original instead with the same role, OSA fields, and position. An event or case that then cites the original twice keeps one link, as in a merge. Sources duplicated from the duplicate name the original. The duplicate is deleted, and no event version is filed.
+- **Kept duplicates:** The script leaves a duplicate as it is when nothing cites the duplicate, the duplicate differs from the original, the original is deleted, withheld, not public, a superseded version, or the owner's own, the duplicate has superseded versions, carries an OSA id, is graphic while the original is not, or is named by a report, a write cited the duplicate during the run, an event that cites the duplicate cites an earlier version of the original, an event cites the duplicate and the original under different roles, a case cites both with different OSA fields, or a proof displays the file of the duplicate.
+- **Transactions:** Each owner runs in one transaction that locks the citing events, the citing cases, the reports, the rows, and the originals of the duplicates, in that order. The report run takes the same locks and rolls back. After the commit, `sweep_unreferenced` deletes the stored objects no `media` row and no readable event version names. When the run of an owner fails, the script rolls that owner back, goes on with the next owner, lists each failure after the counts, and exits with a non-zero status.
+- **Reruns:** A second run finds nothing to merge and no duplicate to turn into a citation.
 
 ### Observability and trust stores
 
