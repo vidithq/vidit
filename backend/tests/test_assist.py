@@ -22,7 +22,7 @@ from app.models.source import Source, SourceLink
 from app.services import assist_client
 from app.services.osa import read_osa_zip_bytes
 from app.services.osa.export import OSA_DOCUMENT_SCHEMA, PRODUCER_TOOL, PRODUCER_VERSION
-from app.services.storage import get_storage, upload_source_bytes
+from app.services.storage import get_storage, store, upload_source_bytes
 from tests._fixtures import (
     TINY_JPEG,
     error_code,
@@ -38,12 +38,14 @@ def _enable_assist(
     *,
     url: str = "http://assist.internal:8000",
     secret: str = "shared-secret",
+    allowed_usernames: str = "",
     geolocate_limit: int = 2,
     prove_limit: int = 5,
     global_cap: int = 100,
 ) -> None:
     monkeypatch.setattr(settings, "geolocation_assist_url", url)
     monkeypatch.setattr(settings, "geolocation_assist_secret", secret)
+    monkeypatch.setattr(settings, "geolocation_assist_allowed_usernames", allowed_usernames)
     monkeypatch.setattr(settings, "geolocation_assist_daily_geolocate_limit", geolocate_limit)
     monkeypatch.setattr(settings, "geolocation_assist_daily_prove_limit", prove_limit)
     monkeypatch.setattr(settings, "geolocation_assist_global_daily_cap", global_cap)
@@ -219,6 +221,156 @@ def test_config_reports_modes_and_quota_when_enabled(client, regular_user, monke
     assert body["quota"]["resets_at"].endswith("T00:00:00Z") or body["quota"]["resets_at"].endswith(
         "T00:00:00+00:00"
     )
+
+
+def test_settings_assist_allowlist_parsing():
+    empty = Settings(geolocation_assist_allowed_usernames="")
+    assert empty.geolocation_assist_allowlist == frozenset()
+
+    whitespace_only = Settings(geolocation_assist_allowed_usernames=" ,  , ")
+    assert whitespace_only.geolocation_assist_allowlist == frozenset()
+
+    parsed = Settings(geolocation_assist_allowed_usernames=" alice , , Bob , CAROL ")
+    assert parsed.geolocation_assist_allowlist == frozenset({"alice", "bob", "carol"})
+
+
+def test_allowlist_empty_allows_regular_user(client, regular_user, monkeypatch):
+    _enable_assist(monkeypatch, allowed_usernames="")
+    upload_id = _stage_image_upload(client, regular_user)
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda *_a, **_kw: assist_client.ProviderSubmitResponse(
+            job_id="prov-open-1",
+            mode="geolocate",
+            status="queued",
+            created_at=datetime.now(UTC),
+        ),
+    )
+
+    headers = login_as(client, regular_user)
+    cfg = client.get("/api/v1/assist/config")
+    assert cfg.status_code == 200
+    assert cfg.json()["enabled"] is True
+
+    created = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "source_kind": "link", "upload_id": upload_id},
+        headers=headers,
+    )
+    assert created.status_code == 201
+
+
+def test_allowlist_restricts_creation_and_config_while_keeping_reads_public(
+    client, make_user, admin_user, db, monkeypatch
+):
+    _enable_assist(monkeypatch, allowed_usernames="alice, Bob")
+    alice = make_user(username="alice")
+    bob = make_user(username="bob")
+    carol = make_user(username="carol")
+
+    counter = 0
+
+    def fake_submit(req_payload: dict[str, Any], _zip: bytes, **_kw):
+        nonlocal counter
+        counter += 1
+        return assist_client.ProviderSubmitResponse(
+            job_id=f"prov-allow-{counter}",
+            mode=req_payload["mode"],
+            status="queued",
+            created_at=datetime.now(UTC),
+        )
+
+    monkeypatch.setattr(assist_client, "submit_job", fake_submit)
+
+    # Anonymous visitor sees enabled=False in /config when an allowlist is active.
+    client.cookies.clear()
+    anon_cfg = client.get("/api/v1/assist/config")
+    assert anon_cfg.status_code == 200
+    assert anon_cfg.json() == {"enabled": False, "modes": [], "quota": None}
+
+    # Admin outside the allowlist sees enabled=True and can create a run.
+    h_admin = login_as(client, admin_user)
+    adm_cfg = client.get("/api/v1/assist/config")
+    assert adm_cfg.status_code == 200
+    assert adm_cfg.json()["enabled"] is True
+    assert adm_cfg.json()["quota"] is not None
+    adm_upload = _stage_image_upload(client, admin_user)
+    adm_create = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "source_kind": "link", "upload_id": adm_upload},
+        headers=h_admin,
+    )
+    assert adm_create.status_code == 201
+
+    # Listed users (matched case-insensitively) see enabled=True and can create runs.
+    created_run_ids: list[str] = [adm_create.json()["id"]]
+    for allowed_user in (alice, bob):
+        headers = login_as(client, allowed_user)
+        cfg = client.get("/api/v1/assist/config")
+        assert cfg.status_code == 200
+        assert cfg.json()["enabled"] is True
+        assert cfg.json()["modes"] == ["geolocate", "prove"]
+        assert cfg.json()["quota"] is not None
+        upload_id = _stage_image_upload(client, allowed_user)
+        resp = client.post(
+            "/api/v1/assist/runs",
+            json={"mode": "geolocate", "source_kind": "link", "upload_id": upload_id},
+            headers=headers,
+        )
+        assert resp.status_code == 201
+        created_run_ids.append(resp.json()["id"])
+
+    # Unlisted non-admin user sees enabled=False and receives 403 assist_access_denied on POST /runs.
+    carol_upload = _stage_image_upload(client, carol)
+    h_carol = login_as(client, carol)
+    carol_cfg = client.get("/api/v1/assist/config")
+    assert carol_cfg.status_code == 200
+    assert carol_cfg.json() == {"enabled": False, "modes": [], "quota": None}
+    carol_create = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "source_kind": "link", "upload_id": carol_upload},
+        headers=h_carol,
+    )
+    assert carol_create.status_code == 403
+    assert error_code(carol_create) == "assist_access_denied"
+
+    # Public read endpoints stay accessible to anonymous callers and unlisted users.
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _job_id: (_ for _ in ()).throw(assist_client.AssistProviderError("offline")),
+    )
+    client.cookies.clear()
+    public_list = client.get("/api/v1/assist/runs")
+    assert public_list.status_code == 200
+    assert {item["id"] for item in public_list.json()} >= set(created_run_ids)
+
+    public_detail = client.get(f"/api/v1/assist/runs/{created_run_ids[0]}")
+    assert public_detail.status_code == 200
+    assert public_detail.json()["id"] == created_run_ids[0]
+
+    # Public OSA download also remains accessible anonymously when an allowlist is active.
+    doc, files = _make_osa_document(with_event=True, media_bytes=TINY_JPEG)
+    osa_zip = _build_osa_zip(doc, files)
+    place_run_id = uuid.uuid4()
+    osa_key = f"assist/{place_run_id}/result.osa.zip"
+    store(get_storage(), osa_zip, osa_key, "application/zip")
+    place_run = AssistRun(
+        id=place_run_id,
+        user_id=alice.id,
+        mode="geolocate",
+        status="succeeded",
+        outcome="place",
+        source_kind="link",
+        result_osa_key=osa_key,
+    )
+    db.add(place_run)
+    db.commit()
+
+    public_osa = client.get(f"/api/v1/assist/runs/{place_run.id}/osa")
+    assert public_osa.status_code == 200
+    assert public_osa.content == osa_zip
 
 
 def test_create_geolocate_circle_from_link_upload(client, regular_user, monkeypatch):

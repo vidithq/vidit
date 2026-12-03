@@ -75,6 +75,11 @@ class AssistNotConfiguredError(CodedError):
     status_code = 503
 
 
+class AssistAccessDeniedError(CodedError):
+    code = "assist_access_denied"
+    status_code = 403
+
+
 class AssistQuotaExceededError(CodedError):
     code = "assist_quota_exceeded"
     status_code = 429
