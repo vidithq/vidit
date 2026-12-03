@@ -217,14 +217,6 @@ describe("EditCasePage", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("cancels back to the case, writing nothing", async () => {
-    await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(updateCase).not.toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith("/cases/c1");
-  });
-
   it("deletes the case on a second click, then lands on the owner's profile", async () => {
     vi.mocked(deleteCase).mockResolvedValue(undefined);
 

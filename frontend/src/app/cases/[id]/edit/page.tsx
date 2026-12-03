@@ -24,7 +24,7 @@ import { profileHref } from "@/lib/routes";
 /**
  * Owner edit of one case, using the create page's form. The publish writes details and collected
  * sources atomically through `PATCH /cases/{id}`, then writes the event difference through the
- * idempotent membership routes. Deleting the case lives beside Publish changes and Cancel here. A non-owner
+ * idempotent membership routes. Deleting the case lives beside Publish changes here. A non-owner
  * gets the refusal before the form.
  */
 export default function EditCasePage() {
@@ -116,7 +116,6 @@ export default function EditCasePage() {
         remove.reset();
         void save.run(title, description, eventIds, sourceIds);
       }}
-      onCancel={() => router.push(caseHref(caseRecord.id))}
     />
   );
 }

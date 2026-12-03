@@ -146,7 +146,7 @@ test.describe("case create page", () => {
  * The owner's edit page for that case.
  *
  * It is the same form over a case that exists: the title field, the
- * description editor, the picker holding what the case holds, and Cancel, Publish changes,
+ * description editor, the picker holding what the case holds, and Publish changes
  * and Delete pinned in the page's actions above all three cards, which is the
  * shape that breaks on a phone when a field is laid out narrower than the
  * column or renders under the 16px mobile Safari zooms on. The owner is the
@@ -172,11 +172,7 @@ test.describe("case edit page", () => {
       page.getByRole("button", { name: "Publish changes" }),
     );
 
-    // Cancel and Delete sit beside Publish changes in the page's sticky actions.
-    await expectControlInsideViewport(
-      page,
-      page.getByRole("button", { name: "Cancel" }),
-    );
+    // Delete sits beside Publish changes in the page's sticky actions.
     await expectControlInsideViewport(
       page,
       page.getByRole("button", { name: "Delete this case" }),

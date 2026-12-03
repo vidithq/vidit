@@ -146,7 +146,6 @@ function NewCasePageBody() {
       onSubmit={(title, description, eventIds, sourceIds) =>
         void create.run(title, description, eventIds, sourceIds)
       }
-      onCancel={() => router.push(origin)}
     />
   );
 }

@@ -67,6 +67,13 @@ describe("StandaloneSourceForm", () => {
     expect(screen.queryByText(/missing:/)).toBeNull();
   });
 
+  it("leaves going back to the back arrow, with no Cancel in edit mode", () => {
+    render(<StandaloneSourceForm mode="edit" initial={SAVED} />);
+
+    expect(screen.queryByRole("link", { name: "Cancel" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+  });
+
   it("counts the missing link or file in edit mode too", () => {
     render(<StandaloneSourceForm mode="edit" initial={{ ...SAVED, links: [], media: null }} />);
 

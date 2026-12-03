@@ -14,7 +14,6 @@ import {
   usePublishAction,
 } from "@/components/records/PublishActions";
 import { TitleField } from "@/components/records/TitleField";
-import { Button } from "@/components/ui/Button";
 import { CharCounter } from "@/components/ui/CharCounter";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
@@ -61,7 +60,7 @@ function missingCaseFields(
  * the owner and the starting values, and is handed all three on submit.
  *
  * It fills `CaseShell`, the case page's columns: the Title field in the title's place,
- * **Cancel** and the submit pinned top right, the Description and `<EventPicker>` in the main
+ * the submit pinned top right, the Description and `<EventPicker>` in the main
  * column, and in the side column the held events on the map and the Details they add up to.
  * The submit and the Title field sit outside the `<form>` and join it through its `id`, so
  * Enter in the title still submits.
@@ -95,7 +94,6 @@ export function CaseDetailsForm({
   hint,
   submitLabel,
   onSubmit,
-  onCancel,
   onDelete,
   deleteBusy = false,
   deleteLabel = "Delete this case",
@@ -130,8 +128,7 @@ export function CaseDetailsForm({
     eventIds: string[],
     sourceIds: string[],
   ) => void;
-  onCancel: () => void;
-  /** When set, renders a red in-place confirming trash button beside Cancel and the publish button. */
+  /** When set, renders a red in-place confirming trash button beside the publish button. */
   onDelete?: () => void;
   deleteBusy?: boolean;
   deleteLabel?: string;
@@ -215,11 +212,6 @@ export function CaseDetailsForm({
     <PublishActions
       disabled={anyBusy}
       error={error}
-      beforeButtons={
-        <Button action="cancel" type="button" variant="ghost" disabled={anyBusy} onClick={onCancel}>
-          Cancel
-        </Button>
-      }
       buttons={[
         {
           action: submitWrite,

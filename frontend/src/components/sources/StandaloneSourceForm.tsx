@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 
@@ -15,7 +14,7 @@ import { TitleField } from "@/components/records/TitleField";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
 import { SourceEditor } from "@/components/sources/SourceEditor";
 import { sourcesBlockWrite, sourceDraftUpdaters } from "@/components/sources/SourcesField";
-import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { Dialog } from "@/components/ui/Dialog";
@@ -253,12 +252,6 @@ export function StandaloneSourceForm({
     mode === "edit" && initial ? (
       <PublishActions
         disabled={busy}
-        beforeButtons={
-          <Link href={sourceHref(initial.id)} className={buttonClasses("ghost")}>
-            <ActionIcon action="cancel" />
-            Cancel
-          </Link>
-        }
         buttons={[
           {
             action: publishAction,

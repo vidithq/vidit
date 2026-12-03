@@ -211,22 +211,6 @@ describe("NewCasePage", () => {
     );
     expect(push).not.toHaveBeenCalled();
   });
-
-  it("cancels back to the profile the section that offers it lives on", () => {
-    render(<NewCasePage />);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(push).toHaveBeenCalledWith("/profile/ana");
-  });
-
-  it("cancels back to the event, when it came from one", () => {
-    searchParams.set("event", "e1");
-
-    render(<NewCasePage />);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(push).toHaveBeenCalledWith("/events/e1");
-  });
 });
 
 describe("NewCasePage with a search selection", () => {
@@ -322,14 +306,6 @@ describe("NewCasePage with a search selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c9"));
     expect(createCase).toHaveBeenCalledOnce();
-  });
-
-  it("cancels back to the search the selection came from", () => {
-    handOff({ target: { eventIds: ["e7"] }, rows: [], count: 1, from: "/search?q=dam" });
-    render(<NewCasePage />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(push).toHaveBeenCalledWith("/search?q=dam");
   });
 
   it("opens the plain form on an unknown token", () => {

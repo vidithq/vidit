@@ -9,6 +9,8 @@ import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { cn } from "@/lib/cn";
 import { newCaseHref } from "@/lib/cases";
+import { missingEventFields, missingEventRequestFields, type EventFieldsState } from "@/lib/events";
+import { sourceFloor } from "@/lib/sources";
 import { IMPORT_GLYPH } from "@/components/event-form/importEntries";
 import { NEW_SOURCE_HREF, submitHref } from "@/lib/routes";
 import { NEW_SITE_HREF } from "@/lib/sites";
@@ -233,6 +235,15 @@ const IMPORT_PATHS = [
   },
 ];
 
+const BLANK_EVENT: EventFieldsState = {
+  title: "",
+  lat: "",
+  lng: "",
+  proof: null,
+  sources: sourceFloor([]),
+  hasConflict: false,
+};
+
 // Geolocation and Request open the same form: the publish actions unlock from what you fill in.
 const CREATE_PATHS = [
   {
@@ -240,7 +251,7 @@ const CREATE_PATHS = [
     icon: <MapPin {...GLYPH} />,
     title: "Geolocation",
     note: "You found where it happened.",
-    needs: ["Source", "Coordinates", "Proof image", "Conflict"],
+    needs: missingEventFields(BLANK_EVENT).map((field) => field.label),
     preview: SINGLE_PREVIEW,
   },
   {
@@ -248,7 +259,7 @@ const CREATE_PATHS = [
     icon: <Megaphone {...GLYPH} />,
     title: "Request",
     note: "You have the footage, not the place.",
-    needs: ["Source"],
+    needs: missingEventRequestFields(BLANK_EVENT).map((field) => field.label),
     preview: REQUEST_PREVIEW,
   },
   {
@@ -256,7 +267,7 @@ const CREATE_PATHS = [
     icon: <Link2 {...GLYPH} />,
     title: "Source",
     note: "Archive footage or a link for reuse.",
-    needs: ["Link or file"],
+    needs: ["A link or file"],
     preview: SOURCE_PREVIEW,
   },
   {
@@ -264,7 +275,7 @@ const CREATE_PATHS = [
     icon: <MapPinPlus {...GLYPH} />,
     title: "Site",
     note: "You watch a place change over time.",
-    needs: ["Name", "Dated capture", "Contour"],
+    needs: ["Name", "Kind", "Contour", "Capture date", "A link"],
     preview: SITE_PREVIEW,
   },
   {
