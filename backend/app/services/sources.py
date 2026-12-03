@@ -373,7 +373,10 @@ def build_source_detail(
             Event.version_no > 0,
         )
     ).scalar()
-    head = next(row for row in rows if row.id == head_id)
+    head = next((row for row in rows if row.id == head_id), None)
+    if head is None:
+        # Its owner deleted it after the caller read it.
+        raise StandaloneSourceNotFoundError("Source not found")
     moves = head_cited or is_public_source(db, head)
     return StandaloneSourceDetail(
         **item.model_dump(),

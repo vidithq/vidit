@@ -29,6 +29,7 @@ from app.services import cases, notification_delivery
 from app.services.events.errors import SourceNotFoundError
 from app.services.events.sources import cited_sources_still_exist, delete_orphan_sources
 from app.services.osa.extensions import EXTENSION_SCHEMA_URL, VERSION_NO_FIELD
+from app.services.sources import StandaloneSourceNotFoundError, build_source_detail
 from tests._fixtures import (
     case_description,
     client,
@@ -1808,3 +1809,14 @@ def test_a_case_created_on_a_source_deleted_meanwhile_answers_source_not_found(
     )
     client.cookies.clear()
     assert (resp.status_code, error_code(resp)) == (400, "source_not_found")
+
+
+def test_a_source_deleted_while_its_detail_is_built_answers_not_found(db, make_user):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip", links=[{"url": "https://t.me/versions/47"}])
+    read = _owned_by(db, src["id"])
+    with engine.begin() as other:
+        other.execute(text("DELETE FROM sources WHERE id = :id"), {"id": src["id"]})
+
+    with pytest.raises(StandaloneSourceNotFoundError):
+        build_source_detail(db, read, viewer=alice)
