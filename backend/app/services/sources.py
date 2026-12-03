@@ -56,7 +56,6 @@ from app.services.events.sources import (
     _link_rows,
     build_source_read,
     create_standalone_source,
-    delete_orphan_sources,
     duplicate_row,
     hand_over_citations,
     is_public_source,
@@ -114,18 +113,20 @@ def public_sources_criteria(
     include_hidden: bool = False,
     include_superseded: bool = False,
 ) -> tuple[ColumnElement[bool], ...]:
-    """Criteria for non-site sources with a live owner that ``viewer`` may read: heads alone,
-    unless ``include_superseded`` (a read by id)."""
+    """Criteria for the non-site heads with a live owner that ``viewer`` may read, and with
+    ``include_superseded`` (a read by id) for every version of those heads."""
     criteria: list[ColumnElement[bool]] = [
         Source.site_id.is_(None),
+        Source.head_id.is_(None),
         Source.deleted_at.is_(None),
         Source.owner.has(User.deleted_at.is_(None)),
         visible_source_predicate(viewer),
     ]
     if not include_hidden:
         criteria.append(Source.hidden_at.is_(None))
-    if not include_superseded:
-        criteria.append(Source.head_id.is_(None))
+    if include_superseded:
+        heads = select(Source.id).where(*criteria).correlate(None)
+        return (func.coalesce(Source.head_id, Source.id).in_(heads),)
     return tuple(criteria)
 
 
@@ -711,9 +712,7 @@ def update_source(
         set_graphic(db, source, True)
     keep_cited_version(db, source, before, was_public=was_public, actor_id=user.id)
     if publish_ids:
-        removed.extend(
-            _publish_event_versions(db, source, publish_ids, note=body.version_note, user=user)
-        )
+        _publish_event_versions(db, source, publish_ids, note=body.version_note, user=user)
     db.commit()
     points_cache.invalidate()
     if removed:
@@ -723,10 +722,9 @@ def update_source(
 
 def _publish_event_versions(
     db: Session, head: Source, event_ids: list[uuid.UUID], *, note: str | None, user: User
-) -> list[StoredObject]:
+) -> None:
     """Point each event at ``head`` in place of the earlier version it cites, with the same role
-    and position, filing an event version as an event edit does. Returns the files of the
-    earlier versions no event cites any more."""
+    and position, filing an event version as an event edit does."""
     events = {
         event.id: event
         for event in db.query(Event).filter(Event.id.in_(event_ids), *visible_events())
@@ -753,9 +751,6 @@ def _publish_event_versions(
             raise EventStateError("Only a published event gets a new version with the source")
         if event_id not in earlier or event_id in cites_head:
             raise SourceVersionNotCitedError("This event cites no earlier version of this source.")
-    files = media_objects(
-        link.source.media for link in earlier.values() if link.source.media is not None
-    )
     for event_id in event_ids:
         event, link = events[event_id], earlier[event_id]
         versions.file_version(db, geo=event, edited_by=user, note=note)
@@ -769,9 +764,6 @@ def _publish_event_versions(
     db.expire(head, ["event_sources", "events"])
     for event in events.values():
         db.expire(event, ["event_sources", "sources"])
-    return files + delete_orphan_sources(
-        db, [link.source_id for link in earlier.values()], owner_id=user.id
-    )
 
 
 def delete_source(db: Session, *, source_id: uuid.UUID, user: User) -> None:

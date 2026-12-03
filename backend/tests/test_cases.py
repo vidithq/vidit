@@ -2099,7 +2099,7 @@ def test_editing_an_event_source_writes_the_source_its_owners_case_holds(
     reloaded_orig = db.query(Source).filter(Source.id == uuid.UUID(orig_source_id)).one()
     assert reloaded_orig.osa_id == orig_osa_id
     assert reloaded_orig.osa_extensions == orig_extensions
-    assert db.query(Source).filter(Source.head_id == reloaded_orig.id).count() == 0
+    assert db.query(Source).filter(Source.head_id == reloaded_orig.id).count() == 1
 
     client.cookies.clear()
     for case in (owner_case, stranger_case):

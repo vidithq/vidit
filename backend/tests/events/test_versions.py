@@ -234,7 +234,8 @@ def test_a_superseded_source_file_outlives_its_row_until_the_last_version_naming
 ):
     """A replaced or dropped file stays stored while a readable version renders it.
 
-    Redacting the last version that names it frees the object.
+    Redacting the last event version that names a dropped file frees the object. A replaced
+    file stays on version 1 of its source.
     """
     body = _publish(
         author,
@@ -269,7 +270,7 @@ def test_a_superseded_source_file_outlives_its_row_until_the_last_version_naming
     assert old_url in {s["media"]["storage_url"] for s in served["snapshot"]["sources"]}
 
     assert _redact(body["id"], 1, admin_user).status_code == 200
-    assert not stored_path(key).exists()
+    assert stored_path(key).exists() == (how == "replaced")
 
 
 def test_hard_delete_erases_the_files_only_a_past_version_names(db, author, admin_user, conflict):

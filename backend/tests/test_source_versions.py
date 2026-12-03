@@ -236,12 +236,11 @@ def test_a_patch_pins_the_published_event_and_moves_the_request_and_the_case(
     [collected] = client.get(f"/api/v1/cases/{case.json()['id']}").json()["sources"]
     assert (collected["id"], collected["title"]) == (src["id"], "Clip, corrected")
 
-    # No published event cites the head now: the next write moves the standalone source on and
-    # files no superseded version.
+    # No published event cites the head now: the next write still files version 2.
     again = _patch(src["id"], alice, title="Clip, corrected twice")
     assert again.status_code == 200, again.text
     assert again.json()["version_no"] == 3
-    assert [row.title for row in _superseded(db, src["id"])] == ["Clip"]
+    assert [row.title for row in _superseded(db, src["id"])] == ["Clip", "Clip, corrected"]
     assert _event(published["id"])["sources"][0]["title"] == "Clip"
 
 
@@ -272,6 +271,22 @@ def test_recording_an_archived_copy_on_a_cited_link_is_a_new_version(db, make_us
     [pinned] = _event(published["id"])["sources"]
     assert pinned["head_id"] == src["id"]
     assert pinned["links"][0]["archived"] is None
+
+
+def test_a_source_at_the_version_ceiling_takes_only_archived_copies(db, make_user):
+    alice = make_user("veralice")
+    url = "https://t.me/versions/ceiling"
+    src = _create_source(alice, title="Clip", links=[{"url": url}])
+    db.get(Source, uuid.UUID(src["id"])).version_no = 100
+    db.commit()
+
+    refused = _patch(src["id"], alice, title="Clip, corrected")
+    assert (refused.status_code, error_code(refused)) == (409, "version_limit")
+    archived = _patch(
+        src["id"], alice, links=[{"url": url, "snapshot_url": "https://archive.ph/Ceil1"}]
+    )
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["version_no"] == 101
 
 
 def test_an_event_form_edit_moves_its_event_and_pins_the_other(db, make_user, conflict):
@@ -415,10 +430,12 @@ def test_a_source_a_request_cites_moves_on_with_each_change(db, make_user, confl
     )
     assert published.status_code == 200, published.text
     assert published.json()["sources"][0]["version_no"] == 3
-    assert _superseded(db, published.json()["sources"][0]["id"]) == []
+    assert [row.version_no for row in _superseded(db, published.json()["sources"][0]["id"])] == [
+        1,
+        2,
+    ]
 
-    # The event's own correction moves the source on, and the event version it files keeps the
-    # content, so no superseded row is kept.
+    # The event's own correction moves the source on and files version 3.
     corrected = _save(
         published.json(),
         alice,
@@ -428,7 +445,7 @@ def test_a_source_a_request_cites_moves_on_with_each_change(db, make_user, confl
     assert corrected.status_code == 200, corrected.text
     [source] = corrected.json()["sources"]
     assert (source["version_no"], source["head_id"]) == (4, None)
-    assert _superseded(db, source["id"]) == []
+    assert [row.version_no for row in _superseded(db, source["id"])] == [1, 2, 3]
 
 
 def test_an_uncited_standalone_source_moves_on_with_each_content_change(db, make_user):
@@ -439,13 +456,56 @@ def test_an_uncited_standalone_source_moves_on_with_each_content_change(db, make
     patched = _patch(src["id"], alice, title="Clip, corrected")
     assert patched.status_code == 200, patched.text
     assert (patched.json()["version_no"], patched.json()["next_version_no"]) == (2, 3)
-    assert [v["version_no"] for v in patched.json()["versions"]] == [2]
-    assert _superseded(db, src["id"]) == []
+    assert [(v["version_no"], v["event_citation_count"]) for v in patched.json()["versions"]] == [
+        (2, 0),
+        (1, 0),
+    ]
+    [first] = _superseded(db, src["id"])
+    assert (first.version_no, first.title) == (1, "Clip")
 
     flagged = _patch(src["id"], alice, is_graphic=True)
     assert flagged.status_code == 200, flagged.text
     assert (flagged.json()["is_graphic"], flagged.json()["version_no"]) == (True, 2)
     assert flagged.json()["next_version_no"] == 3
+
+
+def test_three_edits_store_versions_one_to_three_and_the_detail_lists_them(db, make_user):
+    alice = make_user("veralice")
+    src = _create_source(alice, title="Clip v1", links=[{"url": "https://t.me/versions/three"}])
+    for title in ("Clip v2", "Clip v3", "Clip v4"):
+        assert _patch(src["id"], alice, title=title).status_code == 200
+
+    assert [(row.version_no, row.title) for row in _superseded(db, src["id"])] == [
+        (1, "Clip v1"),
+        (2, "Clip v2"),
+        (3, "Clip v3"),
+    ]
+    detail = _source(src["id"]).json()
+    assert [(v["version_no"], v["event_citation_count"]) for v in detail["versions"]] == [
+        (4, 0),
+        (3, 0),
+        (2, 0),
+        (1, 0),
+    ]
+
+
+def test_an_uncited_version_reads_as_its_head_reads(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    draft = make_event(db, author=alice, status=STATUS_DETECTED, with_media=True)
+    [source_id] = [str(es.source_id) for es in draft.event_sources]
+    request = _request(alice, [{"source_id": source_id, "role": "direct"}])
+    assert _patch(source_id, alice, title="Clip, corrected").status_code == 200
+    [earlier] = _superseded(db, source_id)
+    assert _source(str(earlier.id), bob).json()["version_no"] == 1
+
+    # Once no public event cites the head, a reader who is not its owner reads no version of it.
+    db.get(Event, uuid.UUID(request["id"])).status = STATUS_DETECTED
+    db.commit()
+    for reader in (None, bob):
+        assert _source(source_id, reader).status_code == 404
+        assert _source(str(earlier.id), reader).status_code == 404
+    assert _source(str(earlier.id), alice).status_code == 200
 
 
 def test_a_source_only_a_draft_cites_stays_at_version_one_through_its_publish(
@@ -578,10 +638,14 @@ def test_a_replaced_file_stays_readable_on_the_pinned_event_and_is_stored_once(
     [old_row] = db.query(Media).filter(Media.storage_url == old_url).all()
     assert str(old_row.source_id) == pinned["id"]
 
-    # Removing the head's file later leaves the pinned one alone.
+    # Removing the head's file later keeps it on version 2, and leaves the pinned one alone.
     assert _patch(src["id"], alice, remove_media=True).status_code == 200
-    assert not stored_path(storage_key(new_url)).exists()
+    assert stored_path(storage_key(new_url)).exists()
     assert stored_path(storage_key(old_url)).exists()
+    db.expire_all()
+    assert [row.source_id for row in db.query(Media).filter(Media.storage_url == new_url)] == [
+        _superseded(db, src["id"])[1].id
+    ]
 
 
 def test_moderation_applies_to_every_version(db, make_user, conflict):
@@ -804,7 +868,7 @@ def test_an_owners_export_imported_back_changes_nothing(db, make_user, conflict)
 
     assert _source_count(db) == count
     assert _head(db, src["id"]).version_no == 3
-    assert [row.version_no for row in _superseded(db, src["id"])] == [2]
+    assert [row.version_no for row in _superseded(db, src["id"])] == [1, 2]
     assert _filed(db, pinned["id"]) == [] and _filed(db, current["id"]) == []
     assert _event(pinned["id"])["sources"][0]["version_no"] == 2
 
@@ -877,7 +941,7 @@ def test_a_document_that_names_a_superseded_version_by_its_row_id_updates_the_he
     alice = make_user("veralice")
     src, pinned = _versioned(alice, conflict, "https://t.me/versions/36")
     doc = _osa(f"/events/{pinned['id']}/osa", alice)
-    [version] = _superseded(db, src["id"])
+    version = _superseded(db, src["id"])[1]
     [entry] = doc["sources"]
     del doc["extensions"], entry[VERSION_NO_FIELD]
     entry["id"] = str(version.id)
@@ -890,7 +954,8 @@ def test_a_document_that_names_a_superseded_version_by_its_row_id_updates_the_he
     head = _head(db, src["id"])
     assert (head.title, head.version_no, head.osa_id) == ("Clip v2", 4, None)
     assert _event(pinned["id"])["sources"][0]["id"] == src["id"]
-    assert _source_count(db) == count - 1
+    assert [row.version_no for row in _superseded(db, src["id"])] == [1, 2, 3]
+    assert _source_count(db) == count + 1
 
 
 def test_a_package_file_the_source_stores_is_not_stored_again(db, make_user, conflict):
@@ -1145,7 +1210,7 @@ def _cited_version(db, author, *, standalone: bool) -> tuple[Event, Source, Sour
 _FILE: dict[str, Any] = {"kind": "image", "sha256": "0" * 64}
 
 
-def test_a_superseded_version_goes_with_its_last_citation_and_frees_its_head(db, author):
+def test_a_head_that_loses_its_last_citation_goes_with_every_version(db, author):
     event, head, version = _cited_version(db, author, standalone=False)
     head_id, version_id = head.id, version.id
 
@@ -1165,15 +1230,15 @@ def test_a_superseded_version_goes_with_its_last_citation_and_frees_its_head(db,
     ]
 
 
-def test_a_standalone_head_outlives_its_superseded_versions(db, author):
+def test_the_orphan_clean_up_keeps_the_uncited_versions_of_a_head_that_stays(db, author):
     event, head, version = _cited_version(db, author, standalone=True)
     head_id, version_id = head.id, version.id
 
     db.query(EventSource).filter(EventSource.event_id == event.id).delete()
-    assert delete_orphan_sources(db, [version_id], owner_id=author.id) == []
+    assert delete_orphan_sources(db, [version_id, head_id], owner_id=author.id) == []
     db.commit()
     db.expire_all()
-    assert db.get(Source, version_id) is None
+    assert db.get(Source, version_id) is not None
     assert db.get(Source, head_id) is not None
 
 
@@ -1251,15 +1316,18 @@ def test_a_source_publish_versions_the_picked_events_and_pins_the_others(db, mak
     assert pinned["current_version_no"] == 2
     assert _filed(db, staying["id"]) == []
 
-    # A save that changes nothing still publishes an event off its earlier version, which goes.
+    # A save that changes nothing still publishes an event off its earlier version, which stays.
     caught_up = _patch(
         src["id"], alice, publish_event_ids=[staying["id"]], version_note="Cite the corrected clip"
     )
     assert caught_up.status_code == 200, caught_up.text
     assert caught_up.json()["version_no"] == 2
     assert _event(staying["id"])["sources"][0]["id"] == src["id"]
-    assert _superseded(db, src["id"]) == []
-    assert [v["version_no"] for v in caught_up.json()["versions"]] == [2]
+    assert [row.version_no for row in _superseded(db, src["id"])] == [1]
+    assert [(v["version_no"], v["event_citation_count"]) for v in caught_up.json()["versions"]] == [
+        (2, 2),
+        (1, 0),
+    ]
 
 
 def test_a_publish_the_rules_refuse_writes_nothing(db, make_user, conflict):
@@ -1354,7 +1422,7 @@ def test_the_event_form_swaps_an_earlier_version_for_the_current_one(db, make_us
         (src["id"], "indirect", "Clip, corrected"),
     ]
     assert _filed(db, published["id"])[0].note == "Cite the corrected clip"
-    assert _superseded(db, src["id"]) == []
+    assert [row.version_no for row in _superseded(db, src["id"])] == [1]
 
 
 def _delete(source_id: str, user):

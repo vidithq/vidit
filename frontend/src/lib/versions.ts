@@ -5,9 +5,9 @@ type Author = components["schemas"]["AuthorRef"];
 /** What the version selector, the history rows and the version banner need of a versioned
  *  record (an event, a site, a source): its live and first numbers, the name of each version
  *  and where each one opens. The live version opens the record's own page. `stored` lists the
- *  numbers that exist, newest first, for a record that keeps only some of its versions; without
- *  it every number from `first` to `latest` exists. A record without `historyHref` has no
- *  history page. */
+ *  numbers that exist, newest first, for a record whose read lists its versions; without it
+ *  every number from `first` to `latest` exists. A record without `historyHref` has no history
+ *  page. */
 export interface VersionedRecord {
   latest: number;
   first: number;

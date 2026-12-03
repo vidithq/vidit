@@ -8,8 +8,8 @@ Only the owner of a source writes its content. An event cites another analyst's 
 stands, and a write that changes it is refused.
 
 A source's row is its head and holds the latest content. Every write that changes the content
-of a head runs between :func:`read_content` and :func:`keep_cited_version`, which keeps the
-content a published event cites on a superseded version (``Source.head_id``).
+of a head runs between :func:`read_content` and :func:`keep_cited_version`, which files the
+previous content of a public source as a superseded version (``Source.head_id``).
 """
 
 from __future__ import annotations
@@ -19,14 +19,14 @@ import json
 import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from geoalchemy2.elements import WKBElement
-from sqlalchemy import ColumnElement, delete, exists, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, aliased, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.urls import safe_link_href
 from app.database import integrity_error_constraint
@@ -423,6 +423,24 @@ def is_public_source(
     return bool(db.scalar(select(cited)))
 
 
+def _without_copies(content: SourceContent) -> SourceContent:
+    """``content`` with no archived copy on its links: a save that only archives escapes the
+    version ceiling (``versions.VersionLimitError``)."""
+    return replace(
+        content,
+        links=frozenset(
+            replace(
+                link,
+                snapshot_url=None,
+                archive_provider=None,
+                archived_at=None,
+                archived_at_set=False,
+            )
+            for link in content.links
+        ),
+    )
+
+
 def keep_cited_version(
     db: Session,
     head: Source,
@@ -436,10 +454,10 @@ def keep_cited_version(
     (:func:`read_content`).
 
     When the content changed, ``head`` moves to its next version if it was public before the
-    write (``was_public``, from :func:`is_public_source`) or a published event cites it. When a
-    published event cites it, ``before`` is also filed as a superseded version and those events
-    are pointed at it. Otherwise the write edits ``head`` in place under the same version. A new
-    version notifies the other analysts whose published events cite an earlier one.
+    write (``was_public``, from :func:`is_public_source`) or a published event cites it, and
+    ``before`` is filed as a superseded version that the published events citing it now point
+    at. Otherwise the write edits ``head`` in place under the same version. A new version
+    notifies the other analysts whose published events cite an earlier one.
 
     ``moving_event_ids`` are the events this write moves to the new content, each of which files
     its own event version.
@@ -455,6 +473,15 @@ def keep_cited_version(
             EventSource.event_id.not_in(list(moving_event_ids)),
         )
     ).all()
+    if not pinned_ids and not was_public:
+        return
+    if head.version_no >= versions.MAX_VERSIONS_PER_EVENT and _without_copies(
+        read_content(head)
+    ) != _without_copies(before):
+        raise versions.VersionLimitError(
+            f"This source has reached {versions.MAX_VERSIONS_PER_EVENT} versions and can no "
+            "longer be edited."
+        )
     pinned: list[Event] = []
     links: list[EventSource] = []
     if pinned_ids:
@@ -466,36 +493,34 @@ def keep_cited_version(
             .filter(EventSource.source_id == head.id, EventSource.event_id.in_(pinned_ids))
             .all()
         )
-    if links:
-        superseded = _row_from_content(
-            db,
-            before,
-            id=uuid.uuid4(),
-            head_id=head.id,
-            version_no=head.version_no,
-            owner_id=head.owner_id,
-            is_graphic=head.is_graphic,
-            hidden_at=head.hidden_at,
-            created_at=head.created_at,
-            updated_at=before.updated_at,
-        )
-        for link in links:
-            db.add(
-                EventSource(
-                    event_id=link.event_id,
-                    source_id=superseded.id,
-                    role=link.role,
-                    position=link.position,
-                )
+    superseded = _row_from_content(
+        db,
+        before,
+        id=uuid.uuid4(),
+        head_id=head.id,
+        version_no=head.version_no,
+        owner_id=head.owner_id,
+        is_graphic=head.is_graphic,
+        hidden_at=head.hidden_at,
+        created_at=head.created_at,
+        updated_at=before.updated_at,
+    )
+    for link in links:
+        db.add(
+            EventSource(
+                event_id=link.event_id,
+                source_id=superseded.id,
+                role=link.role,
+                position=link.position,
             )
-            db.delete(link)
-        db.flush()
-        db.expire(head, ["event_sources", "events"])
-        for event in pinned:
-            db.expire(event, ["event_sources", "sources"])
-    if links or was_public:
-        head.version_no += 1
-        notifications.notify_source_version_published(db, head=head, actor_id=actor_id)
+        )
+        db.delete(link)
+    db.flush()
+    db.expire(head, ["event_sources", "events"])
+    for event in pinned:
+        db.expire(event, ["event_sources", "sources"])
+    head.version_no += 1
+    notifications.notify_source_version_published(db, head=head, actor_id=actor_id)
 
 
 def _clean_links_from_stored(links: Sequence[SourceLink]) -> list[_CleanLink]:
@@ -857,77 +882,66 @@ def delete_orphan_sources(
     preserve_case_links: bool = True,
     keep_owned: bool = False,
 ) -> list[StoredObject]:
-    """Delete unreferenced non-site, non-standalone sources with no remaining event links, once
-    an event or a case of ``owner_id`` let go of them.
+    """Delete the non-site, non-standalone heads of ``source_ids`` (each id names a head or one
+    of its versions) that no event cites through any version, once an event or a case of
+    ``owner_id`` let go of them. A head goes with all its versions; a version never goes alone.
 
-    Only the owner of a source deletes it: a head another analyst owns stays and becomes their
-    standalone source. A superseded version goes with its last citation, whoever owns it.
+    Only the owner of a head deletes it: a head another analyst owns stays and becomes their
+    standalone source.
 
-    When ``preserve_case_links`` is true (normal edits and detaches), sources still linked to a
-    case stay. Hard-delete paths pass ``preserve_case_links=False``: a source a case of its owner
+    When ``preserve_case_links`` is true (normal edits and detaches), heads still linked to a
+    case stay. Hard-delete paths pass ``preserve_case_links=False``: a head a case of its owner
     cites stays, and the cases of other analysts first get their own duplicates
     (:func:`hand_over_citations`). With ``keep_owned``, a head that would go becomes a standalone
     source of its owner instead, after that hand-over. Standalone sources are never swept as
     orphans.
 
-    A head stays while it has a superseded version, and is judged again once its last one goes.
-    Returns the stored files of the heads deleted that way, which the caller did not name, to
+    Returns the stored files of the rows deleted that way, which the caller did not name, to
     sweep after the commit with its own.
     """
     ids = list(dict.fromkeys(source_ids))
     if not ids:
         return []
-    head_ids = [
-        head_id
-        for head_id in db.scalars(
-            select(Source.head_id).where(Source.id.in_(ids), Source.head_id.is_not(None)).distinct()
+    head_ids = list(
+        dict.fromkeys(
+            db.scalars(select(func.coalesce(Source.head_id, Source.id)).where(Source.id.in_(ids)))
         )
-        if head_id is not None and head_id not in ids
-    ]
-    head_files = db.query(Media).filter(Media.source_id.in_(head_ids)).all() if head_ids else []
-    version = aliased(Source)
-
-    def orphans(candidates: list[uuid.UUID]) -> list[ColumnElement[bool]]:
-        criteria = [
-            Source.id.in_(candidates),
-            Source.site_id.is_(None),
-            Source.is_standalone.is_(False),
-            ~exists().where(EventSource.source_id == Source.id),
-            ~exists().where(version.head_id == Source.id),
-        ]
-        case_link = exists().where(CaseSource.source_id == Source.id)
-        if not preserve_case_links:
-            case_link = case_link.where(
-                CaseSource.case_id == Case.id, Case.owner_id == Source.owner_id
-            )
-        criteria.append(~case_link)
-        return criteria
-
-    deleted: set[uuid.UUID] = set()
-    # A statement reads the table as it stood when it began, so the heads take a second round.
-    for candidates in (ids, [*ids, *head_ids]):
+    )
+    files = (
+        db.query(Media, func.coalesce(Source.head_id, Source.id))
+        .join(Source, Source.id == Media.source_id)
+        .filter(or_(Source.id.in_(head_ids), Source.head_id.in_(head_ids)), Source.id.not_in(ids))
+        .all()
+    )
+    cited = exists().where(EventSource.source_id.in_(version_ids()))
+    case_link = exists().where(CaseSource.source_id.in_(version_ids()))
+    if not preserve_case_links:
+        case_link = case_link.where(CaseSource.case_id == Case.id, Case.owner_id == Source.owner_id)
+    orphans = (
+        Source.id.in_(head_ids),
+        Source.head_id.is_(None),
+        Source.site_id.is_(None),
+        Source.is_standalone.is_(False),
+        ~cited,
+        ~case_link,
+    )
+    db.execute(
+        update(Source)
+        .where(*orphans, Source.owner_id != owner_id)
+        .values(is_standalone=True)
+        .execution_options(synchronize_session="fetch")
+    )
+    if not preserve_case_links:
+        hand_over_citations(db, db.scalars(select(Source.id).where(*orphans)).all())
+    if keep_owned:
         db.execute(
             update(Source)
-            .where(*orphans(candidates), Source.head_id.is_(None), Source.owner_id != owner_id)
+            .where(*orphans)
             .values(is_standalone=True)
             .execution_options(synchronize_session="fetch")
         )
-        if not preserve_case_links:
-            hand_over_citations(
-                db,
-                db.scalars(
-                    select(Source.id).where(*orphans(candidates), Source.head_id.is_(None))
-                ).all(),
-            )
-        if keep_owned:
-            db.execute(
-                update(Source)
-                .where(*orphans(candidates), Source.head_id.is_(None))
-                .values(is_standalone=True)
-                .execution_options(synchronize_session="fetch")
-            )
-        deleted.update(db.scalars(delete(Source).where(*orphans(candidates)).returning(Source.id)))
-    return media_objects(file for file in head_files if file.source_id in deleted)
+    deleted = set(db.scalars(delete(Source).where(*orphans).returning(Source.id)))
+    return media_objects(media for media, head_id in files if head_id in deleted)
 
 
 def _link_key(link: SourceLink) -> tuple[Any, ...]:

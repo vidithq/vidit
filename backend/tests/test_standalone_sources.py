@@ -122,7 +122,11 @@ def test_create_read_update_delete_standalone_source(db, make_user, make_tag):
     assert body["title"] == "Updated drone footage"
     assert body["is_graphic"] is True
     assert body["media"] is None
-    assert not stored_path(old_key).exists()
+    assert [(v["version_no"], v["event_citation_count"]) for v in body["versions"]] == [
+        (2, 0),
+        (1, 0),
+    ]
+    assert stored_path(old_key).exists()
 
     # Graphic flag ratchets and cannot be cleared by owner; removing last link without media 400s.
     ratchet = client.patch(
@@ -141,11 +145,14 @@ def test_create_read_update_delete_standalone_source(db, make_user, make_tag):
     assert no_content.status_code == 400
     assert error_code(no_content) == "source_link_required"
 
-    # Owner deletes uncited standalone source.
+    # Owner deletes uncited standalone source with every version and the file version 1 held.
     deleted = client.delete(f"/api/v1/sources/{src_id}", headers=login_as(client, alice))
     assert deleted.status_code == 204
     client.cookies.clear()
     assert client.get(f"/api/v1/sources/{src_id}").status_code == 404
+    db.expire_all()
+    assert db.query(Source).filter(Source.head_id == uuid.UUID(src_id)).count() == 0
+    assert not stored_path(old_key).exists()
 
 
 def test_cited_source_cannot_be_deleted_and_orphan_sweep_keeps_standalone(db, make_user):

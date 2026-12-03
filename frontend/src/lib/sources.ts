@@ -753,8 +753,8 @@ export function probeStandaloneSource(
   });
 }
 
-/** The source as the version selector addresses it: only the stored versions exist, each one
- *  a page of its own. */
+/** The source as the version selector addresses it: the versions its detail lists, each one a
+ *  page of its own. */
 export function sourceVersioned(source: Pick<StandaloneSourceDetail, "versions">): VersionedRecord {
   const stored = source.versions.map((version) => version.version_no);
   const idOf = new Map(source.versions.map((version) => [version.version_no, version.id]));

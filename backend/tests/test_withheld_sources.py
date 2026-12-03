@@ -539,8 +539,11 @@ def test_a_version_filed_before_a_content_edit_hides_the_withheld_source(db, mak
         ],
     )
     assert saved.status_code == 200, saved.text
-    assert _superseded(db, edited["id"]) == []
+    [earlier] = _superseded(db, edited["id"])
     _report_and_withhold(edited["id"], admin)
+    for reader in (None, bob):
+        assert _get(f"/sources/{earlier.id}", reader).status_code == 404
+    assert _get(f"/sources/{earlier.id}", admin).status_code == 200
 
     for reader in (None, bob):
         assert _snapshot_titles(event["id"], reader) == [["Kept"]]

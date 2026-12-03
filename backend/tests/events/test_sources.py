@@ -500,7 +500,7 @@ def test_a_source_may_take_a_sibling_sources_file(author, conflict):
     assert stored_path(storage_key(filed["media"]["storage_url"])).exists()
 
 
-def test_a_request_edit_sweeps_the_file_nothing_names_any_more(db, author):
+def test_a_request_edit_keeps_the_replaced_file_on_the_earlier_version(db, author):
     created = client.post(
         "/api/v1/events/requests",
         headers=login_as(client, author),
@@ -520,7 +520,10 @@ def test_a_request_edit_sweeps_the_file_nothing_names_any_more(db, author):
     )
     assert edited.status_code == 200, edited.text
     assert edited.json()["sources"][0]["id"] == source["id"]
-    assert not stored_path(key).exists()
+    assert stored_path(key).exists()
+    db.expire_all()
+    [earlier] = db.query(Source).filter(Source.head_id == uuid.UUID(source["id"])).all()
+    assert earlier.media is not None and storage_key(earlier.media.storage_url) == key
 
 
 def test_a_source_kept_by_id_keeps_its_file_and_a_dropped_one_goes(db, author):
