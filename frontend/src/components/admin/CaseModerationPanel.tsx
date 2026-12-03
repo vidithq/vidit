@@ -15,7 +15,7 @@ import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { FORM_LABEL } from "@/components/ui/form-styles";
 
 /**
- * Hide or restore one case with no report behind it
+ * Withhold or restore one case with no report behind it
  * (`PATCH /admin/cases/{id}/moderation`), the one verb that puts a withheld case
  * back. The case is named by a pasted ID or link, since a withheld one is out of search.
  */
@@ -35,7 +35,7 @@ export function CaseModerationPanel() {
       <header>
         <SectionEyebrow title="Moderate a case" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
-          Hide withholds a case from every read but an admin&apos;s, its owner included.
+          Withhold takes a case out of every read but an admin&apos;s, its owner included.
           Restore puts it back. The events on it stay as they are.
         </p>
       </header>
@@ -69,7 +69,7 @@ export function CaseModerationPanel() {
         </Button>
         <ConfirmButton
           action="hide"
-          label="Hide"
+          label="Withhold"
           disabled={disabled}
           onConfirm={() => moderate.run(true)}
         />
@@ -77,7 +77,7 @@ export function CaseModerationPanel() {
 
       {receipt && (
         <ActionReceipt
-          action={receipt.hidden_at ? "Hidden" : "Restored"}
+          action={receipt.hidden_at ? "Withheld" : "Restored"}
           danger={receipt.hidden_at !== null}
           header={
             <>

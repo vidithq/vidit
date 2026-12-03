@@ -58,7 +58,7 @@ describe("<EventActionsPanel>", () => {
   });
 
   it.each([
-    ["Hide", { hidden: true }, "Hidden", "2026-10-28T09:00:00Z"],
+    ["Withhold", { hidden: true }, "Withheld", "2026-10-28T09:00:00Z"],
     ["Restore", { hidden: false }, "Restored", null],
   ])("names the action on the receipt after %s", async (button, body, badge, hiddenAt) => {
     apiFetch.mockResolvedValue({ id: ID, is_graphic: false, hidden_at: hiddenAt });

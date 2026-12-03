@@ -33,7 +33,7 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
  * (`PATCH /admin/events/{id}/moderation`, the one verb that undoes a takedown), the redaction of
  * one filed version (`POST /admin/events/{id}/versions/{version_no}/redact`) and the soft or
  * hard delete (`DELETE /admin/events/{id}`). The event comes from a title search over `GET /search`
- * or a pasted ID or event link. Hide, redact and delete confirm in place.
+ * or a pasted ID or event link. Withhold, redact and delete confirm in place.
  */
 
 type ModerationBody = { is_graphic?: boolean; hidden?: boolean };
@@ -62,7 +62,7 @@ const MODERATION_ACTIONS = [
     body: { hidden: false },
   },
 ] as const;
-const HIDE_DONE = "Hidden";
+const WITHHOLD_DONE = "Withheld";
 
 const KEPT_BECAUSE = {
   kept_in_owner_sources: "in the owner's sources",
@@ -179,8 +179,8 @@ export function EventActionsPanel() {
         <SectionEyebrow title="Manage an event" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
           Act on one event, with no report behind it. Graphic blurs the media
-          behind an age confirmation. Hide withholds the event from every
-          public read, and Restore undoes a hide. Redact blanks one filed
+          behind an age confirmation. Withhold takes the event out of every
+          public read, and Restore puts it back. Redact blanks one filed
           version of the event&apos;s history and keeps its number. Soft delete removes the event
           from public view and keeps its proof and S3 evidence. Hard delete
           erases the row, its media rows and its S3 objects (the GDPR path), and
@@ -225,9 +225,9 @@ export function EventActionsPanel() {
           ))}
           <ConfirmButton
             action="hide"
-            label="Hide"
+            label="Withhold"
             disabled={disabled}
-            onConfirm={() => moderate({ hidden: true }, HIDE_DONE)}
+            onConfirm={() => moderate({ hidden: true }, WITHHOLD_DONE)}
           />
         </div>
       </div>
@@ -300,7 +300,7 @@ export function EventActionsPanel() {
       {receipt?.kind === "moderation" && (
         <ActionReceipt
           action={receipt.action}
-          danger={receipt.action === HIDE_DONE}
+          danger={receipt.action === WITHHOLD_DONE}
           header={
             <>
               <MapPin size={12} className="text-orange-400" />

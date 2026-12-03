@@ -59,15 +59,15 @@ describe("<ReportsPanel>", () => {
     expect(screen.queryByText("Open the event")).toBeNull();
   });
 
-  it("hides the event only on the second click of its in-place confirm", async () => {
+  it("withholds the event only on the second click of its in-place confirm", async () => {
     apiFetchPage.mockResolvedValue(page(["r1"], 1, 1));
     apiFetch.mockResolvedValue({});
     render(<ReportsPanel />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Hide the event" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Withhold the event" }));
     expect(apiFetch).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm hide the event" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm withhold the event" }));
 
     await waitFor(() =>
       expect(apiFetch).toHaveBeenCalledWith("/admin/reports/r1/resolve", {
@@ -98,7 +98,7 @@ describe("<ReportsPanel>", () => {
     expect(await screen.findByText("Deleted by its owner")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Deleted shelf" })).toBeInTheDocument();
     expect(screen.queryByText("Reported item deleted")).toBeNull();
-    expect(screen.getByRole("button", { name: "Hide the case" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Withhold the case" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
   });
 
@@ -116,12 +116,12 @@ describe("<ReportsPanel>", () => {
     render(<ReportsPanel />);
 
     expect(await screen.findByRole("link", { name: "Kerrin Flats depot" })).toHaveAttribute("href", "/sites/s1");
-    expect(screen.getByRole("button", { name: "Hide the site" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Withhold the site" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mark graphic" })).toBeNull();
     expect(screen.queryByText("Reported item deleted")).toBeNull();
   });
 
-  it("names a reported source and offers both Mark graphic and Hide the source", async () => {
+  it("names a reported source and offers both Mark graphic and Withhold the source", async () => {
     const reportedSource = {
       ...report("r1"),
       event_id: null,
@@ -143,7 +143,7 @@ describe("<ReportsPanel>", () => {
       "/sources/src-1",
     );
     expect(screen.getByRole("button", { name: "Mark graphic" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Hide the source" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Withhold the source" })).toBeInTheDocument();
     expect(screen.queryByText("Reported item deleted")).toBeNull();
   });
 });

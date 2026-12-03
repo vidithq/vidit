@@ -58,7 +58,7 @@ const PER_PAGE = 20;
 // instead of rendering a raw enum string.
 const RESOLUTION_LABELS: Record<ContentReportResolution, string> = {
   marked_graphic: "Marked graphic",
-  hidden: "Hidden",
+  hidden: "Withheld",
   dismissed: "Dismissed",
 };
 
@@ -162,7 +162,7 @@ function ReportRow({
           {!targetGone && (
             <ConfirmButton
               action="hide"
-              label={`Hide the ${noun}`}
+              label={`Withhold the ${noun}`}
               disabled={busy}
               onConfirm={() => resolveMutation.run("hidden")}
             />
@@ -205,7 +205,7 @@ export function ReportsPanel() {
         <p className="text-xs text-neutral-500 mt-0.5">
           Anyone can report an event, a case, a site or a source, signed in or
           not. Open reports come first. A report is resolved once: mark an event
-          or source graphic, hide the reported item from every public read, or
+          or source graphic, withhold the reported item from every public read, or
           dismiss the report. Nothing here is deleted, so the queue records what
           was reported and what was decided.
         </p>
