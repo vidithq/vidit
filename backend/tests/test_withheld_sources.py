@@ -568,3 +568,22 @@ def test_another_analysts_source_on_the_same_file_stays_in_their_history(db, mak
     _report_and_withhold(original["id"], admin)
 
     assert _snapshot_titles(event["id"], carol) == [["Alice clip"]]
+
+
+def test_a_withheld_citation_does_not_count_toward_the_source_cap(db, make_user, conflict):
+    bob = make_user("wthbob")
+    admin = make_user("wthadmin", is_admin=True)
+    event = _publish(
+        bob,
+        conflict,
+        [_inline(bob, "Footage", "https://t.me/wth/40")]
+        + [_lead(f"Lead {n}", f"https://t.me/wth/4{n}") for n in range(1, 10)],
+    )
+    withheld = event["sources"][-1]["id"]
+    _report_and_withhold(withheld, admin)
+
+    event = _event(event["id"], bob)
+    forms = [_stored_form(source) for source in event["sources"]]
+    saved = _save(event, bob, conflict, [*forms, _lead("Lead 10", "https://t.me/wth/50")])
+    assert saved.status_code == 200, saved.text
+    assert len(_citations(db, event["id"])) == 11

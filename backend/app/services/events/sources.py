@@ -560,7 +560,9 @@ def plan_sources(
     sources it replaces (None on a create). Locks the uploads it names.
 
     A stored citation of a withheld source that the list leaves out stays where it stands
-    (:func:`keep_withheld`)."""
+    (:func:`keep_withheld`) and does not count toward ``MAX_SOURCES_PER_EVENT``."""
+    if len(specs) > MAX_SOURCES_PER_EVENT:
+        raise TooManySourcesError(f"An event holds at most {MAX_SOURCES_PER_EVENT} sources")
     stored_by_id = {es.source_id: es for es in geo.event_sources} if geo is not None else {}
     seen_ids: set[uuid.UUID] = set()
     attach_ids: list[uuid.UUID] = []
@@ -688,8 +690,6 @@ def plan_sources(
             posted_id=lambda p: p.spec.id,
             keep=_kept_plan,
         )
-    if len(planned) > MAX_SOURCES_PER_EVENT:
-        raise TooManySourcesError(f"An event holds at most {MAX_SOURCES_PER_EVENT} sources")
     return planned
 
 
