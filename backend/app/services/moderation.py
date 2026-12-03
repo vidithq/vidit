@@ -29,6 +29,7 @@ from app.services.audit import log_admin_event
 from app.services.cases import CaseNotFoundError, erase_if_released
 from app.services.event_filters import published_events
 from app.services.events.sources import (
+    keep_written_at,
     meets_publish_floor,
     set_graphic,
     shown_event_sources,
@@ -80,6 +81,7 @@ def move_takedown(
     if isinstance(row, Source):
         for version in source_versions(db, row):
             version.hidden_at = row.hidden_at
+            keep_written_at(version)
     target: dict[str, str]
     if isinstance(row, Event):
         noun, restored, target = "event", "unhidden", {"event_id": str(row.id)}

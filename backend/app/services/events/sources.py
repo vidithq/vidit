@@ -27,6 +27,7 @@ from geoalchemy2.elements import WKBElement
 from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.urls import safe_link_href
 from app.database import integrity_error_constraint
@@ -398,11 +399,19 @@ def source_versions(db: Session, source: Source) -> list[Source]:
     return db.query(Source).filter(or_(Source.id == head_id, Source.head_id == head_id)).all()
 
 
+def keep_written_at(row: Source) -> None:
+    """Hold ``updated_at`` of a superseded version, the date its content was written, through a
+    write that moves a flag every version shares."""
+    if row.head_id is not None:
+        flag_modified(row, "updated_at")
+
+
 def set_graphic(db: Session, source: Source, graphic: bool) -> bool:
     """Move the graphic flag of every version of ``source``; false when none moved."""
     moved = [row for row in source_versions(db, source) if row.is_graphic != graphic]
     for row in moved:
         row.is_graphic = graphic
+        keep_written_at(row)
     return bool(moved)
 
 

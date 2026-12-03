@@ -673,6 +673,8 @@ def test_moderation_applies_to_every_version(db, make_user, conflict):
         assert resolved.status_code == 200, resolved.text
         client.cookies.clear()
 
+    written_at = _superseded(db, src["id"])[0].updated_at
+
     # A verdict on the superseded version reaches the head, and one on the head reaches it.
     resolve(pinned["id"], "graphic_not_flagged", "marked_graphic")
     assert _source(src["id"]).json()["is_graphic"] is True
@@ -683,6 +685,7 @@ def test_moderation_applies_to_every_version(db, make_user, conflict):
     assert _source(src["id"]).status_code == 404
     assert _source(pinned["id"]).status_code == 404
     assert _source(pinned["id"], admin).json()["hidden_at"] is not None
+    assert _superseded(db, src["id"])[0].updated_at == written_at
 
 
 def test_a_graphic_flag_alone_reaches_every_version_without_a_new_one(db, make_user, conflict):
