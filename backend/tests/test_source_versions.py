@@ -348,6 +348,23 @@ def test_a_source_edit_fails_fast_while_another_citing_event_is_being_written(
     assert _event(editing["id"])["version_no"] == 1
 
 
+def test_a_patch_checks_the_owner_before_it_locks_an_event(db, make_user, conflict):
+    alice = make_user("veralice")
+    bob = make_user("verbob")
+    src = _create_source(alice, title="Shared clip", links=[{"url": "https://t.me/versions/12"}])
+    event = _publish(alice, conflict, [_attach(src)])
+
+    with engine.connect() as holder, holder.begin():
+        holder.execute(text("SELECT id FROM events WHERE id = :id FOR UPDATE"), {"id": event["id"]})
+        foreign = _patch(
+            src["id"], bob, title="Taken", publish_event_ids=[event["id"]], version_note="Mine"
+        )
+        busy = _patch(src["id"], alice, title="Shared clip, cropped")
+    assert (foreign.status_code, error_code(foreign)) == (403, "not_authorized")
+    assert (busy.status_code, error_code(busy)) == (409, "lock_timeout")
+    assert _source(src["id"]).json()["title"] == "Shared clip"
+
+
 def test_a_source_a_request_cites_moves_on_with_each_change(db, make_user, conflict):
     alice = make_user("veralice")
     request = client.post(

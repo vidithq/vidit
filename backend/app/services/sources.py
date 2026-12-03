@@ -583,7 +583,10 @@ def list_user_sources(
     return query.order_by(Source.created_at.desc(), Source.id.desc()).limit(limit + 1).all()
 
 
-def _lock_owned_source(db: Session, *, source_id: uuid.UUID, user: User) -> Source:
+def _lock_owned_source(
+    db: Session, *, source_id: uuid.UUID, user: User, lock: bool = True
+) -> Source:
+    """The head ``source_id`` names, owned by ``user``; ``lock=False`` checks it unlocked."""
     criteria: list[ColumnElement[bool]] = [
         Source.id == source_id,
         Source.site_id.is_(None),
@@ -591,7 +594,8 @@ def _lock_owned_source(db: Session, *, source_id: uuid.UUID, user: User) -> Sour
     ]
     if not user.is_admin:
         criteria.append(Source.hidden_at.is_(None))
-    source = lock_row(db, Source, *criteria).first()
+    query = lock_row(db, Source, *criteria) if lock else db.query(Source).filter(*criteria)
+    source = query.first()
     if source is None:
         raise StandaloneSourceNotFoundError("Source not found")
     ensure_owner(source, user)
@@ -615,12 +619,17 @@ def update_source(
     publish_ids = list(dict.fromkeys(body.publish_event_ids))
     if publish_ids and body.version_note is None:
         raise VersionNoteRequiredError("Add a version note for the events you publish.")
+    _lock_owned_source(db, source_id=source_id, user=user, lock=False)
     # Events lock before sources, as in ``osa/importing``: the write may repoint these events.
     citing = select(EventSource.event_id).where(EventSource.source_id == source_id)
     lock_row(
         db,
         Event,
-        or_(and_(Event.id.in_(citing), Event.version_no > 0), Event.id.in_(publish_ids)),
+        or_(
+            and_(Event.id.in_(citing), Event.version_no > 0),
+            and_(Event.id.in_(publish_ids), Event.owner_id == user.id),
+        ),
+        nowait=True,
     ).order_by(Event.id).all()
     source = _lock_owned_source(db, source_id=source_id, user=user)
     before = read_content(source)
