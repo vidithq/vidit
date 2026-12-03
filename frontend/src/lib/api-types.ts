@@ -6113,6 +6113,8 @@ export interface components {
          * @description One version of a source: its head or an earlier version.
          */
         SourceVersionRead: {
+            /** Changed Fields */
+            changed_fields?: ("file" | "title" | "capture_device" | "links" | "captured_at" | "capture_position" | "tags")[] | null;
             /** Event Citation Count */
             event_citation_count: number;
             /**

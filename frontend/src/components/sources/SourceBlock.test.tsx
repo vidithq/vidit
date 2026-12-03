@@ -118,6 +118,22 @@ describe("SourceBlock", () => {
     expect(within(block).queryByText("Title")).toBeNull();
   });
 
+  it("renders a header subtitle under the heading when provided", () => {
+    render(
+      <SourceBlock
+        source={source({ id: "s1", title: "Locked clip" })}
+        index={0}
+        alt={ALT}
+        linkToSource={false}
+        subtitle={<p>Owned by bob (read-only)</p>}
+      />,
+    );
+    const block = screen.getByRole("region", { name: "Source 1" });
+    const heading = within(block).getByRole("heading", { name: "Locked clip" });
+    const subtitle = within(block).getByText("Owned by bob (read-only)");
+    expect(heading.parentElement).toContainElement(subtitle);
+  });
+
   it("shows the source title directly in the neutral card header and links persisted sources by default", () => {
     const block = renderBlock({ id: "s1", title: "Drone footage of the strike" });
     const heading = within(block).getByRole("heading", { name: "Drone footage of the strike" });

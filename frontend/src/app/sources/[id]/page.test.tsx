@@ -131,7 +131,7 @@ describe("SourcePage", () => {
     await waitFor(() => expect(useApiResource).toHaveBeenCalledWith("/sources/src-1"));
   });
 
-  it("offers another signed-in analyst the duplicate as the record call to action", async () => {
+  it("offers another signed-in analyst an icon-only ghost duplicate action", async () => {
     useAuth.mockReturnValue(signedInAs("bob", { id: "u2" }));
     useApiResource.mockReturnValue({
       data: detail({ can_edit: false, can_delete: false }),
@@ -144,11 +144,13 @@ describe("SourcePage", () => {
 
     const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(
-      [...actions.querySelectorAll("a, button")].map(
-        (el) => el.getAttribute("aria-label") ?? el.textContent,
-      ),
+      [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
     ).toEqual(["v1: choose a version", "Duplicate to my sources", "Share", "Report"]);
-    fireEvent.click(within(actions).getByRole("button", { name: "Duplicate to my sources" }));
+    const duplicateBtn = within(actions).getByRole("button", { name: "Duplicate to my sources" });
+    expect(duplicateBtn).toHaveTextContent("");
+    expect(duplicateBtn.className.split(" ")).not.toContain("border");
+    expect(duplicateBtn.className.split(" ")).toContain("sm:size-8");
+    fireEvent.click(duplicateBtn);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-dup"));
     expect(duplicateSource).toHaveBeenCalledWith("src-1");
   });
@@ -181,19 +183,6 @@ describe("SourcePage", () => {
 
   it("heads a superseded version with the version banner, linked to the current version", () => {
     useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
-    useApiResource.mockReturnValue({ data: detail(SUPERSEDED), error: null, refetch: vi.fn() });
-
-    render(<SourcePage />);
-
-    const link = screen.getByRole("link", { name: "View the current version" });
-    expect(link).toHaveAttribute("href", "/sources/src-head");
-    expect(link.parentElement).toHaveTextContent(
-      "Version 2 of 3, edited by ana on 2 Jun 2026. View the current version.",
-    );
-  });
-
-  it("shows the note of the write that produced the version in its banner", () => {
-    useAuth.mockReturnValue(signedOut());
     const versions = SUPERSEDED.versions.map((version) =>
       version.version_no === 2 ? { ...version, note: "Recut the clip" } : version,
     );
@@ -205,9 +194,12 @@ describe("SourcePage", () => {
 
     render(<SourcePage />);
 
-    expect(
-      screen.getByRole("link", { name: "View the current version" }).parentElement,
-    ).toHaveTextContent(/View the current version\.Recut the clip$/);
+    const link = screen.getByRole("link", { name: "View the current version" });
+    expect(link).toHaveAttribute("href", "/sources/src-head");
+    expect(link.parentElement).toHaveTextContent(
+      "Version 2 of 3, edited by ana on 2 Jun 2026. View the current version.",
+    );
+    expect(screen.queryByText("Recut the clip")).toBeNull();
   });
 
   it("offers only the version selector on a superseded version, to its owner and to an admin", () => {
@@ -274,7 +266,7 @@ describe("SourcePage", () => {
     ]);
   });
 
-  it("lists only the stored versions in the selector, newest first, with no history entry", () => {
+  it("lists stored versions newest first in the selector followed by History", () => {
     useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
     useApiResource.mockReturnValue({
       data: detail({
@@ -292,15 +284,17 @@ describe("SourcePage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "v4: choose a version" }));
     const items = within(screen.getByRole("menu", { name: "Versions" })).getAllByRole("menuitem");
-    expect(items.map((el) => [el.textContent, el.getAttribute("href")])).toEqual([
+    expect(
+      items.map((el) => [el.getAttribute("aria-label") ?? el.textContent, el.getAttribute("href")]),
+    ).toEqual([
       ["v4", "/sources/src-1"],
       ["v2", "/sources/src-v2"],
+      ["History", "/sources/src-1/history"],
     ]);
     expect(items[0]).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByText("History")).toBeNull();
   });
 
-  it("marks the version being read on the page of a superseded version", () => {
+  it("marks the version being read and links History to the head on a superseded version", () => {
     useAuth.mockReturnValue(signedOut());
     useApiResource.mockReturnValue({
       data: detail({
@@ -321,7 +315,9 @@ describe("SourcePage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "v2: choose a version" }));
     const items = within(screen.getByRole("menu", { name: "Versions" })).getAllByRole("menuitem");
-    expect(items.map((el) => el.getAttribute("aria-current"))).toEqual([null, "page"]);
+    expect(items.map((el) => el.getAttribute("aria-current"))).toEqual([null, "page", null]);
+    expect(items[2]).toHaveAttribute("aria-label", "History");
+    expect(items[2]).toHaveAttribute("href", "/sources/src-head/history");
   });
 
   it("gives an admin Withhold between Share and Report, confirmed in place", async () => {

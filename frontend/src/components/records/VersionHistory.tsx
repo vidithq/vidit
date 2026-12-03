@@ -9,7 +9,10 @@ type Walk = Parameters<typeof LoadMoreRow>[0]["walk"] & {
   loading: boolean;
 };
 
-export function VersionHistory({ walk, children }: { walk: Walk; children: ReactNode }) {
+export function VersionHistory({ walk, children }: { walk?: Walk; children: ReactNode }) {
+  if (!walk) {
+    return <div className="grid gap-2 sm:grid-cols-[auto_1fr] sm:gap-x-3">{children}</div>;
+  }
   const historyError = walk.items.length === 0 ? walk.error : null;
   return (
     <>

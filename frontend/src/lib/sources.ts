@@ -4,7 +4,7 @@ import { coordinatePair, LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN } from "./coordinate
 import type { ErrorCode } from "./errors";
 import { countLabel, safeHostname, toDatetimeLocalUTC } from "./format";
 import type { FieldName } from "./fieldHelp";
-import { sourceHref } from "./routes";
+import { sourceHistoryHref, sourceHref } from "./routes";
 import { userPath } from "./users";
 import type { VersionedRecord, VersionEntry } from "./versions";
 import type { ArchivedLink, Media } from "@/types";
@@ -755,7 +755,9 @@ export function probeStandaloneSource(
 
 /** The source as the version selector addresses it: the versions its detail lists, each one a
  *  page of its own. */
-export function sourceVersioned(source: Pick<StandaloneSourceDetail, "versions">): VersionedRecord {
+export function sourceVersioned(
+  source: Pick<StandaloneSourceDetail, "id" | "head_id" | "versions">,
+): VersionedRecord {
   const stored = source.versions.map((version) => version.version_no);
   const idOf = new Map(source.versions.map((version) => [version.version_no, version.id]));
   return {
@@ -764,7 +766,25 @@ export function sourceVersioned(source: Pick<StandaloneSourceDetail, "versions">
     stored,
     label: (number) => `v${number}`,
     href: (number) => sourceHref(idOf.get(number) ?? ""),
+    historyHref: sourceHistoryHref(source.head_id ?? source.id),
   };
+}
+
+/** The versions of the source newest first, as the history page lists them. */
+export function sourceVersions(source: StandaloneSourceDetail): VersionEntry<null>[] {
+  const headId = source.head_id ?? source.id;
+  return source.versions.map((version) => ({
+    number: version.version_no,
+    current: version.id === headId,
+    view: null,
+    editor: source.owner,
+    createdAt: version.updated_at,
+    note: version.note,
+    redacted: false,
+    changed: version.changed_fields
+      ? version.changed_fields.map((field) => SOURCE_FIELDS[field].label)
+      : null,
+  }));
 }
 
 /** The version of the source on screen, as the version banner reads it: its owner wrote every

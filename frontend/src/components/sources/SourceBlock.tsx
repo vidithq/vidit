@@ -55,6 +55,7 @@ export function SourceBlock({
   compact = false,
   wide = false,
   name = sourceName(index),
+  subtitle,
   href,
   actions,
   hideHeader = false,
@@ -73,6 +74,8 @@ export function SourceBlock({
   wide?: boolean;
   /** The card's accessible name, and its fallback heading when the source has no title. */
   name?: string;
+  /** Optional line rendered under the heading in `SourceHeader`. */
+  subtitle?: ReactNode;
   /** Optional link target covering the card with a stretched link. */
   href?: string;
   /** Controls on the card, in a header with its name (`SourceHeader`). */
@@ -128,7 +131,7 @@ export function SourceBlock({
         className={cn(LIST_TILE, "relative space-y-2 text-sm", resolvedHref && TAPPABLE_HOVER)}
       >
         {cover}
-        {!hideHeader && <SourceHeader as="h4" name={heading} />}
+        {!hideHeader && <SourceHeader as="h4" name={heading} subtitle={subtitle} />}
         {file}
         {rows}
       </section>
@@ -156,7 +159,7 @@ export function SourceBlock({
     <DetailCard
       label={name}
       cover={cover}
-      header={!hideHeader && <SourceHeader name={heading} actions={headerActions} />}
+      header={!hideHeader && <SourceHeader name={heading} subtitle={subtitle} actions={headerActions} />}
       lead={file}
       leadBeside={wide}
       className={cn(resolvedHref && "relative", resolvedHref && TAPPABLE_HOVER, className)}
@@ -185,18 +188,32 @@ export function sourceVersionPills(source: Source): ReactNode {
 export function SourceHeader({
   as: Heading = "h3",
   name,
+  subtitle,
   titleField,
   actions,
 }: {
   as?: "h3" | "h4";
   name?: string;
+  subtitle?: ReactNode;
   titleField?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-2">
+    <header
+      className={cn(
+        "flex flex-wrap justify-between gap-2",
+        subtitle ? "items-start" : "items-center",
+      )}
+    >
       {titleField ? (
         <div className="min-w-0 flex-1 basis-44">{titleField}</div>
+      ) : subtitle ? (
+        <div className="min-w-0 space-y-0.5">
+          <Heading className="text-sm font-medium text-neutral-200 [overflow-wrap:anywhere]">
+            {name}
+          </Heading>
+          {subtitle}
+        </div>
       ) : (
         <Heading className="min-w-0 text-sm font-medium text-neutral-200 [overflow-wrap:anywhere]">
           {name}

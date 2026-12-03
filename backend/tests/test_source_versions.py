@@ -1932,3 +1932,46 @@ def test_a_source_deleted_while_its_detail_is_built_answers_not_found(db, make_u
 
     with pytest.raises(StandaloneSourceNotFoundError):
         build_source_detail(db, read, viewer=alice)
+
+
+def test_version_list_reports_changed_fields_against_the_previous_version(make_user, make_tag):
+    alice = make_user("veralice")
+    tag = make_tag("drone")
+    src = _create_source(alice, title="Clip v1", links=[{"url": "https://t.me/versions/48"}])
+
+    initial = _source(src["id"]).json()
+    assert [(v["version_no"], v["changed_fields"]) for v in initial["versions"]] == [(1, None)]
+
+    second = _patch(
+        src["id"],
+        alice,
+        title="Clip v2",
+        capture_device="drone",
+        captured_at="2026-06-01T12:00:00Z",
+        capture_position={"lat": 48.5, "lng": 37.8},
+        tag_ids=[str(tag.id)],
+    )
+    assert second.status_code == 200, second.text
+    assert [(v["version_no"], v["changed_fields"]) for v in second.json()["versions"]] == [
+        (2, ["title", "capture_device", "captured_at", "capture_position", "tags"]),
+        (1, None),
+    ]
+
+    third = _patch(
+        src["id"],
+        alice,
+        links=[{"url": "https://t.me/versions/48"}, {"url": "https://t.me/versions/49"}],
+        upload_id=stage_file(alice, filename="recut.jpg"),
+    )
+    assert third.status_code == 200, third.text
+    head = _source(src["id"]).json()
+    expected = [
+        (3, ["file", "links"]),
+        (2, ["title", "capture_device", "captured_at", "capture_position", "tags"]),
+        (1, None),
+    ]
+    assert [(v["version_no"], v["changed_fields"]) for v in head["versions"]] == expected
+
+    superseded_v1 = head["versions"][-1]["id"]
+    earlier = _source(superseded_v1).json()
+    assert [(v["version_no"], v["changed_fields"]) for v in earlier["versions"]] == expected

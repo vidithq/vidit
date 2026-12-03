@@ -27,6 +27,7 @@ from app.schemas.standalone_source import (
     SourceMatchRead,
     SourceProbeRead,
     SourceProbeRequest,
+    SourceVersionField,
     SourceVersionRead,
     StandaloneSourceCreate,
     StandaloneSourceDetail,
@@ -52,6 +53,7 @@ from app.services.events.errors import (
 )
 from app.services.events.queries import CARD_LOADS, SOURCE_RELATIONS, build_event_list
 from app.services.events.sources import (
+    SourceContent,
     _attach_file,
     _clean_links,
     _link_rows,
@@ -75,6 +77,25 @@ _MAX_MATCHES = 20
 _URL_CANDIDATE_CAP = 100
 _MATCH_REASON_SHA256 = "Same media file (SHA-256)"
 _MATCH_REASON_URL = "Same source URL"
+_SOURCE_VERSION_FIELDS: tuple[SourceVersionField, ...] = (
+    "file",
+    "title",
+    "capture_device",
+    "links",
+    "captured_at",
+    "capture_position",
+    "tags",
+)
+
+
+def _changed_source_fields(
+    current: SourceContent, previous: SourceContent
+) -> list[SourceVersionField]:
+    return [
+        field
+        for field in _SOURCE_VERSION_FIELDS
+        if getattr(current, field) != getattr(previous, field)
+    ]
 
 
 class StandaloneSourceNotFoundError(CodedError):
@@ -361,7 +382,12 @@ def build_source_detail(
     can_edit = viewer is not None and source.owner_id == viewer.id and source.head_id is None
     can_delete = can_edit and not _owner_cites(db, source)
     head_id = source.head_id or source.id
-    rows = sorted(source_versions(db, source), key=lambda row: row.version_no, reverse=True)
+    rows = sorted(
+        source_versions(db, source, with_content=True),
+        key=lambda row: row.version_no,
+        reverse=True,
+    )
+    contents = [read_content(row) for row in rows]
     counts = {
         source_id: int(count)
         for source_id, count in db.query(EventSource.source_id, func.count(EventSource.event_id))
@@ -397,8 +423,13 @@ def build_source_detail(
                 updated_at=row.updated_at,
                 note=row.version_note,
                 event_citation_count=counts.get(row.id, 0),
+                changed_fields=(
+                    _changed_source_fields(contents[i], contents[i + 1])
+                    if i + 1 < len(rows)
+                    else None
+                ),
             )
-            for row in rows
+            for i, row in enumerate(rows)
         ],
         next_version_no=head.version_no + 1 if moves else head.version_no,
         citing_events=_citing_events(db, source, owner=viewer) if can_edit and viewer else [],

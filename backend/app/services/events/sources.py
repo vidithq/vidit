@@ -393,10 +393,17 @@ def _hand_over_head(db: Session, head: Source, owner_id: uuid.UUID) -> None:
         db.expire(case, ["case_sources", "sources"])
 
 
-def source_versions(db: Session, source: Source) -> list[Source]:
+def source_versions(db: Session, source: Source, *, with_content: bool = False) -> list[Source]:
     """Every version of ``source``: its head and the superseded versions, ``source`` included."""
     head_id = source.head_id or source.id
-    return db.query(Source).filter(or_(Source.id == head_id, Source.head_id == head_id)).all()
+    query = db.query(Source)
+    if with_content:
+        query = query.options(
+            selectinload(Source.media),
+            selectinload(Source.links),
+            selectinload(Source.tags),
+        )
+    return query.filter(or_(Source.id == head_id, Source.head_id == head_id)).all()
 
 
 def keep_written_at(row: Source) -> None:
