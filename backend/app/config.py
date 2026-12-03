@@ -119,9 +119,12 @@ class Settings(BaseSettings):
     bot_max_replies_per_author_per_hour: int = 10
 
     # Optional external geolocation assist provider. Both URL and secret must be
-    # set together; empty leaves the integration disabled.
+    # set together; empty leaves the integration disabled. When
+    # geolocation_assist_allowed_usernames is non-empty, only site admins and
+    # listed usernames (case-insensitive) can view or start assist runs.
     geolocation_assist_url: str = ""
     geolocation_assist_secret: str = ""
+    geolocation_assist_allowed_usernames: str = ""
     geolocation_assist_daily_geolocate_limit: int = 2
     geolocation_assist_daily_prove_limit: int = 5
     geolocation_assist_global_daily_cap: int = 100
@@ -131,6 +134,14 @@ class Settings(BaseSettings):
     @property
     def admin_emails_list(self) -> list[str]:
         return [e.strip().lower() for e in self.admin_emails.split(",") if e.strip()]
+
+    @property
+    def geolocation_assist_allowlist(self) -> frozenset[str]:
+        return frozenset(
+            u.strip().lower()
+            for u in self.geolocation_assist_allowed_usernames.split(",")
+            if u.strip()
+        )
 
     @property
     def cors_origins_list(self) -> list[str]:

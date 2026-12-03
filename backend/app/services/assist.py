@@ -19,6 +19,7 @@ from app.config import settings
 from app.core.constants import ALLOWED_IMAGE_TYPES
 from app.core.urls import safe_link_href
 from app.errors import (
+    AssistAccessDeniedError,
     AssistActiveRunExistsError,
     AssistInvalidInputError,
     AssistNotConfiguredError,
@@ -110,6 +111,17 @@ def is_configured() -> bool:
     )
 
 
+def _user_can_use_assist(user: User | None) -> bool:
+    if not is_configured():
+        return False
+    allowlist = settings.geolocation_assist_allowlist
+    if not allowlist:
+        return True
+    if user is None:
+        return False
+    return bool(user.is_admin or user.username.lower() in allowlist)
+
+
 def _utc_day_window(now: datetime) -> tuple[datetime, datetime]:
     day_start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     return day_start, day_start + timedelta(days=1)
@@ -141,7 +153,7 @@ def _user_quota(db: Session, user: User, now: datetime) -> AssistQuotaRead:
 
 
 def get_config(db: Session, user: User | None) -> AssistConfigRead:
-    if not is_configured():
+    if not _user_can_use_assist(user):
         return AssistConfigRead(enabled=False, modes=[], quota=None)
     quota = _user_quota(db, user, datetime.now(UTC)) if user is not None else None
     return AssistConfigRead(enabled=True, modes=list(_ENABLED_MODES), quota=quota)
@@ -507,6 +519,8 @@ def create_run(
 ) -> AssistRunRead:
     if not is_configured():
         raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
+    if not _user_can_use_assist(user):
+        raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
     _validate_mode_inputs(payload)
 
     now = datetime.now(UTC)
