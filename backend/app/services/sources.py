@@ -10,6 +10,7 @@ from typing import Any, Literal
 from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
+from app.cache import points_cache
 from app.errors import CodedError, EventNotFoundError, NotAuthenticatedError
 from app.models.approval import EventApproval
 from app.models.case import Case, CaseSource
@@ -711,6 +712,7 @@ def update_source(
             _publish_event_versions(db, source, publish_ids, note=body.version_note, user=user)
         )
     db.commit()
+    points_cache.invalidate()
     if removed:
         sweep_unreferenced(db, removed, context=f"source {source_id} update")
     return build_source_detail(db, _reload_source(db, source_id), viewer=user)

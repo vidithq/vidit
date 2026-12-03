@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.cache import points_cache
 from app.database import engine
 from app.models.case import CaseSource
 from app.models.event import STATUS_DETECTED, Event, EventGeolocator, EventVersion
@@ -1210,6 +1211,7 @@ def test_a_source_publish_versions_the_picked_events_and_pins_the_others(db, mak
     }
     assert {e["title"] for e in detail["citing_events"]} == {"Picked event", "Staying event"}
 
+    points_cache.set("points:stale", b"[]")
     patched = _patch(
         src["id"],
         alice,
@@ -1219,6 +1221,7 @@ def test_a_source_publish_versions_the_picked_events_and_pins_the_others(db, mak
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["version_no"] == 2
+    assert points_cache.get("points:stale") is None
 
     published_event = _event(picked["id"])
     assert published_event["version_no"] == 2
