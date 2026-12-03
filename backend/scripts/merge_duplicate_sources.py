@@ -27,11 +27,15 @@ def main() -> None:
     wait_for_schema_head(engine)
 
     db = SessionLocal()
+    results = []
+    failed: list[str] = []
     try:
-        results = [
-            merge_owner_sources(db, owner_id, apply=args.apply)
-            for owner_id in owners_with_candidates(db)
-        ]
+        for owner_id in owners_with_candidates(db):
+            # One owner's failure rolls back that owner alone; the run goes on and reports it.
+            try:
+                results.append(merge_owner_sources(db, owner_id, apply=args.apply))
+            except Exception as exc:
+                failed.append(f"  failed, owner {owner_id}: {exc!r}")
     finally:
         db.close()
 
@@ -64,6 +68,9 @@ def main() -> None:
         print(f"Skipped: {count} groups, {reason}.")
     for reason, count in sorted(skipped_copies.items()):
         print(f"Copies kept: {count}, {reason}.")
+    if failed:
+        print("\n".join(failed))
+        sys.exit(f"Failed: {len(failed)} owners, left as they were.")
 
 
 if __name__ == "__main__":
