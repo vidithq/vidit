@@ -122,6 +122,10 @@ def _user_can_use_assist(user: User | None) -> bool:
     return bool(user.is_admin or user.username.lower() in allowlist)
 
 
+def _viewer_can_read_runs(viewer: User | None) -> bool:
+    return not settings.geolocation_assist_allowlist or _user_can_use_assist(viewer)
+
+
 def _utc_day_window(now: datetime) -> tuple[datetime, datetime]:
     day_start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     return day_start, day_start + timedelta(days=1)
@@ -894,6 +898,8 @@ def _sync_active_run(db: Session, run: AssistRun) -> None:
 
 
 def get_run(db: Session, *, run_id: uuid.UUID, viewer: User | None) -> AssistRunRead:
+    if not _viewer_can_read_runs(viewer):
+        raise AssistRunNotFoundError("Assist run not found.")
     run = (
         db.query(AssistRun)
         .options(joinedload(AssistRun.user))
@@ -909,10 +915,13 @@ def get_run(db: Session, *, run_id: uuid.UUID, viewer: User | None) -> AssistRun
 def list_runs(
     db: Session,
     *,
+    viewer: User | None = None,
     username: str | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> list[AssistRunListItem]:
+    if not _viewer_can_read_runs(viewer):
+        return []
     query = db.query(AssistRun).options(joinedload(AssistRun.user))
     if username:
         query = query.filter(AssistRun.user.has(owner_username_matches(username)))
@@ -957,7 +966,11 @@ def cancel_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
     return _to_run_read(run, viewer=user)
 
 
-def get_run_osa_bytes(db: Session, *, run_id: uuid.UUID) -> tuple[bytes, str]:
+def get_run_osa_bytes(
+    db: Session, *, run_id: uuid.UUID, viewer: User | None = None
+) -> tuple[bytes, str]:
+    if not _viewer_can_read_runs(viewer):
+        raise AssistRunNotFoundError("Assist run not found.")
     run = db.query(AssistRun).filter(AssistRun.id == run_id).first()
     if run is None:
         raise AssistRunNotFoundError("Assist run not found.")

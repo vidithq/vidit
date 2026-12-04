@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
+import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { assistRunsPath, type AssistRunListItem } from "@/lib/assist";
@@ -35,6 +36,7 @@ import { useDetectionsCount } from "@/contexts/DetectionsContext";
 export default function ProfilePage() {
   const params = useParams();
   const { user: currentUser, loading: authLoading, refresh } = useAuth();
+  const { enabled: assistEnabled } = useAssistConfig();
 
   // Public read surface (`GET /users/{username}` is anonymous); only owner affordances gate on `currentUser`.
   const username = typeof params.username === "string" ? params.username : "";
@@ -62,9 +64,9 @@ export default function ProfilePage() {
         })
       : null
   );
-  // The analyst's public geolocation assist runs; error deliberately unread.
+  // The analyst's geolocation assist runs; skipped unless assist is enabled for the viewer; error deliberately unread.
   const { data: assistRuns } = useApiResource<AssistRunListItem[]>(
-    username ? assistRunsPath({ author: username, limit: 5 }) : null,
+    assistEnabled && username ? assistRunsPath({ author: username, limit: 5 }) : null,
   );
   // Shared with the sidebar dot; owner-scoped server-side, so it is the signed-in user's count (gated to the own-profile render).
   const { count: detectionCount } = useDetectionsCount();
@@ -163,7 +165,7 @@ export default function ProfilePage() {
             <OpenRequests profile={profile} requests={openRequests} />
           )}
 
-          {assistRuns && assistRuns.length > 0 && (
+          {assistEnabled && assistRuns && assistRuns.length > 0 && (
             <AssistRuns profile={profile} runs={assistRuns} />
           )}
         </>

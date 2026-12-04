@@ -442,7 +442,7 @@ export interface paths {
         };
         /**
          * List Assist Runs
-         * @description List geolocation assist runs publicly, newest first, optionally filtered by author.
+         * @description List geolocation assist runs, newest first, optionally filtered by author.
          */
         get: operations["list_assist_runs_api_v1_assist_runs_get"];
         put?: never;
@@ -466,7 +466,7 @@ export interface paths {
         };
         /**
          * Get Assist Run
-         * @description Read one geolocation assist run publicly, syncing active runs from the provider.
+         * @description Read one geolocation assist run, syncing active runs from the provider.
          */
         get: operations["get_assist_run_api_v1_assist_runs__run_id__get"];
         put?: never;
