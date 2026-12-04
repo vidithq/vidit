@@ -211,9 +211,10 @@ def list_assist_runs(
     limit: int = Query(20, ge=1, le=50),
     offset: int = Query(0, ge=0),
 ) -> list[AssistRunListItem]:
-    """List geolocation assist runs publicly, newest first, optionally filtered by author."""
-    del current_user
-    return assist_service.list_runs(db, username=author or None, limit=limit, offset=offset)
+    """List geolocation assist runs, newest first, optionally filtered by author."""
+    return assist_service.list_runs(
+        db, viewer=current_user, username=author or None, limit=limit, offset=offset
+    )
 
 
 @router.get("/runs/{run_id}", response_model=AssistRunRead)
@@ -225,7 +226,7 @@ def get_assist_run(
     db: DB,
     current_user: OptionalUser,
 ) -> AssistRunRead:
-    """Read one geolocation assist run publicly, syncing active runs from the provider."""
+    """Read one geolocation assist run, syncing active runs from the provider."""
     return assist_service.get_run(db, run_id=run_id, viewer=current_user)
 
 
@@ -239,8 +240,7 @@ def download_assist_run_osa(
     current_user: OptionalUser,
 ) -> Response:
     """Download the persisted OSA 0.5.0 archive produced by a succeeded place run."""
-    del current_user
-    data, filename = assist_service.get_run_osa_bytes(db, run_id=run_id)
+    data, filename = assist_service.get_run_osa_bytes(db, run_id=run_id, viewer=current_user)
     return Response(
         content=data,
         media_type="application/zip",

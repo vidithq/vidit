@@ -234,7 +234,7 @@ def test_settings_assist_allowlist_parsing():
     assert parsed.geolocation_assist_allowlist == frozenset({"alice", "bob", "carol"})
 
 
-def test_allowlist_empty_allows_regular_user(client, regular_user, monkeypatch):
+def test_allowlist_empty_allows_regular_user(client, regular_user, second_user, db, monkeypatch):
     _enable_assist(monkeypatch, allowed_usernames="")
     upload_id = _stage_image_upload(client, regular_user)
     monkeypatch.setattr(
@@ -246,6 +246,11 @@ def test_allowlist_empty_allows_regular_user(client, regular_user, monkeypatch):
             status="queued",
             created_at=datetime.now(UTC),
         ),
+    )
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _job_id: (_ for _ in ()).throw(assist_client.AssistProviderError("offline")),
     )
 
     headers = login_as(client, regular_user)
@@ -259,9 +264,44 @@ def test_allowlist_empty_allows_regular_user(client, regular_user, monkeypatch):
         headers=headers,
     )
     assert created.status_code == 201
+    run_id = created.json()["id"]
+
+    doc, files = _make_osa_document(with_event=True, media_bytes=TINY_JPEG)
+    osa_zip = _build_osa_zip(doc, files)
+    place_run_id = uuid.uuid4()
+    osa_key = f"assist/{place_run_id}/result.osa.zip"
+    store(get_storage(), osa_zip, osa_key, "application/zip")
+    db.add(
+        AssistRun(
+            id=place_run_id,
+            user_id=regular_user.id,
+            mode="geolocate",
+            status="succeeded",
+            outcome="place",
+            source_kind="link",
+            result_osa_key=osa_key,
+        )
+    )
+    db.commit()
+
+    # In open mode, both anonymous visitors and any signed-in user can read list, detail, and OSA.
+    client.cookies.clear()
+    for actor_headers in ({}, login_as(client, second_user)):
+        list_resp = client.get("/api/v1/assist/runs", headers=actor_headers)
+        assert list_resp.status_code == 200
+        assert {item["id"] for item in list_resp.json()} >= {run_id, str(place_run_id)}
+
+        detail_resp = client.get(f"/api/v1/assist/runs/{run_id}", headers=actor_headers)
+        assert detail_resp.status_code == 200
+        assert detail_resp.json()["id"] == run_id
+
+        osa_resp = client.get(f"/api/v1/assist/runs/{place_run_id}/osa", headers=actor_headers)
+        assert osa_resp.status_code == 200
+        assert osa_resp.content == osa_zip
+        client.cookies.clear()
 
 
-def test_allowlist_restricts_creation_and_config_while_keeping_reads_public(
+def test_allowlist_restricts_config_creation_and_reads(
     client, make_user, admin_user, db, monkeypatch
 ):
     _enable_assist(monkeypatch, allowed_usernames="alice, Bob")
@@ -335,22 +375,6 @@ def test_allowlist_restricts_creation_and_config_while_keeping_reads_public(
     assert carol_create.status_code == 403
     assert error_code(carol_create) == "assist_access_denied"
 
-    # Public read endpoints stay accessible to anonymous callers and unlisted users.
-    monkeypatch.setattr(
-        assist_client,
-        "get_job",
-        lambda _job_id: (_ for _ in ()).throw(assist_client.AssistProviderError("offline")),
-    )
-    client.cookies.clear()
-    public_list = client.get("/api/v1/assist/runs")
-    assert public_list.status_code == 200
-    assert {item["id"] for item in public_list.json()} >= set(created_run_ids)
-
-    public_detail = client.get(f"/api/v1/assist/runs/{created_run_ids[0]}")
-    assert public_detail.status_code == 200
-    assert public_detail.json()["id"] == created_run_ids[0]
-
-    # Public OSA download also remains accessible anonymously when an allowlist is active.
     doc, files = _make_osa_document(with_event=True, media_bytes=TINY_JPEG)
     osa_zip = _build_osa_zip(doc, files)
     place_run_id = uuid.uuid4()
@@ -368,9 +392,52 @@ def test_allowlist_restricts_creation_and_config_while_keeping_reads_public(
     db.add(place_run)
     db.commit()
 
-    public_osa = client.get(f"/api/v1/assist/runs/{place_run.id}/osa")
-    assert public_osa.status_code == 200
-    assert public_osa.content == osa_zip
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _job_id: (_ for _ in ()).throw(assist_client.AssistProviderError("offline")),
+    )
+
+    # Anonymous visitors and unlisted users get [] on list and 404 on detail and OSA.
+    client.cookies.clear()
+    for denied_headers in ({}, h_carol):
+        denied_list = client.get("/api/v1/assist/runs", headers=denied_headers)
+        assert denied_list.status_code == 200
+        assert denied_list.json() == []
+
+        denied_author_list = client.get(
+            f"/api/v1/assist/runs?author={alice.username}", headers=denied_headers
+        )
+        assert denied_author_list.status_code == 200
+        assert denied_author_list.json() == []
+
+        denied_detail = client.get(
+            f"/api/v1/assist/runs/{created_run_ids[0]}", headers=denied_headers
+        )
+        assert denied_detail.status_code == 404
+        assert error_code(denied_detail) == "assist_run_not_found"
+
+        denied_osa = client.get(f"/api/v1/assist/runs/{place_run.id}/osa", headers=denied_headers)
+        assert denied_osa.status_code == 404
+        assert error_code(denied_osa) == "assist_run_not_found"
+        client.cookies.clear()
+
+    # Admins and allowlisted users can read list, detail, and .osa.zip normally.
+    for allowed_user in (admin_user, alice):
+        allowed_headers = login_as(client, allowed_user)
+        allowed_list = client.get("/api/v1/assist/runs", headers=allowed_headers)
+        assert allowed_list.status_code == 200
+        assert {item["id"] for item in allowed_list.json()} >= set(created_run_ids)
+
+        allowed_detail = client.get(
+            f"/api/v1/assist/runs/{created_run_ids[0]}", headers=allowed_headers
+        )
+        assert allowed_detail.status_code == 200
+        assert allowed_detail.json()["id"] == created_run_ids[0]
+
+        allowed_osa = client.get(f"/api/v1/assist/runs/{place_run.id}/osa", headers=allowed_headers)
+        assert allowed_osa.status_code == 200
+        assert allowed_osa.content == osa_zip
 
 
 def test_create_geolocate_circle_from_link_upload(client, regular_user, monkeypatch):
