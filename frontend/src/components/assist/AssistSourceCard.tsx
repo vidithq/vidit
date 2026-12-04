@@ -357,7 +357,7 @@ export function AssistSourceCard({
                     handleLookupSource();
                   }
                 }}
-                placeholder="https://vidit.app/sources/... or source UUID"
+                placeholder="https://example.org/sources/... or source UUID"
                 invalid={!!lookupSourceMutation.error}
               />
               <Button

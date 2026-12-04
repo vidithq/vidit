@@ -160,7 +160,7 @@ describe("assist display and parsing helpers", () => {
   it("extracts Vidit source UUIDs from bare UUIDs and source URLs", () => {
     const id = "550e8400-e29b-41d4-a716-446655440000";
     expect(parseViditSourceId(id)).toBe(id);
-    expect(parseViditSourceId(`https://vidit.app/sources/${id}`)).toBe(id);
+    expect(parseViditSourceId(`https://example.org/sources/${id}`)).toBe(id);
     expect(parseViditSourceId(`/sources/${id}?tab=1`)).toBe(id);
     expect(parseViditSourceId("not-a-uuid")).toBeNull();
   });
