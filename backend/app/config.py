@@ -118,11 +118,30 @@ class Settings(BaseSettings):
     bot_max_replies_per_hour: int = 40
     bot_max_replies_per_author_per_hour: int = 10
 
+    # Optional external geolocation assist provider. Both URL and secret must be
+    # set together; empty leaves the integration disabled. When
+    # geolocation_assist_allowed_usernames is non-empty, only site admins and
+    # listed usernames (case-insensitive) can view or start assist runs.
+    geolocation_assist_url: str = ""
+    geolocation_assist_secret: str = ""
+    geolocation_assist_allowed_usernames: str = ""
+    geolocation_assist_daily_geolocate_limit: int = 2
+    geolocation_assist_daily_prove_limit: int = 5
+    geolocation_assist_global_daily_cap: int = 100
+
     model_config = {"env_file": ".env"}
 
     @property
     def admin_emails_list(self) -> list[str]:
         return [e.strip().lower() for e in self.admin_emails.split(",") if e.strip()]
+
+    @property
+    def geolocation_assist_allowlist(self) -> frozenset[str]:
+        return frozenset(
+            u.strip().lower()
+            for u in self.geolocation_assist_allowed_usernames.split(",")
+            if u.strip()
+        )
 
     @property
     def cors_origins_list(self) -> list[str]:
@@ -209,6 +228,19 @@ class Settings(BaseSettings):
                 "X_API_CONSUMER_SECRET, X_BOT_ACCESS_TOKEN, "
                 "X_BOT_ACCESS_TOKEN_SECRET) must be set together; refusing a "
                 "half-configured reply writer."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_geolocation_assist_config(self) -> "Settings":
+        assist_pair = (
+            self.geolocation_assist_url.strip(),
+            self.geolocation_assist_secret.strip(),
+        )
+        if any(assist_pair) and not all(assist_pair):
+            raise ValueError(
+                "GEOLOCATION_ASSIST_URL and GEOLOCATION_ASSIST_SECRET must be set together; "
+                "refusing a half-configured geolocation assist provider."
             )
         return self
 

@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
+import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
+import { assistRunsPath, type AssistRunListItem } from "@/lib/assist";
 import { eventListPath } from "@/lib/eventMeta";
 import { profileHref } from "@/lib/routes";
 import { userPath, type PublicProfile } from "@/lib/users";
@@ -25,6 +27,7 @@ import { ProfileMap } from "@/components/profile/ProfileMap";
 import { RecentSubmissions } from "@/components/profile/RecentSubmissions";
 import { DetectionsEntry } from "@/components/profile/DetectionsEntry";
 import FollowButton from "@/components/profile/FollowButton";
+import { AssistRuns } from "@/components/profile/AssistRuns";
 import { OpenRequests } from "@/components/profile/OpenRequests";
 import { useProfileEdit } from "@/components/profile/useProfileEdit";
 import { PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
@@ -33,6 +36,7 @@ import { useDetectionsCount } from "@/contexts/DetectionsContext";
 export default function ProfilePage() {
   const params = useParams();
   const { user: currentUser, loading: authLoading, refresh } = useAuth();
+  const { enabled: assistEnabled } = useAssistConfig();
 
   // Public read surface (`GET /users/{username}` is anonymous); only owner affordances gate on `currentUser`.
   const username = typeof params.username === "string" ? params.username : "";
@@ -59,6 +63,10 @@ export default function ProfilePage() {
           limit: 5,
         })
       : null
+  );
+  // The analyst's geolocation assist runs; skipped unless assist is enabled for the viewer; error deliberately unread.
+  const { data: assistRuns } = useApiResource<AssistRunListItem[]>(
+    assistEnabled && username ? assistRunsPath({ author: username, limit: 5 }) : null,
   );
   // Shared with the sidebar dot; owner-scoped server-side, so it is the signed-in user's count (gated to the own-profile render).
   const { count: detectionCount } = useDetectionsCount();
@@ -155,6 +163,10 @@ export default function ProfilePage() {
 
           {openRequests && openRequests.length > 0 && (
             <OpenRequests profile={profile} requests={openRequests} />
+          )}
+
+          {assistEnabled && assistRuns && assistRuns.length > 0 && (
+            <AssistRuns profile={profile} runs={assistRuns} />
           )}
         </>
       )}

@@ -1,0 +1,107 @@
+"use client";
+
+import Link from "next/link";
+
+import { CoordinateValue } from "@/components/records/CoordinateActions";
+import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
+import { OutboundLink } from "@/components/ui/OutboundLink";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { TEXT_LINK } from "@/components/ui/styles";
+import {
+  ASSIST_MODE_LABELS,
+  ASSIST_SOURCE_KIND_LABELS,
+  type AssistRunRead,
+} from "@/lib/assist";
+import { formatDistance, safeHostname } from "@/lib/format";
+import { sourceHref } from "@/lib/routes";
+
+/**
+ * Side-column recap of the analyst's submitted inputs on `/assist/[id]`.
+ */
+export function AssistSubmittedInputCard({ run }: { run: AssistRunRead }) {
+  const polygonCorners =
+    run.search_area?.kind === "polygon"
+      ? Math.max(0, (run.search_area.coordinates[0]?.length ?? 1) - 1)
+      : 0;
+
+  return (
+    <section>
+      <SectionEyebrow title="Submitted input" />
+      <DetailCard
+        label="Submitted input"
+        lead={
+          run.thumbnail_url ? (
+            <div className="overflow-hidden rounded-md border border-neutral-800 bg-neutral-950">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={run.thumbnail_url}
+                alt=""
+                className="aspect-video w-full object-cover"
+              />
+            </div>
+          ) : undefined
+        }
+      >
+        <DetailRow label="Mode" value={ASSIST_MODE_LABELS[run.mode]} />
+        <DetailRow label="Source">
+          {run.source_kind === "source" && run.source_id ? (
+            <Link
+              href={sourceHref(run.source_id)}
+              className={`text-right text-sm ${TEXT_LINK}`}
+            >
+              Vidit source
+            </Link>
+          ) : run.source_url ? (
+            <OutboundLink
+              href={run.source_url}
+              ugc
+              className={`truncate text-right text-sm ${TEXT_LINK}`}
+            >
+              {safeHostname(run.source_url)}
+            </OutboundLink>
+          ) : (
+            <span className="text-right text-sm text-neutral-200">
+              {ASSIST_SOURCE_KIND_LABELS[run.source_kind]}
+            </span>
+          )}
+        </DetailRow>
+
+        {run.search_area?.kind === "circle" && (
+          <>
+            <DetailRow label="Search center" align="center" wrapLabel>
+              <CoordinateValue lat={run.search_area.lat} lng={run.search_area.lng} compact />
+            </DetailRow>
+            <DetailRow
+              label="Search radius"
+              value={formatDistance(run.search_area.radius_m)}
+            />
+          </>
+        )}
+
+        {run.search_area?.kind === "polygon" && (
+          <DetailRow
+            label="Search area"
+            value={`Polygon (${polygonCorners} corners)`}
+          />
+        )}
+
+        {run.target_lat !== null &&
+          run.target_lat !== undefined &&
+          run.target_lng !== null &&
+          run.target_lng !== undefined && (
+            <DetailRow label="Target location" align="center" wrapLabel>
+              <CoordinateValue lat={run.target_lat} lng={run.target_lng} compact />
+            </DetailRow>
+          )}
+
+        {run.context && (
+          <DetailRow label="Context" align="start" wrapLabel>
+            <p className="whitespace-pre-wrap text-right text-sm text-neutral-200 [overflow-wrap:anywhere]">
+              {run.context}
+            </p>
+          </DetailRow>
+        )}
+      </DetailCard>
+    </section>
+  );
+}

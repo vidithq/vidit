@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAdmin, useAuth } from "@/contexts/AuthContext";
+import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useDetectionsCount } from "@/contexts/DetectionsContext";
 import { useUnreadNotifications } from "@/contexts/NotificationsContext";
 import { ACCENT_SURFACE } from "@/components/ui/styles";
@@ -21,6 +22,7 @@ import { setPhoneBackSlot } from "@/lib/phoneBackSlot";
 import {
   Activity,
   Bell,
+  Crosshair,
   Globe,
   Plus,
   Settings,
@@ -65,15 +67,17 @@ interface NavItem {
   icon: typeof Globe;
   label: string;
   auth?: boolean;
+  /** Shown only when geolocation assist is enabled by the backend config. */
+  assistOnly?: boolean;
   // Custom active matcher so deep pages inherit their section's highlight (/events/[id] keeps Map
   // lit). Defaults to exact `href`.
   activeFor?: (pathname: string) => boolean;
 }
 
-// Order: Map, Submit, Requests, Feed, Search, About (public/meta plus the guides hub) last.
-// The bot guide is reached from About and X itself. Home has no slot (the logo links it). Submit,
-// Requests and Feed carry `auth: true` and hide signed-out. Profile, Notifications, Settings,
-// Sign-in and Sign-out are the identity block at the bottom.
+// Order: Map, Submit, Requests, Assist (when enabled), Feed, Search, About (public/meta plus the
+// guides hub) last. The bot guide is reached from About and X itself. Home has no slot (the logo
+// links it). Submit, Requests, Assist and Feed carry `auth: true` and hide signed-out. Profile,
+// Notifications, Settings, Sign-in and Sign-out are the identity block at the bottom.
 const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     href: "/map",
@@ -89,6 +93,14 @@ const NAV_ITEMS: ReadonlyArray<NavItem> = [
     label: "Requests",
     auth: true,
     activeFor: (p) => p === "/requests" || p.startsWith("/requests/"),
+  },
+  {
+    href: "/assist",
+    icon: Crosshair,
+    label: "Assist",
+    auth: true,
+    assistOnly: true,
+    activeFor: (p) => p === "/assist" || p.startsWith("/assist/"),
   },
   { href: "/feed", icon: Activity, label: "Feed", auth: true },
   { href: "/search", icon: Search, label: "Search" },
@@ -142,6 +154,7 @@ export default function Sidebar() {
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const pathname = usePathname() ?? "";
   const { user, loading } = useAuth();
+  const { enabled: assistEnabled } = useAssistConfig();
   const { isAdmin } = useAdmin();
   const { count: detectionCount } = useDetectionsCount();
   const { unread } = useUnreadNotifications();
@@ -398,7 +411,9 @@ export default function Sidebar() {
           ref={navRef}
           className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1 px-2 pb-3"
         >
-          {NAV_ITEMS.filter((item) => !item.auth || user).map((item) => renderNavItem(item))}
+          {NAV_ITEMS.filter(
+            (item) => (!item.auth || user) && (!item.assistOnly || assistEnabled),
+          ).map((item) => renderNavItem(item))}
         </nav>
 
         {/* Bottom block, one visual group, no border-t: the flex-1 spacer above separates it. */}

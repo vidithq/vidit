@@ -1,0 +1,239 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  assistActiveStepIndex,
+  assistConfigPath,
+  assistQuotaRemaining,
+  assistRunDisplayTitle,
+  assistRunOsaPath,
+  assistRunPath,
+  assistRunsPath,
+  assistStatusBadge,
+  createAssistRun,
+  formatAssistDuration,
+  formatQuotaResetUtc,
+  handoffAssistRunToSubmit,
+  parseViditSourceId,
+  type AssistRunCreate,
+} from "./assist";
+import { assistHref, assistRunHref } from "./routes";
+
+const apiMocks = vi.hoisted(() => ({
+  apiFetch: vi.fn(),
+  apiSend: vi.fn(),
+}));
+const handoffMocks = vi.hoisted(() => ({
+  setSubmitHandoff: vi.fn(),
+  stageOsaEventToDraft: vi.fn(),
+  stageOsaSourcesToDraft: vi.fn(),
+}));
+const parserMocks = vi.hoisted(() => ({
+  parseOsaFile: vi.fn(),
+  matchEventConflicts: vi.fn((ev: unknown) => ev),
+}));
+
+vi.mock("./api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./api")>();
+  return {
+    ...actual,
+    apiFetch: apiMocks.apiFetch,
+    apiSend: apiMocks.apiSend,
+  };
+});
+vi.mock("./osaHandoff", () => handoffMocks);
+vi.mock("./osaParser", () => parserMocks);
+
+beforeEach(() => {
+  apiMocks.apiFetch.mockReset();
+  apiMocks.apiSend.mockReset();
+  handoffMocks.setSubmitHandoff.mockReset();
+  handoffMocks.stageOsaEventToDraft.mockReset();
+  handoffMocks.stageOsaSourcesToDraft.mockReset();
+  parserMocks.parseOsaFile.mockReset();
+  parserMocks.matchEventConflicts.mockClear();
+});
+
+describe("assist paths and routes", () => {
+  it("builds API paths and frontend hrefs cleanly", () => {
+    expect(assistConfigPath()).toBe("/assist/config");
+    expect(assistRunsPath()).toBe("/assist/runs");
+    expect(assistRunsPath({ author: "ana", limit: 5, offset: 10 })).toBe(
+      "/assist/runs?author=ana&limit=5&offset=10",
+    );
+    expect(assistRunPath("run-1")).toBe("/assist/runs/run-1");
+    expect(assistRunOsaPath("run-1")).toBe("/assist/runs/run-1/osa");
+    expect(assistHref()).toBe("/assist");
+    expect(
+      assistHref({
+        mode: "geolocate",
+        lat: 48.5,
+        lng: 37.8,
+        radiusM: 1200,
+        sourceKind: "link",
+        sourceUrl: "https://x.com/a/status/1",
+      }),
+    ).toBe(
+      "/assist?mode=geolocate&lat=48.5&lng=37.8&radius_m=1200&source_kind=link&source_url=https%3A%2F%2Fx.com%2Fa%2Fstatus%2F1",
+    );
+    expect(assistRunHref("550e8400-e29b-41d4-a716-446655440000")).toBe(
+      "/assist/550e8400-e29b-41d4-a716-446655440000",
+    );
+  });
+});
+
+describe("assist display and parsing helpers", () => {
+  it("maps status and outcome to approved badge labels and tones", () => {
+    expect(assistStatusBadge("succeeded", "place")).toEqual({
+      label: "Place found",
+      tone: "accent",
+    });
+    expect(assistStatusBadge("succeeded", "area")).toEqual({
+      label: "Area only",
+      tone: "warning",
+    });
+    expect(assistStatusBadge("succeeded", "none")).toEqual({
+      label: "Not found",
+      tone: "neutral",
+    });
+    expect(assistStatusBadge("running", null)).toEqual({
+      label: "Running",
+      tone: "secondary",
+    });
+    expect(assistStatusBadge("queued", null)).toEqual({
+      label: "Queued",
+      tone: "neutral",
+    });
+    expect(assistStatusBadge("failed", null)).toEqual({
+      label: "Failed",
+      tone: "danger",
+    });
+    expect(assistStatusBadge("cancelled", null)).toEqual({
+      label: "Cancelled",
+      tone: "neutral",
+    });
+  });
+
+  it("formats durations, quota resets, and titles", () => {
+    expect(formatAssistDuration(42)).toBe("42s");
+    expect(formatAssistDuration(120)).toBe("2m");
+    expect(formatAssistDuration(252)).toBe("4m 12s");
+    expect(formatAssistDuration(3660)).toBe("1h 1m");
+    expect(formatAssistDuration(null)).toBeNull();
+
+    expect(formatQuotaResetUtc("2026-04-02T00:00:00Z")).toBe("00:00 UTC");
+    expect(formatQuotaResetUtc(null)).toBe("00:00 UTC");
+
+    expect(
+      assistRunDisplayTitle({ title: "Bridge strike", mode: "geolocate", source_url: null }),
+    ).toBe("Bridge strike");
+    expect(
+      assistRunDisplayTitle({
+        title: null,
+        mode: "geolocate",
+        source_url: "https://x.com/user/status/123",
+      }),
+    ).toBe("x.com");
+    expect(assistRunDisplayTitle({ title: null, mode: "prove", source_url: null })).toBe(
+      "Proof run",
+    );
+  });
+
+  it("computes remaining quota and active progress step", () => {
+    const quota = {
+      geolocate_used: 1,
+      geolocate_limit: 3,
+      prove_used: 2,
+      prove_limit: 5,
+      has_active_run: false,
+      resets_at: "2026-04-02T00:00:00Z",
+    };
+    expect(assistQuotaRemaining(quota, "geolocate")).toBe(2);
+    expect(assistQuotaRemaining(quota, "prove")).toBe(3);
+    expect(assistActiveStepIndex(null, "queued")).toBe(0);
+    expect(assistActiveStepIndex("inspect", "running")).toBe(1);
+    expect(assistActiveStepIndex("search_candidates", "running")).toBe(2);
+    expect(assistActiveStepIndex("verify", "running")).toBe(3);
+    expect(assistActiveStepIndex("build_proof", "running")).toBe(4);
+    expect(assistActiveStepIndex(null, "succeeded")).toBe(5);
+  });
+
+  it("extracts Vidit source UUIDs from bare UUIDs and source URLs", () => {
+    const id = "550e8400-e29b-41d4-a716-446655440000";
+    expect(parseViditSourceId(id)).toBe(id);
+    expect(parseViditSourceId(`https://example.org/sources/${id}`)).toBe(id);
+    expect(parseViditSourceId(`/sources/${id}?tab=1`)).toBe(id);
+    expect(parseViditSourceId("not-a-uuid")).toBeNull();
+  });
+});
+
+describe("assist API calls and Submit handoff", () => {
+  it("posts JSON for link/source runs and FormData for OSA runs", async () => {
+    apiMocks.apiFetch.mockResolvedValue({ id: "r1" });
+    const linkPayload: AssistRunCreate = {
+      mode: "geolocate",
+      source_kind: "link",
+      source_url: "https://x.com/a/status/1",
+      upload_id: "u1",
+      source_id: null,
+      title: null,
+      context: "Near river",
+      search_area: null,
+      target: null,
+    };
+
+    await createAssistRun(linkPayload);
+    expect(apiMocks.apiFetch).toHaveBeenCalledWith("/assist/runs", {
+      method: "POST",
+      body: JSON.stringify(linkPayload),
+    });
+
+    const osaPayload: AssistRunCreate = {
+      ...linkPayload,
+      source_kind: "osa",
+      source_url: null,
+      upload_id: null,
+    };
+    const file = new File(["{}"], "clip.osa.json", { type: "application/json" });
+    await createAssistRun(osaPayload, file);
+
+    const [, init] = apiMocks.apiFetch.mock.calls[1];
+    expect(init.body).toBeInstanceOf(FormData);
+    expect((init.body as FormData).get("request")).toBe(JSON.stringify(osaPayload));
+    expect((init.body as FormData).get("file")).toBe(file);
+  });
+
+  it("downloads, parses, stages, and stores Submit handoff for a run", async () => {
+    const revoke = vi.fn();
+    const fakeEvent = { osaId: "e1", title: "Located bridge" };
+    const fakeHandoff = { draft: { title: "Located bridge" }, label: "Loaded", warnings: [] };
+
+    apiMocks.apiSend.mockResolvedValue(
+      new Response(new Blob(["zipbytes"], { type: "application/zip" }), {
+        headers: { "Content-Disposition": 'attachment; filename="assist-r1.osa.zip"' },
+      }),
+    );
+    parserMocks.parseOsaFile.mockResolvedValue({
+      kind: "single-event",
+      fileName: "assist-r1.osa.zip",
+      isZip: true,
+      events: [fakeEvent],
+      sources: [],
+      cases: [],
+      unattachedSources: [],
+      revoke,
+    });
+    handoffMocks.stageOsaEventToDraft.mockResolvedValue(fakeHandoff);
+
+    const result = await handoffAssistRunToSubmit("r1", { conflicts: [], tags: [] });
+
+    expect(apiMocks.apiSend).toHaveBeenCalledWith("/assist/runs/r1/osa");
+    expect(parserMocks.parseOsaFile).toHaveBeenCalledOnce();
+    expect(handoffMocks.stageOsaEventToDraft).toHaveBeenCalledWith(fakeEvent, {
+      fileName: "assist-r1.osa.zip",
+      tags: [],
+    });
+    expect(handoffMocks.setSubmitHandoff).toHaveBeenCalledWith(fakeHandoff);
+    expect(revoke).toHaveBeenCalledOnce();
+    expect(result).toBe(fakeHandoff);
+  });
+});
