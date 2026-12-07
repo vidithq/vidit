@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import re
 import uuid
 from collections import Counter
 from collections.abc import Iterable
@@ -26,6 +27,7 @@ from app.config import settings
 from app.models.bot_mention import BotCatchUpCursor, BotMention, BotMentionOutcome
 from app.models.user import User
 from app.services.detection import Outcome, linked_owner, open_request, persist_detections
+from app.services.email_layout import app_url
 from app.services.row_locks import claim_retryable_job
 from app.services.tweet_ingest import (
     COORDS_MISSING,
@@ -59,6 +61,11 @@ REPLY_MAX_WEIGHTED_LEN = 280
 # the symbol block of the composer glyphs).
 _WEIGHT_ONE_RANGES = ((0x0000, 0x10FF), (0x2000, 0x200D), (0x2010, 0x201F), (0x2032, 0x2037))
 
+# ``twitter-text`` v3 ``transformedURLLength``: X weighs every URL as 23
+# characters regardless of its actual length.
+_TCO_URL_WEIGHTED_LEN = 23
+_URL_RE = re.compile(r"https?://\S+")
+
 
 def _char_weight(ch: str) -> int:
     code = ord(ch)
@@ -67,7 +74,42 @@ def _char_weight(ch: str) -> int:
 
 def reply_weighted_len(text: str) -> int:
     """X's weighted character count for a composed reply."""
-    return sum(_char_weight(ch) for ch in text)
+    total = 0
+    pos = 0
+    for match in _URL_RE.finditer(text):
+        total += sum(_char_weight(ch) for ch in text[pos : match.start()])
+        total += _TCO_URL_WEIGHTED_LEN
+        pos = match.end()
+    total += sum(_char_weight(ch) for ch in text[pos:])
+    return total
+
+
+def _truncate_preserving_urls(text: str, limit: int) -> str:
+    """Truncate ``text`` to ``limit`` weighted characters without splitting a URL."""
+    if limit <= 0:
+        return ""
+    kept: list[str] = []
+    spent = 0
+    pos = 0
+    for match in _URL_RE.finditer(text):
+        for ch in text[pos : match.start()]:
+            weight = _char_weight(ch)
+            if spent + weight > limit:
+                return "".join(kept)
+            kept.append(ch)
+            spent += weight
+        if spent + _TCO_URL_WEIGHTED_LEN > limit:
+            return "".join(kept)
+        kept.append(match.group(0))
+        spent += _TCO_URL_WEIGHTED_LEN
+        pos = match.end()
+    for ch in text[pos:]:
+        weight = _char_weight(ch)
+        if spent + weight > limit:
+            break
+        kept.append(ch)
+        spent += weight
+    return "".join(kept)
 
 
 def _within_reply_cap(text: str) -> str:
@@ -86,14 +128,24 @@ def _within_reply_cap(text: str) -> str:
         REPLY_MAX_WEIGHTED_LEN,
         text,
     )
-    kept: list[str] = []
-    spent = 0
-    for ch in text:
-        spent += _char_weight(ch)
-        if spent > REPLY_MAX_WEIGHTED_LEN:
+    lines = text.split("\n")
+    while reply_weighted_len("\n".join(lines)) > REPLY_MAX_WEIGHTED_LEN:
+        for idx in range(len(lines) - 1, -1, -1):
+            if lines[idx].startswith("⚠"):
+                del lines[idx]
+                break
+        else:
             break
-        kept.append(ch)
-    return "".join(kept)
+    candidate = "\n".join(lines)
+    if reply_weighted_len(candidate) <= REPLY_MAX_WEIGHTED_LEN:
+        return candidate
+    if len(lines) > 1 and _URL_RE.fullmatch(lines[-1]) is not None:
+        link_line = lines[-1]
+        prefix = _truncate_preserving_urls(
+            "\n".join(lines[:-1]), REPLY_MAX_WEIGHTED_LEN - 1 - _TCO_URL_WEIGHTED_LEN
+        )
+        return f"{prefix}\n{link_line}" if prefix else link_line
+    return _truncate_preserving_urls(candidate, REPLY_MAX_WEIGHTED_LEN)
 
 
 # Trailing window for the billed-reply ceilings (``settings.bot_max_replies_per_hour``
@@ -228,19 +280,12 @@ def _tag_is_inherited(mention: Mention, *, client: httpx.Client | None) -> bool:
     return _parent_carries_tag(parent_id, mention.author_handle, client=client)
 
 
-# Ref length in the success reply: the UUID's first block, enough to find the
-# detection in the queue without eating the reply.
-_REPLY_REF_CHARS = 8
-
-
-def _reply(
-    header: str, warnings: Iterable[str], *, footer: str = "Review from your profile"
-) -> str:
-    """The success reply's shape: header, one warning line each, footer."""
+def _reply(header: str, warnings: Iterable[str], *, link: str) -> str:
+    """The success reply's shape: header, one warning line each, link."""
     raised = set(warnings)
     lines = [header]
     lines.extend(f"⚠ {message}" for code, message in WARNING_MESSAGES.items() if code in raised)
-    lines.append(footer)
+    lines.append(link)
     return _within_reply_cap("\n".join(lines))
 
 
@@ -249,27 +294,32 @@ def compose_reply(
 ) -> str:
     """The in-thread reply for a mention that wrote its detections.
 
-    Linkless by contract: a bare event ref, never a URL (X bills links about 13x higher). The
-    ref also makes each reply unique against X's duplicate-content 403.
+    Links the first written event page. X bills every reply to a post that
+    tagged the bot as a summoned reply at one rate with or without a URL, and
+    the URL keeps each reply unique against X's duplicate-content 403.
     """
     plural = "s" if detections > 1 else ""
     verb = "updated" if updated else "saved"
     return _reply(
-        f"✅ {detections} detection{plural} {verb} · ref {created_id[:_REPLY_REF_CHARS]}", warnings
+        f"✅ {detections} detection{plural} {verb}",
+        warnings,
+        link=app_url(f"/events/{created_id}"),
     )
 
 
 def compose_request_reply(event_id: str, *, warnings: Iterable[str]) -> str:
-    """The in-thread reply for a mention that opened a request: the footer names the edit,
-    since a request has no review queue. Linkless and unique via the event ref."""
+    """The in-thread reply for a mention that opened a request.
+
+    Links the request page (``/requests/{id}``) and stays unique via the URL.
+    """
     return _reply(
-        f"✅ Geolocation request opened · ref {event_id[:_REPLY_REF_CHARS]}",
+        "✅ Geolocation request opened",
         warnings,
-        footer="Edit it from your profile",
+        link=app_url(f"/requests/{event_id}"),
     )
 
 
-# Where to go when there is nothing to diagnose (a handle is not a link).
+# Where to go when there is nothing to diagnose.
 _ADMIN_CONTACT = "@vidithq"
 
 
@@ -425,7 +475,7 @@ def _process_mention(
 def _success_reply(assembled: Outcome) -> str:
     """The composed success reply for one mention's outcome.
 
-    The ref is the first row written, created before updated; the
+    The link targets the first row written, created before updated; the
     ``several_coordinates`` warning covers multi-row threads.
     """
     written = assembled.created or assembled.updated

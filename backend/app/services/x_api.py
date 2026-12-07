@@ -6,8 +6,9 @@ each is billed per resource:
 
 * ``GET /2/users/:id/mentions``: billed per post read. ``since_id`` keeps runs
   incremental.
-* ``POST /2/tweets``: billed per reply, ~13x more when the text carries a URL.
-  The reply composer must never include a URL or auto-linkable domain.
+* ``POST /2/tweets``: billed per reply. Every bot reply answers a post that
+  tags the bot, which X bills as a summoned reply at one rate with or
+  without a URL (unlike ordinary posts carrying a URL).
 
 Reads use the app-only bearer token. Posting uses OAuth 1.0a user context
 (static credentials, no refresh flow).
@@ -285,7 +286,8 @@ def post_reply(
 ) -> str:
     """Post ``text`` as a reply to ``in_reply_to_tweet_id``; return the new tweet's id.
 
-    The caller owns the linkless-text invariant (see module docstring).
+    Callers reply to a post that tagged the bot so X bills it as a summoned
+    reply (see module docstring).
     """
     url = f"{_API_BASE}/tweets"
     # RFC 5849: a JSON body is not signed.

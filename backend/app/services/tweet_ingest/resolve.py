@@ -56,8 +56,7 @@ SOURCE_DATE_UNKNOWN = "source_date_unknown"
 DUPLICATE_MEDIA = "duplicate_media"
 
 # The one sentence every surface shows per code; an unworded code fails ``test_engine_copy``.
-# Each sentence stays under ``bot.REPLY_MAX_WEIGHTED_LEN`` and linkless (X bills a
-# link-carrying post about 13 times a plain one).
+# Each sentence stays well under ``bot.REPLY_MAX_WEIGHTED_LEN`` so warnings fit beside the reply link.
 WARNING_MESSAGES: dict[str, str] = {
     SEVERAL_COORDINATES: "Several coordinates, one detection each",
     SOURCE_AMBIGUOUS: "Several source links. Move or drop them at review",

@@ -49,7 +49,7 @@ flowchart LR
   subgraph feedback [Feedback]
     direction LR
     f1["`**compose_reply**
-    bot: linkless reply`"]:::spec
+    bot: in-thread reply with link`"]:::spec
     f2["`**TweetImportRead**
     paste: ids, warnings`"]:::spec
     f3["`**archive_import_complete_email**
@@ -314,13 +314,13 @@ The bot layers mention delivery, request drafting, and capped replies onto the s
 - **Queue draining and ledger:** `bot.drain_mentions` claims rows via [`row_locks.claim_retryable_job`](../backend/app/services/row_locks.py) (`FOR UPDATE SKIP LOCKED`, 1 h stale window, 3 attempts). Finished rows clear `payload` and remain as the dedup and reply-cap ledger (`done` with outcome `created`, `updated`, `requested`, `skipped`, `inherited`, `no_account`, `no_detection`, or `failed`). Unlinked handles ledger `no_account` silently.
 - **Inherited-tag suppression:** Any `@ViditBot` past a reply's leading mention run (including `.@ViditBot`) is explicit. If `@ViditBot` sits only inside the leading run, the bot checks the parent via syndication: if the parent mentions the bot or is unreadable, the mention ledgers `inherited` silently; otherwise it runs as a typed tag (preserving bare `@ViditBot` replies under coordinate threads).
 - **Coordinate-less mirror requests:** Without coordinates, the bot opens a `requested` event via [`detection.open_request`](../backend/app/services/detection.py) (`events.submit_request`) when six conditions hold: usable post ID, no transient chase error, a resolved source, no coordinate in any quoted post, usable footage (source media first, then own video), and non-empty title. Missing footage refuses `request_not_possible`; unreadable footage refuses `footage_unusable`; truncated threads refuse `thread_truncated`. Re-tagging an open request (ignoring soft-deleted rows) stays silent; tagging later with coordinates lands a `detected` row beside it.
-- **Replies:** Linkless (avoiding X link-post billing), unique per mention (avoiding 403 duplicate rejections), max 280 X-weighted chars, capped by `BOT_MAX_REPLIES_PER_HOUR` (default 40) and `BOT_MAX_REPLIES_PER_AUTHOR_PER_HOUR` (default 10) seeded from the ledger. Exceeding a cap skips only the reply.
+- **Replies:** Success replies end with the event or request URL (every bot reply answers a tagging post, which X bills as a summoned reply at one rate with or without a URL). Each URL counts as 23 weighted characters toward X's 280-character cap, and overflow drops warning lines before the link. Replies stay unique per event or mention (avoiding 403 duplicate rejections) and capped by `BOT_MAX_REPLIES_PER_HOUR` (default 40) and `BOT_MAX_REPLIES_PER_AUTHOR_PER_HOUR` (default 10) seeded from the ledger. Exceeding a cap skips only the reply.
 
 | Outcome | Bot reply | Condition |
 |---|---|---|
-| Detections created | `✅` with count, event ref, `⚠` warnings | Within reply caps |
-| Open detection updated | `✅` reading *updated* with ref and warnings | Within reply caps (`updated`) |
-| Request opened | `✅` naming request with ref and warnings | Linked author, no matching live row |
+| Detections created | `✅` with count, `⚠` warnings, event link | Within reply caps |
+| Open detection updated | `✅` reading *updated*, warnings, link | Within reply caps (`updated`) |
+| Request opened | `✅` naming request, warnings, request link | Linked author, no matching live row |
 | Refusal or write failure | `❌` with one `⚠` line (refusal code or admin contact) | Linked author and not a reply to the bot |
 | `inherited`, `skipped`, `no_account` | None | Silent |
 
