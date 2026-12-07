@@ -62,6 +62,8 @@ const ROUTES: [RegExp, unknown][] = [
   [/^\/auth\/me$/, SIGNED_IN_USER],
   [/^\/auth\/login$/, SIGNED_IN_USER],
   [/^\/auth\/tokens$/, { items: [] }],
+  [/^\/assist\/config$/, { enabled: false, modes: [], quota: null }],
+  [/^\/assist\/runs$/, []],
   [/^\/admin\/organizations$/, []],
   [/^\/events\/detections$/, EMPTY_DETECTIONS],
   [/^\/users\/me\/preferences$/, DEFAULT_PREFERENCES],
