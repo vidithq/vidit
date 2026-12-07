@@ -23,6 +23,8 @@ from app.services.bot import (
     REPLY_MAX_WEIGHTED_LEN,
     BotNotConfigured,
     BotRunOutcome,
+    _success_reply,
+    _within_reply_cap,
     catch_up,
     catch_up_due,
     compose_failure_reply,
@@ -32,6 +34,7 @@ from app.services.bot import (
     next_catch_up_slot,
     reply_weighted_len,
 )
+from app.services.detection import Outcome
 from app.services.tweet_ingest import (
     DUPLICATE_MEDIA,
     FOOTAGE_UNUSABLE,
@@ -504,13 +507,12 @@ def test_a_tagged_post_creates_a_detection(db, linked_owner):
     assert payload["reply"] == {"in_reply_to_tweet_id": TAGGED_ID}
     text = payload["text"]
     assert isinstance(text, str)
-    assert str(event.id)[:8] in text  # the shortened ref
-    assert str(event.id) not in text  # never the full UUID (a third of the reply)
+    expected_url = f"{settings.frontend_url.rstrip('/')}/events/{event.id}"
+    assert text.startswith("✅ 1 detection saved\n")
+    assert text.endswith(f"\n{expected_url}")
     # No media, so the footage warning fires; the date resolved, so that one does not.
     assert "The source served no footage" in text
     assert "post date" not in text and "already on Vidit" not in text
-    # No auto-linkable URL in the reply.
-    assert "http" not in text and ".app" not in text and ".com" not in text
 
 
 def test_the_two_post_field_format_lands_one_detection(db, linked_owner):
@@ -552,7 +554,7 @@ def test_tagging_either_post_shares_the_parent_idempotency_key(db, linked_owner)
     assert outcome.outcomes["updated"] == 2
     assert outcome.outcomes["skipped"] == 0
     assert db.query(Event).filter(Event.owner_id == linked_owner.id).count() == 1
-    assert [p["text"].splitlines()[0].split(" · ")[0] for p in posted] == [
+    assert [p["text"].splitlines()[0] for p in posted] == [
         "✅ 1 detection saved",
         "✅ 1 detection updated",
         "✅ 1 detection updated",
@@ -1056,11 +1058,10 @@ def test_a_coordinate_less_mirror_post_opens_a_request(
     assert payload["reply"] == {"in_reply_to_tweet_id": mention_id}
     text = payload["text"]
     assert isinstance(text, str)
-    assert text.startswith("\u2705 Geolocation request opened \u00b7 ref ")
-    assert str(row.id)[:8] in text
+    expected_url = f"{settings.frontend_url.rstrip('/')}/requests/{row.id}"
+    assert text == f"\u2705 Geolocation request opened\n{expected_url}"
     assert "post date" not in text
     assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
-    assert "http" not in text and ".app" not in text and ".com" not in text and ".me" not in text
 
 
 def test_the_same_mirror_posted_twice_opens_one_request(db, linked_owner, _stub_cdn):
@@ -1142,8 +1143,10 @@ def test_a_mirror_of_a_clip_on_another_host_opens_a_request(db, linked_owner, _s
     (payload,) = posted
     text = payload["text"]
     assert isinstance(text, str)
-    assert text.startswith("\u2705 Geolocation request opened \u00b7 ref ")
+    expected_url = f"{settings.frontend_url.rstrip('/')}/requests/{row.id}"
+    assert text.startswith("\u2705 Geolocation request opened\n")
     assert WARNING_MESSAGES[SOURCE_DATE_UNKNOWN] in text
+    assert text.endswith(f"\n{expected_url}")
     assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
     ledger = _ledger(db, MIRROR_YT_ID)
     assert ledger.outcome == "requested"
@@ -1366,31 +1369,35 @@ def test_unconfigured_bot_refuses_to_run(db, monkeypatch):
         catch_up(db)
 
 
-def test_compose_reply_carries_one_line_per_warning_and_stays_in_the_cap():
-    """One ⚠ line per raised code, in table order, no link, a shortened ref, and the heaviest
-    reply fits X's cap with its footer intact (``_within_reply_cap`` truncates).
+def test_compose_reply_carries_one_line_per_warning_and_stays_in_the_cap(monkeypatch):
+    """One ⚠ line per raised code, in table order, and the heaviest reply fits X's
+    cap with the event link intact.
 
     Heaviest is four codes: the footage codes answer one question and the
     empty-source pair never co-occur. Both footage codes are composed because
     the fetch-failed sentence is the longer one.
     """
     event_id = str(uuid.uuid4())
-    for footage in (SOURCE_FOOTAGE_MISSING, SOURCE_FETCH_FAILED):
-        heaviest = [
-            SEVERAL_COORDINATES,
-            footage,
-            SOURCE_DATE_UNKNOWN,
-            DUPLICATE_MEDIA,
-        ]
-        text = compose_reply(event_id, detections=3, warnings=heaviest)
-        assert text.startswith("✅ 3 detections saved")
-        assert event_id[:8] in text and event_id not in text
-        assert "http" not in text and "vidit.app" not in text
-        assert [line for line in text.splitlines() if line.startswith("⚠")] == [
-            f"⚠ {WARNING_MESSAGES[code]}" for code in heaviest
-        ]
-        assert text.endswith("Review from your profile")
-        assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
+    for frontend_url in (
+        settings.frontend_url,
+        "https://subdomain.example.org/nested/installation/path",
+    ):
+        monkeypatch.setattr(settings, "frontend_url", frontend_url)
+        expected_url = f"{frontend_url.rstrip('/')}/events/{event_id}"
+        for footage in (SOURCE_FOOTAGE_MISSING, SOURCE_FETCH_FAILED):
+            heaviest = [
+                SEVERAL_COORDINATES,
+                footage,
+                SOURCE_DATE_UNKNOWN,
+                DUPLICATE_MEDIA,
+            ]
+            text = compose_reply(event_id, detections=3, warnings=heaviest)
+            assert text.startswith("✅ 3 detections saved\n")
+            assert [line for line in text.splitlines() if line.startswith("⚠")] == [
+                f"⚠ {WARNING_MESSAGES[code]}" for code in heaviest
+            ]
+            assert text.endswith(f"\n{expected_url}")
+            assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
 
     ambiguous = compose_reply(event_id, detections=2, warnings=[SOURCE_AMBIGUOUS, DUPLICATE_MEDIA])
     assert "Several source links" in ambiguous
@@ -1398,7 +1405,7 @@ def test_compose_reply_carries_one_line_per_warning_and_stays_in_the_cap():
     assert reply_weighted_len(ambiguous) <= REPLY_MAX_WEIGHTED_LEN
 
     clean = compose_reply(event_id, detections=1, warnings=[])
-    assert clean.startswith("✅ 1 detection saved")
+    assert clean == f"✅ 1 detection saved\n{settings.frontend_url.rstrip('/')}/events/{event_id}"
     assert "⚠" not in clean
 
 
@@ -1413,7 +1420,7 @@ def test_compose_failure_reply_without_diagnosis_routes_to_the_maintainers():
 
 
 def test_compose_failure_reply_carries_one_diagnosis_line_per_reason():
-    # Header, one ⚠ diagnosis line and footer; linkless, unique per mention, inside the cap.
+    # Header, one ⚠ diagnosis line and footer; unique per mention, inside the cap.
     for reason, diag in REFUSAL_MESSAGES.items():
         text = compose_failure_reply(reason, mention_id="123456789")
         first, warning, footer = text.splitlines()
@@ -1434,14 +1441,69 @@ def test_compose_failure_replies_differ_across_mentions():
 
 
 def test_compose_request_reply_carries_the_warning_and_stays_in_the_cap():
-    """The request reply carries the same ⚠ lines, footer and cap as the ✅ reply, with no link."""
-    text = compose_request_reply(
-        "94183d44-1a2b-4c5d-8e9f-0a1b2c3d4e5f", warnings=[SOURCE_DATE_UNKNOWN]
-    )
+    """The request reply carries the same ⚠ lines, request link, and cap as the ✅ reply."""
+    event_id = "94183d44-1a2b-4c5d-8e9f-0a1b2c3d4e5f"
+    text = compose_request_reply(event_id, warnings=[SOURCE_DATE_UNKNOWN])
 
-    assert text.startswith("✅ Geolocation request opened · ref 94183d44\n")
+    expected_url = f"{settings.frontend_url.rstrip('/')}/requests/{event_id}"
+    assert text.startswith("✅ Geolocation request opened\n")
     assert f"⚠ {WARNING_MESSAGES[SOURCE_DATE_UNKNOWN]}" in text
-    assert text.endswith("Edit it from your profile")
-    assert "94183d44-1a2b" not in text  # the shortened ref, never the full UUID
+    assert text.endswith(f"\n{expected_url}")
     assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
-    assert "http" not in text and ".app" not in text and ".com" not in text
+
+
+def test_reply_weighted_len_counts_each_url_as_23_alongside_weighted_chars():
+    short_url = "https://x.com/a"
+    long_url = "https://example.org/events/" + "a" * 120
+    assert reply_weighted_len(short_url) == 23
+    assert reply_weighted_len(long_url) == 23
+    assert reply_weighted_len(f"pre {short_url} mid {long_url} post") == (
+        len("pre  mid  post") + 46
+    )
+    # Weight-2 characters (emoji and CJK) keep weight 2 outside URLs.
+    assert reply_weighted_len(f"✅ 漢字 {long_url}") == 2 + 1 + 4 + 1 + 23
+
+
+def test_success_reply_links_the_first_written_event():
+    first_id = uuid.uuid4()
+    second_id = uuid.uuid4()
+    text = _success_reply(Outcome(created=[first_id, second_id], warnings={SEVERAL_COORDINATES: 1}))
+    expected_url = f"{settings.frontend_url.rstrip('/')}/events/{first_id}"
+    assert text.startswith("✅ 2 detections saved\n")
+    assert f"⚠ {WARNING_MESSAGES[SEVERAL_COORDINATES]}" in text
+    assert text.endswith(f"\n{expected_url}")
+    assert str(second_id) not in text
+
+
+def test_within_reply_cap_drops_warnings_first_and_never_splits_urls():
+    link = "https://example.org/events/" + "a" * 80
+
+    # Overflowing warnings are dropped from the bottom upward so the link survives intact.
+    with_warnings = "\n".join(
+        [
+            "✅ 2 detections saved",
+            "⚠ " + "w1 " * 40,
+            "⚠ " + "w2 " * 40,
+            "⚠ " + "w3 " * 40,
+            link,
+        ]
+    )
+    dropped = _within_reply_cap(with_warnings)
+    assert reply_weighted_len(dropped) <= REPLY_MAX_WEIGHTED_LEN
+    assert dropped.endswith(f"\n{link}")
+    assert "⚠ w3" not in dropped
+    assert "⚠ w1" in dropped
+
+    # Overflowing non-warning header with trailing link preserves the trailing link intact.
+    long_header_with_link = f"{'x' * 270}\n{link}"
+    preserved_trailing = _within_reply_cap(long_header_with_link)
+    assert reply_weighted_len(preserved_trailing) <= REPLY_MAX_WEIGHTED_LEN
+    assert preserved_trailing.endswith(f"\n{link}")
+
+    # Inline URL straddling the cap is omitted whole rather than cut in half.
+    prefix = "p" * 265 + " "
+    inline_straddle = f"{prefix}{link} tail"
+    truncated = _within_reply_cap(inline_straddle)
+    assert reply_weighted_len(truncated) <= REPLY_MAX_WEIGHTED_LEN
+    assert truncated == prefix
+    assert "https://" not in truncated

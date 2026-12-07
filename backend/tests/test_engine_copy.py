@@ -38,11 +38,3 @@ def test_a_message_fits_the_tightest_surface(message: str) -> None:
     assert "\n" not in message
     # A third of the reply leaves room for the header, footer and other warnings.
     assert reply_weighted_len(message) <= REPLY_MAX_WEIGHTED_LEN // 3
-
-
-@pytest.mark.parametrize("message", [*WARNING_MESSAGES.values(), *REFUSAL_MESSAGES.values()])
-def test_a_message_carries_no_link(message: str) -> None:
-    """The reply is linkless: X bills a link-carrying post about 13 times a plain one."""
-    assert "http" not in message
-    assert "www." not in message
-    assert ".com" not in message
