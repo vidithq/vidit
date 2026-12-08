@@ -31,9 +31,9 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.urls import safe_link_href
 from app.database import integrity_error_constraint
-from app.errors import NotAuthorizedError
+from app.errors import EventNotFoundError, NotAuthorizedError
 from app.models.case import Case, CaseSource
-from app.models.event import PUBLIC_STATUSES, Event
+from app.models.event import PUBLIC_STATUSES, STATUS_GEOLOCATED, Event
 from app.models.media import Media, MediaKind
 from app.models.source import (
     EVIDENCE_ROLES,
@@ -61,6 +61,7 @@ from app.schemas.source import (
 )
 from app.services import notifications, uploads, versions
 from app.services.case_reads import version_ids, visible_source_predicate
+from app.services.event_filters import visible_events
 from app.services.evidence_intake import StoredObject, media_objects
 from app.services.imagery import LinkCheck, source_warnings
 from app.services.row_locks import lock_row
@@ -75,15 +76,18 @@ from app.services.source_archive import provider_of as snapshot_provider
 
 from .coordinates import _optional_point
 from .errors import (
+    EventStateError,
     InvalidSourceUrlError,
     SourceFileRequiredError,
     SourceLinkRequiredError,
     SourceMediaNotFoundError,
     SourceNotFoundError,
     SourceRequiredError,
+    SourceVersionNotCitedError,
     SourceVersionSupersededError,
     TooManySourceLinksError,
     TooManySourcesError,
+    VersionNoteRequiredError,
 )
 
 # Relations loaded on every ``Source`` when serving or duplicating source details.
@@ -541,6 +545,90 @@ def keep_cited_version(
     head.version_no += 1
     head.version_note = note
     notifications.notify_source_version_published(db, head=head, actor_id=actor_id)
+
+
+def publish_citing_event_versions(
+    db: Session,
+    updates: Sequence[tuple[Source, Sequence[uuid.UUID]]],
+    *,
+    note: str | None,
+    user_id: uuid.UUID,
+) -> int:
+    """Point each event at every updated head it was asked to publish in place of the earlier
+    version it cites, with the same role and position, filing one event version per event as an
+    event edit does. Returns the number of events updated."""
+    event_heads: dict[uuid.UUID, list[Source]] = {}
+    all_heads: dict[uuid.UUID, Source] = {}
+    for head, event_ids in updates:
+        all_heads[head.id] = head
+        for event_id in dict.fromkeys(event_ids):
+            heads = event_heads.setdefault(event_id, [])
+            if all(existing.id != head.id for existing in heads):
+                heads.append(head)
+    if not event_heads:
+        return 0
+    clean_note = (note or "").strip() or None
+    if clean_note is None:
+        raise VersionNoteRequiredError("Add a version note for the events you publish.")
+    actor = db.get(User, user_id)
+    assert actor is not None
+
+    target_event_ids = list(event_heads)
+    head_ids = list(all_heads)
+    events = {
+        event.id: event
+        for event in db.query(Event).filter(Event.id.in_(target_event_ids), *visible_events())
+    }
+    earlier: dict[tuple[uuid.UUID, uuid.UUID], EventSource] = {
+        (link.event_id, head_id): link
+        for link, head_id in db.query(EventSource, Source.head_id)
+        .join(Source, Source.id == EventSource.source_id)
+        .filter(EventSource.event_id.in_(target_event_ids), Source.head_id.in_(head_ids))
+        if head_id is not None
+    }
+    cites_head: set[tuple[uuid.UUID, uuid.UUID]] = {
+        (row[0], row[1])
+        for row in db.execute(
+            select(EventSource.event_id, EventSource.source_id).where(
+                EventSource.event_id.in_(target_event_ids),
+                EventSource.source_id.in_(head_ids),
+            )
+        ).all()
+    }
+    for event_id, heads in event_heads.items():
+        event = events.get(event_id)
+        if event is None:
+            raise EventNotFoundError("Event not found")
+        if event.owner_id != user_id:
+            raise NotAuthorizedError("Not authorized")
+        if event.status != STATUS_GEOLOCATED:
+            raise EventStateError("Only a published event gets a new version with the source")
+        for head in heads:
+            key = (event_id, head.id)
+            if key not in earlier or key in cites_head:
+                raise SourceVersionNotCitedError(
+                    "This event cites no earlier version of this source."
+                )
+    for event_id, heads in event_heads.items():
+        event = events[event_id]
+        versions.file_version(db, geo=event, edited_by=actor, note=clean_note)
+        for head in heads:
+            link = earlier[(event_id, head.id)]
+            db.add(
+                EventSource(
+                    event_id=event_id,
+                    source_id=head.id,
+                    role=link.role,
+                    position=link.position,
+                )
+            )
+            db.delete(link)
+    db.flush()
+    for head in all_heads.values():
+        db.expire(head, ["event_sources", "events"])
+    for event in events.values():
+        db.expire(event, ["event_sources", "sources"])
+    return len(event_heads)
 
 
 def _clean_links_from_stored(links: Sequence[SourceLink]) -> list[_CleanLink]:
@@ -1026,7 +1114,13 @@ def _action_for(planned: PlannedSource, new_links: list[SourceLink], *, geo: Eve
 
 
 def apply_sources(
-    db: Session, geo: Event, planned: list[PlannedSource], *, was_public: bool, actor_id: uuid.UUID
+    db: Session,
+    geo: Event,
+    planned: list[PlannedSource],
+    *,
+    was_public: bool,
+    actor_id: uuid.UUID,
+    note: str | None = None,
 ) -> tuple[list[StoredObject], list[Source]]:
     """Write the planned list onto ``geo`` (already flushed) for ``actor_id`` and return the
     dropped files and applied sources in list order. ``was_public`` tells that ``geo`` had a
@@ -1036,13 +1130,15 @@ def apply_sources(
     or case cites them and they are not standalone (:func:`delete_orphan_sources`). A kept or attached source whose content the
     list does not change is left untouched. Changed content is written onto the head of a source
     ``geo.owner_id`` owns: :func:`keep_cited_version` keeps the other published events on the
-    content they cite. A stored superseded version refuses a change, and so does a source
-    another analyst owns, which ``geo`` cites as it stands.
+    content they cite, except those ``publish_event_ids`` names, which get a new version with the
+    head (:func:`publish_citing_event_versions`). A stored superseded version refuses a change, and
+    so does a source another analyst owns, which ``geo`` cites as it stands.
 
     Two flushes: the replaced files and links go first, since ``uq_media_source_id`` and
     ``uq_source_links_source_url`` would trip on an insert ahead of its delete. The dropped
     objects are the caller's to sweep after the commit (``evidence_intake.sweep_unreferenced``).
     """
+    clean_note = (note or "").strip() or None
     cited_before = {es.source.head_id or es.source_id for es in geo.event_sources}
     kept = {p.stored.id for p in planned if p.stored is not None}
     attached_ids = {p.attached.id for p in planned if p.attached is not None}
@@ -1053,6 +1149,7 @@ def apply_sources(
     actions: list[_Action] = []
     before: dict[int, SourceContent] = {}
     public_before: dict[int, bool] = {}
+    publish_targets: dict[int, list[uuid.UUID]] = {}
     with db.no_autoflush:
         for index, p in enumerate(planned):
             if p.origin is not None:
@@ -1064,6 +1161,30 @@ def apply_sources(
             if action == "write" and p.origin is not None
         }
         if written:
+            target_event_ids: list[uuid.UUID] = []
+            for index in written:
+                ids = [
+                    event_id
+                    for event_id in dict.fromkeys(planned[index].spec.publish_event_ids)
+                    if event_id != geo.id
+                ]
+                if ids:
+                    publish_targets[index] = ids
+                    for event_id in ids:
+                        if event_id not in target_event_ids:
+                            target_event_ids.append(event_id)
+            if target_event_ids and clean_note is None:
+                raise VersionNoteRequiredError("Add a version note for the events you publish.")
+            if target_event_ids:
+                # Events lock before sources: the write may repoint these events after updating
+                # their sources.
+                lock_row(
+                    db,
+                    Event,
+                    Event.id.in_(target_event_ids),
+                    Event.owner_id == geo.owner_id,
+                    nowait=True,
+                ).order_by(Event.id).all()
             # A head several events cite has several writers: each takes it here, after its own
             # event, and reads again what the one before it left.
             head_ids = [source.id for source in written.values()]
@@ -1139,10 +1260,18 @@ def apply_sources(
             was_public=public_before[index],
             actor_id=actor_id,
             moving_event_ids=(geo.id,),
+            note=clean_note,
         )
     for source, p in zip(applied, planned, strict=True):
         if p.is_graphic and not source.is_graphic:
             set_graphic(db, source, True)
+    if publish_targets:
+        publish_citing_event_versions(
+            db,
+            [(applied[index], ids) for index, ids in publish_targets.items()],
+            note=clean_note,
+            user_id=actor_id,
+        )
     db.expire(geo, ["event_sources", "sources"])
     return removed, applied
 

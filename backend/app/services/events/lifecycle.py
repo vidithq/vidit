@@ -114,7 +114,12 @@ def create_with_evidence(
     credit_geolocator(db, geo, current_user)
     geolocator_credit.invite_on_publish(db, geo=geo, usernames=geolocator_invites)
     reloaded = commit_form(
-        db, geo, prepared, uploader=current_user, sweep_context="event create rollback"
+        db,
+        geo,
+        prepared,
+        uploader=current_user,
+        sweep_context="event create rollback",
+        note=form.note,
     )
     points_cache.invalidate()
     return reloaded
@@ -147,7 +152,12 @@ def submit_request(
     db.add(geo)
     db.flush()
     return commit_form(
-        db, geo, prepared, uploader=current_user, sweep_context="event request create rollback"
+        db,
+        geo,
+        prepared,
+        uploader=current_user,
+        sweep_context="event request create rollback",
+        note=form.note,
     )
 
 
@@ -175,6 +185,7 @@ def update_request(
         prepared,
         uploader=current_user,
         sweep_context=f"event {geo.id} request edit rollback",
+        note=form.note,
     )
 
 
@@ -235,11 +246,12 @@ def publish_version(
     if not fields_move and not copies_move:
         raise NothingChangedError(f"Nothing changed since version {geo.version_no}.")
 
+    effective_note = note if note is not None else form.note
     versions.file_version(
         db,
         geo=geo,
         edited_by=current_user,
-        note=note,
+        note=effective_note,
         snapshot=current_snapshot,
         enforce_ceiling=fields_move,
     )
@@ -258,6 +270,7 @@ def publish_version(
         prepared,
         uploader=current_user,
         sweep_context=f"event {geo.id} publish_version rollback",
+        note=effective_note,
     )
     points_cache.invalidate()
     return reloaded

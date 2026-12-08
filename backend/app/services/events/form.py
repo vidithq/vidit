@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from geoalchemy2.elements import WKBElement
 from sqlalchemy.orm import Session
 
+from app.cache import points_cache
 from app.models.conflict import Conflict
 from app.models.event import PUBLIC_STATUSES, Event
 from app.models.tag import Tag
@@ -111,11 +112,17 @@ def commit_form(
     *,
     uploader: User,
     sweep_context: str,
+    note: str | None = None,
 ) -> Event:
     """Write sources onto ``geo``, promote proof images, commit, and reload detail relations."""
     event_id = geo.id
     removed, _applied_sources = apply_sources(
-        db, geo, prepared.sources, was_public=prepared.was_public, actor_id=uploader.id
+        db,
+        geo,
+        prepared.sources,
+        was_public=prepared.was_public,
+        actor_id=uploader.id,
+        note=note,
     )
     attach_evidence_and_commit(
         db,
@@ -127,4 +134,6 @@ def commit_form(
         sweep_context=sweep_context,
         removed=removed,
     )
+    if any(eid != event_id for p in prepared.sources for eid in p.spec.publish_event_ids):
+        points_cache.invalidate()
     return reload_event_detail(db, event_id)

@@ -22,7 +22,7 @@ vi.mock("@/lib/sources", async (importOriginal) => ({
   duplicateSource: duplicateMock,
 }));
 
-import { newSourceDraft, sourceDraftFrom } from "@/lib/sources";
+import { blankLink, newSourceDraft, sourceDraftFrom } from "@/lib/sources";
 import { BOB, OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
 import { tinyGif } from "@/test/gif";
 import { pickOption } from "@/test/options";
@@ -65,7 +65,7 @@ function Host({
 
 const withUrl = (url: string): SourceDraft => {
   const draft = newSourceDraft();
-  return { ...draft, links: [{ url, postedAt: "", snapshotUrl: "", stored: null }] };
+  return { ...draft, links: [{ ...blankLink(), url }] };
 };
 
 // jsdom has no layout: each editor sits 100px after the previous one in the Sources row, and

@@ -10,7 +10,7 @@ vi.mock("./api", async (importOriginal) => ({
   },
 }));
 
-import { newSourceDraft } from "./sources";
+import { blankLink, newSourceDraft } from "./sources";
 import {
   saveSiteLinks,
   siteSuggestionsPath,
@@ -218,8 +218,9 @@ describe("site source drafts", () => {
     expect(siteSourceMissing(draft, "", "2026-10-25")).toEqual(["Capture date", "A link"]);
     const later = {
       ...draft,
-      capturedAt: "2026-11-01T10:00",
-      links: [{ url: "https://example.org/a", postedAt: "", snapshotUrl: "", stored: null }],
+      capturedDate: "2026-11-01",
+      capturedTime: "10:00",
+      links: [{ ...blankLink(), url: "https://example.org/a" }],
     };
     expect(siteSourceMissing(later, "x".repeat(501), "2026-10-25")).toEqual([
       "A capture date that is not in the future",
@@ -231,8 +232,9 @@ describe("site source drafts", () => {
     const draft = {
       ...newSourceDraft(),
       title: " Sentinel-2 ",
-      capturedAt: "2026-06-01T09:30",
-      links: [{ url: " https://example.org/a ", postedAt: "", snapshotUrl: "", stored: null }],
+      capturedDate: "2026-06-01",
+      capturedTime: "09:30",
+      links: [{ ...blankLink(), url: " https://example.org/a " }],
     };
     expect(siteSourcePayload(draft, "  ")).toEqual({
       title: "Sentinel-2",

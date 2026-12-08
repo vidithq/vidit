@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { newSourceDraft, type SourceCheck, type SourceDraft } from "@/lib/sources";
+import { blankLink, newSourceDraft, type SourceCheck, type SourceDraft } from "@/lib/sources";
 
 import { SourceImageryCheck } from "./SourceImageryCheck";
 
@@ -43,7 +43,7 @@ const CHECK: SourceCheck = {
 
 const draft = (overrides: Partial<SourceDraft>): SourceDraft => ({
   ...newSourceDraft(),
-  links: [EARTH, MAPS].map((url) => ({ url, postedAt: "", snapshotUrl: "", stored: null })),
+  links: [EARTH, MAPS].map((url) => ({ ...blankLink(), url })),
   ...overrides,
 });
 

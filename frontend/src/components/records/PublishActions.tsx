@@ -28,17 +28,20 @@ export function usePublishAction({
   write,
   confirm,
   ask = false,
+  askState,
 }: {
   check: () => boolean;
   write: () => void;
   confirm?: string;
   ask?: boolean;
+  askState?: [boolean, (next: boolean) => void];
 }) {
   const { armed, trigger, cancel, controlRef } = useConfirmAction(write, {
     timeoutMs: ARM_MS,
     dismissOnOutside: true,
   });
-  const [asking, setAsking] = useState(false);
+  const internalAsk = useState(false);
+  const [asking, setAsking] = askState ?? internalAsk;
   const attempt = () => {
     if (!check()) {
       cancel();

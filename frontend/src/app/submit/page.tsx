@@ -6,8 +6,15 @@ import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useStoredDraft } from "@/hooks/useStoredDraft";
 import { cn } from "@/lib/cn";
 import { createEvent, createEventRequest } from "@/lib/events";
+import { countLabel } from "@/lib/format";
 import { consumeSubmitHandoff } from "@/lib/osaHandoff";
-import { draftUrls } from "@/lib/sources";
+import {
+  draftUrls,
+  fetchCitingEventsForDrafts,
+  modifiedOwnedSourceIds,
+  withSourcePublishEventIds,
+  type CitingEvent,
+} from "@/lib/sources";
 import { Callout } from "@/components/ui/Callout";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { RemoveButton } from "@/components/ui/RemoveButton";
@@ -25,7 +32,13 @@ import {
   publishEventButton,
   requestWriteButton,
 } from "@/components/records/PublishActions";
-import { WRITE_FALLBACK, useEventWrite, writeGroup } from "@/components/event-form/useEventWrite";
+import {
+  CITING_PAUSED,
+  WRITE_FALLBACK,
+  useEventWrite,
+  writeGroup,
+} from "@/components/event-form/useEventWrite";
+import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
 import { useDraftGeolocatorsByline } from "@/components/event/useGeolocatorsByline";
 import { DuplicateProbe } from "@/components/event-form/fields/DuplicateProbe";
 import { eventHref, requestHref, submitHref, type SubmitIntent, type SubmitMode } from "@/lib/routes";
@@ -106,12 +119,43 @@ function SubmitForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, stored.ready]);
 
+  const [citingPrompt, setCitingPrompt] = useState<{
+    kind: "publication" | "request";
+    events: CitingEvent[];
+    sourceIdsByEvent: Record<string, string[]>;
+  } | null>(null);
+  const [citingNote, setCitingNote] = useState("");
+
+  const checkCiting = async (kind: "publication" | "request") => {
+    if (!user || modifiedOwnedSourceIds(form.fields.sources, [], user.username).length === 0) {
+      return false;
+    }
+    const found = await fetchCitingEventsForDrafts(form.fields.sources, {
+      currentUsername: user.username,
+    });
+    if (found.events.length > 0) {
+      setCitingPrompt({ kind, ...found });
+      return true;
+    }
+    return false;
+  };
+
   // Both publishes are public, so each arms on a first click and writes on the second. They
   // share one error banner; each click clears the other's.
   const publication = useEventWrite(form, {
     floor: "publish",
-    post: async () => {
-      const created = await createEvent(form.publishInput(geolocators.invitees));
+    post: async (citing) => {
+      if (!citing && (await checkCiting("publication"))) return CITING_PAUSED;
+      const base = form.publishInput(geolocators.invitees);
+      const sources = citing
+        ? withSourcePublishEventIds(base.sources, citing.pickedEventIds, citing.sourceIdsByEvent)
+        : base.sources;
+      const note = citing && citing.pickedEventIds.length > 0 ? citing.note : undefined;
+      const created = await createEvent({
+        ...base,
+        sources,
+        ...(note !== undefined && { note }),
+      });
       // The event is published: a refused link must not hold the redirect, or a retry would
       // publish it twice. The event page lists the links that hold.
       await form.siteLinks.save(created.id).catch(() => undefined);
@@ -127,7 +171,19 @@ function SubmitForm() {
   });
   const request = useEventWrite(form, {
     floor: "request",
-    post: () => createEventRequest(form.requestInput()),
+    post: async (citing) => {
+      if (!citing && (await checkCiting("request"))) return CITING_PAUSED;
+      const base = form.requestInput();
+      const sources = citing
+        ? withSourcePublishEventIds(base.sources, citing.pickedEventIds, citing.sourceIdsByEvent)
+        : base.sources;
+      const note = citing && citing.pickedEventIds.length > 0 ? citing.note : undefined;
+      return createEventRequest({
+        ...base,
+        sources,
+        ...(note !== undefined && { note }),
+      });
+    },
     fallback: WRITE_FALLBACK.publish,
     onSuccess: (created) => {
       stored.clear();
@@ -195,22 +251,58 @@ function SubmitForm() {
     // No `onSubmit`: the publishes are explicit buttons, and one clicked while its floor is short
     // flags the missing fields red.
     return (
-      <EventFormShell
-        form={form}
-        title="Submit"
-        byline={geolocators.byline}
-        onBack={backToChooser}
-        actions={actions}
-        panels={
-          <>
-            {handoffPanels}
-            {duplicateProbe}
-          </>
-        }
-        fields={{
-          collapseGeolocation: intent === "request",
-        }}
-      />
+      <>
+        <EventFormShell
+          form={form}
+          title="Submit"
+          byline={geolocators.byline}
+          onBack={backToChooser}
+          actions={actions}
+          panels={
+            <>
+              {handoffPanels}
+              {duplicateProbe}
+            </>
+          }
+          fields={{
+            collapseGeolocation: intent === "request",
+          }}
+        />
+        {citingPrompt && (
+          <PublishCitingEventsDialog
+            events={citingPrompt.events}
+            note={citingNote}
+            setNote={setCitingNote}
+            title="Publish to your other events too?"
+            description="Your other published events cite the edited source. Each event you include gets a new version with the edited source, which asks for a new approval."
+            onlyLabel={
+              citingPrompt.kind === "request" ? "Publish request only" : "Publish this event only"
+            }
+            includeLabel={(count) => `Publish with ${countLabel(count, "other event")}`}
+            onCancel={() => setCitingPrompt(null)}
+            onPublishOnly={() => {
+              const active = citingPrompt;
+              setCitingPrompt(null);
+              const write = active.kind === "request" ? request : publication;
+              write.commit({
+                pickedEventIds: [],
+                sourceIdsByEvent: active.sourceIdsByEvent,
+                note: "",
+              });
+            }}
+            onPublishWithEvents={(pickedEventIds) => {
+              const active = citingPrompt;
+              setCitingPrompt(null);
+              const write = active.kind === "request" ? request : publication;
+              write.commit({
+                pickedEventIds,
+                sourceIdsByEvent: active.sourceIdsByEvent,
+                note: citingNote,
+              });
+            }}
+          />
+        )}
+      </>
     );
   }
 

@@ -117,17 +117,17 @@ export function LinkListInput<R>({
   return (
     <div className="space-y-2">
       {/* The list is its own container: the form column, not the screen, decides whether a
-          row fits on one line. Below `@xl` (36rem) each row is a card: the URL and its remove
+          row fits on one line. Below `@2xl` (42rem) each row is a card: the URL and its remove
           control on top, the columns wrapping under it. */}
       <div className="@container">
-        <div style={tracks} className="flex flex-col gap-2 @xl:grid @xl:grid-cols-(--link-tracks) @xl:items-center">
+        <div style={tracks} className="flex flex-col gap-2 @2xl:grid @2xl:grid-cols-(--link-tracks) @2xl:items-center">
           {/* One element for both layouts: the label above the cards, and the URL column's
               header on a wide list, where the other columns' headers join it. */}
-          <div className="@xl:col-span-full @xl:grid @xl:grid-cols-subgrid">
+          <div className="@2xl:col-span-full @2xl:grid @2xl:grid-cols-subgrid">
             <span className={cn(LABEL_TEXT, invalid && FORM_INVALID_LABEL)}>{heading}</span>
             {rows.length > 0 &&
               activeColumns.map((column) => (
-                <span key={column.header} aria-hidden className={cn(LABEL_TEXT, "hidden @xl:block")}>
+                <span key={column.header} aria-hidden className={cn(LABEL_TEXT, "hidden @2xl:block")}>
                   {column.header}
                 </span>
               ))}
@@ -140,7 +140,7 @@ export function LinkListInput<R>({
               // repeat while typing), and every field is controlled.
               <div
                 key={i}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-neutral-800 p-2 @xl:col-span-full @xl:grid-cols-subgrid @xl:border-0 @xl:p-0"
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-neutral-800 p-2 @2xl:col-span-full @2xl:grid-cols-subgrid @2xl:border-0 @2xl:p-0"
               >
                 <Input
                   ref={(el) => {
@@ -156,11 +156,11 @@ export function LinkListInput<R>({
                   placeholder={placeholder}
                   aria-label={`${itemLabel} ${i + 1}`}
                   invalid={invalid && urlOf(row).trim() === ""}
-                  className={cn(isBlank && activeColumns.length > 0 && "@xl:col-[1/-2]")}
+                  className={cn(isBlank && activeColumns.length > 0 && "@2xl:col-[1/-2]")}
                 />
                 {showColumns && (
                   // A card's second line; on a wide list the cells sit in the row's own tracks.
-                  <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-2 @xl:contents">
+                  <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-2 @2xl:contents">
                     {activeColumns.map((column) => (
                       <div
                         key={column.header}
@@ -174,7 +174,7 @@ export function LinkListInput<R>({
                 )}
                 <RemoveButton
                   label={`Remove ${lower} ${i + 1}`}
-                  className="col-start-2 row-start-1 @xl:col-start-auto @xl:row-start-auto"
+                  className="col-start-2 row-start-1 @2xl:col-start-auto @2xl:row-start-auto"
                   onClick={() => {
                     onChange(rows.filter((_, idx) => idx !== i));
                     setExpanded(expandedNow.filter((_, idx) => idx !== i));

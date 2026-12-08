@@ -54,7 +54,7 @@ import type { Source } from "@/lib/sources";
 import type { EventDetail, Tag } from "@/types";
 
 import EditEventPage from "./page";
-import { eventDetail, source as urlSource } from "@/test/eventDetail";
+import { eventDetail, source as urlSource, standaloneSourceItem } from "@/test/eventDetail";
 import { pickOption } from "@/test/options";
 
 const saveVersionMock = vi.mocked(saveVersion);
@@ -172,10 +172,10 @@ function follows(earlier: Element, later: Element): boolean {
 }
 
 /** Publish a version: the first click opens the note panel on the button, whose publish writes. */
-function saveNewVersion(note?: string) {
+async function saveNewVersion(note?: string) {
   const rail = screen.getByRole("complementary", { name: "Actions" });
   fireEvent.click(within(rail).getByRole("button", { name: "Publish version 2" }));
-  const panel = screen.getByRole("dialog", { name: "Version note" });
+  const panel = await screen.findByRole("dialog", { name: "Version note" });
   if (note !== undefined) {
     fireEvent.change(within(panel).getByRole("textbox", { name: "Version note" }), {
       target: { value: note },
@@ -409,7 +409,7 @@ describe("editing a published geolocation", () => {
       target: { value: "Corrected title" },
     });
     // No arming step: the first click asks for the optional note, and its save writes.
-    saveNewVersion();
+    await saveNewVersion();
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
     expect(saveVersionMock.mock.calls[0][1].version_no).toBe(1);
     // A published row invites through its Geolocators panel, never with the save.
@@ -424,7 +424,7 @@ describe("editing a published geolocation", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
       target: { value: "Corrected title" },
     });
-    saveNewVersion();
+    await saveNewVersion();
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
 
     const [, input] = saveVersionMock.mock.calls[0];
@@ -435,15 +435,34 @@ describe("editing a published geolocation", () => {
   it("posts a post time the editor actually moved, as a version", async () => {
     render(<EditEventPage />);
 
-    fireEvent.change(screen.getByLabelText(/^Posted \(UTC\), source 1/), {
-      target: { value: "2026-05-30T15:00" },
+    fireEvent.change(screen.getByLabelText(/^Posted date, source 1/), {
+      target: { value: "2026-05-30" },
     });
-    saveNewVersion();
+    fireEvent.change(screen.getByLabelText(/^Posted time \(UTC\), source 1/), {
+      target: { value: "15:00" },
+    });
+    await saveNewVersion();
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
 
-    expect(saveVersionMock.mock.calls[0][1].sources[0].links[0].posted_at).toBe(
-      "2026-05-30T15:00"
-    );
+    expect(saveVersionMock.mock.calls[0][1].sources[0].links[0]).toMatchObject({
+      posted_at: "2026-05-30T15:00",
+      posted_at_precision: "instant",
+    });
+  });
+
+  it("posts day precision when only a posted date is left after clearing the time", async () => {
+    render(<EditEventPage />);
+
+    fireEvent.change(screen.getByLabelText(/^Posted time \(UTC\), source 1/), {
+      target: { value: "" },
+    });
+    await saveNewVersion();
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+
+    expect(saveVersionMock.mock.calls[0][1].sources[0].links[0]).toMatchObject({
+      posted_at: "2026-05-30T00:00:00Z",
+      posted_at_precision: "day",
+    });
   });
 
   it("posts the version note beside the whole source list", async () => {
@@ -452,7 +471,7 @@ describe("editing a published geolocation", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
       target: { value: "Corrected title" },
     });
-    saveNewVersion("Coordinates were off by a block.");
+    await saveNewVersion("Coordinates were off by a block.");
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
 
     const [id, input] = saveVersionMock.mock.calls[0];
@@ -470,7 +489,7 @@ describe("editing a published geolocation", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Source 1 link 1" }), {
       target: { value: "https://t.me/channel/999" },
     });
-    saveNewVersion();
+    await saveNewVersion();
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
 
     expect(saveVersionMock.mock.calls[0][1].sources[0].links[0].url).toBe(
@@ -495,7 +514,7 @@ describe("editing a published geolocation", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
       target: { value: "Corrected title" },
     });
-    saveNewVersion();
+    await saveNewVersion();
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
   });
 
@@ -567,6 +586,92 @@ describe("editing a published geolocation", () => {
     expect(await screen.findByText(/^Fill in the required fields/)).toHaveTextContent("Conflict");
     expect(screen.queryByText("Nothing changed since version 1.")).toBeNull();
     expect(saveVersionMock).not.toHaveBeenCalled();
+  });
+
+  it("asks whether to publish to other citing events when editing a shared owned source, and handles both confirm and publish this event only", async () => {
+    const citingEvent = (id: string, title: string) => ({
+      id,
+      title,
+      coords: null,
+      occurred_date: "2026-06-01",
+      is_graphic: false,
+      status: "geolocated" as const,
+      before_closed_status: null,
+      requested_at: null,
+      owner: ANA,
+      geolocators: [],
+      media: null,
+      tags: [],
+      conflicts: [],
+      cited_version_no: 1,
+      approval_count: 1,
+    });
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/sources/s1") {
+        return Promise.resolve({
+          ...standaloneSourceItem({ id: "s1" }),
+          can_edit: true,
+          can_delete: false,
+          cited_events: [],
+          cited_cases: [],
+          versions: [],
+          next_version_no: 2,
+          citing_events: [
+            citingEvent("d1", "Strike near Bakhmut"),
+            citingEvent("ev-2", "Convoy at bridge"),
+            citingEvent("ev-3", "Depot fire"),
+          ],
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    const { unmount } = render(<EditEventPage />);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Source 1 link 1" }), {
+      target: { value: "https://t.me/channel/999" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Publish to your other events too?" });
+    expect(apiFetch).toHaveBeenCalledWith("/sources/s1");
+    expect(within(dialog).queryByText("Strike near Bakhmut")).toBeNull();
+    expect(within(dialog).getByText("Convoy at bridge")).toBeInTheDocument();
+    expect(within(dialog).getByText("Depot fire")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Include Depot fire" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publish with 1 other event" }));
+    expect(within(dialog).getByText("Add a version note.")).toBeInTheDocument();
+    expect(saveVersionMock).not.toHaveBeenCalled();
+
+    fireEvent.change(within(dialog).getByLabelText("Version note"), {
+      target: { value: "Fixed channel link" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publish with 1 other event" }));
+
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+    expect(saveVersionMock.mock.calls[0][1].note).toBe("Fixed channel link");
+    expect(saveVersionMock.mock.calls[0][1].sources[0]).toMatchObject({
+      id: "s1",
+      publish_event_ids: ["ev-2"],
+    });
+
+    unmount();
+    saveVersionMock.mockClear();
+    render(<EditEventPage />);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Source 1 link 1" }), {
+      target: { value: "https://t.me/channel/888" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+
+    const onlyDialog = await screen.findByRole("dialog", {
+      name: "Publish to your other events too?",
+    });
+    fireEvent.click(within(onlyDialog).getByRole("button", { name: "Publish this event only" }));
+
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+    expect(saveVersionMock.mock.calls[0][1].sources[0]).not.toHaveProperty("publish_event_ids");
   });
 
 });

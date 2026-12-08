@@ -10,8 +10,9 @@ import osa
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Polygon
 
+from app.cache import points_cache
 from app.models.case import Case, CaseSource
-from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED
+from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, EventVersion
 from app.models.site import Site, SiteContour
 from app.models.source import EventSource, Source, SourceLink
 from app.services.events.sources import delete_orphan_sources
@@ -922,4 +923,302 @@ def test_event_source_reuse_rejections_and_visibility(db, make_user, conflict):
         )
         assert resp.status_code == 400
         assert error_code(resp) == "source_not_found"
+    client.cookies.clear()
+
+
+def test_event_write_publish_event_ids_advances_selected_events_and_requires_note(
+    db, make_user, make_tag, conflict
+):
+    from tests.events._helpers import staged_proof
+
+    alice = make_user("pubalice")
+    tag = make_tag("pubtag")
+    src = _clip_source(alice, tag)
+    src_id = src["id"]
+
+    def create_citing_event(title: str) -> dict:
+        resp = client.post(
+            "/api/v1/events",
+            json=_event_body(
+                conflict,
+                title,
+                48.5,
+                37.8,
+                "2026-06-01",
+                [{"source_id": src_id, "role": "direct"}],
+                proof=staged_proof(alice),
+            ),
+            headers=login_as(client, alice),
+        )
+        assert resp.status_code == 201, resp.text
+        client.cookies.clear()
+        return resp.json()
+
+    ev1 = create_citing_event("Event 1")
+    ev2 = create_citing_event("Event 2")
+    ev3 = create_citing_event("Event 3")
+
+    updated_links_v2 = [{**_CLIP_LINK, "posted_at": "2026-06-01T10:00:00Z"}]
+
+    # Passing publish_event_ids without a note (or blank note) returns 400 version_note_required.
+    for note_kwargs in ({}, {"note": "   "}):
+        missing_note = client.post(
+            f"/api/v1/events/{ev1['id']}/versions",
+            json=_event_body(
+                conflict,
+                "Event 1",
+                48.5,
+                37.8,
+                "2026-06-01",
+                [
+                    _clip_form(
+                        src,
+                        tag,
+                        id=src_id,
+                        links=updated_links_v2,
+                        publish_event_ids=[ev2["id"]],
+                    )
+                ],
+                version_no=1,
+                **note_kwargs,
+            ),
+            headers=login_as(client, alice),
+        )
+        assert missing_note.status_code == 400
+        assert error_code(missing_note) == "version_note_required"
+    assert client.get(f"/api/v1/sources/{src_id}").json()["version_no"] == 1
+    assert client.get(f"/api/v1/events/{ev1['id']}").json()["version_no"] == 1
+
+    # Editing the shared owned source on ev1 with publish_event_ids=[ev2] advances ev1 and ev2
+    # while leaving unchecked ev3 on the superseded version.
+    edited = client.post(
+        f"/api/v1/events/{ev1['id']}/versions",
+        json=_event_body(
+            conflict,
+            "Event 1",
+            48.5,
+            37.8,
+            "2026-06-01",
+            [
+                _clip_form(
+                    src,
+                    tag,
+                    id=src_id,
+                    links=updated_links_v2,
+                    publish_event_ids=[ev2["id"]],
+                )
+            ],
+            version_no=1,
+            note="Fix posted date",
+        ),
+        headers=login_as(client, alice),
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["version_no"] == 2
+    assert edited.json()["sources"][0]["id"] == src_id
+    assert edited.json()["sources"][0]["version_no"] == 2
+    assert edited.json()["sources"][0]["links"][0]["posted_at"] == "2026-06-01T10:00:00Z"
+
+    ev2_after = client.get(f"/api/v1/events/{ev2['id']}").json()
+    assert ev2_after["version_no"] == 2
+    assert ev2_after["sources"][0]["id"] == src_id
+    assert ev2_after["sources"][0]["version_no"] == 2
+    assert ev2_after["sources"][0]["links"][0]["posted_at"] == "2026-06-01T10:00:00Z"
+    ev2_versions = (
+        db.query(EventVersion)
+        .filter(EventVersion.event_id == uuid.UUID(ev2["id"]))
+        .order_by(EventVersion.version_no)
+        .all()
+    )
+    assert [(v.version_no, v.note) for v in ev2_versions] == [(1, "Fix posted date")]
+
+    ev3_after = client.get(f"/api/v1/events/{ev3['id']}").json()
+    assert ev3_after["version_no"] == 1
+    assert ev3_after["sources"][0]["head_id"] == src_id
+    assert ev3_after["sources"][0]["version_no"] == 1
+    assert ev3_after["sources"][0]["links"][0]["posted_at"] is None
+
+    # Attaching and editing the shared owned source via POST /events with publish_event_ids=[ev3]
+    # and note creates ev4 and publishes a new version of ev3.
+    missing_submit_note = client.post(
+        "/api/v1/events",
+        json=_event_body(
+            conflict,
+            "Event 4 missing note",
+            48.6,
+            37.9,
+            "2026-06-02",
+            [
+                _clip_form(
+                    src,
+                    tag,
+                    source_id=src_id,
+                    title="Alice drone clip v3",
+                    links=updated_links_v2,
+                    publish_event_ids=[ev3["id"]],
+                )
+            ],
+            proof=staged_proof(alice),
+        ),
+        headers=login_as(client, alice),
+    )
+    assert missing_submit_note.status_code == 400
+    assert error_code(missing_submit_note) == "version_note_required"
+
+    ev4 = client.post(
+        "/api/v1/events",
+        json=_event_body(
+            conflict,
+            "Event 4",
+            48.6,
+            37.9,
+            "2026-06-02",
+            [
+                _clip_form(
+                    src,
+                    tag,
+                    source_id=src_id,
+                    title="Alice drone clip v3",
+                    links=updated_links_v2,
+                    publish_event_ids=[ev3["id"]],
+                )
+            ],
+            proof=staged_proof(alice),
+            note="Add date",
+        ),
+        headers=login_as(client, alice),
+    )
+    assert ev4.status_code == 201, ev4.text
+    assert ev4.json()["sources"][0]["version_no"] == 3
+    assert ev4.json()["sources"][0]["title"] == "Alice drone clip v3"
+
+    ev3_published = client.get(f"/api/v1/events/{ev3['id']}").json()
+    assert ev3_published["version_no"] == 2
+    assert ev3_published["sources"][0]["id"] == src_id
+    assert ev3_published["sources"][0]["version_no"] == 3
+    assert ev3_published["sources"][0]["title"] == "Alice drone clip v3"
+    ev3_versions = (
+        db.query(EventVersion)
+        .filter(EventVersion.event_id == uuid.UUID(ev3["id"]))
+        .order_by(EventVersion.version_no)
+        .all()
+    )
+    assert [(v.version_no, v.note) for v in ev3_versions] == [(1, "Add date")]
+
+    # Request write that publishes an existing published event invalidates points_cache.
+    points_cache.set("points:stale", b"[]")
+    req_resp = client.post(
+        "/api/v1/events/requests",
+        json={
+            "title": "Request updating shared source",
+            "sources": [
+                _clip_form(
+                    src,
+                    tag,
+                    source_id=src_id,
+                    title="Alice drone clip v4",
+                    links=updated_links_v2,
+                    publish_event_ids=[ev1["id"]],
+                )
+            ],
+            "note": "Refine clip title",
+        },
+        headers=login_as(client, alice),
+    )
+    assert req_resp.status_code == 201, req_resp.text
+    assert points_cache.get("points:stale") is None
+    assert client.get(f"/api/v1/events/{ev1['id']}").json()["version_no"] == 3
+    client.cookies.clear()
+
+
+def test_event_write_publish_event_ids_two_sources_file_one_version(
+    db, make_user, make_tag, conflict
+):
+    from tests.events._helpers import staged_proof
+
+    alice = make_user("twoalice")
+    tag = make_tag("twotag")
+    src1 = _clip_source(alice, tag)
+    link2 = {"url": "https://t.me/reuse/2", "snapshot_url": "https://archive.ph/Reuse2"}
+    src2 = _create_source(
+        alice,
+        title="Alice second clip",
+        capture_device="smartphone",
+        links=[link2],
+        tag_ids=[str(tag.id)],
+        upload_id=_stage_jpeg(alice)["id"],
+    )
+
+    def create_pair_event(title: str) -> dict:
+        resp = client.post(
+            "/api/v1/events",
+            json=_event_body(
+                conflict,
+                title,
+                48.5,
+                37.8,
+                "2026-06-01",
+                [
+                    {"source_id": src1["id"], "role": "direct"},
+                    {"source_id": src2["id"], "role": "indirect"},
+                ],
+                proof=staged_proof(alice),
+            ),
+            headers=login_as(client, alice),
+        )
+        assert resp.status_code == 201, resp.text
+        client.cookies.clear()
+        return resp.json()
+
+    ev1 = create_pair_event("Pair event 1")
+    ev2 = create_pair_event("Pair event 2")
+
+    edited = client.post(
+        f"/api/v1/events/{ev1['id']}/versions",
+        json=_event_body(
+            conflict,
+            "Pair event 1",
+            48.5,
+            37.8,
+            "2026-06-01",
+            [
+                _clip_form(
+                    src1,
+                    tag,
+                    id=src1["id"],
+                    title="Updated clip 1",
+                    publish_event_ids=[ev2["id"]],
+                ),
+                {
+                    "id": src2["id"],
+                    "title": "Updated clip 2",
+                    "role": "indirect",
+                    "capture_device": "smartphone",
+                    "is_graphic": False,
+                    "links": [link2],
+                    "tag_ids": [str(tag.id)],
+                    "media_id": src2["media"]["id"],
+                    "publish_event_ids": [ev2["id"]],
+                },
+            ],
+            version_no=1,
+            note="Update both shared sources",
+        ),
+        headers=login_as(client, alice),
+    )
+    assert edited.status_code == 200, edited.text
+
+    ev2_after = client.get(f"/api/v1/events/{ev2['id']}").json()
+    assert ev2_after["version_no"] == 2
+    assert [(s["id"], s["title"], s["version_no"]) for s in ev2_after["sources"]] == [
+        (src1["id"], "Updated clip 1", 2),
+        (src2["id"], "Updated clip 2", 2),
+    ]
+    ev2_versions = (
+        db.query(EventVersion)
+        .filter(EventVersion.event_id == uuid.UUID(ev2["id"]))
+        .order_by(EventVersion.version_no)
+        .all()
+    )
+    assert [(v.version_no, v.note) for v in ev2_versions] == [(1, "Update both shared sources")]
     client.cookies.clear()

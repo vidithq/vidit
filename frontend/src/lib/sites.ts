@@ -301,8 +301,8 @@ export function newSiteSourceDraft(): SourceDraft {
  *  Mirrors backend `schemas/site.SiteSourceCreate`; change both. */
 export function siteSourceMissing(draft: SourceDraft, note: string, today: string): string[] {
   const missing: string[] = [];
-  if (!draft.capturedAt) missing.push("Capture date");
-  else if (draft.capturedAt.slice(0, 10) > today) missing.push("A capture date that is not in the future");
+  if (!draft.capturedDate) missing.push("Capture date");
+  else if (draft.capturedDate > today) missing.push("A capture date that is not in the future");
   if (draftUrls(draft).length === 0) missing.push("A link");
   if (note.length > SITE_SOURCE_NOTE_MAX_LEN) missing.push(`A note of at most ${SITE_SOURCE_NOTE_MAX_LEN} characters`);
   return missing;

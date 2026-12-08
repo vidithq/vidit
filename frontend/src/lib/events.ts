@@ -82,12 +82,15 @@ export interface EventWriteInput {
   tag_ids: string[];
   /** Replaces the conflict set wholesale. */
   conflict_ids: string[];
+  /** Optional version note, required when a source update also publishes citing events. */
+  note?: string;
 }
 
 /** The JSON body every event write posts. Source files and proof images stage first through
  *  `POST /uploads` and are referenced by `upload_id` or `storage_url`. */
 function eventWriteBody(input: EventWriteInput) {
   const hasCoords = input.lat !== undefined && input.lng !== undefined;
+  const note = input.note?.trim();
   return {
     title: input.title,
     ...(hasCoords && { lat: input.lat, lng: input.lng }),
@@ -97,6 +100,7 @@ function eventWriteBody(input: EventWriteInput) {
     ...(input.proof !== undefined && input.proof !== null && { proof: input.proof }),
     tag_ids: input.tag_ids,
     conflict_ids: input.conflict_ids,
+    ...(note && { note }),
   };
 }
 
@@ -115,15 +119,13 @@ function geolocatorInvites(usernames?: string[]) {
  *  publish only. */
 export function saveVersion(
   id: string,
-  input: EventWriteInput & { note?: string; version_no: number; geolocator_invites?: string[] }
+  input: EventWriteInput & { version_no: number; geolocator_invites?: string[] }
 ): Promise<EventDetail> {
-  const note = input.note?.trim();
   return apiFetch<EventDetail>(`/events/${id}/versions`, {
     method: "POST",
     body: JSON.stringify({
       ...eventWriteBody(input),
       version_no: input.version_no,
-      ...(note && { note }),
       ...geolocatorInvites(input.geolocator_invites),
     }),
   });

@@ -26,7 +26,8 @@ export function SourceImageryCheck({ draft }: { draft: SourceDraft }) {
   const fields = isImageryDevice(captureDevice)
     ? JSON.stringify([
         captureDevice,
-        draft.capturedAt,
+        draft.capturedDate,
+        draft.capturedTime,
         draft.links.map((link) => [link.url.trim(), link.snapshotUrl.trim()]),
       ])
     : null;

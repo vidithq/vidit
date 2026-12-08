@@ -136,7 +136,8 @@ export function SourcesField({
     !draft.sourceId &&
     draft.title.trim() === "" &&
     draft.captureDevice === null &&
-    draft.capturedAt === "" &&
+    draft.capturedDate === "" &&
+    draft.capturedTime === "" &&
     draft.captureLat.trim() === "" &&
     draft.captureLng.trim() === "" &&
     draft.tagIds.length === 0 &&
@@ -145,7 +146,7 @@ export function SourcesField({
     draftUrls(draft).length === 0;
 
   const attachExisting = (source: StandaloneSourceListItem) => {
-    const attached = sourceDraftFromExisting(source, "direct");
+    const attached = sourceDraftFromExisting(source, "direct", resolvedUsername);
     reveal.current = attached.key;
     setSources((prev) => {
       if (prev.length === 1 && isBlankPlaceholder(prev[0])) {
@@ -247,7 +248,7 @@ export function SourcesField({
               actions={actions}
               wide={sources.length === 1}
               onRole={(role) => update(draft.key)({ role })}
-              onCurrent={(current) => swap((d) => currentVersionDraft(d, current))}
+              onCurrent={(current) => swap((d) => currentVersionDraft(d, current, resolvedUsername))}
               onDuplicate={(duplicate) => swap((d) => duplicatedDraft(d, duplicate))}
             />
           );

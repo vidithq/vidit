@@ -85,3 +85,17 @@ class NothingChangedError(EventError):
 
     code = "nothing_changed"
     status_code = 409
+
+
+class VersionNoteRequiredError(EventError):
+    """A write that publishes event versions files a version of each, which carries the note."""
+
+    code = "version_note_required"
+    status_code = 400
+
+
+class SourceVersionNotCitedError(EventError):
+    """An event to publish cites no earlier version of the source once the write is applied."""
+
+    code = "source_version_not_cited"
+    status_code = 409

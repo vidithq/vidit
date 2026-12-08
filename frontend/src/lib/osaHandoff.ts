@@ -1,13 +1,15 @@
 import { consumeSessionJson, writeSessionJson } from "@/lib/clientStorage";
 import type { EventFormDraft } from "@/lib/events";
-import { toDatetimeLocalUTC } from "@/lib/format";
+import { toDateUTC, toTimeUTC } from "@/lib/format";
 import {
   osaMarkdownToEditorHtml,
   type ParsedOsaEvent,
   type ParsedOsaSource,
 } from "@/lib/osaParser";
 import {
+  blankLink,
   newSourceDraft,
+  seedCapturedDateTime,
   uploadProofImage,
   uploadSourceFile,
   type LinkDraft,
@@ -70,11 +72,12 @@ function matchTagIds(names: string[], catalogue: Tag[]): string[] {
 
 function linksToDrafts(source: ParsedOsaSource): LinkDraft[] {
   if (source.links.length === 0) {
-    return [{ url: "", postedAt: "", snapshotUrl: "", stored: null }];
+    return [blankLink()];
   }
   return source.links.map((link) => ({
     url: link.url,
-    postedAt: toDatetimeLocalUTC(link.postedAt),
+    postedDate: toDateUTC(link.postedAt),
+    postedTime: link.postedAtPrecision === "day" ? "" : toTimeUTC(link.postedAt),
     snapshotUrl: link.snapshotUrl ?? "",
     stored: null,
   }));
@@ -115,7 +118,7 @@ async function stageParsedSource(
     title: source.title,
     role,
     captureDevice: source.captureDevice,
-    capturedAt: toDatetimeLocalUTC(source.capturedAt),
+    ...seedCapturedDateTime(source.capturedAt),
     storedCapturedAt: source.capturedAt,
     captureLat: pos ? String(pos.lat) : "",
     captureLng: pos ? String(pos.lng) : "",
