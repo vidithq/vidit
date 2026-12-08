@@ -7,6 +7,7 @@ import {
 
 import { LOCAL_STORAGE_URL_PREFIX } from "./api-constants";
 import { parseHttp } from "./format";
+import { allowedMediaHosts } from "./mediaUrls";
 
 // Type tags, not class checks: the parser's ESM and CJS builds load separate copies of the node
 // classes.
@@ -26,8 +27,8 @@ export function isSafeImageSrc(src: string): boolean {
   const normalized = src.replace(/[\t\r\n]/g, "").replace(/\\/g, "/");
   if (normalized.slice(0, 2) === "//") return false;
   if (src.startsWith("/")) return true;
-  const mediaHost = process.env.NEXT_PUBLIC_MEDIA_HOST;
-  if (!mediaHost && src.startsWith(LOCAL_STORAGE_URL_PREFIX)) return true;
+  const mediaHosts = allowedMediaHosts();
+  if (mediaHosts.length === 0 && src.startsWith(LOCAL_STORAGE_URL_PREFIX)) return true;
   let parsed: URL;
   try {
     parsed = new URL(src);
@@ -35,7 +36,7 @@ export function isSafeImageSrc(src: string): boolean {
     return false;
   }
   if (parsed.protocol !== "https:") return false;
-  return mediaHost ? parsed.hostname === mediaHost.toLowerCase() : true;
+  return mediaHosts.length > 0 ? mediaHosts.includes(parsed.hostname) : true;
 }
 
 const LINE_TAGS = new Set(["p", "h2", "h3", "li", "blockquote", "pre", "hr", "ul", "ol"]);

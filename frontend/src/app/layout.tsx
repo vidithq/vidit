@@ -1,6 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Montserrat } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
@@ -8,15 +6,13 @@ import Sidebar from "@/components/Sidebar";
 import BetaBanner from "@/components/BetaBanner";
 import SessionEndedNotice from "@/components/SessionEndedNotice";
 
-const VERCEL_ANALYTICS = process.env.NEXT_PUBLIC_VERCEL_ANALYTICS === "true";
-
 const montserrat =Montserrat({
   subsets: ["latin", "cyrillic"],
   variable: "--font-montserrat",
 });
 
 export const metadata: Metadata = {
-  // Pins metadata URLs to the production host; otherwise Next uses the per-project Vercel alias and crawlers publish that.
+  // Pins metadata URLs to the canonical host so crawlers do not publish an internal or preview alias.
   metadataBase: new URL("https://vidit.app"),
   title: "Vidit: OSINT/GEOINT Platform",
   description:
@@ -59,13 +55,6 @@ export default function RootLayout({
           <SessionEndedNotice />
           {children}
         </Providers>
-        {/* Cookieless aggregate analytics (no consent banner needed). Off unless the build sets the flag: the scripts request `/_vercel/*` paths that exist only on a Vercel deployment. */}
-        {VERCEL_ANALYTICS && (
-          <>
-            <Analytics />
-            <SpeedInsights />
-          </>
-        )}
       </body>
     </html>
   );

@@ -1,0 +1,174 @@
+# Reference Docker Compose stack for a small production Vidit instance.
+# Copy this file to docker-compose.prod.yml and provide values in a local .env
+# file (never commit real secrets). See docs/self-hosting.md for every variable,
+# object-storage requirement, and domain/cookie constraint.
+#
+# Usage:
+#   docker compose -f docker-compose.prod.example.yml build
+#   docker compose -f docker-compose.prod.example.yml up -d postgres
+#   docker compose -f docker-compose.prod.example.yml run --rm migrate
+#   docker compose -f docker-compose.prod.example.yml up -d backend worker frontend
+#
+# Daily scheduler (host cron or systemd timer):
+#   docker compose -f docker-compose.prod.example.yml run --rm sync-conflicts
+
+x-backend-image: &backend-image
+  image: ${VIDIT_BACKEND_IMAGE:-vidit-backend:local}
+  build:
+    context: ./backend
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql://${POSTGRES_USER:-vidit}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-vidit}
+  JWT_SECRET: ${JWT_SECRET:-}
+  JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-10080}
+  STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+  S3_BUCKET: ${S3_BUCKET:-}
+  AWS_REGION: ${AWS_REGION:-}
+  CLOUDFRONT_DOMAIN: ${CLOUDFRONT_DOMAIN:-}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+  CORS_ORIGINS: ${CORS_ORIGINS:-}
+  COOKIE_SECURE: ${COOKIE_SECURE:-true}
+  COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
+  COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+  FRONTEND_URL: ${FRONTEND_URL:-}
+  API_URL: ${API_URL:-}
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-resend}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  EMAIL_FROM: ${EMAIL_FROM:-}
+  EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Vidit}
+  REPORT_NOTIFY_EMAIL: ${REPORT_NOTIFY_EMAIL:-}
+  NOTIFICATION_EMAIL_DAILY_CAP: ${NOTIFICATION_EMAIL_DAILY_CAP:-50}
+  NOTIFICATION_EMAIL_DAILY_CAP_PER_USER: ${NOTIFICATION_EMAIL_DAILY_CAP_PER_USER:-10}
+  NOTIFICATION_EMAIL_DAILY_CAP_PER_ACTOR: ${NOTIFICATION_EMAIL_DAILY_CAP_PER_ACTOR:-10}
+  ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  X_BOT_BEARER_TOKEN: ${X_BOT_BEARER_TOKEN:-}
+  X_BOT_USER_ID: ${X_BOT_USER_ID:-}
+  X_BOT_HANDLE: ${X_BOT_HANDLE:-viditbot}
+  X_API_CONSUMER_KEY: ${X_API_CONSUMER_KEY:-}
+  X_API_CONSUMER_SECRET: ${X_API_CONSUMER_SECRET:-}
+  X_BOT_ACCESS_TOKEN: ${X_BOT_ACCESS_TOKEN:-}
+  X_BOT_ACCESS_TOKEN_SECRET: ${X_BOT_ACCESS_TOKEN_SECRET:-}
+  X_WEBHOOK_ENABLED: ${X_WEBHOOK_ENABLED:-false}
+  GEOLOCATION_ASSIST_URL: ${GEOLOCATION_ASSIST_URL:-}
+  GEOLOCATION_ASSIST_SECRET: ${GEOLOCATION_ASSIST_SECRET:-}
+  GEOLOCATION_ASSIST_ALLOWED_USERNAMES: ${GEOLOCATION_ASSIST_ALLOWED_USERNAMES:-}
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vidit}
+      POSTGRES_USER: ${POSTGRES_USER:-vidit}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vidit} -d ${POSTGRES_DB:-vidit}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    <<: *backend-image
+    profiles: ["jobs"]
+    command: ["migrate"]
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    <<: *backend-image
+    restart: unless-stopped
+    command: ["api"]
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    <<: *backend-image
+    restart: unless-stopped
+    command: ["worker"]
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  sync-conflicts:
+    <<: *backend-image
+    profiles: ["jobs"]
+    command: ["sync-conflicts"]
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    image: ${VIDIT_FRONTEND_IMAGE:-vidit-frontend:local}
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+        NEXT_PUBLIC_MEDIA_HOST: ${NEXT_PUBLIC_MEDIA_HOST:-}
+        NEXT_PUBLIC_LEGACY_MEDIA_HOST: ${NEXT_PUBLIC_LEGACY_MEDIA_HOST:-}
+        NEXT_PUBLIC_DEMO_VIDEO_URL: ${NEXT_PUBLIC_DEMO_VIDEO_URL:-}
+        NEXT_PUBLIC_BUILD_VERSION: ${NEXT_PUBLIC_BUILD_VERSION:-}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/manifest.webmanifest').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # Optional reverse proxy with automatic TLS termination.
+  # Uncomment and mount a reverse-proxy config that routes:
+  #   - ${FRONTEND_HOST} -> frontend:3000
+  #   - ${API_HOST}      -> backend:8000
+  # When running a reverse proxy inside Compose, remove the loopback `ports:`
+  # published by `backend` and `frontend`, and set TRUSTED_PROXY_HOPS to match
+  # the exact number of trusted proxies appending to X-Forwarded-For.
+  #
+  # proxy:
+  #   image: caddy:2-alpine
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   environment:
+  #     FRONTEND_HOST: ${FRONTEND_HOST:-}
+  #     API_HOST: ${API_HOST:-}
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - backend
+  #     - frontend
+
+volumes:
+  pgdata:
+  # caddy_data:
+  # caddy_config:
