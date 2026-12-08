@@ -276,7 +276,7 @@ export function SourceEditor({
 
   // Required on a site source, where the zone rule reads it; optional under Capture details otherwise.
   const captured = (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
+    <div className="grid grid-cols-1 gap-4 @sm:grid-cols-2">
       <div className="space-y-1.5">
         <FieldLabel
           {...SOURCE_FIELDS.captured_at}
@@ -435,7 +435,7 @@ export function SourceEditor({
             columns={[
               {
                 header: "Posted date",
-                width: "10rem",
+                width: "9.5rem",
                 cell: ({ index: i, row, update: updateLink }) => (
                   <DateTimeInput
                     type="date"
@@ -456,7 +456,7 @@ export function SourceEditor({
               },
               {
                 header: "Time (UTC)",
-                width: "7.5rem",
+                width: "6.5rem",
                 cell: ({ index: i, row, update: updateLink }) => (
                   <DateTimeInput
                     type="time"
