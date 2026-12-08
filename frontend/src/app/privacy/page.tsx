@@ -27,7 +27,7 @@ export const metadata: Metadata = staticPageMetadata({
   description: DESCRIPTION,
 });
 
-const CONTACT_EMAIL = "support@vidit.app";
+const CONTACT_EMAIL = "contact@vidit.app";
 
 const PARAGRAPH = "text-sm text-neutral-300 leading-relaxed";
 const LIST = "list-disc pl-5 space-y-2 text-sm text-neutral-300 leading-relaxed";

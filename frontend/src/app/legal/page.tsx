@@ -21,7 +21,7 @@ export const metadata: Metadata = staticPageMetadata({
   description: DESCRIPTION,
 });
 
-const CONTACT_EMAIL = "support@vidit.app";
+const CONTACT_EMAIL = "contact@vidit.app";
 
 // The hosting providers and their roles (legal name, postal address, site, per article 6-III-2).
 const HOSTS = [

@@ -6,7 +6,7 @@
 
 Report vulnerabilities privately through GitHub's **[*Report a vulnerability*](https://github.com/vidithq/vidit/security/advisories/new)** form (the *Security* tab on the repository).
 
-If GitHub's form is unavailable, email `security@vidit.app` (no exploit details) to request an alternate channel.
+If GitHub's form is unavailable, email `contact@vidit.app` (no exploit details) to request an alternate channel.
 
 ## What to include
 

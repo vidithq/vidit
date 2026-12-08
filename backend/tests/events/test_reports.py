@@ -21,7 +21,7 @@ from tests.events._helpers import WORLD_BBOX, client
 @pytest.fixture
 def notify_address(monkeypatch):
     """Point the report notification at an address (unset is the shipped default)."""
-    address = "support@vidit.app"
+    address = "contact@vidit.app"
     monkeypatch.setattr(settings, "report_notify_email", address)
     return address
 
