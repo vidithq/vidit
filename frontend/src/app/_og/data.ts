@@ -1,4 +1,5 @@
 import { API_URL } from "@/lib/api";
+import { allowedMediaHosts } from "@/lib/mediaUrls";
 import { organizationPath, type Organization } from "@/lib/organizations";
 import { userPath, type PublicProfile, type UserStats } from "@/lib/users";
 
@@ -121,18 +122,18 @@ function skipImage(url: string | null | undefined, reason: string): null {
   return null;
 }
 
-/** True when `value` names the media host: `NEXT_PUBLIC_MEDIA_HOST` over https, or the API's
- * own origin, which serves the local storage backend's pictures. Picture URLs are server-minted
- * and name one of the two, so an exact match keeps the renderer, whose response is published as
- * an image, from fetching any other host. A build without `NEXT_PUBLIC_MEDIA_HOST` reads the API
- * origin only. */
+/** True when `value` names a configured media host (`NEXT_PUBLIC_MEDIA_HOST` or
+ * `NEXT_PUBLIC_LEGACY_MEDIA_HOST` over https), or the API's own origin, which serves the local
+ * storage backend's pictures. Picture URLs are server-minted and name one of those hosts, so an
+ * exact match keeps the renderer, whose response is published as an image, from fetching any other
+ * host. A build without media hosts reads the API origin only. */
 function isMediaUrl(value: string | null | undefined): value is string {
   if (!value) return false;
   try {
     const url = new URL(value);
     if (url.origin === new URL(API_URL).origin) return true;
-    const mediaHost = process.env.NEXT_PUBLIC_MEDIA_HOST;
-    return !!mediaHost && url.protocol === "https:" && url.host === mediaHost.toLowerCase();
+    const mediaHosts = allowedMediaHosts();
+    return mediaHosts.length > 0 && url.protocol === "https:" && mediaHosts.includes(url.host);
   } catch {
     return false;
   }

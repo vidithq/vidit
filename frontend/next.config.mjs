@@ -53,18 +53,26 @@ function apiIsLocal() {
 }
 
 /**
- * Hostname a deployment serves media from, read the same way as
+ * Hostnames a deployment serves media from, read the same way as
  * NEXT_PUBLIC_API_URL above (Next loads the `.env*` files before evaluating
- * this config). Bare hostname, no scheme or path: it feeds the
- * `remotePatterns` entry below. Unset, `next/image` allows only the local dev
- * media host (`localhost:8000`). A deployment sets it in the build
- * environment: to its CDN host, or to its bucket endpoint when it serves media
- * from S3 without a CDN.
+ * this config). Bare hostnames, no scheme or path: they feed the
+ * `remotePatterns` entries below. Set NEXT_PUBLIC_MEDIA_HOST to the primary
+ * CDN or object-storage host, and optionally set NEXT_PUBLIC_LEGACY_MEDIA_HOST
+ * during a migration between media hosts so existing and new URLs both work.
+ * When both are unset, `next/image` allows only the local dev media host
+ * (`localhost:8000`).
  */
-const mediaHost = process.env.NEXT_PUBLIC_MEDIA_HOST;
+const mediaHosts = [
+  ...new Set(
+    [process.env.NEXT_PUBLIC_MEDIA_HOST, process.env.NEXT_PUBLIC_LEGACY_MEDIA_HOST]
+      .map((host) => host?.trim().toLowerCase())
+      .filter(Boolean),
+  ),
+];
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  output: "standalone",
   env: {
     NEXT_PUBLIC_BUILD_VERSION: buildVersion,
   },
@@ -102,13 +110,13 @@ const nextConfig = {
   // avatar URLs from arbitrary domains, etc.) must stay outside the
   // optimizer and render as plain `<img>` instead.
   //
-  // Deployed media lives behind the CDN `mediaHost` names (see above), when
-  // set. Local dev media is served by the FastAPI
+  // Deployed media lives behind the hosts listed in `mediaHosts` (see above),
+  // when set. Local dev media is served by the FastAPI
   // backend's `/local-storage/...` route (see
   // `backend/app/services/storage.py::LocalStorage`).
   images: {
     remotePatterns: [
-      ...(mediaHost ? [{ protocol: "https", hostname: mediaHost }] : []),
+      ...mediaHosts.map((hostname) => ({ protocol: "https", hostname })),
       { protocol: "http", hostname: "localhost", port: "8000" },
     ],
     // Next 16's optimizer resolves each upstream host and refuses to fetch when

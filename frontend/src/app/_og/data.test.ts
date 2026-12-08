@@ -138,6 +138,17 @@ describe("ogImageDataUri", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("also fetches from NEXT_PUBLIC_LEGACY_MEDIA_HOST over https during transition", async () => {
+    vi.stubEnv("NEXT_PUBLIC_LEGACY_MEDIA_HOST", "legacy.example.com");
+    resolveWith(response({ contentType: "image/png", chunks: [new Uint8Array([1, 2, 3])] }));
+    expect(await ogImageDataUri("https://legacy.example.com/a.png")).toBe(
+      "data:image/png;base64,AQID",
+    );
+    expect(await ogImageDataUri("http://legacy.example.com/a.png")).toBeNull();
+    expect(await ogImageDataUri("https://legacy.example.com:8443/a.png")).toBeNull();
+    expect(await ogImageDataUri("https://other.example.com/a.png")).toBeNull();
+  });
+
   it("follows no redirect, under a time budget, outside the data cache", async () => {
     resolveWith(response({ contentType: "image/png", chunks: [new Uint8Array([1])] }));
     await ogImageDataUri("https://cdn.example.com/a.png");

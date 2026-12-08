@@ -1,0 +1,26 @@
+# Keeps local state and build artefacts out of the Docker build context.
+
+# Local environment files
+.env
+.env.*
+!.env.local.example
+
+# Dependencies and build outputs (rebuilt inside the image)
+node_modules/
+.next/
+out/
+public/maplibre-gl/
+openapi.json
+*.tsbuildinfo
+
+# Test artefacts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

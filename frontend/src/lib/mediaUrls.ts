@@ -76,3 +76,16 @@ export function displayUrlsFor(media: DisplayMedia): MediaUrlBundle {
   }
   return mediaUrls(media.storage_url);
 }
+
+/** Configured bare media hostnames (lowercase, deduplicated) allowlisted by
+ *  `NEXT_PUBLIC_MEDIA_HOST` and optional `NEXT_PUBLIC_LEGACY_MEDIA_HOST`.
+ *  Uses static `process.env.NEXT_PUBLIC_*` reads so Next.js inlines them into
+ *  client and server bundles at build time. */
+export function allowedMediaHosts(): string[] {
+  const hosts = new Set<string>();
+  const primary = process.env.NEXT_PUBLIC_MEDIA_HOST?.trim().toLowerCase();
+  const legacy = process.env.NEXT_PUBLIC_LEGACY_MEDIA_HOST?.trim().toLowerCase();
+  if (primary) hosts.add(primary);
+  if (legacy) hosts.add(legacy);
+  return [...hosts];
+}

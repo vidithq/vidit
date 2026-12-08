@@ -179,4 +179,17 @@ describe("image host pinning (NEXT_PUBLIC_MEDIA_HOST)", () => {
     const container = renderHtml('<img src="http://localhost:8000/local-storage/p.jpg">');
     expect(container.querySelectorAll("img")).toHaveLength(0);
   });
+
+  it("also accepts NEXT_PUBLIC_LEGACY_MEDIA_HOST during a media host transition", () => {
+    vi.stubEnv("NEXT_PUBLIC_LEGACY_MEDIA_HOST", "legacy.example.net");
+    expect(
+      renderHtml('<img src="https://legacy.example.net/proof/p.jpg">').querySelectorAll("img"),
+    ).toHaveLength(1);
+    expect(
+      renderHtml('<img src="https://cdn.example.net/proof/p.jpg">').querySelectorAll("img"),
+    ).toHaveLength(1);
+    expect(
+      renderHtml('<img src="https://attacker.example/pixel.gif">').querySelectorAll("img"),
+    ).toHaveLength(0);
+  });
 });

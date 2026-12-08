@@ -145,7 +145,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 | `components/event/Approvals.tsx::deleteErrorMessage` | `approvals.ApprovalNotFoundError` (`approval_not_found`) | deleting an already-removed approval displays stale wording |
 | `lib/palette.ts::PALETTES`, `lib/theme.ts::THEME_IDS`, `data-palette`/`data-theme` in `app/globals.css` | `schemas/preferences.PaletteId`, `ThemeId` | Settings omits a valid preference or value repaints nothing |
 | default `orange-*` scale in `app/globals.css`, `/icon/android-192` rewrite in `next.config.mjs` | `services/email_layout.py` accent hex and `_LOGO_PATH` | emails wear another accent or show a broken header image |
-| `lib/proofHtml.ts::isSafeLinkHref`, `isSafeImageSrc` (`NEXT_PUBLIC_MEDIA_HOST`); `components/records/ProofBody.tsx` and `components/editor/RichTextEditor.tsx` | `core/urls.py::safe_link_href`, `sanitize.py` nh3 allowlist and `_safe_image_src` host pin | security fix lands on one side only |
+| `lib/proofHtml.ts::isSafeLinkHref`, `isSafeImageSrc` (`lib/mediaUrls.ts::allowedMediaHosts`: `NEXT_PUBLIC_MEDIA_HOST`, `NEXT_PUBLIC_LEGACY_MEDIA_HOST`); `components/records/ProofBody.tsx` and `components/editor/RichTextEditor.tsx` | `core/urls.py::safe_link_href`, `sanitize.py` nh3 allowlist and `_safe_image_src` host pin | security fix lands on one side only |
 | `lib/notifications.ts::unsubscribeTokenKind` (`<user>.<kind>.<signature>`) | `unsubscribe_tokens.sign`, `verify` | unsubscribe page misreads or rejects a server-signed link |
 
 ---
@@ -200,17 +200,19 @@ Releases use annotated tags on `main` and GitHub Releases (no separate changelog
 
 ## Deployment
 
+For a complete self-hosting guide, required external services, domain and cookie constraints, and environment variable reference by role, see [`self-hosting.md`](self-hosting.md) and [`docker-compose.prod.example.yml`](../docker-compose.prod.example.yml).
+
 Nothing deploys automatically on merge to `main`; operators deploy a specific release tag:
 
 1. Take a database dump before deploying if the tag includes a migration.
 2. Build the backend image from `backend/` at the tag (`backend/.dockerignore` excludes local `.env`, `.venv`, and local media).
 3. Run the `migrate` role once. Abort if it exits non-zero.
 4. Roll `api` (healthcheck `GET /health`), `worker`, and the scheduled `sync-conflicts` job to the new image.
-5. Build and deploy `frontend/` at the same tag with build-time `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_MEDIA_HOST`, `NEXT_PUBLIC_DEMO_VIDEO_URL`, `NEXT_PUBLIC_BUILD_VERSION`, `NEXT_PUBLIC_VERCEL_ANALYTICS`).
+5. Build and deploy `frontend/` (`frontend/Dockerfile`, standalone Next.js output) at the same tag with build-time `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_MEDIA_HOST`, optional `NEXT_PUBLIC_LEGACY_MEDIA_HOST`, `NEXT_PUBLIC_DEMO_VIDEO_URL`, `NEXT_PUBLIC_BUILD_VERSION`).
 
 **Database dumps and rollback:** Pin `pg_dump` to PostgreSQL 16 to match the server major version (newer `pg_dump` versions write archive formats PostgreSQL 16 `pg_restore` cannot read). Dump with `pg_dump --format=custom --no-owner --no-acl` and restore with `pg_restore --clean --if-exists --no-owner --no-acl` into a target database carrying the six stock `postgis/postgis:16-3.4` extensions (`postgis`, `postgis_topology`, `postgis_tiger_geocoder`, `fuzzystrmatch`, `unaccent`, `pg_trgm`); avoid adding extensions outside that image. Roll back code by redeploying the previous tag without running `migrate`. Undo a single migration above the baseline with `alembic downgrade -1` from the backend image, or restore from the pre-migration dump.
 
-**Media bucket requirements:** Enable S3 versioning and Object Lock, front with a CDN (`CLOUDFRONT_DOMAIN`), allow CORS `GET`/`HEAD` plus presigned `POST` (`Content-Type`, expose `ETag`) from the frontend origin, abort incomplete multipart uploads after 7 days bucket-wide, and expire both current objects and noncurrent versions under `archive-imports/` after 7 days. Grant IAM object permissions across prefixes `uploads/`, `proof/`, `archive-imports/`, `detected/`, and `avatars/`. Replicate `uploads/`, `proof/`, `detected/`, and `avatars/` to a replica bucket in another region with delete-marker replication off; exclude `archive-imports/`. Any new content prefix added in code requires matching IAM permissions and replication rules.
+**Media bucket requirements:** Use an S3-compatible object store with versioning and Object Lock enabled, fronted by a CDN or public HTTPS endpoint (`CLOUDFRONT_DOMAIN`). Allow CORS `GET`/`HEAD` plus presigned `POST` (`Content-Type`, expose `ETag`) from the frontend origin, abort incomplete multipart uploads after 7 days bucket-wide, and expire both current objects and noncurrent versions under `archive-imports/` after 7 days. Scope bucket credentials to object permissions across prefixes `uploads/`, `proof/`, `archive-imports/`, `detected/`, and `avatars/` (for example, an AWS IAM policy restricted to those five prefixes). Replicate `uploads/`, `proof/`, `detected/`, and `avatars/` to a replica bucket in another region with delete-marker replication off; exclude `archive-imports/`. Any new content prefix added in code requires matching bucket permissions and replication rules. See [`self-hosting.md`](self-hosting.md#object-storage-requirements) for the full configuration reference.
 
 **Reverse proxy:** Set `TRUSTED_PROXY_HOPS` to match the proxies appending to `X-Forwarded-For`, and disable bot challenges on the API host so frontend SSR share-card fetches (`frontend/src/app/_og/data.ts`) do not fail.
 
@@ -264,7 +266,7 @@ The output gives the groups merged, the rows merged, the citations moved, the re
 ### Observability and trust stores
 
 - **Logging:** [`backend/app/observability.py`](../backend/app/observability.py) formats plain-text records as `<timestamp> <level> <logger> [<request id>] <message>`, sending `< WARNING` to stdout and `>= WARNING` to stderr (`LOG_LEVEL`, default `INFO`). Every request record carries the `X-Request-ID` tag, 5xx responses and unhandled exceptions log to stderr, and SQLAlchemy omits bound parameters (`hide_parameters=True`).
-- **CA trust stores:** Backend HTTP/AWS clients use the `certifi` bundle pinned in `backend/uv.lock` (`uv lock --upgrade-package certifi` to refresh); frontend SSR uses the Node.js runtime root store.
+- **CA trust stores:** Backend HTTP and S3 clients use the `certifi` bundle pinned in `backend/uv.lock` (`uv lock --upgrade-package certifi` to refresh); frontend SSR uses the Node.js runtime root store.
 - **Bootstrap an invite code:** When no admin account exists yet, mint a 7-day `InviteCode` row directly from an `api` container shell against `SessionLocal()`.
 
 ---
@@ -285,6 +287,6 @@ Non-obvious constraints and security invariants discovered during development:
 - **Log injection scrubbing:** Pass any user-influenced string (URLs, titles, detection sources) through [`services/storage.py::scrub_log`](../backend/app/services/storage.py) to strip CR/LF before logging (`py/log-injection`).
 - **`LocalStorage._resolve` path guard:** Keep the `os.path.realpath` plus `startswith` string check in [`services/storage.py`](../backend/app/services/storage.py); CodeQL recognizes it as a `py/path-injection` sanitizer, whereas `Path.is_relative_to` is not recognized.
 - **Security headers split by origin:** Frontend `next.config.mjs` sets `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Content-Security-Policy: frame-ancestors 'none'` (no resource CSP because Next bootstrap, MapLibre worker, and BlockNote require nonce plumbing). The API sets HSTS and `nosniff` globally in `add_hsts_header`, and the tweet-media proxy clamps echoed `Content-Type` to `ALLOWED_TYPES`.
-- **Host-pinned proof images:** [`services/sanitize.py::_safe_image_src`](../backend/app/services/sanitize.py) and [`frontend/src/lib/proofHtml.ts::isSafeImageSrc`](../frontend/src/lib/proofHtml.ts) pin proof `<img src>` URLs to the configured media origin (`CLOUDFRONT_DOMAIN` / S3 bucket endpoint / `NEXT_PUBLIC_MEDIA_HOST`), preventing third-party tracking pixels from leaking viewer IPs. Always set `NEXT_PUBLIC_MEDIA_HOST` in production builds.
+- **Host-pinned proof images:** [`services/sanitize.py::_safe_image_src`](../backend/app/services/sanitize.py) and [`frontend/src/lib/proofHtml.ts::isSafeImageSrc`](../frontend/src/lib/proofHtml.ts) pin proof `<img src>` URLs to the configured media origin (`CLOUDFRONT_DOMAIN` / object-storage bucket endpoint / `NEXT_PUBLIC_MEDIA_HOST` and optional `NEXT_PUBLIC_LEGACY_MEDIA_HOST`), preventing third-party tracking pixels from leaking viewer IPs. Always set `NEXT_PUBLIC_MEDIA_HOST` in production builds.
 - **Static brand icons:** Tab, Apple touch, favicon, and manifest icons live as static files (`frontend/src/app/icon.png`, `apple-icon.png`, `favicon.ico`, `public/icon/`). `next.config.mjs` rewrites `/icon/android-192` and `/icon/android-512` to those PNGs so email headers keep stable URLs.
 - **Chunked request body-size cap:** `enforce_request_body_size` in [`backend/app/main.py`](../backend/app/main.py) checks `Content-Length` immediately and also streams header-less/chunked bodies with a running byte cap (with a tighter cap on unauthenticated `/api/v1/webhooks/x`) so oversized requests cannot exhaust worker memory.
