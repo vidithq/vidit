@@ -219,6 +219,10 @@ describe("stageOsaEventToDraft and stageOsaSourcesToDraft", () => {
       upload: { id: "up-src" },
     });
     expect(handoff.draft.sources[0].captureLat).toBe("48.47");
+    expect(handoff.draft.sources[0].capturedDate).toBe("2026-05-01");
+    expect(handoff.draft.sources[0].capturedTime).toBe("10:15");
+    expect(handoff.draft.sources[0].links[0].postedDate).toBe("2026-05-01");
+    expect(handoff.draft.sources[0].links[0].postedTime).toBe("11:00");
     expect(handoff.draft.sources[0].tagIds).toEqual(["t2"]);
     expect(handoff.draft.sources[1].file).toBeNull();
     expect(handoff.warnings).toEqual([

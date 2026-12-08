@@ -277,8 +277,9 @@ describe("SourceBlock", () => {
     ).toHaveAttribute("href", ARCHIVED.url);
   });
 
-  it("shows the post date alone for a value at midnight UTC, the API's date-only form", () => {
+  it("shows the post date alone for a day-precision link and omits 00:00 UTC for midnight captures", () => {
     const block = renderBlock({
+      captured_at: "2026-01-12T00:00:00Z",
       links: [
         {
           url: "https://t.me/channel/12345",
@@ -289,6 +290,46 @@ describe("SourceBlock", () => {
       ],
     });
     expect(rowValue(block, "Posted")).toBe("13 Jan 2026");
+    expect(rowValue(block, "Captured")).toBe("12 Jan 2026");
+  });
+
+  it("keeps 00:00 UTC on an instant-precision link at midnight and deduplicates Posted by rendered text", () => {
+    const { unmount } = render(
+      <SourceBlock
+        source={source({
+          links: [
+            {
+              url: "https://t.me/channel/1",
+              posted_at: "2026-01-13T00:00:00Z",
+              posted_at_precision: "day",
+              archived: null,
+            },
+            {
+              url: "https://t.me/channel/2",
+              posted_at: "2026-01-13T00:00:00+00:00",
+              posted_at_precision: "day",
+              archived: null,
+            },
+          ],
+        })}
+        index={0}
+        alt={ALT}
+      />,
+    );
+    expect(rowValue(screen.getByRole("region", { name: "Source 1" }), "Posted")).toBe("13 Jan 2026");
+    unmount();
+
+    const instantBlock = renderBlock({
+      links: [
+        {
+          url: "https://t.me/channel/3",
+          posted_at: "2026-01-13T00:00:00Z",
+          posted_at_precision: "instant",
+          archived: null,
+        },
+      ],
+    });
+    expect(rowValue(instantBlock, "Posted")).toBe("13 Jan 2026, 00:00 UTC");
   });
 
   it("omits the Posted row when every link has no post time", () => {

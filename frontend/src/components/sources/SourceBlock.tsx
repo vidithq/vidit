@@ -16,7 +16,7 @@ import { LIST_TILE } from "@/components/ui/form-styles";
 import { TAPPABLE_HOVER } from "@/components/ui/styles";
 
 import { cn } from "@/lib/cn";
-import { formatInstant, formatInstantOrDate, safeHostname } from "@/lib/format";
+import { formatDate, formatInstant, formatInstantOrDate, safeHostname } from "@/lib/format";
 import { downloadSourceOsa } from "@/lib/osa";
 import { sourceHref } from "@/lib/routes";
 import {
@@ -307,25 +307,29 @@ function LinksRow({
   );
 }
 
-const postedText = (postedAt: string | null): string =>
-  postedAt ? formatInstantOrDate(postedAt) : "Unknown";
+const postedText = (link: Source["links"][number]): string => {
+  if (!link.posted_at) return "Unknown";
+  return link.posted_at_precision === "day"
+    ? formatDate(link.posted_at)
+    : formatInstant(link.posted_at);
+};
 
 /** When the file went up at each link, apart from the capture time under it. Omitted when no link
- *  has a post time. Links posted at the same time read as one value; otherwise each line names its
- *  link's host. */
+ *  has a post time. Links with identical formatted post text read as one value; otherwise each
+ *  line names its link's host. */
 function PostedRow({ source, compact }: { source: Source; compact: boolean }) {
   const links = source.links;
   if (links.length === 0 || links.every((link) => link.posted_at === null)) return null;
-  const times = new Set(links.map((link) => link.posted_at));
-  if (times.size === 1) {
-    return <DetailRow {...SOURCE_FIELDS.posted} compact={compact} value={postedText(links[0].posted_at)} />;
+  const labels = links.map(postedText);
+  if (new Set(labels).size === 1) {
+    return <DetailRow {...SOURCE_FIELDS.posted} compact={compact} value={labels[0]} />;
   }
   return (
     <DetailRow {...SOURCE_FIELDS.posted} compact={compact} align="start">
       <ul className={cn("space-y-1.5 text-right text-neutral-200 [overflow-wrap:anywhere]", !compact && "text-sm")}>
-        {links.map((link) => (
+        {links.map((link, i) => (
           <li key={link.url}>
-            {safeHostname(link.url)} · {postedText(link.posted_at)}
+            {safeHostname(link.url)} · {labels[i]}
           </li>
         ))}
       </ul>
@@ -339,7 +343,7 @@ function CapturedRow({ source, compact }: { source: Source; compact: boolean }) 
     <DetailRow
       {...SOURCE_FIELDS.captured_at}
       compact={compact}
-      value={formatInstant(source.captured_at)}
+      value={formatInstantOrDate(source.captured_at)}
     />
   );
 }

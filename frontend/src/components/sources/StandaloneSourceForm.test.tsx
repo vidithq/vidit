@@ -153,6 +153,46 @@ describe("StandaloneSourceForm", () => {
     expect(apiFetch).not.toHaveBeenCalledWith("/sources/probe", expect.anything());
   });
 
+  it("sends posted_at at midnight UTC with day precision when only a posted date is entered, and flags a content change on edit", async () => {
+    const PUBLIC: StandaloneSourceDetail = { ...SAVED, role: null, next_version_no: 2 };
+    const { unmount } = render(<StandaloneSourceForm mode="create" />);
+
+    fireEvent.change(screen.getByLabelText("Source link 1"), {
+      target: { value: "https://t.me/channel/99" },
+    });
+    fireEvent.change(screen.getByLabelText("Posted date, source 1, t.me"), {
+      target: { value: "2026-05-08" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+    const postCall = apiFetch.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(postCall![1].body as string)).toMatchObject({
+      links: [
+        {
+          url: "https://t.me/channel/99",
+          posted_at: "2026-05-08T00:00:00Z",
+          posted_at_precision: "day",
+          snapshot_url: null,
+        },
+      ],
+    });
+
+    unmount();
+    vi.clearAllMocks();
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/tags") return Promise.resolve([]);
+      return Promise.resolve(SAVED);
+    });
+    render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+    fireEvent.change(screen.getByLabelText("Posted date, source 1, t.me"), {
+      target: { value: "2026-05-08" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+    // Detecting the posted date edit as a content change opens the version note dialog.
+    expect(screen.getByRole("dialog", { name: "Version note" })).toBeInTheDocument();
+  });
+
   it("deletes the source in edit mode after a confirming second click and navigates to the profile", async () => {
     render(<StandaloneSourceForm mode="edit" initial={SAVED} />);
 

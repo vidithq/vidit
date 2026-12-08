@@ -334,25 +334,32 @@ test.describe("submit", () => {
       expect(box.x + box.width).toBeLessThanOrEqual(tile.x + tile.width + 0.5);
     }
     // Each link is a card: the URL with its remove control at the card's top right, the post
-    // time and the archive box under the URL.
-    const [url, removeLink, posted, archive] = await boxesInOneFrame(first, [
+    // date, time and the archive box under the URL.
+    const [url, removeLink, postedDate, postedTime, archive] = await boxesInOneFrame(first, [
       "Source 1 link 1",
       "Remove source 1 link 1",
-      "Posted (UTC), source 1, t.me",
+      "Posted date, source 1, t.me",
+      "Posted time (UTC), source 1, t.me",
       "Archive source 1, t.me",
     ]);
     expect(url.width).toBeGreaterThan(tile.width * 0.5);
     expect(removeLink.x).toBeGreaterThanOrEqual(url.x + url.width);
     expect(Math.abs(removeLink.y + removeLink.height / 2 - (url.y + url.height / 2))).toBeLessThanOrEqual(1);
-    expect(posted.y).toBeGreaterThanOrEqual(url.y + url.height);
+    expect(postedDate.y).toBeGreaterThanOrEqual(url.y + url.height);
+    expect(postedTime.y).toBeGreaterThanOrEqual(url.y + url.height);
     expect(archive.y).toBeGreaterThanOrEqual(url.y + url.height);
-    await expect(first.getByText("Posted (UTC)", { exact: true })).toBeHidden();
-    // The post time needs the card's whole width at 320px to show its value; on a wider
-    // phone the archive box sits beside it.
+    await expect(first.getByText("Posted date", { exact: true })).toBeHidden();
+    // On a wider phone the post date, time and archive box sit side by side.
     await page.setViewportSize({ width: 480, height: 800 });
-    const wider = await boxesInOneFrame(first, ["Posted (UTC), source 1, t.me", "Archive source 1, t.me"]);
+    const wider = await boxesInOneFrame(first, [
+      "Posted date, source 1, t.me",
+      "Posted time (UTC), source 1, t.me",
+      "Archive source 1, t.me",
+    ]);
     expect(wider[1].x).toBeGreaterThanOrEqual(wider[0].x + wider[0].width);
+    expect(wider[2].x).toBeGreaterThanOrEqual(wider[1].x + wider[1].width);
     expect(Math.abs(wider[1].y + wider[1].height / 2 - (wider[0].y + wider[0].height / 2))).toBeLessThanOrEqual(1);
+    expect(Math.abs(wider[2].y + wider[2].height / 2 - (wider[0].y + wider[0].height / 2))).toBeLessThanOrEqual(1);
     await page.setViewportSize({ width: 320, height: 568 });
 
     for (const name of ["Remove source 1", "Remove source 1 link 1", "Add a link to source 1"]) {
@@ -451,10 +458,11 @@ test.describe("submit", () => {
     await first.getByRole("button", { name: "Add a link to source 1" }).click();
     await first.getByLabel("Source 1 link 2", { exact: true }).fill("https://t.me/channel/67890");
 
-    // URL, post time, archive box, remove: one line, in that order, under their headers.
+    // URL, post date, post time, archive box, remove: one line, in that order, under their headers.
     const row = [
       first.getByLabel("Source 1 link 1", { exact: true }),
-      first.getByLabel("Posted (UTC), source 1, link 1, t.me"),
+      first.getByLabel("Posted date, source 1, link 1, t.me"),
+      first.getByLabel("Posted time (UTC), source 1, link 1, t.me"),
       first.getByRole("button", { name: "Archive source 1, link 1, t.me" }),
       first.getByRole("button", { name: "Remove source 1 link 1" }),
     ];
@@ -465,20 +473,20 @@ test.describe("submit", () => {
       expect(Math.abs(boxes[i].y + boxes[i].height / 2 - (boxes[0].y + boxes[0].height / 2))).toBeLessThanOrEqual(1);
     }
     // The Links header counts the typed URLs.
-    const headers = [/^Links \(2\)/, "Posted (UTC)", "Archive"];
+    const headers = [/^Links \(2\)/, "Posted date", "Time (UTC)", "Archive"];
     for (const [i, text] of headers.entries()) {
       const header = (await first.getByText(text, { exact: true }).first().boundingBox())!;
       expect(Math.abs(header.x - boxes[i].x), `${String(text)} heads its column`).toBeLessThanOrEqual(1);
       expect(header.y + header.height).toBeLessThanOrEqual(boxes[0].y);
     }
     // The second row keeps the first row's columns.
-    const secondPosted = first.getByLabel("Posted (UTC), source 1, link 2, t.me");
+    const secondPosted = first.getByLabel("Posted date, source 1, link 2, t.me");
     const second = (await secondPosted.boundingBox())!;
     expect(Math.abs(second.x - boxes[1].x)).toBeLessThanOrEqual(1);
     expect(Math.abs(second.width - boxes[1].width)).toBeLessThanOrEqual(1);
 
     // The archive box opens the paste line under its row, above the next row.
-    await row[2].click();
+    await row[3].click();
     const paste = (await first.getByLabel("Archived copy of source 1, link 1, t.me").boundingBox())!;
     expect(paste.y).toBeGreaterThanOrEqual(boxes[0].y + boxes[0].height);
     expect(paste.y + paste.height).toBeLessThanOrEqual((await secondPosted.boundingBox())!.y);
@@ -500,26 +508,25 @@ test.describe("submit", () => {
     await expectNoHorizontalOverflow(page);
   });
 
-  // A source's capture time and a link's post time are the longest values a form
-  // here asks for, and they wear a mark. At 320px the capture field is about 228px
-  // wide inside its editor and the post time shares a link card, so the room left
-  // is what decides whether the reader can see the instant they just typed or
-  // only the front half of it.
-  for (const [name, label] of [
-    ["capture time", /^Captured$/],
-    ["link's post time", /^Posted \(UTC\), source 1/],
+  // A source's capture date and a link's post date wear a mark. At 320px the capture
+  // date shares a 2-column grid with Time (UTC) and the post date shares a link card,
+  // so the room left is what decides whether the reader can see the date they just typed
+  // or only the front half of it.
+  for (const [name, label, value] of [
+    ["capture date", /^Captured$/, "2025-01-03"],
+    ["link's post date", /^Posted date, source 1/, "2025-01-03"],
   ] as const) {
     test(`a filled ${name} field clears its own mark`, async ({ page }) => {
       await page.goto("/submit?mode=single");
 
       const source = page.getByRole("region", { name: "Source 1" });
       await source.getByRole("button", { name: "Capture details" }).click();
-      if (name === "link's post time") {
+      if (name === "link's post date") {
         await source.getByLabel("Source 1 link 1", { exact: true }).fill("https://t.me/channel/12345");
       }
       const field = source.getByLabel(label).and(page.locator("input"));
       await expect(field).toBeVisible();
-      await field.fill("2025-01-03T14:20");
+      await field.fill(value);
 
       const measured = await field.evaluate((el) => {
         const input = el as HTMLInputElement;

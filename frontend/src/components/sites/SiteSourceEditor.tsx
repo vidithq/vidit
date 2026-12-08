@@ -71,7 +71,7 @@ export function SiteSourceEditor({
       onPickFile={(file) => void pickFile(draft.key)(file)}
       onImportLink={(post) => void importLink(draft.key)(post)}
       invalid={{
-        captured: flagged && !draft.capturedAt,
+        captured: flagged && !draft.capturedDate,
         link: flagged && draft.links.every((l) => !l.url.trim()),
       }}
       extra={

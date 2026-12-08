@@ -11,7 +11,7 @@ from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.cache import points_cache
-from app.errors import CodedError, EventNotFoundError, NotAuthenticatedError
+from app.errors import CodedError, NotAuthenticatedError
 from app.models.approval import EventApproval
 from app.models.case import Case, CaseSource
 from app.models.event import PUBLIC_STATUSES, STATUS_GEOLOCATED, Event
@@ -36,7 +36,7 @@ from app.schemas.standalone_source import (
     StandaloneSourceUpdate,
 )
 from app.schemas.user import AuthorRef
-from app.services import uploads, versions
+from app.services import uploads
 from app.services.approvals import _reviewer_shown
 from app.services.case_reads import (
     build_case_reads,
@@ -47,9 +47,14 @@ from app.services.case_reads import (
 from app.services.event_filters import credited_to, owner_username_matches, visible_events
 from app.services.events.coordinates import _optional_point
 from app.services.events.errors import (
-    EventStateError,
     SourceLinkRequiredError,
     SourceVersionSupersededError,
+)
+from app.services.events.errors import (
+    SourceVersionNotCitedError as SourceVersionNotCitedError,
+)
+from app.services.events.errors import (
+    VersionNoteRequiredError as VersionNoteRequiredError,
 )
 from app.services.events.queries import CARD_LOADS, SOURCE_RELATIONS, build_event_list
 from app.services.events.sources import (
@@ -63,6 +68,7 @@ from app.services.events.sources import (
     hand_over_citations,
     is_public_source,
     keep_cited_version,
+    publish_citing_event_versions,
     read_content,
     set_graphic,
     source_versions,
@@ -112,20 +118,6 @@ class SourceAlreadyOwnedError(CodedError):
 
 class SourceInUseError(CodedError):
     code = "source_in_use"
-    status_code = 409
-
-
-class VersionNoteRequiredError(CodedError):
-    """A source write that publishes event versions files a version of each, which carries the note."""
-
-    code = "version_note_required"
-    status_code = 400
-
-
-class SourceVersionNotCitedError(CodedError):
-    """An event to publish cites no earlier version of the source once the write is applied."""
-
-    code = "source_version_not_cited"
     status_code = 409
 
 
@@ -758,58 +750,14 @@ def update_source(
         db, source, before, was_public=was_public, actor_id=user.id, note=body.version_note
     )
     if publish_ids:
-        _publish_event_versions(db, source, publish_ids, note=body.version_note, user=user)
+        publish_citing_event_versions(
+            db, [(source, publish_ids)], note=body.version_note, user_id=user.id
+        )
     db.commit()
     points_cache.invalidate()
     if removed:
         sweep_unreferenced(db, removed, context=f"source {source_id} update")
     return build_source_detail(db, _reload_source(db, source_id), viewer=user)
-
-
-def _publish_event_versions(
-    db: Session, head: Source, event_ids: list[uuid.UUID], *, note: str | None, user: User
-) -> None:
-    """Point each event at ``head`` in place of the earlier version it cites, with the same role
-    and position, filing an event version as an event edit does."""
-    events = {
-        event.id: event
-        for event in db.query(Event).filter(Event.id.in_(event_ids), *visible_events())
-    }
-    earlier = {
-        link.event_id: link
-        for link in db.query(EventSource)
-        .join(Source, Source.id == EventSource.source_id)
-        .filter(EventSource.event_id.in_(event_ids), Source.head_id == head.id)
-    }
-    cites_head = set(
-        db.scalars(
-            select(EventSource.event_id).where(
-                EventSource.source_id == head.id, EventSource.event_id.in_(event_ids)
-            )
-        )
-    )
-    for event_id in event_ids:
-        event = events.get(event_id)
-        if event is None:
-            raise EventNotFoundError("Event not found")
-        ensure_owner(event, user)
-        if event.status != STATUS_GEOLOCATED:
-            raise EventStateError("Only a published event gets a new version with the source")
-        if event_id not in earlier or event_id in cites_head:
-            raise SourceVersionNotCitedError("This event cites no earlier version of this source.")
-    for event_id in event_ids:
-        event, link = events[event_id], earlier[event_id]
-        versions.file_version(db, geo=event, edited_by=user, note=note)
-        db.add(
-            EventSource(
-                event_id=event_id, source_id=head.id, role=link.role, position=link.position
-            )
-        )
-        db.delete(link)
-    db.flush()
-    db.expire(head, ["event_sources", "events"])
-    for event in events.values():
-        db.expire(event, ["event_sources", "sources"])
 
 
 def delete_source(db: Session, *, source_id: uuid.UUID, user: User) -> None:

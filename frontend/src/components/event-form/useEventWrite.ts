@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { sourcesBlockWrite } from "@/components/sources/SourcesField";
 import { useMutation } from "@/hooks/useMutation";
@@ -9,6 +9,15 @@ import { UPLOADS_RUNNING_MESSAGE, sourceWriteError, uploadsRunning } from "@/lib
 
 import type { EventFormState } from "./EventFormFields";
 import { usePublishAction, type PublishAction } from "@/components/records/PublishActions";
+
+export const CITING_PAUSED = Symbol("citing_paused");
+export const CITING_ASK_NOTE = Symbol("citing_ask_note");
+
+export interface CitingPublishOverride {
+  pickedEventIds: string[];
+  sourceIdsByEvent: Record<string, string[]>;
+  note: string;
+}
 
 /** What a failed write prints when the server names no reason, one sentence per write kind. */
 export const WRITE_FALLBACK = {
@@ -25,13 +34,14 @@ export const REQUEST_SITE_LINKS =
 export const PROOF_UPLOADS_RUNNING_MESSAGE = "Wait for the proof images to finish uploading.";
 
 /** One write of an event form, as `PublishActions` and `writeGroup` read it. */
-interface EventWrite {
+export interface EventWrite {
   action: PublishAction;
   busy: boolean;
   error: string | null;
   /** What the write's floor still misses, live: the count on its button. */
   missing: MissingField[];
   reset: () => void;
+  commit: (citing?: CitingPublishOverride) => void;
 }
 
 /** The slice of `EventFormState` read by `useEventWrite`. */
@@ -78,7 +88,9 @@ export function useEventWrite<R>(
   }: {
     /** `publish` gates on the geolocation floor, `request` on the request floor. */
     floor: "publish" | "request";
-    post: () => Promise<R>;
+    post: (
+      citing?: CitingPublishOverride,
+    ) => Promise<R | typeof CITING_PAUSED | typeof CITING_ASK_NOTE>;
     /** One of `WRITE_FALLBACK`. */
     fallback: string;
     onSuccess: (result: R) => void;
@@ -94,10 +106,21 @@ export function useEventWrite<R>(
     resetAll?: () => void;
   },
 ): EventWrite {
-  const mutation = useMutation(post, {
+  const askState = useState(false);
+  const mutation = useMutation<
+    R | typeof CITING_PAUSED | typeof CITING_ASK_NOTE,
+    [citing?: CitingPublishOverride]
+  >((citing?: CitingPublishOverride) => post(citing), {
     fallback,
     onError: (err) => onError?.(err) ?? sourceWriteError(err),
-    onSuccess,
+    onSuccess: (result) => {
+      if (result === CITING_PAUSED) return;
+      if (result === CITING_ASK_NOTE) {
+        askState[1](true);
+        return;
+      }
+      onSuccess(result);
+    },
   });
   const missing = floor === "publish" ? form.publishMissing : form.requestMissing;
 
@@ -136,9 +159,17 @@ export function useEventWrite<R>(
     write: () => void mutation.run(),
     confirm,
     ask,
+    askState,
   });
 
-  return { action, busy: mutation.loading, error: mutation.error, missing, reset: mutation.reset };
+  return {
+    action,
+    busy: mutation.loading,
+    error: mutation.error,
+    missing,
+    reset: mutation.reset,
+    commit: (citing?: CitingPublishOverride) => void mutation.run(citing),
+  };
 }
 
 /** The writes one form shows, read together: the one banner, whether any runs, and the reset

@@ -148,10 +148,10 @@ function MissingCopyMark({ describes }: { describes: string }) {
   );
 }
 
-// On the wide list (`@xl` of the `LinkListInput` container) one width in every state, so a copy
+// On the wide list (`@2xl` of the `LinkListInput` container) one width in every state, so a copy
 // appearing mid typing never narrows the row's other fields; a long service name truncates, and
 // its tooltip carries it whole. A narrow list's card wraps its second line instead.
-const ARCHIVE_BOX = "flex min-w-0 items-center gap-0.5 @xl:w-36";
+const ARCHIVE_BOX = "flex min-w-0 items-center gap-0.5 @2xl:w-36";
 
 /**
  * One link's archive box on a form, in the link's row. Never grey on a form.

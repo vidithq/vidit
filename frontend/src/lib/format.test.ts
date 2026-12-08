@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { countLabel, formatDate, formatInstantOrDate, safeHostname } from "@/lib/format";
+import { countLabel, formatDate, formatInstantOrDate, safeHostname, toDateUTC, toTimeUTC } from "@/lib/format";
 
 describe("formatDate", () => {
   it("prints the UTC day of a date-only value in a zone west of UTC", () => {
@@ -52,5 +52,21 @@ describe("countLabel", () => {
     expect(countLabel(1, "result")).toBe("1 result");
     expect(countLabel(0, "result")).toBe("0 results");
     expect(countLabel(1284, "result")).toBe("1,284 results");
+  });
+});
+
+describe("toDateUTC and toTimeUTC", () => {
+  it("splits an ISO instant into UTC date and time parts", () => {
+    expect(toDateUTC("2026-05-09T15:40:27Z")).toBe("2026-05-09");
+    expect(toTimeUTC("2026-05-09T15:40:27Z")).toBe("15:40");
+    expect(toDateUTC("2026-05-09T02:00:00+02:00")).toBe("2026-05-09");
+    expect(toTimeUTC("2026-05-09T02:00:00+02:00")).toBe("00:00");
+  });
+
+  it("returns empty strings on null or unparseable values", () => {
+    expect(toDateUTC(null)).toBe("");
+    expect(toTimeUTC(null)).toBe("");
+    expect(toDateUTC("not a date")).toBe("");
+    expect(toTimeUTC("not a date")).toBe("");
   });
 });

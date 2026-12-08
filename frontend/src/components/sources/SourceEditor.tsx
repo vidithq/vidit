@@ -28,6 +28,7 @@ import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
 import { safeHostname } from "@/lib/format";
 import {
+  blankLink,
   CAPTURE_DEVICE_OPTIONS,
   capturePositionInvalid,
   draftUrls,
@@ -87,13 +88,20 @@ export interface SourceEditorInvalid {
 /** Whether a field under **Capture details** holds a value. */
 function holdsDetails(draft: SourceDraft): boolean {
   const position = draft.captureLat.trim() !== "" || draft.captureLng.trim() !== "";
-  return draft.capturedAt !== "" || position || draft.tagIds.length > 0 || draft.isGraphic;
+  return (
+    draft.capturedDate !== "" ||
+    draft.capturedTime !== "" ||
+    position ||
+    draft.tagIds.length > 0 ||
+    draft.isGraphic
+  );
 }
 
 function isBlankLink(link: LinkDraft): boolean {
   return (
     link.url.trim() === "" &&
-    link.postedAt === "" &&
+    link.postedDate === "" &&
+    link.postedTime === "" &&
     link.snapshotUrl.trim() === "" &&
     link.stored === null
   );
@@ -268,21 +276,39 @@ export function SourceEditor({
 
   // Required on a site source, where the zone rule reads it; optional under Capture details otherwise.
   const captured = (
-    <div className="space-y-1.5">
-      <FieldLabel
-        {...SOURCE_FIELDS.captured_at}
-        concept={siteSource ? "site_source_captured" : SOURCE_FIELDS.captured_at.concept}
-        htmlFor={id("captured_at")}
-        invalid={invalid.captured}
-      />
-      <DateTimeInput
-        id={id("captured_at")}
-        type="datetime-local"
-        value={draft.capturedAt}
-        required={siteSource}
-        invalid={invalid.captured}
-        onChange={(e) => update({ capturedAt: e.target.value })}
-      />
+    <div className="grid grid-cols-1 gap-4 @sm:grid-cols-2">
+      <div className="space-y-1.5">
+        <FieldLabel
+          {...SOURCE_FIELDS.captured_at}
+          concept={siteSource ? "site_source_captured" : SOURCE_FIELDS.captured_at.concept}
+          htmlFor={id("captured_at")}
+          invalid={invalid.captured}
+        />
+        <DateTimeInput
+          id={id("captured_at")}
+          type="date"
+          value={draft.capturedDate}
+          required={siteSource}
+          invalid={invalid.captured}
+          onChange={(e) => {
+            const capturedDate = e.target.value;
+            update({
+              capturedDate,
+              ...(capturedDate === "" ? { capturedTime: "" } : {}),
+            });
+          }}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <FieldLabel label="Time (UTC)" htmlFor={id("captured_time")} />
+        <DateTimeInput
+          id={id("captured_time")}
+          type="time"
+          value={draft.capturedTime}
+          disabled={draft.capturedDate === ""}
+          onChange={(e) => update({ capturedTime: e.target.value })}
+        />
+      </div>
     </div>
   );
 
@@ -388,7 +414,7 @@ export function SourceEditor({
             onChange={(links) => update({ links })}
             urlOf={(link) => link.url}
             withUrl={(link, url) => ({ ...link, url })}
-            blank={() => ({ url: "", postedAt: "", snapshotUrl: "", stored: null })}
+            blank={blankLink}
             max={MAX_LINKS_PER_SOURCE}
             maxLength={SOURCE_URL_MAX_LEN}
             itemLabel={`${name} link`}
@@ -408,16 +434,38 @@ export function SourceEditor({
             isRowBlank={isBlankLink}
             columns={[
               {
-                header: `${SOURCE_FIELDS.posted.label} (UTC)`,
-                width: "13rem",
+                header: "Posted date",
+                width: "9.5rem",
                 cell: ({ index: i, row, update: updateLink }) => (
                   <DateTimeInput
-                    type="datetime-local"
+                    type="date"
                     variant="compact"
-                    aria-label={`${SOURCE_FIELDS.posted.label} (UTC), ${describe(i, row.url)}`}
-                    title="When the file was posted at this link (UTC)"
-                    value={row.postedAt}
-                    onChange={(e) => updateLink({ ...row, postedAt: e.target.value })}
+                    aria-label={`Posted date, ${describe(i, row.url)}`}
+                    title="Date the file was posted at this link (UTC)"
+                    value={row.postedDate}
+                    onChange={(e) => {
+                      const postedDate = e.target.value;
+                      updateLink({
+                        ...row,
+                        postedDate,
+                        ...(postedDate === "" ? { postedTime: "" } : {}),
+                      });
+                    }}
+                  />
+                ),
+              },
+              {
+                header: "Time (UTC)",
+                width: "6.5rem",
+                cell: ({ index: i, row, update: updateLink }) => (
+                  <DateTimeInput
+                    type="time"
+                    variant="compact"
+                    aria-label={`Posted time (UTC), ${describe(i, row.url)}`}
+                    title="Time the file was posted at this link (UTC, optional)"
+                    value={row.postedTime}
+                    disabled={row.postedDate === ""}
+                    onChange={(e) => updateLink({ ...row, postedTime: e.target.value })}
                   />
                 ),
               },

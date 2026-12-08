@@ -4271,6 +4271,8 @@ export interface components {
             lat: number;
             /** Lng */
             lng: number;
+            /** Note */
+            note?: string | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
@@ -4432,6 +4434,8 @@ export interface components {
             lat?: number | null;
             /** Lng */
             lng?: number | null;
+            /** Note */
+            note?: string | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
@@ -6331,6 +6335,8 @@ export interface components {
             links?: components["schemas"]["SourceLinkCreate"][];
             /** Media Id */
             media_id?: string | null;
+            /** Publish Event Ids */
+            publish_event_ids?: string[];
             /** Role */
             role?: ("direct" | "indirect" | "context") | null;
             /** Source Id */

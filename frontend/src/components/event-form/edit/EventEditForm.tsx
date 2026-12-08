@@ -15,7 +15,15 @@ import {
   requestWriteButton,
 } from "@/components/records/PublishActions";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
-import { WRITE_FALLBACK, useEventWrite, writeGroup } from "@/components/event-form/useEventWrite";
+import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
+import {
+  CITING_ASK_NOTE,
+  CITING_PAUSED,
+  WRITE_FALLBACK,
+  useEventWrite,
+  writeGroup,
+  type CitingPublishOverride,
+} from "@/components/event-form/useEventWrite";
 
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { CloseEventDialog, closeActionLabel } from "@/components/event/CloseEventDialog";
@@ -23,6 +31,7 @@ import {
   GeolocatorsByline,
   useDraftGeolocatorsByline,
 } from "@/components/event/useGeolocatorsByline";
+import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useDetectionsCount } from "@/contexts/DetectionsContext";
 import {
   hasVersionChanges,
@@ -30,8 +39,16 @@ import {
   updateEventRequest,
   type EventVersionFormState,
 } from "@/lib/events";
+import { countLabel } from "@/lib/format";
 import { nothingChangedMessage } from "@/lib/versions";
-import { sourcesChanged } from "@/lib/sources";
+import {
+  fetchCitingEventsForDrafts,
+  modifiedOwnedSourceIds,
+  sourcesChanged,
+  withSourcePublishEventIds,
+  type CitingEvent,
+  type SourceDraft,
+} from "@/lib/sources";
 import { eventHref } from "@/lib/routes";
 import type { EventDetail } from "@/types";
 
@@ -88,6 +105,8 @@ export function EventEditForm({
   panels?: ReactNode;
 }) {
   const router = useRouter();
+  const auth = useOptionalAuth();
+  const currentUsername = auth?.user?.username ?? null;
   const { refresh: refreshDetectionCount } = useDetectionsCount();
   // Read off the row so the page and the form cannot disagree about the mode.
   const editingPublished = geo.status === "geolocated";
@@ -102,6 +121,12 @@ export function EventEditForm({
   const [editNote, setEditNote] = useState("");
   const [closing, setClosing] = useState(false);
   const [lastGeoId, setLastGeoId] = useState(geo.id);
+  const [citingPrompt, setCitingPrompt] = useState<{
+    kind: "publish" | "request";
+    events: CitingEvent[];
+    sourceIdsByEvent: Record<string, string[]>;
+  } | null>(null);
+  const [checkedSources, setCheckedSources] = useState<SourceDraft[] | null>(null);
 
   const versionState = (): EventVersionFormState => ({
     ...form.fields,
@@ -110,12 +135,43 @@ export function EventEditForm({
 
   const versionChanged = editingPublished && hasVersionChanges(geo, versionState());
   const linksOnly = editingPublished && !versionChanged && form.siteLinks.changed;
-  const save = () =>
-    saveVersion(geo.id, {
-      ...form.publishInput(editingPublished ? undefined : draftCredit.invitees),
-      version_no: geo.version_no,
-      ...(editingPublished && { note: editNote }),
+  const modifiedOwned = isOwner
+    ? modifiedOwnedSourceIds(form.fields.sources, geo.sources, currentUsername)
+    : [];
+  const needsCitingCheck = modifiedOwned.length > 0 && checkedSources !== form.fields.sources;
+
+  const checkCiting = async (kind: "publish" | "request") => {
+    const found = await fetchCitingEventsForDrafts(form.fields.sources, {
+      storedSources: geo.sources,
+      excludeEventId: geo.id,
+      currentUsername,
     });
+    if (found.events.length > 0) {
+      setCitingPrompt({ kind, ...found });
+      return true;
+    }
+    return false;
+  };
+
+  const save = (citing?: CitingPublishOverride) => {
+    const base = form.publishInput(editingPublished ? undefined : draftCredit.invitees);
+    const sources = citing
+      ? withSourcePublishEventIds(base.sources, citing.pickedEventIds, citing.sourceIdsByEvent)
+      : base.sources;
+    const note = citing
+      ? citing.pickedEventIds.length > 0 || editingPublished
+        ? citing.note
+        : undefined
+      : editingPublished
+        ? editNote
+        : undefined;
+    return saveVersion(geo.id, {
+      ...base,
+      sources,
+      version_no: geo.version_no,
+      ...(note !== undefined && { note }),
+    });
+  };
 
   // The write enforces the full floor on every click. A version asks for its note in a panel on
   // the button; a publish is public, so it arms and writes on the second click. The Linked sites
@@ -124,12 +180,19 @@ export function EventEditForm({
   // row is published, and a refused link never holds it.
   const submit = useEventWrite(form, {
     floor: "publish",
-    post: async () => {
+    post: async (citing) => {
+      if (!citing && needsCitingCheck && (!editingPublished || versionChanged)) {
+        if (await checkCiting("publish")) return CITING_PAUSED;
+        if (editingPublished) {
+          setCheckedSources(form.fields.sources);
+          return CITING_ASK_NOTE;
+        }
+      }
       if (editingPublished) {
         await form.siteLinks.save(geo.id);
-        return versionChanged ? save() : null;
+        return versionChanged ? save(citing) : null;
       }
-      const published = await save();
+      const published = await save(citing);
       await form.siteLinks.save(geo.id).catch(() => undefined);
       return published;
     },
@@ -153,7 +216,7 @@ export function EventEditForm({
       else finish();
     },
     confirm: editingPublished ? undefined : PUBLISH_CONFIRM,
-    ask: versionChanged,
+    ask: versionChanged && !needsCitingCheck,
     // The server refuses the same edit with the same words.
     extraCheck: () =>
       editingPublished && !versionChanged && !form.siteLinks.changed
@@ -166,7 +229,21 @@ export function EventEditForm({
   // confirm, since the request is already public.
   const publishRequest = useEventWrite(form, {
     floor: "request",
-    post: () => updateEventRequest(geo.id, form.requestInput()),
+    post: async (citing) => {
+      if (!citing && needsCitingCheck) {
+        if (await checkCiting("request")) return CITING_PAUSED;
+      }
+      const base = form.requestInput();
+      const sources = citing
+        ? withSourcePublishEventIds(base.sources, citing.pickedEventIds, citing.sourceIdsByEvent)
+        : base.sources;
+      const note = citing && citing.pickedEventIds.length > 0 ? citing.note : undefined;
+      return updateEventRequest(geo.id, {
+        ...base,
+        sources,
+        ...(note !== undefined && { note }),
+      });
+    },
     fallback: WRITE_FALLBACK.publishRequest,
     onSuccess: () => router.push(redirectTo),
     resetAll: () => writes.reset(),
@@ -177,6 +254,8 @@ export function EventEditForm({
     setLastGeoId(geo.id);
     setEditNote("");
     setClosing(false);
+    setCitingPrompt(null);
+    setCheckedSources(null);
     writes.reset();
   }
 
@@ -253,24 +332,62 @@ export function EventEditForm({
   );
 
   return (
-    <EventFormShell
-      form={form}
-      title={title}
-      // Invitations go out on a geolocated row only, or with the publish. Mirrors backend
-      // geolocator_credit._require_published; change both.
-      byline={
-        editingPublished ? (
-          <GeolocatorsByline event={geo} onChanged={() => onCreditChanged?.()} />
-        ) : (
-          draftCredit.byline
-        )
-      }
-      backFallback={redirectTo}
-      actions={actions}
-      panels={panels}
-      formId={EDIT_FORM_ID}
-      onSubmit={submit.action.attempt}
-      fields={{ row: geo, siteLinks: !isRequest }}
-    />
+    <>
+      <EventFormShell
+        form={form}
+        title={title}
+        // Invitations go out on a geolocated row only, or with the publish. Mirrors backend
+        // geolocator_credit._require_published; change both.
+        byline={
+          editingPublished ? (
+            <GeolocatorsByline event={geo} onChanged={() => onCreditChanged?.()} />
+          ) : (
+            draftCredit.byline
+          )
+        }
+        backFallback={redirectTo}
+        actions={actions}
+        panels={panels}
+        formId={EDIT_FORM_ID}
+        onSubmit={submit.action.attempt}
+        fields={{ row: geo, siteLinks: !isRequest }}
+      />
+      {citingPrompt && (
+        <PublishCitingEventsDialog
+          events={citingPrompt.events}
+          note={editNote}
+          setNote={setEditNote}
+          title="Publish to your other events too?"
+          description="Your other published events cite the edited source. Each event you include gets a new version with the edited source, which asks for a new approval."
+          onlyLabel={
+            isRequest && citingPrompt.kind === "request"
+              ? "Publish changes only"
+              : "Publish this event only"
+          }
+          includeLabel={(count) => `Publish with ${countLabel(count, "other event")}`}
+          onCancel={() => setCitingPrompt(null)}
+          onPublishOnly={() => {
+            const active = citingPrompt;
+            setCitingPrompt(null);
+            const write = active.kind === "request" ? publishRequest : submit;
+            write.commit({
+              pickedEventIds: [],
+              sourceIdsByEvent: active.sourceIdsByEvent,
+              note: editingPublished ? editNote : "",
+            });
+          }}
+          onPublishWithEvents={(pickedEventIds) => {
+            const active = citingPrompt;
+            setCitingPrompt(null);
+            const write = active.kind === "request" ? publishRequest : submit;
+            write.commit({
+              pickedEventIds,
+              sourceIdsByEvent: active.sourceIdsByEvent,
+              note: editNote,
+            });
+          }}
+        />
+      )}
+    </>
   );
 }

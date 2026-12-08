@@ -2,7 +2,7 @@ import { ApiError, apiFetch, errorMessage } from "./api";
 import type { components } from "./api-types";
 import { coordinatePair, LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN } from "./coordinates";
 import type { ErrorCode } from "./errors";
-import { countLabel, safeHostname, toDatetimeLocalUTC } from "./format";
+import { countLabel, DAY_MS, safeHostname, toDatetimeLocalUTC, toDateUTC, toTimeUTC } from "./format";
 import type { FieldName } from "./fieldHelp";
 import { sourceHistoryHref, sourceHref } from "./routes";
 import { userPath } from "./users";
@@ -113,12 +113,15 @@ export function captureDeviceLabel(source: {
 }
 
 /** One entry of an event write's `sources` JSON field. */
-export type SourceCreate = Required<components["schemas"]["SourceCreate"]>;
+export type SourceCreate = Omit<Required<components["schemas"]["SourceCreate"]>, "publish_event_ids"> & {
+  publish_event_ids?: string[];
+};
 type StandaloneSourceCreate = components["schemas"]["StandaloneSourceCreate"];
 type StandaloneSourceUpdate = components["schemas"]["StandaloneSourceUpdate"];
 export type StandaloneSourceListItem = components["schemas"]["StandaloneSourceListItem"];
 type StandaloneSourceListResponse = components["schemas"]["StandaloneSourceListResponse"];
 export type StandaloneSourceDetail = components["schemas"]["StandaloneSourceDetail"];
+export type CitingEvent = StandaloneSourceDetail["citing_events"][number];
 export type SourceMatch = components["schemas"]["SourceMatchRead"];
 type SourceProbeRequest = components["schemas"]["SourceProbeRequest"];
 type SourceProbeResponse = components["schemas"]["SourceProbeRead"];
@@ -172,8 +175,10 @@ export const fileRunning = (
  *  posts back at full precision. */
 export interface LinkDraft {
   url: string;
-  /** `datetime-local` value, UTC. */
-  postedAt: string;
+  /** UTC date (`YYYY-MM-DD`). */
+  postedDate: string;
+  /** Optional UTC time of day (`HH:MM`). */
+  postedTime: string;
   /** The archived copy posted back as `snapshot_url`: the stored one until replaced. */
   snapshotUrl: string;
   /** What the link held when the form loaded, or null for a new row. */
@@ -201,8 +206,10 @@ export interface SourceDraft {
   role: SourceRole | null;
   /** Null when not a capture or unknown. */
   captureDevice: CaptureDevice | null;
-  /** `datetime-local` value, UTC. */
-  capturedAt: string;
+  /** UTC date (`YYYY-MM-DD`). */
+  capturedDate: string;
+  /** Optional UTC time of day (`HH:MM`). */
+  capturedTime: string;
   /** The stored instant, posted back when the input still holds its seed. */
   storedCapturedAt: string | null;
   captureLat: string;
@@ -216,12 +223,20 @@ export interface SourceDraft {
   /** The stored or attached source as the server serves it, which the form shows read-only when
    *  the event cites an earlier version of it or another analyst owns it (`readOnlySource`). */
   stored?: Source | null;
+  /** Stored snapshot of an owned editable source when attached via `sourceDraftFromExisting`. */
+  attachedSnapshot?: Source | null;
 }
 
 let keyCounter = 0;
 const nextKey = () => `source-${++keyCounter}`;
 
-const blankLink = (): LinkDraft => ({ url: "", postedAt: "", snapshotUrl: "", stored: null });
+export const blankLink = (): LinkDraft => ({
+  url: "",
+  postedDate: "",
+  postedTime: "",
+  snapshotUrl: "",
+  stored: null,
+});
 
 /** The editor a form starts with, and the one **Add a source** appends. */
 export function newSourceDraft(): SourceDraft {
@@ -231,7 +246,8 @@ export function newSourceDraft(): SourceDraft {
     title: "",
     role: "direct",
     captureDevice: null,
-    capturedAt: "",
+    capturedDate: "",
+    capturedTime: "",
     storedCapturedAt: null,
     captureLat: "",
     captureLng: "",
@@ -245,6 +261,40 @@ export function newSourceDraft(): SourceDraft {
 
 const RELOADED_UPLOAD = "The page reloaded before this file finished uploading. Pick it again.";
 const EXPIRED_UPLOAD = "This file's upload expired. Pick it again.";
+
+function isMidnightUTC(iso: string): boolean {
+  const ms = Date.parse(iso);
+  return !isNaN(ms) && ms % DAY_MS === 0;
+}
+
+/** Split an ISO instant into `capturedDate` and optional `capturedTime`; midnight UTC omits the time. */
+export function seedCapturedDateTime(iso: string | null): {
+  capturedDate: string;
+  capturedTime: string;
+} {
+  if (iso === null || isNaN(Date.parse(iso))) return { capturedDate: "", capturedTime: "" };
+  return {
+    capturedDate: toDateUTC(iso),
+    capturedTime: isMidnightUTC(iso) ? "" : toTimeUTC(iso),
+  };
+}
+
+function splitLegacyDateTime(
+  legacy: string | undefined,
+  storedIso: string | null | undefined,
+  dateOnlyWhenMidnight: boolean,
+): { date: string; time: string } {
+  if (!legacy) return { date: "", time: "" };
+  if (
+    dateOnlyWhenMidnight &&
+    storedIso &&
+    isMidnightUTC(storedIso) &&
+    legacy === toDatetimeLocalUTC(storedIso)
+  ) {
+    return { date: toDateUTC(storedIso), time: "" };
+  }
+  return { date: legacy.slice(0, 10), time: legacy.slice(11, 16) };
+}
 
 /** An editor a reload restores from its stored draft: a fresh key, since the key counter starts
  *  over, and a file that cannot stand any more turned into a refusal the slot prints. A request
@@ -265,8 +315,36 @@ export function restoredSourceDraft(draft: SourceDraft, now: number): SourceDraf
   } else if (file?.state === "staged") {
     restored = { ...file, split: undefined };
   }
+  const { capturedAt: legacyCapturedAt, ...draftRest } = draft as SourceDraft & {
+    capturedAt?: string;
+  };
+  const captured =
+    draftRest.capturedDate !== undefined
+      ? { capturedDate: draftRest.capturedDate, capturedTime: draftRest.capturedTime ?? "" }
+      : (() => {
+          const { date, time } = splitLegacyDateTime(
+            legacyCapturedAt,
+            draftRest.storedCapturedAt,
+            true,
+          );
+          return { capturedDate: date, capturedTime: time };
+        })();
+  const links = (draftRest.links ?? []).map((rawLink): LinkDraft => {
+    const { postedAt: legacyPostedAt, ...linkRest } = rawLink as LinkDraft & { postedAt?: string };
+    if (linkRest.postedDate !== undefined) {
+      return { ...linkRest, postedTime: linkRest.postedTime ?? "" };
+    }
+    const { date, time } = splitLegacyDateTime(
+      legacyPostedAt,
+      linkRest.stored?.postedAt,
+      linkRest.stored?.postedAtPrecision === "day",
+    );
+    return { ...linkRest, postedDate: date, postedTime: time };
+  });
   return {
-    ...draft,
+    ...draftRest,
+    ...captured,
+    links,
     key: nextKey(),
     file: restored,
   };
@@ -275,7 +353,8 @@ export function restoredSourceDraft(draft: SourceDraft, now: number): SourceDraf
 function linkDraftsOf(links: SourceLink[]): LinkDraft[] {
   return links.map((link) => ({
     url: link.url,
-    postedAt: toDatetimeLocalUTC(link.posted_at),
+    postedDate: toDateUTC(link.posted_at),
+    postedTime: link.posted_at_precision === "day" ? "" : toTimeUTC(link.posted_at),
     snapshotUrl: link.archived?.url ?? "",
     stored: {
       url: link.url,
@@ -291,7 +370,7 @@ function draftFields(source: Source) {
     title: source.title,
     role: source.role,
     captureDevice: source.capture_device,
-    capturedAt: toDatetimeLocalUTC(source.captured_at),
+    ...seedCapturedDateTime(source.captured_at),
     storedCapturedAt: source.captured_at,
     captureLat: source.capture_position ? String(source.capture_position.lat) : "",
     captureLng: source.capture_position ? String(source.capture_position.lng) : "",
@@ -343,9 +422,13 @@ export function duplicatedDraft(draft: SourceDraft, duplicate: StandaloneSourceD
 
 /** A pinned editor swapped for the current version of its source, which the write attaches in
  *  the same place with the same role. */
-export function currentVersionDraft(draft: SourceDraft, current: StandaloneSourceDetail): SourceDraft {
+export function currentVersionDraft(
+  draft: SourceDraft,
+  current: StandaloneSourceDetail,
+  currentUsername?: string | null,
+): SourceDraft {
   return {
-    ...sourceDraftFromExisting(current, draft.role),
+    ...sourceDraftFromExisting(current, draft.role, currentUsername),
     key: draft.key,
   };
 }
@@ -355,7 +438,12 @@ export function currentVersionDraft(draft: SourceDraft, current: StandaloneSourc
 export function sourceDraftFromExisting(
   source: StandaloneSourceListItem,
   role: SourceRole | null,
+  currentUsername?: string | null,
 ): SourceDraft {
+  const stored: Source = { ...source, role };
+  const readOnly =
+    Boolean(source.head_id) ||
+    (currentUsername !== undefined && isForeignSource(stored, currentUsername));
   return {
     key: nextKey(),
     id: null,
@@ -363,7 +451,7 @@ export function sourceDraftFromExisting(
     title: source.title,
     role,
     captureDevice: source.capture_device,
-    capturedAt: toDatetimeLocalUTC(source.captured_at),
+    ...seedCapturedDateTime(source.captured_at),
     storedCapturedAt: source.captured_at,
     captureLat: source.capture_position ? String(source.capture_position.lat) : "",
     captureLng: source.capture_position ? String(source.capture_position.lng) : "",
@@ -372,7 +460,8 @@ export function sourceDraftFromExisting(
     links: source.links.length > 0 ? linkDraftsOf(source.links) : [blankLink()],
     tagIds: source.tags.map((t) => t.id),
     file: source.media ? { state: "stored", media: source.media } : null,
-    stored: { ...source, role },
+    stored,
+    ...(readOnly ? {} : { attachedSnapshot: stored }),
   };
 }
 
@@ -423,11 +512,50 @@ export function uploadsRunning(drafts: SourceDraft[]): boolean {
 
 export const UPLOADS_RUNNING_MESSAGE = "Wait for the source files to finish uploading.";
 
-/** A `datetime-local` value as the API reads it (UTC), or the stored instant when the input
- *  still holds what it was seeded with, so an untouched field keeps its seconds. */
-function instant(input: string, stored: string | null): string | null {
-  if (stored !== null && input === toDatetimeLocalUTC(stored)) return stored;
-  return input || null;
+function postedFromDraft(
+  date: string,
+  time: string,
+  stored: { postedAt: string | null; postedAtPrecision: PostedAtPrecision } | null,
+): { posted_at: string | null; posted_at_precision: PostedAtPrecision } {
+  if (!date) return { posted_at: null, posted_at_precision: "instant" };
+  if (!time) {
+    if (
+      stored?.postedAt &&
+      stored.postedAtPrecision === "day" &&
+      date === toDateUTC(stored.postedAt)
+    ) {
+      return { posted_at: stored.postedAt, posted_at_precision: "day" };
+    }
+    return { posted_at: `${date}T00:00:00Z`, posted_at_precision: "day" };
+  }
+  const combined = `${date}T${time}`;
+  if (
+    stored?.postedAt &&
+    stored.postedAtPrecision === "instant" &&
+    combined === toDatetimeLocalUTC(stored.postedAt)
+  ) {
+    return { posted_at: stored.postedAt, posted_at_precision: "instant" };
+  }
+  return { posted_at: combined, posted_at_precision: "instant" };
+}
+
+function capturedFromDraft(
+  date: string,
+  time: string,
+  stored: string | null,
+): string | null {
+  if (!date) return null;
+  if (!time) {
+    if (stored !== null && isMidnightUTC(stored) && date === toDateUTC(stored)) {
+      return stored;
+    }
+    return `${date}T00:00:00Z`;
+  }
+  const combined = `${date}T${time}`;
+  if (stored !== null && combined === toDatetimeLocalUTC(stored)) {
+    return stored;
+  }
+  return combined;
 }
 
 /** The URLs a draft posts: trimmed, blanks and repeats dropped, as the server counts them. */
@@ -452,12 +580,15 @@ export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
     if (!url || seen.has(url)) continue;
     seen.add(url);
     const sameLink = link.stored?.url === url;
-    const postedAt = instant(link.postedAt, sameLink ? (link.stored?.postedAt ?? null) : null);
-    const keptStoredDate = sameLink && postedAt === link.stored?.postedAt;
+    const { posted_at, posted_at_precision } = postedFromDraft(
+      link.postedDate,
+      link.postedTime,
+      sameLink ? link.stored : null,
+    );
     links.push({
       url,
-      posted_at: postedAt,
-      posted_at_precision: keptStoredDate ? (link.stored?.postedAtPrecision ?? "instant") : "instant",
+      posted_at,
+      posted_at_precision,
       snapshot_url: link.snapshotUrl.trim() || null,
     });
   }
@@ -468,7 +599,7 @@ export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
     title: draft.title.trim(),
     role: draft.role,
     capture_device: draft.captureDevice,
-    captured_at: instant(draft.capturedAt, draft.storedCapturedAt),
+    captured_at: capturedFromDraft(draft.capturedDate, draft.capturedTime, draft.storedCapturedAt),
     // A half-typed, malformed or out-of-bounds pair is dropped rather than refused, and the
     // editor flags it (`capturePositionInvalid`).
     capture_position: coordinatePair(draft.captureLat, draft.captureLng),
@@ -477,6 +608,34 @@ export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
     tag_ids: draft.tagIds,
     ...file,
   };
+}
+
+/** Whether a draft changes a source's content (ignoring `role` and `isGraphic`).
+ *  Mirrors backend `events/sources.py::SourceContent`; change both. */
+export function sourceContentChanged(stored: Source, draft: SourceDraft): boolean {
+  const posted = sourceCreatePayload(draft);
+  if (posted.media_id !== (stored.media?.id ?? null) || posted.upload_id) return true;
+  if (fileRunning(draft.file) || draft.file?.state === "failed") return true;
+  const position = stored.capture_position;
+  const samePosition =
+    position === null
+      ? posted.capture_position === null
+      : posted.capture_position?.lat === position.lat &&
+        posted.capture_position?.lng === position.lng;
+  const storedLinks = stored.links.map(
+    (l) => `${l.url} ${l.posted_at} ${l.posted_at_precision} ${l.archived?.url ?? ""}`
+  );
+  const postedLinks = posted.links.map(
+    (l) => `${l.url} ${l.posted_at} ${l.posted_at_precision ?? "instant"} ${l.snapshot_url ?? ""}`
+  );
+  return (
+    posted.title !== stored.title ||
+    posted.capture_device !== stored.capture_device ||
+    posted.captured_at !== stored.captured_at ||
+    !samePosition ||
+    [...storedLinks].sort().join("\n") !== [...postedLinks].sort().join("\n") ||
+    [...stored.tags.map((t) => t.id)].sort().join() !== [...posted.tag_ids].sort().join()
+  );
 }
 
 /** The editors whose post would differ from the stored list. A copied or uploaded file, a new,
@@ -488,32 +647,105 @@ export function sourcesChanged(stored: Source[], drafts: SourceDraft[]): boolean
     const source = stored[index];
     if (draft.sourceId) return true;
     if (draft.id !== source.id) return true;
-    const posted = sourceCreatePayload(draft);
-    if (posted.media_id !== (source.media?.id ?? null) || posted.upload_id) return true;
-    if (fileRunning(draft.file) || draft.file?.state === "failed") return true;
-    const position = source.capture_position;
-    const samePosition =
-      position === null
-        ? posted.capture_position === null
-        : posted.capture_position?.lat === position.lat &&
-          posted.capture_position?.lng === position.lng;
-    const storedLinks = source.links.map(
-      (l) => `${l.url} ${l.posted_at} ${l.posted_at_precision} ${l.archived?.url ?? ""}`
-    );
-    const postedLinks = posted.links.map(
-      (l) => `${l.url} ${l.posted_at} ${l.posted_at_precision ?? "instant"} ${l.snapshot_url ?? ""}`
-    );
     return (
-      posted.title !== source.title ||
-      posted.role !== source.role ||
-      posted.capture_device !== source.capture_device ||
-      posted.captured_at !== source.captured_at ||
-      !samePosition ||
+      sourceContentChanged(source, draft) ||
+      draft.role !== source.role ||
       // The flag only rises on a stored source.
-      (posted.is_graphic && !source.is_graphic) ||
-      [...storedLinks].sort().join("\n") !== [...postedLinks].sort().join("\n") ||
-      [...source.tags.map((t) => t.id)].sort().join() !== [...posted.tag_ids].sort().join()
+      (draft.isGraphic && !source.is_graphic)
     );
+  });
+}
+
+/** Unique ids of editable owned sources in `drafts` whose content changed relative to
+ *  `storedSources` (for kept sources) or `draft.attachedSnapshot` (for attached sources). */
+export function modifiedOwnedSourceIds(
+  drafts: SourceDraft[],
+  storedSources: Source[] = [],
+  currentUsername?: string | null,
+): string[] {
+  const storedById = new Map(storedSources.map((s) => [s.id, s]));
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  const addId = (id: string) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  };
+  for (const draft of drafts) {
+    if (currentUsername !== undefined && readOnlySource(draft, currentUsername) !== null) {
+      continue;
+    }
+    if (draft.id !== null) {
+      const stored = storedById.get(draft.id);
+      if (!stored || stored.head_id) continue;
+      if (currentUsername !== undefined && isForeignSource(stored, currentUsername)) continue;
+      if (sourceContentChanged(stored, draft)) addId(draft.id);
+    } else if (draft.sourceId && draft.attachedSnapshot) {
+      const snapshot = draft.attachedSnapshot;
+      if (snapshot.head_id) continue;
+      if (currentUsername !== undefined && isForeignSource(snapshot, currentUsername)) continue;
+      if (sourceContentChanged(snapshot, draft)) addId(draft.sourceId);
+    }
+  }
+  return ids;
+}
+
+/** Fetch deduplicated published `citing_events` across all modified owned sources in `drafts`. */
+export async function fetchCitingEventsForDrafts(
+  drafts: SourceDraft[],
+  options: {
+    storedSources?: Source[];
+    excludeEventId?: string;
+    currentUsername?: string | null;
+  } = {},
+): Promise<{ events: CitingEvent[]; sourceIdsByEvent: Record<string, string[]> }> {
+  const ids = modifiedOwnedSourceIds(drafts, options.storedSources, options.currentUsername);
+  if (ids.length === 0) return { events: [], sourceIdsByEvent: {} };
+  const results = await Promise.allSettled(ids.map((id) => getSourceDetail(id)));
+  const eventById = new Map<string, CitingEvent>();
+  const sourceIdsByEvent: Record<string, string[]> = {};
+  results.forEach((result, index) => {
+    if (result.status !== "fulfilled") return;
+    const sourceId = ids[index];
+    for (const event of result.value?.citing_events ?? []) {
+      if (event.id === options.excludeEventId) continue;
+      if (!eventById.has(event.id)) {
+        eventById.set(event.id, event);
+        sourceIdsByEvent[event.id] = [];
+      }
+      if (!sourceIdsByEvent[event.id].includes(sourceId)) {
+        sourceIdsByEvent[event.id].push(sourceId);
+      }
+    }
+  });
+  return { events: Array.from(eventById.values()), sourceIdsByEvent };
+}
+
+/** Attach `publish_event_ids` on each source payload cited by one or more `pickedEventIds`. */
+export function withSourcePublishEventIds(
+  sources: SourceCreate[],
+  pickedEventIds: string[],
+  sourceIdsByEvent: Record<string, string[]>,
+): SourceCreate[] {
+  if (pickedEventIds.length === 0) return sources;
+  const eventsBySource = new Map<string, string[]>();
+  for (const eventId of pickedEventIds) {
+    for (const sourceId of sourceIdsByEvent[eventId] ?? []) {
+      const list = eventsBySource.get(sourceId);
+      if (list) {
+        if (!list.includes(eventId)) list.push(eventId);
+      } else {
+        eventsBySource.set(sourceId, [eventId]);
+      }
+    }
+  }
+  return sources.map((source) => {
+    const key = source.id ?? source.source_id;
+    const publishIds = key ? eventsBySource.get(key) : undefined;
+    return publishIds && publishIds.length > 0
+      ? { ...source, publish_event_ids: publishIds }
+      : source;
   });
 }
 
@@ -656,6 +888,7 @@ export function standaloneCreatePayload(draft: SourceDraft): StandaloneSourceCre
     source_id: _sourceId,
     role: _role,
     media_id: _mediaId,
+    publish_event_ids: _publishEventIds,
     ...rest
   } = sourceCreatePayload(draft);
   return rest;
@@ -670,6 +903,7 @@ export function standaloneUpdatePayload(
     source_id: _sourceId,
     role: _role,
     media_id: _mediaId,
+    publish_event_ids: _publishEventIds,
     upload_id,
     ...rest
   } = sourceCreatePayload(draft);
@@ -734,8 +968,12 @@ export function duplicateSource(id: string): Promise<StandaloneSourceDetail> {
   });
 }
 
-export function getStandaloneSource(id: string): Promise<StandaloneSourceDetail> {
+export function getSourceDetail(id: string): Promise<StandaloneSourceDetail> {
   return apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(id)}`);
+}
+
+export function getStandaloneSource(id: string): Promise<StandaloneSourceDetail> {
+  return getSourceDetail(id);
 }
 
 export function deleteStandaloneSource(id: string): Promise<void> {

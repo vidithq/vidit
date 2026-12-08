@@ -77,6 +77,7 @@ export function DateTimeInput({
         <Button
           icon
           variant="ghost"
+          disabled={props.disabled}
           onClick={openPicker}
           aria-label={label}
           title={label}

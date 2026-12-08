@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 
-import { eventItem, sourceItem } from "@/components/items";
+import { sourceItem } from "@/components/items";
 import {
   PublishActions,
   PUBLISHING_LABEL,
@@ -12,25 +12,20 @@ import {
 } from "@/components/records/PublishActions";
 import { TitleField } from "@/components/records/TitleField";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
+import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
 import { SourceEditor } from "@/components/sources/SourceEditor";
 import { sourcesBlockWrite, sourceDraftUpdaters } from "@/components/sources/SourcesField";
-import { Button } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
-import { CountBadge } from "@/components/ui/CountBadge";
-import { Dialog } from "@/components/ui/Dialog";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { Item } from "@/components/ui/Item";
 import { PageShell } from "@/components/ui/PageShell";
-import { Switch } from "@/components/ui/Switch";
 import { WARNING_CALLOUT } from "@/components/ui/styles";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { missingSummary } from "@/lib/eventMeta";
-import { countLabel, formatDate } from "@/lib/format";
 import { profileHref, sourceHref, submitHref } from "@/lib/routes";
 import {
   capturePositionInvalid,
@@ -40,9 +35,9 @@ import {
   newSourceDraft,
   probeStandaloneSource,
   SOURCE_TITLE_MAX_LEN,
+  sourceContentChanged,
   sourceDraftFromStandalone,
   sourceFloor,
-  sourcesChanged,
   sourceWriteError,
   standaloneCreatePayload,
   standaloneUpdatePayload,
@@ -54,18 +49,6 @@ import {
 import type { Tag } from "@/types";
 
 const PROBE_DEBOUNCE_MS = 450;
-
-/** The events an edit can publish a new version of, as the dialog holds them. */
-interface PublishChoice {
-  picked: string[];
-  noteMissing: boolean;
-}
-
-/** Whether a save creates a version: it changes the content, which the graphic flag is not part
- *  of. Mirrors backend events/sources.py::SourceContent; change both. */
-function changesContent(draft: SourceDraft, initial: StandaloneSourceDetail): boolean {
-  return sourcesChanged([initial], [{ ...draft, isGraphic: initial.is_graphic }]);
-}
 
 
 function isProbeableUrl(url: string): boolean {
@@ -156,7 +139,7 @@ export function StandaloneSourceForm({
   const duplicateMatches =
     mode === "create" && probeResult.key === probeKey ? probeResult.matches : [];
 
-  const [publishing, setPublishing] = useState<PublishChoice | null>(null);
+  const [publishing, setPublishing] = useState(false);
   const [note, setNote] = useState("");
 
   const save = useMutation<StandaloneSourceDetail, [eventIds?: string[]]>(
@@ -183,7 +166,7 @@ export function StandaloneSourceForm({
     onSuccess: () => router.push(profileHref(initial?.owner.username ?? "")),
   });
 
-  const changed = mode === "edit" && initial !== undefined && changesContent(draft, initial);
+  const changed = mode === "edit" && initial !== undefined && sourceContentChanged(initial, draft);
   const asksEvents = changed && initial!.citing_events.length > 0;
 
   const check = (): boolean => {
@@ -210,32 +193,17 @@ export function StandaloneSourceForm({
 
     setLinkInvalid(false);
     if (asksEvents) {
-      setPublishing({
-        picked: initial!.citing_events.map((event) => event.id),
-        noteMissing: false,
-      });
+      setPublishing(true);
       return false;
     }
     return true;
-  };
-
-  const noteMissing = note.trim() === "" ? [{ label: "Version note" }] : [];
-
-  const publishWithEvents = () => {
-    if (!publishing || publishing.picked.length === 0) return;
-    if (noteMissing.length > 0) {
-      setPublishing({ ...publishing, noteMissing: true });
-      return;
-    }
-    setPublishing(null);
-    void save.run(publishing.picked);
   };
 
   const busy = save.loading || remove.loading;
   const graphicOnly =
     initial !== undefined &&
     draft.isGraphic !== initial.is_graphic &&
-    !changesContent(draft, initial);
+    !sourceContentChanged(initial, draft);
   const nextVersion =
     mode === "edit" && initial && initial.next_version_no !== initial.version_no && !graphicOnly
       ? initial.next_version_no
@@ -412,87 +380,20 @@ export function StandaloneSourceForm({
           />
         </form>
         {publishing && initial && (
-          <Dialog
-            title="Publish to your events too?"
-            onClose={() => setPublishing(null)}
-            showClose={false}
-            className="w-[min(34rem,calc(100vw-3rem))] space-y-4"
-          >
-            <p className="text-neutral-300">
-              These published events cite this source. Each event you include gets a new version
-              with the edited source, which asks for a new approval.
-            </p>
-            <div className="space-y-2">
-              {initial.citing_events.map((event) => {
-                const picked = publishing.picked.includes(event.id);
-                const toggle = () =>
-                  setPublishing({
-                    ...publishing,
-                    picked: picked
-                      ? publishing.picked.filter((id) => id !== event.id)
-                      : [...publishing.picked, event.id],
-                  });
-                return (
-                  <Item
-                    key={event.id}
-                    variant="list"
-                    {...eventItem(event)}
-                    badge={undefined}
-                    extra={[
-                      `Cites version ${event.cited_version_no}`,
-                      ...(event.approval_count > 0 ? [`Approved by ${event.approval_count}`] : []),
-                    ]}
-                    actions={
-                      <Switch on={picked} onToggle={toggle} aria-label={`Include ${event.title}`} />
-                    }
-                    onSelect={toggle}
-                    selectLabel={`Include ${event.title}`}
-                    selected={picked}
-                  />
-                );
-              })}
-            </div>
-            <VersionNotePanel
-              note={note}
-              setNote={(next) => {
-                setNote(next);
-                setPublishing({ ...publishing, noteMissing: false });
-              }}
-              onPublish={publishWithEvents}
-              concept="source_version_note"
-            />
-            {publishing.noteMissing && <FieldError alert>Add a version note.</FieldError>}
-            <div className="flex flex-wrap justify-end gap-2 max-sm:flex-col max-sm:items-end">
-              <Button action="cancel" variant="ghost" onClick={() => setPublishing(null)}>
-                Cancel
-              </Button>
-              <Button
-                action="publish"
-                variant="secondary"
-                onClick={() => {
-                  setPublishing(null);
-                  void save.run();
-                }}
-              >
-                Publish source only
-              </Button>
-              {publishing.picked.length > 0 && (
-                <CountBadge count={noteMissing.length} label={missingSummary(noteMissing)}>
-                  {(describedBy) => (
-                    <Button
-                      action="publish"
-                      variant="primary"
-                      aria-describedby={describedBy}
-                      className={cn(noteMissing.length > 0 && "opacity-60")}
-                      onClick={publishWithEvents}
-                    >
-                      Publish source and {countLabel(publishing.picked.length, "event")}
-                    </Button>
-                  )}
-                </CountBadge>
-              )}
-            </div>
-          </Dialog>
+          <PublishCitingEventsDialog
+            events={initial.citing_events}
+            note={note}
+            setNote={setNote}
+            onCancel={() => setPublishing(false)}
+            onPublishOnly={() => {
+              setPublishing(false);
+              void save.run();
+            }}
+            onPublishWithEvents={(pickedEventIds) => {
+              setPublishing(false);
+              void save.run(pickedEventIds);
+            }}
+          />
         )}
       </PageShell>
     </>

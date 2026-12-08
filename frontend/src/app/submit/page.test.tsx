@@ -46,7 +46,10 @@ vi.mock("@/lib/drafts", () => ({
 
 import { clearDraft, readDraft, writeDraft } from "@/lib/drafts";
 import { setSubmitHandoff } from "@/lib/osaHandoff";
-import { newSourceDraft } from "@/lib/sources";
+import { blankLink, newSourceDraft } from "@/lib/sources";
+import { standaloneSourceItem } from "@/test/eventDetail";
+import { mediaItem } from "@/test/media";
+import { pickOption } from "@/test/options";
 import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { newCaseHref } from "@/lib/cases";
 import { createEvent, createEventRequest } from "@/lib/events";
@@ -108,7 +111,7 @@ describe("the submit draft", () => {
   const source = {
     ...newSourceDraft(),
     captureDevice: "drone" as const,
-    links: [{ url: "https://t.me/channel/42", postedAt: "", snapshotUrl: "", stored: null }],
+    links: [{ ...blankLink(), url: "https://t.me/channel/42" }],
   };
   const stored = {
     form: {
@@ -281,7 +284,7 @@ describe("OSA submit handoff", () => {
           {
             ...newSourceDraft(),
             title: "Clip one",
-            links: [{ url: "https://t.me/channel/1", postedAt: "", snapshotUrl: "", stored: null }],
+            links: [{ ...blankLink(), url: "https://t.me/channel/1" }],
           },
         ],
         eventDate: "2026-05-01",
@@ -309,5 +312,98 @@ describe("OSA submit handoff", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
     expect(screen.queryByText("Loaded from bridge.osa.json")).toBeNull();
+  });
+});
+
+describe("attaching and editing an own shared source", () => {
+  it("opens Publish to your other events too? and posts publish_event_ids and note on confirm", async () => {
+    const shared = standaloneSourceItem({
+      id: "src-shared",
+      title: "Shared drone clip",
+      owner: ANA,
+      capture_device: "drone",
+      media: mediaItem({ storage_url: "/local-storage/evidence.jpg" }),
+    });
+    apiFetch.mockImplementation((path: string) => {
+      if (path.startsWith("/sources?scope=mine")) {
+        return Promise.resolve({ items: [shared], total: 1 });
+      }
+      if (path === "/sources/src-shared") {
+        return Promise.resolve({
+          ...shared,
+          can_edit: true,
+          can_delete: false,
+          cited_events: [],
+          cited_cases: [],
+          versions: [],
+          next_version_no: 2,
+          citing_events: [
+            {
+              id: "ev-2",
+              title: "Convoy at bridge",
+              coords: null,
+              occurred_date: "2026-06-01",
+              is_graphic: false,
+              status: "geolocated",
+              before_closed_status: null,
+              requested_at: null,
+              owner: ANA,
+              geolocators: [],
+              media: null,
+              tags: [],
+              conflicts: [],
+              cited_version_no: 1,
+              approval_count: 0,
+            },
+          ],
+        });
+      }
+      return Promise.resolve([]);
+    });
+    vi.mocked(createEvent).mockResolvedValue({ id: "ev-new" } as never);
+
+    render(<SubmitPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Attach existing" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Shared drone clip/ }));
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Source 1 link 1" }), {
+      target: { value: "https://t.me/channel/999" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
+      target: { value: "Strike on depot" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Latitude" }), {
+      target: { value: "48.3112" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Longitude" }), {
+      target: { value: "38.0421" },
+    });
+    fireEvent.change(screen.getByTestId("rich-text-editor"), {
+      target: { value: '<img src="https://cdn.test/p.jpg">' },
+    });
+    pickOption("Conflict", /Russian invasion of Ukraine/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Publish to your other events too?" });
+    expect(within(dialog).getByText("Convoy at bridge")).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText("Version note"), {
+      target: { value: "Updated channel URL" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publish with 1 other event" }));
+
+    await vi.waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createEvent).mock.calls[0][0]).toMatchObject({
+      note: "Updated channel URL",
+      sources: [
+        expect.objectContaining({
+          source_id: "src-shared",
+          publish_event_ids: ["ev-2"],
+        }),
+      ],
+    });
   });
 });

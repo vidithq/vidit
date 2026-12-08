@@ -106,6 +106,10 @@ class SourceCreate(BaseModel):
     tag_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     upload_id: uuid.UUID | None = None
     media_id: uuid.UUID | None = None
+    # Published events of the owner that cite an earlier version of this source once the write is
+    # applied: each gets the current version and files an event version with the request's
+    # ``note``, which is then required. Ignored unless this block edits an owned source.
+    publish_event_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
 
     @model_validator(mode="after")
     def _one_file(self) -> "SourceCreate":

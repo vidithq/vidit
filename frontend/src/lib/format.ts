@@ -80,6 +80,16 @@ export function toDatetimeLocalUTC(iso: string | null): string {
   return d.toISOString().slice(0, 16);
 }
 
+/** An ISO instant's UTC day as `"YYYY-MM-DD"`, or empty on null or unparseable input. */
+export function toDateUTC(iso: string | null): string {
+  return toDatetimeLocalUTC(iso).slice(0, 10);
+}
+
+/** An ISO instant's UTC time of day as `"HH:MM"`, or empty on null or unparseable input. */
+export function toTimeUTC(iso: string | null): string {
+  return toDatetimeLocalUTC(iso).slice(11, 16);
+}
+
 /** Hostname of a URL for display, without a leading `www.`; the raw input when malformed (never
  * throws in render). */
 export function safeHostname(url: string): string {

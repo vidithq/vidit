@@ -2,16 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import { ApiError } from "./api";
 import {
+  blankLink,
   isImportableLink,
   capturePositionInvalid,
   duplicatedDraft,
   firstSourceUrl,
   isEvidenceRole,
+  modifiedOwnedSourceIds,
   SOURCE_ROLES,
   newSourceDraft,
   proofImagesFor,
   readOnlySource,
   restoredSourceDraft,
+  seedCapturedDateTime,
+  sourceContentChanged,
   sourceCreatePayload,
   sourceDraftFrom,
   sourceDraftFromExisting,
@@ -20,6 +24,7 @@ import {
   sourceWriteError,
   standaloneCreatePayload,
   uploadError,
+  withSourcePublishEventIds,
   type SourceDraft,
 } from "./sources";
 import { BOB, OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
@@ -55,7 +60,7 @@ const STORED = source({
 
 const linked = (url: string, patch: Partial<SourceDraft> = {}): SourceDraft => ({
   ...newSourceDraft(),
-  links: [{ url, postedAt: "", snapshotUrl: "", stored: null }],
+  links: [{ ...blankLink(), url }],
   ...patch,
 });
 
@@ -86,15 +91,81 @@ describe("sourceCreatePayload", () => {
   });
 
   it("posts an edited instant as typed, read as UTC", () => {
-    const draft = { ...sourceDraftFrom(STORED), capturedAt: "2026-05-09T16:00" };
+    const draft = { ...sourceDraftFrom(STORED), capturedDate: "2026-05-09", capturedTime: "16:00" };
     expect(sourceCreatePayload(draft).captured_at).toBe("2026-05-09T16:00");
+  });
+
+  it("posts a date-only posted date at midnight UTC with day precision, and date+time with instant precision", () => {
+    const dayOnly = linked("https://t.me/c/1");
+    dayOnly.links[0].postedDate = "2026-05-09";
+    expect(sourceCreatePayload(dayOnly).links[0]).toEqual({
+      url: "https://t.me/c/1",
+      posted_at: "2026-05-09T00:00:00Z",
+      posted_at_precision: "day",
+      snapshot_url: null,
+    });
+
+    const withTime = linked("https://t.me/c/1");
+    withTime.links[0].postedDate = "2026-05-09";
+    withTime.links[0].postedTime = "14:25";
+    expect(sourceCreatePayload(withTime).links[0]).toEqual({
+      url: "https://t.me/c/1",
+      posted_at: "2026-05-09T14:25",
+      posted_at_precision: "instant",
+      snapshot_url: null,
+    });
+  });
+
+  it("posts a date-only captured date as midnight UTC, and seeds midnight UTC without a time", () => {
+    const dayOnly = linked("https://t.me/c/1", { capturedDate: "2026-05-09", capturedTime: "" });
+    expect(sourceCreatePayload(dayOnly).captured_at).toBe("2026-05-09T00:00:00Z");
+
+    expect(seedCapturedDateTime("2026-05-09T00:00:00Z")).toEqual({
+      capturedDate: "2026-05-09",
+      capturedTime: "",
+    });
+    expect(seedCapturedDateTime("2026-05-09T15:40:27Z")).toEqual({
+      capturedDate: "2026-05-09",
+      capturedTime: "15:40",
+    });
+  });
+
+  it("round-trips untouched day-precision links and midnight captured dates without marking a change", () => {
+    const daySource = source({
+      id: "s-day",
+      captured_at: "2026-05-09T00:00:00Z",
+      links: [
+        {
+          url: "https://t.me/c/1",
+          posted_at: "2026-05-08T00:00:00Z",
+          posted_at_precision: "day",
+          archived: null,
+        },
+      ],
+    });
+    const draft = sourceDraftFrom(daySource);
+    expect(draft.capturedDate).toBe("2026-05-09");
+    expect(draft.capturedTime).toBe("");
+    expect(draft.links[0].postedDate).toBe("2026-05-08");
+    expect(draft.links[0].postedTime).toBe("");
+    expect(sourceCreatePayload(draft)).toMatchObject({
+      captured_at: "2026-05-09T00:00:00Z",
+      links: [
+        {
+          url: "https://t.me/c/1",
+          posted_at: "2026-05-08T00:00:00Z",
+          posted_at_precision: "day",
+        },
+      ],
+    });
+    expect(sourcesChanged([daySource], [draft])).toBe(false);
   });
 
   it("drops blank and repeated URLs, and a half-typed capture pair", () => {
     const draft = linked("https://t.me/c/1", { captureLat: "48.1", captureLng: "" });
     draft.links.push(
-      { url: "  ", postedAt: "", snapshotUrl: "", stored: null },
-      { url: " https://t.me/c/1 ", postedAt: "", snapshotUrl: "", stored: null }
+      { ...blankLink(), url: "  " },
+      { ...blankLink(), url: " https://t.me/c/1 " }
     );
     const posted = sourceCreatePayload(draft);
     expect(posted.links.map((l) => l.url)).toEqual(["https://t.me/c/1"]);
@@ -290,6 +361,63 @@ describe("restoredSourceDraft", () => {
       error: "This file's upload expired. Pick it again.",
     });
   });
+
+  it("migrates legacy capturedAt and postedAt drafts and strips the legacy keys", () => {
+    const legacy: Record<string, unknown> = {
+      ...newSourceDraft(),
+      capturedAt: "2026-05-09T15:40",
+      storedCapturedAt: "2026-05-09T15:40:27Z",
+      links: [
+        {
+          url: "https://t.me/c/1",
+          postedAt: "2026-05-08T00:00",
+          snapshotUrl: "",
+          stored: {
+            url: "https://t.me/c/1",
+            postedAt: "2026-05-08T00:00:00Z",
+            postedAtPrecision: "day" as const,
+            archived: null,
+          },
+        },
+        {
+          url: "https://t.me/c/2",
+          postedAt: "2026-05-09T11:20",
+          snapshotUrl: "",
+          stored: {
+            url: "https://t.me/c/2",
+            postedAt: "2026-05-09T11:20:45Z",
+            postedAtPrecision: "instant" as const,
+            archived: null,
+          },
+        },
+      ],
+    };
+    delete legacy.capturedDate;
+    delete legacy.capturedTime;
+
+    const restored = restoredSourceDraft(legacy as unknown as SourceDraft, now);
+    expect(restored.capturedDate).toBe("2026-05-09");
+    expect(restored.capturedTime).toBe("15:40");
+    expect("capturedAt" in restored).toBe(false);
+    expect(restored.links[0].postedDate).toBe("2026-05-08");
+    expect(restored.links[0].postedTime).toBe("");
+    expect("postedAt" in restored.links[0]).toBe(false);
+    expect(restored.links[1].postedDate).toBe("2026-05-09");
+    expect(restored.links[1].postedTime).toBe("11:20");
+    expect("postedAt" in restored.links[1]).toBe(false);
+
+    // Midnight storedCapturedAt migrates with an empty capturedTime when untouched.
+    const midnightLegacy: Record<string, unknown> = {
+      ...newSourceDraft(),
+      capturedAt: "2026-05-09T00:00",
+      storedCapturedAt: "2026-05-09T00:00:00Z",
+    };
+    delete midnightLegacy.capturedDate;
+    delete midnightLegacy.capturedTime;
+    const restoredMidnight = restoredSourceDraft(midnightLegacy as unknown as SourceDraft, now);
+    expect(restoredMidnight.capturedDate).toBe("2026-05-09");
+    expect(restoredMidnight.capturedTime).toBe("");
+  });
 });
 
 describe("sourcesChanged", () => {
@@ -414,5 +542,92 @@ describe("isImportableLink", () => {
     ["not a url", false],
   ])("%s is %s", (url, importable) => {
     expect(isImportableLink(url)).toBe(importable);
+  });
+});
+
+describe("sourceContentChanged", () => {
+  it("treats an untouched draft or role and graphic-only edits as unchanged content", () => {
+    const draft = sourceDraftFrom(STORED);
+    expect(sourceContentChanged(STORED, draft)).toBe(false);
+    expect(sourceContentChanged(STORED, { ...draft, role: "indirect", isGraphic: true })).toBe(
+      false,
+    );
+  });
+
+  it("detects edits to content fields, links, tags, and files", () => {
+    const draft = sourceDraftFrom(STORED);
+    expect(sourceContentChanged(STORED, { ...draft, title: "Updated title" })).toBe(true);
+    expect(sourceContentChanged(STORED, { ...draft, captureDevice: "smartphone" })).toBe(true);
+    expect(sourceContentChanged(STORED, { ...draft, capturedTime: "16:00" })).toBe(true);
+    expect(sourceContentChanged(STORED, { ...draft, captureLat: "48.2" })).toBe(true);
+    expect(
+      sourceContentChanged(STORED, {
+        ...draft,
+        links: [{ ...draft.links[0], url: "https://t.me/c/2" }],
+      }),
+    ).toBe(true);
+    expect(sourceContentChanged(STORED, { ...draft, tagIds: [] })).toBe(true);
+    expect(sourceContentChanged(STORED, { ...draft, file: null })).toBe(true);
+  });
+});
+
+describe("modifiedOwnedSourceIds", () => {
+  it("collects edited kept and attached owned sources and skips untouched, foreign, superseded, and new drafts", () => {
+    const keptOwned = source({ id: "s-kept", title: "Kept", owner: OWNER });
+    const keptForeign = source({ id: "s-foreign", title: "Foreign", owner: BOB });
+    const keptSuperseded = source({
+      id: "s-old",
+      title: "Old",
+      head_id: "s-head",
+      current_version_no: 2,
+      owner: OWNER,
+    });
+    const attachedOwned = standaloneSourceItem({ id: "s-attached", title: "Attached", owner: OWNER });
+    const attachedUntouched = standaloneSourceItem({
+      id: "s-untouched",
+      title: "Untouched",
+      owner: OWNER,
+    });
+    const attachedForeign = standaloneSourceItem({ id: "s-bob", title: "Bob", owner: BOB });
+
+    const drafts: SourceDraft[] = [
+      { ...sourceDraftFrom(keptOwned), title: "Kept edited" },
+      { ...sourceDraftFrom(keptOwned), role: "indirect", isGraphic: true },
+      { ...sourceDraftFrom(keptForeign), title: "Should ignore" },
+      { ...sourceDraftFrom(keptSuperseded), title: "Should ignore" },
+      { ...sourceDraftFromExisting(attachedOwned, "direct", OWNER.username), title: "Attached edited" },
+      sourceDraftFromExisting(attachedUntouched, "direct", OWNER.username),
+      sourceDraftFromExisting(attachedForeign, "indirect", OWNER.username),
+      newSourceDraft(),
+    ];
+
+    expect(
+      modifiedOwnedSourceIds(drafts, [keptOwned, keptForeign, keptSuperseded], OWNER.username),
+    ).toEqual(["s-kept", "s-attached"]);
+  });
+});
+
+describe("withSourcePublishEventIds", () => {
+  it("attaches publish_event_ids to matching kept and attached sources when events are picked", () => {
+    const kept = sourceCreatePayload(sourceDraftFrom(STORED));
+    const attached = sourceCreatePayload(
+      sourceDraftFromExisting(standaloneSourceItem({ id: "s-attached" }), "direct", OWNER.username),
+    );
+    const fresh = sourceCreatePayload(linked("https://t.me/c/9"));
+
+    expect(withSourcePublishEventIds([kept, attached, fresh], [], { ev1: ["s1"] })).toEqual([
+      kept,
+      attached,
+      fresh,
+    ]);
+
+    const updated = withSourcePublishEventIds(
+      [kept, attached, fresh],
+      ["ev1", "ev2"],
+      { ev1: ["s1", "s-attached"], ev2: ["s-attached"] },
+    );
+    expect(updated[0]).toEqual({ ...kept, publish_event_ids: ["ev1"] });
+    expect(updated[1]).toEqual({ ...attached, publish_event_ids: ["ev1", "ev2"] });
+    expect(updated[2]).toEqual(fresh);
   });
 });

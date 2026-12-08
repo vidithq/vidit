@@ -367,9 +367,14 @@ class EventWriteBase(BaseModel):
     occurred_date: date | None = None
     occurred_time: NaiveTime | None = None
     proof: str | None = None
+    # The editor's note, stored on the version this edit supersedes and on any source version or
+    # citing event version the write creates.
+    note: str | None = Field(default=None, max_length=VERSION_NOTE_MAX_LENGTH)
     tag_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     conflict_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     sources: list[SourceCreate] = Field(max_length=LIST_PARSE_CEILING)
+
+    _blank_note_is_none = field_validator("note")(blank_is_none)
 
 
 class EventCreate(EventWriteBase):
@@ -398,8 +403,6 @@ class EventVersionCreate(EventWriteBase):
 
     lat: float
     lng: float
-    # The editor's note, stored on the version this edit supersedes.
-    note: str | None = Field(None, max_length=VERSION_NOTE_MAX_LENGTH)
     version_no: int | None = Field(
         None,
         ge=0,
@@ -410,8 +413,6 @@ class EventVersionCreate(EventWriteBase):
         max_length=MAX_EVENT_GEOLOCATORS,
         description=_INVITES_DESCRIPTION,
     )
-
-    _blank_note_is_none = field_validator("note")(blank_is_none)
 
 
 class GeolocatorInviteRead(BaseModel):

@@ -81,8 +81,9 @@ describe("SourceEditor", () => {
     expect(screen.getByRole("combobox", { name: "Source 1 role" })).toHaveValue("Direct");
     expect(screen.getByLabelText("Source 1 link 1")).toHaveValue("");
     expect(draftNow().captureDevice).toBeNull();
-    // Blank link rows hide Posted (UTC) and Archive until a URL is typed.
-    expect(screen.queryByLabelText(/^Posted \(UTC\)/)).toBeNull();
+    // Blank link rows hide Posted date, Time (UTC) and Archive until a URL is typed.
+    expect(screen.queryByLabelText(/^Posted date/)).toBeNull();
+    expect(screen.queryByLabelText(/^Posted time \(UTC\)/)).toBeNull();
     expect(screen.queryByRole("button", { name: /^Archive / })).toBeNull();
   });
 
@@ -205,12 +206,13 @@ describe("SourceEditor", () => {
     expect(screen.getByText("Links (0)").parentElement!.className).not.toContain("text-red-400");
   });
 
-  it("archives a link from the archive box in its row, beside its post time", () => {
+  it("archives a link from the archive box in its row, beside its post date and time", () => {
     render(<Host initial={newSourceDraft()} />);
     fireEvent.change(screen.getByLabelText("Source 1 link 1"), {
       target: { value: "https://t.me/c/1" },
     });
-    expect(screen.getByLabelText("Posted (UTC), source 1, t.me")).toBeInTheDocument();
+    expect(screen.getByLabelText("Posted date, source 1, t.me")).toBeInTheDocument();
+    expect(screen.getByLabelText("Posted time (UTC), source 1, t.me")).toBeDisabled();
     expect(screen.queryByPlaceholderText(SNAPSHOT_PLACEHOLDER)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Archive source 1, t.me" }));
@@ -273,7 +275,41 @@ describe("SourceEditor", () => {
     expect(screen.queryByRole("combobox", { name: "Source 1 tags" })).toBeNull();
     openDetails();
     expect(screen.getByLabelText("Captured", { selector: "input" })).toBeVisible();
+    expect(screen.getByLabelText("Time (UTC)", { selector: "input" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Source 1 graphic content" })).toBeVisible();
+  });
+
+  it("enables Time (UTC) once a date is entered and clears it when the date is cleared", () => {
+    render(<Host initial={newSourceDraft()} />);
+    fireEvent.change(screen.getByLabelText("Source 1 link 1"), {
+      target: { value: "https://t.me/c/1" },
+    });
+    const postedDate = screen.getByLabelText("Posted date, source 1, t.me");
+    const postedTime = screen.getByLabelText("Posted time (UTC), source 1, t.me");
+    expect(postedTime).toBeDisabled();
+
+    fireEvent.change(postedDate, { target: { value: "2026-05-09" } });
+    expect(postedTime).toBeEnabled();
+    fireEvent.change(postedTime, { target: { value: "14:20" } });
+    expect(draftNow().links[0]).toMatchObject({ postedDate: "2026-05-09", postedTime: "14:20" });
+
+    fireEvent.change(postedDate, { target: { value: "" } });
+    expect(postedTime).toBeDisabled();
+    expect(draftNow().links[0]).toMatchObject({ postedDate: "", postedTime: "" });
+
+    openDetails();
+    const capturedDate = screen.getByLabelText("Captured", { selector: "input" });
+    const capturedTime = screen.getByLabelText("Time (UTC)", { selector: "input" });
+    expect(capturedTime).toBeDisabled();
+
+    fireEvent.change(capturedDate, { target: { value: "2026-05-08" } });
+    expect(capturedTime).toBeEnabled();
+    fireEvent.change(capturedTime, { target: { value: "09:15" } });
+    expect(draftNow()).toMatchObject({ capturedDate: "2026-05-08", capturedTime: "09:15" });
+
+    fireEvent.change(capturedDate, { target: { value: "" } });
+    expect(capturedTime).toBeDisabled();
+    expect(draftNow()).toMatchObject({ capturedDate: "", capturedTime: "" });
   });
 
   it("starts Capture details closed when only capture device is set, and opens it for its own fields", () => {
@@ -283,10 +319,11 @@ describe("SourceEditor", () => {
     unmount();
 
     const { unmount: unmountCaptured } = render(
-      <Host initial={{ ...newSourceDraft(), capturedAt: "2026-01-01T10:00" }} />,
+      <Host initial={{ ...newSourceDraft(), capturedDate: "2026-01-01", capturedTime: "10:00" }} />,
     );
     expect(details()).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByLabelText("Captured", { selector: "input" })).toHaveValue("2026-01-01T10:00");
+    expect(screen.getByLabelText("Captured", { selector: "input" })).toHaveValue("2026-01-01");
+    expect(screen.getByLabelText("Time (UTC)", { selector: "input" })).toHaveValue("10:00");
     unmountCaptured();
 
     const { unmount: unmountPos } = render(
