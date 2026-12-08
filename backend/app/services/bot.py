@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 
 import httpx
-import sentry_sdk
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -363,10 +362,11 @@ def _post_reply_failsoft(mention: Mention, text: str, *, client: httpx.Client | 
             client=client,
         )
     except XApiError as exc:
-        logger.warning("Bot reply failed for mention %s: %s", mention.tweet_id, exc)
         # Duplicate-content 403 (e.g. re-processing after a restore) is expected.
-        if "duplicate content" not in str(exc).lower():
-            sentry_sdk.capture_exception(exc)
+        if "duplicate content" in str(exc).lower():
+            logger.warning("Bot reply failed for mention %s: %s", mention.tweet_id, exc)
+        else:
+            logger.error("Bot reply failed for mention %s: %s", mention.tweet_id, exc)
         return None
 
 
@@ -400,7 +400,7 @@ def _process_mention(
     except TweetNotAccessible:
         # Deleted, protected, age-restricted or withheld posts (conflict footage
         # is often age-gated). Not an outage: ledger ``no_detection`` so the
-        # failure reply answers, instead of ``failed`` + a false Sentry alert.
+        # failure reply answers, instead of ``failed`` and an error log.
         return "no_detection", 0, None, POST_UNREADABLE
     # Only the bot asks for the engine's request-draft exit.
     resolution = acquired.resolve(with_requests=True)
@@ -526,7 +526,7 @@ def _process_claimed(
 ) -> BotMentionOutcome:
     """Run one claimed mention through the pipeline and response model, and land its row.
 
-    A processing exception lands ``failed`` (captured to Sentry) so the drain moves on.
+    A processing exception logs its traceback and lands ``failed`` so the drain moves on.
     """
     created: int = 0
     reply_id: str | None = None
@@ -546,10 +546,9 @@ def _process_claimed(
                 x_write_client=x_write_client,
                 reply_allowed=budget.reply_allowed(mention.author_handle),
             )
-        except Exception as exc:
+        except Exception:
             db.rollback()
             logger.exception("Bot mention %s failed", mention.tweet_id)
-            sentry_sdk.capture_exception(exc)
             verdict, created, reply_id = "failed", 0, None
         else:
             if (
@@ -669,7 +668,7 @@ def catch_up(db: Session, *, x_read_client: httpx.Client | None = None) -> BotRu
     The cursor advances to the newest mention returned once the enqueue has committed, so a
     pull that fails reads the same mentions again. While the webhook is live
     (``X_WEBHOOK_ENABLED``) a mention this pull queues fresh means the webhook missed it, so
-    a Sentry message fires (the gap detector).
+    a warning is logged (the gap detector).
     """
     if not is_configured():
         raise BotNotConfigured("X_BOT_BEARER_TOKEN and X_BOT_USER_ID must be set to run the bot")
@@ -688,9 +687,7 @@ def catch_up(db: Session, *, x_read_client: httpx.Client | None = None) -> BotRu
     _advance_cursor(db, max((int(m.tweet_id) for m in mentions), default=since_id), pulled_at)
     if settings.x_webhook_enabled:
         for mention in fresh:
-            message = f"webhook gap: mention {mention.tweet_id} arrived via the catch-up"
-            logger.warning(message)
-            sentry_sdk.capture_message(message, level="warning")
+            logger.warning("webhook gap: mention %s arrived via the catch-up", mention.tweet_id)
     return outcome
 
 

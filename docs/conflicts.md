@@ -59,7 +59,7 @@ Each paragraph below covers one node of the diagram.
 
 **Runner.** Run `uv run python scripts/sync_conflicts.py` to execute one pass of the Wikipedia sync by hand, or schedule the `sync-conflicts` role.
 
-**Scheduler config.** The sync runs as the `sync-conflicts` [role](engineering.md#backend-roles) of the backend image, once a day. The role takes the variables every scheduler service takes (see [`engineering.md`](engineering.md#scheduler-services)). The process makes one pass and exits. A strict-parse abort exits non-zero, and when `SENTRY_DSN` is set, it is captured to Sentry. A missed run is harmless: the sync is idempotent, and the 14-day grace period absorbs multi-day gaps.
+**Scheduler config.** The sync runs as the `sync-conflicts` [role](engineering.md#backend-roles) of the backend image, once a day. The role takes the variables every scheduler service takes (see [`engineering.md`](engineering.md#scheduler-services)). The process makes one pass and exits. A strict-parse abort logs an error to stderr and exits non-zero. A missed run is harmless: the sync is idempotent, and the 14-day grace period absorbs multi-day gaps.
 
 ## See also
 

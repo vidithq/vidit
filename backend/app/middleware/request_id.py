@@ -1,9 +1,8 @@
-"""Give each HTTP request an id: on its response, in its log records, on its Sentry events."""
+"""Give each HTTP request an id: on its response and in its log records."""
 
 import re
 import uuid
 
-import sentry_sdk
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -35,7 +34,6 @@ class RequestIdMiddleware:
             await send(message)
 
         token = request_id.set(rid)
-        sentry_sdk.set_tag("request_id", rid)
         await self.app(scope, receive, send_with_request_id)
         # Reset only on return: after an exception the server logs the traceback
         # in this context and that record needs the id.

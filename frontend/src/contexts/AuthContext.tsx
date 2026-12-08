@@ -38,8 +38,7 @@ type AuthProbeResult =
 
 async function probeSession(retryOnTransient = true): Promise<AuthProbeResult> {
   // No JS-visible session cookie: skip /auth/me, whose 401 reads as "site is broken" in the
-  // console and pads Sentry breadcrumbs. `hasSessionCookie` tracks the HttpOnly session's
-  // lifecycle (see `lib/auth.ts`).
+  // console. `hasSessionCookie` tracks the HttpOnly session's lifecycle (see `lib/auth.ts`).
   if (!hasSessionCookie()) return { kind: "signedOut" };
   try {
     const me = await apiFetch<User>("/auth/me");

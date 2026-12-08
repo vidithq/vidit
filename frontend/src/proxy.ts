@@ -30,9 +30,6 @@ const PUBLIC_PREFIXES = [
   // Privacy policy, read before signing up as often as after.
   "/privacy",
   "/methodology",
-  // Sentry tunnel (rewritten to ingest by next.config's tunnelRoute): anonymous readers crash
-  // too, and behind the wall their reports redirected to /login and died 405.
-  "/monitoring",
   "/map",
   // A case reads anonymously on its owner's public profile, like the events it holds.
   "/cases",

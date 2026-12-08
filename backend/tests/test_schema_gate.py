@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from app import schema_gate
@@ -53,15 +55,16 @@ def test_a_database_ahead_of_the_code_passes(monkeypatch):
     assert clock.slept == []
 
 
-def test_a_migration_that_never_lands_exits_non_zero_and_pages(monkeypatch):
+def test_a_migration_that_never_lands_exits_non_zero_and_logs_error(monkeypatch, caplog):
     _, behind = _head_and_behind()
     monkeypatch.setattr(schema_gate, "_db_revision", lambda _engine: behind)
-    captured: list[str] = []
-    monkeypatch.setattr(schema_gate.sentry_sdk, "capture_message", captured.append)
     clock = _Clock()
 
-    with pytest.raises(SystemExit):
+    with caplog.at_level(logging.ERROR, logger="app.schema_gate"), pytest.raises(SystemExit):
         schema_gate.wait_for_schema_head(engine, sleep=clock.sleep, clock=lambda: clock.now)
 
     assert clock.now >= schema_gate.TIMEOUT_SECONDS
-    assert len(captured) == 1
+    assert any(
+        record.levelno == logging.ERROR and "schema still at" in record.getMessage().lower()
+        for record in caplog.records
+    )

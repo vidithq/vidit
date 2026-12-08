@@ -180,7 +180,7 @@ def _read_syndication(tweet_id: str, *, client: httpx.Client | None) -> dict[str
         raise TweetFetchFailed("upstream returned non-object body")
 
     # X answers a rejected ``token`` with an empty object: the local algorithm no
-    # longer matches, so import is down for everyone. Own message for the Sentry title.
+    # longer matches, so import is down for everyone. Own message for the log entry.
     if not body:
         raise TweetFetchFailed("upstream returned an empty body, token rejected")
 
@@ -195,7 +195,7 @@ def _read_syndication(tweet_id: str, *, client: httpx.Client | None) -> dict[str
         )
 
     # An unseen shape stays a ``TweetFetchFailed`` (the 502 that alerts an
-    # operator, not a 404) and carries X's value for the Sentry title. A body
+    # operator, not a 404) and carries X's value in the log entry. A body
     # with no ``__typename`` passes: the mappers read fields, not the discriminator.
     if isinstance(typename, str) and typename != "Tweet":
         raise TweetFetchFailed(f"upstream returned __typename {typename!r}, not a tweet")

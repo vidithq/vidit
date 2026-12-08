@@ -3,6 +3,7 @@ hourly reapers run together on the hourly tick, and mentions catch-up runs only 
 
 from __future__ import annotations
 
+import logging
 import threading
 from datetime import UTC, datetime, timedelta
 
@@ -36,8 +37,7 @@ def idle(monkeypatch):
     monkeypatch.setattr(worker, "run_archive_jobs", lambda _db, **_kw: 0)
 
 
-def test_a_failing_notification_drain_leaves_the_rest_of_the_pass(idle, monkeypatch):
-    captured: list[BaseException | None] = []
+def test_a_failing_notification_drain_leaves_the_rest_of_the_pass(idle, monkeypatch, caplog):
     ran: list[str] = []
 
     def broken(_db):
@@ -49,11 +49,14 @@ def test_a_failing_notification_drain_leaves_the_rest_of_the_pass(idle, monkeypa
 
     monkeypatch.setattr(worker, "drain_notification_emails", broken)
     monkeypatch.setattr(worker.bot, "drain_mentions", mentions)
-    monkeypatch.setattr(worker.sentry_sdk, "capture_exception", lambda: captured.append(None))
 
-    assert worker._drain(reap=False, catch_up=False) == 2
+    with caplog.at_level(logging.ERROR, logger="app.services.worker"):
+        assert worker._drain(reap=False, catch_up=False) == 2
+
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert ran == ["mentions"]
-    assert len(captured) == 1
+    assert len(errors) == 1
+    assert errors[0].exc_info is not None
 
 
 def test_the_catch_up_runs_only_when_configured_and_due(idle, monkeypatch):
@@ -95,9 +98,7 @@ def test_a_recent_pull_skips_the_catch_up_unless_forced(idle, monkeypatch):
     assert pulled == ["pulled"]
 
 
-def test_a_failing_catch_up_leaves_the_rest_of_the_pass(idle, monkeypatch):
-    captured: list[BaseException | None] = []
-
+def test_a_failing_catch_up_leaves_the_rest_of_the_pass(idle, monkeypatch, caplog):
     def broken(_db):
         raise RuntimeError("mentions pull failed")
 
@@ -105,15 +106,17 @@ def test_a_failing_catch_up_leaves_the_rest_of_the_pass(idle, monkeypatch):
     monkeypatch.setattr(worker.bot, "catch_up_due", lambda _db: True)
     monkeypatch.setattr(worker.bot, "catch_up", broken)
     monkeypatch.setattr(worker.bot, "drain_mentions", _mentions(1))
-    monkeypatch.setattr(worker.sentry_sdk, "capture_exception", lambda: captured.append(None))
 
-    assert worker._drain(reap=True, catch_up=True) == 1
-    assert len(captured) == 1
+    with caplog.at_level(logging.ERROR, logger="app.services.worker"):
+        assert worker._drain(reap=True, catch_up=True) == 1
+
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert errors[0].exc_info is not None
 
 
-def test_hourly_tick_runs_and_isolates_all_three_reapers(idle, monkeypatch):
+def test_hourly_tick_runs_and_isolates_all_three_reapers(idle, monkeypatch, caplog):
     reaped: list[str] = []
-    captured: list[BaseException | None] = []
 
     monkeypatch.setattr(worker.bot, "drain_mentions", _mentions(1))
     monkeypatch.setattr(worker, "reap_expired_uploads", lambda _db: reaped.append("uploads") or 4)
@@ -127,7 +130,6 @@ def test_hourly_tick_runs_and_isolates_all_three_reapers(idle, monkeypatch):
         "reap_pending_registrations",
         lambda _db: reaped.append("pending_registrations") or {"expired": 3},
     )
-    monkeypatch.setattr(worker.sentry_sdk, "capture_exception", lambda: captured.append(None))
 
     assert worker._drain(reap=False, catch_up=False) == 1
     assert reaped == []
@@ -141,8 +143,13 @@ def test_hourly_tick_runs_and_isolates_all_three_reapers(idle, monkeypatch):
         raise RuntimeError("reaper broke")
 
     monkeypatch.setattr(worker, "reap_expired_uploads", broken)
-    assert worker._drain(reap=True, catch_up=True) == 1
-    assert len(captured) == 1
+    caplog.clear()
+    with caplog.at_level(logging.ERROR, logger="app.services.worker"):
+        assert worker._drain(reap=True, catch_up=True) == 1
+
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert errors[0].exc_info is not None
     assert reaped == ["reset_tokens", "pending_registrations"]
 
 
@@ -235,7 +242,7 @@ def test_run_worker_runs_archive_jobs_without_blocking_fast_queues(idle, monkeyp
     assert fast_passes["count"] >= 2
 
 
-def test_run_worker_does_not_advance_cadence_when_drain_fails(monkeypatch):
+def test_run_worker_does_not_advance_cadence_when_drain_fails(monkeypatch, caplog):
     stop = threading.Event()
     calls: list[tuple[bool, bool]] = []
 
@@ -251,11 +258,14 @@ def test_run_worker_does_not_advance_cadence_when_drain_fails(monkeypatch):
     monkeypatch.setattr(worker, "_ERROR_BACKOFF_SECONDS", 0.001)
     monkeypatch.setattr(worker, "run_archive_jobs", lambda _db, **_kw: 0)
     monkeypatch.setattr(worker, "_drain", flaky_drain)
-    monkeypatch.setattr(worker.sentry_sdk, "capture_exception", lambda: None)
 
-    worker.run_worker(once=False, stop=stop)
+    with caplog.at_level(logging.ERROR, logger="app.services.worker"):
+        worker.run_worker(once=False, stop=stop)
 
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert calls == [(True, True), (True, True)]
+    assert len(errors) == 1
+    assert errors[0].exc_info is not None
 
 
 def test_archive_worker_loop_forwards_stop_event(monkeypatch):

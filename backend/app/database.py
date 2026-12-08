@@ -17,7 +17,7 @@ engine = create_engine(
     max_overflow=30,
     pool_pre_ping=True,
     pool_recycle=3600,
-    # Errors omit bound parameters (hashes, emails) so they stay out of logs and Sentry.
+    # Errors omit bound parameters (hashes, emails) so they stay out of logs.
     hide_parameters=True,
 )
 SessionLocal = sessionmaker(bind=engine)

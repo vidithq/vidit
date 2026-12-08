@@ -11,7 +11,6 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-import sentry_sdk
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
@@ -52,8 +51,11 @@ def wait_for_schema_head(
         if clock() >= deadline:
             # Exit rather than proceed: new code on the old schema is the error
             # burst this gate stops, and the host's restart policy restarts us.
-            sentry_sdk.capture_message(
-                f"schema still at {current}, head is {head}, after {TIMEOUT_SECONDS:.0f}s"
+            logger.error(
+                "Schema still at %s, head is %s, after %.0fs; giving up",
+                current,
+                head,
+                TIMEOUT_SECONDS,
             )
             raise SystemExit(f"schema still at {current}, head is {head}; giving up")
         logger.info("Waiting for migrations: schema at %s, head is %s", current, head)

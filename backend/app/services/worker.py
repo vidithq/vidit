@@ -7,7 +7,6 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-import sentry_sdk
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
@@ -26,11 +25,11 @@ _HOURLY = timedelta(hours=1)
 
 
 def _isolated(drain: Callable[[Session], int], db: Session) -> int:
-    """Run one queue's ``drain``; an error is captured and the pass goes on."""
+    """Run one queue's ``drain``; an error is logged and the pass goes on."""
     try:
         return drain(db)
     except Exception:
-        sentry_sdk.capture_exception()
+        logger.exception("Worker queue drain failed")
         db.rollback()
         return 0
 
@@ -121,7 +120,7 @@ def _archive_worker_loop(stop: threading.Event) -> None:
         try:
             handled = _drain_archives(stop)
         except Exception:
-            sentry_sdk.capture_exception()
+            logger.exception("Archive worker loop failed")
             stop.wait(_ERROR_BACKOFF_SECONDS)
             continue
         if handled == 0:
@@ -147,11 +146,11 @@ def run_worker(*, once: bool = False, stop: threading.Event | None = None) -> in
             tick_now = datetime.now(UTC)
             reap, catch_up = cadence.due(tick_now)
             # A pass dying outside _isolated (DB outage, session construction) must
-            # not kill the service: capture, back off, retry without skipping slots.
+            # not kill the service: log, back off, retry without skipping slots.
             try:
                 handled = _drain(reap=reap, catch_up=catch_up)
             except Exception:
-                sentry_sdk.capture_exception()
+                logger.exception("Import worker pass failed")
                 stop_event.wait(_ERROR_BACKOFF_SECONDS)
                 continue
             cadence.advance(tick_now)

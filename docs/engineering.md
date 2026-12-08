@@ -206,7 +206,7 @@ Nothing deploys automatically on merge to `main`; operators deploy a specific re
 2. Build the backend image from `backend/` at the tag (`backend/.dockerignore` excludes local `.env`, `.venv`, and local media).
 3. Run the `migrate` role once. Abort if it exits non-zero.
 4. Roll `api` (healthcheck `GET /health`), `worker`, and the scheduled `sync-conflicts` job to the new image.
-5. Build and deploy `frontend/` at the same tag with build-time `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_MEDIA_HOST`, `NEXT_PUBLIC_DEMO_VIDEO_URL`, `NEXT_PUBLIC_BUILD_VERSION`, `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_VERCEL_ANALYTICS`).
+5. Build and deploy `frontend/` at the same tag with build-time `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_MEDIA_HOST`, `NEXT_PUBLIC_DEMO_VIDEO_URL`, `NEXT_PUBLIC_BUILD_VERSION`, `NEXT_PUBLIC_VERCEL_ANALYTICS`).
 
 **Database dumps and rollback:** Pin `pg_dump` to PostgreSQL 16 to match the server major version (newer `pg_dump` versions write archive formats PostgreSQL 16 `pg_restore` cannot read). Dump with `pg_dump --format=custom --no-owner --no-acl` and restore with `pg_restore --clean --if-exists --no-owner --no-acl` into a target database carrying the six stock `postgis/postgis:16-3.4` extensions (`postgis`, `postgis_topology`, `postgis_tiger_geocoder`, `fuzzystrmatch`, `unaccent`, `pg_trgm`); avoid adding extensions outside that image. Roll back code by redeploying the previous tag without running `migrate`. Undo a single migration above the baseline with `alembic downgrade -1` from the backend image, or restore from the pre-migration dump.
 
@@ -233,7 +233,7 @@ Nothing deploys automatically on merge to `main`; operators deploy a specific re
 
 ### X webhook operations
 
-Manage the X Account Activity webhook with [`backend/scripts/manage_x_webhook.py`](../backend/scripts/manage_x_webhook.py) (`register`, `subscribe`, `list`, `status`, `revalidate`, `delete`) after deploying `/api/v1/webhooks/x`, then set `X_WEBHOOK_ENABLED=true`. X runs hourly CRC checks answered purely via HMAC with no DB access. If a webhook silently deactivates, the daily 12:00 UTC catch-up logs a warning and reports `webhook gap: mention <id> arrived via the catch-up` to Sentry while `X_WEBHOOK_ENABLED=true`.
+Manage the X Account Activity webhook with [`backend/scripts/manage_x_webhook.py`](../backend/scripts/manage_x_webhook.py) (`register`, `subscribe`, `list`, `status`, `revalidate`, `delete`) after deploying `/api/v1/webhooks/x`, then set `X_WEBHOOK_ENABLED=true`. X runs hourly CRC checks answered purely via HMAC with no DB access. If a webhook silently deactivates, the daily 12:00 UTC catch-up logs a warning (`webhook gap: mention <id> arrived via the catch-up`) to stderr while `X_WEBHOOK_ENABLED=true`.
 
 ### Merge duplicate sources
 
@@ -263,8 +263,7 @@ The output gives the groups merged, the rows merged, the citations moved, the re
 
 ### Observability and trust stores
 
-- **Logging:** [`backend/app/observability.py`](../backend/app/observability.py) formats plain-text records as `<timestamp> <level> <logger> [<request id>] <message>`, sending `< WARNING` to stdout and `>= WARNING` to stderr (`LOG_LEVEL`, default `INFO`). Every request record and Sentry event carries the `X-Request-ID` tag.
-- **Sentry:** Opt-in via `SENTRY_DSN` on backend roles (disables frame locals, request bodies, `send_default_pii`, and SQL parameter logging via `hide_parameters`) and `NEXT_PUBLIC_SENTRY_DSN` / `SENTRY_DSN` on frontend (`withSentryConfig` tunnels browser envelopes through same-origin `/monitoring`, allowlisted in `proxy.ts`, to bypass ad-blockers).
+- **Logging:** [`backend/app/observability.py`](../backend/app/observability.py) formats plain-text records as `<timestamp> <level> <logger> [<request id>] <message>`, sending `< WARNING` to stdout and `>= WARNING` to stderr (`LOG_LEVEL`, default `INFO`). Every request record carries the `X-Request-ID` tag, 5xx responses and unhandled exceptions log to stderr, and SQLAlchemy omits bound parameters (`hide_parameters=True`).
 - **CA trust stores:** Backend HTTP/AWS clients use the `certifi` bundle pinned in `backend/uv.lock` (`uv lock --upgrade-package certifi` to refresh); frontend SSR uses the Node.js runtime root store.
 - **Bootstrap an invite code:** When no admin account exists yet, mint a 7-day `InviteCode` row directly from an `api` container shell against `SessionLocal()`.
 

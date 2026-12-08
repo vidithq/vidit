@@ -135,7 +135,7 @@ Non-2xx responses return one of three shapes under `detail`. The frontend client
 
 **Lock timeout.** Any database-backed endpoint returns `409 lock_timeout` when a statement waits longer than `LOCK_TIMEOUT_MS` (5 seconds) behind another transaction. A write that changes a source returns it at once while another transaction writes a published event that cites the source. Clients can retry the request.
 
-**Request tracing and transport headers.** Every response carries `X-Request-ID`, including unhandled 500s (`RequestIdMiddleware` wraps Starlette's error middleware). Send an `X-Request-ID` of 1 to 64 characters from `[A-Za-z0-9._-]` containing at least one alphanumeric character to have it echoed; invalid values are replaced. Backend logs and Sentry events tag every record with that id. Every non-500 response also sets `Strict-Transport-Security: max-age=15768000` (without `includeSubDomains` or `preload`) and `X-Content-Type-Options: nosniff`.
+**Request tracing and transport headers.** Every response carries `X-Request-ID`, including unhandled 500s (`RequestIdMiddleware` wraps Starlette's error middleware). Send an `X-Request-ID` of 1 to 64 characters from `[A-Za-z0-9._-]` containing at least one alphanumeric character to have it echoed; invalid values are replaced. Backend logs tag every record with that id. Every non-500 response also sets `Strict-Transport-Security: max-age=15768000` (without `includeSubDomains` or `preload`) and `X-Content-Type-Options: nosniff`.
 
 ## Rate limits
 

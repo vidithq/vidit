@@ -1,14 +1,12 @@
-"""``observability``: what a captured Sentry event carries, and how a log record prints.
+"""``observability``: how a log record prints, and how 5xx responses log to stderr.
 
-Sentry tests boot the SDK with an in-memory transport, then reset the global
-client. Logging tests isolate and restore root/uvicorn logger state in-process;
+Logging tests isolate and restore root/uvicorn logger state in-process;
 only the ``import app.main`` startup test spawns a fresh interpreter.
 """
 
 from __future__ import annotations
 
 import io
-import json
 import logging
 import os
 import re
@@ -19,102 +17,18 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-import sentry_sdk
 import uvicorn.config
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sentry_sdk.transport import Transport
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.config import Settings, settings
 from app.database import engine
 from app.dependencies import get_db
+from app.errors import AssistProviderError, EventNotFoundError
 from app.main import app
 from app.middleware.request_id import REQUEST_ID_HEADER
-from app.observability import configure_logging, init_sentry, request_id
-
-
-class _CapturingTransport(Transport):
-    def __init__(self) -> None:
-        super().__init__()
-        self.events: list[dict] = []
-
-    def capture_envelope(self, envelope) -> None:
-        event = envelope.get_event()
-        if event is not None:
-            self.events.append(event)
-
-
-@pytest.fixture
-def sentry_events(monkeypatch):
-    transport = _CapturingTransport()
-    real_init = sentry_sdk.init
-    monkeypatch.setattr(settings, "sentry_dsn", "https://public@example.invalid/1")
-    monkeypatch.setattr(
-        sentry_sdk, "init", lambda **options: real_init(**options, transport=transport)
-    )
-    init_sentry()
-    yield transport.events
-    sentry_sdk.get_client().close()
-    sentry_sdk.get_global_scope().set_client(None)
-
-
-def _fail(new_password: str) -> None:
-    raise RuntimeError("boom")
-
-
-def test_captured_exception_carries_no_frame_variables(sentry_events):
-    secret = uuid.uuid4().hex
-    try:
-        _fail(secret)
-    except RuntimeError as exc:
-        sentry_sdk.capture_exception(exc)
-    sentry_sdk.flush()
-
-    (event,) = sentry_events
-    frames = [
-        frame for value in event["exception"]["values"] for frame in value["stacktrace"]["frames"]
-    ]
-    assert frames
-    assert all("vars" not in frame for frame in frames)
-    assert secret not in json.dumps(event, default=str)
-
-
-def test_server_error_event_carries_no_request_body(sentry_events):
-    api = FastAPI()
-
-    @api.post("/fail")
-    def fail(body: dict[str, str]) -> None:
-        raise RuntimeError("boom")
-
-    secret = uuid.uuid4().hex
-    client = TestClient(api, raise_server_exceptions=False)
-    response = client.post("/fail", json={"new_password": secret})
-    sentry_sdk.flush()
-
-    assert response.status_code == 500
-    assert sentry_events
-    assert secret not in json.dumps(sentry_events, default=str)
-
-
-def test_server_error_event_carries_the_request_id(sentry_events):
-    def unreachable_db():
-        raise RuntimeError("database unreachable")
-
-    app.dependency_overrides[get_db] = unreachable_db
-    try:
-        response = TestClient(app, raise_server_exceptions=False).get(
-            "/api/v1/tags", headers={REQUEST_ID_HEADER: "req-sentry"}
-        )
-    finally:
-        del app.dependency_overrides[get_db]
-    sentry_sdk.flush()
-
-    assert response.headers[REQUEST_ID_HEADER] == "req-sentry"
-    (event,) = sentry_events
-    assert event["tags"]["request_id"] == "req-sentry"
-
+from app.observability import configure_logging, request_id
 
 # <timestamp> <level> <logger> [<request id>] <message>
 _LOG_LINE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} (\S+) (\S+) \[([^]]+)\] (.*)")
@@ -259,3 +173,48 @@ def test_database_error_text_carries_no_bound_parameters():
         # A runtime error: the server's own message quotes no query text.
         conn.execute(text("SELECT 1 / 0, CAST(:value AS text)"), {"value": secret})
     assert secret not in str(caught.value)
+
+
+def test_coded_5xx_error_logs_to_stderr_with_request_id(monkeypatch):
+    def upstream_error():
+        raise AssistProviderError("upstream down")
+
+    with _clean_logging_state(monkeypatch) as (stdout, stderr):
+        configure_logging()
+        app.dependency_overrides[get_db] = upstream_error
+        try:
+            response = TestClient(app, raise_server_exceptions=False).get(
+                "/api/v1/tags", headers={REQUEST_ID_HEADER: "req-502"}
+            )
+        finally:
+            del app.dependency_overrides[get_db]
+
+    assert response.status_code == 502
+    assert response.headers[REQUEST_ID_HEADER] == "req-502"
+    assert _parse_log_lines(stdout.getvalue()) == []
+    assert _parse_log_lines(stderr.getvalue()) == [
+        (
+            "ERROR",
+            "app.main",
+            "req-502",
+            "5xx response 502 (assist_provider_error) on GET /api/v1/tags: upstream down",
+        ),
+    ]
+
+
+def test_coded_4xx_error_does_not_log_an_error(monkeypatch):
+    def missing():
+        raise EventNotFoundError("not found")
+
+    with _clean_logging_state(monkeypatch) as (_stdout, stderr):
+        configure_logging()
+        app.dependency_overrides[get_db] = missing
+        try:
+            response = TestClient(app, raise_server_exceptions=False).get(
+                "/api/v1/tags", headers={REQUEST_ID_HEADER: "req-404"}
+            )
+        finally:
+            del app.dependency_overrides[get_db]
+
+    assert response.status_code == 404
+    assert _parse_log_lines(stderr.getvalue()) == []
