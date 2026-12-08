@@ -85,4 +85,4 @@ Update [`docs/`](docs/) in the same PR when architecture, invariants, data-model
 
 ## Code of Conduct
 
-This project follows the [Contributor Covenant 2.1](CODE_OF_CONDUCT.md). Reports go to `conduct@vidit.app`.
+This project follows the [Contributor Covenant 2.1](CODE_OF_CONDUCT.md). Reports go to `contact@vidit.app`.

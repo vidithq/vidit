@@ -70,8 +70,8 @@ const CONTACT = [
   {
     icon: Mail,
     label: "Email",
-    value: "hello@vidit.app",
-    href: "mailto:hello@vidit.app",
+    value: "contact@vidit.app",
+    href: "mailto:contact@vidit.app",
     external: false,
   },
 ];
@@ -251,10 +251,10 @@ export default function AboutPage() {
           aggregate page metrics and crash reporting, neither of them tied to
           a person. To delete your account and your submissions, email{" "}
           <a
-            href="mailto:hello@vidit.app"
+            href="mailto:contact@vidit.app"
             className={TEXT_LINK}
           >
-            hello@vidit.app
+            contact@vidit.app
           </a>{" "}
           from the address tied to the account, and we&apos;ll handle it. The{" "}
           <Link href="/privacy" className={TEXT_LINK}>
