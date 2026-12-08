@@ -91,8 +91,7 @@ def _send_console(email: Email) -> None:
         f"{email.html}"
         f"=== end ===\n"
     )
-    # print, not logger.info: LOG_LEVEL cannot drop it, the reset link never
-    # becomes a Sentry breadcrumb, and it prints as one block.
+    # print, not logger.info: LOG_LEVEL cannot drop it, and it prints as one block.
     print(body, flush=True)
 
 

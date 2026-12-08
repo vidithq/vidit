@@ -1,7 +1,5 @@
 import { execSync } from "node:child_process";
 
-import { withSentryConfig } from "@sentry/nextjs/config";
-
 import { copyMaplibreWorker } from "./scripts/copy-maplibre-worker.mjs";
 
 /**
@@ -170,24 +168,4 @@ const nextConfig = {
   },
 };
 
-// `withSentryConfig` wraps `next build` to upload source maps to Sentry and
-// auto-instruments the framework hooks. The plugin gracefully no-ops when
-// `SENTRY_AUTH_TOKEN` / `SENTRY_ORG` / `SENTRY_PROJECT` are unset — useful
-// during local dev and the bootstrap phase before the Sentry project is
-// created. `silent: !process.env.CI` keeps local builds quiet; CI prints the
-// upload diagnostics so a misconfigured deploy is obvious in the run summary.
-export default withSentryConfig(nextConfig, {
-  org: process.env.SENTRY_ORG,
-  project: process.env.SENTRY_PROJECT,
-  authToken: process.env.SENTRY_AUTH_TOKEN,
-  silent: !process.env.CI,
-  // Proxy browser envelopes through a same-origin `/monitoring` route.
-  // uBlock, Brave shields, AdGuard, and most tracking-protection lists block
-  // direct POSTs to `*.ingest.sentry.io` with ERR_BLOCKED_BY_CLIENT, and an
-  // OSINT audience runs those blockers near-universally; without the tunnel
-  // most client errors would never arrive.
-  tunnelRoute: "/monitoring",
-  // Don't expose source maps on the public CDN — Sentry needs them to
-  // symbolicate, but anyone with curl shouldn't get them for free.
-  hideSourceMaps: true,
-});
+export default nextConfig;

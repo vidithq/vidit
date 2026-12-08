@@ -1,11 +1,9 @@
-"""Error tracking and log output, shared by the API and the scheduler scripts."""
+"""Log output and request-id context, shared by the API and the scheduler scripts."""
 
 import logging
 import sys
 from contextvars import ContextVar
 from typing import TextIO
-
-import sentry_sdk
 
 from app.config import settings
 
@@ -60,20 +58,3 @@ def configure_logging() -> None:
         if uvicorn_logger.handlers:
             uvicorn_logger.handlers.clear()
             uvicorn_logger.propagate = True
-
-
-def init_sentry() -> None:
-    """Start Sentry when ``SENTRY_DSN`` is set. Events omit frame locals and
-    request bodies, which can hold secrets (the SDK denylist matches exact key
-    names only, e.g. ``password`` but not ``new_password``).
-    """
-    if not settings.sentry_dsn:
-        return
-    sentry_sdk.init(
-        dsn=settings.sentry_dsn,
-        environment=settings.sentry_environment,
-        traces_sample_rate=settings.sentry_traces_sample_rate,
-        send_default_pii=False,
-        include_local_variables=False,
-        max_request_body_size="never",
-    )

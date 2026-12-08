@@ -183,7 +183,7 @@ def parse_optional_iso_date(raw: str | None, *, field: str) -> date | None:
 
     A raw string forwarded into a SQLAlchemy comparison would make Postgres raise
     ``InvalidDatetimeFormat`` as a 500, which an anonymous endpoint turns into scraper-driven
-    Sentry noise.
+    error log noise.
 
     A full ISO-8601 datetime is truncated to its date (``[:10]``, since ``fromisoformat``
     rejects a time tail), but only after a ``T`` or space separator: ``2026-05-01junk`` and

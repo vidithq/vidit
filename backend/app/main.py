@@ -1,3 +1,4 @@
+import logging
 import math
 import time
 from pathlib import Path
@@ -19,7 +20,7 @@ from app.errors import CodedError, declared_codes
 from app.middleware.csrf import AMBIGUOUS_AUTH_CODE, CSRFMiddleware
 from app.middleware.gzip import SelectiveGZipMiddleware
 from app.middleware.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
-from app.observability import configure_logging, init_sentry
+from app.observability import configure_logging
 from app.ratelimit import AUTHENTICATED_READ_SCOPE, limiter
 from app.routers import (
     admin,
@@ -46,11 +47,13 @@ from app.services import archive_jobs
 from app.services.storage import (
     DEV_STAGING_UPLOAD_PATH,
     LOCAL_STORAGE_MOUNT_PATH,
+    scrub_log,
 )
 from app.services.tweet_ingest import archive_zip
 
 configure_logging()
-init_sentry()
+
+logger = logging.getLogger(__name__)
 
 
 class _ViditAPI(FastAPI):
@@ -188,8 +191,17 @@ def _coded_response(exc: CodedError) -> JSONResponse:
 
 
 @app.exception_handler(CodedError)
-async def coded_error_handler(_request: Request, exc: CodedError):
+async def coded_error_handler(request: Request, exc: CodedError):
     """A business error a route lets escape, as the typed ``{code, message}`` body."""
+    if exc.status_code >= 500:
+        logger.error(
+            "5xx response %d (%s) on %s %s: %s",
+            exc.status_code,
+            exc.code,
+            request.method,
+            scrub_log(request.url.path),
+            scrub_log(str(exc)),
+        )
     return _coded_response(exc)
 
 

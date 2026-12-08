@@ -10,8 +10,6 @@
 
 import { useEffect } from "react";
 
-import * as Sentry from "@sentry/nextjs";
-
 interface GlobalErrorProps {
   error: Error & { digest?: string };
   reset: () => void;
@@ -19,8 +17,7 @@ interface GlobalErrorProps {
 
 export default function GlobalError({ error, reset }: GlobalErrorProps) {
   useEffect(() => {
-    // Mirror `app/error.tsx`: forward explicitly (no-op without a DSN).
-    Sentry.captureException(error);
+    console.error("Unhandled global error:", error);
   }, [error]);
 
   return (

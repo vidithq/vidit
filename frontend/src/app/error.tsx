@@ -11,8 +11,6 @@
 
 import { useEffect } from "react";
 
-import * as Sentry from "@sentry/nextjs";
-
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { LABEL_TEXT } from "@/components/ui/form-styles";
 import { PageCenter } from "@/components/ui/PageFrame";
@@ -24,8 +22,6 @@ interface ErrorProps {
 
 export default function Error({ error, reset }: ErrorProps) {
   useEffect(() => {
-    // The SDK does not capture exceptions caught by an error boundary, so forward explicitly (no-op without a DSN).
-    Sentry.captureException(error);
     console.error("Unhandled error:", error);
   }, [error]);
 

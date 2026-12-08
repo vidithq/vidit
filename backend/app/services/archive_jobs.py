@@ -15,7 +15,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-import sentry_sdk
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
@@ -188,7 +187,7 @@ def process(db: Session, job: ArchiveImportJob) -> None:
 
     Downloads the staged zip, extracts it under the hardened allowlist, runs the backfill as the
     job's owner, stamps the counts and emails. A failure lands the row ``failed`` with the
-    reason, notifies the owner and re-raises for the caller's Sentry capture. The staged object
+    reason, logs the traceback, notifies the owner and re-raises. The staged object
     is deleted on both outcomes.
     """
     stop_heartbeat = threading.Event()
@@ -258,7 +257,7 @@ def process(db: Session, job: ArchiveImportJob) -> None:
         logger.exception("archive import job %s failed", job.id)
         # Land the terminal state on a FRESH session: if the DB connection itself failed, the
         # processing session may be beyond rollback. The stored reason stays a terse class name;
-        # the log line and Sentry capture hold the rest.
+        # the log line holds the rest.
         fs = SessionLocal()
         try:
             fs_job = fs.get(ArchiveImportJob, job.id)
@@ -329,6 +328,5 @@ def run_once(db: Session, *, stop: threading.Event | None = None) -> int:
             # ``process`` already landed the row and notified; rollback keeps ``db`` usable
             # before the next ``claim_next`` if a failure left the session dirty.
             db.rollback()
-            sentry_sdk.capture_exception()
         handled += 1
     return handled

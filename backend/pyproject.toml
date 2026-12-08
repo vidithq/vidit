@@ -20,7 +20,6 @@ dependencies = [
     "orjson>=3.11.7",
     "httpx>=0.28.1",
     "boto3>=1.35",
-    "sentry-sdk[fastapi]>=2.59.0",
     # Pillow is used exclusively by ``services/evidence_processing.py``
     # to strip EXIF + other metadata (GPS, camera, IPTC) from uploaded
     # images before they hit S3. The floor carries the JPEG decoder fix

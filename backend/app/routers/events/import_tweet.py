@@ -69,8 +69,7 @@ def import_from_tweet(
         _refuse(404, POST_UNREADABLE, REFUSAL_MESSAGES[POST_UNREADABLE])
     except TweetUpstreamBusy as exc:
         # Ahead of ``TweetFetchFailed`` (its base class): throttling is a
-        # temporary refusal, so a truthful 503 with its own detail. Still 5xx so
-        # Sentry captures it, separate from schema-drift.
+        # temporary refusal, so a truthful 503 with its own detail, separate from schema-drift.
         logger.warning("Tweet syndication busy for %s: %s", scrub_log(body.url), exc)
         _refuse(
             503,

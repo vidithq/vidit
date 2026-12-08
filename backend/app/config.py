@@ -47,9 +47,6 @@ class Settings(BaseSettings):
     # per-endpoint decorators with no global floor; set false in backend/.env to
     # silence them all during local dev.
     rate_limit_enabled: bool = True
-    sentry_dsn: str = ""
-    sentry_environment: str = "development"
-    sentry_traces_sample_rate: float = 0.0
     # Level of the ``app.*`` loggers (``observability.configure_logging``).
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 

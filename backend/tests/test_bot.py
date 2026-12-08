@@ -7,6 +7,7 @@ real. The grammar itself is pinned by ``tests/ingest_contract``.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -571,20 +572,16 @@ def test_a_tag_under_a_foreign_parent_reads_only_the_tag(db, linked_owner):
     assert payload["text"].startswith("❌ Nothing saved\n⚠ No coordinate in the post\n")
 
 
-def test_tombstoned_tagged_post_earns_a_reply_not_a_page(db, linked_owner, monkeypatch):
+def test_tombstoned_tagged_post_earns_a_reply_not_an_error(db, linked_owner, caplog):
     """A tombstoned tagged post ledgers ``no_detection``; the author gets a reply
-    naming the restriction and Sentry hears nothing."""
-    import app.services.bot as bot_service
-
-    captured: list[BaseException] = []
-    monkeypatch.setattr(bot_service.sentry_sdk, "capture_exception", captured.append)
-
-    outcome, _, posted = _run(db, [TOMBSTONE_ID])
+    naming the restriction and no error is logged."""
+    with caplog.at_level(logging.ERROR, logger="app.services.bot"):
+        outcome, _, posted = _run(db, [TOMBSTONE_ID])
 
     assert outcome.outcomes["no_detection"] == 1
     assert outcome.outcomes["failed"] == 0
     assert outcome.created_event_count == 0
-    assert captured == []
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
     (payload,) = posted
     assert payload["text"] == (
         "❌ Nothing saved\n"
@@ -1267,16 +1264,8 @@ def test_a_prefix_tag_under_the_bots_post_writes_no_row(db, linked_owner):
     )
 
 
-def test_dropped_mentions_raise_no_webhook_gap(db, linked_owner, monkeypatch):
-    import app.services.bot as bot_service
-
-    captured: list[str] = []
+def test_dropped_mentions_raise_no_webhook_gap(db, linked_owner, monkeypatch, caplog):
     monkeypatch.setattr(settings, "x_webhook_enabled", True)
-    monkeypatch.setattr(
-        bot_service.sentry_sdk,
-        "capture_message",
-        lambda message, level=None: captured.append(message),
-    )
 
     def handler(_req: httpx.Request) -> httpx.Response:
         return mentions_response(
@@ -1293,74 +1282,72 @@ def test_dropped_mentions_raise_no_webhook_gap(db, linked_owner, monkeypatch):
             {BOT_USER_ID: "viditbot", "u1": HANDLE},
         )
 
-    with httpx.Client(transport=httpx.MockTransport(handler)) as read:
+    with (
+        caplog.at_level(logging.WARNING, logger="app.services.bot"),
+        httpx.Client(transport=httpx.MockTransport(handler)) as read,
+    ):
         outcome = catch_up(db, x_read_client=read)
 
     assert (outcome.mentions_seen, outcome.queued) == (2, 0)
-    assert captured == []
+    assert not any("webhook gap" in record.getMessage() for record in caplog.records)
 
 
-def test_poll_flags_a_webhook_gap_for_every_fresh_verdict(db, linked_owner, monkeypatch):
+def test_poll_flags_a_webhook_gap_for_every_fresh_verdict(db, linked_owner, monkeypatch, caplog):
     """While the webhook is live, a mention the poll handles fresh means the webhook missed it:
-    page, whether the pipeline saved a detection or raised."""
-    import app.services.bot as bot_service
-
-    captured: list[tuple[str, str | None]] = []
+    log a warning, whether the pipeline saved a detection or raised."""
     monkeypatch.setattr(settings, "x_webhook_enabled", True)
-    monkeypatch.setattr(
-        bot_service.sentry_sdk,
-        "capture_message",
-        lambda message, level=None: captured.append((message, level)),
-    )
 
-    _run(db, [TAGGED_ID])
+    with caplog.at_level(logging.WARNING, logger="app.services.bot"):
+        _run(db, [TAGGED_ID])
 
-    assert any(
-        "webhook gap" in m and TAGGED_ID in m and level == "warning" for m, level in captured
-    )
-
-    unknown_id = "9100000000000000009"
-
-    def read_handler(_req: httpx.Request) -> httpx.Response:
-        return mentions_response(
-            [{"id": unknown_id, "author_id": "u1", "text": "@viditbot hello"}], {"u1": HANDLE}
+        assert any(
+            record.levelno == logging.WARNING
+            and "webhook gap" in record.getMessage()
+            and TAGGED_ID in record.getMessage()
+            for record in caplog.records
         )
 
-    def syn_handler(_req: httpx.Request) -> httpx.Response:
-        # X 5xx: the pipeline raises and the mention ledgers ``failed`` (a 404 or tombstone is ``no_detection``).
-        return httpx.Response(500)
+        unknown_id = "9100000000000000009"
 
-    posted: list[dict[str, object]] = []
-    try:
-        with (
-            httpx.Client(transport=httpx.MockTransport(syn_handler)) as syn,
-            httpx.Client(transport=httpx.MockTransport(read_handler)) as read,
-            write_client(posted) as write,
-        ):
-            outcome = _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
+        def read_handler(_req: httpx.Request) -> httpx.Response:
+            return mentions_response(
+                [{"id": unknown_id, "author_id": "u1", "text": "@viditbot hello"}], {"u1": HANDLE}
+            )
 
-        assert outcome.outcomes["failed"] == 1
-        assert any("webhook gap" in m and unknown_id in m for m, _ in captured)
-    finally:
-        db.query(BotMention).filter(BotMention.mention_post_id == unknown_id).delete(
-            synchronize_session=False
-        )
-        db.commit()
+        def syn_handler(_req: httpx.Request) -> httpx.Response:
+            # X 5xx: the pipeline raises and the mention ledgers ``failed`` (a 404 or tombstone is ``no_detection``).
+            return httpx.Response(500)
+
+        posted: list[dict[str, object]] = []
+        try:
+            with (
+                httpx.Client(transport=httpx.MockTransport(syn_handler)) as syn,
+                httpx.Client(transport=httpx.MockTransport(read_handler)) as read,
+                write_client(posted) as write,
+            ):
+                outcome = _pass(
+                    db, syndication_client=syn, x_read_client=read, x_write_client=write
+                )
+
+            assert outcome.outcomes["failed"] == 1
+            assert any(
+                record.levelno == logging.WARNING
+                and "webhook gap" in record.getMessage()
+                and unknown_id in record.getMessage()
+                for record in caplog.records
+            )
+        finally:
+            db.query(BotMention).filter(BotMention.mention_post_id == unknown_id).delete(
+                synchronize_session=False
+            )
+            db.commit()
 
 
-def test_poll_stays_gap_silent_while_webhook_disabled(db, linked_owner, monkeypatch):
-    import app.services.bot as bot_service
+def test_poll_stays_gap_silent_while_webhook_disabled(db, linked_owner, caplog):
+    with caplog.at_level(logging.WARNING, logger="app.services.bot"):
+        _run(db, [TAGGED_ID])
 
-    captured: list[str] = []
-    monkeypatch.setattr(
-        bot_service.sentry_sdk,
-        "capture_message",
-        lambda message, level=None: captured.append(message),
-    )
-
-    _run(db, [TAGGED_ID])
-
-    assert captured == []
+    assert not any("webhook gap" in record.getMessage() for record in caplog.records)
 
 
 def test_unconfigured_bot_refuses_to_run(db, monkeypatch):

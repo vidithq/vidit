@@ -6,9 +6,9 @@ from typing import ClassVar
 class CodedError(Exception):
     """A business error with a stable ``code`` and the HTTP status the API answers it with.
 
-    ``main.coded_error_handler`` turns an uncaught one into the response. The attribute is
-    ``status_code``, as on ``HTTPException``, so Sentry still captures a 5xx one. A class that
-    sets ``code`` per raise lists every value it sets in ``instance_codes``.
+    ``main.coded_error_handler`` turns an uncaught one into the response and logs 5xx errors
+    to stderr. A class that sets ``code`` per raise lists every value it sets in
+    ``instance_codes``.
     """
 
     code: str

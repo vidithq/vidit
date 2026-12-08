@@ -7,14 +7,13 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent))
 
 from app.database import engine  # noqa: E402
-from app.observability import configure_logging, init_sentry  # noqa: E402
+from app.observability import configure_logging  # noqa: E402
 from app.schema_gate import wait_for_schema_head  # noqa: E402
 from app.services.worker import run_worker  # noqa: E402
 
 
 def main() -> None:
     configure_logging()
-    init_sentry()
     wait_for_schema_head(engine)
 
     if os.environ.get("IMPORT_WORKER_ONCE"):

@@ -440,7 +440,7 @@ def _fetch(response: httpx.Response) -> dict:
 def test_fetch_syndication_carries_an_unknown_typename_into_the_failure():
     """An unmapped ``__typename`` is schema drift: it stays a ``TweetFetchFailed`` (502, the alert).
 
-    The message names the value X sent so the Sentry title says what arrived.
+    The message names the value X sent so the log entry says what arrived.
     """
     with pytest.raises(TweetFetchFailed) as excinfo:
         _fetch(httpx.Response(200, json={"__typename": "TweetUnavailable"}))
