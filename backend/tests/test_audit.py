@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.datastructures import Headers
 
 from app import ratelimit
 from app.main import app
@@ -287,7 +288,7 @@ def test_audit_failure_does_not_break_login_db_layer(client, existing_user, monk
 
 class _FakeRequest:
     def __init__(self, *, headers: dict[str, str], client_host: str | None = None):
-        self.headers = headers
+        self.headers = Headers(headers)
         self.client = type("c", (), {"host": client_host})() if client_host else None
 
 
@@ -327,17 +328,73 @@ _NO_CLIENT = "rate-limit:no-client"
         pytest.param("", None, 1, _NO_CLIENT, id="empty"),
         pytest.param("not-an-ip", "198.51.100.5", 1, "198.51.100.5", id="garbage-xff-keys-on-peer"),
         pytest.param("10.0.0.1, 104.16.0.1", "172.16.0.1", 2, "10.0.0.1", id="two-trusted-hops"),
+        pytest.param(
+            "1.2.3.4, 198.51.100.9, 104.16.0.1",
+            "172.16.0.1",
+            2,
+            "198.51.100.9",
+            id="spoofed-prefix-behind-two-hops",
+        ),
         pytest.param("10.0.0.1, 203.0.113.7", "172.16.0.1", 3, "10.0.0.1", id="hops-past-chain"),
+        pytest.param(
+            "1.2.3.4, 203.0.113.7",
+            "198.51.100.5",
+            0,
+            "198.51.100.5",
+            id="zero-hops-ignores-xff",
+        ),
+        pytest.param("203.0.113.7", None, 0, _NO_CLIENT, id="zero-hops-no-peer"),
     ],
 )
 def test_rate_limit_key(monkeypatch, xff, client_host, hops, key):
     """The key is a valid IP ``hops`` from the right of X-Forwarded-For (clamped to the chain),
-    else the peer, else a stable sentinel; a malformed value never becomes a key."""
+    else the peer (directly when ``hops == 0``), else a stable sentinel; a malformed value never
+    becomes a key."""
     from app.config import settings as _settings
 
     monkeypatch.setattr(_settings, "trusted_proxy_hops", hops)
+    monkeypatch.setattr(_settings, "client_ip_header", "")
     headers = {"x-forwarded-for": xff} if xff is not None else {}
     assert ratelimit.rate_limit_key(_FakeRequest(headers=headers, client_host=client_host)) == key
+
+
+def test_rate_limit_key_prefers_client_ip_header_over_rotating_xff(monkeypatch):
+    """A proxy that overwrites XFF with a rotating upstream hop still yields one key per client."""
+    from app.config import settings as _settings
+
+    monkeypatch.setattr(_settings, "client_ip_header", "X-Real-IP")
+    keys = {
+        ratelimit.rate_limit_key(
+            _FakeRequest(headers={"x-forwarded-for": hop, "x-real-ip": "2001:db8::7"})
+        )
+        for hop in ("192.0.2.1", "192.0.2.2", "192.0.2.3")
+    }
+    assert keys == {"2001:db8::7"}
+
+
+def test_rate_limit_key_ignores_client_ip_header_when_unset(monkeypatch):
+    """With CLIENT_IP_HEADER empty, a client-sent header never picks the bucket."""
+    from app.config import settings as _settings
+
+    monkeypatch.setattr(_settings, "client_ip_header", "")
+    req = _FakeRequest(headers={"x-forwarded-for": "203.0.113.7", "x-real-ip": "1.2.3.4"})
+    assert ratelimit.rate_limit_key(req) == "203.0.113.7"
+
+
+def test_rate_limit_key_falls_back_when_client_ip_header_is_missing_or_garbage(monkeypatch):
+    from app.config import settings as _settings
+
+    monkeypatch.setattr(_settings, "client_ip_header", "X-Real-IP")
+    missing = _FakeRequest(headers={"x-forwarded-for": "203.0.113.7"})
+    garbage = _FakeRequest(headers={"x-forwarded-for": "203.0.113.7", "x-real-ip": "not-an-ip"})
+    assert ratelimit.rate_limit_key(missing) == ratelimit.rate_limit_key(garbage) == "203.0.113.7"
+
+    monkeypatch.setattr(_settings, "trusted_proxy_hops", 0)
+    direct = _FakeRequest(
+        headers={"x-forwarded-for": "1.2.3.4", "x-real-ip": "not-an-ip"},
+        client_host="198.51.100.8",
+    )
+    assert ratelimit.rate_limit_key(direct) == "198.51.100.8"
 
 
 def test_hsts_header_on_csrf_rejection(client, existing_user):

@@ -17,17 +17,31 @@ from app.services.security import decode_session_token
 def _client_ip(request: Request) -> str | None:
     """Pick the most accurate client IP available, validated.
 
-    Take the RIGHT-most ``X-Forwarded-For`` entry: trusted proxies append the observed client IP,
-    so it is the only value we can defend. A client can prepend anything.
+    When ``CLIENT_IP_HEADER`` is set, read that header first (for an edge proxy that overwrites
+    ``X-Forwarded-For`` instead of appending to it). Name only a header the proxy overwrites on
+    every request, or the client can pick its own bucket.
+
+    Next, when ``TRUSTED_PROXY_HOPS`` is positive, take the entry ``TRUSTED_PROXY_HOPS`` from the
+    right of ``X-Forwarded-For``: trusted proxies append the observed peer IP, while the client
+    controls everything to the left. When ``TRUSTED_PROXY_HOPS`` is 0 (no reverse proxy in front),
+    skip ``X-Forwarded-For`` and read ``request.client.host`` directly.
+
+    Validated via ``ipaddress.ip_address`` so a hostile non-IP header value falls through to the
+    next candidate instead of minting attacker-chosen bucket keys.
     """
     candidates: list[str] = []
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        entries = [e.strip() for e in forwarded.split(",") if e.strip()]
-        if entries:
-            hops = max(1, settings.trusted_proxy_hops)
-            index = max(-len(entries), -hops)
-            candidates.append(entries[index])
+    header_name = settings.client_ip_header.strip()
+    if header_name:
+        direct = request.headers.get(header_name)
+        if direct:
+            candidates.append(direct.strip())
+    if settings.trusted_proxy_hops > 0:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            entries = [e.strip() for e in forwarded.split(",") if e.strip()]
+            if entries:
+                index = max(-len(entries), -settings.trusted_proxy_hops)
+                candidates.append(entries[index])
     client = getattr(request, "client", None)
     host = getattr(client, "host", None) if client else None
     if host:

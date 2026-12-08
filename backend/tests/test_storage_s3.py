@@ -1,14 +1,17 @@
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import boto3
 import pytest
 from moto import mock_aws
 
+from app.services import storage as storage_module
 from app.services.storage import S3Storage, StorageDeleteError, store
 from tests._fixtures import upload_file
 
 REGION = "us-east-1"
 BUCKET = "vidit-test-bucket"
+STAGING_BUCKET = "vidit-test-staging-bucket"
 
 
 @pytest.fixture
@@ -16,6 +19,7 @@ def s3_setup():
     with mock_aws():
         client = boto3.client("s3", region_name=REGION)
         client.create_bucket(Bucket=BUCKET)
+        client.create_bucket(Bucket=STAGING_BUCKET)
         yield client
 
 
@@ -142,3 +146,109 @@ def test_s3_storage_iter_chunks_streams_and_closes_body(s3_setup):
     chunks = list(backend.iter_chunks("uploads/clip.mp4", chunk_size=64))
     assert len(chunks) > 1
     assert b"".join(chunks) == payload
+
+
+def test_s3_storage_custom_endpoint_url_builds_and_parses_provider_neutral_urls(monkeypatch):
+    seen_kwargs: dict[str, object] = {}
+    real_client = boto3.client
+
+    def spy_client(service: str, **kwargs):
+        seen_kwargs.update(kwargs)
+        return real_client(service, **kwargs)
+
+    monkeypatch.setattr(storage_module.boto3, "client", spy_client)
+    backend = S3Storage(
+        bucket=BUCKET,
+        region="eu-west-1",
+        endpoint_url="https://s3.example.com/",
+        aws_access_key_id="k",
+        aws_secret_access_key="s",
+    )
+
+    assert seen_kwargs["endpoint_url"] == "https://s3.example.com"
+    key = "uploads/abc/clip.jpg"
+    assert backend.public_url(key) == f"https://s3.example.com/{BUCKET}/{key}"
+    assert backend.key_from_url(f"https://s3.example.com/{BUCKET}/{key}") == key
+    assert backend.key_from_url(f"https://{BUCKET}.s3.eu-west-1.amazonaws.com/{key}") is None
+
+
+def test_s3_storage_media_public_host_and_legacy_hosts(s3_setup):
+    backend = S3Storage(
+        bucket=BUCKET,
+        region=REGION,
+        cloudfront_domain="old-alias.example.com",
+        media_public_host="media.example.com",
+        media_legacy_hosts=("legacy-a.example.com", "legacy-b.example.com"),
+        endpoint_url="https://s3.example.com",
+    )
+
+    key = "proof/u/img.jpg"
+    assert backend.public_url(key) == f"https://media.example.com/{key}"
+    assert backend.key_from_url(f"https://media.example.com/{key}") == key
+    assert backend.key_from_url(f"https://legacy-a.example.com/{key}") == key
+    assert backend.key_from_url(f"https://legacy-b.example.com/{key}") == key
+    assert backend.key_from_url(f"https://s3.example.com/{BUCKET}/{key}") == key
+    # Overridden cloudfront_domain is not accepted unless also listed in media_legacy_hosts.
+    assert backend.key_from_url(f"https://old-alias.example.com/{key}") is None
+    assert backend.key_from_url(f"https://attacker.example/{key}") is None
+
+
+def test_s3_storage_routes_staging_keys_to_staging_bucket(s3_setup, tmp_path: Path):
+    backend = S3Storage(bucket=BUCKET, region=REGION, staging_bucket=STAGING_BUCKET)
+    staging_key = "archive-imports/00000000-0000-0000-0000-000000000001/archive.zip"
+    media_key = "uploads/00000000-0000-0000-0000-000000000002.jpg"
+
+    presigned = backend.presign_staging_upload(
+        staging_key, max_bytes=1024, content_type="application/zip"
+    )
+    assert STAGING_BUCKET in presigned.url
+    assert BUCKET not in presigned.url
+
+    backend.put(b"staged-zip-bytes", staging_key, "application/zip")
+    backend.put(b"media-bytes", media_key, "image/jpeg")
+
+    assert s3_setup.list_objects_v2(Bucket=STAGING_BUCKET)["KeyCount"] == 1
+    assert s3_setup.list_objects_v2(Bucket=BUCKET)["KeyCount"] == 1
+    assert backend.head_size(staging_key) == len(b"staged-zip-bytes")
+    assert backend.head_size(media_key) == len(b"media-bytes")
+
+    dest = tmp_path / "downloaded.zip"
+    backend.get_to_path(staging_key, dest)
+    assert dest.read_bytes() == b"staged-zip-bytes"
+    assert b"".join(backend.iter_chunks(staging_key, chunk_size=4)) == b"staged-zip-bytes"
+
+    backend.delete_many([staging_key, media_key])
+    assert s3_setup.list_objects_v2(Bucket=STAGING_BUCKET).get("Contents", []) == []
+    assert s3_setup.list_objects_v2(Bucket=BUCKET).get("Contents", []) == []
+
+
+def test_s3_storage_staging_defaults_to_primary_bucket_when_unset(s3_setup):
+    backend = S3Storage(bucket=BUCKET, region=REGION)
+    staging_key = "archive-imports/00000000-0000-0000-0000-000000000001/archive.zip"
+
+    presigned = backend.presign_staging_upload(
+        staging_key, max_bytes=1024, content_type="application/zip"
+    )
+    assert BUCKET in presigned.url
+    backend.put(b"zip", staging_key, "application/zip")
+    assert backend.head_size(staging_key) == 3
+    backend.delete_many([staging_key])
+    assert backend.head_size(staging_key) is None
+
+
+def test_get_storage_passes_new_s3_settings(monkeypatch):
+    monkeypatch.setattr(storage_module.settings, "storage_backend", "s3")
+    monkeypatch.setattr(storage_module.settings, "s3_bucket", BUCKET)
+    monkeypatch.setattr(storage_module.settings, "aws_region", REGION)
+    monkeypatch.setattr(storage_module.settings, "s3_endpoint_url", "https://s3.example.com")
+    monkeypatch.setattr(storage_module.settings, "s3_staging_bucket", STAGING_BUCKET)
+    monkeypatch.setattr(storage_module.settings, "media_public_host", "media.example.com")
+    monkeypatch.setattr(storage_module.settings, "media_legacy_hosts", "old.example.com")
+    storage_module._build_storage.cache_clear()
+
+    storage = storage_module.get_storage()
+    assert isinstance(storage, S3Storage)
+    assert storage.endpoint_url == "https://s3.example.com"
+    assert storage.staging_bucket == STAGING_BUCKET
+    assert storage.media_public_host == "media.example.com"
+    assert storage.media_legacy_hosts == ("old.example.com",)

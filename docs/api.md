@@ -142,7 +142,7 @@ Non-2xx responses return one of three shapes under `detail`. The frontend client
 A single shared **slowapi** limiter ([`backend/app/ratelimit.py`](../backend/app/ratelimit.py)) enforces two stacked layers in process memory. Set `RATE_LIMIT_ENABLED=false` to disable all limits in local development.
 
 - **Per-endpoint limits:** Declared directly on route handlers with `@limiter.limit(...)` across [`backend/app/routers/`](../backend/app/routers/), which is the single source of truth for per-route values. Most routes key by client IP via `rate_limit_key`; session-scoped routes (such as password change and token minting) key by a SHA-256 prefix of the session cookie via `session_or_ip_key` so users behind a shared NAT do not collide.
-- **Trusted proxy IP resolution:** `_client_ip` parses `X-Forwarded-For` and picks the entry `TRUSTED_PROXY_HOPS` positions from the right (default `1`), falling back to `request.client.host`. Because proxies append to `X-Forwarded-For`, the leftmost value is client-controlled and never trusted (see [Particularities](engineering.md#particularities)).
+- **Trusted proxy IP resolution:** `_client_ip` reads `CLIENT_IP_HEADER` first when set (for an edge proxy that overwrites `X-Forwarded-For` instead of appending). Otherwise, when `TRUSTED_PROXY_HOPS` is positive (default `1`), it picks the entry `TRUSTED_PROXY_HOPS` positions from the right of `X-Forwarded-For` and falls back to `request.client.host`. When `TRUSTED_PROXY_HOPS` is `0` (no reverse proxy), it ignores `X-Forwarded-For` and reads `request.client.host` directly (see [Particularities](engineering.md#particularities)).
 - **429 responses:** Every throttled response returns `429` with a `Retry-After` header in whole seconds until the exact window reset, exposed by CORS. Branch on `detail.code`: `rate_limited` signals a short per-endpoint limit, while `read_quota_exceeded` signals the hourly account read quota.
 
 ### Per-user read quota
@@ -221,7 +221,7 @@ Sources with `capture_device` set to `satellite` or `aircraft` carry `warnings` 
 Event `proof` and case `description` are HTML strings sanitized server-side by [`backend/app/services/sanitize.py`](../backend/app/services/sanitize.py):
 
 - **Allowed markup:** `p`, `h2`, `h3`, `strong`, `em`, `s`, `code`, `pre`, `a`, `ul`, `ol`, `li`, `blockquote`, `hr`, `br`, plus `img` in event `proof` only. Allowed attributes are `href` on `a` and `src`/`alt` on `img`. `script` and `style` drop with their content.
-- **URL and host pinning:** `href` must use `http` or `https` with a host. Image `src` must be a relative path or an HTTPS URL on the configured media host (see [Particularities](engineering.md#particularities)).
+- **URL and host pinning:** `href` must use `http` or `https` with a host. Image `src` must be a relative path or an HTTPS URL on the configured media host (`MEDIA_PUBLIC_HOST`, `CLOUDFRONT_DOMAIN`, or `MEDIA_LEGACY_HOSTS`, or the configured S3 endpoint bucket; see [Particularities](engineering.md#particularities)).
 - **Size and nesting caps:** At most 200,000 characters, 10,000 `<` characters, 32 nesting levels, and 16 distinct formatting start tags (`invalid_proof` or `invalid_description`). `sanitize.html_text` produces the canonical plain-text projection used for description length caps and full-text search.
 
 ### Cases

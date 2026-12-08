@@ -1,26 +1,31 @@
-"""Transactional email: Resend in prod, console echo in dev/test.
+"""Transactional email: SMTP or Resend in deployment, console echo in dev/test.
 
-One ``httpx`` call to ``POST /emails``, no ``resend`` SDK.
+Resend uses one ``httpx`` call to ``POST /emails`` (no SDK). SMTP uses the
+Python standard library (``smtplib`` and ``email.message.EmailMessage``).
 
 ``EMAIL_PROVIDER=resend`` needs ``RESEND_API_KEY`` and ``EMAIL_FROM``.
+``EMAIL_PROVIDER=smtp`` needs ``SMTP_HOST`` and ``EMAIL_FROM``.
 
 Every builder renders through ``email_layout``, so each message carries an
 HTML part and a plain-text part with the same content.
 
-``send`` raises ``EmailSendError`` on any non-2xx or transport error, and its
-subclass ``EmailRejectedError`` when the provider answered with a refusal, so
-the message was certainly not sent. Callers swallow and log:
+``send`` raises ``EmailSendError`` on any transport error, and its subclass
+``EmailRejectedError`` when the provider answered with a refusal, so the
+message was certainly not sent. Callers swallow and log:
 ``/auth/forgot-password`` answers 204 either way (a 500 would disclose user
 existence), and ``/auth/register`` must still insert the pending registration
-during a Resend outage.
+during a mail provider outage.
 """
 
 from __future__ import annotations
 
 import logging
+import smtplib
+import ssl
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from email.message import EmailMessage
 from typing import Literal
 
 import httpx
@@ -70,12 +75,15 @@ def _compose(
 
 
 _RESEND_ENDPOINT = "https://api.resend.com/emails"
+_SMTP_TIMEOUT_SECONDS = 10.0
+_CONSOLE_FALLBACK_FROM = "noreply@localhost"
 
 
 def _from_address() -> str:
+    sender = settings.email_from.strip() or _CONSOLE_FALLBACK_FROM
     if settings.email_from_name:
-        return f"{settings.email_from_name} <{settings.email_from}>"
-    return settings.email_from
+        return f"{settings.email_from_name} <{sender}>"
+    return sender
 
 
 def _send_console(email: Email) -> None:
@@ -98,6 +106,8 @@ def _send_console(email: Email) -> None:
 def _send_resend(email: Email, *, client: httpx.Client | None = None) -> None:
     if not settings.resend_api_key:
         raise EmailRejectedError("RESEND_API_KEY is empty but EMAIL_PROVIDER=resend")
+    if not settings.email_from.strip():
+        raise EmailRejectedError("EMAIL_FROM is empty but EMAIL_PROVIDER=resend")
 
     payload: dict[str, object] = {
         "from": _from_address(),
@@ -127,13 +137,72 @@ def _send_resend(email: Email, *, client: httpx.Client | None = None) -> None:
         )
 
 
+def _build_smtp_message(email: Email) -> EmailMessage:
+    msg = EmailMessage()
+    msg["From"] = _from_address()
+    msg["To"] = email.to
+    msg["Subject"] = email.subject
+    for name, value in email.headers.items():
+        msg[name] = value
+    msg.set_content(email.text)
+    msg.add_alternative(email.html, subtype="html")
+    return msg
+
+
+def _send_smtp(email: Email) -> None:
+    host = settings.smtp_host.strip()
+    if not host:
+        raise EmailRejectedError("SMTP_HOST is empty but EMAIL_PROVIDER=smtp")
+    sender = settings.email_from.strip()
+    if not sender:
+        raise EmailRejectedError("EMAIL_FROM is empty but EMAIL_PROVIDER=smtp")
+
+    msg = _build_smtp_message(email)
+    context = ssl.create_default_context()
+    try:
+        conn_cm: smtplib.SMTP = (
+            smtplib.SMTP_SSL(
+                host,
+                settings.smtp_port,
+                timeout=_SMTP_TIMEOUT_SECONDS,
+                context=context,
+            )
+            if settings.smtp_use_ssl
+            else smtplib.SMTP(host, settings.smtp_port, timeout=_SMTP_TIMEOUT_SECONDS)
+        )
+        with conn_cm as conn:
+            conn.ehlo()
+            if not settings.smtp_use_ssl and settings.smtp_use_tls:
+                conn.starttls(context=context)
+                conn.ehlo()
+            if settings.smtp_username:
+                conn.login(settings.smtp_username, settings.smtp_password)
+            refused = conn.send_message(msg, from_addr=sender, to_addrs=[email.to])
+            if refused:
+                # Never echo recipient addresses in the error (anti-enumeration).
+                raise EmailRejectedError("SMTP server refused recipient")
+    except EmailSendError:
+        raise
+    except smtplib.SMTPRecipientsRefused as exc:
+        raise EmailRejectedError("SMTP server refused recipient") from exc
+    except smtplib.SMTPResponseException as exc:
+        raise EmailRejectedError(f"SMTP server returned {exc.smtp_code}") from exc
+    except smtplib.SMTPNotSupportedError as exc:
+        raise EmailRejectedError(f"SMTP server does not support requested feature: {exc}") from exc
+    except (smtplib.SMTPException, OSError) as exc:
+        raise EmailSendError(f"transport error sending via SMTP: {exc}") from exc
+
+
 def send(email: Email, *, client: httpx.Client | None = None) -> None:
-    provider: Literal["console", "resend"] = settings.email_provider
+    provider: Literal["console", "resend", "smtp"] = settings.email_provider
     if provider == "console":
         _send_console(email)
         return
     if provider == "resend":
         _send_resend(email, client=client)
+        return
+    if provider == "smtp":
+        _send_smtp(email)
         return
     raise EmailSendError(f"unknown EMAIL_PROVIDER: {provider!r}")
 

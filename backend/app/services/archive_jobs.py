@@ -24,12 +24,12 @@ from app.models.user import User
 from app.services import email
 from app.services.detection import backfill_from_archive
 from app.services.row_locks import claim_retryable_job
-from app.services.storage import get_storage
+from app.services.storage import STAGING_KEY_PREFIX, get_storage
 from app.services.tweet_ingest import archive_zip
 
 logger = logging.getLogger(__name__)
 
-STAGING_PREFIX = "archive-imports/"
+STAGING_PREFIX = STAGING_KEY_PREFIX
 STALE_RUNNING_AFTER = timedelta(minutes=30)
 # Liveness re-stamp cadence; far under the stale window so a live job can miss several beats.
 HEARTBEAT_INTERVAL = timedelta(minutes=5)

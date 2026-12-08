@@ -1,3 +1,8 @@
+import os
+import stat
+import subprocess
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -6,14 +11,42 @@ from app.config import Settings
 _REMOTE_DB = "postgresql://u:p@db.railway.internal:5432/db"
 _LOCAL_DB = "postgresql://u:p@localhost:5432/db"
 _DEV_CORS = r"^https?://localhost:\d+$"
-# A deployment: a real secret, secure cookies, a database off the machine.
-_DEPLOYED = {"JWT_SECRET": "a-real-secret", "COOKIE_SECURE": "true", "DATABASE_URL": _REMOTE_DB}
+# A deployment: a real secret, secure cookies, S3 storage, and a database off the machine.
+_DEPLOYED = {
+    "JWT_SECRET": "a-real-secret",
+    "COOKIE_SECURE": "true",
+    "DATABASE_URL": _REMOTE_DB,
+    "STORAGE_BACKEND": "s3",
+    "AWS_REGION": "us-east-1",
+    "S3_BUCKET": "example-bucket",
+}
+_ENTRYPOINT = Path(__file__).resolve().parent.parent / "entrypoint.sh"
 
 
 def _settings(monkeypatch, env: dict[str, str | None]) -> Settings:
-    """``Settings()`` read from ``env`` (``None`` unsets a variable), with no storage variables
-    and a public ``API_URL`` unless ``env`` says otherwise."""
-    for var in ("STORAGE_BACKEND", "AWS_REGION", "S3_BUCKET", "CLOUDFRONT_DOMAIN"):
+    """``Settings()`` read from ``env`` (``None`` unsets a variable), with no storage,
+    email, or proxy overrides and a public ``API_URL`` unless ``env`` says otherwise."""
+    for var in (
+        "STORAGE_BACKEND",
+        "AWS_REGION",
+        "S3_BUCKET",
+        "S3_ENDPOINT_URL",
+        "S3_STAGING_BUCKET",
+        "MEDIA_PUBLIC_HOST",
+        "MEDIA_LEGACY_HOSTS",
+        "CLOUDFRONT_DOMAIN",
+        "EMAIL_PROVIDER",
+        "EMAIL_FROM",
+        "RESEND_API_KEY",
+        "SMTP_HOST",
+        "SMTP_PORT",
+        "SMTP_USERNAME",
+        "SMTP_PASSWORD",
+        "SMTP_USE_TLS",
+        "SMTP_USE_SSL",
+        "TRUSTED_PROXY_HOPS",
+        "CLIENT_IP_HEADER",
+    ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("API_URL", "https://api.vidit.example/api/v1")
     for var, value in env.items():
@@ -83,6 +116,59 @@ def _settings(monkeypatch, env: dict[str, str | None]) -> Settings:
             r"^https://localhost-preview\.vidit\.app$",
             id="custom-localhost-cors-deployed",
         ),
+        pytest.param(
+            {
+                "STORAGE_BACKEND": "s3",
+                "AWS_REGION": "eu-west-1",
+                "S3_BUCKET": "media-bucket",
+                "S3_ENDPOINT_URL": "https://s3.example.com",
+                "S3_STAGING_BUCKET": "staging-bucket",
+                "MEDIA_PUBLIC_HOST": "media.example.com",
+                "CLOUDFRONT_DOMAIN": "legacy.example.com",
+                "MEDIA_LEGACY_HOSTS": "old-a.example.com, OLD-B.example.com",
+            },
+            "effective_media_public_host",
+            "media.example.com",
+            id="media-public-host-beats-cloudfront-alias",
+        ),
+        pytest.param(
+            {"CLOUDFRONT_DOMAIN": "Legacy.Example.Com"},
+            "effective_media_public_host",
+            "legacy.example.com",
+            id="cloudfront-alias-fallback",
+        ),
+        pytest.param(
+            {"MEDIA_LEGACY_HOSTS": " old-a.example.com , , OLD-B.example.com "},
+            "media_legacy_hosts_tuple",
+            ("old-a.example.com", "old-b.example.com"),
+            id="media-legacy-hosts-parsed",
+        ),
+        pytest.param({}, "email_from", "", id="console-email-allows-empty-from"),
+        pytest.param(
+            {"EMAIL_PROVIDER": "resend", "EMAIL_FROM": "noreply@example.com"},
+            "email_provider",
+            "resend",
+            id="resend-with-from",
+        ),
+        pytest.param(
+            {
+                "EMAIL_PROVIDER": "smtp",
+                "SMTP_HOST": "smtp.example.com",
+                "SMTP_PORT": "465",
+                "SMTP_USE_SSL": "true",
+                "EMAIL_FROM": "noreply@example.com",
+            },
+            "smtp_port",
+            465,
+            id="smtp-with-required-fields",
+        ),
+        pytest.param({"TRUSTED_PROXY_HOPS": "0"}, "trusted_proxy_hops", 0, id="zero-proxy-hops"),
+        pytest.param(
+            {"CLIENT_IP_HEADER": "X-Real-IP"},
+            "client_ip_header",
+            "X-Real-IP",
+            id="client-ip-header",
+        ),
     ],
 )
 def test_settings_accept(monkeypatch, env, field, value):
@@ -99,6 +185,71 @@ def test_settings_accept(monkeypatch, env, field, value):
             id="s3-without-bucket",
         ),
         pytest.param({"S3_BUCKET": "example-bucket"}, "S3_BUCKET is set", id="bucket-without-s3"),
+        pytest.param(
+            {**_DEPLOYED, "STORAGE_BACKEND": "local", "S3_BUCKET": None, "AWS_REGION": None},
+            "STORAGE_BACKEND=local is only for local development",
+            id="local-storage-on-remote-db",
+        ),
+        pytest.param(
+            {"COOKIE_SECURE": "true"},
+            "STORAGE_BACKEND=local is only for local development",
+            id="local-storage-with-secure-cookies",
+        ),
+        pytest.param(
+            {
+                "STORAGE_BACKEND": "s3",
+                "AWS_REGION": "us-east-1",
+                "S3_BUCKET": "example-bucket",
+                "S3_ENDPOINT_URL": "s3.example.com",
+            },
+            "S3_ENDPOINT_URL must be an http or https URL",
+            id="invalid-s3-endpoint-url",
+        ),
+        pytest.param(
+            {"MEDIA_PUBLIC_HOST": "https://media.example.com"},
+            "MEDIA_PUBLIC_HOST must be a bare hostname",
+            id="media-public-host-with-scheme",
+        ),
+        pytest.param(
+            {"MEDIA_LEGACY_HOSTS": "ok.example.com,https://bad.example.com"},
+            "MEDIA_LEGACY_HOSTS entries must be bare hostnames",
+            id="media-legacy-host-with-scheme",
+        ),
+        pytest.param(
+            {"EMAIL_PROVIDER": "resend"},
+            "EMAIL_PROVIDER=resend requires non-empty EMAIL_FROM",
+            id="resend-without-email-from",
+        ),
+        pytest.param(
+            {"EMAIL_PROVIDER": "smtp"},
+            "EMAIL_PROVIDER=smtp requires non-empty EMAIL_FROM, SMTP_HOST",
+            id="smtp-without-host-or-from",
+        ),
+        pytest.param(
+            {"EMAIL_PROVIDER": "smtp", "EMAIL_FROM": "noreply@example.com"},
+            "EMAIL_PROVIDER=smtp requires non-empty SMTP_HOST",
+            id="smtp-without-host",
+        ),
+        pytest.param(
+            {"EMAIL_PROVIDER": "smtp", "SMTP_HOST": "smtp.example.com"},
+            "EMAIL_PROVIDER=smtp requires non-empty EMAIL_FROM",
+            id="smtp-without-from",
+        ),
+        pytest.param(
+            {
+                "EMAIL_PROVIDER": "smtp",
+                "SMTP_HOST": "smtp.example.com",
+                "SMTP_PORT": "70000",
+                "EMAIL_FROM": "noreply@example.com",
+            },
+            "SMTP_PORT must be between 1 and 65535",
+            id="smtp-invalid-port",
+        ),
+        pytest.param(
+            {"TRUSTED_PROXY_HOPS": "-1"},
+            "TRUSTED_PROXY_HOPS must be 0 or greater",
+            id="negative-proxy-hops",
+        ),
         pytest.param(
             {"JWT_SECRET": None, "DATABASE_URL": _REMOTE_DB},
             "JWT_SECRET must be set",
@@ -124,3 +275,51 @@ def test_settings_accept(monkeypatch, env, field, value):
 def test_settings_refuse(monkeypatch, env, message):
     with pytest.raises(ValidationError, match=message):
         _settings(monkeypatch, env)
+
+
+@pytest.mark.parametrize(
+    ("extra_env", "expected_flags"),
+    [
+        pytest.param(
+            {},
+            ["--proxy-headers", "--forwarded-allow-ips=*"],
+            id="default-behind-proxy",
+        ),
+        pytest.param(
+            {"UVICORN_FORWARDED_ALLOW_IPS": "127.0.0.1"},
+            ["--proxy-headers", "--forwarded-allow-ips=127.0.0.1"],
+            id="loopback-proxy",
+        ),
+        pytest.param(
+            {"UVICORN_FORWARDED_ALLOW_IPS": "10.0.0.0/8,172.16.0.0/12"},
+            ["--proxy-headers", "--forwarded-allow-ips=10.0.0.0/8,172.16.0.0/12"],
+            id="cidr-proxy-list",
+        ),
+        pytest.param(
+            {"UVICORN_FORWARDED_ALLOW_IPS": ""},
+            ["--no-proxy-headers"],
+            id="empty-disables-proxy-headers",
+        ),
+        pytest.param(
+            {"TRUSTED_PROXY_HOPS": "0"},
+            ["--no-proxy-headers"],
+            id="zero-hops-disables-proxy-headers",
+        ),
+    ],
+)
+def test_entrypoint_uvicorn_proxy_flags(tmp_path: Path, extra_env, expected_flags):
+    stub = tmp_path / "uvicorn"
+    stub.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n", encoding="utf-8")
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+
+    env = {"PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}", **extra_env}
+    proc = subprocess.run(
+        ["/bin/sh", str(_ENTRYPOINT), "api"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    argv = proc.stdout.splitlines()
+    assert argv[:5] == ["app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    assert argv[5:] == expected_flags

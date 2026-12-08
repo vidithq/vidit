@@ -18,6 +18,18 @@ class Settings(BaseSettings):
     storage_backend: Literal["s3", "local"] = "local"
     aws_region: str = ""
     s3_bucket: str = ""
+    # Optional custom S3-compatible endpoint (e.g. https://s3.example.com).
+    # Empty uses boto3's default AWS endpoint for ``aws_region``.
+    s3_endpoint_url: str = ""
+    # Optional separate bucket for temporary archive-import staging objects
+    # (``archive-imports/``). Empty defaults to ``s3_bucket``.
+    s3_staging_bucket: str = ""
+    # Bare hostname serving media over HTTPS (no scheme, no path). Preferred
+    # over ``cloudfront_domain``, which remains as a fallback alias.
+    media_public_host: str = ""
+    # Optional comma-separated bare hostnames accepted alongside
+    # ``media_public_host`` during a media-host transition.
+    media_legacy_hosts: str = ""
     cloudfront_domain: str = ""
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
@@ -53,19 +65,31 @@ class Settings(BaseSettings):
     # Trusted proxy hops in front of the backend. The rate-limit key
     # (``app.ratelimit.rate_limit_key``) picks the ``X-Forwarded-For`` entry at
     # ``-trusted_proxy_hops``: 1 for one reverse proxy in front of the backend,
-    # plus one per extra trusted proxy.
+    # plus one per extra trusted proxy. Set 0 when no reverse proxy sits in
+    # front so ``X-Forwarded-For`` is ignored and ``request.client.host`` is
+    # read directly.
     trusted_proxy_hops: int = 1
+    # Header the edge proxy overwrites with the client IP on every request, for
+    # a proxy that overwrites ``X-Forwarded-For`` instead of appending to it.
+    # Takes precedence over ``trusted_proxy_hops`` when set. Empty: unused.
+    client_ip_header: str = ""
 
     # Transactional email. `console` logs instead of sending; `resend` needs
-    # RESEND_API_KEY and a verified `EMAIL_FROM` domain.
-    email_provider: Literal["console", "resend"] = "console"
+    # RESEND_API_KEY and EMAIL_FROM; `smtp` needs SMTP_HOST and EMAIL_FROM.
+    email_provider: Literal["console", "resend", "smtp"] = "console"
     resend_api_key: str = ""
-    email_from: str = "noreply@vidit.app"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+    email_from: str = ""
     email_from_name: str = "Vidit"
 
     # Notification emails sent in any trailing 24 hours, in total and per
-    # recipient. They share the provider quota (100 a day on the Resend free
-    # tier) with the auth emails, which are sent inline and never counted.
+    # recipient. Auth emails are sent inline and never counted against these
+    # caps, reserving sending quota headroom for them.
     notification_email_daily_cap: int = 50
     notification_email_daily_cap_per_user: int = 10
     # Notification emails one actor's actions queue in any trailing 24 hours,
@@ -145,6 +169,14 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
+    def effective_media_public_host(self) -> str:
+        return (self.media_public_host or self.cloudfront_domain).strip().lower()
+
+    @property
+    def media_legacy_hosts_tuple(self) -> tuple[str, ...]:
+        return tuple(h.strip().lower() for h in self.media_legacy_hosts.split(",") if h.strip())
+
+    @property
     def effective_cors_origin_regex(self) -> str:
         """`cors_origin_regex`, minus the shipped localhost default on a
         non-local deployment. With `allow_credentials=True` that default would
@@ -164,6 +196,13 @@ class Settings(BaseSettings):
     @classmethod
     def _upper_log_level(cls, v: object) -> object:
         return v.upper() if isinstance(v, str) else v
+
+    @field_validator("trusted_proxy_hops", mode="after")
+    @classmethod
+    def _validate_trusted_proxy_hops(cls, v: int) -> int:
+        if v < 0:
+            raise ValueError(f"TRUSTED_PROXY_HOPS must be 0 or greater (got {v})")
+        return v
 
     @field_validator("database_url", mode="after")
     @classmethod
@@ -242,7 +281,40 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _validate_email_config(self) -> "Settings":
+        if self.email_provider == "console":
+            return self
+        missing: list[str] = []
+        if not self.email_from.strip():
+            missing.append("EMAIL_FROM")
+        if self.email_provider == "smtp" and not self.smtp_host.strip():
+            missing.append("SMTP_HOST")
+        if missing:
+            raise ValueError(
+                f"EMAIL_PROVIDER={self.email_provider} requires non-empty {', '.join(missing)}"
+            )
+        if self.email_provider == "smtp" and not (1 <= self.smtp_port <= 65535):
+            raise ValueError(f"SMTP_PORT must be between 1 and 65535 (got {self.smtp_port})")
+        return self
+
+    @model_validator(mode="after")
     def _validate_storage_config(self) -> "Settings":
+        for env_name, raw_host in (
+            ("MEDIA_PUBLIC_HOST", self.media_public_host),
+            ("CLOUDFRONT_DOMAIN", self.cloudfront_domain),
+        ):
+            host = raw_host.strip()
+            if host and ("/" in host or "://" in host):
+                raise ValueError(
+                    f"{env_name} must be a bare hostname without scheme or path (got {raw_host!r})"
+                )
+        for raw_host in self.media_legacy_hosts.split(","):
+            host = raw_host.strip()
+            if host and ("/" in host or "://" in host):
+                raise ValueError(
+                    "MEDIA_LEGACY_HOSTS entries must be bare hostnames without scheme or path "
+                    f"(got {host!r})"
+                )
         if self.storage_backend == "s3":
             missing = [
                 name
@@ -253,11 +325,25 @@ class Settings(BaseSettings):
                 raise ValueError(
                     f"STORAGE_BACKEND=s3 requires non-empty {', '.join(missing).upper()}"
                 )
-        elif self.s3_bucket:
-            raise ValueError(
-                "S3_BUCKET is set but STORAGE_BACKEND is not 's3'; refusing to ship a "
-                "half-configured storage layer. Set STORAGE_BACKEND=s3 or unset S3_BUCKET."
-            )
+            endpoint = self.s3_endpoint_url.strip()
+            if endpoint:
+                parsed = urlparse(endpoint)
+                if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+                    raise ValueError(
+                        "S3_ENDPOINT_URL must be an http or https URL with a hostname "
+                        f"(got {self.s3_endpoint_url!r})"
+                    )
+        else:
+            if not self.database_is_local or self.cookie_secure:
+                raise ValueError(
+                    "STORAGE_BACKEND=local is only for local development; a deployment must "
+                    "set STORAGE_BACKEND=s3 with S3_BUCKET and AWS_REGION."
+                )
+            if self.s3_bucket:
+                raise ValueError(
+                    "S3_BUCKET is set but STORAGE_BACKEND is not 's3'; refusing to ship a "
+                    "half-configured storage layer. Set STORAGE_BACKEND=s3 or unset S3_BUCKET."
+                )
         return self
 
 
