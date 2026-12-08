@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import json
 import re
+import smtplib
 from collections.abc import Callable
 from datetime import UTC, datetime
+from email.message import EmailMessage
 from functools import partial
 from html.parser import HTMLParser
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
@@ -220,11 +223,19 @@ _REAL_CLIENT = httpx.Client
 def _resend(monkeypatch, handler: Callable[[httpx.Request], httpx.Response]) -> None:
     monkeypatch.setattr(settings, "email_provider", "resend")
     monkeypatch.setattr(settings, "resend_api_key", "re_test")
+    monkeypatch.setattr(settings, "email_from", "noreply@vidit.example")
     monkeypatch.setattr(
         email.httpx,
         "Client",
         lambda **kw: _REAL_CLIENT(transport=httpx.MockTransport(handler), **kw),
     )
+
+
+def test_resend_rejects_empty_email_from(monkeypatch):
+    _resend(monkeypatch, lambda _req: httpx.Response(200))
+    monkeypatch.setattr(settings, "email_from", "")
+    with pytest.raises(email.EmailRejectedError, match="EMAIL_FROM"):
+        email.send(BUILDERS["password_reset"]())
 
 
 def test_resend_payload_carries_html_and_headers(monkeypatch):
@@ -265,3 +276,157 @@ def test_send_best_effort_swallows_and_logs_without_the_address(monkeypatch, cap
         email.send_best_effort(message, what="registration confirmation")
     assert "registration confirmation email send failed" in caplog.text
     assert "a@example.com" not in caplog.text
+
+
+def _configure_smtp(
+    monkeypatch,
+    *,
+    host: str = "smtp.example.com",
+    port: int = 587,
+    username: str = "",
+    password: str = "",
+    use_tls: bool = True,
+    use_ssl: bool = False,
+    email_from: str = "noreply@vidit.example",
+) -> None:
+    monkeypatch.setattr(settings, "email_provider", "smtp")
+    monkeypatch.setattr(settings, "smtp_host", host)
+    monkeypatch.setattr(settings, "smtp_port", port)
+    monkeypatch.setattr(settings, "smtp_username", username)
+    monkeypatch.setattr(settings, "smtp_password", password)
+    monkeypatch.setattr(settings, "smtp_use_tls", use_tls)
+    monkeypatch.setattr(settings, "smtp_use_ssl", use_ssl)
+    monkeypatch.setattr(settings, "email_from", email_from)
+
+
+def _mock_smtp_conn() -> MagicMock:
+    conn = MagicMock()
+    conn.__enter__.return_value = conn
+    conn.__exit__.return_value = False
+    conn.send_message.return_value = {}
+    return conn
+
+
+def test_smtp_starttls_sends_multipart_message_with_auth_and_headers(monkeypatch):
+    _configure_smtp(monkeypatch, username="mailer", password="secret", use_tls=True, use_ssl=False)
+    conn = _mock_smtp_conn()
+    smtp_cls = MagicMock(return_value=conn)
+    ssl_cls = MagicMock()
+    monkeypatch.setattr(email.smtplib, "SMTP", smtp_cls)
+    monkeypatch.setattr(email.smtplib, "SMTP_SSL", ssl_cls)
+
+    message = email.one_click_unsubscribe(BUILDERS["new_follower"](), _ONE_CLICK)
+    email.send(message)
+
+    smtp_cls.assert_called_once_with("smtp.example.com", 587, timeout=email._SMTP_TIMEOUT_SECONDS)
+    ssl_cls.assert_not_called()
+    assert conn.ehlo.call_count == 2
+    conn.starttls.assert_called_once()
+    conn.login.assert_called_once_with("mailer", "secret")
+    conn.send_message.assert_called_once()
+
+    sent_msg, kwargs = conn.send_message.call_args.args[0], conn.send_message.call_args.kwargs
+    assert isinstance(sent_msg, EmailMessage)
+    assert kwargs == {"from_addr": "noreply@vidit.example", "to_addrs": [message.to]}
+    assert sent_msg["From"] == "Vidit <noreply@vidit.example>"
+    assert sent_msg["To"] == message.to
+    assert sent_msg["Subject"] == message.subject
+    assert sent_msg["List-Unsubscribe"] == f"<{_ONE_CLICK}>"
+    assert sent_msg["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+
+    plain_part = sent_msg.get_body(preferencelist=("plain",))
+    html_part = sent_msg.get_body(preferencelist=("html",))
+    assert plain_part is not None and plain_part.get_content().strip() == message.text.strip()
+    assert html_part is not None and html_part.get_content().strip() == message.html.strip()
+
+
+def test_smtp_implicit_ssl_skips_starttls_and_auth_when_username_empty(monkeypatch):
+    _configure_smtp(monkeypatch, port=465, username="", password="", use_tls=True, use_ssl=True)
+    conn = _mock_smtp_conn()
+    smtp_cls = MagicMock()
+    ssl_cls = MagicMock(return_value=conn)
+    monkeypatch.setattr(email.smtplib, "SMTP", smtp_cls)
+    monkeypatch.setattr(email.smtplib, "SMTP_SSL", ssl_cls)
+
+    email.send(BUILDERS["password_reset"]())
+
+    ssl_cls.assert_called_once()
+    assert ssl_cls.call_args.args == ("smtp.example.com", 465)
+    assert ssl_cls.call_args.kwargs["timeout"] == email._SMTP_TIMEOUT_SECONDS
+    assert ssl_cls.call_args.kwargs["context"] is not None
+    smtp_cls.assert_not_called()
+    conn.ehlo.assert_called_once()
+    conn.starttls.assert_not_called()
+    conn.login.assert_not_called()
+    conn.send_message.assert_called_once()
+
+
+def test_smtp_plaintext_without_tls_or_ssl(monkeypatch):
+    _configure_smtp(monkeypatch, port=25, use_tls=False, use_ssl=False)
+    conn = _mock_smtp_conn()
+    smtp_cls = MagicMock(return_value=conn)
+    monkeypatch.setattr(email.smtplib, "SMTP", smtp_cls)
+
+    email.send(BUILDERS["password_reset"]())
+
+    smtp_cls.assert_called_once_with("smtp.example.com", 25, timeout=email._SMTP_TIMEOUT_SECONDS)
+    conn.starttls.assert_not_called()
+    conn.login.assert_not_called()
+    conn.send_message.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("overrides", "match"),
+    [
+        pytest.param({"host": ""}, "SMTP_HOST", id="missing-host"),
+        pytest.param({"email_from": ""}, "EMAIL_FROM", id="missing-from"),
+    ],
+)
+def test_smtp_fails_fast_on_missing_config(monkeypatch, overrides, match):
+    _configure_smtp(monkeypatch, **overrides)
+    smtp_cls = MagicMock()
+    monkeypatch.setattr(email.smtplib, "SMTP", smtp_cls)
+
+    with pytest.raises(email.EmailRejectedError, match=match):
+        email.send(BUILDERS["password_reset"]())
+    smtp_cls.assert_not_called()
+
+
+def test_smtp_refusals_raise_rejected_without_leaking_recipient(monkeypatch):
+    _configure_smtp(monkeypatch)
+    recipient = "secret-user@example.com"
+    message = email.password_reset_email(to=recipient, link=f"{BASE}/reset")
+
+    conn = _mock_smtp_conn()
+    conn.send_message.side_effect = smtplib.SMTPRecipientsRefused(
+        {recipient: (550, b"5.1.1 User unknown")}
+    )
+    monkeypatch.setattr(email.smtplib, "SMTP", MagicMock(return_value=conn))
+    with pytest.raises(email.EmailRejectedError) as refused:
+        email.send(message)
+    assert recipient not in str(refused.value)
+
+    conn = _mock_smtp_conn()
+    conn.login.side_effect = smtplib.SMTPAuthenticationError(535, b"Invalid credentials")
+    monkeypatch.setattr(settings, "smtp_username", "mailer")
+    monkeypatch.setattr(email.smtplib, "SMTP", MagicMock(return_value=conn))
+    with pytest.raises(email.EmailRejectedError, match="535"):
+        email.send(message)
+
+    conn = _mock_smtp_conn()
+    conn.starttls.side_effect = smtplib.SMTPNotSupportedError("STARTTLS extension not supported")
+    monkeypatch.setattr(settings, "smtp_username", "")
+    monkeypatch.setattr(email.smtplib, "SMTP", MagicMock(return_value=conn))
+    with pytest.raises(email.EmailRejectedError):
+        email.send(message)
+
+
+def test_smtp_transport_errors_are_not_rejections(monkeypatch):
+    _configure_smtp(monkeypatch)
+    for exc in (TimeoutError("timed out"), smtplib.SMTPServerDisconnected("bye")):
+        conn = _mock_smtp_conn()
+        conn.send_message.side_effect = exc
+        monkeypatch.setattr(email.smtplib, "SMTP", MagicMock(return_value=conn))
+        with pytest.raises(email.EmailSendError) as caught:
+            email.send(BUILDERS["password_reset"]())
+        assert not isinstance(caught.value, email.EmailRejectedError)

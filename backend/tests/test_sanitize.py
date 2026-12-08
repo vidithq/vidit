@@ -16,7 +16,10 @@ from app.services.sanitize import (
 @pytest.fixture
 def dev_media(monkeypatch):
     """The local-storage dev shape: no CDN, so any https image passes."""
+    monkeypatch.setattr(settings, "media_public_host", "")
+    monkeypatch.setattr(settings, "media_legacy_hosts", "")
     monkeypatch.setattr(settings, "cloudfront_domain", "")
+    monkeypatch.setattr(settings, "s3_endpoint_url", "")
     monkeypatch.setattr(settings, "storage_backend", "local")
 
 
@@ -224,13 +227,55 @@ def test_local_storage_url_passes_in_dev(dev_media):
 
 
 def test_image_src_pinned_to_s3_bucket_when_no_cdn(monkeypatch):
+    monkeypatch.setattr(settings, "media_public_host", "")
+    monkeypatch.setattr(settings, "media_legacy_hosts", "")
     monkeypatch.setattr(settings, "cloudfront_domain", "")
+    monkeypatch.setattr(settings, "s3_endpoint_url", "")
     monkeypatch.setattr(settings, "storage_backend", "s3")
     monkeypatch.setattr(settings, "s3_bucket", "example-bucket")
     monkeypatch.setattr(settings, "aws_region", "us-east-1")
     bucket = '<img src="https://example-bucket.s3.us-east-1.amazonaws.com/proof/a.png">'
     html = bucket + '<img src="https://attacker.example/pixel.gif">'
     assert sanitize_html(html) == bucket
+
+
+def test_image_src_accepts_media_public_host_and_legacy_hosts(monkeypatch):
+    monkeypatch.setattr(settings, "media_public_host", "media.example.com")
+    monkeypatch.setattr(settings, "cloudfront_domain", "replaced.example.com")
+    monkeypatch.setattr(settings, "media_legacy_hosts", "old-a.example.com, old-b.example.com")
+    html = (
+        '<img src="https://media.example.com/proof/a.png">'
+        '<img src="https://old-a.example.com/proof/b.png">'
+        '<img src="https://old-b.example.com/proof/c.png">'
+        '<img src="https://replaced.example.com/proof/d.png">'
+        '<img src="https://attacker.example/pixel.gif">'
+    )
+    assert sanitize_html(html) == (
+        '<img src="https://media.example.com/proof/a.png">'
+        '<img src="https://old-a.example.com/proof/b.png">'
+        '<img src="https://old-b.example.com/proof/c.png">'
+    )
+
+
+def test_image_src_pinned_to_custom_s3_endpoint_bucket(monkeypatch):
+    monkeypatch.setattr(settings, "media_public_host", "")
+    monkeypatch.setattr(settings, "cloudfront_domain", "")
+    monkeypatch.setattr(settings, "media_legacy_hosts", "legacy.example.com")
+    monkeypatch.setattr(settings, "storage_backend", "s3")
+    monkeypatch.setattr(settings, "s3_bucket", "vidit-media")
+    monkeypatch.setattr(settings, "aws_region", "eu-west-1")
+    monkeypatch.setattr(settings, "s3_endpoint_url", "https://s3.example.com")
+    allowed = (
+        '<img src="https://s3.example.com/vidit-media/proof/a.png">'
+        '<img src="https://legacy.example.com/proof/b.png">'
+    )
+    blocked = (
+        '<img src="https://s3.example.com/other-bucket/pixel.gif">'
+        '<img src="https://s3.example.com/vidit-media/../other-bucket/pixel.gif">'
+        '<img src="https://vidit-media.s3.eu-west-1.amazonaws.com/proof/a.png">'
+        '<img src="https://attacker.example/pixel.gif">'
+    )
+    assert sanitize_html(allowed + blocked) == allowed
 
 
 def test_placeholder_src_is_dropped():

@@ -10,19 +10,27 @@ role="${1:-api}"
 
 case "$role" in
     api)
-        # The proxy-headers flags make uvicorn read the scheme and client
-        # host from the forwarded headers, so absolute URLs in emails are
-        # https. Without them every request carries the edge proxy's IP and
-        # the per-IP rate limits collapse into one shared bucket.
+        # Proxy headers let uvicorn read the request scheme from
+        # X-Forwarded-Proto behind a reverse proxy. Scope trust with
+        # UVICORN_FORWARDED_ALLOW_IPS (for example 127.0.0.1 or the proxy
+        # subnet CIDR). Setting UVICORN_FORWARDED_ALLOW_IPS empty, or setting
+        # TRUSTED_PROXY_HOPS=0 without UVICORN_FORWARDED_ALLOW_IPS, disables
+        # proxy header processing completely so a directly exposed API ignores
+        # client-sent forwarded headers.
         #
-        # The edge proxy appends to X-Forwarded-For, and uvicorn takes the
-        # left-most entry, which the client controls. Nothing that needs the
-        # real client IP (rate limits) may read request.client.host: it goes
-        # through app.ratelimit._client_ip, which takes the right-most entry
-        # the trusted proxy wrote. Set TRUSTED_PROXY_HOPS when a second
-        # trusted proxy sits in front.
-        exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" \
-            --proxy-headers --forwarded-allow-ips='*'
+        # When behind a proxy, rate limits route through
+        # app.ratelimit._client_ip (CLIENT_IP_HEADER when set, otherwise the
+        # right-most trusted X-Forwarded-For hop).
+        if [ -n "${UVICORN_FORWARDED_ALLOW_IPS+x}" ] && [ -z "$UVICORN_FORWARDED_ALLOW_IPS" ]; then
+            exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" \
+                --no-proxy-headers
+        elif [ "${TRUSTED_PROXY_HOPS:-1}" = "0" ] && [ -z "${UVICORN_FORWARDED_ALLOW_IPS+x}" ]; then
+            exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" \
+                --no-proxy-headers
+        else
+            exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" \
+                --proxy-headers --forwarded-allow-ips="${UVICORN_FORWARDED_ALLOW_IPS:-*}"
+        fi
         ;;
     migrate)
         exec alembic upgrade head

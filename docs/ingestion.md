@@ -341,7 +341,7 @@ An X "Download your data" `.zip` export provides full reply edges and local medi
 
 ## Archive import worker
 
-1. **Direct S3 staging:** Browser strips the zip to the allowlist, requests a 15-minute presigned POST via `POST /events/import-archive/presign` (`archive-imports/<user_id>/<uuid>.zip`), and uploads directly to storage.
+1. **Direct S3 staging:** Browser strips the zip to the allowlist, requests a 15-minute presigned POST via `POST /events/import-archive/presign` (`archive-imports/<user_id>/<uuid>.zip`), and uploads directly to storage (`S3_STAGING_BUCKET` when set, otherwise `S3_BUCKET`).
 2. **Enqueue and polling:** `POST /events/import-archive` verifies ownership, presence, and size via `HEAD`, then inserts a `queued` `archive_import_jobs` row (one per key). The UI polls `GET /events/import-archive/{job_id}`; progress commits every 10 detections (`PROGRESS_EVERY`).
 3. **Dedicated thread:** [`services/worker.py`](../backend/app/services/worker.py) runs archive imports on a dedicated daemon thread (`archive-import-worker`) with its own `SessionLocal()` session so multi-minute backfills never stall the fast-queue loop (`notification_deliveries`, `bot_mentions`, daily catch-up, hourly reapers). `IMPORT_WORKER_ONCE=1` runs one synchronous pass over all queues.
 4. **Claiming and heartbeat:** [`archive_jobs.claim_next`](../backend/app/services/archive_jobs.py) calls [`row_locks.claim_retryable_job`](../backend/app/services/row_locks.py) (`FOR UPDATE SKIP LOCKED`, 30 min stale window, 3 attempts). A heartbeat thread re-stamps `started_at` every 5 minutes on a short-lived session; dead-worker reclaims stay idempotent via [re-import](#re-import) matching.

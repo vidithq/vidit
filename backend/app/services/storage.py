@@ -90,6 +90,10 @@ LOCAL_STORAGE_URL_PREFIX = f"{LOCAL_DEV_BASE_URL}{LOCAL_STORAGE_MOUNT_PATH}"
 # Dev/CI stand-in for the S3 POST-policy target (``main.py``, local backend only).
 DEV_STAGING_UPLOAD_PATH = "/dev/staging-upload"
 
+# Prefix for temporary archive-import staging zips, routed to ``S3_STAGING_BUCKET``
+# when configured so staging objects can live outside an Object-Locked media bucket.
+STAGING_KEY_PREFIX = "archive-imports/"
+
 
 class PresignedUpload(NamedTuple):
     """Browser direct upload: POST a multipart form to ``url`` with every
@@ -225,6 +229,11 @@ class S3Storage:
         cloudfront_domain: str = "",
         aws_access_key_id: str = "",
         aws_secret_access_key: str = "",
+        *,
+        endpoint_url: str = "",
+        staging_bucket: str = "",
+        media_public_host: str = "",
+        media_legacy_hosts: tuple[str, ...] = (),
     ) -> None:
         if not bucket or not region:
             raise RuntimeError(
@@ -232,17 +241,33 @@ class S3Storage:
             )
         self.bucket = bucket
         self.region = region
-        self.cloudfront_domain = cloudfront_domain
+        self.endpoint_url = endpoint_url.strip().rstrip("/")
+        self.staging_bucket = staging_bucket.strip() or bucket
+        self.media_public_host = (media_public_host or cloudfront_domain).strip().lower()
+        self.media_legacy_hosts = tuple(h.strip().lower() for h in media_legacy_hosts if h.strip())
         client_kwargs: dict[str, str] = {"region_name": region}
+        if self.endpoint_url:
+            client_kwargs["endpoint_url"] = self.endpoint_url
         if aws_access_key_id and aws_secret_access_key:
             client_kwargs["aws_access_key_id"] = aws_access_key_id
             client_kwargs["aws_secret_access_key"] = aws_secret_access_key
         self.client = boto3.client("s3", **client_kwargs)
 
+    def _bucket_for_key(self, key: str) -> str:
+        if key.startswith(STAGING_KEY_PREFIX):
+            return self.staging_bucket
+        return self.bucket
+
+    def _endpoint_bucket_prefix(self) -> str:
+        if self.endpoint_url:
+            return f"{self.endpoint_url}/{self.bucket}/"
+        return f"https://{self.bucket}.s3.{self.region}.amazonaws.com/"
+
     def put(self, body: bytes | BinaryIO, key: str, content_type: str) -> None:
+        bucket = self._bucket_for_key(key)
         if isinstance(body, bytes):
             self.client.put_object(
-                Bucket=self.bucket,
+                Bucket=bucket,
                 Key=key,
                 Body=body,
                 ContentType=content_type,
@@ -250,18 +275,20 @@ class S3Storage:
             return
         # Streamed: buffering a whole video per upload would OOM the single worker.
         extra_args = {"ContentType": content_type} if content_type else {}
-        self.client.upload_fileobj(body, self.bucket, key, ExtraArgs=extra_args)
+        self.client.upload_fileobj(body, bucket, key, ExtraArgs=extra_args)
 
     def public_url(self, key: str) -> str:
-        if self.cloudfront_domain:
-            return f"https://{self.cloudfront_domain}/{key}"
-        return f"https://{self.bucket}.s3.{self.region}.amazonaws.com/{key}"
+        if self.media_public_host:
+            return f"https://{self.media_public_host}/{key}"
+        return f"{self._endpoint_bucket_prefix()}{key}"
 
     def key_from_url(self, url: str) -> str | None:
-        candidates = []
-        if self.cloudfront_domain:
-            candidates.append(f"https://{self.cloudfront_domain}/")
-        candidates.append(f"https://{self.bucket}.s3.{self.region}.amazonaws.com/")
+        candidates: list[str] = []
+        if self.media_public_host:
+            candidates.append(f"https://{self.media_public_host}/")
+        for host in self.media_legacy_hosts:
+            candidates.append(f"https://{host}/")
+        candidates.append(self._endpoint_bucket_prefix())
         for prefix in candidates:
             if url.startswith(prefix):
                 return url[len(prefix) :]
@@ -272,27 +299,31 @@ class S3Storage:
         # ``Errors[]`` without raising; aggregate and raise once.
         if not keys:
             return
+        by_bucket: dict[str, list[str]] = {}
+        for key in keys:
+            by_bucket.setdefault(self._bucket_for_key(key), []).append(key)
         all_errors: dict[str, str] = {}
-        for i in range(0, len(keys), 1000):
-            chunk = keys[i : i + 1000]
-            response = self.client.delete_objects(
-                Bucket=self.bucket,
-                Delete={"Objects": [{"Key": k} for k in chunk]},
-            )
-            for err in response.get("Errors", []):
-                key = err.get("Key", "<unknown>")
-                code = err.get("Code", "Unknown")
-                msg = err.get("Message", "")
-                all_errors[key] = f"{code}: {msg}".strip(": ")
+        for bucket, bucket_keys in by_bucket.items():
+            for i in range(0, len(bucket_keys), 1000):
+                chunk = bucket_keys[i : i + 1000]
+                response = self.client.delete_objects(
+                    Bucket=bucket,
+                    Delete={"Objects": [{"Key": k} for k in chunk]},
+                )
+                for err in response.get("Errors", []):
+                    key = err.get("Key", "<unknown>")
+                    code = err.get("Code", "Unknown")
+                    msg = err.get("Message", "")
+                    all_errors[key] = f"{code}: {msg}".strip(": ")
         if all_errors:
             raise StorageDeleteError(all_errors)
 
     def get_to_path(self, key: str, dest: Path) -> None:
         """Stream the object to ``dest``; staged zips (4 GB guard) cannot be buffered."""
-        self.client.download_file(self.bucket, key, str(dest))
+        self.client.download_file(self._bucket_for_key(key), key, str(dest))
 
     def iter_chunks(self, key: str, chunk_size: int = 64 * 1024) -> Iterator[bytes]:
-        response = self.client.get_object(Bucket=self.bucket, Key=key)
+        response = self.client.get_object(Bucket=self._bucket_for_key(key), Key=key)
         body = response["Body"]
         try:
             yield from body.iter_chunks(chunk_size=chunk_size)
@@ -307,7 +338,7 @@ class S3Storage:
         Conditions pin the key and content type; the 15 minute expiry bounds the grant.
         """
         post = self.client.generate_presigned_post(
-            Bucket=self.bucket,
+            Bucket=self.staging_bucket,
             Key=key,
             Fields={"Content-Type": content_type},
             Conditions=[
@@ -325,7 +356,7 @@ class S3Storage:
         Other errors propagate so an outage is not read as an absent object.
         """
         try:
-            response = self.client.head_object(Bucket=self.bucket, Key=key)
+            response = self.client.head_object(Bucket=self._bucket_for_key(key), Key=key)
         except ClientError as exc:
             status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
             # 403 is a miss too: without s3:ListBucket, S3 answers HEAD on a
@@ -342,7 +373,10 @@ def _build_storage(
     local_storage_dir: str,
     s3_bucket: str,
     aws_region: str,
-    cloudfront_domain: str,
+    media_public_host: str,
+    media_legacy_hosts: tuple[str, ...],
+    s3_endpoint_url: str,
+    s3_staging_bucket: str,
     aws_access_key_id: str,
     aws_secret_access_key: str,
 ) -> Storage:
@@ -350,9 +384,12 @@ def _build_storage(
         return S3Storage(
             bucket=s3_bucket,
             region=aws_region,
-            cloudfront_domain=cloudfront_domain,
             aws_access_key_id=aws_access_key_id,
             aws_secret_access_key=aws_secret_access_key,
+            endpoint_url=s3_endpoint_url,
+            staging_bucket=s3_staging_bucket,
+            media_public_host=media_public_host,
+            media_legacy_hosts=media_legacy_hosts,
         )
     return LocalStorage(local_storage_dir)
 
@@ -363,7 +400,10 @@ def get_storage() -> Storage:
         settings.local_storage_dir,
         settings.s3_bucket,
         settings.aws_region,
-        settings.cloudfront_domain,
+        settings.effective_media_public_host,
+        settings.media_legacy_hosts_tuple,
+        settings.s3_endpoint_url,
+        settings.s3_staging_bucket,
         settings.aws_access_key_id,
         settings.aws_secret_access_key,
     )

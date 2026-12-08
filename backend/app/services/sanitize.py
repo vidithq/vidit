@@ -8,7 +8,7 @@ other.
 import re
 from html import escape as html_escape
 from html.parser import HTMLParser
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 
 import nh3
 
@@ -79,6 +79,20 @@ _BARE_LINK = re.compile(r"<a>(.*?)</a>", re.DOTALL)
 _OBJECT_REPLACEMENT = "\ufffc"
 
 
+def _matches_s3_endpoint(parsed: ParseResult, endpoint_url: str, bucket: str) -> bool:
+    endpoint = urlparse(endpoint_url)
+    if endpoint.scheme.lower() != "https" or not endpoint.hostname:
+        return False
+    if (parsed.hostname or "").lower() != endpoint.hostname.lower():
+        return False
+    if parsed.port != endpoint.port:
+        return False
+    prefix = f"{endpoint.path.rstrip('/')}/{bucket}/"
+    if not parsed.path.startswith(prefix):
+        return False
+    return ".." not in parsed.path[len(prefix) :].split("/")
+
+
 def _safe_image_src(value: str) -> str | None:
     """The src if it is relative or on the configured media host, else ``None``.
 
@@ -93,24 +107,32 @@ def _safe_image_src(value: str) -> str | None:
         return None
     if value.startswith("/"):
         return value
-    cdn = settings.cloudfront_domain.strip().lower()
+    primary_host = settings.effective_media_public_host
+    legacy_hosts = settings.media_legacy_hosts_tuple
+    allowed_hosts = frozenset(h for h in (primary_host, *legacy_hosts) if h)
     if (
-        not cdn
+        not allowed_hosts
         and settings.storage_backend == "local"
         and value.startswith(LOCAL_STORAGE_URL_PREFIX + "/")
     ):
         return value
     parsed = urlparse(value)
-    scheme = parsed.scheme.lower()
-    if scheme != "https":
+    if parsed.scheme.lower() != "https":
         return None
     host = (parsed.hostname or "").lower()
-    if cdn:
-        return value if host == cdn else None
+    if primary_host:
+        return value if host in allowed_hosts else None
     if settings.storage_backend == "s3":
+        if host in legacy_hosts:
+            return value
+        endpoint_url = settings.s3_endpoint_url.strip()
+        if endpoint_url:
+            return value if _matches_s3_endpoint(parsed, endpoint_url, settings.s3_bucket) else None
         # Pin to the endpoint ``storage.S3Storage.public_url`` mints.
         s3_host = f"{settings.s3_bucket}.s3.{settings.aws_region}.amazonaws.com".lower()
         return value if host == s3_host else None
+    if legacy_hosts:
+        return value if host in legacy_hosts else None
     return value
 
 
