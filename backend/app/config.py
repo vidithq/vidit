@@ -207,7 +207,7 @@ class Settings(BaseSettings):
     @field_validator("database_url", mode="after")
     @classmethod
     def _normalize_postgres_scheme(cls, v: str) -> str:
-        # Railway / Heroku inject postgres://; SQLAlchemy 2 needs postgresql://.
+        # Hosted Postgres providers sometimes inject postgres://; SQLAlchemy 2 needs postgresql://.
         if v.startswith("postgres://"):
             return "postgresql://" + v.removeprefix("postgres://")
         return v

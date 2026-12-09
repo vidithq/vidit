@@ -86,7 +86,7 @@ export function proxy(request: NextRequest) {
 
   // 1. Host redirect, outside development only (a dev server on a LAN address would bounce).
   // Collapse every non-canonical alias (www, per-deploy URLs, the project alias) onto the apex.
-  // www is deliberately not exempt: Vercel serves it with a 200 and a page loaded there dies on
+  // www is deliberately not exempt: if an edge proxy serves it with a 200, a page loaded there fails
   // the API's CORS allowlist, so this owns the 308. `localhost` is exempt, so a local
   // `next start` (the e2e suite's server) serves this build instead of the live site. Strip an
   // optional `:port` first, or `Host: vidit.app:443` would redirect-loop.

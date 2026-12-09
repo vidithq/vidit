@@ -66,10 +66,10 @@ def test_s3_storage_public_url_uses_cloudfront_when_set(s3_setup):
     backend = S3Storage(
         bucket=BUCKET,
         region=REGION,
-        cloudfront_domain="d123abc.cloudfront.net",
+        cloudfront_domain="cdn.example.com",
     )
 
-    assert backend.public_url("uploads/x/y.jpg") == "https://d123abc.cloudfront.net/uploads/x/y.jpg"
+    assert backend.public_url("uploads/x/y.jpg") == "https://cdn.example.com/uploads/x/y.jpg"
 
 
 def test_s3_storage_public_url_falls_back_to_s3_domain(s3_setup):

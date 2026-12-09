@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from app.config import Settings
 
-_REMOTE_DB = "postgresql://u:p@db.railway.internal:5432/db"
+_REMOTE_DB = "postgresql://u:p@db.example.internal:5432/db"
 _LOCAL_DB = "postgresql://u:p@localhost:5432/db"
 _DEV_CORS = r"^https?://localhost:\d+$"
 # A deployment: a real secret, secure cookies, S3 storage, and a database off the machine.
