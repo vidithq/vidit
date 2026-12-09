@@ -16,7 +16,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base, CreatedAt, literal_check
 
 NotificationKind = Literal[
-    "request_fulfilled",
     "new_follower",
     "co_geolocator_invite",
     "co_geolocator_removed",
@@ -33,7 +32,6 @@ NotificationKind = Literal[
 ]
 
 NOTIFICATION_KINDS: dict[NotificationKind, bool] = {
-    "request_fulfilled": True,
     "new_follower": False,
     "co_geolocator_invite": True,
     "co_geolocator_removed": False,
@@ -51,7 +49,6 @@ NOTIFICATION_KINDS: dict[NotificationKind, bool] = {
 assert set(NOTIFICATION_KINDS) == set(get_args(NotificationKind))
 
 NOTIFICATION_KIND_LABELS: dict[NotificationKind, str] = {
-    "request_fulfilled": "Request fulfilled",
     "new_follower": "New follower",
     "co_geolocator_invite": "Geolocator invitation",
     "co_geolocator_removed": "Credit removed",

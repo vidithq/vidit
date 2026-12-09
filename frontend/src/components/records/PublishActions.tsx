@@ -18,9 +18,6 @@ const ARMED_LABEL = "Confirm";
 export const PUBLISH_CONFIRM =
   "Click again to publish. The geolocation becomes public at version 1; later changes become versions.";
 
-export const REQUEST_CONFIRM =
-  "Click again to publish. The request becomes public, open for anyone to geolocate.";
-
 export const PUBLISHING_LABEL = "Publishing…";
 
 export function usePublishAction({
@@ -100,25 +97,9 @@ export function publishEventButton(
   };
 }
 
-export function requestWriteButton(
-  { action, busy, missing }: ButtonWrite,
-  label: string,
-): PublishButton {
-  return {
-    action,
-    busy,
-    missing,
-    label,
-    busyLabel: PUBLISHING_LABEL,
-    variant: "secondary",
-    icon: "publish",
-  };
-}
-
 export function PublishActions({
   buttons,
   help,
-  helpFromSm = false,
   beforeButtons,
   trailing,
   error,
@@ -126,7 +107,6 @@ export function PublishActions({
 }: {
   buttons: PublishButton[];
   help?: Concept;
-  helpFromSm?: boolean;
   beforeButtons?: ReactNode;
   trailing?: ReactNode;
   error?: ReadableError | string | null;
@@ -189,7 +169,7 @@ export function PublishActions({
           );
         })}
         {help && (
-          <span className={cn("flex", helpFromSm && "max-sm:hidden", !trailing && "max-sm:pr-2")}>
+          <span className={cn("flex", !trailing && "max-sm:pr-2")}>
             <FieldHelp concept={help} />
           </span>
         )}

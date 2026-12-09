@@ -29,7 +29,6 @@ import {
   Search,
   Info,
   LogIn,
-  Megaphone,
   Swords,
   ChevronLeft,
   ChevronRight,
@@ -74,10 +73,10 @@ interface NavItem {
   activeFor?: (pathname: string) => boolean;
 }
 
-// Order: Map, Submit, Requests, Assist (when enabled), Feed, Search, About (public/meta plus the
-// guides hub) last. The bot guide is reached from About and X itself. Home has no slot (the logo
-// links it). Submit, Requests, Assist and Feed carry `auth: true` and hide signed-out. Profile,
-// Notifications, Settings, Sign-in and Sign-out are the identity block at the bottom.
+// Order: Map, Submit, Assist (when enabled), Feed, Search, About (public/meta plus the guides
+// hub) last. The bot guide is reached from About and X itself. Home has no slot (the logo links
+// it). Submit, Assist and Feed carry `auth: true` and hide signed-out. Profile, Notifications,
+// Settings, Sign-in and Sign-out are the identity block at the bottom.
 const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     href: "/map",
@@ -87,13 +86,6 @@ const NAV_ITEMS: ReadonlyArray<NavItem> = [
     activeFor: (p) => p === "/map" || /^\/events\/[^/]+$/.test(p),
   },
   { href: "/submit", icon: Plus, label: "Submit", auth: true },
-  {
-    href: "/requests",
-    icon: Megaphone,
-    label: "Requests",
-    auth: true,
-    activeFor: (p) => p === "/requests" || p.startsWith("/requests/"),
-  },
   {
     href: "/assist",
     icon: Crosshair,

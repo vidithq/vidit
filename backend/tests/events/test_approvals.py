@@ -77,13 +77,6 @@ def test_an_analyst_approves_and_the_owner_is_notified(db, author, second_user):
     assert notification_rows(db, author) == [("approval_received", second_user.id, geo.id)]
 
 
-def test_the_analyst_who_requested_a_fulfilled_event_may_approve_it(db, author, second_user):
-    geo = published_geo(db, author)
-    geo.requested_by_id = second_user.id
-    db.commit()
-    assert approve(geo, second_user).status_code == 201
-
-
 def test_geolocators_cannot_approve(db, author, second_user):
     geo = published_geo(db, author)
     db.add(

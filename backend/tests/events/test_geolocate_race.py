@@ -1,4 +1,4 @@
-"""HTTP-level concurrency on the publish of a request.
+"""HTTP-level concurrency on publishing a detection.
 
 ``services/events.publish_version`` takes the row lock first, then compares the posted
 ``version_no`` with the re-read row, so the loser reads the post-lock version 1 and
@@ -17,15 +17,14 @@ from __future__ import annotations
 import threading
 import time
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, text
 
 from app.database import LOCK_TIMEOUT_MS, engine
 from app.main import app
 from app.models.event import (
+    STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
     EventGeolocator,
 )
@@ -33,14 +32,10 @@ from app.models.user import User
 from app.services.auth import create_access_token
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
 from app.services.events import form as events_form
-from tests._fixtures import run_in_threads
+from tests._fixtures import DETECTION_URL, make_detection, run_in_threads
 from tests.conftest import TEST_CSRF_TOKEN, login_as
 from tests.events._helpers import (
-    REQUEST_POST_URL as _POST_URL,
-)
-from tests.events._helpers import (
     client,
-    make_request,
     source_spec,
     sources_field,
     staged_proof,
@@ -54,14 +49,9 @@ _WAIT_S = 30
 _PROBE_S = LOCK_TIMEOUT_MS / 1000 / 2
 
 
-@pytest.fixture
-def third_user(make_user):
-    return make_user("race")
-
-
-def _fulfilment_body(conflict, request: Event, fulfiller: User, *, title: str) -> dict[str, object]:
-    """The fulfilment JSON body, keeping the requester's source by ``id`` with its file."""
-    [source] = request.sources
+def _publish_body(conflict, detection: Event, publisher: User, *, title: str) -> dict[str, object]:
+    """The publish JSON body, keeping the detection's source by ``id`` with its file."""
+    [source] = detection.sources
     return {
         "title": title,
         "lat": 48.5,
@@ -69,32 +59,32 @@ def _fulfilment_body(conflict, request: Event, fulfiller: User, *, title: str) -
         "occurred_date": "2026-05-01",
         "version_no": 0,
         "conflict_ids": [str(conflict.id)],
-        "proof": staged_proof(fulfiller),
+        "proof": staged_proof(publisher),
         "sources": sources_field(
             source_spec(
-                _POST_URL, id=str(source.id), media_id=str(source.media.id), capture_device=None
+                DETECTION_URL, id=str(source.id), media_id=str(source.media.id), capture_device=None
             )
         ),
     }
 
 
-def test_concurrent_geolocate_exactly_one_wins(db, author, second_user, third_user, conflict):
-    """Two analysts fulfil one open request at once: exactly one 200, the other a clean
+def test_concurrent_geolocate_exactly_one_wins(db, author, conflict):
+    """Two concurrent publishes of one detection: exactly one 200, the other a clean
     ``409 version_mismatch``, never a 500 or two winners."""
-    request = make_request(db, author=author, title="Race target")
-    request_id = request.id
-    body_second = _fulfilment_body(conflict, request, second_user, title="Fulfilled by second_user")
-    body_third = _fulfilment_body(conflict, request, third_user, title="Fulfilled by third_user")
+    detection = make_detection(db, author=author, title="Race target", with_media=True)
+    event_id = detection.id
+    body_one = _publish_body(conflict, detection, author, title="Published first")
+    body_two = _publish_body(conflict, detection, author, title="Published second")
 
     statuses: list[int] = []
     bodies: list[dict] = []
 
-    def worker(barrier, fulfiller, payload: dict[str, object]) -> None:
+    def worker(barrier, payload: dict[str, object]) -> None:
         c = TestClient(app)
-        headers = login_as(c, fulfiller)
+        headers = login_as(c, author)
         barrier.wait(timeout=2)
         response = c.post(
-            f"/api/v1/events/{request_id}/versions",
+            f"/api/v1/events/{event_id}/versions",
             headers=headers,
             json=payload,
         )
@@ -102,34 +92,33 @@ def test_concurrent_geolocate_exactly_one_wins(db, author, second_user, third_us
         bodies.append(response.json())
 
     errors = run_in_threads(
-        lambda barrier: worker(barrier, second_user, body_second),
-        lambda barrier: worker(barrier, third_user, body_third),
+        lambda barrier: worker(barrier, body_one),
+        lambda barrier: worker(barrier, body_two),
         timeout=10,
     )
     assert errors == []
 
     winners = [s for s in statuses if s == 200]
     losers = [s for s in statuses if s == 409]
-    assert len(winners) == 1, f"exactly one geolocate must succeed; got {statuses}"
+    assert len(winners) == 1, f"exactly one publish must succeed; got {statuses}"
     assert len(losers) == 1, f"the loser must see a clean 409; got {statuses}"
     loser_body = bodies[statuses.index(409)]
     assert loser_body["detail"]["code"] == "version_mismatch"
 
-    # Moved exactly once: geolocated, owned by the winner.
+    # Moved exactly once: geolocated, owned by author.
     db.expire_all()
-    row = db.query(Event).filter(Event.id == request_id).one()
+    row = db.query(Event).filter(Event.id == event_id).one()
     assert row.status == STATUS_GEOLOCATED
-    assert row.owner_id in (second_user.id, third_user.id)
-    assert row.requested_by_id == author.id  # the original poster, untouched
+    assert row.owner_id == author.id
 
     # Exactly one credit row: the loser left no trace.
-    credit = db.query(EventGeolocator).filter(EventGeolocator.event_id == request_id).all()
+    credit = db.query(EventGeolocator).filter(EventGeolocator.event_id == event_id).all()
     assert len(credit) == 1
-    assert credit[0].user_id == row.owner_id
+    assert credit[0].user_id == author.id
 
 
 def _session_headers(user: User) -> dict[str, str]:
-    """``login_as`` for a client two users share: the cookies ride on the request."""
+    """``login_as`` for a client two requests share: the cookies ride on the request."""
     cookies = f"{SESSION_COOKIE}={create_access_token(user)}; {CSRF_COOKIE}={TEST_CSRF_TOKEN}"
     return {"Cookie": cookies, CSRF_HEADER: TEST_CSRF_TOKEN}
 
@@ -152,17 +141,15 @@ def _lock_waiter_appears(db) -> bool:
     return False
 
 
-def test_a_writer_queued_on_the_row_lock_leaves_the_loop_serving(
-    db, author, second_user, third_user, conflict, monkeypatch
-):
-    """Both geolocates share one event loop, as in production. The waiter's lock wait
+def test_a_writer_queued_on_the_row_lock_leaves_the_loop_serving(db, author, conflict, monkeypatch):
+    """Both writes share one event loop, as in production. The waiter's lock wait
     must block only its own worker thread: the loop keeps answering ``/health`` while
     the holder resumes and commits, and the waiter loses on ``version_mismatch``. With a
     handler back on the loop, the stall lasts until ``lock_timeout``."""
-    request = make_request(db, author=author, title="Race target")
-    request_id = request.id
-    holder_body = _fulfilment_body(conflict, request, second_user, title="By holder")
-    waiter_body = _fulfilment_body(conflict, request, third_user, title="By waiter")
+    detection = make_detection(db, author=author, title="Race target", with_media=True)
+    event_id = detection.id
+    holder_body = _publish_body(conflict, detection, author, title="By holder")
+    waiter_body = _publish_body(conflict, detection, author, title="By waiter")
 
     holding = threading.Event()
     release = threading.Event()
@@ -199,20 +186,20 @@ def test_a_writer_queued_on_the_row_lock_leaves_the_loop_serving(
             thread.start()
             return thread
 
-        def geolocate(name: str, fulfiller: User, payload: dict[str, object]) -> None:
+        def geolocate(name: str, payload: dict[str, object]) -> None:
             send(
                 name,
                 "POST",
-                f"/api/v1/events/{request_id}/versions",
-                headers=_session_headers(fulfiller),
+                f"/api/v1/events/{event_id}/versions",
+                headers=_session_headers(author),
                 json=payload,
             )
 
         event.listen(engine, "before_cursor_execute", record)
         try:
-            geolocate("holder", second_user, holder_body)
+            geolocate("holder", holder_body)
             assert holding.wait(_WAIT_S), "the holder never reached the commit"
-            geolocate("waiter", third_user, waiter_body)
+            geolocate("waiter", waiter_body)
             assert _lock_waiter_appears(db), "the waiter never queued on the row lock"
             probe = send("health", "GET", "/health")
             probe.join(_PROBE_S)
@@ -231,34 +218,33 @@ def test_a_writer_queued_on_the_row_lock_leaves_the_loop_serving(
     assert waiter.json()["detail"]["code"] == "version_mismatch"
 
     db.expire_all()
-    row = db.query(Event).filter(Event.id == request_id).one()
+    row = db.query(Event).filter(Event.id == event_id).one()
     assert row.status == STATUS_GEOLOCATED
-    assert row.owner_id == second_user.id
-    assert row.requested_by_id == author.id
-    credit = db.query(EventGeolocator).filter(EventGeolocator.event_id == request_id).all()
-    assert [c.user_id for c in credit] == [second_user.id]
+    assert row.owner_id == author.id
+    credit = db.query(EventGeolocator).filter(EventGeolocator.event_id == event_id).all()
+    assert [c.user_id for c in credit] == [author.id]
 
 
-def test_a_lock_wait_past_the_timeout_answers_409(db, author, second_user, conflict):
-    """A geolocate behind a lock nobody releases answers the typed ``lock_timeout`` 409
+def test_a_lock_wait_past_the_timeout_answers_409(db, author, conflict):
+    """A write behind a lock nobody releases answers the typed ``lock_timeout`` 409
     at ``LOCK_TIMEOUT_MS``, not a 500, and writes nothing. It runs in a thread the
     test stops waiting for after ``_WAIT_S``."""
-    request = make_request(db, author=author, title="Race target")
-    request_id = request.id
-    headers = login_as(client, second_user)
-    payload = _fulfilment_body(conflict, request, second_user, title="Never lands")
+    detection = make_detection(db, author=author, title="Race target", with_media=True)
+    event_id = detection.id
+    headers = login_as(client, author)
+    payload = _publish_body(conflict, detection, author, title="Never lands")
     responses = []
 
     def geolocate() -> None:
         responses.append(
             client.post(
-                f"/api/v1/events/{request_id}/versions",
+                f"/api/v1/events/{event_id}/versions",
                 headers=headers,
                 json=payload,
             )
         )
 
-    db.query(Event).filter(Event.id == request_id).with_for_update().one()
+    db.query(Event).filter(Event.id == event_id).with_for_update().one()
     sender = threading.Thread(target=geolocate)
     started = time.monotonic()
     sender.start()
@@ -272,4 +258,4 @@ def test_a_lock_wait_past_the_timeout_answers_409(db, author, second_user, confl
     assert response.json()["detail"]["code"] == "lock_timeout"
     assert waited >= LOCK_TIMEOUT_MS / 1000
     db.expire_all()
-    assert db.query(Event).filter(Event.id == request_id).one().status == STATUS_REQUESTED
+    assert db.query(Event).filter(Event.id == event_id).one().status == STATUS_DETECTED

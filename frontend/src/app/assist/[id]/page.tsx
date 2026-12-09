@@ -186,16 +186,10 @@ export default function AssistRunPage() {
       )}
 
       {run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
-        <>
-          <Link href={retryHref} className={buttonClasses("secondary")}>
-            <ActionIcon action="retry" />
-            Retry with narrower area
-          </Link>
-          <Link href={submitHref("single", "request")} className={buttonClasses("primary")}>
-            <ActionIcon action="request" />
-            Post as Request
-          </Link>
-        </>
+        <Link href={retryHref} className={buttonClasses("primary")}>
+          <ActionIcon action="retry" />
+          Retry with narrower area
+        </Link>
       )}
 
       {(run.status === "failed" || run.status === "cancelled") && user && (

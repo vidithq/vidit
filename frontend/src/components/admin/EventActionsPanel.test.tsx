@@ -8,7 +8,7 @@ import { EventActionsPanel } from "./EventActionsPanel";
 
 const ID = "11111111-1111-1111-1111-111111111111";
 const OTHER = "22222222-2222-2222-2222-222222222222";
-const REQUEST = "33333333-3333-3333-3333-333333333333";
+const THIRD = "33333333-3333-3333-3333-333333333333";
 const FIELD = "Event (title, ID or link)";
 
 describe("<EventActionsPanel>", () => {
@@ -33,14 +33,6 @@ describe("<EventActionsPanel>", () => {
       hits: [
         { ...event, id: ID, occurred_date: "2026-03-01", owner: { username: "ana" } },
         { ...event, id: OTHER, occurred_date: null, owner: { username: "bo" } },
-        {
-          ...event,
-          id: REQUEST,
-          status: "requested",
-          occurred_date: null,
-          created_at: "2026-04-02T10:00:00Z",
-          owner: { username: "cy" },
-        },
       ],
     });
     render(<EventActionsPanel />);
@@ -49,7 +41,6 @@ describe("<EventActionsPanel>", () => {
     fireEvent.change(field, { target: { value: "depot" } });
 
     expect(await screen.findByRole("option", { name: /1 Mar 2026.*ana/ })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /Requested 2 Apr 2026.*cy/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: /Undated.*bo/ }));
     expect(apiFetch.mock.calls[0][0]).toMatch(/^\/search\?q=depot&limit=10&type=event$/);
     expect(screen.getByRole("button", { name: "Remove Strike on the depot" })).toBeInTheDocument();
@@ -124,7 +115,7 @@ describe("<EventActionsPanel>", () => {
       media_count: 1,
       sources: [
         { source_id: OTHER, title: "", outcome: "kept_in_owner_sources" },
-        { source_id: REQUEST, title: "Drone clip", outcome: "cited_by_case" },
+        { source_id: THIRD, title: "Drone clip", outcome: "cited_by_case" },
       ],
     });
     render(<EventActionsPanel />);
@@ -156,7 +147,7 @@ describe("<EventActionsPanel>", () => {
       media_count: 2,
       sources: [
         { source_id: OTHER, title: "Phone clip", outcome: "deleted" },
-        { source_id: REQUEST, title: "Map", outcome: "cited_by_event" },
+        { source_id: THIRD, title: "Map", outcome: "cited_by_event" },
       ],
     });
     render(<EventActionsPanel />);

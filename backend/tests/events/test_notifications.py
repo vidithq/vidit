@@ -12,19 +12,11 @@ from app.models.event import Event
 from app.models.notification import Notification, NotificationDelivery
 from app.models.user import User
 from app.services import notification_delivery
+from tests._fixtures import make_event
 from tests.conftest import login_as
 from tests.events._helpers import (
     client,
     notifications_of,
-)
-from tests.events._helpers import (
-    geolocate_fulfilment as _geolocate_fulfilment,
-)
-from tests.events._helpers import (
-    kept_sources as _kept,
-)
-from tests.events._helpers import (
-    make_request as _make_request,
 )
 
 _FEED = "/api/v1/notifications"
@@ -47,7 +39,7 @@ def _unread(user: User) -> int:
 def _notify(db, *, recipient: User, actor: User, event: Event | None = None, **kw) -> Notification:
     row = Notification(
         user_id=recipient.id,
-        kind="request_fulfilled" if event is not None else "new_follower",
+        kind="co_geolocator_invite" if event is not None else "new_follower",
         actor_id=actor.id,
         event_id=event.id if event is not None else None,
         **kw,
@@ -61,36 +53,6 @@ def _notify(db, *, recipient: User, actor: User, event: Event | None = None, **k
 @pytest.fixture
 def third_user(make_user):
     return make_user("thd")
-
-
-def test_fulfilment_by_another_analyst_notifies_the_requester(db, author, second_user, conflict):
-    request = _make_request(db, author=author)
-    response = _geolocate_fulfilment(
-        request.id, second_user, conflict, _kept(request, capture_device=None)
-    )
-    assert response.status_code == 200, response.text
-
-    rows = _rows(db, author)
-    assert [(r.kind, r.actor_id, r.event_id) for r in rows] == [
-        ("request_fulfilled", second_user.id, request.id)
-    ]
-    assert _rows(db, second_user) == []
-
-    items = notifications_of(author)
-    assert len(items) == 1
-    assert items[0]["kind"] == "request_fulfilled"
-    assert items[0]["actor"]["username"] == second_user.username
-    assert items[0]["event"] == {"id": str(request.id), "title": "Fulfilled from a request"}
-    assert items[0]["read_at"] is None
-
-
-def test_self_fulfilment_notifies_nobody(db, author, conflict):
-    request = _make_request(db, author=author)
-    response = _geolocate_fulfilment(
-        request.id, author, conflict, _kept(request, capture_device=None)
-    )
-    assert response.status_code == 200, response.text
-    assert _rows(db, author) == []
 
 
 def test_follow_notifies_once_per_follower(db, author, second_user):
@@ -109,9 +71,9 @@ def test_follow_notifies_once_per_follower(db, author, second_user):
 
 
 def test_feed_hides_rows_of_deleted_or_hidden_events(db, author, second_user):
-    kept = _make_request(db, author=author)
-    deleted = _make_request(db, author=author)
-    hidden = _make_request(db, author=author)
+    kept = make_event(db, author=author)
+    deleted = make_event(db, author=author)
+    hidden = make_event(db, author=author)
     for event in (kept, deleted, hidden):
         _notify(db, recipient=author, actor=second_user, event=event)
     assert _unread(author) == 3
@@ -147,7 +109,7 @@ def test_feed_hides_rows_of_an_actor_who_is_gone(db, author, second_user, third_
 
 
 def test_rows_cascade_with_a_hard_deleted_event(db, author, second_user):
-    event = _make_request(db, author=author)
+    event = make_event(db, author=author)
     _notify(db, recipient=author, actor=second_user, event=event)
     db.delete(event)
     db.commit()
@@ -284,7 +246,7 @@ def test_emit_many_skips_non_live_recipients_without_burning_actor_cap(
     monkeypatch.setattr(settings, "notification_email_daily_cap_per_actor", 1)
     deactivated = make_user("deact", is_active=False)
     soft_deleted = make_user("softdel", deleted_at=datetime.now(UTC))
-    geo = _make_request(db, author=author)
+    geo = make_event(db, author=author)
 
     # Deactivated and soft-deleted targets appear ahead of third_user; cap is 1.
     notifications.emit_many(

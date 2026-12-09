@@ -25,11 +25,10 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models.bot_mention import BotCatchUpCursor, BotMention, BotMentionOutcome
 from app.models.user import User
-from app.services.detection import Outcome, linked_owner, open_request, persist_detections
+from app.services.detection import Outcome, linked_owner, persist_detections
 from app.services.email_layout import app_url
 from app.services.row_locks import claim_retryable_job
 from app.services.tweet_ingest import (
-    COORDS_MISSING,
     POST_UNREADABLE,
     REFUSAL_MESSAGES,
     WARNING_MESSAGES,
@@ -306,18 +305,6 @@ def compose_reply(
     )
 
 
-def compose_request_reply(event_id: str, *, warnings: Iterable[str]) -> str:
-    """The in-thread reply for a mention that opened a request.
-
-    Links the request page (``/requests/{id}``) and stays unique via the URL.
-    """
-    return _reply(
-        "✅ Geolocation request opened",
-        warnings,
-        link=app_url(f"/requests/{event_id}"),
-    )
-
-
 # Where to go when there is nothing to diagnose.
 _ADMIN_CONTACT = "@vidithq"
 
@@ -402,12 +389,11 @@ def _process_mention(
         # is often age-gated). Not an outage: ledger ``no_detection`` so the
         # failure reply answers, instead of ``failed`` and an error log.
         return "no_detection", 0, None, POST_UNREADABLE
-    # Only the bot asks for the engine's request-draft exit.
-    resolution = acquired.resolve(with_requests=True)
+    resolution = acquired.resolve()
     if owner is None:
         # The engine runs, writing nothing, so ``no_account`` marks only
-        # mentions where a link would have produced a detection or request.
-        if resolution.detections or resolution.requests:
+        # mentions where a link would have produced a detection.
+        if resolution.detections:
             return "no_account", 0, None, None
         return "no_detection", 0, None, resolution.reason
 
@@ -421,38 +407,7 @@ def _process_mention(
         via="bot",
         fetch_media=_fetch_media,
     )
-    if assembled.reason == COORDS_MISSING and resolution.requests:
-        # Footage and a source but no coordinate: open a request. A draft that
-        # writes nothing falls through to the failure reply below.
-        opened = open_request(
-            db,
-            owner=owner,
-            draft=resolution.requests[0],
-            fetch_media=_fetch_media,
-        )
-        if opened is not None and opened.created is not None:
-            # Same budget as a detection's reply; a second allowance would
-            # exceed the cap the ledger reads back.
-            request_reply_id = _reply_within_budget(
-                mention,
-                compose_request_reply(str(opened.created), warnings=opened.warnings),
-                allowed=reply_allowed,
-                written="request opened",
-                client=x_write_client,
-            )
-            return "requested", 0, request_reply_id, None
-        if opened is not None and opened.existing is not None:
-            # The analyst already holds a row for it; silent like other dedups.
-            return "skipped", 0, None, None
-        if opened is not None and opened.refusal is not None:
-            # Name the footage refusal (size cap, unreadable bytes), or "no
-            # coordinate" would send the analyst after the wrong fix.
-            return "no_detection", 0, None, opened.refusal
     if assembled.reason is not None:
-        if assembled.reason == COORDS_MISSING and resolution.request_reason is not None:
-            # Source but no footage: "attach the clip" rather than "add the
-            # coordinate". Other coordinate-less threads keep ``coords_missing``.
-            return "no_detection", 0, None, resolution.request_reason
         return "no_detection", 0, None, assembled.reason
     if not assembled.created and not assembled.updated:
         # ``skipped`` is dedup; a persist that raised on every detection is
@@ -489,8 +444,7 @@ def _success_reply(assembled: Outcome) -> str:
 
 # Verdicts that earn a linked author a failure reply: ``no_detection`` (named by
 # code) and ``failed`` (the unexpected case). ``created`` / ``updated`` post the
-# success reply, ``requested`` posts its own inside the pipeline, and
-# ``skipped`` is a dedup, not a failure.
+# success reply, and ``skipped`` is a dedup, not a failure.
 _ANSWERED_VERDICTS = ("no_detection", "failed")
 
 

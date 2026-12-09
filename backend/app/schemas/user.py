@@ -193,8 +193,8 @@ class UserStatsRead(BaseModel):
 
     One population: the analyst's live events (``deleted_at IS NULL``,
     ``hidden_at IS NULL``) in ``geolocated`` or ``detected``, which is
-    ``total_events``; every other field describes it. ``requested`` and
-    ``closed`` rows take part in no aggregate.
+    ``total_events``; every other field describes it. ``closed`` rows take
+    part in no aggregate.
 
     ``capture_devices`` counts the events per capture device their sources name,
     NULL left out (an event with sources from two capture devices counts under both).

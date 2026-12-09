@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Archive, ArrowRight, FileJson, Link2, MapPin, MapPinPlus, Megaphone, Play } from "lucide-react";
+import { Archive, ArrowRight, FileJson, Link2, MapPin, MapPinPlus, Play } from "lucide-react";
 
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { XGlyph } from "@/components/ui/BrandGlyphs";
@@ -9,7 +9,7 @@ import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { cn } from "@/lib/cn";
 import { newCaseHref } from "@/lib/cases";
-import { missingEventFields, missingEventRequestFields, type EventFieldsState } from "@/lib/events";
+import { missingEventFields, type EventFieldsState } from "@/lib/events";
 import { sourceFloor } from "@/lib/sources";
 import { IMPORT_GLYPH } from "@/components/event-form/importEntries";
 import { NEW_SOURCE_HREF, submitHref } from "@/lib/routes";
@@ -79,22 +79,6 @@ const SINGLE_PREVIEW = (
       <Bars widths={["w-full", "w-2/3"]} />
     </MiniCard>
   </MapPlate>
-);
-
-const REQUEST_PREVIEW = (
-  <Plate className="gap-3 px-4">
-    <div className="flex aspect-video w-[46%] items-center justify-center rounded-md border border-neutral-700 bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
-      <span className="flex size-6 items-center justify-center rounded-full border border-neutral-600 bg-neutral-900 text-neutral-400">
-        <Play size={10} />
-      </span>
-    </div>
-    <div className="space-y-2">
-      <StatusBadge status="requested" />
-      <span className="flex size-7 items-center justify-center rounded-full border border-dashed border-orange-500/60 text-xs font-medium text-orange-400">
-        ?
-      </span>
-    </div>
-  </Plate>
 );
 
 const XPOST_PREVIEW = (
@@ -244,7 +228,6 @@ const BLANK_EVENT: EventFieldsState = {
   hasConflict: false,
 };
 
-// Geolocation and Request open the same form: the publish actions unlock from what you fill in.
 const CREATE_PATHS = [
   {
     href: submitHref("single"),
@@ -253,14 +236,6 @@ const CREATE_PATHS = [
     note: "You found where it happened.",
     needs: missingEventFields(BLANK_EVENT).map((field) => field.label),
     preview: SINGLE_PREVIEW,
-  },
-  {
-    href: submitHref("single", "request"),
-    icon: <Megaphone {...GLYPH} />,
-    title: "Request",
-    note: "You have the footage, not the place.",
-    needs: missingEventRequestFields(BLANK_EVENT).map((field) => field.label),
-    preview: REQUEST_PREVIEW,
   },
   {
     href: NEW_SOURCE_HREF,

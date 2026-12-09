@@ -173,22 +173,6 @@ def emit(
     )
 
 
-def notify_request_fulfilled(db: Session, *, event: Event, fulfiller: User) -> None:
-    """Tell the analyst who opened ``event`` that ``fulfiller`` answered it.
-
-    Silent on a self-fulfilment and on a request whose opener was erased.
-    """
-    if event.requested_by_id is None:
-        return
-    emit(
-        db,
-        recipient_id=event.requested_by_id,
-        kind="request_fulfilled",
-        actor_id=fulfiller.id,
-        event_id=event.id,
-    )
-
-
 def notify_new_follower(db: Session, *, follower_id: uuid.UUID, followed_id: uuid.UUID) -> None:
     """Tell ``followed_id`` that ``follower_id`` follows them.
 

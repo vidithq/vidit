@@ -5,9 +5,7 @@ import {
   DIMENSIONS,
   FILTER_STATUSES,
   SHOW_KINDS,
-  hasCoordsFilter,
   isStatus,
-  locationGuessOf,
   showScope,
   splitShow,
   type FilterState,
@@ -101,8 +99,8 @@ export type EventFilterParams = Partial<Omit<FilterState, "following">>;
 
 /** The list dimensions that go out as one parameter value per picked option. */
 const LIST_DIMENSIONS = Object.values(DIMENSIONS).flatMap(({ control, param }) =>
-  control.kind === "options" && control.field !== "locationGuess"
-    ? [{ field: control.field as Exclude<ListField, "locationGuess">, param }]
+  control.kind === "options"
+    ? [{ field: control.field as ListField, param }]
     : [],
 );
 
@@ -124,8 +122,6 @@ export function eventFilterFields(
   }
   const author = f.author?.trim();
   if (author && USERNAME_RE.test(author)) fields[DIMENSIONS.author.param] = author;
-  const hasCoords = hasCoordsFilter(f.locationGuess ?? []);
-  if (hasCoords !== undefined) fields[DIMENSIONS.locationGuess.param] = hasCoords;
   if (f.approved) fields[DIMENSIONS.approved.param] = true;
   const by = f.approvedBy;
   if (by?.kind === "analyst") fields[DIMENSIONS.approvedBy.param] = by.username;
@@ -161,10 +157,9 @@ export function readEventFilterParams(params: {
   const date = (name: string) => params.get(name) ?? "";
   const lists = Object.fromEntries(
     LIST_DIMENSIONS.map(({ field, param }) => [field, params.getAll(param)]),
-  ) as Record<Exclude<ListField, "locationGuess">, string[]>;
+  ) as Record<ListField, string[]>;
   return {
     ...lists,
-    locationGuess: locationGuessOf(params.get(DIMENSIONS.locationGuess.param)),
     author: USERNAME_RE.test(author) ? author : "",
     approved: params.get(DIMENSIONS.approved.param) === "true",
     approvedBy,

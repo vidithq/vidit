@@ -32,7 +32,6 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
 type FeedItem = components["schemas"]["FeedItemRead"];
 
 const ENTERED_LABEL: Partial<Record<FeedItem["status"], string>> = {
-  requested: "Requested",
   detected: "Draft",
 };
 
@@ -117,7 +116,7 @@ function FeedPageBody() {
   } else if (narrowed) {
     body = <EmptyState>Nothing in the feed matches the filters.</EmptyState>;
   } else if (!filters.following) {
-    body = <EmptyState>Nobody has published a geolocation, opened a request or imported a draft yet.</EmptyState>;
+    body = <EmptyState>Nobody has published a geolocation or imported a draft yet.</EmptyState>;
   } else if (profile?.following_count === 0) {
     body = (
       <EmptyState
@@ -134,7 +133,7 @@ function FeedPageBody() {
           </>
         }
       >
-        Follow analysts to see their geolocations, requests and drafts here.
+        Follow analysts to see their geolocations and drafts here.
       </EmptyState>
     );
   } else {
@@ -144,7 +143,7 @@ function FeedPageBody() {
         lead="Nothing from analysts you follow yet"
         cta={showAll}
       >
-        Their geolocations, open requests and drafts appear here as they post them.
+        Their geolocations and drafts appear here as they post them.
       </EmptyState>
     );
   }

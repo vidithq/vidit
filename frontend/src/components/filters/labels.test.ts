@@ -11,9 +11,8 @@ describe("filter labels", () => {
     const values = (surface: "map" | "search" | "feed") =>
       dimensionOptions("show", surface, NO_VOCABULARY).map((o) => o.label);
     expect(values("map")).toEqual(["Draft", "Geolocated", "Sites"]);
-    expect(values("feed")).toEqual(["Requested", "Draft", "Geolocated"]);
+    expect(values("feed")).toEqual(["Draft", "Geolocated"]);
     expect(values("search")).toEqual([
-      "Requested",
       "Draft",
       "Geolocated",
       "Sites",
@@ -29,8 +28,7 @@ describe("filter labels", () => {
     const pills = activePills(
       "feed",
       state({
-        show: ["requested"],
-        locationGuess: ["blind"],
+        show: ["detected"],
         following: true,
         approvedBy: { kind: "organization", slug: "osw", name: "Open Source Watch" },
         eventFrom: "2024-01-01",
@@ -39,9 +37,8 @@ describe("filter labels", () => {
       onPatch,
     );
     expect(pills.map((p) => [p.filter, p.label])).toEqual([
-      ["Show", "Requested"],
+      ["Show", "Draft"],
       ["Event date", "From 1 Jan 2024"],
-      ["Location guess", "No guess"],
       [undefined, "Following"],
       ["Approved by", "Open Source Watch"],
     ]);
@@ -49,7 +46,7 @@ describe("filter labels", () => {
     expect(onPatch).toHaveBeenLastCalledWith({ show: [] });
     pills[1].onRemove();
     expect(onPatch).toHaveBeenLastCalledWith({ eventFrom: "", eventTo: "" });
-    pills[3].onRemove();
+    pills[2].onRemove();
     expect(onPatch).toHaveBeenLastCalledWith({ following: false });
   });
 });

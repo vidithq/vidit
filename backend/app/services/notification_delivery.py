@@ -180,13 +180,6 @@ _ORGANIZATION = "/organizations/{slug}"
 
 # The kinds whose copy does not branch on an organization.
 _TEMPLATES: dict[NotificationKind, _Copy] = {
-    "request_fulfilled": _Copy(
-        title="{actor} geolocated your request",
-        text="{actor} answered your request “{title}” with a geolocation.",
-        action="View the geolocation",
-        path=_EVENT,
-        setting=NOTIFICATION_KIND_LABELS["request_fulfilled"],
-    ),
     "new_follower": _Copy(
         title="{actor} follows you on Vidit",
         text="{actor} now follows your work on Vidit.",

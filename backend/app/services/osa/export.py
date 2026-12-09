@@ -976,17 +976,17 @@ def export_filtered_events(
                 Event,
                 criteria=id_criteria,
                 query=cleaned_q,
-                view=None,
+                catalog=False,
                 filters=EventFilters(),
             )
         else:
             query = db.query(Event).filter(*id_criteria)
     elif cleaned_q:
         query = search_service.matching_events(
-            db, Event, query=cleaned_q, view="located", filters=filters
+            db, Event, query=cleaned_q, catalog=True, filters=filters
         )
     else:
-        query = filters.apply(db.query(Event), view="located")
+        query = filters.apply(db.query(Event), catalog=True)
     query = _filter_viewer_exportable(query, viewer)
 
     if bbox:

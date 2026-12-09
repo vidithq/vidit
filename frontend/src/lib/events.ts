@@ -1,6 +1,6 @@
 import { apiFetch } from "./api";
 import type { components } from "@/lib/api-types";
-import { coordinatePair, parsePair, type CoordinatePair } from "./coordinates";
+import { coordinatePair, parsePair } from "./coordinates";
 import { hhmm } from "./format";
 import { proofHasImage } from "./proofHtml";
 import { snapshotProvider } from "./snapshots";
@@ -38,15 +38,6 @@ import {
   type MissingField,
   type MissingFieldKey,
 } from "./eventMeta";
-
-/** Optional subject-coordinate guess. Both-or-neither: a lone half is dropped, a non-numeric
- *  pair clears it. */
-export function parseGuessCoords(
-  latStr: string,
-  lngStr: string
-): CoordinatePair | Record<string, never> {
-  return parsePair(latStr, lngStr) ?? {};
-}
 
 /** The fields of an event form as one storable value. */
 export interface EventFormDraft {
@@ -112,11 +103,10 @@ function geolocatorInvites(usernames?: string[]) {
     : {};
 }
 
-/** `POST /events/{id}/versions`: publishes a request or a detection (version 0 becomes version
- *  1) or corrects a published event, filing the superseded state as a version. `note` is the
- *  editor's words about the edit, stored on it. `version_no` is the version the form was loaded
- *  at: a row that moved past it answers 409 `version_mismatch`. `geolocator_invites` rides on a
- *  publish only. */
+/** `POST /events/{id}/versions`: publishes a detection (version 0 becomes version 1) or corrects
+ *  a published event, filing the superseded state as a version. `note` is the editor's words
+ *  about the edit, stored on it. `version_no` is the version the form was loaded at: a row that
+ *  moved past it answers 409 `version_mismatch`. `geolocator_invites` rides on a publish only. */
 export function saveVersion(
   id: string,
   input: EventWriteInput & { version_no: number; geolocator_invites?: string[] }
@@ -162,13 +152,13 @@ export function hasPublishedRecord(
   );
 }
 
-/** The oldest version the event's history holds: 0 when it has a version 0 (the request or the
- *  detection it was published from), else 1. */
+/** The oldest version the event's history holds: 0 when it has a version 0 (the detection it
+ *  was published from), else 1. */
 export function firstVersion(geo: Pick<EventDetail, "version_zero">): number {
   return geo.version_zero ? 0 : 1;
 }
 
-/** A version's short name: version 0 is the request or the detection, any other `vN`. */
+/** A version's short name: version 0 is the detection, any other `vN`. */
 export function versionLabel(
   geo: Pick<EventDetail, "version_zero">,
   number: number
@@ -268,10 +258,9 @@ function snapshotSource(
 /** One filed version as the event shape every surface renders.
  *  Sources are read from the snapshot alone, never the live row, so the changed-field list sees
  *  different values across an edit. Identity (id, owner, status, creation date) comes from the
- *  current row, except version 0, which reads as the open request or detection it was. A conflict
- *  resolves to the live row when its id still exists, else the stored name, so a version survives
- *  a rename or delete. A redacted `{}` snapshot maps to the current row's immutables and empty
- *  content. */
+ *  current row, except version 0, which reads as the detection it was. A conflict resolves to
+ *  the live row when its id still exists, else the stored name, so a version survives a rename
+ *  or delete. A redacted `{}` snapshot maps to the current row's immutables and empty content. */
 export function snapshotToEventView(
   current: EventDetail,
   version: EventVersion
@@ -312,7 +301,7 @@ export function snapshotToEventView(
         }
     ),
     proof: snapshot.proof ?? null,
-    // Version 0 is the request or the detection as it stood before the publish.
+    // Version 0 is the detection as it stood before the publish.
     ...(version.version_no === 0 && current.version_zero
       ? {
           status: VERSION_ZERO_META[current.version_zero].status,
@@ -437,11 +426,10 @@ export function hasVersionChanges(
 
 export type EventVersionEntry = VersionEntry<EventDetail>;
 
-/** How an event reads its version rows. Version 0 was opened, not edited: it takes the
- *  requester (or the owner, for a detection) and `created_at`. Version 1 without a version 0
- *  takes the publisher and `geolocated_at` (not `created_at`, which is when the record was
- *  opened). Any other version with no producing row states neither byline nor date rather
- *  than crediting the publication. */
+/** How an event reads its version rows. Version 0 was opened, not edited: it takes the owner
+ *  and `created_at`. Version 1 without a version 0 takes the publisher and `geolocated_at` (not
+ *  `created_at`, which is when the record was opened). Any other version with no producing row
+ *  states neither byline nor date rather than crediting the publication. */
 function eventVersionReader(current: EventDetail): VersionReader<EventDetail, EventVersion> {
   return {
     first: firstVersion(current),
@@ -449,8 +437,7 @@ function eventVersionReader(current: EventDetail): VersionReader<EventDetail, Ev
     origin: (number) =>
       number === 0
         ? {
-            editor:
-              current[current.version_zero ? VERSION_ZERO_META[current.version_zero].credit : "owner"],
+            editor: current.owner,
             createdAt: current.created_at,
           }
         : number === 1 && !current.version_zero
@@ -503,25 +490,6 @@ export function createEvent(
   });
 }
 
-/** Open a request: `POST /events/requests`. The coordinate guess is optional and the floor is a
- *  direct or indirect source with a file. */
-export function createEventRequest(input: EventWriteInput): Promise<EventDetail> {
-  return apiFetch<EventDetail>("/events/requests", {
-    method: "POST",
-    body: JSON.stringify(eventWriteBody(input)),
-  });
-}
-
-/** Correct an open request: `PUT /events/{id}/request`, owner-only, `requested`-only. No
- *  version is filed (a request is a question, not a vouched claim): the row is overwritten.
- *  Posting no guess clears it. */
-export function updateEventRequest(id: string, input: EventWriteInput): Promise<EventDetail> {
-  return apiFetch<EventDetail>(`/events/${id}/request`, {
-    method: "PUT",
-    body: JSON.stringify(eventWriteBody(input)),
-  });
-}
-
 /** `POST /events/import-from-tweet`: runs detection over one of your own X posts and
  *  returns the detections created, updated or left alone, plus warnings. */
 export function importFromPost(url: string): Promise<TweetImportOutcome> {
@@ -559,8 +527,8 @@ export function batchCompletionBlockers(geo: {
   return missing;
 }
 
-/** `POST /events/{id}/close`: withdraw a request, reject a detection, or retract a
- *  geolocation (owner-only). The reason is public, so required; closing is terminal. */
+/** `POST /events/{id}/close`: reject a detection or retract a geolocation (owner-only). The
+ *  reason is public, so required; closing is terminal. */
 export function closeEvent(id: string, closeReason: string): Promise<EventDetail> {
   return apiFetch<EventDetail>(`/events/${id}/close`, {
     method: "POST",
@@ -588,29 +556,17 @@ export function missingEventFields(s: EventFieldsState): MissingField[] {
   // Strict parse: `"48.85abc"` is missing, not truncated to 48.85.
   const coordsValid = coordinatePair(s.lat, s.lng) !== null;
 
-  // The request floor, then the rest in page order.
-  const missing = missingEventRequestFields(s);
-  const add = (key: MissingFieldKey) => missing.push({ key, label: FIELD_LABELS[key] });
-  // "Proof" (none) and "Proof image" (text-only) are distinct misses.
-  if (!s.proof) add("proof");
-  else if (!proofHasImage(s.proof)) add("proof_image");
-  if (!coordsValid) add("coordinates");
-  if (!s.hasConflict) add("conflict_tag");
-  if (s.siteEffectMissing) add("site_effect");
-  return missing;
-}
-
-/** Every unmet required field for a request: a title, a direct or indirect source with a
- *  file, and every source with a URL or a file. Mirrors `POST /events/requests`. */
-export function missingEventRequestFields(s: {
-  title: string;
-  sources: SourceFloorState;
-}): MissingField[] {
   const missing: MissingField[] = [];
   const add = (key: MissingFieldKey) => missing.push({ key, label: FIELD_LABELS[key] });
   if (!s.title.trim()) add("title");
   if (s.sources.roleMissing) add("source_role");
   else if (!s.sources.hasEvidenceFile) add("source_file");
   if (s.sources.missingLink) add("source_link");
+  // "Proof" (none) and "Proof image" (text-only) are distinct misses.
+  if (!s.proof) add("proof");
+  else if (!proofHasImage(s.proof)) add("proof_image");
+  if (!coordsValid) add("coordinates");
+  if (!s.hasConflict) add("conflict_tag");
+  if (s.siteEffectMissing) add("site_effect");
   return missing;
 }

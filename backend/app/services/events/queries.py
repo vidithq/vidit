@@ -41,7 +41,6 @@ from app.schemas.event import (
 from app.schemas.source import CoordsRead
 from app.services.event_filters import (
     EventFilters,
-    EventView,
     bbox_predicate,
     parse_bbox,
     snap_bbox,
@@ -85,7 +84,6 @@ CARD_LOADS = (
 # Every relationship ``build_event_read`` reads: the event page and the detection queue.
 DETAIL_LOADS = (
     joinedload(Event.owner),
-    joinedload(Event.requested_by),
     *thumbnail_loads(),
     selectinload(Event.tags),
     selectinload(Event.conflicts),
@@ -151,7 +149,7 @@ def _card_fields(geo: Event) -> dict[str, Any]:
 
 def build_event_list(geo: Event) -> EventList:
     """The caller eager-loads ``CREDIT_LOAD``."""
-    return EventList(**_card_fields(geo), requested_at=geo.requested_at, media=thumbnail_media(geo))
+    return EventList(**_card_fields(geo), media=thumbnail_media(geo))
 
 
 def build_version_read(row: EventVersion) -> EventVersionRead:
@@ -250,11 +248,6 @@ def build_event_read(geo: Event, *, viewer: User | None) -> EventRead:
         close_reason=geo.close_reason,
         origin=geo.origin,
         origin_url=geo.detection.from_url if geo.detection is not None else None,
-        requested_by=(
-            geo.requested_by
-            if geo.requested_by is not None and geo.requested_by.deleted_at is None
-            else None
-        ),
         thumbnail=thumbnail_media(geo),
     )
 
@@ -309,7 +302,7 @@ def get_points(db: Session, *, bbox: str, filters: EventFilters) -> tuple[bytes,
         Event.created_at,
         Event.status,
     )
-    q = filters.apply(q, view="located")
+    q = filters.apply(q, catalog=True)
     q = q.filter(
         Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)),
         Event.coords.isnot(None),
@@ -340,7 +333,6 @@ def list_events(
     db: Session,
     *,
     filters: EventFilters,
-    view: EventView,
     bbox: str | None,
     sort: EventListSort,
     size: int,
@@ -356,7 +348,7 @@ def list_events(
     oldest = sort == "oldest"
     order = [column.asc() if oldest else column.desc() for column in key_columns]
 
-    id_query = filters.apply(db.query(*key_columns), view=view)
+    id_query = filters.apply(db.query(*key_columns), catalog=True)
     if bbox:
         id_query = id_query.filter(bbox_predicate(parse_bbox(bbox)))
     if after is not None:

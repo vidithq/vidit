@@ -1,8 +1,8 @@
 """End-to-end tests for the social-graph endpoints.
 
 Covers follow and unfollow (idempotent, 404 on an unknown or soft-deleted
-target, auth required), ``GET /feed`` (published geolocations, open
-requests and detections, scope, filters, credit, exclusions, cursor walk), the profile follow counters
+target, auth required), ``GET /feed`` (published geolocations and detections,
+scope, filters, credit, exclusions, cursor walk), the profile follow counters
 and ``is_following``, and the DB-level ``ck_follows_no_self_follow``.
 """
 
@@ -12,8 +12,6 @@ import uuid
 from datetime import UTC, date, datetime
 
 import pytest
-from geoalchemy2.shape import from_shape
-from shapely.geometry import Point
 from sqlalchemy import event, text
 from sqlalchemy.exc import IntegrityError
 
@@ -23,14 +21,12 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
     EventGeolocator,
 )
 from app.models.follow import Follow
 from app.models.media import Media
 from app.models.tag import Tag
-from app.models.user import User
 from app.services import social as social_service
 from app.services.event_filters import EventFilters
 from app.services.pagination import encode_cursor
@@ -166,36 +162,6 @@ def test_follow_swallows_integrity_error_from_concurrent_race(db, make_user, mon
 # ── GET /feed ─────────────────────────────────────────────────────────
 
 
-def _make_request(db, *, requester: User, title: str = "Help", at: datetime | None = None) -> Event:
-    request = make_event(
-        db,
-        author=requester,
-        lat=None,
-        lng=None,
-        occurred_date=None,
-        title=title,
-        status=STATUS_REQUESTED,
-        at=at,
-        source_url="https://example.com/ask",
-        capture_device=None,
-    )
-    request.requested_by_id = requester.id
-    db.commit()
-    db.refresh(request)
-    return request
-
-
-def _fulfil(event: Event, *, by: User, at: datetime | None = None) -> None:
-    # Read before the writes: refreshing an expired ``by`` autoflushes, and a half-written
-    # row trips ``ck_events_coords_status``.
-    owner_id = by.id
-    event.coords = from_shape(Point(37.8, 48.0), srid=4326)
-    event.geolocated_at = at or datetime.now(UTC)
-    event.owner_id = owner_id
-    event.status = STATUS_GEOLOCATED
-    event.version_no = 1
-
-
 def _walk(headers: dict, url: str) -> list[dict]:
     """Every row of a feed walk, following ``Link: rel="next"`` to the end."""
     rows: list[dict] = []
@@ -222,22 +188,23 @@ def test_feed_empty_when_no_follows(db, make_user):
     assert "Link" not in response.headers
 
 
-def test_feed_following_carries_events_and_requests_credited(db, make_user):
-    """A geolocation counts for its owner and a request for its requester, so a request
-    fulfilled by a stranger leaves the requester's followers and reaches the fulfiller's."""
+def test_feed_following_carries_events_and_detections_credited(db, make_user):
+    """A geolocation and a detection both count for their owner; a stranger's rows stay out."""
     viewer = make_user("viewer")
     analyst = make_user("analyst")
     stranger = make_user("stranger")
 
     geo = make_event(db, author=analyst, title="Geo")
     geo.geolocated_at = datetime(2026, 5, 20, 9, 0, tzinfo=UTC)
-    _make_request(db, requester=analyst, title="Ask", at=datetime(2026, 5, 20, 10, 0, tzinfo=UTC))
-    fulfilled_by_stranger = _make_request(db, requester=analyst, title="Fulfilled by stranger")
-    _fulfil(fulfilled_by_stranger, by=stranger)
-    answered_for_stranger = _make_request(db, requester=stranger, title="Answered by analyst")
-    _fulfil(answered_for_stranger, by=analyst, at=datetime(2026, 5, 20, 8, 0, tzinfo=UTC))
+    make_detection(
+        db,
+        analyst,
+        source_url=None,
+        title="Det",
+        at=datetime(2026, 5, 20, 10, 0, tzinfo=UTC),
+    )
     make_event(db, author=stranger, title="Stranger geo")
-    _make_request(db, requester=stranger, title="Stranger ask")
+    make_detection(db, stranger, source_url=None, title="Stranger det")
     db.add(
         Media(
             sha256=fake_sha256(),
@@ -252,21 +219,18 @@ def test_feed_following_carries_events_and_requests_credited(db, make_user):
     response = client.get("/api/v1/feed", headers=login_as(client, viewer))
     assert response.status_code == 200
     items = response.json()
-    assert [item["title"] for item in items] == ["Ask", "Geo", "Answered by analyst"]
+    assert [item["title"] for item in items] == ["Det", "Geo"]
     by_title = {item["title"]: item for item in items}
 
-    assert by_title["Ask"]["status"] == STATUS_REQUESTED
-    assert by_title["Ask"]["owner"]["username"] == analyst.username
-    assert by_title["Ask"]["feed_at"].startswith("2026-05-20T10:00:00")
-    assert by_title["Ask"]["coords"] is None
+    assert by_title["Det"]["status"] == STATUS_DETECTED
+    assert by_title["Det"]["owner"]["username"] == analyst.username
+    assert by_title["Det"]["feed_at"].startswith("2026-05-20T10:00:00")
 
     assert by_title["Geo"]["status"] == STATUS_GEOLOCATED
     assert by_title["Geo"]["owner"]["username"] == analyst.username
     assert by_title["Geo"]["feed_at"].startswith("2026-05-20T09:00:00")
     assert isinstance(by_title["Geo"]["coords"]["lat"], (int, float))
     assert by_title["Geo"]["media"]["storage_url"].endswith("thumb.jpg")
-
-    assert by_title["Answered by analyst"]["owner"]["username"] == analyst.username
 
 
 def test_feed_all_scope_carries_rows_of_analysts_not_followed(db, make_user):
@@ -276,8 +240,12 @@ def test_feed_all_scope_carries_rows_of_analysts_not_followed(db, make_user):
     # Far-future stamps put these rows on the first page of a feed other tests also write to.
     geo = make_event(db, author=stranger, title="Stranger geo")
     geo.geolocated_at = datetime(2999, 1, 1, 0, 0, 1, tzinfo=UTC)
-    ask = _make_request(
-        db, requester=stranger, title="Stranger ask", at=datetime(2999, 1, 1, 0, 0, 2, tzinfo=UTC)
+    det = make_detection(
+        db,
+        stranger,
+        source_url=None,
+        title="Stranger det",
+        at=datetime(2999, 1, 1, 0, 0, 2, tzinfo=UTC),
     )
     db.commit()
 
@@ -286,18 +254,17 @@ def test_feed_all_scope_carries_rows_of_analysts_not_followed(db, make_user):
     response = client.get("/api/v1/feed?scope=all&limit=100", headers=headers)
     assert response.status_code == 200
     ids = [item["id"] for item in response.json()]
-    assert str(ask.id) in ids and str(geo.id) in ids
-    assert ids.index(str(ask.id)) < ids.index(str(geo.id))
+    assert str(det.id) in ids and str(geo.id) in ids
+    assert ids.index(str(det.id)) < ids.index(str(geo.id))
 
 
 def test_feed_excludes_unpublished_closed_deleted_and_hidden_rows(db, make_user):
-    """Each kind keeps its own predicate: a retraction, a withdrawn request and a rejected
-    detection are closed, and a soft-deleted or withheld row is out of every read."""
+    """Each kind keeps its own predicate: a retraction and a rejected detection are closed,
+    and a soft-deleted or withheld row is out of every read."""
     viewer = make_user("viewer")
     author = make_user("author")
 
     published = make_event(db, author=author, title="Published")
-    ask = _make_request(db, requester=author, title="Open ask")
     detection = make_detection(db, author, source_url=None, title="Detection")
     rejected = make_detection(db, author, source_url=None, title="Rejected detection")
     rejected.status = STATUS_CLOSED
@@ -313,32 +280,19 @@ def test_feed_excludes_unpublished_closed_deleted_and_hidden_rows(db, make_user)
     retracted.before_closed_status = STATUS_GEOLOCATED
     retracted.closed_at = datetime.now(UTC)
     retracted.close_reason = "The footage was misattributed."
-    withdrawn = _make_request(db, requester=author, title="Withdrawn ask")
-    withdrawn.status = STATUS_CLOSED
-    withdrawn.before_closed_status = STATUS_REQUESTED
-    withdrawn.closed_at = datetime.now(UTC)
-    withdrawn.close_reason = "Found it myself."
     deleted_geo = make_event(db, author=author, title="Deleted geo")
     deleted_geo.deleted_at = datetime.now(UTC)
-    deleted_ask = _make_request(db, requester=author, title="Deleted ask")
-    deleted_ask.deleted_at = datetime.now(UTC)
     hidden_geo = make_event(db, author=author, title="Hidden geo")
     hidden_geo.hidden_at = datetime.now(UTC)
-    hidden_ask = _make_request(db, requester=author, title="Hidden ask")
-    hidden_ask.hidden_at = datetime.now(UTC)
     rows = (
         published,
-        ask,
         detection,
         rejected,
         deleted_detection,
         hidden_detection,
         retracted,
-        withdrawn,
         deleted_geo,
-        deleted_ask,
         hidden_geo,
-        hidden_ask,
     )
     # A band of timestamps no other test writes: the all scope's page cut just above it holds
     # every row of ours that qualifies, whatever else the shared feed carries.
@@ -346,8 +300,6 @@ def test_feed_excludes_unpublished_closed_deleted_and_hidden_rows(db, make_user)
         stamp = datetime(2998, 1, 1, 0, 0, second, tzinfo=UTC)
         if row.geolocated_at is not None:
             row.geolocated_at = stamp
-        if row.requested_at is not None:
-            row.requested_at = stamp
         if row.detected_at is not None:
             row.detected_at = stamp
     db.add(Follow(follower_id=viewer.id, followed_id=author.id))
@@ -355,18 +307,18 @@ def test_feed_excludes_unpublished_closed_deleted_and_hidden_rows(db, make_user)
 
     headers = login_as(client, viewer)
     following = client.get("/api/v1/feed", headers=headers).json()
-    assert {item["title"] for item in following} == {"Published", "Open ask", "Detection"}
+    assert {item["title"] for item in following} == {"Published", "Detection"}
 
     above_band = encode_cursor(datetime(2998, 1, 1, 0, 1, tzinfo=UTC), uuid.UUID(int=2**128 - 1))
     page = client.get(
         f"/api/v1/feed?scope=all&limit={len(rows)}&cursor={above_band}", headers=headers
     ).json()
     band = {item["title"] for item in page if item["feed_at"].startswith("2998-")}
-    assert band == {"Published", "Open ask", "Detection"}
+    assert band == {"Published", "Detection"}
 
 
 def test_feed_cursor_walks_mixed_kinds_without_gaps_or_repeats(db, make_user):
-    """Geolocations, requests and detections interleave on one key, ties broken by id, so a
+    """Geolocations and detections interleave on one key, ties broken by id, so a
     walk two rows at a time serves every row once, in order."""
     viewer = make_user("viewer")
     author = make_user("author")
@@ -376,15 +328,12 @@ def test_feed_cursor_walks_mixed_kinds_without_gaps_or_repeats(db, make_user):
         geo = make_event(db, author=author, title=f"G{i}")
         geo.geolocated_at = datetime(2026, 5, 20, 10 + i, 0, tzinfo=UTC)
         rows.append(geo)
-        at = datetime(2026, 5, 20, 10 + i, 30, tzinfo=UTC)
-        rows.append(_make_request(db, requester=author, title=f"R{i}", at=at))
         at = datetime(2026, 5, 20, 10 + i, 15, tzinfo=UTC)
         rows.append(make_detection(db, author, source_url=None, title=f"D{i}", at=at))
     tie = datetime(2026, 5, 20, 12, 0, tzinfo=UTC)
     tied_geo = make_event(db, author=author, title="Tied geo")
     tied_geo.geolocated_at = tie
     rows.append(tied_geo)
-    rows.append(_make_request(db, requester=author, title="Tied ask", at=tie))
     rows.append(make_detection(db, author, source_url=None, title="Tied detection", at=tie))
     db.add(Follow(follower_id=viewer.id, followed_id=author.id))
     db.commit()
@@ -397,7 +346,6 @@ def test_feed_cursor_walks_mixed_kinds_without_gaps_or_repeats(db, make_user):
     assert keys == sorted(keys, reverse=True)
     assert {item["status"] for item in walked} == {
         STATUS_GEOLOCATED,
-        STATUS_REQUESTED,
         STATUS_DETECTED,
     }
 
@@ -410,7 +358,6 @@ def test_feed_carries_detections_by_default_and_status_narrows_them(db, make_use
     stranger = make_user("stranger")
 
     make_event(db, author=analyst, title="Geo")
-    _make_request(db, requester=analyst, title="Ask")
     detected_at = datetime(2997, 1, 1, 0, 0, 1, tzinfo=UTC)
     make_detection(db, analyst, source_url=None, title="Detection", at=detected_at)
     make_detection(
@@ -427,10 +374,10 @@ def test_feed_carries_detections_by_default_and_status_narrows_them(db, make_use
     def titles(query: str) -> set[str]:
         return {item["title"] for item in _walk(headers, f"/api/v1/feed?limit=2&{query}")}
 
-    assert titles("") == {"Geo", "Ask", "Detection"}
+    assert titles("") == {"Geo", "Detection"}
     assert titles("status=detected") == {"Detection"}
-    assert titles("status=geolocated&status=requested") == {"Geo", "Ask"}
-    assert titles("status=requested&status=detected") == {"Ask", "Detection"}
+    assert titles("status=geolocated") == {"Geo"}
+    assert titles("status=geolocated&status=detected") == {"Geo", "Detection"}
 
     first = client.get("/api/v1/feed?status=detected", headers=headers).json()
     assert first[0]["status"] == STATUS_DETECTED
@@ -527,11 +474,11 @@ def test_feed_filters_by_status_conflict_capture_device_role_and_tag(db, conflic
     tagged_geo.sources[0].capture_device = "drone"
     tagged_geo.sources[0].tags = [source_tag]
     make_event(db, author=analyst, title="Plain geo")
-    tagged_ask = _make_request(db, requester=analyst, title="Tagged ask")
-    tagged_ask.conflicts = [conflict]
-    tagged_ask.tags = [free]
-    tagged_ask.event_sources[0].role = "indirect"
-    _make_request(db, requester=analyst, title="Plain ask")
+    tagged_det = make_detection(db, analyst, title="Tagged det")
+    tagged_det.conflicts = [conflict]
+    tagged_det.tags = [free]
+    tagged_det.event_sources[0].role = "indirect"
+    make_detection(db, analyst, source_url=None, title="Plain det")
     db.add(Follow(follower_id=viewer.id, followed_id=analyst.id))
     db.commit()
     headers = login_as(client, viewer)
@@ -540,25 +487,25 @@ def test_feed_filters_by_status_conflict_capture_device_role_and_tag(db, conflic
         return {item["title"] for item in _walk(headers, f"/api/v1/feed?limit=1&{query}")}
 
     assert titles("status=geolocated") == {"Tagged geo", "Plain geo"}
-    assert titles("status=requested") == {"Tagged ask", "Plain ask"}
-    assert titles("status=geolocated&status=requested") == {
+    assert titles("status=detected") == {"Tagged det", "Plain det"}
+    assert titles("status=geolocated&status=detected") == {
         "Tagged geo",
         "Plain geo",
-        "Tagged ask",
-        "Plain ask",
+        "Tagged det",
+        "Plain det",
     }
-    assert titles(f"conflict={conflict.name}") == {"Tagged geo", "Tagged ask"}
+    assert titles(f"conflict={conflict.name}") == {"Tagged geo", "Tagged det"}
     assert titles("capture_device=drone") == {"Tagged geo"}
     assert titles("capture_device=drone&capture_device=smartphone") == {"Tagged geo", "Plain geo"}
-    assert titles("role=indirect") == {"Tagged ask"}
+    assert titles("role=indirect") == {"Tagged det"}
     assert titles(f"tag={source_tag.name}") == {"Tagged geo"}
-    assert titles(f"tag={free.name}&status=requested") == {"Tagged ask"}
+    assert titles(f"tag={free.name}&status=detected") == {"Tagged det"}
 
     all_scope = client.get(
-        f"/api/v1/feed?scope=all&limit=100&status=requested&conflict={conflict.name}",
+        f"/api/v1/feed?scope=all&limit=100&status=detected&conflict={conflict.name}",
         headers=headers,
     )
-    assert [item["title"] for item in all_scope.json()] == ["Tagged ask"]
+    assert [item["title"] for item in all_scope.json()] == ["Tagged det"]
 
     assert client.get("/api/v1/feed?status=detection", headers=headers).status_code == 422
     closed = client.get("/api/v1/feed?scope=all&status=closed", headers=headers)
@@ -573,7 +520,7 @@ def _stamp(row: Event, *, occurred: date | None, created: datetime) -> None:
 
 
 def test_feed_takes_the_filter_set_of_get_events(db, make_user):
-    """Dates, ``media``, ``has_coords`` and ``author`` narrow the feed as on ``GET /events``;
+    """Dates, ``media`` and ``author`` narrow the feed as on ``GET /events``;
     ``author`` keeps a row that credits the analyst as a co-geolocator."""
     viewer = make_user("viewer")
     analyst = make_user("analyst")
@@ -587,11 +534,6 @@ def test_feed_takes_the_filter_set_of_get_events(db, make_user):
     db.add(
         Media(sha256=fake_sha256(), event_id=new_geo.id, storage_url="s3://x/p.jpg", kind="image")
     )
-    blind = _make_request(db, requester=analyst, title="Blind ask")
-    _stamp(blind, occurred=None, created=datetime(2024, 3, 6, tzinfo=UTC))
-    guessed = _make_request(db, requester=analyst, title="Guessed ask")
-    guessed.coords = from_shape(Point(37.8, 48.0), srid=4326)
-    _stamp(guessed, occurred=None, created=datetime(2024, 3, 6, tzinfo=UTC))
     shared = make_event(db, author=owner, title="Shared geo")
     _stamp(shared, occurred=date(2024, 1, 10), created=datetime(2024, 1, 11, tzinfo=UTC))
     db.add(
@@ -607,7 +549,7 @@ def test_feed_takes_the_filter_set_of_get_events(db, make_user):
         query = "&".join(f"{key}={value}" for key, value in params.items())
         return {item["title"] for item in _walk(headers, f"/api/v1/feed?limit=2&{query}")}
 
-    every = {"Old geo", "New geo", "Blind ask", "Guessed ask", "Shared geo"}
+    every = {"Old geo", "New geo", "Shared geo"}
     assert titles() == every
     assert titles(occurred_date_from="2025-01-01") == {"New geo"}
     assert titles(occurred_date_to="2024-12-31") == {"Old geo", "Shared geo"}
@@ -615,8 +557,6 @@ def test_feed_takes_the_filter_set_of_get_events(db, make_user):
     assert titles(submitted_to="2024-01-11") == {"Old geo", "Shared geo"}
     assert titles(media="video") == {"Old geo"}
     assert titles(media="image") == {"New geo"}
-    assert titles(has_coords="false") == {"Blind ask"}
-    assert titles(has_coords="true") == every - {"Blind ask"}
     assert titles(author=owner.username) == {"Shared geo"}
     assert titles(author=analyst.username) == every
 
@@ -646,8 +586,8 @@ def test_feed_dates_count_the_walked_rows_per_day(db, make_user):
     _stamp(phone, occurred=date(2024, 1, 10), created=datetime(2024, 2, 1, 8, 0, tzinfo=UTC))
     undated = make_event(db, author=analyst, title="Undated")
     _stamp(undated, occurred=None, created=datetime(2024, 2, 1, 9, 0, tzinfo=UTC))
-    ask = _make_request(db, requester=analyst, title="Ask")
-    _stamp(ask, occurred=date(2024, 3, 5), created=datetime(2024, 3, 6, tzinfo=UTC))
+    det = make_detection(db, analyst, source_url=None, title="Det")
+    _stamp(det, occurred=date(2024, 3, 5), created=datetime(2024, 3, 6, tzinfo=UTC))
     unfollowed = make_event(db, author=stranger, title="Unfollowed")
     _stamp(unfollowed, occurred=date(2024, 1, 10), created=datetime(2024, 1, 11, tzinfo=UTC))
     db.add(Follow(follower_id=viewer.id, followed_id=analyst.id))
@@ -676,7 +616,7 @@ def test_feed_dates_count_the_walked_rows_per_day(db, make_user):
         "submitted": days(("2024-01-11", 1)),
         "total": 1,
     }
-    assert _feed_dates(headers, status="requested") == {
+    assert _feed_dates(headers, status="detected") == {
         "occurred_date": days(("2024-03-05", 1)),
         "submitted": days(("2024-03-06", 1)),
         "total": 1,

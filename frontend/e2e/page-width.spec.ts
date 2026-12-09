@@ -35,7 +35,7 @@ test.describe("page width", () => {
   });
 
   test("starts every page's title at the same x", async ({ page }) => {
-    const paths = ["/feed", "/requests", "/search", "/settings", `/events/${EVENT_ID}`];
+    const paths = ["/feed", "/search", "/settings", `/events/${EVENT_ID}`];
     const xs = [];
     for (const path of paths) xs.push(await titleX(page, path));
     for (const x of xs) expect(x, `title x across ${paths.join(", ")}`).toBe(xs[0]);
@@ -64,7 +64,7 @@ test.describe("page width", () => {
     );
     expect(headerWidth).toBe(READING_PX);
 
-    await page.goto("/requests");
+    await page.goto("/feed");
     const rail = page.getByRole("complementary", { name: "Filters" });
     await expect(rail).toBeVisible();
     const mainWidth = await rail.evaluate(

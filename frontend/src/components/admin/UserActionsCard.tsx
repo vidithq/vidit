@@ -333,8 +333,8 @@ export function UserActionsCard({
             <p>
               Purging drops every <strong>detection</strong>{" "}
               {user.username} owns (rows + media, dismissed detections included, so
-              the sweep can exceed the counter), and keeps the account, its
-              geolocations and its requests. The broken-archive repair.
+              the sweep can exceed the counter), and keeps the account and its
+              geolocations. The broken-archive repair.
             </p>
           )}
         </ConfirmDialog>

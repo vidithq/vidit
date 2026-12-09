@@ -97,7 +97,6 @@ const CURRENT: EventDetail = {
   geolocated_at: "2026-06-01T09:00:00Z",
   closed_at: null,
   thumbnail: FOOTAGE.media,
-  requested_by: null,
   geolocators: [],
 };
 
@@ -444,31 +443,29 @@ describe("version 0", () => {
   const PUBLISHED: EventDetail = {
     ...CURRENT,
     version_no: 2,
-    version_zero: "request",
-    requested_by: BOB,
+    version_zero: "detection",
   };
-  const rows = [row(1, snapshot({ title: "v1 title" })), row(0, snapshot({ title: "Asked" }))];
+  const rows = [row(1, snapshot({ title: "v1 title" })), row(0, snapshot({ title: "Detected" }))];
 
   it("names version 0 after what the event was published from", () => {
-    expect(versionLabel(PUBLISHED, 0)).toBe("Request");
-    expect(versionLabel({ version_zero: "detection" }, 0)).toBe("Draft");
+    expect(versionLabel(PUBLISHED, 0)).toBe("Draft");
     expect(versionLabel(PUBLISHED, 2)).toBe("v2");
   });
 
-  it("walks down to version 0, credited to whoever opened it", () => {
+  it("walks down to version 0, credited to the owner", () => {
     const versions = eventVersions(PUBLISHED, rows);
     expect(versions.map((v) => v.number)).toEqual([2, 1, 0]);
 
     // Version 1 is the publish, filed on version 0: its byline and date come from that row,
-    // and it compares against what was asked.
+    // and it compares against the draft.
     expect(versions[1].editor).toEqual(BOB);
     expect(versions[1].createdAt).toBe("2026-06-01T00:00:00Z");
     expect(versions[1].changed).toContain("Title");
 
-    // Version 0 was opened, not edited: the requester and the creation date.
-    expect(versions[2].view?.title).toBe("Asked");
-    expect(versions[2].view?.status).toBe("requested");
-    expect(versions[2].editor).toEqual(BOB);
+    // Version 0 was opened, not edited: the owner and the creation date.
+    expect(versions[2].view?.title).toBe("Detected");
+    expect(versions[2].view?.status).toBe("detected");
+    expect(versions[2].editor).toEqual(PUBLISHED.owner);
     expect(versions[2].createdAt).toBe(PUBLISHED.created_at);
     expect(versions[2].changed).toBeNull();
   });

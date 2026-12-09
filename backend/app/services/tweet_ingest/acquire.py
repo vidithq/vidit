@@ -70,10 +70,10 @@ class AcquiredThread:
     records: list[TweetRecord]
     truncated: bool = False
 
-    def resolve(self, *, with_requests: bool = False) -> Resolution:
+    def resolve(self) -> Resolution:
         """``resolve_threads`` over :attr:`records`; a truncated read refuses ``THREAD_TRUNCATED``
-        instead of ``COORDS_MISSING`` and drafts no request."""
-        resolution = resolve_threads([self.records], with_requests=with_requests)
+        instead of ``COORDS_MISSING``."""
+        resolution = resolve_threads([self.records])
         if self.truncated and resolution.reason == COORDS_MISSING:
             return Resolution(refusals={THREAD_TRUNCATED: 1})
         return resolution

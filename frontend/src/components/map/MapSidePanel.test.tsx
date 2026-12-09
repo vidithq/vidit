@@ -11,7 +11,6 @@ describe("MapSidePanel", () => {
       ...eventDetail("e1", "Strike on rail yard"),
       origin: "x_bot" as const,
       origin_url: "https://x.com/analyst/status/42",
-      requested_by: null,
       proof: '<p>Matched via <a href="https://example.org/sat">satellite</a>.</p>',
       sources: [
         source({

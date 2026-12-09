@@ -11,8 +11,6 @@ from .lifecycle import (
     credit_geolocator,
     publish_version,
     stamp_provenance,
-    submit_request,
-    update_request,
 )
 from .queries import (
     CARD_LOADS,
@@ -65,7 +63,5 @@ __all__ = [
     "publish_version",
     "serialize_event",
     "stamp_provenance",
-    "submit_request",
-    "update_request",
     "validate_coordinates",
 ]

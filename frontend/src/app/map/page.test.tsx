@@ -337,7 +337,7 @@ describe("map sites layer", () => {
     expect(collapsedPills()).toEqual([]);
   });
 
-  it("offers Show the kinds the map draws, no request", async () => {
+  it("offers Show the kinds the map draws", async () => {
     await loadMap();
     fireEvent.click(header());
     fireEvent.focus(within(desktop()).getByRole("combobox", { name: "Show" }));
@@ -346,7 +346,6 @@ describe("map sites layer", () => {
       "Geolocated",
       "Sites",
     ]);
-    expect(within(desktop()).queryByRole("combobox", { name: "Location guess" })).toBeNull();
   });
 
   it("hides the sites when Geolocated alone is selected", async () => {

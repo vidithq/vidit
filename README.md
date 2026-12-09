@@ -3,7 +3,7 @@
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Live demo](https://img.shields.io/badge/live-vidit.app-orange)](https://vidit.app)
 
-A web platform for OSINT/GEOINT analysts to archive, reference, and visualize geolocations of armed-conflict events. Interactive map, structured submission flow (coords + source + media + rich-text proof + tags), community requests, and analyst profiles.
+A web platform for OSINT/GEOINT analysts to archive, reference, and visualize geolocations of armed-conflict events. Interactive map, structured submission flow (coords + source + media + rich-text proof + tags), and analyst profiles.
 
 Live at **[vidit.app](https://vidit.app)** (beta).
 
@@ -42,7 +42,7 @@ flowchart LR
   complete it and publish, or reject it`"]:::core
   ev[("`**events**
   one row per geolocation; a published row is corrected by versions, never overwritten`")]:::store
-  read["`**/map, /search, /requests, /profile/{username}**
+  read["`**/map, /search, /profile/{username}**
   open to anonymous readers`"]:::spec
 
   hand --> ev

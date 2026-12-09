@@ -9,7 +9,6 @@ from app.ratelimit import authenticated_read_quota, limiter
 from app.routers._filters import Filters, FiltersWithStatus
 from app.routers._pagination import next_link
 from app.schemas.event import EventList, EventListSort, MapPointItem, PaginatedEventDetails
-from app.services.event_filters import EventView
 from app.services.events import DetectionReadiness
 from app.services.events import queries as events_queries
 from app.services.pagination import page_size
@@ -44,18 +43,16 @@ def list_events(
     response: Response,
     filters: FiltersWithStatus,
     db: DB,
-    view: EventView = Query("located"),
     bbox: str | None = None,
     sort: EventListSort = Query("newest"),
     limit: int = Query(MAX_PAGE_SIZE, ge=1),
     cursor: Cursor = None,
 ):
-    """Cards for one lifecycle view, newest or oldest added first, or newest event date first."""
+    """Event cards, newest or oldest added first, or newest event date first."""
     size = page_size(limit)
     items, next_cursor = events_queries.list_events(
         db,
         filters=filters,
-        view=view,
         bbox=bbox,
         sort=sort,
         size=size,

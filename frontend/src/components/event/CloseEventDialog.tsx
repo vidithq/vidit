@@ -16,19 +16,17 @@ import { FORM_LABEL } from "@/components/ui/form-styles";
 
 /**
  * What each row is called, for the one verb that closes all of them. The verb is always *Close*:
- * one write ends a request, a detection and a published geolocation, and per-shape verbs would
- * let the menu item and the confirm button drift. The noun names the row. A `closed`
- * row offers no close, so the generic noun covers it rather than a fourth entry.
+ * one write ends a detection and a published geolocation, and per-shape verbs would let the menu
+ * item and the confirm button drift. The noun names the row. A `closed` row offers no close, so
+ * the generic noun covers it rather than a third entry.
  */
 const CLOSE_NOUN: Partial<Record<EventStatus, string>> = {
-  requested: "request",
   detected: "draft",
   geolocated: "geolocation",
 };
 
 /** What closing does, per row, as the dialog's opening sentence. */
 const CLOSE_HELP: Partial<Record<EventStatus, Concept>> = {
-  requested: "close_request",
   detected: "close_detection",
   geolocated: "close_geolocated",
 };

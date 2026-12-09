@@ -19,9 +19,9 @@ vi.mock("@/contexts/NotificationsContext", () => ({
 
 import NotificationsPage from "./page";
 
-const fulfilled: Notification = {
+const approvedEvent: Notification = {
   id: "n2",
-  kind: "request_fulfilled",
+  kind: "approval_received",
   created_at: "2026-10-12T09:00:00Z",
   actor: { id: "u2", username: "bo", avatar_url: null },
   event: { id: "e1", title: "Strike on the depot" },
@@ -57,20 +57,20 @@ describe("NotificationsPage", () => {
   });
 
   it("lists rows under New and Earlier, each linking to what it names", async () => {
-    serve([fulfilled, follower]);
+    serve([approvedEvent, follower]);
     render(<NotificationsPage />);
 
-    const fulfilledRow = await screen.findByRole("link", {
-      name: /bo geolocated your request: Strike on the depot/,
+    const approvedRow = await screen.findByRole("link", {
+      name: /bo approved your geolocation: Strike on the depot/,
     });
-    expect(fulfilledRow).toHaveAttribute("href", "/events/e1");
+    expect(approvedRow).toHaveAttribute("href", "/events/e1");
     expect(screen.getByRole("link", { name: /cy followed you/ })).toHaveAttribute(
       "href",
       "/profile/cy",
     );
 
     const fresh = screen.getByRole("heading", { name: "New" }).parentElement!;
-    expect(fresh).toContainElement(fulfilledRow);
+    expect(fresh).toContainElement(approvedRow);
     expect(screen.getByRole("heading", { name: "Earlier" })).toBeInTheDocument();
   });
 
@@ -84,7 +84,7 @@ describe("NotificationsPage", () => {
   });
 
   it("marks the unread rows it shows read, then refreshes the dot", async () => {
-    serve([fulfilled, follower]);
+    serve([approvedEvent, follower]);
     render(<NotificationsPage />);
 
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
@@ -95,7 +95,7 @@ describe("NotificationsPage", () => {
   });
 
   it("marks a long unread feed in requests of at most 100 ids, each id once", async () => {
-    const unread = Array.from({ length: 150 }, (_, i) => ({ ...fulfilled, id: `u${i}` }));
+    const unread = Array.from({ length: 150 }, (_, i) => ({ ...approvedEvent, id: `u${i}` }));
     apiFetchPage
       .mockResolvedValueOnce({ items: unread.slice(0, 100), nextCursor: "c1" })
       .mockResolvedValueOnce({ items: unread.slice(100), nextCursor: null });
@@ -260,14 +260,14 @@ describe("NotificationsPage", () => {
 
   it("leads each row with who is behind it: a picture, a logo, or the kind's icon", async () => {
     const approved: Notification = {
-      ...fulfilled,
+      ...approvedEvent,
       id: "n21",
       kind: "approval_received",
       actor: { id: "u2", username: "bo", avatar_url: "https://cdn.test/bo.png" },
       organization: { slug: "osw", name: "Open Source Watch", avatar_url: "https://cdn.test/osw.png" },
     };
     const system: Notification = {
-      ...fulfilled,
+      ...approvedEvent,
       id: "n22",
       kind: "organization_approval_removed",
       actor: null,

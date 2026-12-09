@@ -41,7 +41,7 @@ flowchart LR
   chase["`**chase_thread**
   X, Telegram, TikTok, retries`"]:::shared
   resolve["`**resolve_threads**
-  Detection or RequestDraft`"]:::core
+  Detection or refusal`"]:::core
   persist["`**persist_detections**
   re-import match, media, write`"]:::core
   rows[("`**events**`")]:::store
@@ -65,7 +65,7 @@ flowchart LR
   persist --> f3
 ```
 
-`Detection` carries one geolocation from [`resolve_threads`](../backend/app/services/tweet_ingest/resolve.py) to [`detection.persist_detections`](../backend/app/services/detection.py). `RequestDraft` is the second output, consumed only by [the bot](#the-bot). The public analyst guide lives at [`/import`](../frontend/src/app/import/page.tsx) (`#bot`, `#paste`, `#archive`; `/bot` and `/archive` redirect there).
+`Detection` carries one geolocation from [`resolve_threads`](../backend/app/services/tweet_ingest/resolve.py) to [`detection.persist_detections`](../backend/app/services/detection.py). The public analyst guide lives at [`/import`](../frontend/src/app/import/page.tsx) (`#bot`, `#paste`, `#archive`; `/bot` and `/archive` redirect there).
 
 **Module layout.** [`tweet_ingest/`](../backend/app/services/tweet_ingest) separates pure modules (`records`, `extract`, `stitch`, `resolve`, `urls`) from I/O modules (`syndication`, `chase/`, `acquire`, `archive`, `archive_zip`, `retry`). [`test_ingest_boundaries.py`](../backend/tests/test_ingest_boundaries.py) ensures no pure module imports `syndication` and only `acquire` imports `chase/`.
 
@@ -74,7 +74,7 @@ flowchart LR
 Every derived field is accurate or empty. A field fills only from an explicit signal in the analyst's own text.
 
 - **Input:** Same-author threads with [chasing](#the-chase) already complete, so resolution does no I/O.
-- **Output:** One `Detection` per distinct coordinate (deduplicated to 6 decimals), or one refusal code. When requested (only by [the bot](#the-bot)), a coordinate-less thread with footage and a named source also emits a `RequestDraft` beside its refusal, storing canonical URLs for X statuses and `t.me` posts so re-tag dedup matches by string.
+- **Output:** One `Detection` per distinct coordinate (deduplicated to 6 decimals), or one refusal code.
 
 ### Refusals
 
@@ -83,9 +83,7 @@ Every derived field is accurate or empty. A field fills only from an explicit si
 | `post_unreadable` | X syndication returns no readable body (deleted, protected, age-restricted, or withheld). |
 | `coords_missing` | Analyst's own text contains no coordinate. |
 | `coords_invalid` | Coordinate-shaped string falls outside valid lat/lng bounds. |
-| `thread_truncated` | No coordinate found and [acquisition](#what-acquisition-reads) stopped early (replaces `coords_missing`; no request drafted). |
-| `request_not_possible` | Bot requested a draft, thread names a source, and no footage is available (`coords_missing` travels underneath). |
-| `footage_unusable` | Write path rejects drafted request footage for size or unreadable bytes. |
+| `thread_truncated` | No coordinate found and [acquisition](#what-acquisition-reads) stopped early (replaces `coords_missing`). |
 
 ### Derived fields and recognized signals
 
@@ -113,7 +111,7 @@ Live entries share [`acquire.py`](../backend/app/services/tweet_ingest/acquire.p
 - **One hop:** A post with content (text beyond mentions, media, or a quote) reads itself plus at most the same-author parent it replies to.
 - **Bare-tag climb:** A reply containing only mentions and whitespace climbs same-author parents, joining each post into the thread until the first parent matching `scan_coords` on expanded text (including Google Maps links and invalid coordinates).
 - **Footage above coordinate:** If the coordinate parent lacks media and a fetch remains, acquisition checks one more same-author parent and joins it only when it carries media and no coordinate of its own.
-- **Cap and truncation:** Maximum 3 parent fetches per mention or paste. `AcquiredThread.truncated` is set on a transient parent fetch failure after retries, or when the cap expires with an unread parent and no coordinate. A truncated thread with no coordinate refuses `thread_truncated` and drafts no request. Missing, restricted, or other-author parents stop cleanly without truncating (blocking loops under bot replies).
+- **Cap and truncation:** Maximum 3 parent fetches per mention or paste. `AcquiredThread.truncated` is set on a transient parent fetch failure after retries, or when the cap expires with an unread parent and no coordinate. A truncated thread with no coordinate refuses `thread_truncated`. Missing, restricted, or other-author parents stop cleanly without truncating (blocking loops under bot replies).
 
 ### The chase
 
@@ -159,7 +157,7 @@ Warnings never block persistence. `Outcome.warnings` aggregates unique codes ove
 | `persist_detections` | `source_date_unknown` | Non-X chase returned no post date; provisional date anchors on analyst's post. |
 | `persist_detections` | `duplicate_media` | Stored media matches another event's `Media.sha256` outside this pass. |
 
-Bot-opened requests emit only `source_date_unknown` and `duplicate_media`. Copy lives in `resolve.WARNING_MESSAGES` and `resolve.REFUSAL_MESSAGES` (`test_engine_copy` enforces completeness); branch on codes, not text.
+Copy lives in `resolve.WARNING_MESSAGES` and `resolve.REFUSAL_MESSAGES` (`test_engine_copy` enforces completeness); branch on codes, not text.
 
 ## Grammar table
 
@@ -168,9 +166,9 @@ Pinned across all three entries with chasing enabled (fixtures in [`backend/test
 | Input shape | Outcome |
 |---|---|
 | No coordinate (`no_coord`) | `0` (`coords_missing`) |
-| No coord, own video, sole Telegram link (`mirror_telegram_no_coord`) | `0` (`coords_missing`); bot opens 1 request (chased `t.me` source); paste/archive refuse |
-| No coord, no media, sole 3rd-party X status (`mirror_x_status_no_coord`) | `0` (`coords_missing`); bot opens 1 request (chased status + video); paste/archive refuse |
-| No coord, own video, sole non-chased link (`mirror_other_host_no_coord`) | `0` (`coords_missing`); bot opens 1 request (raw link, no date, own video); paste/archive refuse |
+| No coord, own video, sole Telegram link (`mirror_telegram_no_coord`) | `0` (`coords_missing`) |
+| No coord, no media, sole 3rd-party X status (`mirror_x_status_no_coord`) | `0` (`coords_missing`) |
+| No coord, own video, sole non-chased link (`mirror_other_host_no_coord`) | `0` (`coords_missing`) |
 | Coord in prose, no link/quote (`referenceless_annotation`) | 1 detection, source empty |
 | Coord behind `@mention` (`mention_prefix`) | 1 detection, source empty |
 | Coord alone or beside Google Maps link | 1 detection, source empty, title empty |
@@ -179,7 +177,7 @@ Pinned across all three entries with chasing enabled (fixtures in [`backend/test
 | Hemisphere or DMS coord | 1 detection |
 | Google Maps `@lat,lng` link as sole coord | 1 detection |
 | Out-of-bounds coord only | `0` (`coords_invalid`) |
-| Coord only in quoted post (`quote_coord_in_quoted`) | `0` (`coords_missing`); no bot request |
+| Coord only in quoted post (`quote_coord_in_quoted`) | `0` (`coords_missing`) |
 | `T:` / `C:` / `S:` marker lines (`marker_lines`) | 1 detection, markers kept as text |
 | `Source:` line naming 1 of 2 links | 1 detection, source empty, 2 mirrors |
 | 3rd-party X status + Google Earth + Wikipedia (`context_links`) | 1 detection, X status source (ID-dated), 2 context sources (`satellite` Google Earth web, `article`) |
@@ -292,7 +290,7 @@ flowchart LR
 | Withheld (`hidden_at`) | Skip (moderation freezes the row). |
 | Past version 0 (`version_no > 0`) | Skip (published at v0 -> v1; never overwrite analyst edits). |
 | `detected` at version 0 | Update in place (keeps ID, owner, stamps, provenance/`via`; refreshes title, coords, date, sources, `post_at`, proof, media). |
-| `closed` (any prior status) | Skip (rejected detections and withdrawn requests stay closed). |
+| `closed` (any prior status) | Skip (rejected detections and retracted geolocations stay closed). |
 | No match | Insert new `detected` row. |
 
 Protected rows and no-op updates count as `skipped`. A failed media fetch preserves existing stored media while updating other fields. Media compares by `Media.sha256`, so an identical re-run uploads nothing.
@@ -308,19 +306,17 @@ Deleting or hard-deleting one sibling keeps the shared source and its object whi
 
 ## The bot
 
-The bot layers mention delivery, request drafting, and capped replies onto the shared engine. Manage webhook registration and CRC checks with [`backend/scripts/manage_x_webhook.py`](../backend/scripts/manage_x_webhook.py) (see [`engineering.md`](engineering.md#x-webhook-operations)).
+The bot layers mention delivery and capped replies onto the shared engine. Manage webhook registration and CRC checks with [`backend/scripts/manage_x_webhook.py`](../backend/scripts/manage_x_webhook.py) (see [`engineering.md`](engineering.md#x-webhook-operations)).
 
 - **Two deliveries, one table:** `POST /webhooks/x` (HMAC-verified in [`routers/webhooks.py`](../backend/app/routers/webhooks.py)) and the worker's daily 12:00 UTC paid catch-up ([`bot_catch_up_cursor`](../backend/app/models/bot_mention.py), when `X_BOT_BEARER_TOKEN` and `X_BOT_USER_ID` are set) both insert into [`bot_mentions`](../backend/app/models/bot_mention.py) via `enqueue_mentions` (`ON CONFLICT (mention_post_id) DO NOTHING`). Pre-queue filtering drops the bot's own posts and replies to the bot whose only `@ViditBot` sits in X's prefix. With `X_WEBHOOK_ENABLED=true`, fresh catch-up inserts log a `webhook gap` warning to stderr.
-- **Queue draining and ledger:** `bot.drain_mentions` claims rows via [`row_locks.claim_retryable_job`](../backend/app/services/row_locks.py) (`FOR UPDATE SKIP LOCKED`, 1 h stale window, 3 attempts). Finished rows clear `payload` and remain as the dedup and reply-cap ledger (`done` with outcome `created`, `updated`, `requested`, `skipped`, `inherited`, `no_account`, `no_detection`, or `failed`). Unlinked handles ledger `no_account` silently.
+- **Queue draining and ledger:** `bot.drain_mentions` claims rows via [`row_locks.claim_retryable_job`](../backend/app/services/row_locks.py) (`FOR UPDATE SKIP LOCKED`, 1 h stale window, 3 attempts). Finished rows clear `payload` and remain as the dedup and reply-cap ledger (`done` with outcome `created`, `updated`, `skipped`, `inherited`, `no_account`, `no_detection`, or `failed`). Unlinked handles ledger `no_account` silently.
 - **Inherited-tag suppression:** Any `@ViditBot` past a reply's leading mention run (including `.@ViditBot`) is explicit. If `@ViditBot` sits only inside the leading run, the bot checks the parent via syndication: if the parent mentions the bot or is unreadable, the mention ledgers `inherited` silently; otherwise it runs as a typed tag (preserving bare `@ViditBot` replies under coordinate threads).
-- **Coordinate-less mirror requests:** Without coordinates, the bot opens a `requested` event via [`detection.open_request`](../backend/app/services/detection.py) (`events.submit_request`) when six conditions hold: usable post ID, no transient chase error, a resolved source, no coordinate in any quoted post, usable footage (source media first, then own video), and non-empty title. Missing footage refuses `request_not_possible`; unreadable footage refuses `footage_unusable`; truncated threads refuse `thread_truncated`. Re-tagging an open request (ignoring soft-deleted rows) stays silent; tagging later with coordinates lands a `detected` row beside it.
-- **Replies:** Success replies end with the event or request URL (every bot reply answers a tagging post, which X bills as a summoned reply at one rate with or without a URL). Each URL counts as 23 weighted characters toward X's 280-character cap, and overflow drops warning lines before the link. Replies stay unique per event or mention (avoiding 403 duplicate rejections) and capped by `BOT_MAX_REPLIES_PER_HOUR` (default 40) and `BOT_MAX_REPLIES_PER_AUTHOR_PER_HOUR` (default 10) seeded from the ledger. Exceeding a cap skips only the reply.
+- **Replies:** Success replies end with the event URL (every bot reply answers a tagging post, which X bills as a summoned reply at one rate with or without a URL). Each URL counts as 23 weighted characters toward X's 280-character cap, and overflow drops warning lines before the link. Replies stay unique per event or mention (avoiding 403 duplicate rejections) and capped by `BOT_MAX_REPLIES_PER_HOUR` (default 40) and `BOT_MAX_REPLIES_PER_AUTHOR_PER_HOUR` (default 10) seeded from the ledger. Exceeding a cap skips only the reply.
 
 | Outcome | Bot reply | Condition |
 |---|---|---|
 | Detections created | `✅` with count, `⚠` warnings, event link | Within reply caps |
 | Open detection updated | `✅` reading *updated*, warnings, link | Within reply caps (`updated`) |
-| Request opened | `✅` naming request, warnings, request link | Linked author, no matching live row |
 | Refusal or write failure | `❌` with one `⚠` line (refusal code or admin contact) | Linked author and not a reply to the bot |
 | `inherited`, `skipped`, `no_account` | None | Silent |
 

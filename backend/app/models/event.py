@@ -29,18 +29,17 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base, CreatedAt, UpdatedAt, literal_check, literal_in
 from app.models.source import EventSource, Source, event_source_order
 
-EventStatus = Literal["requested", "detected", "geolocated", "closed"]
-STATUS_REQUESTED: EventStatus = "requested"
+EventStatus = Literal["detected", "geolocated", "closed"]
 STATUS_DETECTED: EventStatus = "detected"
 STATUS_GEOLOCATED: EventStatus = "geolocated"
 STATUS_CLOSED: EventStatus = "closed"
-PUBLIC_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED, STATUS_REQUESTED)
+PUBLIC_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED,)
 
-BeforeClosedStatus = Literal["requested", "detected", "geolocated"]
+BeforeClosedStatus = Literal["detected", "geolocated"]
 
-# What version 0 of an event is: the request or the detection it was published from, or the
+# What version 0 of an event is: the detection it was published from, or the
 # open row itself (``services/versions.version_zero``).
-VersionZero = Literal["request", "detection"]
+VersionZero = Literal["detection"]
 
 DetectedVia = Literal["bot", "paste", "archive"]
 
@@ -55,7 +54,7 @@ ORIGIN_OSA: EventOrigin = "osa"
 def _initial_version(context: DefaultExecutionContext) -> int:
     params = context.get_current_parameters()
     state = params.get("before_closed_status") or params.get("status")
-    return 0 if state in (STATUS_REQUESTED, STATUS_DETECTED) else 1
+    return 0 if state == STATUS_DETECTED else 1
 
 
 # Generated into the frontend's ``lib/api-constants.ts``.
@@ -166,9 +165,6 @@ class Event(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
-    requested_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL")
-    )
     title: Mapped[str] = mapped_column(String(TITLE_MAX_LENGTH))
     coords = mapped_column(Geometry("POINT", srid=4326, spatial_index=True), nullable=True)
     proof: Mapped[str] = mapped_column(Text, default="")
@@ -178,7 +174,6 @@ class Event(Base):
     osa_extensions: Mapped[dict[str, Any]] = mapped_column(
         JSONB, default=dict, server_default="{}", nullable=False
     )
-    requested_at: Mapped[datetime | None]
     detected_at: Mapped[datetime | None]
     geolocated_at: Mapped[datetime | None]
     status: Mapped[EventStatus] = mapped_column(
@@ -190,12 +185,12 @@ class Event(Base):
 
     @hybrid_property
     def is_machine_detection(self) -> bool:
-        return self.detection is not None and self.requested_at is None
+        return self.detection is not None
 
     @is_machine_detection.inplace.expression
     @classmethod
     def _is_machine_detection_expression(cls) -> ColumnElement[bool]:
-        return and_(exists().where(EventDetection.event_id == cls.id), cls.requested_at.is_(None))
+        return exists().where(EventDetection.event_id == cls.id)
 
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
@@ -222,7 +217,6 @@ class Event(Base):
         )
 
     owner = relationship("User", foreign_keys=[owner_id], back_populates="events")
-    requested_by = relationship("User", foreign_keys=[requested_by_id])
     media = relationship("Media", back_populates="event", cascade="all, delete-orphan")
     event_sources = relationship(
         "EventSource",
@@ -271,8 +265,7 @@ class Event(Base):
             name="ck_events_before_closed_status",
         ),
         CheckConstraint(
-            "(version_no = 0) = (COALESCE(before_closed_status, status)"
-            " IN ('requested', 'detected'))",
+            "(version_no = 0) = (COALESCE(before_closed_status, status) = 'detected')",
             name="ck_events_version_published",
         ),
         literal_check("status", EventStatus, "ck_events_status_valid"),
@@ -303,7 +296,6 @@ def feed_at() -> ColumnElement[datetime]:
     """
     return func.coalesce(
         case(
-            (Event.status == STATUS_REQUESTED, Event.requested_at),
             (Event.status == STATUS_DETECTED, Event.detected_at),
             else_=Event.geolocated_at,
         ),
@@ -315,7 +307,6 @@ def feed_at() -> ColumnElement[datetime]:
 # included, and SQLAlchemy compiles feed_at() with other parentheses.
 _FEED_AT_INDEXED = (
     "COALESCE(\nCASE\n"
-    "    WHEN status::text = 'requested'::text THEN requested_at\n"
     "    WHEN status::text = 'detected'::text THEN detected_at\n"
     "    ELSE geolocated_at\nEND, created_at)"
 )
@@ -327,6 +318,6 @@ Index(
     postgresql_where=and_(
         Event.deleted_at.is_(None),
         Event.hidden_at.is_(None),
-        Event.status.in_((STATUS_GEOLOCATED, STATUS_REQUESTED, STATUS_DETECTED)),
+        Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)),
     ),
 )

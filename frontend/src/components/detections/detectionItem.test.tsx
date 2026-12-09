@@ -41,7 +41,6 @@ function detectionFixture(overrides: Partial<EventDetail> = {}): EventDetail {
     geolocated_at: null,
     closed_at: null,
     thumbnail: MEDIA,
-    requested_by: null,
     geolocators: [],
     ...overrides,
   };

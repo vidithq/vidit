@@ -19,7 +19,6 @@ from app.database import Base, CreatedAt, literal_check
 BotMentionOutcome = Literal[
     "created",
     "updated",
-    "requested",
     "inherited",
     "no_detection",
     "no_account",

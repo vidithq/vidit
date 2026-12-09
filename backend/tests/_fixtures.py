@@ -44,7 +44,6 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
     EventDetection,
     EventGeolocator,
@@ -111,7 +110,6 @@ def reap_users(db, user_ids: Iterable[uuid.UUID]) -> None:
             synchronize_session=False
         )
         db.query(Event).filter(Event.owner_id.in_(ids)).delete(synchronize_session=False)
-        db.query(Event).filter(Event.requested_by_id.in_(ids)).delete(synchronize_session=False)
         db.query(Source).filter(Source.site_id.is_(None), ~Source.event_sources.any()).delete(
             synchronize_session=False
         )
@@ -162,7 +160,7 @@ def make_event(
     # The lifecycle stamp of ``status``; now by default.
     at: datetime | None = None,
     # Bare literal: the column is typed ``BeforeClosedStatus``, the constant ``EventStatus``.
-    before_closed_status: str = "requested",
+    before_closed_status: str = "detected",
     detected_from_url: str | None = None,
     origin: EventOrigin | None = None,
     # The URL of the one ``direct`` source; ``None`` (and no media) models a source-less row.
@@ -261,8 +259,6 @@ def make_event(
             geo.geolocated_at = stamp
         elif status == STATUS_DETECTED:
             geo.detected_at = stamp
-        elif status == STATUS_REQUESTED:
-            geo.requested_at = stamp
         elif status == STATUS_CLOSED:
             geo.closed_at = stamp
             geo.before_closed_status = before_closed_status

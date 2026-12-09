@@ -83,12 +83,7 @@ const SEARCH_LIMIT = 10;
 async function searchEvents(q: string): Promise<Target[]> {
   const found = await search({ q, types: ["event"], limit: SEARCH_LIMIT });
   return hitsOf(found.hits, "event").map((e) => {
-    const date =
-      e.status === "requested"
-        ? `Requested ${formatDate(e.created_at)}`
-        : e.occurred_date
-          ? formatDate(e.occurred_date)
-          : "Undated";
+    const date = e.occurred_date ? formatDate(e.occurred_date) : "Undated";
     return { id: e.id, title: e.title, item: { ...eventItem({ ...e, media: e.media[0] }), date } };
   });
 }

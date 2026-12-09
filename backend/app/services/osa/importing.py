@@ -27,7 +27,6 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
     EventOrigin,
 )
@@ -842,7 +841,7 @@ def import_osa_payload(
                         snapshot=snapshots[existing.id],
                         enforce_ceiling=True,
                     )
-                elif existing.status in (STATUS_DETECTED, STATUS_REQUESTED):
+                elif existing.status == STATUS_DETECTED:
                     if not missing_publish:
                         versions.file_version(
                             db,

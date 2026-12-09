@@ -30,7 +30,6 @@ vi.mock("@/lib/api", () => import("@/test/apiStub"));
 vi.mock("@/lib/events", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/events")>()),
   createEvent: vi.fn(),
-  createEventRequest: vi.fn(),
 }));
 
 /** Whether the browser offers a draft store: jsdom has no IndexedDB, so the form starts empty. */
@@ -52,7 +51,7 @@ import { mediaItem } from "@/test/media";
 import { pickOption } from "@/test/options";
 import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
 import { newCaseHref } from "@/lib/cases";
-import { createEvent, createEventRequest } from "@/lib/events";
+import { createEvent } from "@/lib/events";
 import { NEW_SOURCE_HREF, submitHref } from "@/lib/routes";
 import { NEW_SITE_HREF } from "@/lib/sites";
 
@@ -70,15 +69,7 @@ beforeEach(() => {
 });
 
 describe("the submit form's gate", () => {
-  it("flags the request floor in page order", () => {
-    render(<SubmitPage />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Publish request" }));
-    expect(announced()).toHaveTextContent("Title, Source file, Source URL.");
-    expect(createEventRequest).not.toHaveBeenCalled();
-  });
-
-  it("flags the geolocation floor as the request floor plus the rest, in page order", async () => {
+  it("flags the geolocation floor in page order", async () => {
     render(<SubmitPage />);
 
     const proofCard = (await screen.findByTestId("rich-text-editor")).parentElement!;
@@ -99,11 +90,6 @@ describe("the submit form's gate", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
     expect(screen.getByRole("alert")).toHaveTextContent(/Still loading the required Conflict/);
     expect(announced()).toBeNull();
-
-    // The request floor does not need them, and its click clears the banner.
-    fireEvent.click(screen.getByRole("button", { name: "Publish request" }));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(announced()).toHaveTextContent("Title");
   });
 });
 
@@ -121,7 +107,7 @@ describe("the submit draft", () => {
       sources: [source],
       eventDate: "2026-10-20",
       eventTime: "14:05",
-      proof: "<p>Shadows match.</p>",
+      proof: '<p>Shadows match.</p><img src="https://cdn.test/p.jpg">',
       tagIds: [],
       conflictIds: ["c1"],
       siteLinks: [],
@@ -161,7 +147,7 @@ describe("the submit draft", () => {
       ...stored,
       form: { ...stored.form, sources: [{ ...source, file: { state: "staged", upload } }] },
     };
-    vi.mocked(createEventRequest).mockResolvedValue({ id: "r1" } as never);
+    vi.mocked(createEvent).mockResolvedValue({ id: "e1" } as never);
     render(<SubmitPage />);
 
     const title = await screen.findByDisplayValue("Strike on a fuel depot");
@@ -173,7 +159,7 @@ describe("the submit draft", () => {
       )
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Publish request" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await vi.waitFor(() => expect(clearDraft).toHaveBeenCalledWith("submit:u1"));
   });
@@ -202,31 +188,8 @@ describe("the submit form's Linked sites", () => {
   });
 });
 
-describe("the request intent on /submit?mode=single&intent=request", () => {
-  it("folds Location, Proof, and Linked sites until expanded or flagged by Publish geolocation", async () => {
-    navState.search = "mode=single&intent=request";
-    const { unmount } = render(<SubmitPage />);
-
-    expect(screen.queryByRole("heading", { name: "Location" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Proof" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Linked sites" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add location and proof (optional)" }));
-    expect(screen.getByRole("heading", { name: "Location" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Proof" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Linked sites" })).toBeInTheDocument();
-    unmount();
-
-    render(<SubmitPage />);
-    expect(screen.queryByRole("heading", { name: "Location" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
-    expect(screen.getByRole("heading", { name: "Location" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Proof" })).toBeInTheDocument();
-  });
-});
-
 describe("the submit chooser", () => {
-  it("groups Import before New and links all eight paths", () => {
+  it("groups Import before New and links all seven paths", () => {
     navState.search = "";
     render(<SubmitPage />);
 
@@ -240,7 +203,6 @@ describe("the submit chooser", () => {
       ["Bulk import", submitHref("bulk")],
       ["From an X post", submitHref("xpost")],
       ["Geolocation", submitHref("single")],
-      ["Request", submitHref("single", "request")],
       ["Source", NEW_SOURCE_HREF],
       ["Site", NEW_SITE_HREF],
       ["Case", newCaseHref()],
@@ -256,7 +218,6 @@ describe("the submit chooser", () => {
       return [...row.children].slice(1).map((chip) => chip.textContent);
     };
     expect(needs(/^Geolocation/)).toEqual(["Title", "Source file", "Proof", "Coordinates", "Conflict"]);
-    expect(needs(/^Request/)).toEqual(["Title", "Source file"]);
     expect(needs(/^Source/)).toEqual(["A link or file"]);
     expect(needs(/^Site/)).toEqual(["Name", "Kind", "Contour", "Capture date", "A link"]);
     expect(needs(/^Case/)).toEqual(["Title", "Description"]);
@@ -346,7 +307,6 @@ describe("attaching and editing an own shared source", () => {
               is_graphic: false,
               status: "geolocated",
               before_closed_status: null,
-              requested_at: null,
               owner: ANA,
               geolocators: [],
               media: null,

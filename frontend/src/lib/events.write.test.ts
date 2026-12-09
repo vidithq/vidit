@@ -2,10 +2,7 @@ import { describe, expect, it, vi, beforeEach, type Mock } from "vitest";
 
 import {
   createEvent,
-  createEventRequest,
-  parseGuessCoords,
   saveVersion,
-  updateEventRequest,
   type EventWriteInput,
 } from "./events";
 import type { SourceCreate } from "./sources";
@@ -59,18 +56,6 @@ const input: EventWriteInput = {
   conflict_ids: ["c1"],
 };
 
-describe("parseGuessCoords", () => {
-  it("returns both halves when both are numeric", () => {
-    expect(parseGuessCoords("50.1", "30.2")).toEqual({ lat: 50.1, lng: 30.2 });
-  });
-
-  it("drops a lone or half-typed pair, and a partially-numeric value", () => {
-    expect(parseGuessCoords("50.1", "")).toEqual({});
-    expect(parseGuessCoords("abc", "30.2")).toEqual({});
-    expect(parseGuessCoords("50.1abc", "30.2")).toEqual({});
-  });
-});
-
 describe("the event write body", () => {
   it("posts the whole source list and metadata as JSON", async () => {
     await createEvent(input);
@@ -87,14 +72,14 @@ describe("the event write body", () => {
   });
 
   it("posts an empty source list rather than omitting it", async () => {
-    await createEventRequest({ ...input, sources: [] });
+    await createEvent({ ...input, sources: [] });
     expect(lastBody().sources).toEqual([]);
   });
 
   it("omits proof when null or undefined and sends it when a string", async () => {
-    await createEventRequest({ ...input, proof: null });
+    await createEvent({ ...input, proof: null });
     expect("proof" in lastBody()).toBe(false);
-    await createEventRequest({ ...input, proof: "" });
+    await createEvent({ ...input, proof: "" });
     expect(lastBody().proof).toBe("");
   });
 
@@ -111,10 +96,10 @@ describe("the event write body", () => {
   });
 
   it("sends the subject point both-or-neither", async () => {
-    await createEventRequest({ ...input, lat: undefined, lng: undefined });
+    await createEvent({ ...input, lat: undefined, lng: undefined });
     expect("lat" in lastBody()).toBe(false);
     expect("lng" in lastBody()).toBe(false);
-    await createEventRequest(input);
+    await createEvent(input);
     expect(lastBody().lat).toBe(48.5);
     expect(lastBody().lng).toBe(37.8);
   });
@@ -123,8 +108,6 @@ describe("the event write body", () => {
 describe("the event write endpoints", () => {
   it.each([
     ["create", () => createEvent(input), "POST", "/events"],
-    ["request", () => createEventRequest(input), "POST", "/events/requests"],
-    ["request edit", () => updateEventRequest("e1", input), "PUT", "/events/e1/request"],
     ["version", () => saveVersion("e1", { ...input, version_no: 0 }), "POST", "/events/e1/versions"],
   ])("%s sends JSON to its endpoint", async (_name, write, method, path) => {
     await write();

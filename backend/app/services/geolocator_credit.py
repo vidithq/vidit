@@ -78,8 +78,8 @@ class OwnerCannotLeaveError(GeolocatorCreditError):
 def live_geolocators(geo: Event) -> list[AuthorRef]:
     """``geo``'s credited geolocators, oldest first, soft-deleted ones dropped.
 
-    A banned account must not surface on a live event owned by someone else, as with
-    ``requested_by``. Callers eager-load :data:`CREDIT_LOAD`.
+    A banned account must not surface on a live event owned by someone else. Callers eager-load
+    :data:`CREDIT_LOAD`.
     """
     return [AuthorRef.model_validate(g.user) for g in geo.geolocators if g.user.deleted_at is None]
 

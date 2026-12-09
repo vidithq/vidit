@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { SquarePen } from "lucide-react";
 
 import { useAuth } from "@/contexts/AuthContext";
@@ -13,9 +12,8 @@ import { answerGeolocatorInvite } from "@/lib/geolocatorCredit";
 import { downloadEventOsa, isEventOsaExportable } from "@/lib/osa";
 import { eventEditHref, eventHref } from "@/lib/routes";
 import { AddToCasePanel } from "@/components/cases/AddToCasePanel";
-import { ACTION_ICONS, ActionIcon, buttonClasses } from "@/components/ui/Button";
+import { ACTION_ICONS } from "@/components/ui/Button";
 import { IconLink } from "@/components/ui/IconLink";
-import { FieldHelp } from "@/components/ui/FieldHelp";
 import { Popover } from "@/components/ui/Popover";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { WithheldBanner } from "@/components/WithheldBanner";
@@ -39,13 +37,9 @@ import type { EventDetail } from "@/types";
  * while the row loads, so hook order is stable.
  */
 
-/** Which detail page is asking, which is what selects the controls. */
-export type ActionSurface = "event" | "request";
-
 interface EventActionsOptions {
   /** The row to act on. Null while it loads: every node comes back null. */
   event: EventDetail | null;
-  surface: ActionSurface;
   /** Runs after a write that changes the row (an answered invitation). */
   onChanged?: () => void;
 }
@@ -60,40 +54,35 @@ interface EventActions {
   sites: ReactNode;
 }
 
-export function useEventActions({ event, surface, onChanged }: EventActionsOptions): EventActions {
+export function useEventActions({ event, onChanged }: EventActionsOptions): EventActions {
   const { user } = useAuth();
   // The report control is its own state machine (works signed out, outlives other actions).
   const report = useReportContent("event", event?.id ?? "");
 
-  // The event page serves the published record: the version selector, approvals, sites,
-  // and Add to case belong to it. The request page carries Geolocate instead.
-  const onEventPage = surface === "event";
   const isAuthor = !!event && user?.id === event.owner.id;
   const isGeolocator = !!event && event.geolocators.some((g) => g.id === user?.id);
   // Mirrors backend geolocator_credit._require_published; change both.
-  const sharesCredit = onEventPage && event?.status === "geolocated";
+  const sharesCredit = event?.status === "geolocated";
   // The event read says whether the reader holds an invitation; an answer hides the card at
   // once, before the caller's refetch lands.
   const [answeredFor, setAnsweredFor] = useState<string | null>(null);
-  const showsApprovals = !!event && onEventPage && hasPublishedRecord(event);
+  const showsApprovals = !!event && hasPublishedRecord(event);
   const approvals = useApiResource<ApprovalList>(
     showsApprovals ? allApprovalsPath(event.id) : null,
   );
   const eventApprovals = useEventApprovals(showsApprovals ? event : null, approvals);
-  const sites = useEventSites(onEventPage ? event : null);
+  const sites = useEventSites(event);
 
   if (!event) {
     return { panels: null, actions: undefined, sites: null };
   }
 
-  const isOpenRequest = event.status === "requested";
-  // The owner edits an open request (overwriting it), a detection, or a published geolocation
-  // (adding a version). A closed row has no owner edit.
+  // The owner edits a detection or a published geolocation (adding a version). A closed row has
+  // no owner edit.
   const canEdit = isAuthor && event.status !== "closed";
   // The two worked statuses only, the set a case may hold
   // (`services/event_filters.collectable_events`).
-  const canCollect =
-    (isAuthor || isGeolocator) && onEventPage && COLLECTABLE_STATUSES.includes(event.status);
+  const canCollect = (isAuthor || isGeolocator) && COLLECTABLE_STATUSES.includes(event.status);
   const invited =
     sharesCredit && !isAuthor && !isGeolocator && event.viewer_invite_pending === true &&
     answeredFor !== event.id;
@@ -102,14 +91,10 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
   // Mirrors backend `services/osa/export._can_export_event` plus exportability checks.
   const canSeePrivateExport = isAuthor || isGeolocator || Boolean(user?.is_admin);
   const canExport =
-    onEventPage &&
-    isEventOsaExportable(event) &&
-    (event.status === "geolocated" || canSeePrivateExport);
-  // The asker's Edit opens the same form, so the asker gets Edit alone.
-  const canGeolocate = !onEventPage && isOpenRequest && !canEdit;
+    isEventOsaExportable(event) && (event.status === "geolocated" || canSeePrivateExport);
 
   const controls = [
-    onEventPage && hasPublishedRecord(event) && (
+    hasPublishedRecord(event) && (
       <VersionSelector key="versions" record={eventVersioned(event)} selected={event.version_no} />
     ),
     // Keyed by the row: this hook survives a client navigation between rows, and the next row
@@ -139,18 +124,9 @@ export function useEventActions({ event, surface, onChanged }: EventActionsOptio
         }}
       />
     ),
-    canGeolocate && (
-      <span key="geolocate" className="inline-flex items-center gap-1.5">
-        <Link href={eventEditHref(event.id)} className={buttonClasses("primary")}>
-          <ActionIcon action="geolocate" />
-          Geolocate
-        </Link>
-        <FieldHelp concept="geolocate_request" />
-      </span>
-    ),
     canEdit && (
-      // A published record is corrected by adding a version, a request is overwritten: the
-      // tooltip says which, so "Edit" never reads as an in-place rewrite of a published record.
+      // A published record is corrected by adding a version: the tooltip says so, so "Edit" never
+      // reads as an in-place rewrite of a published record.
       <IconLink
         key="edit"
         href={eventEditHref(event.id)}

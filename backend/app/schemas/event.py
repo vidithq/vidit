@@ -203,8 +203,7 @@ class EventVersionRead(BaseModel):
 
     id: uuid.UUID
     version_no: int
-    # NULL once that account is erased or soft-deleted (same as
-    # ``EventRead.requested_by``).
+    # NULL once that account is erased or soft-deleted.
     edited_by: AuthorRef | None
     # NULL when none was left, and on a redacted version.
     note: str | None
@@ -250,9 +249,8 @@ class EventCloseRequest(BaseModel):
 class EventRead(BaseModel):
     id: uuid.UUID
     title: str
-    # Nullable (a ``requested`` event may lack coordinates), present for every
-    # ``geolocated`` row. Required-nullable: ``build_event_read`` always passes
-    # it, so the key is always serialised.
+    # Required-nullable: ``build_event_read`` always passes it, so the key is always serialised.
+    # Present for every ``geolocated`` row.
     coords: CoordsRead | None
     # In the order the author set (``models/source.event_source_order``).
     sources: list[SourceRead]
@@ -272,20 +270,18 @@ class EventRead(BaseModel):
     # Whether any source is graphic (``Source.is_graphic``); derived, never stored.
     is_graphic: bool
     status: EventStatus
-    # Version this payload is: 0 while a request or a detection, 1 once published, then one
+    # Version this payload is: 0 while a detection, 1 once published, then one
     # higher per edit (``publish_version``).
     version_no: int
     # NULL while open.
     close_reason: str | None
-    # Drives the badge and requested-view routing. NULL while open.
+    # Drives the badge for closed rows. NULL while open.
     before_closed_status: BeforeClosedStatus | None
     # How the event entered Vidit. Read-only, never moved after creation.
     origin: EventOrigin
     # The post a machine import was read from (not a source). NULL when none.
     origin_url: str | None
     owner: AuthorRef
-    # Who opened the request, kept across fulfilment. NULL for a direct geolocation.
-    requested_by: AuthorRef | None
     # Durable geolocation credit, oldest first. Empty until ``geolocated``.
     geolocators: list[AuthorRef]
     # Card / preview thumbnail (``services.thumbnails`` owns the pick rule), so
@@ -296,9 +292,8 @@ class EventRead(BaseModel):
     # True on ``GET /events/{id}`` when the signed-in reader holds a pending invitation to share
     # the credit; false for anyone else and on write responses, which only the owner reads.
     viewer_invite_pending: bool = False
-    # On ``GET /events/{id}`` and the write responses: what version 0 is, the request or the
-    # detection the event was published from (or still is). NULL when the history has no
-    # version 0, and on list reads.
+    # On ``GET /events/{id}`` and the write responses: what version 0 is, the detection the event
+    # was published from (or still is). NULL when the history has no version 0, and on list reads.
     version_zero: VersionZero | None = None
 
     model_config = {"from_attributes": True}
@@ -312,11 +307,8 @@ class EventList(BaseModel):
     occurred_date: date | None
     is_graphic: bool
     status: EventStatus
-    # Tells a withdrawn request, rejected detection and retracted geolocation apart.
+    # Tells a rejected detection and a retracted geolocation apart.
     before_closed_status: BeforeClosedStatus | None
-    # When the row entered ``requested``: the requests board's age signal. NULL on a row
-    # that was never a request.
-    requested_at: datetime | None
     owner: AuthorRef
     geolocators: list[AuthorRef]
     # Card thumbnail (``services.thumbnails``), None when neither exists. One
@@ -389,17 +381,8 @@ class EventCreate(EventWriteBase):
     )
 
 
-class EventRequestWrite(EventWriteBase):
-    """Body of ``POST /events/requests`` and ``PUT /events/{id}/request``."""
-
-    # An approximate guess is allowed (both halves or neither).
-    lat: float | None = None
-    lng: float | None = None
-
-
 class EventVersionCreate(EventWriteBase):
-    """Body of ``POST /events/{id}/versions``: publish a request or a detection, or edit a
-    published event."""
+    """Body of ``POST /events/{id}/versions``: publish a detection or edit a published event."""
 
     lat: float
     lng: float
@@ -427,11 +410,11 @@ class GeolocatorInviteRead(BaseModel):
 class FeedItemRead(EventList):
     """One feed row: an event card plus when it entered the feed.
 
-    ``status`` tells the two kinds apart, ``geolocated`` and ``requested``; ``owner`` is the
-    analyst credited (``services.social.get_feed``).
+    ``status`` tells ``geolocated`` and ``detected`` apart; ``owner`` is the analyst credited
+    (``services.social.get_feed``).
     """
 
-    # ``requested_at`` for a request, ``geolocated_at`` for a geolocation: the sort key.
+    # ``detected_at`` for a detection, ``geolocated_at`` for a geolocation: the sort key.
     feed_at: datetime
 
 

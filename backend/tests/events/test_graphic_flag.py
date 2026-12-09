@@ -81,12 +81,12 @@ def test_create_defaults_to_not_graphic(db, author, conflict):
     assert _source_flags(db, response.json()["id"]) == [False]
 
 
-def test_request_records_the_declared_flag(db, author):
-    """A request declares the flag on the same terms as a direct submit."""
+def test_create_records_the_declared_flag(db, author, conflict):
+    """A direct submit records the declared graphic flag on the source and derives it on the event."""
     sources = filed_source(author, is_graphic=True)
     response = client.post(
-        "/api/v1/events/requests",
-        json={"title": "Graphic request", "sources": sources},
+        "/api/v1/events",
+        json=_create_body(author, conflict, sources),
         headers=login_as(client, author),
     )
     assert response.status_code == 201, response.text

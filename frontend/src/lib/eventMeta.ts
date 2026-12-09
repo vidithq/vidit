@@ -42,7 +42,6 @@ export const EVENT_FIELDS = {
   created_at: { label: "Added", concept: "added" },
   conflicts: { label: "Conflict", concept: "conflict" },
   tags: { label: "Tags" },
-  requested_by: { label: "Requested by", concept: "requested_by" },
 } as const satisfies Record<string, FieldName>;
 
 /** One label per field key, read by the validators. */
@@ -95,13 +94,8 @@ export function detectionsReviewPath(readiness: DetectionReadiness = "all"): str
   return detectionsPath(1, DETECTIONS_REVIEW_QUEUE, readiness);
 }
 
-type EventView = NonNullable<
-  NonNullable<operations["list_events_api_v1_events_get"]["parameters"]["query"]>["view"]
->;
-
-/** The filter set of `GET /events`, plus its view, order and page. */
+/** The filter set of `GET /events`, plus its order and page. */
 interface EventListParams extends EventFilterParams {
-  view?: EventView;
   sort?: EventListSort;
   limit?: number;
   /** Cursor of the next page, from a `Link: rel="next"` header. */
@@ -117,7 +111,6 @@ export type EventListSort = NonNullable<
  *  previous page's `cursor`. */
 export function eventListPath(params: EventListParams = {}): string {
   const search = new URLSearchParams();
-  if (params.view) search.set("view", params.view);
   appendEventFilterParams(search, params);
   if (params.sort) search.set("sort", params.sort);
   if (params.limit !== undefined) search.set("limit", String(params.limit));
@@ -132,7 +125,6 @@ export const EVENT_STATUS_META: Record<
   EventStatus,
   { label: string; tone: "accent" | "neutral" }
 > = {
-  requested: { label: "Requested", tone: "accent" },
   detected: { label: "Draft", tone: "accent" },
   geolocated: { label: "Geolocated", tone: "neutral" },
   closed: { label: "Closed", tone: "neutral" },
@@ -142,15 +134,7 @@ export const EVENT_STATUS_META: Record<
  *  with, the verb of its banner, and the field of the row that opened it, whom it credits. */
 export const VERSION_ZERO_META: Record<
   NonNullable<EventDetail["version_zero"]>,
-  { label: string; status: EventStatus; verb: string; credit: "requested_by" | "owner" }
+  { label: string; status: EventStatus; verb: string; credit: "owner" }
 > = {
-  request: { label: "Request", status: "requested", verb: "asked", credit: "requested_by" },
   detection: { label: "Draft", status: "detected", verb: "imported", credit: "owner" },
 };
-
-/** The label of the origin provenance row. The bot writes a link on requests as well as
- *  drafts; `requested_by` survives fulfilment, so a bot-opened request keeps its label once
- *  someone geolocates it. */
-export function provenanceLabel(openedAsRequest: boolean): string {
-  return openedAsRequest ? "Requested from" : EVENT_FIELDS.origin.label;
-}

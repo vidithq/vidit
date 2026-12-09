@@ -9,13 +9,12 @@ import { TEXT_LINK } from "@/components/ui/styles";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import type { EventDetail } from "@/types";
-import { draftsHref, eventHref, requestHref } from "@/lib/routes";
+import { draftsHref, eventHref } from "@/lib/routes";
 
 /**
- * The edit of one event, `EventEditForm` in every shape: publishing a request
- * or a detection, or correcting a published geolocation. A detection and a
- * published row are their owner's; a request is anyone's to publish, and its
- * owner's to save in place. A `closed` row has no edit.
+ * The edit of one event, `EventEditForm` in both shapes: publishing a detection
+ * or correcting a published geolocation. Both are owner-only; a `closed` row
+ * has no edit.
  */
 export default function EditEventPage() {
   const params = useParams();
@@ -40,9 +39,8 @@ export default function EditEventPage() {
 
   const isOwner = user.id === geo.owner.id;
 
-  // Writes are state-gated (409) and, past an open request, owner-only (403); refuse before the
-  // form.
-  if (!isOwner && geo.status !== "requested") {
+  // Writes are owner-only (403) and state-gated (409); refuse before the form.
+  if (!isOwner) {
     return (
       <PageShell back title="Edit event">
         <p className="text-sm text-neutral-400">
@@ -54,11 +52,6 @@ export default function EditEventPage() {
         </p>
       </PageShell>
     );
-  }
-
-  // An open request publishes to its event page; its in-place save and its close return to it.
-  if (geo.status === "requested") {
-    return <EventEditForm geo={geo} redirectTo={requestHref(geo.id)} isOwner={isOwner} />;
   }
 
   // What is left is `closed`, which no write reopens.
@@ -89,7 +82,6 @@ export default function EditEventPage() {
     <EventEditForm
       geo={geo}
       redirectTo={doneHref}
-      isOwner
       onCreditChanged={refetch}
     />
   );

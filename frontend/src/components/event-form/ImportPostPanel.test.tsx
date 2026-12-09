@@ -173,7 +173,6 @@ describe("ImportPostPanel", () => {
   it.each([
     ["geolocated", "Open the event", "/events/d9"],
     ["closed", "Open the event", "/events/d9"],
-    ["requested", "Open the request", "/requests/d9"],
   ])("links a post already imported as a %s row to its page", async (status, name, href) => {
     vi.mocked(importFromPost).mockResolvedValue(outcome({ skipped: ["d9"] }));
     existingRow({ id: "d9", status });

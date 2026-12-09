@@ -185,7 +185,6 @@ _CRITICAL_LIMITED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/uploads/from-link"),
         ("POST", "/api/v1/uploads/from-proof"),
         ("POST", "/api/v1/events"),
-        ("POST", "/api/v1/events/requests"),
         ("POST", "/api/v1/events/{event_id}/versions"),
         ("POST", "/api/v1/events/import-from-tweet"),
         ("POST", "/api/v1/events/import-archive/presign"),
@@ -477,8 +476,6 @@ _DOCUMENTED_LIMITS = [
         {"json": {"upload_key": "not-a-staged-key"}},
     ),
     _Case("post", "/api/v1/events", 30, "user", {"json": _SUBMIT_JSON}),
-    _Case("post", "/api/v1/events/requests", 30, "user", {"json": _SUBMIT_JSON}),
-    _Case("put", f"/api/v1/events/{_MISSING_ID}/request", 30, "user", {"json": _SUBMIT_JSON}),
     _Case(
         "post",
         f"/api/v1/events/{_MISSING_ID}/versions",

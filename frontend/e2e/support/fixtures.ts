@@ -126,7 +126,6 @@ export const EVENT: EventDetail = {
     username: SIGNED_IN_USER.username,
     avatar_url: null,
   },
-  requested_by: null,
   geolocators: [],
   sources: [
     {
@@ -205,19 +204,16 @@ export const EVENT_WITH_SOURCES: EventDetail = {
 };
 
 /**
- * The one open request the board serves, carrying the long tag. The request
- * card is the narrowest content column in the product (about 150px at 320px,
- * beside a thumbnail and a status badge), which is where a tag that does not
- * wrap inside its pill runs past the card and scrolls the page sideways.
+ * A listed event carrying the long tag, so narrow-column card checks measure
+ * pill wrapping in the feed and search results.
  */
-export const REQUESTED_EVENT: EventListItem = {
+export const FEED_EVENT: EventListItem = {
   id: "66666666-6666-4666-8666-666666666661",
   title: "Strike on a rail yard, footage from a passing car",
-  status: "requested",
+  status: "geolocated",
   before_closed_status: null,
-  requested_at: null,
   geolocators: [],
-  coords: null,
+  coords: { lat: 48.46, lng: 35.04 },
   occurred_date: "2025-01-02",
   is_graphic: false,
   media: null,
@@ -230,9 +226,9 @@ export const REQUESTED_EVENT: EventListItem = {
   conflicts: CONFLICTS,
 };
 
-/** The feed's one row: the open request, stamped with when it entered the feed. */
+/** The feed's one row, stamped with when it entered the feed. */
 export const FEED_ITEMS: components["schemas"]["FeedItemRead"][] = [
-  { ...REQUESTED_EVENT, feed_at: "2025-01-03T09:00:00Z" },
+  { ...FEED_EVENT, feed_at: "2025-01-03T09:00:00Z" },
 ];
 
 /** A search that matched nothing, what the filtered search page reads. */
@@ -290,7 +286,6 @@ export const COLLECTED_EVENT: EventListItem = {
   title: EVENT.title,
   status: "geolocated",
   before_closed_status: null,
-  requested_at: null,
   geolocators: [],
   coords: { lat: 48.4647, lng: 35.0462 },
   occurred_date: "2025-01-03",
@@ -334,7 +329,6 @@ export const EMPTY_DETECTIONS: components["schemas"]["PaginatedEventDetails"] = 
 };
 
 const DEFAULT_NOTIFICATION_EMAIL: Record<NotificationKind, boolean> = {
-  request_fulfilled: true,
   new_follower: false,
   co_geolocator_invite: true,
   co_geolocator_removed: false,
@@ -695,7 +689,7 @@ export const SITE: Site = {
   updated_at: "2026-01-01T10:00:00Z",
 };
 
-/** The search page's sections for a query: the open request among the events, with more to
+/** The search page's sections for a query: an event carrying the long tag, with more to
  *  see, and the site with the longest name, whose rows are the narrowest at phone width. */
 export const SEARCH_SECTIONS: SearchSections = {
   sections: [
@@ -704,19 +698,19 @@ export const SEARCH_SECTIONS: SearchSections = {
       hits: [
         {
           type: "event",
-          id: REQUESTED_EVENT.id,
-          title: REQUESTED_EVENT.title,
-          title_highlight: REQUESTED_EVENT.title.replace("rail", "\u0002rail\u0003"),
-          status: "requested",
-          occurred_date: REQUESTED_EVENT.occurred_date,
+          id: FEED_EVENT.id,
+          title: FEED_EVENT.title,
+          title_highlight: FEED_EVENT.title.replace("rail", "\u0002rail\u0003"),
+          status: "geolocated",
+          occurred_date: FEED_EVENT.occurred_date,
           created_at: "2025-01-02T10:00:00Z",
-          lat: null,
-          lng: null,
+          lat: FEED_EVENT.coords?.lat ?? null,
+          lng: FEED_EVENT.coords?.lng ?? null,
           is_graphic: false,
-          owner: REQUESTED_EVENT.owner,
+          owner: FEED_EVENT.owner,
           geolocators: [],
           media: [],
-          tags: REQUESTED_EVENT.tags,
+          tags: FEED_EVENT.tags,
         },
       ],
       total: 7,

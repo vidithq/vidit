@@ -145,22 +145,26 @@ def test_event_create_populates_osa_fields_on_source_and_proof_media(db, author,
     assert proof_row.mime == "image/jpeg"
 
 
-def test_from_proof_carries_original_sha256_and_mime_to_staged_source_upload(db, author):
+def test_from_proof_carries_original_sha256_and_mime_to_staged_source_upload(db, author, conflict):
     raw = _exif_jpeg()
     [prf_up] = _upload(author, raw, "prf.jpg", "image/jpeg", purpose="proof").json()
-    req = client.post(
-        "/api/v1/events/requests",
+    ev = client.post(
+        "/api/v1/events",
         headers=login_as(client, author),
         json={
             "title": "Locate this",
+            "lat": 48.5,
+            "lng": 34.5,
+            "occurred_date": "2026-05-01",
+            "conflict_ids": [str(conflict.id)],
             "proof": proof_html(prf_up["storage_url"]),
             "sources": sources_field(
                 source_spec("https://example.com/1", upload_id=stage_file(author))
             ),
         },
     )
-    assert req.status_code == 201, req.text
-    event_id = req.json()["id"]
+    assert ev.status_code == 201, ev.text
+    event_id = ev.json()["id"]
 
     copied = client.post(
         "/api/v1/uploads/from-proof",

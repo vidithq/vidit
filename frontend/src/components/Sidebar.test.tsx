@@ -255,7 +255,7 @@ describe("Sidebar signed-out rail", () => {
   it("hides the entries that need a session and keeps the public ones", () => {
     render(<Sidebar />);
 
-    for (const name of ["Submit", "Requests", "Feed"]) {
+    for (const name of ["Submit", "Feed"]) {
       expect(screen.queryByRole("link", { name })).toBeNull();
     }
     for (const name of ["Map", "Search", "About", "Sign in"]) {
@@ -263,18 +263,16 @@ describe("Sidebar signed-out rail", () => {
     }
   });
 
-  it("shows Requests once signed in", () => {
+  it("hides Assist when disabled once signed in", () => {
     authState.user = userRow({ username: "analyst" });
     render(<Sidebar />);
 
-    expect(screen.getByRole("link", { name: "Requests" })).toHaveAttribute(
-      "href",
-      "/requests",
-    );
+    expect(screen.getByRole("link", { name: "Submit" })).toHaveAttribute("href", "/submit");
+    expect(screen.queryByRole("link", { name: "Requests" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Assist" })).toBeNull();
   });
 
-  it("shows Assist below Requests when enabled and highlights on /assist routes", () => {
+  it("shows Assist when enabled and highlights on /assist routes", () => {
     authState.user = userRow({ username: "analyst" });
     viewer.assistEnabled = true;
     navState.pathname = "/assist/550e8400-e29b-41d4-a716-446655440000";

@@ -17,10 +17,10 @@ from datetime import UTC, datetime
 
 import httpx
 from fastapi import UploadFile
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models.event import STATUS_REQUESTED, Event
+from app.models.event import Event
 from app.models.media import Media, MediaKind, MediaRole
 from app.models.source import Source
 from app.models.upload import UPLOAD_TTL, Upload
@@ -190,28 +190,6 @@ def _stage_bytes(
     return upload
 
 
-def stage_bytes(
-    db: Session,
-    *,
-    uploader: User,
-    data: bytes,
-    content_type: str,
-    name: str | None = None,
-) -> Upload:
-    """Validate, store, and record one source payload held in memory; commits."""
-    now = datetime.now(UTC)
-    _ensure_room(db, uploader, now)
-    return _stage_bytes(
-        db,
-        uploader=uploader,
-        data=data,
-        content_type=content_type,
-        now=now,
-        store=upload_source_bytes,
-        name=name,
-    )
-
-
 def stage_upload(
     db: Session, *, uploader: User, file: UploadFile, purpose: MediaRole = "source"
 ) -> list[Upload]:
@@ -293,8 +271,8 @@ def stage_from_link(
 def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, url: str) -> Upload:
     """Stage a copy of the proof image ``url`` of event ``event_id`` as a source file.
 
-    The image must be a stored proof image of a live event ``uploader`` may edit, by the rule of
-    ``events.revision.publish_version``: their own, or an open request. The proof keeps its image.
+    The image must be a stored proof image of a live event ``uploader`` owns. The proof keeps its
+    image.
     """
     now = datetime.now(UTC)
     _ensure_room(db, uploader, now)
@@ -306,7 +284,7 @@ def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, url: s
             Media.storage_url == url,
             Media.kind == "image",
             *visible_events(),
-            or_(Event.owner_id == uploader.id, Event.status == STATUS_REQUESTED),
+            Event.owner_id == uploader.id,
         )
         .first()
     )

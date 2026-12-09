@@ -27,7 +27,7 @@ SearchType = Literal["event", "site", "case", "source", "user", "organization"]
 
 
 class SearchEventHit(BaseModel):
-    """A geolocated or detected event, or an open request."""
+    """A geolocated or detected event."""
 
     type: Literal["event"] = "event"
     id: uuid.UUID
@@ -36,8 +36,7 @@ class SearchEventHit(BaseModel):
     status: EventStatus
     occurred_date: date | None
     created_at: datetime
-    # The subject coordinate of a geolocated or detected row; null on a request, whose guess is
-    # no located point.
+    # The subject coordinate of the event.
     lat: float | None
     lng: float | None
     # Travels with the hit to avoid a detail fetch.

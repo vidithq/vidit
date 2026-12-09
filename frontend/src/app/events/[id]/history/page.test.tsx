@@ -88,15 +88,14 @@ describe("EventHistoryPage", () => {
     expect(within(row(1)).getByText("Published")).toBeTruthy();
   });
 
-  it("ends on the request the event was published from, named so", () => {
-    event = { ...baseEvent(2), version_zero: "request", requested_by: BOB };
-    walk.items = [version(1, "v1 title"), version(0, "Asked")];
+  it("ends on the draft the event was published from, named so", () => {
+    event = { ...baseEvent(2), version_zero: "detection" };
+    walk.items = [version(1, "v1 title"), version(0, "Imported")];
     render(<EventHistoryPage />);
     expect(screen.queryByText(/newest first/)).toBeNull();
-    const request = screen.getByLabelText("Request").parentElement!;
-    expect(within(request).getByText("Request")).toBeTruthy();
-    expect(within(request).getByText("Requested")).toBeTruthy();
-    expect(within(request).getByText("bob")).toBeTruthy();
+    const draft = screen.getByLabelText("Draft").parentElement!;
+    expect(within(draft).getAllByText("Draft").length).toBeGreaterThanOrEqual(1);
+    expect(within(draft).getByText("ana")).toBeTruthy();
     expect(within(row(1)).getByText("Published")).toBeTruthy();
   });
 

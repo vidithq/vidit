@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useStoredDraft } from "@/hooks/useStoredDraft";
 import { cn } from "@/lib/cn";
-import { createEvent, createEventRequest } from "@/lib/events";
+import { createEvent } from "@/lib/events";
 import { countLabel } from "@/lib/format";
 import { consumeSubmitHandoff } from "@/lib/osaHandoff";
 import {
@@ -28,26 +28,21 @@ import { EventFormShell, useEventForm } from "@/components/event-form/EventFormF
 import {
   PUBLISH_CONFIRM,
   PublishActions,
-  REQUEST_CONFIRM,
   publishEventButton,
-  requestWriteButton,
 } from "@/components/records/PublishActions";
 import {
   CITING_PAUSED,
   WRITE_FALLBACK,
   useEventWrite,
-  writeGroup,
 } from "@/components/event-form/useEventWrite";
 import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
 import { useDraftGeolocatorsByline } from "@/components/event/useGeolocatorsByline";
 import { DuplicateProbe } from "@/components/event-form/fields/DuplicateProbe";
-import { eventHref, requestHref, submitHref, type SubmitIntent, type SubmitMode } from "@/lib/routes";
+import { eventHref, submitHref, type SubmitMode } from "@/lib/routes";
 
-// The page's paths, differing only in where the work starts: `single` is one event by hand,
+// The page's paths, differing only in where the work starts: `single` is one geolocation by hand,
 // `xpost` reads one of your own X posts into a detection you review, `bulk` backfills an
-// archive, `osa` uploads an OSA JSON or ZIP file. `single` serves both a geolocation and a
-// request: the two publish actions unlock from the content (a placed coordinate plus evidence
-// publishes a geolocation, bare footage posts a request).
+// archive, `osa` uploads an OSA JSON or ZIP file.
 const MODES: readonly SubmitMode[] = ["single", "xpost", "bulk", "osa"];
 
 /** The path the `mode` query names; `null` is the chooser. */
@@ -70,8 +65,6 @@ function SubmitForm() {
   const searchParams = useSearchParams();
 
   const mode = modeFrom(searchParams);
-  const intent: SubmitIntent | undefined =
-    searchParams.get("intent") === "request" ? "request" : undefined;
   // Whether the entry under this one in the history is the chooser: the path was opened from it
   // on this page. Back then walks back to it, and otherwise opens it.
   const fromChooser = useRef(false);
@@ -81,11 +74,10 @@ function SubmitForm() {
     lastMode.current = mode;
   }, [mode]);
 
-  // Every field both publish paths fill, empty. A publish clicked while its floor is short
+  // Every field the publish path fills, empty. A publish clicked while its floor is short
   // outlines the missing fields red.
   const form = useEventForm();
-  // Above the shells with the draft: the picks survive a trip through the chooser. Only the
-  // geolocation publish posts them.
+  // Above the shells with the draft: the picks survive a trip through the chooser.
   const geolocators = useDraftGeolocatorsByline();
 
   // The draft, the picks included, also survives a reload: it is stored in the browser for the
@@ -120,13 +112,12 @@ function SubmitForm() {
   }, [mode, stored.ready]);
 
   const [citingPrompt, setCitingPrompt] = useState<{
-    kind: "publication" | "request";
     events: CitingEvent[];
     sourceIdsByEvent: Record<string, string[]>;
   } | null>(null);
   const [citingNote, setCitingNote] = useState("");
 
-  const checkCiting = async (kind: "publication" | "request") => {
+  const checkCiting = async () => {
     if (!user || modifiedOwnedSourceIds(form.fields.sources, [], user.username).length === 0) {
       return false;
     }
@@ -134,18 +125,16 @@ function SubmitForm() {
       currentUsername: user.username,
     });
     if (found.events.length > 0) {
-      setCitingPrompt({ kind, ...found });
+      setCitingPrompt(found);
       return true;
     }
     return false;
   };
 
-  // Both publishes are public, so each arms on a first click and writes on the second. They
-  // share one error banner; each click clears the other's.
+  // Publishing is public, so the button arms on a first click and writes on the second.
   const publication = useEventWrite(form, {
-    floor: "publish",
     post: async (citing) => {
-      if (!citing && (await checkCiting("publication"))) return CITING_PAUSED;
+      if (!citing && (await checkCiting())) return CITING_PAUSED;
       const base = form.publishInput(geolocators.invitees);
       const sources = citing
         ? withSourcePublishEventIds(base.sources, citing.pickedEventIds, citing.sourceIdsByEvent)
@@ -167,50 +156,20 @@ function SubmitForm() {
       router.push(eventHref(result.id));
     },
     confirm: PUBLISH_CONFIRM,
-    resetAll: () => writes.reset(),
   });
-  const request = useEventWrite(form, {
-    floor: "request",
-    post: async (citing) => {
-      if (!citing && (await checkCiting("request"))) return CITING_PAUSED;
-      const base = form.requestInput();
-      const sources = citing
-        ? withSourcePublishEventIds(base.sources, citing.pickedEventIds, citing.sourceIdsByEvent)
-        : base.sources;
-      const note = citing && citing.pickedEventIds.length > 0 ? citing.note : undefined;
-      return createEventRequest({
-        ...base,
-        sources,
-        ...(note !== undefined && { note }),
-      });
-    },
-    fallback: WRITE_FALLBACK.publish,
-    onSuccess: (created) => {
-      stored.clear();
-      router.push(requestHref(created.id));
-    },
-    confirm: REQUEST_CONFIRM,
-    resetAll: () => writes.reset(),
-  });
-  const writes = writeGroup(publication, request);
 
   if (authLoading || !user || !stored.ready) {
     return <PageLoading />;
   }
 
-  // The page's sticky actions: the publish buttons on one line, each counting the conditions it
-  // still misses (a geolocation needs the request floor too), then the banner.
+  // The page's sticky actions: the publish button counting the conditions it still misses, then
+  // the banner.
   const actions = (
     <PublishActions
-      disabled={writes.busy}
-      error={writes.error}
+      disabled={publication.busy}
+      error={publication.error}
       help="action_submit"
-      // The two buttons fill a 320px line: the `?` shows from `sm` up.
-      helpFromSm
-      buttons={[
-        publishEventButton(publication, "Publish geolocation"),
-        requestWriteButton(request, "Publish request"),
-      ]}
+      buttons={[publishEventButton(publication, "Publish geolocation")]}
     />
   );
 
@@ -264,9 +223,6 @@ function SubmitForm() {
               {duplicateProbe}
             </>
           }
-          fields={{
-            collapseGeolocation: intent === "request",
-          }}
         />
         {citingPrompt && (
           <PublishCitingEventsDialog
@@ -275,16 +231,13 @@ function SubmitForm() {
             setNote={setCitingNote}
             title="Publish to your other events too?"
             description="Your other published events cite the edited source. Each event you include gets a new version with the edited source, which asks for a new approval."
-            onlyLabel={
-              citingPrompt.kind === "request" ? "Publish request only" : "Publish this event only"
-            }
+            onlyLabel="Publish this event only"
             includeLabel={(count) => `Publish with ${countLabel(count, "other event")}`}
             onCancel={() => setCitingPrompt(null)}
             onPublishOnly={() => {
               const active = citingPrompt;
               setCitingPrompt(null);
-              const write = active.kind === "request" ? request : publication;
-              write.commit({
+              publication.commit({
                 pickedEventIds: [],
                 sourceIdsByEvent: active.sourceIdsByEvent,
                 note: "",
@@ -293,8 +246,7 @@ function SubmitForm() {
             onPublishWithEvents={(pickedEventIds) => {
               const active = citingPrompt;
               setCitingPrompt(null);
-              const write = active.kind === "request" ? request : publication;
-              write.commit({
+              publication.commit({
                 pickedEventIds,
                 sourceIdsByEvent: active.sourceIdsByEvent,
                 note: citingNote,

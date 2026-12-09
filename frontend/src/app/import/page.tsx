@@ -291,49 +291,13 @@ export default function ImportGuidePage() {
             </div>
           </div>
         </div>
-        <div className={TILE}>
-          <h3 className={TILE_TITLE}>No coordinate yet? It opens a request</h3>
-          <p className={`mt-1.5 mb-4 ${NOTE}`}>
-            Mirror someone else&apos;s footage with no coordinate of your own
-            and the bot opens a request instead of refusing: the post you linked
-            becomes the source, its own clip becomes the evidence, and the
-            request goes on the board for anyone to geolocate. It is yours: it
-            sits with your other open requests on your profile, where you edit
-            it or withdraw it. When the link is an X post or a public Telegram
-            post, the bot reads the clip and the date from it and the copy you
-            attached is the fallback. Any other link, a YouTube video or a news
-            page, works too, as long as you attach the clip yourself. Tag the
-            same post again and nothing is duplicated.
-          </p>
-          <div className="space-y-3">
-            <MockPost
-              {...MOCK_ANALYST}
-              media={{
-                kind: "video",
-                label: "your copy, kept only if the channel post serves none",
-              }}
-            >
-              {"Drone unit work near the river crossing\n"}
-              <MockPostLink>t.me/example_channel/351</MockPostLink>
-              {"\n"}
-              <MockPostLink>{MOCK_BOT.handle}</MockPostLink>
-            </MockPost>
-            <div className="pl-6">
-              <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>
-                {
-                  "✅ Geolocation request opened · ref 5c02be71\nEdit it from your profile"
-                }
-              </MockPost>
-            </div>
-          </div>
-        </div>
         <p className={NOTE}>
           The bot answers in-thread with your draft&apos;s reference and
           with what to fix at review: an empty source, several coordinates, a
           missing footage file or post date, or media already on Vidit. When
-          nothing imports, it names why, a mirror with no clip attached
-          included. Replies are capped per hour, so a burst of tags still
-          creates every draft while some of them go unanswered.
+          nothing imports, it names why. Replies are capped per hour, so a
+          burst of tags still creates every draft while some of them go
+          unanswered.
         </p>
         <div className="sm:max-w-md">
           <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>

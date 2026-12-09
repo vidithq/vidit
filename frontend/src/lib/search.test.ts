@@ -67,7 +67,6 @@ describe("the event filter keys", () => {
       roles: ["direct"],
       tags: ["drone", "night"],
       mediaTypes: ["video"],
-      locationGuess: ["blind"],
       author: " ana ",
       approved: true,
       approvedBy: { kind: "analyst", username: "bo" },
@@ -78,7 +77,7 @@ describe("the event filter keys", () => {
     });
     expect(params.toString()).toBe(
       "status=geolocated&conflict=Ukraine&capture_device=drone&role=direct&tag=drone&tag=night&media=video" +
-        "&author=ana&has_coords=false&approved=true&approved_by=bo&occurred_date_from=2026-01-01" +
+        "&author=ana&approved=true&approved_by=bo&occurred_date_from=2026-01-01" +
         "&submitted_to=2026-02-01",
     );
     expect(readEventFilterParams(params)).toEqual({
@@ -88,7 +87,6 @@ describe("the event filter keys", () => {
       roles: ["direct"],
       tags: ["drone", "night"],
       mediaTypes: ["video"],
-      locationGuess: ["blind"],
       author: "ana",
       approved: true,
       approvedBy: { kind: "analyst", username: "bo" },
@@ -177,7 +175,6 @@ describe("the Show pick", () => {
 
   it("reads type=event alone as every status, and drops values no chip offers", () => {
     expect(readShowPick(new URLSearchParams("type=event"))).toEqual([
-      "requested",
       "detected",
       "geolocated",
     ]);
@@ -187,7 +184,7 @@ describe("the Show pick", () => {
   });
 
   it("writes a pick of every status as type=event alone", () => {
-    const params = searchPageParams("", { show: ["requested", "detected", "geolocated"] });
+    const params = searchPageParams("", { show: ["detected", "geolocated"] });
     expect(params.toString()).toBe("type=event");
   });
 });

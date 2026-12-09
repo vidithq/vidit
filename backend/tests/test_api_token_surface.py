@@ -257,37 +257,6 @@ def test_bearer_end_to_end_identity_events_and_uploads(db, regular_user, conflic
     assert versions.json()["total"] == 1
     assert client.get(f"/api/v1/events/{event_id}/versions/1", headers=headers).status_code == 200
 
-    req_upload = _stage_upload_with_bearer(headers, purpose="source", filename="req.jpg")
-    req_resp = client.post(
-        "/api/v1/events/requests",
-        headers=headers,
-        json={
-            "title": "API bearer request",
-            "sources": sources_field(
-                source_spec("https://example.com/api-req", upload_id=req_upload["id"])
-            ),
-        },
-    )
-    assert req_resp.status_code == 201, req_resp.text
-    req_body = req_resp.json()
-    req_src = req_body["sources"][0]
-    req_edit = client.put(
-        f"/api/v1/events/{req_body['id']}/request",
-        headers=headers,
-        json={
-            "title": "API bearer request edited",
-            "sources": sources_field(
-                source_spec(
-                    "https://example.com/api-req",
-                    id=req_src["id"],
-                    media_id=req_src["media"]["id"],
-                )
-            ),
-        },
-    )
-    assert req_edit.status_code == 200, req_edit.text
-    assert req_edit.json()["title"] == "API bearer request edited"
-
     db.expire_all()
     row = db.get(ApiToken, token_id)
     assert row is not None and row.last_used_at is not None

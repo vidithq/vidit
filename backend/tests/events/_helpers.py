@@ -11,15 +11,12 @@ from typing import Any
 from app.models.approval_request import ApprovalRequest
 from app.models.conflict import Conflict
 from app.models.event import (
-    STATUS_CLOSED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
     EventGeolocator,
 )
 from app.models.media import Media
 from app.models.notification import Notification
-from app.models.tag import Tag
 from app.models.user import User
 from tests._fixtures import TINY_JPEG, client, fake_sha256, make_event
 from tests.conftest import login_as
@@ -31,7 +28,6 @@ WORLD_BBOX = "-90,-180,90,180"
 STORED_PROOF_URL = "http://localhost:8000/local-storage/proof/u/stored.jpg"
 SOURCE_URL = "https://example.com/source"
 WAYBACK = f"https://web.archive.org/web/20260811120000/{SOURCE_URL}"
-REQUEST_POST_URL = "https://example.com/post"
 
 _UNSET: Any = object()
 
@@ -237,69 +233,6 @@ def publish_version(geo_id: Any, user: User, *, data: dict[str, Any] | None = No
         f"/api/v1/events/{geo_id}/versions",
         headers=login_as(client, user),
         **kwargs,
-    )
-
-
-def make_request(
-    db,
-    *,
-    author: User,
-    title: str | None = None,
-    source_url: str = REQUEST_POST_URL,
-    status: str = STATUS_REQUESTED,
-    deleted: bool = False,
-    tags: list[Tag] | None = None,
-    with_media: bool = True,
-) -> Event:
-    """A ``requested`` (or withdrawn ``closed``) event owned and requested by ``author``."""
-    now = datetime.now(UTC)
-    request = make_event(
-        db,
-        author=author,
-        lat=None,
-        lng=None,
-        title=title or f"Request {uuid.uuid4().hex[:8]}",
-        occurred_date=None,
-        status=status,
-        at=now,
-        before_closed_status=STATUS_REQUESTED,
-        source_url=source_url,
-        with_media=with_media,
-        capture_device=None,
-        deleted=deleted,
-        tags=tags,
-    )
-    request.requested_by_id = author.id
-    if status == STATUS_CLOSED:
-        request.requested_at = now
-        request.close_reason = "Withdrawn"
-    db.commit()
-    db.refresh(request)
-    return request
-
-
-def geolocate_fulfilment(
-    request_id: Any,
-    fulfiller: User,
-    conflict: Conflict,
-    sources: list[dict[str, Any]],
-    **overrides: Any,
-):
-    """POST the JSON payload that fulfils a requested event; only the proof image is new."""
-    payload: dict[str, Any] = {
-        "title": "Fulfilled from a request",
-        "lat": 48.5,
-        "lng": 34.5,
-        "occurred_date": "2026-05-01",
-        "conflict_ids": [str(conflict.id)],
-        "proof": staged_proof(fulfiller),
-        "sources": sources,
-    }
-    payload.update(overrides)
-    return client.post(
-        f"/api/v1/events/{request_id}/versions",
-        headers=login_as(client, fulfiller),
-        json=payload,
     )
 
 

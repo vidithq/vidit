@@ -45,7 +45,7 @@ def test_patch_creates_the_row_and_stores_only_overrides(db, regular_user):
         headers=headers,
         json={
             "notifications": {
-                "request_fulfilled": False,
+                "co_geolocator_invite": False,
                 "new_follower": False,
                 "co_geolocator_removed": True,
             },
@@ -57,14 +57,14 @@ def test_patch_creates_the_row_and_stores_only_overrides(db, regular_user):
     assert body["display"] == {**_DEFAULT_DISPLAY, "theme": "light"}
     assert body["display_stored"] == {**_NOTHING_STORED, "theme": "light"}
     emailed = {n["kind"]: n["email"] for n in body["notifications"]}
-    assert emailed["request_fulfilled"] is False
+    assert emailed["co_geolocator_invite"] is False
     assert emailed["new_follower"] is False
     assert emailed["co_geolocator_removed"] is True
 
     row = _stored(db, regular_user)
     assert row is not None
     assert row.notification_overrides == {
-        "request_fulfilled": False,
+        "co_geolocator_invite": False,
         "co_geolocator_removed": True,
     }
     assert row.display == {"theme": "light"}
@@ -75,7 +75,7 @@ def test_patch_creates_the_row_and_stores_only_overrides(db, regular_user):
         headers=headers,
         json={
             "notifications": {
-                "request_fulfilled": True,
+                "co_geolocator_invite": True,
                 "co_geolocator_removed": False,
             }
         },
@@ -98,8 +98,8 @@ def test_patch_null_clears_a_display_value(db, regular_user):
     "body",
     [
         {"notifications": {"not_a_kind": True}},
-        {"notifications": {"request_fulfilled": {"email": True}}},
-        {"notifications": {"request_fulfilled": "yes please"}},
+        {"notifications": {"co_geolocator_invite": {"email": True}}},
+        {"notifications": {"co_geolocator_invite": "yes please"}},
         {"display": {"palette": "chartreuse"}},
         {"display": {"theme": "sepia"}},
         {"display": {"font": "serif"}},
@@ -127,7 +127,7 @@ def test_stale_stored_values_read_as_defaults(db, regular_user):
     assert body["display"] == {**_DEFAULT_DISPLAY, "theme": "light"}
     assert body["display_stored"] == {**_NOTHING_STORED, "theme": "light"}
     assert [n["kind"] for n in body["notifications"]] == list(NOTIFICATION_KINDS)
-    assert body["notifications"][1]["email"] is False
+    assert {n["kind"]: n["email"] for n in body["notifications"]}["new_follower"] is False
 
 
 def test_preferences_require_a_session():

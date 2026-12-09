@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any, Literal, get_args
+from typing import Any, get_args
 
 from geoalchemy2.functions import ST_MakeEnvelope, ST_Within
 from sqlalchemy import (
@@ -41,7 +41,6 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
     EventGeolocator,
     EventStatus,
@@ -100,7 +99,7 @@ def credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElement[bool]:
     The one home of authorship on the read side. The profile count and feed, the profile stats,
     the follow feed, the ``?author=`` filter and the case add verb all match through it, so
     an analyst who accepted a credit finds the event wherever their own work is listed. The
-    owner leg carries the states without geolocator rows (``detected``, ``requested``); on a
+    owner leg carries the state without geolocator rows (``detected``); on a
     ``geolocated`` row the owner is a geolocator too.
     """
     return or_(
@@ -129,7 +128,7 @@ def published_credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElemen
     both indexes. Here each leg is its own indexed lookup (``ix_events_owner_id`` and
     ``ix_event_geolocators_user_id_joined_at``) and the event ids meet in one IN. Reads that count
     only published work use it; :func:`credited_to` stays for the reads that count detected
-    and requested rows too.
+    rows too.
     """
     owned = aliased(Event)
     credited = union(
@@ -139,11 +138,6 @@ def published_credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElemen
         ),
     )
     return and_(published_events(), Event.id.in_(credited))
-
-
-def open_requests() -> ColumnElement[bool]:
-    """A request an analyst has open: ``requested``."""
-    return Event.status == STATUS_REQUESTED
 
 
 def live_detections() -> ColumnElement[bool]:
@@ -158,9 +152,9 @@ def collectable_events() -> ColumnElement[bool]:
     verb's eligibility check), so a row that closes, is taken down or is soft-deleted drops out
     of all of them without a write to ``case_events``.
 
-    It is :func:`visible_events` plus ``geolocated`` and ``detected``. ``requested`` is out
-    because a case curates answers, and ``closed`` is out because a rejected detection
-    or a retracted geolocation is a decision the owner took against the row.
+    It is :func:`visible_events` plus ``geolocated`` and ``detected``. ``closed`` is out
+    because a rejected detection or a retracted geolocation is a decision the owner took
+    against the row.
     """
     return and_(
         *visible_events(),
@@ -207,15 +201,8 @@ MEDIA_TYPES = frozenset({"image", "video"})
 CAPTURE_DEVICE_VALUES = frozenset(CAPTURE_DEVICES)
 ROLE_VALUES = frozenset(get_args(SourceRole))
 
-# Accepted ``status`` filter values (the ``Event.status`` domain); a typo returns 422. The
-# predicate only narrows within the caller's view, so a value the view can't contain returns
-# empty.
-STATUSES = frozenset({STATUS_REQUESTED, STATUS_DETECTED, STATUS_GEOLOCATED, STATUS_CLOSED})
-
-# The two read views over the one table. ``located`` is the catalog (vouched and machine rows,
-# plus a rejected detection). ``requested`` is the open-call queue (plus a withdrawn request).
-# Neither serves a retraction, which is reachable by its URL alone: see :func:`view_predicate`.
-EventView = Literal["located", "requested"]
+# Accepted ``status`` filter values (the ``Event.status`` domain); a typo returns 422.
+STATUSES = frozenset({STATUS_DETECTED, STATUS_GEOLOCATED, STATUS_CLOSED})
 
 
 def owner_username_matches(author: str) -> ColumnElement[bool]:
@@ -231,22 +218,12 @@ def owner_username_matches(author: str) -> ColumnElement[bool]:
     return func.lower(User.username) == author.lower()
 
 
-def view_predicate(view: str):
-    """The status predicate for a read view (see ``EventView``).
+def catalog_events() -> ColumnElement[bool]:
+    """The status predicate for the catalog: vouched and machine rows, plus rejected detections.
 
-    Each view keeps the closed rows that left its own cohort, so a decision stays legible where
-    it was taken. A retraction (``closed`` off ``geolocated``) is in neither: the catalog would
-    keep offering a withdrawn claim, while the page stays readable at its URL for anyone who
-    cited it.
+    A retraction (``closed`` off ``geolocated``) stays out of the catalog, while its page stays
+    readable at its URL for anyone who cited it.
     """
-    if view == "requested":
-        return or_(
-            Event.status == STATUS_REQUESTED,
-            and_(
-                Event.status == STATUS_CLOSED,
-                Event.before_closed_status == STATUS_REQUESTED,
-            ),
-        )
     return or_(
         Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)),
         and_(
@@ -447,17 +424,16 @@ class EventFilters:
     approved: bool = False
     approved_by: str | None = None
     approved_by_org: str | None = None
-    has_coords: bool | None = None
 
-    def apply(self, query: SAQuery, *, view: str | None) -> SAQuery:
-        """Narrow ``query`` to visible events in ``view`` that pass every filter.
+    def apply(self, query: SAQuery, *, catalog: bool = False) -> SAQuery:
+        """Narrow ``query`` to visible events that pass every filter.
 
-        ``view=None`` leaves the statuses to the caller (``services/search``). Scoping by status,
-        not by coordinates, keeps a request's location guess out of the located catalog.
+        ``catalog=True`` restricts to :func:`catalog_events`; ``catalog=False`` leaves the status
+        scope to the caller (``services/search``, ``services/social``).
         """
         query = query.filter(*visible_events())
-        if view is not None:
-            query = query.filter(view_predicate(view))
+        if catalog:
+            query = query.filter(catalog_events())
         if self.status:
             query = query.filter(Event.status.in_(self.status))
         query = query.filter(
@@ -509,17 +485,11 @@ class EventFilters:
                 approved_by_org=self.approved_by_org,
             )
         )
-        if self.has_coords is not None:
-            query = query.filter(
-                Event.coords.isnot(None) if self.has_coords else Event.coords.is_(None)
-            )
         return query
 
     def is_set(self, name: str) -> bool:
-        """Whether the filter ``name`` narrows the view. ``has_coords=False`` does: it keeps the
-        rows without a point."""
-        value = getattr(self, name)
-        return value is not None if name == "has_coords" else bool(value)
+        """Whether the filter ``name`` narrows the view."""
+        return bool(getattr(self, name))
 
     @property
     def active(self) -> bool:

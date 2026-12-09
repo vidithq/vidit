@@ -33,7 +33,6 @@ export const eventRow = (
   occurred_date: "2026-03-14",
   coords: { lat: 49.71, lng: 37.616 },
   before_closed_status: null,
-  requested_at: null,
   conflicts: [],
   is_graphic: false,
   media: null,

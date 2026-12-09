@@ -21,8 +21,7 @@ from app.models.source import EventSource, Source, SourceLink
 from app.schemas.user import ActivityBucket, TagCount, UserStatsRead
 from app.services.event_filters import credited_to, visible_events
 
-# Work the profile vouches for. ``requested`` (open call for help) and
-# ``closed`` (duplicate, rejection, retraction) are not documented work.
+# Work the profile vouches for. ``closed`` (duplicate, rejection, retraction) is not documented work.
 COUNTED_STATUSES = (STATUS_GEOLOCATED, STATUS_DETECTED)
 
 # One grid row per calendar year. Ten rows fit the card at 375 px (about 21 px

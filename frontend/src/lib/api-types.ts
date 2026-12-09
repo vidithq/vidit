@@ -941,7 +941,7 @@ export interface paths {
         };
         /**
          * List Events
-         * @description Cards for one lifecycle view, newest or oldest added first, or newest event date first.
+         * @description Event cards, newest or oldest added first, or newest event date first.
          */
         get: operations["list_events_api_v1_events_get"];
         put?: never;
@@ -1132,26 +1132,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Event Request
-         * @description Open a request (a ``requested`` event).
-         */
-        post: operations["create_event_request_api_v1_events_requests_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/events/{event_id}": {
         parameters: {
             query?: never;
@@ -1295,7 +1275,7 @@ export interface paths {
         put?: never;
         /**
          * Close Event
-         * @description Close an event: withdraw, reject or retract it (owner-only).
+         * @description Close an event: reject a detection or retract a geolocation (owner-only).
          */
         post: operations["close_event_api_v1_events__event_id__close_post"];
         delete?: never;
@@ -1429,26 +1409,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/{event_id}/request": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Update Event Request
-         * @description Correct an open request, overwriting it in place (owner-only).
-         */
-        put: operations["update_event_request_api_v1_events__event_id__request_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/events/{event_id}/site-links": {
         parameters: {
             query?: never;
@@ -1508,7 +1468,7 @@ export interface paths {
         put?: never;
         /**
          * Save Event Version
-         * @description Publish a request or a detection, or correct a published event, filing a version.
+         * @description Publish a detection or correct a published event, filing a version.
          */
         post: operations["save_event_version_api_v1_events__event_id__versions_post"];
         delete?: never;
@@ -1546,7 +1506,7 @@ export interface paths {
         };
         /**
          * Get Feed
-         * @description Published geolocations, open requests and machine detections, newest first.
+         * @description Published geolocations and machine detections, newest first.
          */
         get: operations["get_feed_api_v1_feed_get"];
         put?: never;
@@ -2782,10 +2742,7 @@ export interface components {
          * AdminDetectionStatsRead
          * @description Quality signal on the machine-extraction pipeline (admin-only).
          *
-         *     A machine detection is a row imported from X and never a request:
-         *     an ``event_detections`` row and ``requested_at`` NULL. The second column
-         *     keeps a bot-opened request out of the cohort for life, since the stamp is
-         *     never cleared, even after a fulfiller geolocates it.
+         *     A machine detection is a row imported from X with an ``event_detections`` row.
          *
          *     Reject-rate: the fraction of machine detections dismissed before
          *     publication, either closed by an owner straight out of ``detected``
@@ -3959,7 +3916,7 @@ export interface components {
          */
         CitedEventRead: {
             /** Before Closed Status */
-            before_closed_status: ("requested" | "detected" | "geolocated") | null;
+            before_closed_status: ("detected" | "geolocated") | null;
             /** Cited Version No */
             cited_version_no: number;
             /** Conflicts */
@@ -3978,13 +3935,11 @@ export interface components {
             /** Occurred Date */
             occurred_date: string | null;
             owner: components["schemas"]["AuthorRef"];
-            /** Requested At */
-            requested_at: string | null;
             /**
              * Status
              * @enum {string}
              */
-            status: "requested" | "detected" | "geolocated" | "closed";
+            status: "detected" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -3999,7 +3954,7 @@ export interface components {
             /** Approval Count */
             approval_count: number;
             /** Before Closed Status */
-            before_closed_status: ("requested" | "detected" | "geolocated") | null;
+            before_closed_status: ("detected" | "geolocated") | null;
             /** Cited Version No */
             cited_version_no: number;
             /** Conflicts */
@@ -4018,13 +3973,11 @@ export interface components {
             /** Occurred Date */
             occurred_date: string | null;
             owner: components["schemas"]["AuthorRef"];
-            /** Requested At */
-            requested_at: string | null;
             /**
              * Status
              * @enum {string}
              */
-            status: "requested" | "detected" | "geolocated" | "closed";
+            status: "detected" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -4306,8 +4259,6 @@ export interface components {
             capture_device?: string[] | null;
             /** Conflict */
             conflict?: string[] | null;
-            /** Has Coords */
-            has_coords?: boolean | null;
             /** Media */
             media?: string[] | null;
             /** Occurred Date From */
@@ -4328,7 +4279,7 @@ export interface components {
         /** EventList */
         EventList: {
             /** Before Closed Status */
-            before_closed_status: ("requested" | "detected" | "geolocated") | null;
+            before_closed_status: ("detected" | "geolocated") | null;
             /** Conflicts */
             conflicts: components["schemas"]["ConflictRead"][];
             coords: components["schemas"]["CoordsRead"] | null;
@@ -4345,13 +4296,11 @@ export interface components {
             /** Occurred Date */
             occurred_date: string | null;
             owner: components["schemas"]["AuthorRef"];
-            /** Requested At */
-            requested_at: string | null;
             /**
              * Status
              * @enum {string}
              */
-            status: "requested" | "detected" | "geolocated" | "closed";
+            status: "detected" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -4360,7 +4309,7 @@ export interface components {
         /** EventRead */
         EventRead: {
             /** Before Closed Status */
-            before_closed_status: ("requested" | "detected" | "geolocated") | null;
+            before_closed_status: ("detected" | "geolocated") | null;
             /** Close Reason */
             close_reason: string | null;
             /** Closed At */
@@ -4400,14 +4349,13 @@ export interface components {
             owner: components["schemas"]["AuthorRef"];
             /** Proof */
             proof: string | null;
-            requested_by: components["schemas"]["AuthorRef"] | null;
             /** Sources */
             sources: components["schemas"]["SourceRead"][];
             /**
              * Status
              * @enum {string}
              */
-            status: "requested" | "detected" | "geolocated" | "closed";
+            status: "detected" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             thumbnail: components["schemas"]["MediaRead"] | null;
@@ -4416,38 +4364,12 @@ export interface components {
             /** Version No */
             version_no: number;
             /** Version Zero */
-            version_zero?: ("request" | "detection") | null;
+            version_zero?: "detection" | null;
             /**
              * Viewer Invite Pending
              * @default false
              */
             viewer_invite_pending: boolean;
-        };
-        /**
-         * EventRequestWrite
-         * @description Body of ``POST /events/requests`` and ``PUT /events/{id}/request``.
-         */
-        EventRequestWrite: {
-            /** Conflict Ids */
-            conflict_ids?: string[];
-            /** Lat */
-            lat?: number | null;
-            /** Lng */
-            lng?: number | null;
-            /** Note */
-            note?: string | null;
-            /** Occurred Date */
-            occurred_date?: string | null;
-            /** Occurred Time */
-            occurred_time?: string | null;
-            /** Proof */
-            proof?: string | null;
-            /** Sources */
-            sources: components["schemas"]["SourceCreate"][];
-            /** Tag Ids */
-            tag_ids?: string[];
-            /** Title */
-            title: string;
         };
         /** EventSiteLinkCreate */
         EventSiteLinkCreate: {
@@ -4597,8 +4519,7 @@ export interface components {
         };
         /**
          * EventVersionCreate
-         * @description Body of ``POST /events/{id}/versions``: publish a request or a detection, or edit a
-         *     published event.
+         * @description Body of ``POST /events/{id}/versions``: publish a detection or edit a published event.
          */
         EventVersionCreate: {
             /** Conflict Ids */
@@ -4712,12 +4633,12 @@ export interface components {
          * FeedItemRead
          * @description One feed row: an event card plus when it entered the feed.
          *
-         *     ``status`` tells the two kinds apart, ``geolocated`` and ``requested``; ``owner`` is the
-         *     analyst credited (``services.social.get_feed``).
+         *     ``status`` tells ``geolocated`` and ``detected`` apart; ``owner`` is the analyst credited
+         *     (``services.social.get_feed``).
          */
         FeedItemRead: {
             /** Before Closed Status */
-            before_closed_status: ("requested" | "detected" | "geolocated") | null;
+            before_closed_status: ("detected" | "geolocated") | null;
             /** Conflicts */
             conflicts: components["schemas"]["ConflictRead"][];
             coords: components["schemas"]["CoordsRead"] | null;
@@ -4739,13 +4660,11 @@ export interface components {
             /** Occurred Date */
             occurred_date: string | null;
             owner: components["schemas"]["AuthorRef"];
-            /** Requested At */
-            requested_at: string | null;
             /**
              * Status
              * @enum {string}
              */
-            status: "requested" | "detected" | "geolocated" | "closed";
+            status: "detected" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -4947,7 +4866,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "request_fulfilled" | "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed" | "source_version_published";
+            kind: "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed" | "source_version_published";
         };
         /**
          * NotificationRead
@@ -4979,7 +4898,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "request_fulfilled" | "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed" | "source_version_published";
+            kind: "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed" | "source_version_published";
             organization: components["schemas"]["OrganizationRef"] | null;
             /** Organization Name */
             organization_name?: string | null;
@@ -5478,7 +5397,7 @@ export interface components {
         };
         /**
          * SearchEventHit
-         * @description A geolocated or detected event, or an open request.
+         * @description A geolocated or detected event.
          */
         SearchEventHit: {
             /**
@@ -5508,7 +5427,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "requested" | "detected" | "geolocated" | "closed";
+            status: "detected" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -7003,8 +6922,8 @@ export interface components {
          *
          *     One population: the analyst's live events (``deleted_at IS NULL``,
          *     ``hidden_at IS NULL``) in ``geolocated`` or ``detected``, which is
-         *     ``total_events``; every other field describes it. ``requested`` and
-         *     ``closed`` rows take part in no aggregate.
+         *     ``total_events``; every other field describes it. ``closed`` rows take
+         *     part in no aggregate.
          *
          *     ``capture_devices`` counts the events per capture device their sources name,
          *     NULL left out (an event with sources from two capture devices counts under both).
@@ -8945,7 +8864,6 @@ export interface operations {
     list_events_api_v1_events_get: {
         parameters: {
             query?: {
-                view?: "located" | "requested";
                 bbox?: string | null;
                 sort?: "newest" | "oldest" | "occurred";
                 limit?: number;
@@ -8969,8 +8887,6 @@ export interface operations {
                 approved_by?: string | null;
                 /** @description Keep events this organization approved on their live version (slug) */
                 approved_by_org?: string | null;
-                /** @description true: with a location; false: without */
-                has_coords?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -9228,8 +9144,6 @@ export interface operations {
                 approved_by?: string | null;
                 /** @description Keep events this organization approved on their live version (slug) */
                 approved_by_org?: string | null;
-                /** @description true: with a location; false: without */
-                has_coords?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -9281,8 +9195,6 @@ export interface operations {
                 approved_by?: string | null;
                 /** @description Keep events this organization approved on their live version (slug) */
                 approved_by_org?: string | null;
-                /** @description true: with a location; false: without */
-                has_coords?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -9340,41 +9252,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PossibleDuplicateRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_event_request_api_v1_events_requests_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EventRequestWrite"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventRead"];
                 };
             };
             /** @description Validation Error */
@@ -9938,43 +9815,6 @@ export interface operations {
             };
         };
     };
-    update_event_request_api_v1_events__event_id__request_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EventRequestWrite"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_site_links_api_v1_events__event_id__site_links_get: {
         parameters: {
             query?: never;
@@ -10210,8 +10050,6 @@ export interface operations {
                 approved_by?: string | null;
                 /** @description Keep events this organization approved on their live version (slug) */
                 approved_by_org?: string | null;
-                /** @description true: with a location; false: without */
-                has_coords?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -10263,8 +10101,6 @@ export interface operations {
                 approved_by?: string | null;
                 /** @description Keep events this organization approved on their live version (slug) */
                 approved_by_org?: string | null;
-                /** @description true: with a location; false: without */
-                has_coords?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -11088,8 +10924,6 @@ export interface operations {
                 approved_by?: string | null;
                 /** @description Keep events this organization approved on their live version (slug) */
                 approved_by_org?: string | null;
-                /** @description true: with a location; false: without */
-                has_coords?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -11174,8 +11008,6 @@ export interface operations {
                 approved_by?: string | null;
                 /** @description Keep events this organization approved on their live version (slug) */
                 approved_by_org?: string | null;
-                /** @description true: with a location; false: without */
-                has_coords?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -11230,8 +11062,6 @@ export interface operations {
                 approved_by?: string | null;
                 /** @description Keep events this organization approved on their live version (slug) */
                 approved_by_org?: string | null;
-                /** @description true: with a location; false: without */
-                has_coords?: boolean | null;
             };
             header?: never;
             path?: never;

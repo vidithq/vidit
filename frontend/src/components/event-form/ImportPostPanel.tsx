@@ -14,7 +14,7 @@ import { useDetectionsCount } from "@/contexts/DetectionsContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { importFromPost } from "@/lib/events";
-import { draftsHref, eventHref, requestHref } from "@/lib/routes";
+import { draftsHref, eventHref } from "@/lib/routes";
 import type { EventDetail, TweetImportOutcome } from "@/types";
 import { countLabel } from "@/lib/format";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -42,7 +42,7 @@ function firstDetectionId(outcome: TweetImportOutcome): string | undefined {
 }
 
 /** The row an already-imported post points at, opened where its state reads: a detection's
- *  review workspace, a request's page, or the event page once published or closed. */
+ *  review workspace, or the event page once published or closed. */
 function existingRowLink(
   row: Pick<EventDetail, "id" | "status">,
   username: string,
@@ -57,9 +57,6 @@ function existingRowLink(
       label: "Review the draft",
       action: "review",
     };
-  }
-  if (row.status === "requested") {
-    return { href: requestHref(row.id), label: "Open the request", action: "show" };
   }
   return { href: eventHref(row.id), label: "Open the event", action: "show" };
 }
@@ -88,7 +85,7 @@ function outcomeLine(outcome: TweetImportOutcome): string {
  *
  * A clean run goes straight to the detection's review. A run with warnings, a
  * refusal, or a post already imported stays here and says so, with the
- * detection, request or event one click away when there is one to open.
+ * detection or event one click away when there is one to open.
  *
  * Warning and refusal sentences come with their code from the backend table the
  * bot's reply and the archive email also read, so this page holds no copy.

@@ -78,7 +78,6 @@ export const eventDetail = (
   geolocated_at: "2026-03-15T10:00:00Z",
   closed_at: null,
   thumbnail: null,
-  requested_by: null,
   geolocators: [],
   ...overrides,
 });

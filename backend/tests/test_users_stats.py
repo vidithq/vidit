@@ -13,7 +13,7 @@ The profile insights aggregation:
   zero-filled bucket per month, cut to the ``MAX_ACTIVITY_YEARS`` latest years,
   both ends clamped to today (a mistyped future year cannot push real events out).
 * Every aggregate covers visible ``geolocated`` and ``detected`` events only;
-  soft-deleted, ``requested`` and ``closed`` rows take no part.
+  soft-deleted and ``closed`` rows take no part.
 * Unknown and soft-deleted usernames 404 like the profile.
 """
 
@@ -28,7 +28,6 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
 )
 from app.models.source import EventSource, Source, SourceLink
 from tests._fixtures import client, make_event
@@ -202,40 +201,16 @@ def test_stats_excludes_soft_deleted_events(db, live_user, conflict):
     assert body["activity"] == [{"period": _month_str(today), "count": 1}]
 
 
-def test_stats_excludes_requested_calls_for_help(db, live_user, conflict):
-    """A ``requested`` row is an open call, not documented work: no aggregate counts it."""
-    _make_geo(db, author=live_user, occurred_date=date(2025, 4, 2))
-    _make_geo(
-        db,
-        author=live_user,
-        status=STATUS_REQUESTED,
-        conflicts=[conflict],
-        capture_device="drone",
-        with_media=True,
-        occurred_date=date(2025, 9, 9),
-        source_url="https://requested.example/post",
-    )
-
-    body = client.get(f"/api/v1/users/{live_user.username}/stats").json()
-    assert body["total_events"] == 1
-    assert body["media_count"] == 0
-    assert body["top_conflicts"] == []
-    assert body["capture_devices"] == []
-    assert body["source_hosts"] == [{"name": "example.com", "count": 1}]
-    assert body["activity"] == [{"period": "2025-04", "count": 1}]
-
-
 @pytest.mark.parametrize(
     ("before_closed_status", "source_url"),
     [
         # A detection closed as a duplicate or rejected, with no source.
         (STATUS_DETECTED, None),
         (STATUS_GEOLOCATED, "https://retracted.example/post"),
-        (STATUS_REQUESTED, "https://withdrawn.example/post"),
     ],
 )
 def test_stats_excludes_closed_rows(db, live_user, conflict, before_closed_status, source_url):
-    """A ``closed`` row (duplicate, rejected detection, retraction, withdrawn ask) moves no figure."""
+    """A ``closed`` row (duplicate, rejected detection, or retraction) moves no figure."""
     _make_geo(db, author=live_user, occurred_date=date(2025, 4, 2))
     _make_geo(
         db,

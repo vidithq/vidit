@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DIMENSIONS,
   EMPTY_FILTERS,
   anyActive,
   datesOffered,
   dayCounts,
-  hasCoordsFilter,
   inWindow,
   offeredDimensions,
   scopeState,
@@ -36,20 +34,10 @@ describe("the filter model", () => {
       "captureDevice",
       "role",
       "media",
-      "locationGuess",
       "following",
       "author",
       "approved",
       "approvedBy",
-    ]);
-    expect(offeredDimensions("requests", [])).toEqual([
-      "conflict",
-      "tags",
-      "captureDevice",
-      "role",
-      "media",
-      "locationGuess",
-      "author",
     ]);
     expect(offeredDimensions("search", [])).not.toContain("following");
   });
@@ -60,7 +48,7 @@ describe("the filter model", () => {
     expect(offeredDimensions("search", ["user"])).toEqual(["show"]);
     expect(offeredDimensions("search", ["geolocated", "user"])).toContain("role");
     expect(datesOffered("search", ["case"])).toBe(false);
-    expect(datesOffered("search", ["requested"])).toBe(true);
+    expect(datesOffered("search", ["detected"])).toBe(true);
     expect(datesOffered("map", ["site"])).toBe(true);
   });
 
@@ -82,15 +70,6 @@ describe("the filter model", () => {
   it("counts only what a surface offers as active", () => {
     expect(anyActive("map", state({ following: true }))).toBe(false);
     expect(anyActive("feed", state({ following: true }))).toBe(true);
-    expect(anyActive("requests", EMPTY_FILTERS)).toBe(false);
-  });
-
-  it("sends a Location guess pick as has_coords only when it decides", () => {
-    expect(DIMENSIONS.locationGuess.param).toBe("has_coords");
-    expect(hasCoordsFilter([])).toBeUndefined();
-    expect(hasCoordsFilter(["guessed"])).toBe(true);
-    expect(hasCoordsFilter(["blind"])).toBe(false);
-    expect(hasCoordsFilter(["guessed", "blind"])).toBeUndefined();
   });
 
   it("counts days and keeps an unknown day inside any window", () => {

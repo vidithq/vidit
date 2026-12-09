@@ -15,7 +15,6 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
 )
 from app.models.invite_code import InviteCode
@@ -708,8 +707,8 @@ def test_hard_delete_keeps_a_file_a_copy_on_another_event_names(
 
 def test_hard_delete_user_sweeps_source_image_derivatives(admin_user, regular_user, db):
     """Same derivative coverage on user-level erasure."""
-    request_id = _seed_request(db, regular_user)
-    assert _store_with_derivatives(f"uploads/{request_id}.jpg") == stored_keys()
+    detection_id = _seed_detection(db, regular_user)
+    assert _store_with_derivatives(f"uploads/{detection_id}.jpg") == stored_keys()
 
     response = client.delete(
         f"/api/v1/admin/users/{regular_user.id}?hard=true",
@@ -752,8 +751,8 @@ def test_hard_delete_user_keeps_a_file_a_copy_on_another_event_names(
 ):
     """The erasure drops the account's events, but an object a copy on someone else's event
     still names stays in storage."""
-    request_id = _seed_request(db, regular_user)
-    key = f"uploads/{request_id}.jpg"
+    detection_id = _seed_detection(db, regular_user)
+    key = f"uploads/{detection_id}.jpg"
     _copy_holder(db, second_user, key)
     staged = _store_with_derivatives(key)
 
@@ -764,7 +763,7 @@ def test_hard_delete_user_keeps_a_file_a_copy_on_another_event_names(
     assert response.status_code == 200
     assert stored_keys() == staged
     db.expire_all()
-    assert db.query(Event).filter(Event.id == request_id).first() is None
+    assert db.query(Event).filter(Event.id == detection_id).first() is None
     assert db.query(Media).filter(Media.storage_url == f"{LOCAL}/{key}").count() == 1
 
 
@@ -858,16 +857,16 @@ def test_list_invite_codes_marks_a_soft_deleted_redeemer(admin_user, regular_use
 
 
 def test_hard_delete_user_drops_row_and_events(admin_user, regular_user, published_event, db):
-    """GDPR erasure takes the user's events, requests included; their media cascade via the
+    """GDPR erasure takes the user's events, detections included; their media cascade via the
     source FK, and the S3 sweep after commit is counted in ``media_count``."""
     user_id = regular_user.id
     geo_id = published_event.id
-    request_id = _seed_request(db, regular_user)
+    detection_id = _seed_detection(db, regular_user)
     media_id = (
         db.query(Media.id)
         .join(Source, Source.id == Media.source_id)
         .join(EventSource, EventSource.source_id == Source.id)
-        .filter(EventSource.event_id == request_id)
+        .filter(EventSource.event_id == detection_id)
         .scalar()
     )
 
@@ -884,58 +883,11 @@ def test_hard_delete_user_drops_row_and_events(admin_user, regular_user, publish
 
     db.expire_all()
     assert db.query(User).filter(User.id == user_id).first() is None
-    assert db.query(Event).filter(Event.id.in_([geo_id, request_id])).first() is None
+    assert db.query(Event).filter(Event.id.in_([geo_id, detection_id])).first() is None
     assert db.query(Media).filter(Media.id == media_id).first() is None
 
     event = audit_row(db, admin_user, "user_hard_deleted")
     assert event.target["user_id"] == str(user_id)
-
-
-def _fulfilled(db, fulfiller: User, requester: User) -> uuid.UUID:
-    """A request ``requester`` opened and ``fulfiller`` geolocated, ownership transferred."""
-    event = make_event(db, author=fulfiller, capture_device=None)
-    event.requested_by_id = requester.id
-    db.commit()
-    return event.id
-
-
-def test_hard_delete_user_who_requested_a_fulfilled_event(
-    admin_user, regular_user, second_user, db
-):
-    """Regression: hard-erasing a requester whose request another user fulfilled succeeds; ``requested_by_id`` is ON DELETE SET NULL and the attribution is nulled instead of 500ing."""
-    event_id = _fulfilled(db, second_user, regular_user)
-    fulfiller_id = second_user.id
-    requester_id = regular_user.id
-
-    response = client.delete(
-        f"/api/v1/admin/users/{requester_id}?hard=true",
-        headers=login_as(client, admin_user),
-    )
-    assert response.status_code == 200, response.text
-
-    db.expire_all()
-    assert db.query(User).filter(User.id == requester_id).first() is None
-    surviving = db.query(Event).filter(Event.id == event_id).one()
-    assert surviving.owner_id == fulfiller_id
-    assert surviving.requested_by_id is None
-
-
-def test_soft_delete_user_hides_requested_by_from_reads(admin_user, regular_user, second_user, db):
-    """Regression: soft-deleting a requester whose request another user fulfilled must not leak the banned account in ``requested_by`` of the live event; the read path nulls it."""
-    event_id = _fulfilled(db, second_user, regular_user)
-
-    before = client.get(f"/api/v1/events/{event_id}")
-    assert before.status_code == 200
-    assert before.json()["requested_by"]["username"] == regular_user.username
-
-    client.delete(
-        f"/api/v1/admin/users/{regular_user.id}",
-        headers=login_as(client, admin_user),
-    )
-
-    after = client.get(f"/api/v1/events/{event_id}")
-    assert after.status_code == 200
-    assert after.json()["requested_by"] is None
 
 
 def test_hard_delete_user_preserves_invite_codes(admin_user, make_user, db):
@@ -978,20 +930,17 @@ def test_search_users_excludes_soft_deleted(admin_user, regular_user, db):
     assert all(r["id"] != str(regular_user.id) for r in rows)
 
 
-def _seed_request(db, author: User) -> uuid.UUID:
-    """A ``requested`` event with no location and one source image at ``uploads/<id>.jpg``."""
-    request = make_event(
-        db, author=author, status=STATUS_REQUESTED, lat=None, lng=None, capture_device=None
-    )
-    request.requested_by_id = author.id
-    request.sources[0].media = _media(f"uploads/{request.id}.jpg")
+def _seed_detection(db, author: User) -> uuid.UUID:
+    """A ``detected`` event with one source image at ``uploads/<id>.jpg``."""
+    detection = make_event(db, author=author, status=STATUS_DETECTED, capture_device=None)
+    detection.sources[0].media = _media(f"uploads/{detection.id}.jpg")
     db.commit()
-    return request.id
+    return detection.id
 
 
-def test_soft_delete_user_cascades_to_requested_events(admin_user, regular_user, db):
-    """Banning a user hides their requested events from public reads like their published events; one ``cascaded_events`` count covers both."""
-    request_id = _seed_request(db, regular_user)
+def test_soft_delete_user_cascades_to_detected_events(admin_user, regular_user, db):
+    """Banning a user hides their detections like their published events; one ``cascaded_events`` count covers both."""
+    detection_id = _seed_detection(db, regular_user)
 
     response = client.delete(
         f"/api/v1/admin/users/{regular_user.id}",
@@ -1000,19 +949,19 @@ def test_soft_delete_user_cascades_to_requested_events(admin_user, regular_user,
     assert response.status_code == 200
     body = response.json()
     assert body["mode"] == "soft"
-    # One requested event flipped.
+    # One detection flipped.
     assert body["cascaded_events"] == 1
 
     db.expire_all()
-    cascaded = db.query(Event).filter(Event.id == request_id).one()
+    cascaded = db.query(Event).filter(Event.id == detection_id).one()
     assert cascaded.deleted_at is not None
-    listing = client.get("/api/v1/events?view=requested").json()
-    assert all(row["id"] != str(request_id) for row in listing)
+    listing = client.get("/api/v1/events?status=detected").json()
+    assert all(row["id"] != str(detection_id) for row in listing)
 
 
 def test_soft_delete_user_cascade_count_is_idempotent(admin_user, regular_user, db):
     """Re-soft-deleting a soft-deleted user returns 0 cascades: the audit log records only what this call flipped."""
-    _seed_request(db, regular_user)
+    _seed_detection(db, regular_user)
 
     first = client.delete(
         f"/api/v1/admin/users/{regular_user.id}",
@@ -1029,8 +978,8 @@ def test_soft_delete_user_cascade_count_is_idempotent(admin_user, regular_user, 
 
 
 def test_soft_delete_user_writes_admin_event(admin_user, regular_user, db):
-    """The audit row names the user and carries the cascade count (requested events included in ``cascaded_events``)."""
-    _seed_request(db, regular_user)
+    """The audit row names the user and carries the cascade count (detections included in ``cascaded_events``)."""
+    _seed_detection(db, regular_user)
 
     client.delete(
         f"/api/v1/admin/users/{regular_user.id}",
@@ -1072,16 +1021,14 @@ def _stats_row(
     author: User,
     *,
     machine: bool = True,
-    requested: bool = False,
     via: str | None = None,
     sources: tuple[tuple[str | None, str, bool], ...] = (),
     proof: tuple[str, ...] = (),
     **kw,
 ) -> None:
-    """One event for the stats: ``machine`` gives it a detection row, ``requested`` the request
-    stamp a bot-opened request keeps for life, ``sources`` its ``(url, level, has file)``
-    sources and ``proof`` the kinds of its proof media; ``kw`` are :func:`make_event`
-    overrides."""
+    """One event for the stats: ``machine`` gives it a detection row, ``sources`` its
+    ``(url, level, has file)`` sources and ``proof`` the kinds of its proof media; ``kw`` are
+    :func:`make_event` overrides."""
     stem = uuid.uuid4().hex
     event = make_event(
         db,
@@ -1093,15 +1040,10 @@ def _stats_row(
         ],
         **kw,
     )
-    if requested:
-        event.requested_at = datetime.now(UTC)
     if via is not None:
         event.detection.via = via
     event.media = [_media(f"x/{stem}-p{i}", kind=kind) for i, kind in enumerate(proof)]
     db.commit()
-
-
-_CLOSED_REQUEST = {"status": STATUS_CLOSED, "before_closed_status": STATUS_REQUESTED}
 
 
 @pytest.mark.parametrize(
@@ -1124,27 +1066,15 @@ _CLOSED_REQUEST = {"status": STATUS_CLOSED, "before_closed_status": STATUS_REQUE
             id="a-closed-detection-is-a-reject-a-geolocated-or-pending-one-is-not",
         ),
         pytest.param(
-            [{**_CLOSED_REQUEST, "machine": False, "requested": True}],
-            {},
-            id="a-human-submit-moves-nothing-even-closed",
-        ),
-        pytest.param(
             [
                 {
-                    **_CLOSED_REQUEST,
-                    "requested": True,
-                    "via": "bot",
-                    "sources": (("https://t.me/example_channel/351", "direct", False),),
-                },
-                {
-                    "status": STATUS_GEOLOCATED,
-                    "requested": True,
-                    "via": "bot",
-                    "sources": (("https://t.me/example_channel/352", "direct", False),),
-                },
+                    "status": STATUS_CLOSED,
+                    "before_closed_status": STATUS_GEOLOCATED,
+                    "machine": False,
+                }
             ],
             {},
-            id="a-bot-opened-request-stays-out-of-the-cohort",
+            id="a-human-submit-moves-nothing-even-closed",
         ),
         pytest.param(
             [

@@ -41,46 +41,28 @@ test.describe("submit", () => {
   test("fills the single-event form on a narrow column", async ({ page }) => {
     await page.goto("/submit?mode=single");
 
-    const publish = page.getByRole("button", { name: "Publish geolocation" });
+    const publish = page.getByRole("button", { name: "Publish geolocation", exact: true });
     await expectNarrowViewportLayout(page, publish);
   });
 
-  test("pins the publish buttons on a phone, each counting what it misses", async ({ page }) => {
+  test("pins the publish button on a phone, counting what it misses", async ({ page }) => {
     await page.goto("/submit?mode=single");
 
     const actions = page.getByRole("complementary", { name: "Actions" });
-    const publish = actions.getByRole("button", { name: "Publish geolocation" });
-    const request = actions.getByRole("button", { name: "Publish request" });
+    const publish = actions.getByRole("button", { name: "Publish geolocation", exact: true });
     await expect(publish).toBeVisible();
 
-    // Every condition is unmet on an empty form: a geolocation misses the request's three and
-    // its own three. Each button says so, and its count names them.
+    // Every condition is unmet on an empty form. The button says so, and its count names them.
     await expect(publish).toHaveAccessibleDescription(
       "6 missing: Title, Source file, Source URL, Proof, Coordinates, Conflict",
     );
-    await expect(request).toHaveAccessibleDescription(
-      "3 missing: Title, Source file, Source URL",
-    );
     await expect(actions.getByRole("button", { name: /^6 missing: / })).toHaveText("6");
-    await expect(actions.getByRole("button", { name: /^3 missing: / })).toHaveText("3");
-
-    const publishBox = (await publish.boundingBox())!;
-    const requestBox = (await request.boundingBox())!;
-    if (page.viewportSize()!.width >= 375) {
-      // One line of buttons, and nothing else in the cluster.
-      expect(Math.abs(publishBox.y - requestBox.y)).toBeLessThan(1);
-      expect((await actions.boundingBox())!.height).toBeLessThan(publishBox.height + 1);
-    } else {
-      // With their icons the two buttons outgrow a 320px line: Publish request wraps under.
-      expect(requestBox.y).toBeGreaterThanOrEqual(publishBox.y + publishBox.height);
-    }
     await expectNoHorizontalOverflow(page);
 
-    // Scrolled to the last field, both buttons stay on screen, under the menu chip.
+    // Scrolled to the last field, the button stays on screen, under the menu chip.
     await page.getByRole("heading", { name: /^Details/ }).scrollIntoViewIfNeeded();
     await expect(page.getByLabel("Title", { exact: true })).not.toBeInViewport();
     await expect(publish).toBeInViewport({ ratio: 1 });
-    await expect(request).toBeInViewport({ ratio: 1 });
     expect((await actions.boundingBox())!.y).toBeGreaterThanOrEqual(56);
 
     // A publish while short flags the gaps: the fields turn red.
@@ -114,7 +96,7 @@ test.describe("submit", () => {
 
     const rail = page.getByRole("complementary", { name: "Actions" });
     // A mouse on a count lists what is missing.
-    const label = "3 missing: Title, Source file, Source URL";
+    const label = "6 missing: Title, Source file, Source URL, Proof, Coordinates, Conflict";
     await rail.getByRole("button", { name: label }).hover();
     await expect(page.getByText(label, { exact: true }).and(page.locator(":visible"))).toBeVisible();
     await page.mouse.move(0, 0);
@@ -140,7 +122,7 @@ test.describe("submit", () => {
     await expect(page.getByLabel("Title", { exact: true })).not.toBeInViewport();
     const pinned = (await rail.boundingBox())!;
     expect(Math.abs(pinned.x - actions.x)).toBeLessThanOrEqual(1);
-    await expect(rail.getByRole("button", { name: "Publish geolocation" })).toBeInViewport({ ratio: 1 });
+    await expect(rail.getByRole("button", { name: "Publish geolocation", exact: true })).toBeInViewport({ ratio: 1 });
   });
 
   test("puts the Title field in the event title's place, the byline and its picker under it", async ({
@@ -211,31 +193,31 @@ test.describe("submit", () => {
     await first.getByLabel("Source 1 link 1", { exact: true }).fill("https://t.me/channel/12345");
     await second.getByLabel("Source 2 link 1", { exact: true }).fill("https://x.com/user/status/1");
     await expectNarrowViewportLayout(page, second.getByRole("button", { name: "Remove source 2", exact: true }));
-    await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Publish geolocation" }));
+    await expectNarrowViewportLayout(page, page.getByRole("button", { name: "Publish geolocation", exact: true }));
   });
 
-  test("opens on a chooser of eight cards that fits a narrow column", async ({ page }) => {
+  test("opens on a chooser of seven cards that fits a narrow column", async ({ page }) => {
     await page.goto("/submit");
 
     const modes = page.getByRole("group", { name: "Submission mode" });
     const cards = modes.getByRole("link");
-    await expect(cards).toHaveCount(8);
-    // The eight cards outrun a phone screen. A minimal scroll to the last one stops on a whole
+    await expect(cards).toHaveCount(7);
+    // The seven cards outrun a phone screen. A minimal scroll to the last one stops on a whole
     // pixel, short of its fractional bottom edge, so the measure starts at the page's foot.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expectNarrowViewportLayout(page, cards.last());
-    await expect(page.getByRole("button", { name: "Publish geolocation" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Publish geolocation", exact: true })).toBeHidden();
 
     // The path lives in the URL: a reload keeps it, and Back returns to the chooser.
     await modes.getByRole("link", { name: /^Geolocation/ }).click();
     await expect(page).toHaveURL(/\/submit\?mode=single$/);
-    const publish = page.getByRole("button", { name: "Publish geolocation" });
+    const publish = page.getByRole("button", { name: "Publish geolocation", exact: true });
     await expect(publish).toBeVisible();
     await page.reload();
     await expect(publish).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/\/submit$/);
-    await expect(cards).toHaveCount(8);
+    await expect(cards).toHaveCount(7);
 
     // The back arrow returns to the chooser: back through the history from a path the chooser
     // opened, and straight to it from a path opened by its address.
@@ -243,7 +225,7 @@ test.describe("submit", () => {
     await expect(page).toHaveURL(/\/submit\?mode=bulk$/);
     await page.getByRole("button", { name: "Back" }).click();
     await expect(page).toHaveURL(/\/submit$/);
-    await expect(cards).toHaveCount(8);
+    await expect(cards).toHaveCount(7);
     await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
     // That Back was a step through the history, so Forward reopens the path.
     await page.goForward();
@@ -252,7 +234,7 @@ test.describe("submit", () => {
     await page.goto("/submit?mode=bulk");
     await page.getByRole("button", { name: "Back" }).click();
     await expect(page).toHaveURL(/\/submit$/);
-    await expect(cards).toHaveCount(8);
+    await expect(cards).toHaveCount(7);
   });
 
   test("keeps the form's draft through a trip to the chooser", async ({ page }) => {
@@ -579,19 +561,19 @@ test.describe("publish counts on a touch screen", () => {
     await page.goto("/submit?mode=single");
 
     const actions = page.getByRole("complementary", { name: "Actions" });
-    const label = "3 missing: Title, Source file, Source URL";
+    const label = "6 missing: Title, Source file, Source URL, Proof, Coordinates, Conflict";
     const list = page.getByText(label, { exact: true }).and(page.locator(":visible"));
-    const request = actions.getByRole("button", { name: "Publish request" });
+    const publish = actions.getByRole("button", { name: "Publish geolocation", exact: true });
     await actions.getByRole("button", { name: label }).tap();
     await expect(list).toBeVisible();
     // The list hangs under the button, never over it.
     expect((await list.boundingBox())!.y).toBeGreaterThanOrEqual(
-      (await request.boundingBox())!.y + (await request.boundingBox())!.height,
+      (await publish.boundingBox())!.y + (await publish.boundingBox())!.height,
     );
     await expectNoHorizontalOverflow(page);
 
     // A tap on the button itself closes the list and flags the gaps red.
-    await request.tap();
+    await publish.tap();
     await expect(list).toBeHidden();
     await expect(page.getByLabel("Title", { exact: true })).toHaveAttribute("aria-invalid", "true");
   });

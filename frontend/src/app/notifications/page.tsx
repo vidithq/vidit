@@ -5,7 +5,6 @@ import {
   ArrowRightLeft,
   BadgeCheck,
   Building2,
-  CircleCheck,
   ClipboardCheck,
   ClipboardX,
   Link2,
@@ -42,7 +41,6 @@ import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
 const KIND_ICON: Record<NotificationKind, LucideIcon> = {
-  request_fulfilled: CircleCheck,
   new_follower: UserPlus,
   co_geolocator_invite: Users,
   co_geolocator_removed: UserMinus,

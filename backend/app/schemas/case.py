@@ -125,7 +125,6 @@ class EventFilterSchema(BaseModel):
     approved: bool = False
     approved_by: str | None = None
     approved_by_org: str | None = None
-    has_coords: bool | None = None
 
 
 class SearchMatch(BaseModel):

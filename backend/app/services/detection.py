@@ -1,8 +1,7 @@
 """Persist machine detections: the one write path every entry shares.
 
-A ``Resolution``'s detections become ``detected`` rows (:func:`persist_detections`) and a
-``RequestDraft`` a ``requested`` row (:func:`open_request`). The ``Detection`` never reaches
-the ORM, which keeps the engine pure.
+A ``Resolution``'s detections become ``detected`` rows (:func:`persist_detections`). The
+``Detection`` never reaches the ORM, which keeps the engine pure.
 """
 
 from __future__ import annotations
@@ -42,13 +41,9 @@ from app.models.source import (
     SourceRole,
 )
 from app.models.user import User
-from app.schemas.event import EventRequestWrite
-from app.schemas.source import SourceCreate, SourceLinkCreate
-from app.services import uploads
-from app.services.events import ImportProvenance, stamp_provenance, submit_request
+from app.services.events import ImportProvenance, stamp_provenance
 from app.services.events.sources import delete_orphan_sources
 from app.services.evidence_intake import (
-    EvidenceIntakeError,
     StoredObject,
     media_objects,
     sweep_unreferenced,
@@ -60,14 +55,12 @@ from app.services.storage import (
     content_sha256,
     detected_media_key,
     prepare_media,
-    safe_storage_extension,
     sweep_keys,
     upload_prepared_media,
     validate_bytes,
 )
 from app.services.tweet_ingest import (
     DUPLICATE_MEDIA,
-    FOOTAGE_UNUSABLE,
     SOURCE_AMBIGUOUS,
     SOURCE_DATE_UNKNOWN,
     SOURCE_FETCH_FAILED,
@@ -75,7 +68,6 @@ from app.services.tweet_ingest import (
     SOURCE_MISSING,
     Detection,
     ParsedMedia,
-    RequestDraft,
     Resolution,
     acquire_from_post,
     archive_media_fetcher,
@@ -144,8 +136,7 @@ def _row_disposition(row: Event) -> Verdict:
     """What a re-import may do with one matched row (the matrix in ``docs/ingestion.md``).
 
     Only an open detection at version 0 is machine-authored with no analyst path editing it in
-    place; anything else live, a ``requested`` row matched through its source URL included,
-    belongs to a human flow.
+    place; anything else live belongs to a human flow.
     """
     if row.deleted_at is not None:
         return "skip"
@@ -163,8 +154,7 @@ def _match_legs(
 ) -> list[ColumnElement[bool]]:
     """The OR legs a row is recognised by (provenance, then source).
 
-    Shared by :func:`_disposition` and :func:`_existing_row_for`. Empty when the work declares
-    no post id, thread or source.
+    Empty when the work declares no post id, thread or source.
     """
     legs: list[ColumnElement[bool]] = []
     if tweet_id is not None:
@@ -434,7 +424,7 @@ _SourceShape = tuple[
 ]
 
 
-def _declared_shape(work: Detection | RequestDraft, has_footage: bool) -> list[_SourceShape]:
+def _declared_shape(work: Detection, has_footage: bool) -> list[_SourceShape]:
     """The sources the engine's work declares, in order.
 
     The declared source, ``direct`` with unset capture device (a review may name one), with its
@@ -518,7 +508,7 @@ def _import_shape(event_sources: Sequence[EventSource]) -> list[_SourceShape]:
     ]
 
 
-def _provenance(work: Detection | RequestDraft, via: DetectedVia) -> ImportProvenance:
+def _provenance(work: Detection, via: DetectedVia) -> ImportProvenance:
     return ImportProvenance(
         tweet_id=work.detected_from_post_id,
         url=work.detected_from_url,
@@ -917,140 +907,6 @@ def persist_detections(
         # A ``detected`` row is public on landing, so drop the ``/points`` cache, once per pass.
         points_cache.invalidate()
     return outcome
-
-
-def _existing_row_for(db: Session, owner: User, draft: RequestDraft) -> Event | None:
-    """The row ``owner`` already holds for the draft's post or source, oldest first.
-
-    Same legs as detections (:func:`_match_legs`) minus the coordinate. Soft-deleted rows are
-    excluded, unlike :func:`_row_disposition`: nothing is written onto the match, so a takedown
-    must not also fence the owner off from mirroring that footage again.
-    """
-    legs = _match_legs(
-        tweet_id=draft.detected_from_post_id,
-        thread_tweet_ids=draft.thread_tweet_ids,
-        source_url=draft.source_url,
-    )
-    return (
-        db.query(Event)
-        .filter(Event.owner_id == owner.id, Event.deleted_at.is_(None), or_(*legs))
-        .order_by(Event.created_at, Event.id)
-        .first()
-    )
-
-
-@dataclass
-class RequestOutcome:
-    """A row written, a row already held, or neither.
-
-    At most one of ``created`` / ``existing`` is set. ``refusal`` is a ``REFUSAL_MESSAGES`` code
-    when neither is and the machine can say why. ``warnings`` use ``WARNING_MESSAGES``.
-    """
-
-    created: uuid.UUID | None = None
-    existing: uuid.UUID | None = None
-    refusal: str | None = None
-    warnings: list[str] = field(default_factory=list)
-
-
-def open_request(
-    db: Session,
-    *,
-    owner: User,
-    draft: RequestDraft,
-    fetch_media: MediaFetcher,
-) -> RequestOutcome | None:
-    """Write one :class:`RequestDraft` as a ``requested`` row owned by ``owner``.
-
-    The bot's request branch is the one caller. The row is born through
-    ``events.submit_request`` like a person's request, plus provenance (``event_detections.via='bot'``)
-    so a second mention recognises it. The footage is the draft's ordered candidates; the first
-    that fetches is staged like a person's upload (``uploads.stage_bytes``, which validates
-    it) and becomes the file of the declared source. Each mirror and context link becomes a source
-    of its own.
-
-    A coordinate-less re-tag lands on the existing row through :func:`_existing_row_for` and
-    moves nothing. A coordinate-bearing tag on the same source takes the detections' path and
-    lands a ``detected`` row beside the open request (:func:`_row_disposition` leaves a
-    ``requested`` row alone).
-
-    The engine drafts no warning; the row raises ``SOURCE_DATE_UNKNOWN`` and ``DUPLICATE_MEDIA``
-    as a detection's does.
-
-    ``None`` means nothing was written and there is nothing to name (no candidate fetched, or
-    the write raised): the caller degrades to the refusal reply, and a re-tag retries. An intake
-    that refused the file returns ``refusal=FOOTAGE_UNUSABLE`` instead.
-
-    The map cache is not invalidated: a ``requested`` row has no coordinate.
-    """
-    existing = _existing_row_for(db, owner, draft)
-    if existing is not None:
-        return RequestOutcome(existing=existing.id)
-    fetched: tuple[bytes, str] | None = None
-    for candidate in draft.footage_candidates:
-        fetched = fetch_media(candidate)
-        if fetched is not None:
-            break
-    if fetched is None:
-        logger.warning(
-            "No footage fetched for the request drafted from %s; refusing instead",
-            draft.detected_from_url,
-        )
-        return None
-    data, content_type = fetched
-    try:
-        staged = uploads.stage_bytes(
-            db,
-            uploader=owner,
-            data=data,
-            content_type=content_type,
-            name=f"footage{safe_storage_extension(content_type)}",
-        )
-        form = EventRequestWrite(
-            title=draft.title,
-            proof=html_from_text(draft.proof_text),
-            occurred_date=draft.occurred_date,
-            occurred_time=None,
-            tag_ids=[],
-            conflict_ids=[],
-            sources=[
-                SourceCreate(
-                    role=role,
-                    capture_device=capture_device,
-                    title=title,
-                    links=[SourceLinkCreate(url=url, posted_at=at) for url, at in links],
-                    upload_id=staged.id if position == 0 else None,
-                )
-                for position, (role, capture_device, title, links) in enumerate(
-                    _declared_shape(draft, has_footage=True)
-                )
-            ],
-        )
-        row = submit_request(
-            db, current_user=owner, form=form, provenance=_provenance(draft, "bot")
-        )
-    except EvidenceIntakeError:
-        # Roll back what ``submit_request`` staged (event row, sources) so it does not ride
-        # the caller's ledger commit. A staged upload left behind expires with the reaper.
-        logger.warning(
-            "The request drafted from %s was refused by the evidence intake",
-            draft.detected_from_url,
-            exc_info=True,
-        )
-        db.rollback()
-        return RequestOutcome(refusal=FOOTAGE_UNUSABLE)
-    except Exception:
-        # Transient storage or database failure: log, roll back, and let the caller degrade to
-        # the refusal reply (a re-tag retries).
-        logger.exception("The request drafted from %s failed to write", draft.detected_from_url)
-        db.rollback()
-        return None
-    # The publish floor ``submit_request`` checks holds footage on the row, so only the date and
-    # duplicate warnings can apply.
-    warnings = [SOURCE_DATE_UNKNOWN] if draft.source_posted_at is None else []
-    if _rows_with_duplicate_media(db, [row.id]):
-        warnings.append(DUPLICATE_MEDIA)
-    return RequestOutcome(created=row.id, warnings=warnings)
 
 
 def linked_owner(db: Session, handle: str) -> User | None:

@@ -1,7 +1,5 @@
 """End-to-end tests for ``GET /search``.
 
-The "requests" group is a view over the events table (``status = 'requested'``, no
-location); the located view filters ``location IS NOT NULL``, so the two never overlap.
 Each test seeds rows with a unique token so matches stay bounded to its own data.
 """
 
@@ -17,7 +15,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import Polygon
 
 from app.models.case import Case, CaseEvent, CaseSource
-from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, STATUS_REQUESTED, Event
+from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, Event
 from app.models.media import Media
 from app.models.organization import Organization, OrganizationMember
 from app.models.site import Site, SiteContour
@@ -34,7 +32,7 @@ def caller(make_user):
 
 
 def _grouped(body: dict) -> dict[str, list[dict]]:
-    """The hits of a response by kind, the events split into located rows and requests."""
+    """The hits of a response by kind."""
     hits = body["hits"]
 
     def of(type_: str, *statuses: str) -> list[dict]:
@@ -42,7 +40,6 @@ def _grouped(body: dict) -> dict[str, list[dict]]:
 
     return {
         "located": of("event", STATUS_GEOLOCATED, STATUS_DETECTED),
-        "requests": of("event", STATUS_REQUESTED),
         "cases": of("case"),
         "users": of("user"),
         "organizations": of("organization"),
@@ -180,19 +177,17 @@ def test_search_matches_a_request_by_source_title_and_url(db, caller):
             ],
         ),
     )
-    request_id = make_event(
+    detected_id = make_event(
         db,
         author=caller,
         title="Plain title with no match",
-        status=STATUS_REQUESTED,
-        lat=None,
-        lng=None,
+        status=STATUS_DETECTED,
         sources=[source(f"https://t.me/{token}/1", title=f"Night {token} footage"), context],
     ).id
     for q in (f"night {token}", f"t.me/{token}"):
         response = client.get("/api/v1/search", params={"q": q, "type": "event"})
         assert response.status_code == 200
-        assert [h["id"] for h in _grouped(response.json())["requests"]] == [str(request_id)], q
+        assert [h["id"] for h in _grouped(response.json())["located"]] == [str(detected_id)], q
 
 
 def test_a_source_match_still_obeys_the_filters(db, caller, other_author, free_tag):
@@ -238,7 +233,7 @@ def test_a_source_match_still_obeys_the_filters(db, caller, other_author, free_t
         assert hits(q=q, capture_device="smartphone") == [str(ids[1])], q
 
 
-@pytest.mark.parametrize("status", [STATUS_GEOLOCATED, STATUS_REQUESTED])
+@pytest.mark.parametrize("status", [STATUS_GEOLOCATED, STATUS_DETECTED])
 def test_search_excludes_soft_deleted_events(db, caller, status):
     token = _unique_token()
     make_event(db, author=caller, title=f"Soft-deleted {token}", status=status, deleted=True)
@@ -247,30 +242,8 @@ def test_search_excludes_soft_deleted_events(db, caller, status):
     assert response.json()["hits"] == []
 
 
-def test_search_matches_request_by_title(db, caller):
-    token = _unique_token()
-    request = make_event(
-        db,
-        author=caller,
-        title=f"Request {token} — please geolocate",
-        status=STATUS_REQUESTED,
-        lat=None,
-        lng=None,
-        with_media=True,
-    )
-    response = client.get(f"/api/v1/search?q={token}&type=event")
-    assert response.status_code == 200
-    body = _grouped(response.json())
-    assert len(body["requests"]) == 1
-    hit = body["requests"][0]
-    assert hit["id"] == str(request.id)
-    assert hit["status"] == STATUS_REQUESTED
-    assert hit["is_graphic"] is False
-    assert f"{HIGHLIGHT_START}{token}{HIGHLIGHT_STOP}" in hit["title_highlight"]
-
-
 def test_search_hits_carry_the_graphic_flag(db, caller):
-    """Both result groups report the graphic flag, true when any source is graphic."""
+    """Event search hits report the graphic flag, true when any source is graphic."""
     token = _unique_token()
     make_event(
         db,
@@ -281,20 +254,10 @@ def test_search_hits_carry_the_graphic_flag(db, caller):
             source("https://example.com/post-graphic-2", is_graphic=True),
         ],
     )
-    make_event(
-        db,
-        author=caller,
-        title=f"Graphic {token} request",
-        status=STATUS_REQUESTED,
-        lat=None,
-        lng=None,
-        is_graphic=True,
-    )
     response = client.get(f"/api/v1/search?q={token}")
     assert response.status_code == 200
     body = _grouped(response.json())
     assert [hit["is_graphic"] for hit in body["located"]] == [True]
-    assert [hit["is_graphic"] for hit in body["requests"]] == [True]
 
 
 def test_search_matches_user_by_username(make_user):
@@ -518,15 +481,6 @@ def test_fts_query_uses_the_gin_index(db, tsvector, index):
 def test_search_type_all_returns_every_group(db, caller, make_user, seed_case, seed_org):
     token = _unique_token()
     geo = make_event(db, author=caller, title=f"Geo {token} unique-token row")
-    request = make_event(
-        db,
-        author=caller,
-        title=f"Request {token} unique-token row",
-        status=STATUS_REQUESTED,
-        lat=None,
-        lng=None,
-        with_media=True,
-    )
     user = make_user(username=token)
     org_id = seed_org(name=f"Org {token}")
     case_id = seed_case(f"Shelf {token}", "One shelf.")
@@ -535,11 +489,10 @@ def test_search_type_all_returns_every_group(db, caller, make_user, seed_case, s
     raw = response.json()
     body = _grouped(raw)
     assert [h["id"] for h in body["located"]] == [str(geo.id)]
-    assert [h["id"] for h in body["requests"]] == [str(request.id)]
     assert [h["id"] for h in body["users"]] == [str(user.id)]
     assert [h["id"] for h in body["cases"]] == [str(case_id)]
     assert [h["id"] for h in body["organizations"]] == [str(org_id)]
-    assert raw["total"] == 5
+    assert raw["total"] == 4
     assert raw["query"] == token
     # The analyst the query names exactly leads the list.
     assert raw["hits"][0]["id"] == str(user.id)
@@ -552,10 +505,7 @@ def test_search_limit_caps_the_page(db, caller):
         make_event(
             db,
             author=caller,
-            title=f"Request {token} number {i}",
-            status=STATUS_REQUESTED,
-            lat=None,
-            lng=None,
+            title=f"Strike {token} number {i}",
             with_media=True,
         )
     response = client.get(f"/api/v1/search?q={token}&type=event&limit=2")
@@ -702,9 +652,6 @@ def test_author_with_empty_query_browses_the_authors_view(db, caller, other_auth
     older = make_event(db, author=caller, title=f"First {token}").id
     newer = make_event(db, author=caller, title=f"Second {token}").id
     noise = make_event(db, author=other_author, title=f"Noise {token}").id
-    request_id = make_event(
-        db, author=caller, title=f"Where is {token}", status=STATUS_REQUESTED, lat=None, lng=None
-    ).id
     response = client.get(f"/api/v1/search?author={caller.username}")
     assert response.status_code == 200
     body = _grouped(response.json())
@@ -715,8 +662,6 @@ def test_author_with_empty_query_browses_the_authors_view(db, caller, other_auth
     newest = next(h for h in body["located"] if h["id"] == str(newer))
     assert newest["title_highlight"] == newest["title"]
     assert HIGHLIGHT_START not in newest["title_highlight"]
-    # The requested view rides the same scope.
-    assert str(request_id) in [h["id"] for h in body["requests"]]
 
 
 def test_author_unknown_returns_an_empty_list():
@@ -1324,15 +1269,13 @@ def test_sections_hold_the_top_hits_of_each_type_in_a_fixed_order(
     assert body["suggestion"] is None
 
 
-def test_sections_keep_the_requests_with_the_events(db, caller):
+def test_sections_keep_detections_with_the_events(db, caller):
     token = _unique_token()
-    make_event(
-        db, author=caller, title=f"Request {token}", status=STATUS_REQUESTED, lat=None, lng=None
-    )
+    make_event(db, author=caller, title=f"Detected {token}", status=STATUS_DETECTED)
     make_event(db, author=caller, title=f"Geo {token}")
     (events,) = _sections(q=token)["sections"]
     assert events["type"] == "event"
-    assert sorted(h["status"] for h in events["hits"]) == [STATUS_GEOLOCATED, STATUS_REQUESTED]
+    assert sorted(h["status"] for h in events["hits"]) == [STATUS_DETECTED, STATUS_GEOLOCATED]
 
 
 def test_sections_follow_the_types_and_the_filters_each_type_answers(
@@ -1356,8 +1299,8 @@ def test_sections_follow_the_types_and_the_filters_each_type_answers(
     assert [h["id"] for h in authored["sections"][1]["hits"]] == [str(my_site)]
 
     # ``status`` narrows the events alone.
-    requested = _sections(q=token, status="requested")
-    assert [s["type"] for s in requested["sections"]] == ["site", "case", "organization"]
+    detected = _sections(q=token, status="detected")
+    assert [s["type"] for s in detected["sections"]] == ["site", "case", "organization"]
 
     # Any other event filter leaves every other type out.
     conflict = _sections(q=token, conflict="Yemen")
@@ -1385,7 +1328,7 @@ def test_sections_suggest_a_spelling_when_no_section_holds_a_hit(db, caller):
     assert _sections(q=typo)["suggestion"] == f"{place[0]}{place[1:].lower()}"
     # The Show field's status narrows the respelling's check, and keeps the suggestion.
     assert _sections(q=typo, status="geolocated")["suggestion"] is not None
-    assert _sections(q=typo, status="requested")["suggestion"] is None
+    assert _sections(q=typo, status="detected")["suggestion"] is None
     assert _sections(q=place)["suggestion"] is None
 
 
@@ -1393,41 +1336,6 @@ def test_sections_suggest_a_spelling_when_no_section_holds_a_hit(db, caller):
 def test_sections_refuse_a_value_outside_its_domain(params):
     response = client.get("/api/v1/search/sections", params={"q": "x", **params})
     assert response.status_code == 422
-
-
-def test_has_coords_narrows_the_events_and_leaves_the_other_types_out(
-    db, caller, seed_case, seed_site
-):
-    """The located rows always carry a point, so ``has_coords=false`` keeps the blind requests.
-    No other type answers it, so the sites and cases go, in both search reads."""
-    token = _unique_token()
-    located = make_event(db, author=caller, title=f"Located {token}").id
-    guessed = make_event(db, author=caller, title=f"Guessed {token}", status=STATUS_REQUESTED).id
-    blind = make_event(
-        db, author=caller, title=f"Blind {token}", status=STATUS_REQUESTED, lat=None, lng=None
-    ).id
-    seed_site(f"{token} depot")
-    seed_case(f"{token} shelf", "Plain words.")
-
-    def hits(**params) -> list[tuple[str, str]]:
-        response = client.get("/api/v1/search", params={"q": token, **params})
-        assert response.status_code == 200, response.text
-        return sorted((h["type"], h["id"]) for h in response.json()["hits"])
-
-    assert {type_ for type_, _ in hits()} == {"event", "site", "case"}
-    assert hits(has_coords="false") == [("event", str(blind))]
-    assert hits(has_coords="true") == sorted([("event", str(located)), ("event", str(guessed))])
-
-    sections = _sections(q=token, has_coords="false")["sections"]
-    assert [s["type"] for s in sections] == ["event"]
-    assert [h["id"] for h in sections[0]["hits"]] == [str(blind)]
-
-    # Alone, it is an active filter: the empty query browses.
-    browsed = client.get(
-        "/api/v1/search", params={"has_coords": "false", "type": "event", "limit": 50}
-    ).json()
-    assert str(blind) in [h["id"] for h in browsed["hits"]]
-    assert str(located) not in [h["id"] for h in browsed["hits"]]
 
 
 def _dates(**params) -> dict:
@@ -1444,13 +1352,11 @@ def dated_events(db, caller):
         "a": make_event(db, author=caller, title=f"Strike {token} a").id,
         "b": make_event(db, author=caller, title=f"Strike {token} b").id,
         "c": make_event(db, author=caller, title=f"Strike {token} c").id,
-        "r": make_event(
+        "d": make_event(
             db,
             author=caller,
-            title=f"Where is {token}",
-            status=STATUS_REQUESTED,
-            lat=None,
-            lng=None,
+            title=f"Detected {token}",
+            status=STATUS_DETECTED,
         ).id,
         "other": make_event(db, author=caller, title=f"Strike {other}").id,
     }
@@ -1459,7 +1365,7 @@ def dated_events(db, caller):
         "a": (date(2024, 1, 10), datetime(2024, 1, 11, 23, 30, tzinfo=UTC)),
         "b": (date(2024, 1, 10), datetime(2024, 2, 1, 8, 0, tzinfo=UTC)),
         "c": (None, datetime(2024, 2, 1, 9, 0, tzinfo=UTC)),
-        "r": (date(2024, 3, 5), datetime(2024, 3, 6, 12, 0, tzinfo=UTC)),
+        "d": (date(2024, 3, 5), datetime(2024, 3, 6, 12, 0, tzinfo=UTC)),
         "other": (date(2024, 1, 10), datetime(2024, 1, 11, 12, 0, tzinfo=UTC)),
     }
     for key, (occurred, created) in days.items():
@@ -1482,7 +1388,7 @@ def test_search_dates_count_the_listed_events_per_day(dated_events):
         "submitted": days(("2024-01-11", 1)),
         "total": 1,
     }
-    assert _dates(q=token, status="requested") == {
+    assert _dates(q=token, status="detected") == {
         "occurred_date": days(("2024-03-05", 1)),
         "submitted": days(("2024-03-06", 1)),
         "total": 1,
@@ -1618,7 +1524,7 @@ def test_submitted_date_filters_match_utc_day_under_non_utc_db_timezone(db, call
         db.execute(text(f"SET LOCAL TIME ZONE '{tz}'"))
         matched = {
             row.id
-            for row in filt.apply(db.query(Event), view="located")
+            for row in filt.apply(db.query(Event), catalog=True)
             .filter(Event.id.in_([prev_utc.id, early_utc.id, late_utc.id]))
             .all()
         }

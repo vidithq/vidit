@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   batchCompletionBlockers,
   missingEventFields,
-  missingEventRequestFields,
   type EventFieldsState,
 } from "./events";
 import { ArchiveUploadError, uploadArchive } from "./archiveImport";
@@ -80,17 +79,6 @@ describe("missingEventFields", () => {
 
   it("treats a blank-string title as missing", () => {
     expect(labels({ ...complete, title: "   " })).toEqual(["Title"]);
-  });
-
-  it("opens on the request floor", () => {
-    const state: EventFieldsState = {
-      ...complete,
-      title: "",
-      proof: null,
-      sources: { hasEvidenceFile: false, roleMissing: false, missingLink: true },
-    };
-    const request = missingEventRequestFields(state);
-    expect(missingEventFields(state).slice(0, request.length)).toEqual(request);
   });
 });
 
@@ -191,28 +179,6 @@ describe("batchCompletionBlockers", () => {
     it.each(cases)("%s", (_name, detection, isReady) => {
       expect(batchCompletionBlockers(detection).length === 0).toBe(isReady);
     });
-  });
-});
-
-describe("missingEventRequestFields", () => {
-  const requestLabels = (s: Parameters<typeof missingEventRequestFields>[0]) =>
-    missingEventRequestFields(s).map((m) => m.label);
-
-  it("returns nothing when the title and a source with a file and a URL are present", () => {
-    expect(requestLabels({ title: "Unplaced footage", sources: FULL_FLOOR })).toEqual([]);
-  });
-
-  it("lists the request floor (no coords, proof or conflict) at once", () => {
-    expect(
-      requestLabels({
-        title: "",
-        sources: { hasEvidenceFile: false, roleMissing: false, missingLink: true },
-      })
-    ).toEqual(["Title", "Source file", "Source URL"]);
-  });
-
-  it("treats a blank-string title as missing", () => {
-    expect(requestLabels({ title: "   ", sources: FULL_FLOOR })).toEqual(["Title"]);
   });
 });
 
