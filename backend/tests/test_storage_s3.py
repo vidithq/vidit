@@ -1,3 +1,4 @@
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -6,7 +7,12 @@ import pytest
 from moto import mock_aws
 
 from app.services import storage as storage_module
-from app.services.storage import S3Storage, StorageDeleteError, store
+from app.services.storage import (
+    IMMUTABLE_CACHE_CONTROL,
+    S3Storage,
+    StorageDeleteError,
+    store,
+)
 from tests._fixtures import upload_file
 
 REGION = "us-east-1"
@@ -32,6 +38,9 @@ def test_s3_storage_streams_a_file_and_returns_s3_url(s3_setup):
     result = store(backend, file.file, "uploads/abc/evidence.jpg", "image/jpeg")
 
     assert result.url == f"https://{BUCKET}.s3.{REGION}.amazonaws.com/uploads/abc/evidence.jpg"
+    head = s3_setup.head_object(Bucket=BUCKET, Key="uploads/abc/evidence.jpg")
+    assert head["ContentType"] == "image/jpeg"
+    assert head["CacheControl"] == IMMUTABLE_CACHE_CONTROL
     body = s3_setup.get_object(Bucket=BUCKET, Key="uploads/abc/evidence.jpg")["Body"].read()
     assert body == b"image-bytes"
     assert result.sha256 == hashlib.sha256(b"image-bytes").hexdigest()
@@ -46,6 +55,7 @@ def test_s3_storage_puts_bytes_with_content_type(s3_setup):
 
     head = s3_setup.head_object(Bucket=BUCKET, Key="seed/demo/x.png")
     assert head["ContentType"] == "image/png"
+    assert head["CacheControl"] == IMMUTABLE_CACHE_CONTROL
     body = s3_setup.get_object(Bucket=BUCKET, Key="seed/demo/x.png")["Body"].read()
     assert body == b"raw"
     assert result.url == f"https://{BUCKET}.s3.{REGION}.amazonaws.com/seed/demo/x.png"
@@ -209,6 +219,11 @@ def test_s3_storage_routes_staging_keys_to_staging_bucket(s3_setup, tmp_path: Pa
 
     assert s3_setup.list_objects_v2(Bucket=STAGING_BUCKET)["KeyCount"] == 1
     assert s3_setup.list_objects_v2(Bucket=BUCKET)["KeyCount"] == 1
+    assert s3_setup.head_object(Bucket=STAGING_BUCKET, Key=staging_key).get("CacheControl") is None
+    assert (
+        s3_setup.head_object(Bucket=BUCKET, Key=media_key)["CacheControl"]
+        == IMMUTABLE_CACHE_CONTROL
+    )
     assert backend.head_size(staging_key) == len(b"staged-zip-bytes")
     assert backend.head_size(media_key) == len(b"media-bytes")
 
@@ -252,3 +267,62 @@ def test_get_storage_passes_new_s3_settings(monkeypatch):
     assert storage.staging_bucket == STAGING_BUCKET
     assert storage.media_public_host == "media.example.com"
     assert storage.media_legacy_hosts == ("old.example.com",)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "uploads/abc.jpg",
+        "detected/abc.mp4",
+        "proof/u/abc.png",
+        "avatars/u/abc.jpg",
+        "assist/run-1/thumb.jpg",
+    ],
+)
+def test_s3_storage_sets_immutable_cache_control_on_put_object_and_upload_fileobj(key: str):
+    backend = S3Storage(bucket=BUCKET, region=REGION, staging_bucket=STAGING_BUCKET)
+    backend.client = MagicMock()
+
+    backend.put(b"payload", key, "image/jpeg")
+    backend.client.put_object.assert_called_once_with(
+        Bucket=BUCKET,
+        Key=key,
+        Body=b"payload",
+        ContentType="image/jpeg",
+        CacheControl=IMMUTABLE_CACHE_CONTROL,
+    )
+
+    stream = BytesIO(b"streamed-payload")
+    backend.put(stream, key, "video/mp4")
+    backend.client.upload_fileobj.assert_called_once_with(
+        stream,
+        BUCKET,
+        key,
+        ExtraArgs={
+            "ContentType": "video/mp4",
+            "CacheControl": IMMUTABLE_CACHE_CONTROL,
+        },
+    )
+
+
+def test_s3_storage_omits_cache_control_for_staging_uploads():
+    backend = S3Storage(bucket=BUCKET, region=REGION, staging_bucket=STAGING_BUCKET)
+    backend.client = MagicMock()
+    staging_key = "archive-imports/00000000-0000-0000-0000-000000000001/archive.zip"
+
+    backend.put(b"zip-bytes", staging_key, "application/zip")
+    backend.client.put_object.assert_called_once_with(
+        Bucket=STAGING_BUCKET,
+        Key=staging_key,
+        Body=b"zip-bytes",
+        ContentType="application/zip",
+    )
+
+    stream = BytesIO(b"streamed-zip")
+    backend.put(stream, staging_key, "application/zip")
+    backend.client.upload_fileobj.assert_called_once_with(
+        stream,
+        STAGING_BUCKET,
+        staging_key,
+        ExtraArgs={"ContentType": "application/zip"},
+    )

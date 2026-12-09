@@ -94,6 +94,9 @@ DEV_STAGING_UPLOAD_PATH = "/dev/staging-upload"
 # when configured so staging objects can live outside an Object-Locked media bucket.
 STAGING_KEY_PREFIX = "archive-imports/"
 
+# Non-staging objects carry fresh UUID keys and are never overwritten in place.
+IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+
 
 class PresignedUpload(NamedTuple):
     """Browser direct upload: POST a multipart form to ``url`` with every
@@ -265,16 +268,22 @@ class S3Storage:
 
     def put(self, body: bytes | BinaryIO, key: str, content_type: str) -> None:
         bucket = self._bucket_for_key(key)
+        cache_control = None if key.startswith(STAGING_KEY_PREFIX) else IMMUTABLE_CACHE_CONTROL
         if isinstance(body, bytes):
+            put_kwargs: dict[str, str] = {"ContentType": content_type}
+            if cache_control is not None:
+                put_kwargs["CacheControl"] = cache_control
             self.client.put_object(
                 Bucket=bucket,
                 Key=key,
                 Body=body,
-                ContentType=content_type,
+                **put_kwargs,
             )
             return
         # Streamed: buffering a whole video per upload would OOM the single worker.
         extra_args = {"ContentType": content_type} if content_type else {}
+        if cache_control is not None:
+            extra_args["CacheControl"] = cache_control
         self.client.upload_fileobj(body, bucket, key, ExtraArgs=extra_args)
 
     def public_url(self, key: str) -> str:
