@@ -560,7 +560,7 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
                           <StatusBadge status="geolocated" />
                         ) : (
                           <>
-                            <StatusBadge status="detected" />
+                            <StatusBadge status="draft" />
                             {readiness.missing.map((reason) => (
                               <Pill key={reason} tone="warning">
                                 {reason}

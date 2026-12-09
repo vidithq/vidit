@@ -27,7 +27,7 @@ SearchType = Literal["event", "site", "case", "source", "user", "organization"]
 
 
 class SearchEventHit(BaseModel):
-    """A geolocated or detected event."""
+    """A geolocated or draft event."""
 
     type: Literal["event"] = "event"
     id: uuid.UUID

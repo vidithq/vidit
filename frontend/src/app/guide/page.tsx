@@ -79,7 +79,7 @@ function Section({
 const STATUSES: { status: EventStatus; note: ReactNode }[] = [
   { status: "geolocated", note: "An analyst placed it and stands behind it." },
   {
-    status: "detected",
+    status: "draft",
     note: "An imported entry awaiting its owner's review before being vouched as Geolocated.",
   },
   { status: "closed", note: "A discarded draft or a retracted geolocation." },

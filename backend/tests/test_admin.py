@@ -13,7 +13,7 @@ from app.models.audit_log import ACTION_LOGIN, AuditLog
 from app.models.bot_mention import BotMention
 from app.models.event import (
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
 )
@@ -279,7 +279,7 @@ def test_list_invite_codes_carries_redeemer_onboarding_stats(admin_user, regular
     login_event = AuditLog(actor_id=regular_user.id, action=ACTION_LOGIN)
     db.add_all([job, mention, login_event])
     db.commit()
-    make_event(db, author=regular_user, status=STATUS_DETECTED)
+    make_event(db, author=regular_user, status=STATUS_DRAFT)
     make_event(db, author=regular_user)
     try:
         rows = client.get("/api/v1/admin/invite-codes", headers=login_as(client, admin_user)).json()
@@ -397,7 +397,7 @@ def test_onboarding_row_falls_back_to_the_newest_login_event_when_last_seen_is_n
 
 def test_purge_detected_events_sweeps_detections_and_keeps_the_rest(admin_user, regular_user, db):
     detected_id = make_event(
-        db, author=regular_user, status=STATUS_DETECTED, lat=None, lng=None, source_url=None
+        db, author=regular_user, status=STATUS_DRAFT, lat=None, lng=None, source_url=None
     ).id
     geolocated_id = make_event(db, author=regular_user, source_url=None).id
 
@@ -931,8 +931,8 @@ def test_search_users_excludes_soft_deleted(admin_user, regular_user, db):
 
 
 def _seed_detection(db, author: User) -> uuid.UUID:
-    """A ``detected`` event with one source image at ``uploads/<id>.jpg``."""
-    detection = make_event(db, author=author, status=STATUS_DETECTED, capture_device=None)
+    """A ``draft`` event with one source image at ``uploads/<id>.jpg``."""
+    detection = make_event(db, author=author, status=STATUS_DRAFT, capture_device=None)
     detection.sources[0].media = _media(f"uploads/{detection.id}.jpg")
     db.commit()
     return detection.id
@@ -955,7 +955,7 @@ def test_soft_delete_user_cascades_to_detected_events(admin_user, regular_user, 
     db.expire_all()
     cascaded = db.query(Event).filter(Event.id == detection_id).one()
     assert cascaded.deleted_at is not None
-    listing = client.get("/api/v1/events?status=detected").json()
+    listing = client.get("/api/v1/events?status=draft").json()
     assert all(row["id"] != str(detection_id) for row in listing)
 
 
@@ -1051,9 +1051,9 @@ def _stats_row(
     [
         pytest.param(
             [
-                {"status": STATUS_CLOSED, "before_closed_status": STATUS_DETECTED},
+                {"status": STATUS_CLOSED, "before_closed_status": STATUS_DRAFT},
                 {"status": STATUS_GEOLOCATED},
-                {"status": STATUS_DETECTED},
+                {"status": STATUS_DRAFT},
             ],
             {
                 "machine_total": 3,
@@ -1078,9 +1078,9 @@ def _stats_row(
         ),
         pytest.param(
             [
-                {"status": STATUS_DETECTED},
+                {"status": STATUS_DRAFT},
                 {
-                    "status": STATUS_DETECTED,
+                    "status": STATUS_DRAFT,
                     "sources": ((_FILED, "direct", True),),
                     "proof": ("image",),
                 },
@@ -1097,12 +1097,12 @@ def _stats_row(
         pytest.param(
             [
                 {
-                    "status": STATUS_DETECTED,
+                    "status": STATUS_DRAFT,
                     "sources": (("https://example.com/c", "context", True),),
                     "proof": ("image",),
                 },
                 {
-                    "status": STATUS_DETECTED,
+                    "status": STATUS_DRAFT,
                     "sources": (
                         (None, "indirect", True),
                         ("https://example.com/i", "context", False),
@@ -1114,7 +1114,7 @@ def _stats_row(
             id="source-media-counts-direct-and-indirect-sources-only",
         ),
         pytest.param(
-            [{"status": STATUS_DETECTED, "deleted": True}],
+            [{"status": STATUS_DRAFT, "deleted": True}],
             {"machine_total": 1, "machine_rejected": 1},
             id="a-soft-deleted-detection-is-a-reject-and-leaves-the-pending-queue",
         ),
@@ -1126,7 +1126,7 @@ def _stats_row(
         pytest.param(
             [
                 {
-                    "status": STATUS_DETECTED,
+                    "status": STATUS_DRAFT,
                     "sources": ((_FILED, "direct", True),),
                     "proof": ("video",),
                 }
@@ -1138,7 +1138,7 @@ def _stats_row(
 )
 def test_detection_stats_move_by(admin_user, regular_user, db, rows, delta):
     """The reject rate is over machine detections (a detection row and no request stamp); the
-    pending counts are over the live ``detected`` queue."""
+    pending counts are over the live ``draft`` queue."""
     before = _detection_stats(admin_user)
     for row in rows:
         _stats_row(db, regular_user, **row)

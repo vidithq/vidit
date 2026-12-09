@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from app.models.event import STATUS_CLOSED, STATUS_DETECTED, STATUS_GEOLOCATED, Event
+from app.models.event import STATUS_CLOSED, STATUS_DRAFT, STATUS_GEOLOCATED, Event
 from tests._fixtures import DETECTION_URL, make_detection, make_event
 from tests.conftest import login_as
 from tests.events._helpers import (
@@ -105,7 +105,7 @@ def test_a_publish_form_is_refused_on_a_published_row(db, author):
 
 
 def test_publishing_a_closed_row_is_refused(db, author):
-    geo = make_event(db, author=author, status=STATUS_DETECTED)
+    geo = make_event(db, author=author, status=STATUS_DRAFT)
     client.post(
         f"/api/v1/events/{geo.id}/close",
         json={"close_reason": "Not mine"},
@@ -196,7 +196,7 @@ def test_geolocate_applies_the_sources_and_forbids_provenance_and_state_fields(
             geo,
             origin_url="https://evil.example/swap",
             origin="manual",
-            status="detected",
+            status="draft",
         ),
         headers=login_as(client, author),
     )
@@ -411,7 +411,7 @@ def test_close_keeps_detected_row_visible(db, author):
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == STATUS_CLOSED
-    assert body["before_closed_status"] == "detected"
+    assert body["before_closed_status"] == "draft"
     assert body["close_reason"] == "Bot misread the coordinates"
     assert body["closed_at"] is not None
 

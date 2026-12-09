@@ -21,10 +21,10 @@ const Map = dynamic(() => import("@/components/map/Map"), { ssr: false });
  * viewport slice). The camera fits the returned points (`fitBounds` on the shared `<Map>`), and
  * `embedded` hands the one-finger swipe back to the page.
  *
- * Both live statuses are mapped: `geolocated` submissions and the `detected` machine detections,
+ * Both live statuses are mapped: `geolocated` submissions and `draft` events,
  * which `<Map>` paints in its own shade, as on `/map`.
  *
- * No count prints beside the heading: the Insights card's `Geolocated` and `Detected` tiles hold
+ * No count prints beside the heading: the Insights card's `Geolocated` and `Draft` tiles hold
  * the figures once.
  *
  * Renders nothing until the points arrive, for an analyst with no located event, or after a failed

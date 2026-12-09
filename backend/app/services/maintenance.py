@@ -11,7 +11,7 @@ import httpx
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models.event import STATUS_DETECTED, Event
+from app.models.event import STATUS_DRAFT, Event
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
 from app.services import email as email_service
@@ -79,7 +79,7 @@ def detections_awaiting_completion(
         db.query(User, User.email, func.count(Event.id))
         .join(Event, Event.owner_id == User.id)
         .filter(
-            Event.status == STATUS_DETECTED,
+            Event.status == STATUS_DRAFT,
             # Same floor as `list_detections`: a taken-down detection cannot be published.
             *visible_events(),
             User.deleted_at.is_(None),

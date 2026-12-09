@@ -55,7 +55,7 @@ export default function EditEventPage() {
   }
 
   // What is left is `closed`, which no write reopens.
-  if (geo.status !== "detected" && geo.status !== "geolocated") {
+  if (geo.status !== "draft" && geo.status !== "geolocated") {
     return (
       <PageShell back title="Edit event">
         <p className="text-sm text-neutral-400">

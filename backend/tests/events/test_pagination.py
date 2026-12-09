@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import orjson
 
 from app.core.constants import MAX_PAGE_SIZE
-from app.models.event import STATUS_DETECTED
+from app.models.event import STATUS_DRAFT
 from tests._fixtures import make_event
 from tests.conftest import login_as
 from tests.events._helpers import client
@@ -124,7 +124,7 @@ def test_detections_offset_pager_walks_the_whole_queue(db, author):
             make_event(
                 db,
                 author=author,
-                status=STATUS_DETECTED,
+                status=STATUS_DRAFT,
                 detected_from_url="https://x.com/a/status/1",
                 source_url="https://x.com/a/status/1",
             ).id

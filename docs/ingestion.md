@@ -203,14 +203,14 @@ Pinned across all three entries with chasing enabled (fixtures in [`backend/test
 | Parent by another author holds coord | `0` (`coords_missing`); `n/a` for archive |
 | Retweet (`RT @<handle>:`) | `0`, dropped (archive pre-stitch; live yields `coords_missing`) |
 
-## `detected`: a partial detection by definition
+## `draft`: a partial detection by definition
 
-Machine-produced events start as `status = 'detected'` (displayed as **Draft** in the UI) and may lack a source, source file, source URL, or title. Their [`events`](../backend/app/models/event.py) row records immutable `origin` (`x_bot` for bot and paste runs, `x_archive` for archive imports), and their `event_detections` row stores immutable `via` (`bot`, `paste`, `archive`) and `from_url` (exposed as `origin_url`).
+Machine-produced events start as `status = 'draft'` (displayed as **Draft** in the UI) and may lack a source, source file, source URL, or title. Their [`events`](../backend/app/models/event.py) row records immutable `origin` (`x_bot` for bot and paste runs, `x_archive` for archive imports), and their `event_detections` row stores immutable `via` (`bot`, `paste`, `archive`) and `from_url` (exposed as `origin_url`).
 
-A `detected` row is **public immediately** on every read surface, badged as machine output and attributed to the owner. Review gates vouching, not visibility:
+A `draft` row is **public immediately** on every read surface, badged as machine output and attributed to the owner. Review gates vouching, not visibility:
 
 - **Promote:** Owner completes missing fields and publishes to `geolocated` under the full [evidence floor](api.md#evidence-floor) (source kinds, URLs, and at least one `direct` or `indirect` file).
-- **Reject:** Owner closes the row (`status = 'closed'`, `before_closed_status = 'detected'`), hiding it from the map while preserving an audit row.
+- **Reject:** Owner closes the row (`status = 'closed'`, `before_closed_status = 'draft'`), hiding it from the map while preserving an audit row.
 
 ### What a detection writes
 
@@ -289,9 +289,9 @@ flowchart LR
 | Soft-deleted (`deleted_at`) | Skip (takedowns stay removed). |
 | Withheld (`hidden_at`) | Skip (moderation freezes the row). |
 | Past version 0 (`version_no > 0`) | Skip (published at v0 -> v1; never overwrite analyst edits). |
-| `detected` at version 0 | Update in place (keeps ID, owner, stamps, provenance/`via`; refreshes title, coords, date, sources, `post_at`, proof, media). |
+| `draft` at version 0 | Update in place (keeps ID, owner, stamps, provenance/`via`; refreshes title, coords, date, sources, `post_at`, proof, media). |
 | `closed` (any prior status) | Skip (rejected detections and retracted geolocations stay closed). |
-| No match | Insert new `detected` row. |
+| No match | Insert new `draft` row. |
 
 Protected rows and no-op updates count as `skipped`. A failed media fetch preserves existing stored media while updating other fields. Media compares by `Media.sha256`, so an identical re-run uploads nothing.
 
@@ -356,7 +356,7 @@ An X "Download your data" `.zip` export provides full reply edges and local medi
 
 ## OSA 0.5.0 import
 
-`POST /osa/import` ([`services/osa/importing.py`](../backend/app/services/osa/importing.py)) ingests validated OSA 0.5.0 JSON documents and `.osa.zip` packages for the signed-in analyst. Caller-owned live non-site sources (including standalone sources) match by `osa_id`, by `id`, or by the `id` of one of their superseded versions for reuse without duplicating ([source versions in imports](api.md#osa-exchange)); sources not cited by any event or case in the document become standalone sources (`is_standalone = true`). Events meeting the publish floor land as `geolocated` (`created_event_ids`); incomplete events land as `detected` (`draft_event_ids`); imported cases return in `created_case_ids`, and imported standalone sources return in `created_source_ids`.
+`POST /osa/import` ([`services/osa/importing.py`](../backend/app/services/osa/importing.py)) ingests validated OSA 0.5.0 JSON documents and `.osa.zip` packages for the signed-in analyst. Caller-owned live non-site sources (including standalone sources) match by `osa_id`, by `id`, or by the `id` of one of their superseded versions for reuse without duplicating ([source versions in imports](api.md#osa-exchange)); sources not cited by any event or case in the document become standalone sources (`is_standalone = true`). Events meeting the publish floor land as `geolocated` (`created_event_ids`); incomplete events land as `draft` (`draft_event_ids`); imported cases return in `created_case_ids`, and imported standalone sources return in `created_source_ids`.
 
 On `/submit?mode=osa`, [`lib/osaParser.ts`](../frontend/src/lib/osaParser.ts) unpacks `.osa.json` and `.osa.zip` files client-side with `fflate` and routes by package shape:
 

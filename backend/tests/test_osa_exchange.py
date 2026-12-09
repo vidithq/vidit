@@ -15,7 +15,7 @@ from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict
 from app.models.event import (
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
     EventGeolocator,
@@ -231,7 +231,7 @@ def test_export_single_event_visibility_and_exportability(
     db, regular_user, second_user, admin_user
 ):
     # Detected event: hidden from anonymous and strangers, accessible to owner (including via Bearer) and admin.
-    detected = make_event(db, author=regular_user, status=STATUS_DETECTED)
+    detected = make_event(db, author=regular_user, status=STATUS_DRAFT)
 
     assert client.get(f"/api/v1/events/{detected.id}/osa").status_code == 404
     assert (
@@ -261,7 +261,7 @@ def test_export_single_event_visibility_and_exportability(
         lng=None,
         occurred_date=None,
         title="Needs coordinates",
-        status=STATUS_DETECTED,
+        status=STATUS_DRAFT,
         source_url=None,
     )
     unexportable = client.get(f"/api/v1/events/{undated.id}/osa", headers=auth)
@@ -725,7 +725,7 @@ def test_import_json_without_media_lands_as_detected_and_invalid_returns_422(db,
         .filter(Event.owner_id == regular_user.id, Event.osa_id == uuid.UUID(ev_id))
         .one()
     )
-    assert row.status == STATUS_DETECTED
+    assert row.status == STATUS_DRAFT
     assert row.origin == "azimut"
     assert row.version_no == 0
 
@@ -801,7 +801,7 @@ def test_export_standalone_source_json_zip_visibility_and_unexportable(
 
     # Source attached only to a private detected event is hidden from anonymous and strangers,
     # readable by its owner and admins.
-    detected = make_event(db, author=regular_user, status=STATUS_DETECTED)
+    detected = make_event(db, author=regular_user, status=STATUS_DRAFT)
     detected_src_id = detected.event_sources[0].source_id
 
     assert client.get(f"/api/v1/sources/{detected_src_id}/osa").status_code == 404
@@ -951,7 +951,7 @@ def test_osa_reimport_sweeps_replaced_media_and_promotes_detected(db, regular_us
         .filter(Event.owner_id == regular_user.id, Event.osa_id == uuid.UUID(ev_uuid))
         .one()
     )
-    assert ev_row.status == STATUS_DETECTED
+    assert ev_row.status == STATUS_DRAFT
     assert ev_row.version_no == 0
     ev_row_id = ev_row.id
     proof1_url = ev_row.media[0].storage_url
@@ -1130,7 +1130,7 @@ def test_osa_reimport_skips_closed_withheld_and_soft_deleted_collisions(db, regu
     now = datetime.now(UTC)
     closed_ev = db.query(Event).filter(Event.osa_id == uuid.UUID(closed_uuid)).one()
     closed_ev.status = STATUS_CLOSED
-    closed_ev.before_closed_status = STATUS_DETECTED
+    closed_ev.before_closed_status = STATUS_DRAFT
     closed_ev.closed_at = now
     closed_ev.close_reason = "retracted"
 
@@ -1186,10 +1186,10 @@ def test_export_filtered_events_supports_handle_search_and_status(
     osa.validate(doc)
     assert [e["title"] for e in doc["events"]] == ["Second analyst hit"]
 
-    detected = make_event(db, author=regular_user, status=STATUS_DETECTED)
+    detected = make_event(db, author=regular_user, status=STATUS_DRAFT)
 
     by_status = client.get(
-        "/api/v1/events/osa?status=detected",
+        "/api/v1/events/osa?status=draft",
         headers=login_as(client, regular_user),
     )
     assert by_status.status_code == 200, by_status.text

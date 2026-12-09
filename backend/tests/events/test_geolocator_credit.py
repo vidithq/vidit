@@ -80,7 +80,7 @@ def test_invite_refusals(db, author, second_user, make_user):
     banned = make_user(deleted_at=datetime.now(UTC))
     assert _invite(geo, author, banned.username).status_code == 404
 
-    detection = make_event(db, author=author, status="detected")
+    detection = make_event(db, author=author, status="draft")
     refused = _invite(detection, author, second_user.username)
     assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "invalid_state")
 
@@ -435,7 +435,7 @@ def test_published_credit_reads_match_through_the_geolocator_rows(db, author, se
     owned = published_geo(db, author)
     shared = published_geo(db, second_user)
     _credit(db, shared, author)
-    make_event(db, author=author, status="detected")
+    make_event(db, author=author, status="draft")
 
     predicate = published_credited_to([author.id])
     sql = str(predicate.compile(compile_kwargs={"literal_binds": True}))

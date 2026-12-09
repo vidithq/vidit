@@ -965,7 +965,7 @@ export interface paths {
         };
         /**
          * List Detections
-         * @description The caller's ``detected`` events awaiting a publish, newest first.
+         * @description The caller's ``draft`` events awaiting a publish, newest first.
          */
         get: operations["list_detections_api_v1_events_detections_get"];
         put?: never;
@@ -989,7 +989,7 @@ export interface paths {
          * Import Archive
          * @description Enqueue the caller's staged X "Download your data" zip for the worker.
          *
-         *     The upload is the consent: every row lands ``detected``, attributed to the
+         *     The upload is the consent: every row lands ``draft``, attributed to the
          *     caller, and the export is not checked against the linked handle. The
          *     request verifies the staged object (own key, present, under the size
          *     guard) and returns the ``queued`` job; the worker extracts only allowlisted
@@ -2745,10 +2745,10 @@ export interface components {
          *     A machine detection is a row imported from X with an ``event_detections`` row.
          *
          *     Reject-rate: the fraction of machine detections dismissed before
-         *     publication, either closed by an owner straight out of ``detected``
-         *     (``status = 'closed'``, ``before_closed_status = 'detected'``) or
-         *     soft-deleted by an admin while ``detected`` (``deleted_at IS NOT NULL``,
-         *     ``status = 'detected'``). A vouched (``geolocated``) detection is not a
+         *     publication, either closed by an owner straight out of ``draft``
+         *     (``status = 'closed'``, ``before_closed_status = 'draft'``) or
+         *     soft-deleted by an admin while ``draft`` (``deleted_at IS NOT NULL``,
+         *     ``status = 'draft'``). A vouched (``geolocated``) detection is not a
          *     reject even if soft-deleted later; one awaiting review is not a reject yet.
          *     Both reject shapes are ones ``services/detection._row_disposition`` refuses
          *     to re-import. ``reject_rate`` is ``machine_rejected / machine_total`` (0..1,
@@ -2757,7 +2757,7 @@ export interface components {
          *     One accepted edge, favouring over-counting: an account-departure cascade
          *     soft-delete counts that account's pending detections as rejects.
          *
-         *     The ``pending_*`` counts profile the live ``detected`` queue (machine rows,
+         *     The ``pending_*`` counts profile the live ``draft`` queue (machine rows,
          *     ``deleted_at IS NULL``): how many miss a piece the publish floor demands,
          *     so a poor extraction run shows before an analyst opens the queue.
          */
@@ -3322,7 +3322,7 @@ export interface components {
          *
          *     ``status`` walks ``queued`` → ``running`` → ``done`` | ``failed``. The
          *     counts are final once ``done`` (zero until then): ``created`` is new
-         *     ``detected`` rows; ``updated`` an open detection overwritten by a newer
+         *     ``draft`` rows; ``updated`` an open detection overwritten by a newer
          *     parse; ``skipped`` a detection left alone (the matched row is not one to
          *     touch, or already up to date); ``failed`` a detection that raised
          *     mid-persist and was rolled back (the others still land).
@@ -3916,7 +3916,7 @@ export interface components {
          */
         CitedEventRead: {
             /** Before Closed Status */
-            before_closed_status: ("detected" | "geolocated") | null;
+            before_closed_status: ("draft" | "geolocated") | null;
             /** Cited Version No */
             cited_version_no: number;
             /** Conflicts */
@@ -3939,7 +3939,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "detected" | "geolocated" | "closed";
+            status: "draft" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -3954,7 +3954,7 @@ export interface components {
             /** Approval Count */
             approval_count: number;
             /** Before Closed Status */
-            before_closed_status: ("detected" | "geolocated") | null;
+            before_closed_status: ("draft" | "geolocated") | null;
             /** Cited Version No */
             cited_version_no: number;
             /** Conflicts */
@@ -3977,7 +3977,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "detected" | "geolocated" | "closed";
+            status: "draft" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -4279,7 +4279,7 @@ export interface components {
         /** EventList */
         EventList: {
             /** Before Closed Status */
-            before_closed_status: ("detected" | "geolocated") | null;
+            before_closed_status: ("draft" | "geolocated") | null;
             /** Conflicts */
             conflicts: components["schemas"]["ConflictRead"][];
             coords: components["schemas"]["CoordsRead"] | null;
@@ -4300,7 +4300,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "detected" | "geolocated" | "closed";
+            status: "draft" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -4309,7 +4309,7 @@ export interface components {
         /** EventRead */
         EventRead: {
             /** Before Closed Status */
-            before_closed_status: ("detected" | "geolocated") | null;
+            before_closed_status: ("draft" | "geolocated") | null;
             /** Close Reason */
             close_reason: string | null;
             /** Closed At */
@@ -4355,7 +4355,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "detected" | "geolocated" | "closed";
+            status: "draft" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             thumbnail: components["schemas"]["MediaRead"] | null;
@@ -4633,12 +4633,12 @@ export interface components {
          * FeedItemRead
          * @description One feed row: an event card plus when it entered the feed.
          *
-         *     ``status`` tells ``geolocated`` and ``detected`` apart; ``owner`` is the analyst credited
+         *     ``status`` tells ``geolocated`` and ``draft`` apart; ``owner`` is the analyst credited
          *     (``services.social.get_feed``).
          */
         FeedItemRead: {
             /** Before Closed Status */
-            before_closed_status: ("detected" | "geolocated") | null;
+            before_closed_status: ("draft" | "geolocated") | null;
             /** Conflicts */
             conflicts: components["schemas"]["ConflictRead"][];
             coords: components["schemas"]["CoordsRead"] | null;
@@ -4664,7 +4664,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "detected" | "geolocated" | "closed";
+            status: "draft" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -5397,7 +5397,7 @@ export interface components {
         };
         /**
          * SearchEventHit
-         * @description A geolocated or detected event.
+         * @description A geolocated or draft event.
          */
         SearchEventHit: {
             /**
@@ -5427,7 +5427,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "detected" | "geolocated" | "closed";
+            status: "draft" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
             /** Title */
@@ -6921,7 +6921,7 @@ export interface components {
          * @description Aggregated shape-of-work payload for ``GET /users/{username}/stats``.
          *
          *     One population: the analyst's live events (``deleted_at IS NULL``,
-         *     ``hidden_at IS NULL``) in ``geolocated`` or ``detected``, which is
+         *     ``hidden_at IS NULL``) in ``geolocated`` or ``draft``, which is
          *     ``total_events``; every other field describes it. ``closed`` rows take
          *     part in no aggregate.
          *

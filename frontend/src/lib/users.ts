@@ -72,7 +72,7 @@ export function unfollowUser(username: string): Promise<void> {
 export type PublicProfile = components["schemas"]["UserProfile"];
 
 /** Shape of `GET /users/{username}/stats`. Every field describes the analyst's live
- *  `geolocated` and `detected` events: `activity` is one zero-filled bucket per month, oldest
+ *  `geolocated` and `draft` events: `activity` is one zero-filled bucket per month, oldest
  *  first; `source_hosts` + `other_hosts_count` + `no_source_count` add up to `total_events`. */
 export type UserStats = components["schemas"]["UserStatsRead"];
 

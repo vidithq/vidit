@@ -87,7 +87,7 @@ const source = (over: Partial<Source> = {}): Source =>
 
 function detectionFixture(overrides: Partial<EventDetail> = {}): EventDetail {
   return eventDetail("d1", "Strike near Bakhmut", {
-    status: "detected",
+    status: "draft",
     version_no: 0,
     origin: "x_bot",
     origin_url: "https://x.com/analyst/status/1",

@@ -338,7 +338,7 @@ def first_own_video_index(media: list[ParsedMedia]) -> int | None:
 
 @dataclass(frozen=True)
 class Detection:
-    """One coordinate's worth of a thread: the fields a ``detected`` row needs.
+    """One coordinate's worth of a thread: the fields a ``draft`` row needs.
 
     Plain data: ``services/detection.persist_detections`` owns persistence and
     the ``(detected_from_post_id, coordinate)`` idempotency. Detections of one

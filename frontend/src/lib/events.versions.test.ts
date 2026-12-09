@@ -464,7 +464,7 @@ describe("version 0", () => {
 
     // Version 0 was opened, not edited: the owner and the creation date.
     expect(versions[2].view?.title).toBe("Detected");
-    expect(versions[2].view?.status).toBe("detected");
+    expect(versions[2].view?.status).toBe("draft");
     expect(versions[2].editor).toEqual(PUBLISHED.owner);
     expect(versions[2].createdAt).toBe(PUBLISHED.created_at);
     expect(versions[2].changed).toBeNull();

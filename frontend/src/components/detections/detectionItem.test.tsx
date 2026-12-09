@@ -24,7 +24,7 @@ function detectionFixture(overrides: Partial<EventDetail> = {}): EventDetail {
     coords: { lat: 48.5, lng: 37.8 },
     occurred_date: "2026-06-01",
     occurred_time: null,
-    status: "detected",
+    status: "draft",
     version_no: 1,
     is_graphic: false,
     close_reason: null,

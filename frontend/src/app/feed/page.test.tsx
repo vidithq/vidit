@@ -133,7 +133,7 @@ function pick(dimension: string, option: string | RegExp) {
 describe("FeedPage", () => {
   it("links a draft and a geolocation to their event pages, credited by owner", () => {
     walk.items = [
-      item({ id: "d1", title: "Imported bridge", status: "detected", owner: BOB }),
+      item({ id: "d1", title: "Imported bridge", status: "draft", owner: BOB }),
       item({ id: "g1", title: "Strike on a depot", coords: { lat: 48.01, lng: 37.8 } }),
     ];
     render(<FeedPage />);
@@ -248,7 +248,7 @@ describe("FeedPage", () => {
   it("names when each card entered the feed, by kind", () => {
     walk.items = [
       item({ id: "g1", feed_at: "2026-10-03T09:00:00Z" }),
-      item({ id: "d1", title: "Imported strike", status: "detected", feed_at: "2026-10-05T09:00:00Z" }),
+      item({ id: "d1", title: "Imported strike", status: "draft", feed_at: "2026-10-05T09:00:00Z" }),
     ];
     render(<FeedPage />);
 
@@ -259,7 +259,7 @@ describe("FeedPage", () => {
 
   it("links a draft to its event page and dates its entry", () => {
     walk.items = [
-      item({ id: "d1", title: "Imported strike", status: "detected", feed_at: "2026-10-05T09:00:00Z" }),
+      item({ id: "d1", title: "Imported strike", status: "draft", feed_at: "2026-10-05T09:00:00Z" }),
     ];
     render(<FeedPage />);
 
@@ -276,11 +276,11 @@ describe("FeedPage", () => {
     expect(lastPath()).toBe("/feed?scope=following");
 
     pick("Show", "Draft");
-    expect(lastPath()).toBe("/feed?scope=following&status=detected");
+    expect(lastPath()).toBe("/feed?scope=following&status=draft");
     expect(within(rail()).getByRole("button", { name: "Remove Draft" })).toBeInTheDocument();
 
     pick("Show", "Geolocated");
-    expect(lastPath()).toBe("/feed?scope=following&status=detected&status=geolocated");
+    expect(lastPath()).toBe("/feed?scope=following&status=draft&status=geolocated");
 
     fireEvent.click(within(rail()).getByRole("button", { name: "Remove Draft" }));
     expect(lastPath()).toBe("/feed?scope=following&status=geolocated");
@@ -304,11 +304,11 @@ describe("FeedPage", () => {
   });
 
   it("reads its filters off the URL, the date windows included", () => {
-    navState.search = "scope=all&status=detected&author=ana&occurred_date_from=2024-01-01";
+    navState.search = "scope=all&status=draft&author=ana&occurred_date_from=2024-01-01";
     walk.items = [item({})];
     render(<FeedPage />);
 
-    expect(lastPath()).toBe("/feed?scope=all&status=detected&author=ana&occurred_date_from=2024-01-01");
+    expect(lastPath()).toBe("/feed?scope=all&status=draft&author=ana&occurred_date_from=2024-01-01");
     expect(within(rail()).getByRole("switch", { name: "Following" })).not.toBeChecked();
     expect(within(rail()).getByRole("button", { name: "Remove ana" })).toBeInTheDocument();
     expect(replace).not.toHaveBeenCalled();

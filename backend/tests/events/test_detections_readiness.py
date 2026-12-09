@@ -7,7 +7,7 @@ The third implementation, ``batchCompletionBlockers`` in
 
 from __future__ import annotations
 
-from app.models.event import STATUS_DETECTED, Event
+from app.models.event import STATUS_DRAFT, Event
 from app.services.events import detection_ready_predicate
 from app.services.events.form import _require_proof_image
 from app.services.events.sources import check_publish_floor
@@ -42,7 +42,7 @@ def test_sql_predicate_and_publish_floor_agree_row_by_row(db, author):
         names_by_id[row_id]
         for (row_id,) in db.query(Event.id).filter(
             Event.id.in_(list(names_by_id)),
-            Event.status == STATUS_DETECTED,
+            Event.status == STATUS_DRAFT,
             detection_ready_predicate(),
         )
     }

@@ -54,7 +54,7 @@ def presign_import_archive(request: Request, current_user: CurrentUser):
 def import_archive(request: Request, body: ArchiveImportEnqueue, current_user: CurrentUser, db: DB):
     """Enqueue the caller's staged X "Download your data" zip for the worker.
 
-    The upload is the consent: every row lands ``detected``, attributed to the
+    The upload is the consent: every row lands ``draft``, attributed to the
     caller, and the export is not checked against the linked handle. The
     request verifies the staged object (own key, present, under the size
     guard) and returns the ``queued`` job; the worker extracts only allowlisted

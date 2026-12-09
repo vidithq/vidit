@@ -1,7 +1,7 @@
 """The gold-path integration pass: the curated-onboarding seam end to end.
 
 Pins the handoffs between the per-hop suites through public HTTP only: register,
-confirm, archive upload, a ``detected`` row that renders marked on every read surface,
+confirm, archive upload, a ``draft`` row that renders marked on every read surface,
 the owner geolocating over the evidence floor, and the row freezing ``geolocated``,
 unmarking, and becoming anonymously visible.
 """
@@ -13,7 +13,7 @@ import uuid
 
 import pytest
 
-from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, Event
+from app.models.event import STATUS_DRAFT, STATUS_GEOLOCATED, Event
 from app.models.invite_code import InviteCode
 from app.models.media import Media
 from app.models.pending_registration import PendingRegistration
@@ -140,7 +140,7 @@ def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_cod
         assert sent_emails[-1].subject == "Your X archive import is done"
 
         row = db.query(Event).filter(Event.owner_id == user_id).one()
-        assert row.status == STATUS_DETECTED
+        assert row.status == STATUS_DRAFT
         # Provenance names the X account the invite linked, not the Vidit
         # username: the permalink has to open the analyst's actual post.
         assert row.detection.from_url == f"https://x.com/{invite_code.x_handle}/status/{_TWEET_ID}"
@@ -152,18 +152,18 @@ def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_cod
         assert media[0].sha256  # content-hashed at persist
         event_id = str(row.id)
 
-        # ── 3. Marked ``detected`` on every read surface ────────────────
+        # 3. Marked ``draft`` on every read surface
         listed = {r["id"]: r for r in client.get("/api/v1/events").json()}
-        assert listed[event_id]["status"] == STATUS_DETECTED
+        assert listed[event_id]["status"] == STATUS_DRAFT
 
         detail = client.get(f"/api/v1/events/{event_id}")
         assert detail.status_code == 200
-        assert detail.json()["status"] == STATUS_DETECTED
+        assert detail.json()["status"] == STATUS_DRAFT
         assert detail.json()["origin"] == "x_archive"
         assert detail.json()["origin_url"] == row.detection.from_url
 
         points = {p[0]: p for p in client.get(f"/api/v1/events/points?bbox={WORLD_BBOX}").json()}
-        assert points[event_id][5] == 1  # the ``detected`` marker flag
+        assert points[event_id][5] == 1  # the ``draft`` marker flag
 
         queue = client.get("/api/v1/events/detections", headers=auth_headers)
         assert event_id in {r["id"] for r in queue.json()["items"]}

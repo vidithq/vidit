@@ -25,7 +25,7 @@ from app.models.event import (
     ORIGIN_AZIMUT,
     ORIGIN_OSA,
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
     EventOrigin,
@@ -841,7 +841,7 @@ def import_osa_payload(
                         snapshot=snapshots[existing.id],
                         enforce_ceiling=True,
                     )
-                elif existing.status == STATUS_DETECTED:
+                elif existing.status == STATUS_DRAFT:
                     if not missing_publish:
                         versions.file_version(
                             db,
@@ -875,13 +875,13 @@ def import_osa_payload(
                 else:
                     geo = Event(
                         owner_id=current_user.id,
-                        status=STATUS_DETECTED,
+                        status=STATUS_DRAFT,
                         origin=origin,
                         version_no=0,
                         detected_at=now,
                     )
                     warnings.append(
-                        f"Event {ev_id_str} imported as detected "
+                        f"Event {ev_id_str} imported as {STATUS_DRAFT} "
                         f"(missing {', '.join(missing_publish)})."
                     )
                 db.add(geo)

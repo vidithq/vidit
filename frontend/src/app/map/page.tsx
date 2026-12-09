@@ -59,11 +59,11 @@ function pointsQuery(filters: FilterState): string {
 }
 
 /** The points of the picked statuses (every status when none is picked): the client counterpart
- *  of `?status=`. `/events/points` serves live `geolocated` and `detected` rows only. */
+ *  of `?status=`. `/events/points` serves live `geolocated` and `draft` rows only. */
 function pointsOfStatuses(points: MapPoint[], statuses: string[]): MapPoint[] {
   if (statuses.length === 0) return points;
   return points.filter((p) =>
-    statuses.includes(p[POINT_DETECTED_FLAG] === 1 ? "detected" : "geolocated"),
+    statuses.includes(p[POINT_DETECTED_FLAG] === 1 ? "draft" : "geolocated"),
   );
 }
 

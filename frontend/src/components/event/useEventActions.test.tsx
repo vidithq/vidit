@@ -228,7 +228,7 @@ describe("the event actions per reader", () => {
 });
 
 describe("the owner's edit", () => {
-  it.each<EventStatus>(["detected", "geolocated"])(
+  it.each<EventStatus>(["draft", "geolocated"])(
     "leads the owner of a %s row to the edit page, where they also close it",
     (status) => {
       renderAs(ANA, { status });
@@ -245,13 +245,13 @@ describe("the owner's edit", () => {
   });
 
   it("arms a detected row's share with its caveat rather than sharing at once", () => {
-    renderAs(ANALYST, { status: "detected" });
+    renderAs(ANALYST, { status: "draft" });
     fireEvent.click(within(row()).getByRole("button", { name: "Copy link" }));
     expect(screen.getByText("Draft and may still change. Click again to copy.")).toBeVisible();
   });
 
   // Destruction is admin-only, so no status shows a delete.
-  it.each<EventStatus>(["detected", "geolocated", "closed"])(
+  it.each<EventStatus>(["draft", "geolocated", "closed"])(
     "offers no delete for a %s row",
     (status) => {
       const { unmount } = renderAs(ANA, { status });
@@ -307,7 +307,7 @@ describe("panels the row opens", () => {
 
   it("offers no Geolocators trigger on EventByline for a detected row", () => {
     authState.user = userRow(CO_GEOLOCATOR);
-    render(<EventByline event={eventFixture("detected")} onCreditChanged={vi.fn()} />);
+    render(<EventByline event={eventFixture("draft")} onCreditChanged={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Geolocators" })).toBeNull();
   });
 
@@ -364,8 +364,8 @@ describe("the version selector", () => {
   });
 
   it.each<[EventStatus, BeforeClosedStatus | null]>([
-    ["detected", null],
-    ["closed", "detected"],
+    ["draft", null],
+    ["closed", "draft"],
   ])("is absent from a %s row, which never published", (status, before) => {
     renderAs(ANA, { status, beforeClosedStatus: before });
     expect(within(row()).queryByRole("button", { name: /choose a version/ })).toBeNull();
@@ -382,7 +382,7 @@ describe("the approvals beside the actions row", () => {
   });
 
   it("is absent from a detected row, which reads no approvals", () => {
-    renderAs(null, { status: "detected" });
+    renderAs(null, { status: "draft" });
     expect(screen.queryByRole("region", { name: "Approvals" })).toBeNull();
     expect(apiFetch).not.toHaveBeenCalledWith(
       "/events/e1/approvals?all_versions=true",

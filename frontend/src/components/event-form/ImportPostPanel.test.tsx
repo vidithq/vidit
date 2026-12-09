@@ -155,7 +155,7 @@ describe("ImportPostPanel", () => {
 
   it("says a post already imported is, and links its detection", async () => {
     vi.mocked(importFromPost).mockResolvedValue(outcome({ skipped: ["d9"] }));
-    existingRow({ id: "d9", status: "detected" });
+    existingRow({ id: "d9", status: "draft" });
     renderPanel();
 
     paste();

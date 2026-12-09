@@ -74,7 +74,7 @@ def list_detections(
     per_page: int = Query(20, ge=1),
     readiness: DetectionReadiness = Query("all"),
 ):
-    """The caller's ``detected`` events awaiting a publish, newest first."""
+    """The caller's ``draft`` events awaiting a publish, newest first."""
     return events_queries.list_detections(
         db,
         owner_id=current_user.id,

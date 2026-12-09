@@ -63,7 +63,7 @@ function detectionFixture(
   overrides: Partial<EventDetail> = {},
 ): EventDetail {
   return eventDetail(id, title, {
-    status: "detected",
+    status: "draft",
     version_no: 0,
     origin: "x_bot",
     origin_url: "https://x.com/analyst/status/1",

@@ -17,7 +17,7 @@ from geoalchemy2.shape import to_shape
 
 from app.config import settings
 from app.models.bot_mention import BotCatchUpCursor, BotMention
-from app.models.event import STATUS_DETECTED, Event
+from app.models.event import STATUS_DRAFT, Event
 from app.models.user import User
 from app.services.bot import (
     REPLY_MAX_WEIGHTED_LEN,
@@ -456,7 +456,7 @@ def test_a_tagged_post_creates_a_detection(db, linked_owner):
     assert outcome.replies_posted == 1
 
     event = db.query(Event).filter(Event.owner_id == linked_owner.id).one()
-    assert event.status == STATUS_DETECTED
+    assert event.status == STATUS_DRAFT
     assert event.detection.from_url == f"https://x.com/{HANDLE}/status/{TAGGED_ID}"
     # The title is the first line with text beyond coordinates and links.
     assert event.title == "Strike on the vehicle depot"
@@ -504,7 +504,7 @@ def test_the_two_post_field_format_lands_one_detection(db, linked_owner):
 
     assert outcome.created_event_count == 1
     event = db.query(Event).filter(Event.owner_id == linked_owner.id).one()
-    assert event.status == STATUS_DETECTED
+    assert event.status == STATUS_DRAFT
     assert event.detection.from_url == f"https://x.com/{HANDLE}/status/{TWO_POST_PARENT_ID}"
     assert event.title == "Depot strike geolocated"
     (source,) = event.sources

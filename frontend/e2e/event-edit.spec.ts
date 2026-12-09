@@ -135,7 +135,7 @@ test.describe("event edit", () => {
   test("shows a draft's missing count on hover, inside the phone layout", async ({ page }) => {
     await answerWith(page, `/events/${EVENT_ID}`, {
       ...EVENT,
-      status: "detected",
+      status: "draft",
       version_no: 0,
       version_zero: "detection",
       geolocated_at: null,

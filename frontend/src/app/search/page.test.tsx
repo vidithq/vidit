@@ -205,7 +205,7 @@ describe("the search page with no kind picked", () => {
     searchSections.mockResolvedValue(
       sections([
         eventHit(),
-        eventHit({ id: "d1", status: "detected", title: "Draft hit", title_highlight: "Draft hit", occurred_date: null }),
+        eventHit({ id: "d1", status: "draft", title: "Draft hit", title_highlight: "Draft hit", occurred_date: null }),
         siteHit(),
         caseHit(),
         userHit(),
@@ -461,7 +461,7 @@ describe("the Show field", () => {
       expect(search).toHaveBeenCalledWith(
         expect.objectContaining({
           types: ["event"],
-          show: ["detected", "geolocated"],
+          show: ["draft", "geolocated"],
           author: "ana",
         }),
       ),

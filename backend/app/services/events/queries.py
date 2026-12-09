@@ -19,7 +19,7 @@ from app.cache import points_cache
 from app.core.urls import normalised_host
 from app.errors import EventNotFoundError
 from app.models.event import (
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
     EventGeolocator,
@@ -304,7 +304,7 @@ def get_points(db: Session, *, bbox: str, filters: EventFilters) -> tuple[bytes,
     )
     q = filters.apply(q, catalog=True)
     q = q.filter(
-        Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)),
+        Event.status.in_((STATUS_GEOLOCATED, STATUS_DRAFT)),
         Event.coords.isnot(None),
         bbox_predicate(bounds),
     )
@@ -319,7 +319,7 @@ def get_points(db: Session, *, bbox: str, filters: EventFilters) -> tuple[bytes,
             (r.created_at.astimezone(UTC) if r.created_at.tzinfo is not None else r.created_at)
             .date()
             .isoformat(),
-            1 if r.status == STATUS_DETECTED else 0,
+            1 if r.status == STATUS_DRAFT else 0,
         ]
         for r in rows
     ]
@@ -384,10 +384,10 @@ def list_detections(
     per_page: int,
     readiness: DetectionReadiness,
 ) -> PaginatedEventDetails:
-    """The caller's ``detected`` events awaiting a publish, newest first."""
-    detected = (
+    """The caller's ``draft`` events awaiting a publish, newest first."""
+    drafts = (
         Event.owner_id == owner_id,
-        Event.status == STATUS_DETECTED,
+        Event.status == STATUS_DRAFT,
         *visible_events(),
     )
     ready = detection_ready_predicate()
@@ -398,13 +398,13 @@ def list_detections(
             func.count().filter(not_(ready)),
         )
         .select_from(Event)
-        .filter(*detected)
+        .filter(*drafts)
         .one()
     )
     total, page_filters = {
-        "all": (ready_total + incomplete_total, detected),
-        "ready": (ready_total, (*detected, ready)),
-        "incomplete": (incomplete_total, (*detected, not_(ready))),
+        "all": (ready_total + incomplete_total, drafts),
+        "ready": (ready_total, (*drafts, ready)),
+        "incomplete": (incomplete_total, (*drafts, not_(ready))),
     }[readiness]
 
     window = (
@@ -483,7 +483,7 @@ def list_possible_duplicates(
             .selectinload(Source.links),
         )
         .filter(*visible_events())
-        .filter(Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)))
+        .filter(Event.status.in_((STATUS_GEOLOCATED, STATUS_DRAFT)))
         .filter(func.ST_DWithin(geo_geog, point_geog, _POSSIBLE_DUPLICATES_RADIUS_M))
         .filter(or_(*match_clauses))
         .order_by(distance_m.asc())

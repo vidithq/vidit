@@ -79,7 +79,7 @@ class ArchiveImportJobRead(BaseModel):
 
     ``status`` walks ``queued`` → ``running`` → ``done`` | ``failed``. The
     counts are final once ``done`` (zero until then): ``created`` is new
-    ``detected`` rows; ``updated`` an open detection overwritten by a newer
+    ``draft`` rows; ``updated`` an open detection overwritten by a newer
     parse; ``skipped`` a detection left alone (the matched row is not one to
     touch, or already up to date); ``failed`` a detection that raised
     mid-persist and was rolled back (the others still land).
@@ -410,7 +410,7 @@ class GeolocatorInviteRead(BaseModel):
 class FeedItemRead(EventList):
     """One feed row: an event card plus when it entered the feed.
 
-    ``status`` tells ``geolocated`` and ``detected`` apart; ``owner`` is the analyst credited
+    ``status`` tells ``geolocated`` and ``draft`` apart; ``owner`` is the analyst credited
     (``services.social.get_feed``).
     """
 
@@ -456,12 +456,12 @@ class PossibleDuplicateRead(BaseModel):
 
     id: uuid.UUID
     title: str
-    # Always located: the query filters ``status IN (geolocated, detected)`` and
+    # Always located: the query filters ``status IN (geolocated, draft)`` and
     # skips NULL-coordinate rows.
     coords: CoordsRead
     # Nullable but always serialised (``duplicates.list_possible_duplicates``).
     occurred_date: date | None
-    # Every link of the candidate's sources, in source order; a ``detected``
+    # Every link of the candidate's sources, in source order; a ``draft``
     # candidate may carry none.
     source_urls: list[str]
     # Geodesic distance in metres from the caller-supplied (lat, lng); float so

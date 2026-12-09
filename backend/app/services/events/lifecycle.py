@@ -18,7 +18,7 @@ from app.models.event import (
     ORIGIN_X_ARCHIVE,
     ORIGIN_X_BOT,
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     BeforeClosedStatus,
     DetectedVia,
@@ -39,8 +39,8 @@ from .form import commit_form, prepare_form, write_form
 from .queries import reload_event_detail
 from .sources import comparable
 
-# The states ``publish_version`` accepts. ``detected`` is version 0 and leaves it published.
-_WRITABLE = (STATUS_DETECTED, STATUS_GEOLOCATED)
+# The states ``publish_version`` accepts. ``draft`` is version 0 and leaves it published.
+_WRITABLE = (STATUS_DRAFT, STATUS_GEOLOCATED)
 
 
 @dataclass(frozen=True)
@@ -138,12 +138,12 @@ def publish_version(
     """Write the posted form onto the event and file the state it supersedes as a version."""
     geo = lock_live_event(db, event_id)
     if geo.status not in _WRITABLE:
-        raise EventStateError("Only a detection or a geolocated event can be edited")
+        raise EventStateError("Only a draft or a geolocated event can be edited")
     if expected_version is not None and expected_version != geo.version_no:
         raise VersionMismatchError(
             f"This event is at version {geo.version_no}; reload it before saving"
         )
-    publishing = geo.status == STATUS_DETECTED
+    publishing = geo.status == STATUS_DRAFT
     if geolocator_invites and not publishing:
         raise EventStateError(
             "A published event invites its geolocators through its geolocator invitations"

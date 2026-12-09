@@ -8,7 +8,7 @@ Contracts:
   through `GET /events?author=&status=geolocated&sort=occurred`, and
   `geolocated_count` on `GET /users/{u}/stats` counts the same set (the Insights
   card's Geolocated tile). `/stats` reports the documented work: the worked
-  statuses (`geolocated` and `detected`), summed as `total_events`.
+  statuses (`geolocated` and `draft`), summed as `total_events`.
 * `UserProfile` carries bio, avatar_url and external_links, never `email`.
 * `PATCH /users/me` distinguishes an omitted field (preserved) from null or
   empty (cleared).
@@ -28,7 +28,7 @@ from PIL import Image
 
 from app.models.event import (
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
 )
 from app.models.user import User
 from app.services.evidence_processing import (
@@ -80,17 +80,17 @@ def test_user_pages_404_for_an_unknown_or_soft_deleted_user(soft_deleted_user, p
 
 
 def test_feed_serves_published_work_only(db, live_user):
-    """The portfolio lists only what the analyst vouched for: not a `detected` row
+    """The portfolio lists only what the analyst vouched for: not a `draft` row
     (unvouched machine output) or a closed-off detection.
     Detections stay reachable from the owner's queue and the coverage map."""
     published = make_event(db, author=live_user, title="published")
-    detection = make_event(db, author=live_user, title="detection", status=STATUS_DETECTED)
+    detection = make_event(db, author=live_user, title="detection", status=STATUS_DRAFT)
     rejected = make_event(
         db,
         author=live_user,
         title="rejected",
         status=STATUS_CLOSED,
-        before_closed_status=STATUS_DETECTED,
+        before_closed_status=STATUS_DRAFT,
     )
     removed = make_event(db, author=live_user, title="removed", deleted=True)
 
@@ -108,13 +108,13 @@ def test_profile_count_counts_published_work_only(db, live_user):
     credit the analyst with claims they never made.
     """
     make_event(db, author=live_user, title="published")
-    make_event(db, author=live_user, title="detection", status=STATUS_DETECTED)
+    make_event(db, author=live_user, title="detection", status=STATUS_DRAFT)
     make_event(
         db,
         author=live_user,
         title="rejected",
         status=STATUS_CLOSED,
-        before_closed_status=STATUS_DETECTED,
+        before_closed_status=STATUS_DRAFT,
     )
     make_event(db, author=live_user, title="removed", deleted=True)
 
@@ -127,13 +127,13 @@ def test_profile_count_and_stats_report_different_numbers(db, live_user):
     """`/stats` splits by status and sums to `total_events`; `geolocated_count` is the
     published part. Collapsing the two would drop the wider figure."""
     make_event(db, author=live_user)
-    make_event(db, author=live_user, status=STATUS_DETECTED)
+    make_event(db, author=live_user, status=STATUS_DRAFT)
     make_event(
         db,
         author=live_user,
         title="rejected",
         status=STATUS_CLOSED,
-        before_closed_status=STATUS_DETECTED,
+        before_closed_status=STATUS_DRAFT,
     )
 
     stats = client.get(f"/api/v1/users/{live_user.username}/stats").json()
@@ -152,7 +152,7 @@ def test_feed_orders_published_rows_newest_event_date_first(db, live_user):
         author=live_user,
         occurred_date=date(2026, 9, 1),
         title="detection",
-        status=STATUS_DETECTED,
+        status=STATUS_DRAFT,
     )
 
     make_event(db, author=live_user, occurred_date=None, title="undated")

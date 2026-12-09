@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models.event import (
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
     EventGeolocator,
@@ -70,11 +70,11 @@ def test_coords_status_check_rejects_geolocated_without_coords(db, author):
 
 
 def test_coords_status_check_allows_detected_without_coords(db, author):
-    """``detected`` with no coordinate is valid: the CHECK binds only ``geolocated``."""
+    """``draft`` with no coordinate is valid: the CHECK binds only ``geolocated``."""
     ok = _bare_event(
         db,
         author=author,
-        status=STATUS_DETECTED,
+        status=STATUS_DRAFT,
         detected_at=datetime.now(UTC),
         coords=None,
     )
@@ -139,8 +139,8 @@ def test_before_closed_status_check_rejects_value_on_non_closed_row(db, author):
     bad = _bare_event(
         db,
         author=author,
-        status=STATUS_DETECTED,
-        before_closed_status="detected",
+        status=STATUS_DRAFT,
+        before_closed_status="draft",
     )
     db.add(bad)
     with pytest.raises(IntegrityError, match="ck_events_before_closed_status"):
@@ -154,7 +154,7 @@ def test_closed_stamp_check_rejects_closed_without_closed_at(db, author):
         db,
         author=author,
         status=STATUS_CLOSED,
-        before_closed_status=STATUS_DETECTED,
+        before_closed_status=STATUS_DRAFT,
         closed_at=None,
     )
     db.add(bad)
@@ -279,7 +279,7 @@ def test_a_source_holds_each_url_once(db, author):
 def test_geolocate_rejects_missing_coordinates_at_the_form_boundary(db, author, conflict):
     """``lat`` / ``lng`` are required fields, so omitting them 422s before the
     service or the CHECK is reached."""
-    geo = make_event(db, author=author, status=STATUS_DETECTED, with_media=True)
+    geo = make_event(db, author=author, status=STATUS_DRAFT, with_media=True)
     [source] = geo.sources
     response = client.post(
         f"/api/v1/events/{geo.id}/versions",
@@ -331,19 +331,17 @@ def test_event_geolocators_reverse_query_by_user(db, author, second_user):
 
 def test_event_owner_osa_id_uniqueness(db, author, second_user):
     shared_osa_id = uuid.uuid4()
-    first = _bare_event(db, author=author, status=STATUS_DETECTED, osa_id=shared_osa_id)
+    first = _bare_event(db, author=author, status=STATUS_DRAFT, osa_id=shared_osa_id)
     db.add(first)
     db.commit()
     try:
-        same_owner = _bare_event(db, author=author, status=STATUS_DETECTED, osa_id=shared_osa_id)
+        same_owner = _bare_event(db, author=author, status=STATUS_DRAFT, osa_id=shared_osa_id)
         db.add(same_owner)
         with pytest.raises(IntegrityError, match="uq_events_owner_osa_id"):
             db.commit()
         db.rollback()
 
-        other_owner = _bare_event(
-            db, author=second_user, status=STATUS_DETECTED, osa_id=shared_osa_id
-        )
+        other_owner = _bare_event(db, author=second_user, status=STATUS_DRAFT, osa_id=shared_osa_id)
         db.add(other_owner)
         db.commit()
         db.delete(other_owner)
@@ -354,7 +352,7 @@ def test_event_owner_osa_id_uniqueness(db, author, second_user):
 
 
 def test_event_origin_check_rejects_unknown_value(db, author):
-    bad = _bare_event(db, author=author, status=STATUS_DETECTED, origin="telegram")
+    bad = _bare_event(db, author=author, status=STATUS_DRAFT, origin="telegram")
     db.add(bad)
     with pytest.raises(IntegrityError, match="ck_events_origin_valid"):
         db.commit()

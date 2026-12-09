@@ -238,7 +238,7 @@ export const SHOW_KINDS = Object.keys(KIND_DIMENSIONS) as ReadonlyArray<
 /** What each surface's Show field offers: the map lists events and sites, the feed only
  *  events. */
 export const SHOW_BY_SURFACE: Record<Surface, ReadonlyArray<string>> = {
-  map: ["detected", "geolocated", "site"],
+  map: ["draft", "geolocated", "site"],
   search: [...FILTER_STATUSES, ...SHOW_KINDS],
   feed: FILTER_STATUSES,
 };

@@ -192,7 +192,7 @@ class UserStatsRead(BaseModel):
     """Aggregated shape-of-work payload for ``GET /users/{username}/stats``.
 
     One population: the analyst's live events (``deleted_at IS NULL``,
-    ``hidden_at IS NULL``) in ``geolocated`` or ``detected``, which is
+    ``hidden_at IS NULL``) in ``geolocated`` or ``draft``, which is
     ``total_events``; every other field describes it. ``closed`` rows take
     part in no aggregate.
 

@@ -34,7 +34,7 @@ describe("CloseEventDialog", () => {
     render(
       <CloseEventDialog
         eventId="e1"
-        status="detected"
+        status="draft"
         onClosed={() => {}}
         onCancel={() => {}}
       />
@@ -68,7 +68,7 @@ describe("CloseEventDialog", () => {
     render(
       <CloseEventDialog
         eventId="e1"
-        status="detected"
+        status="draft"
         onClosed={onClosed}
         onCancel={() => {}}
       />

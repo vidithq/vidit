@@ -10,7 +10,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from app.models.event import STATUS_DETECTED, Event
+from app.models.event import STATUS_DRAFT, Event
 from app.models.media import Media
 from app.services.detection import persist_detections
 from app.services.evidence_processing import strip_metadata
@@ -289,7 +289,7 @@ def test_proof_media_fallback_to_storage_key_when_mime_null(db, author):
     key = "proof/u/legacy.jpg"
     store_bytes(raw, key)
     url = get_storage().public_url(key)
-    geo = make_event(db, author=author, status=STATUS_DETECTED, source_url="https://example.com/s")
+    geo = make_event(db, author=author, status=STATUS_DRAFT, source_url="https://example.com/s")
     db.add(
         Media(
             event_id=geo.id,

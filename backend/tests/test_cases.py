@@ -18,7 +18,7 @@ from app.models.case import Case, CaseEvent, CaseSource
 from app.models.content_report import ContentReport
 from app.models.event import (
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
 )
@@ -222,7 +222,7 @@ def _cases_of(db, owner: User) -> int:
 def test_create_case_opens_it_on_the_picked_events(db, owner):
     """The create page's picker sends ids, and the case opens holding them."""
     first = _make_event(db, author=owner, occurred_date=date(2026, 5, 1))
-    second = _make_event(db, author=owner, status=STATUS_DETECTED, occurred_date=date(2026, 5, 4))
+    second = _make_event(db, author=owner, status=STATUS_DRAFT, occurred_date=date(2026, 5, 4))
 
     response = client.post(
         "/api/v1/cases",
@@ -530,7 +530,7 @@ def test_add_unknown_event_is_404(db, owner):
 @pytest.mark.parametrize(
     ("status_value", "before_closed_status", "hidden", "deleted"),
     [
-        (STATUS_CLOSED, STATUS_DETECTED, False, False),
+        (STATUS_CLOSED, STATUS_DRAFT, False, False),
         (STATUS_CLOSED, STATUS_GEOLOCATED, False, False),
         (STATUS_GEOLOCATED, None, True, False),
         (STATUS_GEOLOCATED, None, False, True),
@@ -561,11 +561,9 @@ def test_add_ineligible_event_is_409(
 
 
 def test_detections_are_collectable(db, owner):
-    """``detected`` is in the set: a case curates work in progress too."""
+    """``draft`` is in the set: a case curates work in progress too."""
     case = _make_case(db, owner=owner)
-    detection = _make_event(
-        db, author=owner, status=STATUS_DETECTED, occurred_date=date(2026, 5, 1)
-    )
+    detection = _make_event(db, author=owner, status=STATUS_DRAFT, occurred_date=date(2026, 5, 1))
 
     response = client.put(
         f"/api/v1/cases/{case.id}/events/{detection.id}",
@@ -1475,7 +1473,7 @@ def test_bulk_add_by_match_shelves_the_callers_matching_events(db, owner, strang
     mine = [
         _titled(db, _make_event(db, author=owner), f"Strike near {token}"),
         _titled(db, _make_event(db, author=owner), f"Convoy at {token}"),
-        _titled(db, _make_event(db, author=owner, status=STATUS_DETECTED), f"{token} depot"),
+        _titled(db, _make_event(db, author=owner, status=STATUS_DRAFT), f"{token} depot"),
     ]
     _titled(db, _make_event(db, author=owner), "Unrelated title")
     _titled(
@@ -1506,9 +1504,9 @@ def test_bulk_add_by_match_reads_the_search_filters(db, owner):
     token = f"bulk{uuid.uuid4().hex[:10]}"
     case = _make_case(db, owner=owner)
     _titled(db, _make_event(db, author=owner), f"Strike near {token}")
-    detected = _titled(db, _make_event(db, author=owner, status=STATUS_DETECTED), f"{token} depot")
+    detected = _titled(db, _make_event(db, author=owner, status=STATUS_DRAFT), f"{token} depot")
 
-    response = _bulk(case, {"match": {"q": token, "filters": {"status": ["detected"]}}}, owner)
+    response = _bulk(case, {"match": {"q": token, "filters": {"status": ["draft"]}}}, owner)
 
     assert response.json()["added"] == 1
     assert _members(db, case) == {detected.id}
@@ -2257,7 +2255,7 @@ def test_case_create_and_patch_enforce_single_owner_source_reuse(db, owner, stra
     from geoalchemy2.shape import from_shape
     from shapely.geometry import Polygon
 
-    from app.models.event import STATUS_DETECTED
+    from app.models.event import STATUS_DRAFT
     from app.models.site import Site, SiteContour
     from tests._fixtures import TINY_JPEG
 
@@ -2293,7 +2291,7 @@ def test_case_create_and_patch_enforce_single_owner_source_reuse(db, owner, stra
 
     # Private draft event source and site source cannot be attached.
     private_ev = _make_event(
-        db, author=stranger, occurred_date=date(2026, 5, 1), status=STATUS_DETECTED
+        db, author=stranger, occurred_date=date(2026, 5, 1), status=STATUS_DRAFT
     )
     private_src_id = private_ev.sources[0].id
     site = Site(owner_id=owner.id, name="Airfield", kind="airbase")

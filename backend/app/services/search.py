@@ -53,7 +53,7 @@ from sqlalchemy.sql.selectable import Subquery
 
 from app.models.case import Case
 from app.models.event import (
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
 )
@@ -820,7 +820,7 @@ def matching_events(
 _VOCABULARY_SQL = (
     f"SELECT to_tsvector({_TS_CONFIG_NAME}, coalesce(title, '')) FROM events"
     " WHERE deleted_at IS NULL AND hidden_at IS NULL"
-    f" AND status IN ('{STATUS_GEOLOCATED}', '{STATUS_DETECTED}')"
+    f" AND status IN ('{STATUS_GEOLOCATED}', '{STATUS_DRAFT}')"
     f" UNION ALL SELECT to_tsvector({_TS_CONFIG_NAME}, username) FROM users"
     " WHERE deleted_at IS NULL"
 )

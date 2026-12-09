@@ -281,10 +281,10 @@ class AdminDetectionStatsRead(BaseModel):
     A machine detection is a row imported from X with an ``event_detections`` row.
 
     Reject-rate: the fraction of machine detections dismissed before
-    publication, either closed by an owner straight out of ``detected``
-    (``status = 'closed'``, ``before_closed_status = 'detected'``) or
-    soft-deleted by an admin while ``detected`` (``deleted_at IS NOT NULL``,
-    ``status = 'detected'``). A vouched (``geolocated``) detection is not a
+    publication, either closed by an owner straight out of ``draft``
+    (``status = 'closed'``, ``before_closed_status = 'draft'``) or
+    soft-deleted by an admin while ``draft`` (``deleted_at IS NOT NULL``,
+    ``status = 'draft'``). A vouched (``geolocated``) detection is not a
     reject even if soft-deleted later; one awaiting review is not a reject yet.
     Both reject shapes are ones ``services/detection._row_disposition`` refuses
     to re-import. ``reject_rate`` is ``machine_rejected / machine_total`` (0..1,
@@ -293,7 +293,7 @@ class AdminDetectionStatsRead(BaseModel):
     One accepted edge, favouring over-counting: an account-departure cascade
     soft-delete counts that account's pending detections as rejects.
 
-    The ``pending_*`` counts profile the live ``detected`` queue (machine rows,
+    The ``pending_*`` counts profile the live ``draft`` queue (machine rows,
     ``deleted_at IS NULL``): how many miss a piece the publish floor demands,
     so a poor extraction run shows before an analyst opens the queue.
     """

@@ -421,7 +421,7 @@ export function casePoints(
             item.coords.lng,
             item.occurred_date,
             item.occurred_date ?? "",
-            item.status === "detected" ? 1 : 0,
+            item.status === "draft" ? 1 : 0,
           ] as MapPoint,
         ]
       : [],

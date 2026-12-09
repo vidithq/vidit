@@ -94,7 +94,7 @@ const XPOST_PREVIEW = (
       <p className="mt-1.5 font-mono text-[9px] text-sky-500">47.51, 34.59</p>
     </div>
     <Into />
-    <StatusBadge status="detected" />
+    <StatusBadge status="draft" />
   </Plate>
 );
 
@@ -109,7 +109,7 @@ const BULK_PREVIEW = (
         <MiniCard key={i} className={cn("flex items-center gap-2 px-1.5 py-1", i === 2 && "opacity-50")}>
           <span className="h-4 w-6 shrink-0 rounded-sm bg-neutral-800" />
           <div className={cn(BAR, "flex-1")} />
-          <StatusBadge status="detected" />
+          <StatusBadge status="draft" />
         </MiniCard>
       ))}
     </div>
