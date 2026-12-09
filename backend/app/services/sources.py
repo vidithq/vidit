@@ -81,6 +81,7 @@ from app.services.pagination import keyset_before
 from app.services.permissions import ensure_owner
 from app.services.row_locks import lock_row
 from app.services.source_archive import _normalised_target
+from app.services.source_match import normalised_urls, url_candidate_predicate
 
 _MAX_MATCHES = 20
 _URL_CANDIDATE_CAP = 100
@@ -232,31 +233,31 @@ def find_matching_sources(
     urls: Sequence[str],
     sha256s: Sequence[str],
     owner_id: uuid.UUID,
+    viewer: User | None = None,
     exclude_source_id: uuid.UUID | None = None,
 ) -> list[SourceMatchRead]:
-    """The non-site heads ``owner_id`` owns that share a media hash or a normalized link URL."""
+    """All live, unhidden, non-site public heads sharing a media hash or normalized link URL.
+
+    Ranks the caller's own sources ahead of other analysts' sources, then ``v1+`` heads ahead
+    of ``v0`` drafts, then most-cited and newest.
+    """
     clean_hashes = list(dict.fromkeys(h.strip().lower() for h in sha256s if h and h.strip()))
-    target_urls: set[tuple[str, str, str]] = set()
-    target_hosts: list[str] = []
-    for raw in urls:
-        norm = _normalised_target(raw.strip())
-        if norm is not None:
-            target_urls.add(norm)
-            if norm[0] not in target_hosts:
-                target_hosts.append(norm[0])
+    norms = normalised_urls(urls)
+    target_urls = set(norms)
 
     if not clean_hashes and not target_urls:
         return []
 
-    base_criteria: list[ColumnElement[bool]] = [
-        Source.site_id.is_(None),
-        Source.head_id.is_(None),
-        Source.deleted_at.is_(None),
-        Source.hidden_at.is_(None),
-        Source.owner_id == owner_id,
-    ]
+    base_criteria: list[ColumnElement[bool]] = list(public_sources_criteria())
     if exclude_source_id is not None:
         base_criteria.append(Source.id != exclude_source_id)
+
+    sql_order = (
+        case((Source.owner_id == owner_id, 0), else_=1).asc(),
+        case((Source.version_no >= 1, 0), else_=1).asc(),
+        Source.created_at.desc(),
+        Source.id.desc(),
+    )
 
     matched: dict[uuid.UUID, tuple[Source, str]] = {}
 
@@ -269,49 +270,61 @@ def find_matching_sources(
                 *base_criteria,
                 or_(Media.sha256.in_(clean_hashes), Media.original_sha256.in_(clean_hashes)),
             )
-            .order_by(Source.created_at.desc(), Source.id.desc())
-            .limit(_MAX_MATCHES)
+            .order_by(*sql_order)
+            .limit(_URL_CANDIDATE_CAP)
             .all()
         )
         for src in hash_rows:
-            matched[src.id] = (src, _MATCH_REASON_SHA256)
+            if src.owner is not None:
+                matched[src.id] = (src, _MATCH_REASON_SHA256)
 
-    if target_hosts:
-        host_predicates = [
-            SourceLink.url.icontains(host, autoescape=True) for host in target_hosts[:20]
-        ]
+    if norms:
+        url_predicates = [url_candidate_predicate(norm) for norm in norms[:20]]
         url_candidates = (
             db.query(Source)
             .options(*SOURCE_RELATIONS)
-            .filter(*base_criteria, Source.links.any(or_(*host_predicates)))
-            .order_by(Source.created_at.desc(), Source.id.desc())
+            .filter(*base_criteria, Source.links.any(or_(*url_predicates)))
+            .order_by(*sql_order)
             .limit(_URL_CANDIDATE_CAP)
             .all()
         )
         for src in url_candidates:
-            if src.id in matched:
+            if src.id in matched or src.owner is None:
                 continue
             if any(_normalised_target(link.url) in target_urls for link in src.links):
                 matched[src.id] = (src, _MATCH_REASON_URL)
-                if len(matched) >= _MAX_MATCHES:
-                    break
 
-    ordered = sorted(
-        matched.values(),
-        key=lambda pair: (pair[0].created_at, pair[0].id),
-        reverse=True,
-    )[:_MAX_MATCHES]
-    if not ordered:
+    if not matched:
         return []
 
-    event_counts, case_counts = citation_counts_for(db, [src.id for src, _ in ordered], viewer=None)
+    event_counts, case_counts = citation_counts_for(db, list(matched), viewer=viewer)
+    ordered = sorted(
+        matched.values(),
+        key=lambda pair: (
+            event_counts.get(pair[0].id, 0) + case_counts.get(pair[0].id, 0),
+            pair[0].created_at,
+            pair[0].id,
+        ),
+        reverse=True,
+    )
+    ordered.sort(
+        key=lambda pair: (
+            0 if pair[0].owner_id == owner_id else 1,
+            1 if pair[0].version_no == 0 else 0,
+        )
+    )
+    ordered = ordered[:_MAX_MATCHES]
+
     results: list[SourceMatchRead] = []
     for src, reason in ordered:
+        if src.owner is None:
+            continue
         read = build_source_read(src, role=None)
         results.append(
             SourceMatchRead(
                 id=src.id,
                 title=src.title,
+                owner=AuthorRef.model_validate(src.owner),
                 links=read.links,
                 capture_device=read.capture_device,
                 is_graphic=read.is_graphic,
@@ -786,7 +799,7 @@ def delete_heads(db: Session, head_ids: Sequence[uuid.UUID]) -> list[StoredObjec
 
 
 def probe_sources(db: Session, *, body: SourceProbeRequest, user: User) -> SourceProbeRead:
-    """Non-blocking probe for the signed-in caller's own sources matching URLs or media hash."""
+    """Non-blocking probe for public sources matching URLs or a media hash."""
     sha256s: list[str] = []
     if body.sha256:
         sha256s.append(body.sha256)
@@ -801,11 +814,25 @@ def probe_sources(db: Session, *, body: SourceProbeRequest, user: User) -> Sourc
                 sha256s.append(upload.sha256)
             if upload.original_sha256:
                 sha256s.append(upload.original_sha256)
+    if body.exclude_source_id is not None and body.sha256:
+        excluded_media = (
+            db.query(Media)
+            .join(Source, Source.id == Media.source_id)
+            .filter(
+                Source.id == body.exclude_source_id,
+                Source.owner_id == user.id,
+                Media.sha256 == body.sha256.lower(),
+            )
+            .first()
+        )
+        if excluded_media is not None and excluded_media.original_sha256:
+            sha256s.append(excluded_media.original_sha256)
     matches = find_matching_sources(
         db,
         urls=body.urls,
         sha256s=sha256s,
         exclude_source_id=body.exclude_source_id,
         owner_id=user.id,
+        viewer=user,
     )
     return SourceProbeRead(matches=matches)

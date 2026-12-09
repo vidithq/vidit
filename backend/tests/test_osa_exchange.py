@@ -1554,3 +1554,278 @@ def test_osa_draft_only_source_starts_at_v0_exports_and_promotes_on_geolocated_i
     assert len(promoted.json()["created_event_ids"]) == 1
     db.expire_all()
     assert db.get(Source, row.id).version_no == 1
+
+
+def test_osa_import_fallback_reuses_owner_media_source_without_mutating_and_stays_same_owner(
+    db, regular_user, second_user, conflict
+):
+    """When an OSA source carries no matching osa_id/id, import falls back to same-owner media
+    digest matching (preferring v1+ over v0), cites the matched head without overwriting curated
+    fields or re-uploading media, and never matches another analyst's source."""
+    from app.services.storage import content_sha256, prepare_media
+
+    src_bytes, raw_sha = image_bytes((110, 160, 210), "JPEG")
+    proof_bytes, proof_sha = image_bytes((210, 160, 110), "PNG")
+    cleaned_sha = content_sha256(
+        prepare_media(src_bytes, "image/jpeg", produce_derivatives=False).cleaned
+    )
+    t0 = datetime(2026, 4, 1, 10, 0, tzinfo=UTC)
+
+    older_v0 = Source(
+        owner_id=regular_user.id,
+        version_no=0,
+        title="Draft v0 copy",
+        created_at=t0,
+        links=[SourceLink(url="https://t.me/osa_dedup/v0")],
+        media=Media(
+            storage_url="https://cdn.example/osa-v0.jpg",
+            kind="image",
+            sha256=cleaned_sha,
+            original_sha256=raw_sha,
+            mime="image/jpeg",
+        ),
+    )
+    curated_v1 = Source(
+        owner_id=regular_user.id,
+        version_no=1,
+        title="Curated drone footage",
+        capture_device="drone",
+        created_at=t0 + timedelta(hours=1),
+        links=[SourceLink(url="https://t.me/osa_dedup/curated")],
+        media=Media(
+            storage_url="https://cdn.example/osa-curated.jpg",
+            kind="image",
+            sha256=cleaned_sha,
+            original_sha256=raw_sha,
+            mime="image/jpeg",
+        ),
+    )
+    db.add_all([older_v0, curated_v1])
+    db.commit()
+    curated_id = curated_v1.id
+    before_keys = stored_keys()
+
+    ev_osa_id = str(uuid.uuid4())
+    unseen_src_id = str(uuid.uuid4())
+    ts = "2026-06-10T12:00:00Z"
+    doc = osa_doc(
+        created_at=ts,
+        events=[
+            event_entry(
+                ev_osa_id,
+                [unseen_src_id],
+                title="Fallback media reuse event",
+                updated_at=ts,
+                proof={
+                    "text": "Confirmed against imagery.",
+                    "media": [media_entry(proof_sha, "proof.png", "image/png")],
+                },
+            )
+        ],
+        sources=[
+            source_entry(
+                unseen_src_id,
+                "https://t.me/osa_dedup/import-link",
+                title="Unedited OSA title",
+                capture_device="smartphone",
+                media=media_entry(raw_sha, "clip.jpg", "image/jpeg"),
+            )
+        ],
+    )
+    osa.validate(doc)
+    zip_bytes = build_osa_zip(
+        doc,
+        {
+            raw_sha: (src_bytes, "image/jpeg"),
+            proof_sha: (proof_bytes, "image/png"),
+        },
+    )
+
+    resp = client.post(
+        "/api/v1/osa/import",
+        params={"conflict_id": str(conflict.id)},
+        files={"file": ("fallback.osa.zip", zip_bytes, "application/zip")},
+        headers=login_as(client, regular_user),
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["sources"] == {"created": 0, "reused": 1}
+    client.cookies.clear()
+
+    db.expire_all()
+    imported_ev = (
+        db.query(Event)
+        .filter(Event.owner_id == regular_user.id, Event.osa_id == uuid.UUID(ev_osa_id))
+        .one()
+    )
+    assert [es.source_id for es in imported_ev.event_sources] == [curated_id]
+    kept = db.get(Source, curated_id)
+    assert kept is not None
+    assert kept.title == "Curated drone footage"
+    assert kept.capture_device == "drone"
+    assert [sl.url for sl in kept.links] == ["https://t.me/osa_dedup/curated"]
+    assert kept.version_no == 1
+    # Only the proof image landed in storage; no duplicate source media was uploaded.
+    new_keys = stored_keys() - before_keys
+    assert len(new_keys) == 1
+
+    # Another analyst importing the exact same package creates their own source.
+    other_resp = client.post(
+        "/api/v1/osa/import",
+        params={"conflict_id": str(conflict.id)},
+        files={"file": ("fallback-other.osa.zip", zip_bytes, "application/zip")},
+        headers=login_as(client, second_user),
+    )
+    assert other_resp.status_code == 200, other_resp.text
+    assert other_resp.json()["sources"] == {"created": 1, "reused": 0}
+    client.cookies.clear()
+
+    other_ev = (
+        db.query(Event)
+        .filter(Event.owner_id == second_user.id, Event.osa_id == uuid.UUID(ev_osa_id))
+        .one()
+    )
+    assert other_ev.event_sources[0].source_id != curated_id
+    assert other_ev.event_sources[0].source.owner_id == second_user.id
+
+
+def test_osa_import_fallback_link_only_normalizes_and_guards_distinct_media(
+    db, regular_user, conflict
+):
+    """Link-only OSA fallback matches normalized URL preferring v1+, never merges differing
+    media hashes on URL alone, and treats multi-media URL matches as ambiguous."""
+    img1_bytes, img1_sha = image_bytes((30, 90, 200), "PNG")
+    img2_bytes, img2_sha = image_bytes((200, 90, 30), "PNG")
+    t0 = datetime(2026, 4, 1, 10, 0, tzinfo=UTC)
+
+    v0_link = Source(
+        owner_id=regular_user.id,
+        version_no=0,
+        title="Draft link",
+        created_at=t0,
+        links=[SourceLink(url="http://example.com/osa-link/77")],
+    )
+    v1_link = Source(
+        owner_id=regular_user.id,
+        version_no=1,
+        title="Curated link head",
+        created_at=t0 + timedelta(hours=1),
+        links=[SourceLink(url="https://www.Example.COM/osa-link/77/")],
+    )
+    media_a = Source(
+        owner_id=regular_user.id,
+        version_no=1,
+        title="Album photo 1",
+        links=[SourceLink(url="https://t.me/osa_album/5")],
+        media=Media(
+            storage_url="https://cdn.example/osa-album-1.png",
+            kind="image",
+            sha256=img1_sha,
+            mime="image/png",
+        ),
+    )
+    db.add_all([v0_link, v1_link, media_a])
+    db.commit()
+    v1_link_id, media_a_id = v1_link.id, media_a.id
+
+    # 1) Link-only OSA import reuses v1_link by normalized URL without overwriting its title.
+    ev1_id, src1_id = str(uuid.uuid4()), str(uuid.uuid4())
+    ts = "2026-06-11T12:00:00Z"
+    link_doc = osa_doc(
+        created_at=ts,
+        events=[event_entry(ev1_id, [src1_id], title="Link-only OSA reuse", updated_at=ts)],
+        sources=[
+            source_entry(
+                src1_id,
+                "https://example.com/osa-link/77",
+                title="Incoming link title",
+            )
+        ],
+    )
+    osa.validate(link_doc)
+    r1 = client.post(
+        "/api/v1/osa/import",
+        params={"conflict_id": str(conflict.id)},
+        json=link_doc,
+        headers=login_as(client, regular_user),
+    )
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["sources"] == {"created": 0, "reused": 1}
+    db.expire_all()
+    ev1 = (
+        db.query(Event)
+        .filter(Event.owner_id == regular_user.id, Event.osa_id == uuid.UUID(ev1_id))
+        .one()
+    )
+    assert [es.source_id for es in ev1.event_sources] == [v1_link_id]
+    assert db.get(Source, v1_link_id).title == "Curated link head"
+
+    # 2) OSA candidate with different media at https://t.me/osa_album/5 creates a new source.
+    ev2_id, src2_id = str(uuid.uuid4()), str(uuid.uuid4())
+    diff_media_doc = osa_doc(
+        created_at=ts,
+        events=[
+            event_entry(
+                ev2_id, [src2_id], title="Album photo 2 event", updated_at=ts, lat=48.7, lng=35.3
+            )
+        ],
+        sources=[
+            source_entry(
+                src2_id,
+                "https://t.me/osa_album/5",
+                title="Album photo 2",
+                media=media_entry(img2_sha, "photo2.png", "image/png"),
+            )
+        ],
+    )
+    osa.validate(diff_media_doc)
+    r2 = client.post(
+        "/api/v1/osa/import",
+        params={"conflict_id": str(conflict.id)},
+        files={
+            "file": (
+                "album2.osa.zip",
+                build_osa_zip(diff_media_doc, {img2_sha: (img2_bytes, "image/png")}),
+                "application/zip",
+            )
+        },
+        headers=login_as(client, regular_user),
+    )
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["sources"] == {"created": 1, "reused": 0}
+    ev2 = (
+        db.query(Event)
+        .filter(Event.owner_id == regular_user.id, Event.osa_id == uuid.UUID(ev2_id))
+        .one()
+    )
+    media_b_id = ev2.event_sources[0].source_id
+    assert media_b_id != media_a_id
+
+    # 3) Link-only OSA import at https://t.me/osa_album/5 now sees two distinct media hashes
+    # and treats the match as ambiguous (creates a new source instead of auto-reusing).
+    ev3_id, src3_id = str(uuid.uuid4()), str(uuid.uuid4())
+    ambig_doc = osa_doc(
+        created_at=ts,
+        events=[
+            event_entry(
+                ev3_id, [src3_id], title="Ambiguous album link", updated_at=ts, lat=48.8, lng=35.4
+            )
+        ],
+        sources=[source_entry(src3_id, "https://t.me/osa_album/5", title="Album link only")],
+    )
+    osa.validate(ambig_doc)
+    r3 = client.post(
+        "/api/v1/osa/import",
+        params={"conflict_id": str(conflict.id)},
+        json=ambig_doc,
+        headers=login_as(client, regular_user),
+    )
+    assert r3.status_code == 200, r3.text
+    assert r3.json()["sources"] == {"created": 1, "reused": 0}
+    ev3 = (
+        db.query(Event)
+        .filter(Event.owner_id == regular_user.id, Event.osa_id == uuid.UUID(ev3_id))
+        .one()
+    )
+    assert ev3.event_sources[0].source_id not in {media_a_id, media_b_id}
+    client.cookies.clear()

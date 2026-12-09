@@ -1346,9 +1346,11 @@ def apply_sources(
                 links_by_source[index] = _link_rows(source, planned[index].links)
                 before[index] = read_content(source)
 
+        detached_source_ids: set[uuid.UUID] = set()
         for es in list(geo.event_sources):
             if es.source_id in kept:
                 continue
+            detached_source_ids.add(es.source_id)
             geo.event_sources.remove(es)
         for p, action in zip(planned, actions, strict=True):
             if action == "write" and p.origin is not None:
@@ -1387,6 +1389,26 @@ def apply_sources(
                 _attach_file(db, source, upload=p.upload, copy_of=p.copy_of)
     with cited_sources_still_exist():
         db.flush()
+    applied_ids = {source.id for source in applied}
+    discard_draft_ids = [
+        p.spec.replaces_draft_source_id
+        for p in planned
+        if p.spec.replaces_draft_source_id is not None
+        and p.spec.replaces_draft_source_id in detached_source_ids
+        and p.spec.replaces_draft_source_id not in applied_ids
+    ]
+    if discard_draft_ids:
+        removed.extend(
+            delete_orphan_sources(
+                db,
+                discard_draft_ids,
+                owner_id=geo.owner_id,
+                draft_only=True,
+                preserve_case_links=True,
+                include_named_files=True,
+                exclude_hidden=True,
+            )
+        )
     for index, content in before.items():
         keep_cited_version(
             db,

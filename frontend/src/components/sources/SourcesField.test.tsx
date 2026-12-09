@@ -11,6 +11,7 @@ const copyProof = vi.hoisted(() => vi.fn());
 const listSourcesMock = vi.hoisted(() => vi.fn());
 const getSourceMock = vi.hoisted(() => vi.fn());
 const duplicateMock = vi.hoisted(() => vi.fn());
+const probeMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/sources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sources")>()),
@@ -20,9 +21,10 @@ vi.mock("@/lib/sources", async (importOriginal) => ({
   listSources: listSourcesMock,
   getStandaloneSource: getSourceMock,
   duplicateSource: duplicateMock,
+  probeStandaloneSource: probeMock,
 }));
 
-import { blankLink, newSourceDraft, sourceDraftFrom } from "@/lib/sources";
+import { blankLink, newSourceDraft, sourceCreatePayload, sourceDraftFrom, type SourceMatch } from "@/lib/sources";
 import { BOB, OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
 import { tinyGif } from "@/test/gif";
 import { pickOption } from "@/test/options";
@@ -80,6 +82,7 @@ function inRow(el: HTMLElement): HTMLElement | null {
 
 describe("SourcesField", () => {
   beforeEach(() => {
+    probeMock.mockResolvedValue({ matches: [] });
     vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
       const row = inRow(this);
       return row ? Array.from(row.children).indexOf(this) * ITEM_LEFT : 0;
@@ -568,5 +571,182 @@ describe("SourcesField with another analyst's source", () => {
 
     expect(await within(block).findByRole("alert")).toHaveTextContent("Network down");
     expect(seen.current[0].id).toBe("s-bob");
+  });
+});
+
+describe("SourcesField live probe and one-click Cite this source", () => {
+  const SHA = "a".repeat(64);
+  const makeMatch = (overrides: Partial<SourceMatch> = {}): SourceMatch => ({
+    id: "m-bob",
+    title: "Bob verified clip",
+    owner: BOB,
+    links: [
+      {
+        url: "https://t.me/channel/77",
+        posted_at: null,
+        posted_at_precision: "instant",
+        archived: null,
+      },
+    ],
+    capture_device: "drone",
+    is_graphic: false,
+    media: null,
+    is_draft: false,
+    created_at: "2026-05-01T00:00:00Z",
+    match_reason: "Same media file (SHA-256)",
+    event_citation_count: 2,
+    case_citation_count: 0,
+    ...overrides,
+  });
+
+  const detailFor = (match: SourceMatch) => ({
+    ...standaloneSourceItem({
+      id: match.id,
+      title: match.title,
+      owner: match.owner,
+      links: match.links,
+      capture_device: match.capture_device ?? null,
+    }),
+    can_edit: match.owner.username === OWNER.username,
+    can_delete: false,
+    cited_events: [],
+    cited_cases: [],
+    versions: [],
+    next_version_no: 2,
+    citing_events: [],
+  });
+
+  beforeEach(() => {
+    probeMock.mockReset();
+    getSourceMock.mockReset();
+  });
+
+  it("groups matches as Your sources and Other analysts and swaps a local v0 draft on Cite this source", async () => {
+    const ownMatch = makeMatch({
+      id: "m-own",
+      title: "My curated clip",
+      owner: OWNER,
+      match_reason: "Same source URL",
+    });
+    const bobMatch = makeMatch({
+      id: "m-bob",
+      title: "Bob verified clip",
+      owner: BOB,
+      match_reason: "Same media file (SHA-256)",
+    });
+    probeMock.mockResolvedValue({ matches: [ownMatch, bobMatch] });
+    getSourceMock.mockResolvedValue(detailFor(bobMatch));
+
+    const v0Draft = source({
+      id: "s-v0",
+      title: "",
+      role: "indirect",
+      version_no: 0,
+      is_draft: true,
+      owner: OWNER,
+      links: [
+        {
+          url: "https://t.me/channel/77",
+          posted_at: null,
+          posted_at_precision: "instant",
+          archived: null,
+        },
+      ],
+      media: {
+        id: "med-v0",
+        role: "source",
+        kind: "image",
+        sha256: SHA,
+        storage_url: "https://cdn/v0.jpg",
+      },
+    });
+    const secondSlot = withUrl("https://example.com/other");
+
+    render(
+      <Host
+        initial={[sourceDraftFrom(v0Draft), secondSlot]}
+        currentUsername={OWNER.username}
+      />,
+    );
+
+    const card = screen.getByRole("region", { name: "Source 1" });
+    expect(await within(card).findByText("2 matching sources on Vidit")).toBeInTheDocument();
+    expect(probeMock).toHaveBeenCalledWith(
+      {
+        urls: ["https://t.me/channel/77"],
+        upload_id: null,
+        sha256: SHA,
+        exclude_source_id: "s-v0",
+      },
+      expect.any(AbortSignal),
+    );
+    expect(within(card).getByText("Your sources")).toBeInTheDocument();
+    expect(within(card).getByText("Other analysts")).toBeInTheDocument();
+    expect(within(card).getByText(/bob/)).toBeInTheDocument();
+
+    const citeButtons = within(card).getAllByRole("button", { name: "Cite this source" });
+    fireEvent.click(citeButtons[1]);
+
+    await waitFor(() => expect(seen.current[0].sourceId).toBe("m-bob"));
+    expect(getSourceMock).toHaveBeenCalledWith("m-bob");
+    expect(seen.current[0]).toMatchObject({
+      id: null,
+      sourceId: "m-bob",
+      role: "indirect",
+      replacesDraftSourceId: "s-v0",
+    });
+    expect(seen.current[1].links[0].url).toBe("https://example.com/other");
+    expect(sourceCreatePayload(seen.current[0])).toMatchObject({
+      id: null,
+      source_id: "m-bob",
+      replaces_draft_source_id: "s-v0",
+      role: "indirect",
+    });
+    expect(screen.getByText("Owned by bob (read-only)")).toBeInTheDocument();
+  });
+
+  it("does not mark a v1 source for draft cleanup when replaced via Cite this source", async () => {
+    const bobMatch = makeMatch({ id: "m-bob", owner: BOB });
+    probeMock.mockResolvedValue({ matches: [bobMatch] });
+    getSourceMock.mockResolvedValue(detailFor(bobMatch));
+
+    const v1Source = source({
+      id: "s-v1",
+      title: "My v1 clip",
+      role: "direct",
+      version_no: 1,
+      is_draft: false,
+      owner: OWNER,
+    });
+
+    render(<Host initial={[sourceDraftFrom(v1Source)]} currentUsername={OWNER.username} />);
+
+    const card = screen.getByRole("region", { name: "Source 1" });
+    fireEvent.click(await within(card).findByRole("button", { name: "Cite this source" }));
+
+    await waitFor(() => expect(seen.current[0].sourceId).toBe("m-bob"));
+    expect(seen.current[0].replacesDraftSourceId).toBeUndefined();
+    expect(sourceCreatePayload(seen.current[0])).not.toHaveProperty("replaces_draft_source_id");
+  });
+
+  it("filters out sources already attached to another slot of the event and prints fetch errors", async () => {
+    const attached = makeMatch({ id: "s-already", title: "Already here", owner: BOB });
+    const fresh = makeMatch({ id: "m-fresh", title: "Fresh match", owner: BOB });
+    probeMock.mockResolvedValue({ matches: [attached, fresh] });
+    getSourceMock.mockRejectedValue(new Error("Could not load source"));
+
+    const existingSlot = sourceDraftFrom(source({ id: "s-already", title: "Already here", owner: BOB }));
+    const editableSlot = withUrl("https://t.me/channel/77");
+
+    render(<Host initial={[editableSlot, existingSlot]} currentUsername={OWNER.username} />);
+
+    const card = screen.getByRole("region", { name: "Source 1" });
+    expect(await within(card).findByText("1 matching source from another analyst")).toBeInTheDocument();
+    expect(within(card).queryByText("Already here")).toBeNull();
+    expect(within(card).getByText("Fresh match")).toBeInTheDocument();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Cite this source" }));
+    expect(await within(card).findByRole("alert")).toHaveTextContent("Could not load source");
+    expect(seen.current[0].sourceId).toBeUndefined();
   });
 });

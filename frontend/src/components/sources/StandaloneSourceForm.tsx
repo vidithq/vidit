@@ -2,9 +2,8 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { TriangleAlert } from "lucide-react";
 
-import { caseItem, eventItem, sourceItem } from "@/components/items";
+import { caseItem, eventItem } from "@/components/items";
 import {
   PublishActions,
   PUBLISHING_LABEL,
@@ -14,6 +13,7 @@ import { TitleField } from "@/components/records/TitleField";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
 import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
 import { SourceEditor } from "@/components/sources/SourceEditor";
+import { SourceProbeMatches, useSourceProbe } from "@/components/sources/SourceProbeMatches";
 import { sourcesBlockWrite, sourceDraftUpdaters } from "@/components/sources/SourcesField";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -23,20 +23,16 @@ import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer
 import { Item } from "@/components/ui/Item";
 import { PageShell } from "@/components/ui/PageShell";
 import { RemoveButton } from "@/components/ui/RemoveButton";
-import { WARNING_CALLOUT } from "@/components/ui/styles";
+import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
-import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
-import { cn } from "@/lib/cn";
 import { profileHref, sourceHref, submitHref } from "@/lib/routes";
 import {
   capturePositionInvalid,
   createStandaloneSource,
   deleteStandaloneSource,
-  draftUrls,
   newSourceDraft,
-  probeStandaloneSource,
   SOURCE_TITLE_MAX_LEN,
   sourceContentChanged,
   sourceDraftFromStandalone,
@@ -46,22 +42,9 @@ import {
   standaloneUpdatePayload,
   updateStandaloneSource,
   type SourceDraft,
-  type SourceMatch,
   type StandaloneSourceDetail,
 } from "@/lib/sources";
 import type { Tag } from "@/types";
-
-const PROBE_DEBOUNCE_MS = 450;
-
-
-function isProbeableUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.hostname);
-  } catch {
-    return false;
-  }
-}
 
 export function StandaloneSourceForm({
   mode,
@@ -72,6 +55,8 @@ export function StandaloneSourceForm({
 }) {
   const router = useRouter();
   const formId = useId();
+  const auth = useOptionalAuth();
+  const currentUsername = auth?.user?.username ?? initial?.owner.username ?? null;
 
   const [drafts, setDrafts] = useState<SourceDraft[]>(() => [
     initial ? sourceDraftFromStandalone(initial) : { ...newSourceDraft(), role: null },
@@ -100,47 +85,7 @@ export function StandaloneSourceForm({
   const [attempt, setAttempt] = useState(0);
   const missing = sourceFloor([draft]).missingLink ? [{ label: "A link or file" }] : [];
 
-  const probeUrls = useMemo(() => draftUrls(draft).filter(isProbeableUrl), [draft]);
-  const stagedUploadId = draft.file?.state === "staged" ? draft.file.upload.id : null;
-
-  const probeKey = useMemo(() => {
-    if (mode !== "create") return null;
-    if (probeUrls.length === 0 && !stagedUploadId) return null;
-    return JSON.stringify({
-      urls: probeUrls,
-      upload_id: stagedUploadId,
-    });
-  }, [mode, probeUrls, stagedUploadId]);
-
-  const [probeResult, setProbeResult] = useState<{
-    key: string | null;
-    matches: SourceMatch[];
-  }>({ key: null, matches: [] });
-
-  useDebouncedEffect(
-    () => {
-      if (!probeKey) return;
-      const controller = new AbortController();
-      probeStandaloneSource(
-        {
-          urls: probeUrls,
-          upload_id: stagedUploadId,
-        },
-        controller.signal,
-      )
-        .then((res) => {
-          if (controller.signal.aborted) return;
-          setProbeResult({ key: probeKey, matches: res.matches ?? [] });
-        })
-        .catch(() => {});
-      return () => controller.abort();
-    },
-    [probeKey],
-    PROBE_DEBOUNCE_MS,
-  );
-
-  const duplicateMatches =
-    mode === "create" && probeResult.key === probeKey ? probeResult.matches : [];
+  const duplicateMatches = useSourceProbe({ enabled: mode === "create", draft });
 
   const [publishing, setPublishing] = useState(false);
   const [confirmingDraftPublish, setConfirmingDraftPublish] = useState(false);
@@ -410,39 +355,11 @@ export function StandaloneSourceForm({
           {validationError && <FieldError alert>{validationError}</FieldError>}
           <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing.map((m) => m.label) : []} />
 
-          {duplicateMatches.length > 0 && (
-            <section
-              role="status"
-              aria-live="polite"
-              className={cn("space-y-3 rounded-md p-4 text-sm", WARNING_CALLOUT)}
-            >
-              <header className="flex items-start gap-2 text-amber-200">
-                <TriangleAlert size={16} className="mt-0.5 shrink-0" />
-                <div className="space-y-1">
-                  <h2 className="text-sm font-medium">
-                    {duplicateMatches.length === 1
-                      ? "You already have 1 matching source"
-                      : `You already have ${duplicateMatches.length} matching sources`}
-                  </h2>
-                  <p className="text-xs text-amber-200/80">
-                    Check before publishing. Publishing is not blocked.
-                  </p>
-                </div>
-              </header>
-              <ul className="space-y-1">
-                {duplicateMatches.map((match) => (
-                  <li key={match.id}>
-                    <Item
-                      variant="compact"
-                      {...sourceItem(match)}
-                      extra={[match.match_reason]}
-                      newTab
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          <SourceProbeMatches
+            matches={duplicateMatches}
+            currentUsername={currentUsername}
+            note="Check before publishing. Publishing is not blocked."
+          />
 
           <SourceEditor
             draft={draft}

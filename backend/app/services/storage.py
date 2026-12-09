@@ -723,6 +723,10 @@ def upload_source_bytes(data: bytes, content_type: str) -> UploadResult:
     return upload_bytes_with_optional_strip(data, content_type, _source_file_key(content_type))
 
 
+def upload_prepared_source(prepared: PreparedMedia) -> UploadResult:
+    return upload_prepared_media(prepared, _source_file_key(prepared.content_type))
+
+
 def upload_source_copy(
     data: bytes, content_type: str, original_sha256: str | None = None
 ) -> UploadResult:

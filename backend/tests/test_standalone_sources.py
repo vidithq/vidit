@@ -207,9 +207,10 @@ def test_cited_source_cannot_be_deleted_and_draft_only_sweep_keeps_v1(db, make_u
     client.cookies.clear()
 
 
-def test_probe_matches_own_sources_by_normalized_url_and_sha256(db, make_user):
+def test_probe_matches_public_sources_across_analysts_with_owner_and_ranking(db, make_user):
     alice = make_user("probealice")
     bob = make_user("probebob")
+    gone = make_user("probegone")
     token = uuid.uuid4().hex[:10]
 
     upload_a = _stage_jpeg(alice)
@@ -222,14 +223,21 @@ def test_probe_matches_own_sources_by_normalized_url_and_sha256(db, make_user):
         upload_id=upload_a["id"],
     )
 
-    # Probe is scoped to the signed-in caller's own sources: Bob sees no match for Alice's source.
+    # Probe searches all public sources: Bob sees Alice's public source with owner metadata.
     bob_url_probe = client.post(
         "/api/v1/sources/probe",
         json={"urls": [f"http://example.com/post/{token}"]},
         headers=login_as(client, bob),
     )
     assert bob_url_probe.status_code == 200, bob_url_probe.text
-    assert bob_url_probe.json()["matches"] == []
+    bob_matches = bob_url_probe.json()["matches"]
+    assert [m["id"] for m in bob_matches] == [src_a["id"]]
+    assert bob_matches[0]["owner"]["username"] == alice.username
+    assert bob_matches[0]["is_draft"] is False
+    assert bob_matches[0]["match_reason"] == "Same source URL"
+    assert bob_matches[0]["capture_device"] == "drone"
+    assert bob_matches[0]["is_graphic"] is True
+    assert bob_matches[0]["media"]["sha256"] == upload_a["sha256"]
 
     upload_b = _stage_jpeg(bob)
     bob_sha_probe = client.post(
@@ -238,10 +246,15 @@ def test_probe_matches_own_sources_by_normalized_url_and_sha256(db, make_user):
         headers=login_as(client, bob),
     )
     assert bob_sha_probe.status_code == 200
-    assert bob_sha_probe.json()["matches"] == []
+    assert any(
+        m["id"] == src_a["id"]
+        and m["owner"]["username"] == alice.username
+        and m["match_reason"] == "Same media file (SHA-256)"
+        for m in bob_sha_probe.json()["matches"]
+    )
     client.cookies.clear()
 
-    # Alice probing her own URL and SHA-256 matches src_a with media and device metadata.
+    # Alice probing her own URL and SHA-256 matches src_a and respects exclude_source_id.
     url_probe = client.post(
         "/api/v1/sources/probe",
         json={"urls": [f"http://example.com/post/{token}"]},
@@ -250,22 +263,8 @@ def test_probe_matches_own_sources_by_normalized_url_and_sha256(db, make_user):
     assert url_probe.status_code == 200, url_probe.text
     matches = url_probe.json()["matches"]
     assert [m["id"] for m in matches] == [src_a["id"]]
-    assert matches[0]["match_reason"] == "Same source URL"
-    assert matches[0]["capture_device"] == "drone"
-    assert matches[0]["is_graphic"] is True
-    assert matches[0]["media"]["sha256"] == upload_a["sha256"]
+    assert matches[0]["owner"]["username"] == alice.username
 
-    upload_a2 = _stage_jpeg(alice)
-    sha_probe = client.post(
-        "/api/v1/sources/probe",
-        json={"urls": [], "upload_id": upload_a2["id"]},
-        headers=login_as(client, alice),
-    )
-    assert sha_probe.status_code == 200
-    assert any(
-        m["id"] == src_a["id"] and m["match_reason"] == "Same media file (SHA-256)"
-        for m in sha_probe.json()["matches"]
-    )
     excluded = client.post(
         "/api/v1/sources/probe",
         json={"urls": [f"https://example.com/post/{token}"], "exclude_source_id": src_a["id"]},
@@ -274,13 +273,87 @@ def test_probe_matches_own_sources_by_normalized_url_and_sha256(db, make_user):
     assert src_a["id"] not in [m["id"] for m in excluded.json()["matches"]]
     client.cookies.clear()
 
-    # The source page lists no other analyst's matching sources.
+    # Ranking: caller's own sources first (v1+ before v0), then other analysts (v1+ before v0).
     src_b = _create_source(
         bob,
-        title=f"Mirror {token}",
+        title=f"Bob published {token}",
         links=[{"url": f"https://example.com/post/{token}"}],
         upload_id=upload_b["id"],
     )
+    bob_v0 = Source(
+        owner_id=bob.id,
+        version_no=0,
+        title=f"Bob draft {token}",
+        links=[SourceLink(url=f"https://example.com/post/{token}")],
+    )
+    alice_v0 = Source(
+        owner_id=alice.id,
+        version_no=0,
+        title=f"Alice draft {token}",
+        links=[SourceLink(url=f"https://example.com/post/{token}")],
+    )
+    # Exclusions: withheld, soft-deleted, superseded version, site source, deleted owner.
+    withheld = Source(
+        owner_id=alice.id,
+        version_no=1,
+        hidden_at=datetime.now(UTC),
+        links=[SourceLink(url=f"https://example.com/post/{token}")],
+    )
+    soft_deleted = Source(
+        owner_id=alice.id,
+        version_no=1,
+        deleted_at=datetime.now(UTC),
+        links=[SourceLink(url=f"https://example.com/post/{token}")],
+    )
+    superseded = Source(
+        owner_id=alice.id,
+        version_no=1,
+        head_id=uuid.UUID(src_a["id"]),
+        links=[SourceLink(url=f"https://example.com/post/{token}")],
+    )
+    site = Site(owner_id=alice.id, name=f"Probe site {token}", kind="airbase")
+    db.add(site)
+    db.flush()
+    site_src = Source(
+        site_id=site.id,
+        author_id=alice.id,
+        capture_device="satellite",
+        captured_at=datetime(2026, 5, 1, tzinfo=UTC),
+        title=f"Site {token}",
+        links=[SourceLink(url=f"https://example.com/post/{token}")],
+    )
+    gone_src = Source(
+        owner_id=gone.id,
+        version_no=1,
+        title=f"Gone {token}",
+        links=[SourceLink(url=f"https://example.com/post/{token}")],
+    )
+    gone.deleted_at = datetime.now(UTC)
+    db.add_all([bob_v0, alice_v0, withheld, soft_deleted, superseded, site_src, gone_src])
+    db.commit()
+
+    ranked = client.post(
+        "/api/v1/sources/probe",
+        json={"urls": [f"https://example.com/post/{token}"]},
+        headers=login_as(client, bob),
+    )
+    assert ranked.status_code == 200, ranked.text
+    ranked_matches = ranked.json()["matches"]
+    assert [m["id"] for m in ranked_matches] == [
+        src_b["id"],
+        str(bob_v0.id),
+        src_a["id"],
+        str(alice_v0.id),
+    ]
+    assert [(m["owner"]["username"], m["is_draft"]) for m in ranked_matches] == [
+        (bob.username, False),
+        (bob.username, True),
+        (alice.username, False),
+        (alice.username, True),
+    ]
+    client.cookies.clear()
+
+    # The source detail page still carries no matching_copies field.
     assert "matching_copies" not in client.get(f"/api/v1/sources/{src_b['id']}").json()
 
 
@@ -1252,3 +1325,169 @@ def test_event_write_publish_event_ids_two_sources_file_one_version(
     )
     assert [(v.version_no, v.note) for v in ev2_versions] == [(1, "Update both shared sources")]
     client.cookies.clear()
+
+
+def test_event_write_replaces_draft_source_id_deletes_unshared_v0_only(db, make_user, conflict):
+    from tests.events._helpers import staged_proof
+
+    alice = make_user("repdraftalice")
+    bob = make_user("repdraftbob")
+    token = uuid.uuid4().hex[:8]
+
+    bob_v1 = _create_source(
+        bob,
+        title=f"Bob canonical 1 {token}",
+        capture_device="drone",
+        links=[{"url": f"https://t.me/rep/{token}/bob1"}],
+        upload_id=_stage_jpeg(bob)["id"],
+    )
+    bob_v1_2 = _create_source(
+        bob,
+        title=f"Bob canonical 2 {token}",
+        links=[{"url": f"https://t.me/rep/{token}/bob2"}],
+    )
+    bob_v1_3 = _create_source(
+        bob,
+        title=f"Bob canonical 3 {token}",
+        links=[{"url": f"https://t.me/rep/{token}/bob3"}],
+    )
+    bob_v1_4 = _create_source(
+        bob,
+        title=f"Bob canonical 4 {token}",
+        links=[{"url": f"https://t.me/rep/{token}/bob4"}],
+    )
+    alice_v1 = _create_source(
+        alice,
+        title=f"Alice canonical {token}",
+        capture_device="smartphone",
+        links=[{"url": f"https://t.me/rep/{token}/alice-v1"}],
+        upload_id=_stage_jpeg(alice)["id"],
+    )
+    bob_v0 = Source(
+        owner_id=bob.id,
+        version_no=0,
+        links=[SourceLink(url=f"https://t.me/rep/{token}/bob-v0")],
+    )
+    db.add(bob_v0)
+    db.commit()
+    bob_v0_id = bob_v0.id
+
+    # Draft event holding an unshared v0 source, a shared v0 source, and Alice's v1 source.
+    draft_ev = make_event(
+        db,
+        author=alice,
+        title="Draft to review",
+        status=STATUS_DRAFT,
+        source_url=f"https://t.me/rep/{token}/unshared-v0",
+    )
+    v0_unshared = draft_ev.event_sources[0].source
+    v0_unshared.version_no = 0
+    v0_shared = Source(
+        owner_id=alice.id,
+        version_no=0,
+        links=[SourceLink(url=f"https://t.me/rep/{token}/shared-v0")],
+    )
+    db.add(v0_shared)
+    db.flush()
+    db.add(EventSource(event_id=draft_ev.id, source_id=v0_shared.id, role="indirect", position=1))
+    db.add(
+        EventSource(
+            event_id=draft_ev.id,
+            source_id=uuid.UUID(alice_v1["id"]),
+            role="direct",
+            position=2,
+        )
+    )
+    sibling_ev = make_event(
+        db,
+        author=alice,
+        title="Other event citing shared v0",
+        status=STATUS_DRAFT,
+        source_url=None,
+        sources=[EventSource(role="direct", position=0, source=v0_shared)],
+    )
+    db.commit()
+    v0_unshared_id, v0_shared_id, sibling_ev_id = v0_unshared.id, v0_shared.id, sibling_ev.id
+
+    # Validation: replaces_draft_source_id without source_id is rejected with 422.
+    bad = client.post(
+        f"/api/v1/events/{draft_ev.id}/versions",
+        json=_event_body(
+            conflict,
+            "Invalid replace",
+            48.5,
+            37.8,
+            "2026-06-01",
+            [
+                {
+                    "role": "direct",
+                    "links": [{"url": f"https://t.me/rep/{token}/new"}],
+                    "replaces_draft_source_id": str(v0_unshared_id),
+                }
+            ],
+            proof=staged_proof(alice),
+            version_no=0,
+        ),
+        headers=login_as(client, alice),
+    )
+    assert bad.status_code == 422
+    client.cookies.clear()
+
+    # Publish the draft event replacing v0_unshared with bob_v1 and also attempting to pass
+    # v0_shared, alice_v1, and bob_v0 in replaces_draft_source_id across slots.
+    published = client.post(
+        f"/api/v1/events/{draft_ev.id}/versions",
+        json=_event_body(
+            conflict,
+            "Reviewed draft event",
+            48.5,
+            37.8,
+            "2026-06-01",
+            [
+                {
+                    "source_id": bob_v1["id"],
+                    "role": "direct",
+                    "replaces_draft_source_id": str(v0_unshared_id),
+                },
+                {
+                    "source_id": bob_v1_2["id"],
+                    "role": "indirect",
+                    "replaces_draft_source_id": str(v0_shared_id),
+                },
+                {
+                    "source_id": bob_v1_3["id"],
+                    "role": "indirect",
+                    "replaces_draft_source_id": alice_v1["id"],
+                },
+                {
+                    "source_id": bob_v1_4["id"],
+                    "role": "indirect",
+                    "replaces_draft_source_id": str(bob_v0_id),
+                },
+            ],
+            proof=staged_proof(alice),
+            version_no=0,
+        ),
+        headers=login_as(client, alice),
+    )
+    assert published.status_code == 200, published.text
+    assert [s["id"] for s in published.json()["sources"]] == [
+        bob_v1["id"],
+        bob_v1_2["id"],
+        bob_v1_3["id"],
+        bob_v1_4["id"],
+    ]
+    client.cookies.clear()
+
+    db.expire_all()
+    # Unshared owner v0 source was deleted atomically; shared v0, v1+, and foreign v0 survived.
+    assert db.get(Source, v0_unshared_id) is None
+    assert db.get(Source, v0_shared_id) is not None
+    assert db.get(Source, uuid.UUID(alice_v1["id"])) is not None
+    assert db.get(Source, bob_v0_id) is not None
+    assert db.get(EventSource, (sibling_ev_id, v0_shared_id)) is not None
+
+    # The v0 event version history snapshot stays readable.
+    versions_resp = client.get(f"/api/v1/events/{draft_ev.id}/versions")
+    assert versions_resp.status_code == 200, versions_resp.text
+    assert len(versions_resp.json()["items"]) == 1

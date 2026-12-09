@@ -425,6 +425,87 @@ describe("the detection edit surface", () => {
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
   });
 
+  it("replaces a local v0 draft source via Cite this source and sends replaces_draft_source_id on publish", async () => {
+    const bobSource = standaloneSourceItem({
+      id: "s-bob-pub",
+      title: "Bob verified footage",
+      owner: BOB,
+      capture_device: "drone",
+      links: [
+        {
+          url: "https://t.me/channel/12345",
+          posted_at: "2026-05-30T14:32:27Z",
+          posted_at_precision: "instant",
+          archived: null,
+        },
+      ],
+      media: mediaItem({ id: "m-bob", storage_url: "/local-storage/bob.jpg" }),
+    });
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/sources/probe") {
+        return Promise.resolve({
+          matches: [
+            {
+              id: bobSource.id,
+              title: bobSource.title,
+              owner: BOB,
+              links: bobSource.links,
+              capture_device: bobSource.capture_device,
+              is_graphic: false,
+              media: bobSource.media,
+              is_draft: false,
+              created_at: "2026-05-30T14:00:00Z",
+              match_reason: "Same source URL",
+              event_citation_count: 1,
+              case_citation_count: 0,
+            },
+          ],
+        });
+      }
+      if (path === `/sources/${bobSource.id}`) {
+        return Promise.resolve({
+          ...bobSource,
+          can_edit: false,
+          can_delete: false,
+          cited_events: [],
+          cited_cases: [],
+          versions: [],
+          next_version_no: 2,
+          citing_events: [],
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    row = detectionFixture({
+      sources: [source({ id: "s-draft", title: "Local draft", version_no: 0, is_draft: true, capture_device: null })],
+    });
+    render(<EditEventPage />);
+
+    expect(
+      screen.getByText(/Publishing this event also publishes 1 draft source to version 1/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cite this source" }));
+
+    expect(await screen.findByText("Owned by bob (read-only)")).toBeInTheDocument();
+    expect(screen.queryByText(/also publishes/)).toBeNull();
+
+    pickOption("Conflict", /Russian invasion of Ukraine/);
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+    expect(saveVersionMock.mock.calls[0][1].sources).toEqual([
+      expect.objectContaining({
+        id: null,
+        source_id: "s-bob-pub",
+        replaces_draft_source_id: "s-draft",
+        role: "direct",
+      }),
+    ]);
+  });
+
 });
 
 describe("the publish gate", () => {

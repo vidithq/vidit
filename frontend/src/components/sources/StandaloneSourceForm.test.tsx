@@ -13,6 +13,10 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 
+import { ANA, signedInAs } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
+
 import { ApiError } from "@/lib/api";
 import type { StandaloneSourceDetail } from "@/lib/sources";
 import { BOB, source } from "@/test/eventDetail";
@@ -41,6 +45,7 @@ const visibleStatusBanners = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useAuth.mockReturnValue(signedInAs("ana", ANA));
   useApiResource.mockReturnValue({ data: [] });
   apiFetch.mockImplementation((path: string) => {
     if (path === "/tags") return Promise.resolve([]);
@@ -82,17 +87,16 @@ describe("StandaloneSourceForm", () => {
     expect(screen.getByText("1 missing: A link or file")).toBeInTheDocument();
   });
 
-  it("probes matching sources on URL entry and still allows publishing", async () => {
+  it("probes matching public sources grouped by Your sources and Other analysts and still allows publishing", async () => {
     apiFetch.mockImplementation((path: string) => {
       if (path === "/tags") return Promise.resolve([]);
       if (path === "/sources/probe") {
         return Promise.resolve({
           matches: [
             {
-              id: "src-dup",
-              title: "Existing clip",
-              owner: { id: "u2", username: "bob", avatar_url: null },
-              host: "t.me",
+              id: "src-own",
+              title: "My existing clip",
+              owner: { id: "u1", username: "ana", avatar_url: null },
               links: [
                 {
                   url: "https://t.me/channel/99",
@@ -101,6 +105,25 @@ describe("StandaloneSourceForm", () => {
                   archived: null,
                 },
               ],
+              is_draft: false,
+              created_at: "2026-05-02T00:00:00Z",
+              match_reason: "Same source URL",
+              event_citation_count: 2,
+              case_citation_count: 0,
+            },
+            {
+              id: "src-dup",
+              title: "Bob existing clip",
+              owner: { id: "u2", username: "bob", avatar_url: null },
+              links: [
+                {
+                  url: "https://t.me/channel/99",
+                  posted_at: null,
+                  posted_at_precision: "instant",
+                  archived: null,
+                },
+              ],
+              is_draft: false,
               created_at: "2026-05-01T00:00:00Z",
               match_reason: "Same source URL",
               event_citation_count: 1,
@@ -119,11 +142,17 @@ describe("StandaloneSourceForm", () => {
       target: { value: "https://t.me/channel/99" },
     });
 
-    expect(await screen.findByText("You already have 1 matching source")).toBeInTheDocument();
-    const matchLink = screen.getByRole("link", { name: "Existing clip" });
-    expect(matchLink).toHaveAttribute("href", "/sources/src-dup");
-    expect(matchLink).toHaveAttribute("target", "_blank");
-    const warning = screen.getByText("You already have 1 matching source").closest("section")!;
+    expect(await screen.findByText("2 matching sources on Vidit")).toBeInTheDocument();
+    const warning = screen.getByText("2 matching sources on Vidit").closest("section")!;
+    expect(within(warning).getByText("Your sources")).toBeInTheDocument();
+    expect(within(warning).getByText("Other analysts")).toBeInTheDocument();
+    expect(within(warning).getByText(/bob/)).toBeInTheDocument();
+    const ownLink = screen.getByRole("link", { name: "My existing clip" });
+    expect(ownLink).toHaveAttribute("href", "/sources/src-own");
+    expect(ownLink).toHaveAttribute("target", "_blank");
+    const foreignLink = screen.getByRole("link", { name: "Bob existing clip" });
+    expect(foreignLink).toHaveAttribute("href", "/sources/src-dup");
+    expect(foreignLink).toHaveAttribute("target", "_blank");
     const editor = screen.getByRole("region", { name: "Source" });
     expect(warning.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 

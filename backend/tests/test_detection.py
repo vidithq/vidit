@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -33,6 +33,7 @@ from app.services.sanitize import extract_image_srcs, html_text
 from app.services.storage import derivative_key, get_storage
 from app.services.tweet_ingest import (
     DUPLICATE_MEDIA,
+    DUPLICATE_SOURCE,
     SOURCE_DATE_UNKNOWN,
     SOURCE_FETCH_FAILED,
     SOURCE_FOOTAGE_MISSING,
@@ -1278,11 +1279,14 @@ def test_a_new_detection_never_cites_a_withheld_sibling_source(db, owner):
     assert not withheld & set(_source_ids(db, second))
 
 
-def test_another_post_with_the_same_footage_gets_its_own_source(db, owner):
-    """Sharing follows the post: matching another post's file is the duplicate warning's job."""
+def test_another_post_by_same_owner_reuses_sources_and_warns_duplicate_media(db, owner):
+    """Another post by the same analyst cites the owner's existing sources without copying files."""
     [first] = _persist(
         db, owner=owner, detections=[_sibling(48.5)], fetch_media=_image_fetcher
     ).created
+    before_source_count = db.query(Source).filter(Source.owner_id == owner.id).count()
+    before_source_urls = {m.storage_url for m in _source_media(db, first)}
+
     outcome = _persist(
         db,
         owner=owner,
@@ -1291,8 +1295,11 @@ def test_another_post_with_the_same_footage_gets_its_own_source(db, owner):
     )
     [second] = outcome.created
 
-    assert not set(_source_ids(db, first)) & set(_source_ids(db, second))
+    assert _source_ids(db, second) == _source_ids(db, first)
+    assert db.query(Source).filter(Source.owner_id == owner.id).count() == before_source_count
+    assert {m.storage_url for m in _source_media(db, second)} == before_source_urls
     assert outcome.warnings[DUPLICATE_MEDIA] == 1
+    assert DUPLICATE_SOURCE not in outcome.warnings
 
 
 def test_a_re_import_with_new_footage_moves_every_sibling_to_one_new_source(db, owner):
@@ -1345,14 +1352,24 @@ def test_a_re_import_whose_links_moved_leaves_the_source_a_sibling_cites(db, own
     shared = _source_ids(db, second)
     before = stored_keys()
 
-    moved = dataclasses.replace(_sibling(48.5), source_url="https://t.me/chan/2")
-    assert _persist(db, owner=owner, detections=[moved], fetch_media=_image_fetcher).updated == [
-        first
-    ]
+    # Changing only the declared URL while keeping identical media keeps citing the shared footage head.
+    same_footage = dataclasses.replace(_sibling(48.5), source_url="https://t.me/chan/2")
+    assert _persist(
+        db, owner=owner, detections=[same_footage], fetch_media=_image_fetcher
+    ).skipped == [first]
+
+    # Moving a link-only mirror URL creates a new v0 mirror while leaving the sibling untouched.
+    moved_mirror = dataclasses.replace(
+        _sibling(48.5),
+        secondary_sources=[LinkSource(url="https://www.youtube.com/watch?v=M2")],
+    )
+    assert _persist(
+        db, owner=owner, detections=[moved_mirror], fetch_media=_image_fetcher
+    ).updated == [first]
 
     db.expire_all()
     declared, mirror = _source_ids(db, first)
-    assert declared not in shared and mirror == shared[1]
+    assert declared == shared[0] and mirror not in shared
     assert _source_ids(db, second) == shared
     assert {m.storage_url for m in _source_media(db, first)} == {
         m.storage_url for m in _source_media(db, second)
@@ -1410,16 +1427,338 @@ def test_detection_creates_v0_sources_and_reimport_never_deletes_v1_sources(db, 
     assert replacement.version_no == 0
     validated_id = replacement.id
 
-    # Once the analyst validates the source to v1, a subsequent re-import does not delete it.
+    # Once the analyst validates the source to v1, a subsequent re-import does not mutate or delete it.
     replacement.version_no = 1
     db.commit()
-    _persist(
+    outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(source_url="https://t.me/v0check/3", media=[_img()])],
         fetch_media=_image_fetcher,
     )
+    assert outcome.skipped == [row.id]
     db.expire_all()
     kept = db.get(Source, validated_id)
     assert kept is not None
     assert kept.version_no == 1
+    assert [sl.url for sl in kept.links] == ["https://t.me/v0check/2"]
+
+    # Even when re-imported with different footage, the v1 source and its media object survive.
+    kept_key = storage_key(kept.media.storage_url)
+    changed = _persist(
+        db,
+        owner=owner,
+        detections=[_detection(source_url="https://t.me/v0check/3", media=[_img()])],
+        fetch_media=_other_image,
+    )
+    assert changed.updated == [row.id]
+    db.expire_all()
+    survived = db.get(Source, validated_id)
+    assert survived is not None
+    assert survived.version_no == 1
+    assert kept_key in stored_keys()
+    assert _source_ids(db, row.id) != [validated_id]
+
+
+def test_same_owner_media_dedup_prefers_v1_over_v0_then_oldest_and_matches_original_sha256(
+    db, owner
+):
+    from app.services.storage import content_sha256, prepare_media
+
+    prepared = prepare_media(TINY_JPEG, "image/jpeg", produce_derivatives=False)
+    cleaned_sha = content_sha256(prepared.cleaned)
+    raw_sha = prepared.original_sha256
+    t0 = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
+
+    older_v0 = Source(
+        owner_id=owner.id,
+        version_no=0,
+        title="Older v0",
+        created_at=t0,
+        links=[SourceLink(url="https://t.me/rank/v0")],
+        media=Media(
+            storage_url="https://cdn.example/v0.jpg",
+            kind="image",
+            sha256=cleaned_sha,
+            mime="image/jpeg",
+        ),
+    )
+    first_v1 = Source(
+        owner_id=owner.id,
+        version_no=1,
+        title="First v1",
+        created_at=t0 + timedelta(hours=1),
+        links=[SourceLink(url="https://t.me/rank/v1-old")],
+        media=Media(
+            storage_url="https://cdn.example/v1-old.jpg",
+            kind="image",
+            sha256=cleaned_sha,
+            mime="image/jpeg",
+        ),
+    )
+    newer_v1 = Source(
+        owner_id=owner.id,
+        version_no=1,
+        title="Newer v1",
+        created_at=t0 + timedelta(hours=2),
+        links=[SourceLink(url="https://t.me/rank/v1-new")],
+        media=Media(
+            storage_url="https://cdn.example/v1-new.jpg",
+            kind="image",
+            sha256=cleaned_sha,
+            mime="image/jpeg",
+        ),
+    )
+    db.add_all([older_v0, first_v1, newer_v1])
+    db.commit()
+    before_keys = stored_keys()
+
+    [created] = _persist(
+        db,
+        owner=owner,
+        detections=[
+            _detection(
+                url="https://x.com/own/status/101",
+                source_url="https://t.me/rank/new-link",
+                media=[_img()],
+            )
+        ],
+        fetch_media=_image_fetcher,
+    ).created
+    assert _source_ids(db, created) == [first_v1.id]
+    assert stored_keys() == before_keys
+
+    # Also match via original_sha256 when a stored head holds a different cleaned sha256.
+    other_prepared = prepare_media(OTHER_JPEG, "image/jpeg", produce_derivatives=False)
+    orig_match = Source(
+        owner_id=owner.id,
+        version_no=1,
+        title="Original digest head",
+        links=[SourceLink(url="https://t.me/orig/1")],
+        media=Media(
+            storage_url="https://cdn.example/orig.jpg",
+            kind="image",
+            sha256="a" * 64,
+            original_sha256=other_prepared.original_sha256,
+            mime="image/jpeg",
+        ),
+    )
+    db.add(orig_match)
+    db.commit()
+    assert raw_sha  # sanity check original_sha256 is populated
+
+    [created_orig] = _persist(
+        db,
+        owner=owner,
+        detections=[
+            _detection(
+                url="https://x.com/own/status/102",
+                lat=49.2,
+                source_url="https://t.me/orig/mirror",
+                media=[_img()],
+            )
+        ],
+        fetch_media=_other_image,
+    ).created
+    assert _source_ids(db, created_orig) == [orig_match.id]
+    assert stored_keys() == before_keys
+
+
+def test_same_owner_url_dedup_normalizes_prefers_v1_and_guards_distinct_media(db, owner):
+    from app.services.storage import content_sha256, prepare_media
+
+    sha_a = content_sha256(
+        prepare_media(TINY_JPEG, "image/jpeg", produce_derivatives=False).cleaned
+    )
+    sha_b = content_sha256(
+        prepare_media(OTHER_JPEG, "image/jpeg", produce_derivatives=False).cleaned
+    )
+    t0 = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
+
+    v0_link = Source(
+        owner_id=owner.id,
+        version_no=0,
+        created_at=t0,
+        links=[SourceLink(url="http://example.com/post/55")],
+    )
+    v1_link = Source(
+        owner_id=owner.id,
+        version_no=1,
+        created_at=t0 + timedelta(hours=1),
+        title="Curated link source",
+        links=[SourceLink(url="https://www.Example.COM/post/55/")],
+    )
+    db.add_all([v0_link, v1_link])
+    db.commit()
+
+    # Link-only ingestion matches the normalized URL and picks v1 over older v0.
+    res_link = _persist(
+        db,
+        owner=owner,
+        detections=[
+            _detection(
+                url="https://x.com/own/status/201",
+                source_url="https://example.com/post/55",
+            )
+        ],
+        fetch_media=_missing_fetcher,
+    )
+    assert _source_ids(db, res_link.created[0]) == [v1_link.id]
+
+    # Candidate with media never merges onto an existing head holding different media on URL alone.
+    media_head_a = Source(
+        owner_id=owner.id,
+        version_no=1,
+        title="First photo",
+        links=[SourceLink(url="https://t.me/album/9")],
+        media=Media(
+            storage_url="https://cdn.example/album-a.jpg",
+            kind="image",
+            sha256=sha_a,
+            mime="image/jpeg",
+        ),
+    )
+    db.add(media_head_a)
+    db.commit()
+
+    res_diff_media = _persist(
+        db,
+        owner=owner,
+        detections=[
+            _detection(
+                url="https://x.com/own/status/202",
+                lat=49.1,
+                source_url="https://t.me/album/9",
+                media=[_img()],
+            )
+        ],
+        fetch_media=_other_image,
+    )
+    second_photo_id = _source_ids(db, res_diff_media.created[0])[0]
+    assert second_photo_id != media_head_a.id
+    assert res_diff_media.warnings[DUPLICATE_SOURCE] == 1
+    assert DUPLICATE_MEDIA not in res_diff_media.warnings
+
+    # Now two owner heads share https://t.me/album/9 with distinct media digests (sha_a and sha_b):
+    # a link-only ingestion at that URL treats the match as ambiguous and creates a new v0 source.
+    assert sha_a != sha_b
+    res_ambiguous = _persist(
+        db,
+        owner=owner,
+        detections=[
+            _detection(
+                url="https://x.com/own/status/203",
+                lat=49.3,
+                source_url="https://t.me/album/9",
+            )
+        ],
+        fetch_media=_missing_fetcher,
+    )
+    ambiguous_src_id = _source_ids(db, res_ambiguous.created[0])[0]
+    assert ambiguous_src_id not in {media_head_a.id, second_photo_id}
+    assert res_ambiguous.warnings[DUPLICATE_SOURCE] == 1
+
+
+def test_cross_analyst_ingestion_creates_local_v0_and_raises_duplicate_warnings(
+    db, owner, make_user
+):
+    bob = make_user("otheranalyst", x_handle=f"bob{uuid.uuid4().hex[:8]}")
+    # Bob creates a media source and a link-only source via his own ingestion, then validates both.
+    [bob_ev] = _persist(
+        db,
+        owner=bob,
+        detections=[
+            _detection(
+                url="https://x.com/bob/status/300",
+                source_url="https://t.me/cross/10",
+                secondary_sources=[
+                    LinkSource(url="https://t.me/cross/20", role="indirect"),
+                    LinkSource(
+                        url="https://en.wikipedia.org/wiki/Bakhmut",
+                        role="context",
+                        title="Bakhmut",
+                    ),
+                ],
+                media=[_img()],
+            )
+        ],
+        fetch_media=_image_fetcher,
+    ).created
+    bob_sources = _source_ids(db, bob_ev)
+    db.query(Source).filter(Source.id.in_(bob_sources)).update({Source.version_no: 1})
+    db.commit()
+
+    # 1) Same media bytes as Bob: local v0 source created, DUPLICATE_MEDIA warns (not DUPLICATE_SOURCE).
+    same_bytes = _persist(
+        db,
+        owner=owner,
+        detections=[
+            _detection(
+                url="https://x.com/own/status/301",
+                lat=48.7,
+                source_url="https://t.me/cross/10",
+                media=[_img()],
+            )
+        ],
+        fetch_media=_image_fetcher,
+    )
+    assert _source_ids(db, same_bytes.created[0])[0] not in bob_sources
+    assert db.get(Source, _source_ids(db, same_bytes.created[0])[0]).owner_id == owner.id
+    assert db.get(Source, _source_ids(db, same_bytes.created[0])[0]).version_no == 0
+    assert same_bytes.warnings[DUPLICATE_MEDIA] == 1
+    assert DUPLICATE_SOURCE not in same_bytes.warnings
+
+    # 2) Same canonical URL as Bob with re-encoded (different) bytes: DUPLICATE_SOURCE warns.
+    diff_bytes = _persist(
+        db,
+        owner=owner,
+        detections=[
+            _detection(
+                url="https://x.com/own/status/302",
+                lat=48.8,
+                source_url="http://www.t.me/cross/10/",
+                media=[_img()],
+            )
+        ],
+        fetch_media=_other_image,
+    )
+    assert _source_ids(db, diff_bytes.created[0])[0] not in bob_sources
+    assert diff_bytes.warnings[DUPLICATE_SOURCE] == 1
+    assert DUPLICATE_MEDIA not in diff_bytes.warnings
+
+    # 3) Link-only URL matching Bob's public source: local v0 created, DUPLICATE_SOURCE warns.
+    link_only = _persist(
+        db,
+        owner=owner,
+        detections=[
+            _detection(
+                url="https://x.com/own/status/303",
+                lat=48.9,
+                source_url="https://t.me/cross/20",
+            )
+        ],
+        fetch_media=_missing_fetcher,
+    )
+    assert _source_ids(db, link_only.created[0])[0] not in bob_sources
+    assert link_only.warnings[DUPLICATE_SOURCE] == 1
+
+    # 4) Context link matching Bob's context link never raises DUPLICATE_SOURCE.
+    ctx_only = _persist(
+        db,
+        owner=owner,
+        detections=[
+            _detection(
+                url="https://x.com/own/status/304",
+                lat=49.0,
+                secondary_sources=[
+                    LinkSource(
+                        url="https://en.wikipedia.org/wiki/Bakhmut",
+                        role="context",
+                        title="Bakhmut",
+                    )
+                ],
+            )
+        ],
+        fetch_media=_missing_fetcher,
+    )
+    assert DUPLICATE_SOURCE not in ctx_only.warnings
