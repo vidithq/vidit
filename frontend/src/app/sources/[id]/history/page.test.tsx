@@ -21,7 +21,6 @@ function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSour
       current_version_no: 2,
     }),
     owner: { id: ANA.id, username: ANA.username, avatar_url: null },
-    is_standalone: true,
     duplicated_from_source_id: null,
     created_at: "2026-05-09T08:00:00Z",
     updated_at: "2026-06-02T08:00:00Z",

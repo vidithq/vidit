@@ -323,7 +323,7 @@ SEARCH_TYPES: tuple[str, ...] = get_args(SearchType)
 _TYPE_FILTERS: dict[str, tuple[str, ...]] = {
     "site": ("status", "author"),
     "case": ("status", "author", "tag"),
-    "source": ("status", "author", "tag", "capture_device", "media"),
+    "source": ("status", "source_status", "author", "tag", "capture_device", "media"),
     "user": ("status",),
     "organization": ("status",),
 }
@@ -365,7 +365,7 @@ def search_dates(
 ) -> dict[str, Any]:
     """Unlike :func:`search`, an empty ``query`` with no active filter counts every searchable
     event."""
-    if "event" not in types:
+    if "event" not in types or filters.source_status:
         return {"occurred_date": [], "submitted": [], "total": 0}
     terms = _event_terms(db, query.strip())
     return date_histogram(
@@ -443,7 +443,13 @@ def _source_tsvector():
 def _source_candidates(parsed: _Query | None, query: str, filters: EventFilters) -> Select[Any]:
     """Publicly visible non-site sources matching ``query`` (title FTS or URL substring) and
     applicable filters."""
-    criteria: list[ColumnElement[bool]] = [*public_sources_criteria(None)]
+    criteria: list[ColumnElement[bool]] = [*public_sources_criteria()]
+    if filters.source_status:
+        status_set = set(filters.source_status)
+        if status_set == {"draft"}:
+            criteria.append(Source.version_no == 0)
+        elif status_set == {"published"}:
+            criteria.append(Source.version_no >= 1)
     if filters.author:
         criteria.append(Source.owner.has(owner_username_matches(filters.author)))
     if filters.tag:
@@ -501,7 +507,7 @@ def _candidates(
     terms = _event_terms(db, query)
     parsed = terms.query_parsed if query else None
     selects: list[Select[Any]] = []
-    if "event" in types and (query or filters.active):
+    if "event" in types and not filters.source_status and (query or filters.active):
         selects.append(_event_candidates(db, terms, filters))
 
     def offered(type_: str) -> bool:
@@ -813,7 +819,7 @@ def matching_events(
         catalog=catalog,
         filters=filters,
     )
-    return stmt if q or filters.active else stmt.filter(false())
+    return stmt if (q or filters.active) and not filters.source_status else stmt.filter(false())
 
 
 # The words a suggestion may offer: the titles of the events a reader can see, and live handles.

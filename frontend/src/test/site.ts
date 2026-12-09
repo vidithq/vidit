@@ -27,6 +27,7 @@ export const siteSource = (overrides: Partial<SiteSource> = {}): SiteSource => (
   media: null,
   warnings: [],
   version_no: 1,
+  is_draft: false,
   head_id: null,
   current_version_no: null,
   provider: null,

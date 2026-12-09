@@ -159,6 +159,7 @@ export const EVENT: EventDetail = {
       },
       warnings: [],
       version_no: 1,
+      is_draft: false,
       head_id: null,
       current_version_no: null,
       owner: { id: SIGNED_IN_USER.id, username: SIGNED_IN_USER.username, avatar_url: null },
@@ -627,6 +628,7 @@ const SITE_SOURCES: SiteSource[] = ["2025-03-10", "2025-11-14", "2026-06-18"].ma
   },
   warnings: [],
   version_no: 1,
+  is_draft: false,
   head_id: null,
   current_version_no: null,
   provider: {

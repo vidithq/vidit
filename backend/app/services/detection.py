@@ -336,9 +336,9 @@ def _siblings(db: Session, owner_id: uuid.UUID, work: Detection) -> _Siblings:
     """The sources and proof images of the owner's live events whose provenance shares a post
     with ``work`` (the provenance legs of :func:`_match_legs`).
 
-    Site and standalone sources are left out: an import only ever writes plain sources. So are
-    superseded versions: they are immutable, and only a head is cited anew. So are withheld
-    sources, which no new citation names.
+    Site sources are left out: an import only ever writes non-site sources. So are superseded
+    versions: they are immutable, and only a head is cited anew. So are withheld sources, which
+    no new citation names.
     """
     legs = _match_legs(
         tweet_id=work.detected_from_post_id,
@@ -356,7 +356,6 @@ def _siblings(db: Session, owner_id: uuid.UUID, work: Detection) -> _Siblings:
             Source.id.in_(select(EventSource.source_id).where(EventSource.event_id.in_(events))),
             Source.owner_id == owner_id,
             Source.site_id.is_(None),
-            Source.is_standalone.is_(False),
             Source.deleted_at.is_(None),
             Source.hidden_at.is_(None),
             Source.head_id.is_(None),
@@ -474,6 +473,7 @@ def _cite_sources(
             continue
         source = Source(
             owner_id=owner_id,
+            version_no=0,
             capture_device=capture_device,
             title=title,
             links=[SourceLink(url=url, posted_at=posted_at) for url, posted_at in urls],
@@ -571,17 +571,18 @@ def _footage(resolved: list[_ResolvedMedia]) -> _ResolvedMedia | None:
 
 
 def _drop_sources(db: Session, row: Event) -> list[StoredObject]:
-    """Unlink every source of ``row`` and delete those no other event or case cites. Returns
-    the files of the heads that went with them (:func:`delete_orphan_sources`), to sweep.
+    """Unlink every source of ``row`` and delete those ``v0`` draft heads no other event or case
+    cites. Returns the files of the heads that went with them (:func:`delete_orphan_sources`),
+    to sweep.
 
-    A source a sibling still cites keeps its row, links and file; its object goes only through
-    the caller's :func:`evidence_intake.sweep_unreferenced`.
+    Validated ``v1+`` sources and sources a sibling still cites keep their rows, links, and
+    files; their objects go only through the caller's :func:`evidence_intake.sweep_unreferenced`.
     """
     old_source_ids = [es.source_id for es in row.event_sources]
     row.event_sources = []
     # Flush the unlinks (and any proof deletes) before the new rows land beside them.
     db.flush()
-    return delete_orphan_sources(db, old_source_ids, owner_id=row.owner_id)
+    return delete_orphan_sources(db, old_source_ids, owner_id=row.owner_id, draft_only=True)
 
 
 def _media_unchanged(stored: list[Media], resolved: list[_ResolvedMedia]) -> bool:

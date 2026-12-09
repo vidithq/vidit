@@ -515,7 +515,9 @@ def test_an_event_edit_keeps_the_replaced_file_on_the_earlier_version(db, author
     assert earlier.media is not None and storage_key(earlier.media.storage_url) == key
 
 
-def test_a_source_kept_by_id_keeps_its_file_and_a_dropped_one_goes(db, author, conflict):
+def test_a_source_kept_by_id_keeps_its_file_and_a_dropped_one_stays_in_sources(
+    db, author, conflict
+):
     created = _create(
         author,
         conflict,
@@ -548,7 +550,7 @@ def test_a_source_kept_by_id_keeps_its_file_and_a_dropped_one_goes(db, author, c
         "Renamed",
         kept["media"]["id"],
     )
-    assert db.get(Source, uuid.UUID(dropped["id"])) is None
+    assert db.get(Source, uuid.UUID(dropped["id"])) is not None
 
 
 def test_a_foreign_source_id_is_refused(db, author, conflict):

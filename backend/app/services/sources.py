@@ -14,7 +14,7 @@ from app.cache import points_cache
 from app.errors import CodedError, NotAuthenticatedError
 from app.models.approval import EventApproval
 from app.models.case import Case, CaseSource
-from app.models.event import PUBLIC_STATUSES, STATUS_GEOLOCATED, Event
+from app.models.event import STATUS_GEOLOCATED, Event
 from app.models.media import Media
 from app.models.source import CaptureDevice, EventSource, Source, SourceLink
 from app.models.tag import Tag
@@ -42,9 +42,13 @@ from app.services.case_reads import (
     build_case_reads,
     version_ids,
     visible_cases,
-    visible_source_predicate,
 )
-from app.services.event_filters import credited_to, owner_username_matches, visible_events
+from app.services.event_filters import (
+    COLLECTABLE_STATUSES,
+    credited_to,
+    owner_username_matches,
+    visible_events,
+)
 from app.services.events.coordinates import _optional_point
 from app.services.events.errors import (
     SourceLinkRequiredError,
@@ -66,7 +70,6 @@ from app.services.events.sources import (
     create_standalone_source,
     duplicate_row,
     hand_over_citations,
-    is_public_source,
     keep_cited_version,
     publish_citing_event_versions,
     read_content,
@@ -122,19 +125,17 @@ class SourceInUseError(CodedError):
 
 
 def public_sources_criteria(
-    viewer: User | None = None,
     *,
     include_hidden: bool = False,
     include_superseded: bool = False,
 ) -> tuple[ColumnElement[bool], ...]:
-    """Criteria for the non-site heads with a live owner that ``viewer`` may read, and with
-    ``include_superseded`` (a read by id) for every version of those heads."""
+    """Criteria for all live non-site heads with a live owner, and with ``include_superseded``
+    (a read by id) for every version of those heads."""
     criteria: list[ColumnElement[bool]] = [
         Source.site_id.is_(None),
         Source.head_id.is_(None),
         Source.deleted_at.is_(None),
         Source.owner.has(User.deleted_at.is_(None)),
-        visible_source_predicate(viewer),
     ]
     if not include_hidden:
         criteria.append(Source.hidden_at.is_(None))
@@ -146,13 +147,13 @@ def public_sources_criteria(
 
 def reportable_sources() -> tuple[ColumnElement[bool], ...]:
     """Publicly visible non-site sources that any reader can report."""
-    return public_sources_criteria(None, include_superseded=True)
+    return public_sources_criteria(include_superseded=True)
 
 
 def _visible_event_filter(viewer: User | None) -> ColumnElement[bool]:
     if viewer is not None and viewer.is_admin:
         return Event.deleted_at.is_(None)
-    public_status = Event.status.in_(PUBLIC_STATUSES)
+    public_status = Event.status.in_(COLLECTABLE_STATUSES)
     if viewer is not None:
         return and_(*visible_events(), or_(public_status, credited_to([viewer.id])))
     return and_(*visible_events(), public_status)
@@ -214,7 +215,6 @@ def build_source_list_items(
             StandaloneSourceListItem(
                 **read.model_dump(exclude={"owner"}),
                 owner=AuthorRef.model_validate(src.owner),
-                is_standalone=src.is_standalone,
                 duplicated_from_source_id=src.duplicated_from_source_id,
                 created_at=src.created_at,
                 updated_at=src.updated_at,
@@ -316,6 +316,7 @@ def find_matching_sources(
                 capture_device=read.capture_device,
                 is_graphic=read.is_graphic,
                 media=read.media,
+                is_draft=src.version_no == 0,
                 created_at=src.created_at,
                 match_reason=reason,
                 event_citation_count=event_counts.get(src.id, 0),
@@ -387,18 +388,10 @@ def build_source_detail(
         .filter(EventSource.source_id.in_([row.id for row in rows]), _visible_event_filter(viewer))
         .group_by(EventSource.source_id)
     }
-    head_cited = db.query(
-        exists().where(
-            EventSource.source_id == head_id,
-            EventSource.event_id == Event.id,
-            Event.version_no > 0,
-        )
-    ).scalar()
     head = next((row for row in rows if row.id == head_id), None)
     if head is None:
         # Its owner deleted it after the caller read it.
         raise StandaloneSourceNotFoundError("Source not found")
-    moves = head_cited or is_public_source(db, head)
     return StandaloneSourceDetail(
         **item.model_dump(),
         can_edit=can_edit,
@@ -423,7 +416,7 @@ def build_source_detail(
             )
             for i, row in enumerate(rows)
         ],
-        next_version_no=head.version_no + 1 if moves else head.version_no,
+        next_version_no=head.version_no + 1,
         citing_events=_citing_events(db, source, owner=viewer) if can_edit and viewer else [],
     )
 
@@ -493,7 +486,7 @@ def create_source(
         tag_ids=body.tag_ids,
         upload_id=body.upload_id,
     )
-    source = create_standalone_source(db, spec=spec, uploader=owner, is_standalone=True)
+    source = create_standalone_source(db, spec=spec, uploader=owner)
     source_id = source.id
     db.commit()
     return build_source_detail(db, _reload_source(db, source_id), viewer=owner)
@@ -507,7 +500,7 @@ def _readable_source(db: Session, *, source_id: uuid.UUID, viewer: User | None) 
         .options(*SOURCE_RELATIONS)
         .filter(
             Source.id == source_id,
-            *public_sources_criteria(viewer, include_hidden=is_admin, include_superseded=True),
+            *public_sources_criteria(include_hidden=is_admin, include_superseded=True),
         )
         .first()
     )
@@ -525,9 +518,9 @@ def get_source_detail(
 
 
 def duplicate_source(db: Session, *, source_id: uuid.UUID, user: User) -> StandaloneSourceDetail:
-    """Create a standalone source ``user`` owns holding the content of the version ``source_id``
-    names, its file a new row on the same stored object. ``duplicated_from_source_id`` names the
-    head of the original.
+    """Create a source ``user`` owns holding the content of the version ``source_id`` names, its
+    file a new row on the same stored object. ``duplicated_from_source_id`` names the head of the
+    original.
 
     ``FOR SHARE`` holds the row duplicated until the commit, so a concurrent delete or file change
     sweeps after this write names the stored object, as :func:`uploads.spend_upload` does."""
@@ -541,7 +534,7 @@ def duplicate_source(db: Session, *, source_id: uuid.UUID, user: User) -> Standa
         raise StandaloneSourceNotFoundError("Source not found")
     if source.owner_id == user.id:
         raise SourceAlreadyOwnedError("This source is already yours.")
-    duplicate = duplicate_row(db, source, owner_id=user.id, is_standalone=True)
+    duplicate = duplicate_row(db, source, owner_id=user.id)
     db.flush()
     duplicate_id = duplicate.id
     db.commit()
@@ -556,6 +549,7 @@ def list_sources(
     q: str,
     capture_device: CaptureDevice | None,
     author: str | None,
+    is_draft: bool | None = None,
     limit: int,
     offset: int,
 ) -> StandaloneSourceListResponse:
@@ -569,11 +563,14 @@ def list_sources(
             Source.deleted_at.is_(None),
             Source.hidden_at.is_(None),
             Source.owner_id == viewer.id,
-            visible_source_predicate(viewer),
         ]
     else:
-        criteria = list(public_sources_criteria(viewer))
+        criteria = list(public_sources_criteria())
 
+    if is_draft is True:
+        criteria.append(Source.version_no == 0)
+    elif is_draft is False:
+        criteria.append(Source.version_no >= 1)
     if capture_device is not None:
         criteria.append(Source.capture_device == capture_device)
     if author:
@@ -617,7 +614,6 @@ def list_user_sources(
     db: Session,
     *,
     owner_id: uuid.UUID,
-    viewer: User | None,
     limit: int,
     cursor: tuple[datetime, uuid.UUID] | None,
 ) -> list[Source]:
@@ -625,7 +621,7 @@ def list_user_sources(
     query = (
         db.query(Source)
         .options(*SOURCE_RELATIONS)
-        .filter(Source.owner_id == owner_id, *public_sources_criteria(viewer))
+        .filter(Source.owner_id == owner_id, *public_sources_criteria())
     )
     if cursor is not None:
         query = query.filter(keyset_before((Source.created_at, Source.id), cursor))
@@ -682,7 +678,6 @@ def update_source(
     ).order_by(Event.id).all()
     source = _lock_owned_source(db, source_id=source_id, user=user)
     before = read_content(source)
-    was_public = is_public_source(db, source)
     fields = body.model_fields_set
 
     new_links = None
@@ -746,9 +741,9 @@ def update_source(
 
     if "is_graphic" in fields and body.is_graphic:
         set_graphic(db, source, True)
-    keep_cited_version(
-        db, source, before, was_public=was_public, actor_id=user.id, note=body.version_note
-    )
+    keep_cited_version(db, source, before, actor_id=user.id, note=body.version_note)
+    if source.version_no == 0:
+        source.version_no = 1
     if publish_ids:
         publish_citing_event_versions(
             db, [(source, publish_ids)], note=body.version_note, user_id=user.id

@@ -80,9 +80,8 @@ class SourceCreate(BaseModel):
     stored source of this event; ``source_id`` cites an existing visible source, whoever owns
     it. A block that changes the content of a source the event owner owns writes that source,
     and one that changes a source another analyst owns is refused. A source without either is
-    created, and a stored source the list leaves out is detached (and deleted if no other event
-    or case cites it and it is not standalone), except a withheld source when the caller is not
-    an admin, which stays cited.
+    created, and a stored source the list leaves out is detached (remaining in the owner's
+    sources), except a withheld source when the caller is not an admin, which stays cited.
 
     The file is one of ``upload_id`` (a staged file from ``POST /uploads``) and ``media_id``
     (a stored file of this event or of the source named by ``source_id``). Neither means no file
@@ -165,8 +164,10 @@ class SourceRead(BaseModel):
     media: MediaRead | None
     # Empty unless ``capture_device`` is ``satellite`` or ``aircraft``.
     warnings: list[SourceWarning]
-    # Moves on when a write changes the content of a public source.
+    # 0 for a machine-created draft source; counts up from 1 once validated or human-created.
     version_no: int
+    # Server-computed flag: true while ``version_no == 0``.
+    is_draft: bool
     # NULL on a head, which holds the latest version. Set on a superseded version, which no
     # write changes.
     head_id: uuid.UUID | None

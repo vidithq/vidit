@@ -55,8 +55,6 @@ from app.services.cases import sync_case_sources
 from app.services.events.lifecycle import credit_geolocator
 from app.services.events.queries import CREDIT_LOAD, SOURCE_LOAD, SOURCE_RELATIONS
 from app.services.events.sources import (
-    delete_orphan_sources,
-    is_public_source,
     keep_cited_version,
     keep_withheld,
     publish_floor_missing,
@@ -601,6 +599,11 @@ def import_osa_payload(
     created_source_ids: list[uuid.UUID] = []
     tag_cache: dict[str, Tag] = {}
     source_map: dict[str, Source] = {}
+    newly_created_sources: dict[uuid.UUID, Source] = {}
+    unreferenced_source_ids: set[uuid.UUID] = set()
+    geolocated_cited_source_ids: set[uuid.UUID] = set()
+    draft_cited_source_ids: set[uuid.UUID] = set()
+    case_cited_source_ids: set[uuid.UUID] = set()
     event_map: dict[str, Event] = {}
     dropped_objects: list[StoredObject] = []
 
@@ -622,23 +625,17 @@ def import_osa_payload(
                 src_id_str not in active_source_ids and src_id_str not in skipped_source_ids
             )
             before = None
-            was_public = False
             if existing_src is not None:
                 source = existing_src
                 before = read_content(source)
-                was_public = is_public_source(db, source)
                 sources_reused += 1
             else:
                 source = Source(
                     osa_id=src_uuid,
                     owner_id=current_user.id,
-                    is_standalone=is_unreferenced,
                 )
                 db.add(source)
                 sources_created += 1
-
-            if is_unreferenced:
-                source.is_standalone = True
 
             source.title = _trimmed(src_doc.get("title"), SOURCE_TITLE_MAX_LENGTH) or ""
             source.capture_device = src_doc.get("capture_device")
@@ -705,13 +702,17 @@ def import_osa_payload(
                     db,
                     source,
                     before,
-                    was_public=was_public,
                     actor_id=current_user.id,
                     moving_event_ids=snapshots.keys(),
                 )
+            else:
+                newly_created_sources[source.id] = source
             source_map[src_id_str] = source
-            if source.is_standalone:
+            if is_unreferenced:
+                unreferenced_source_ids.add(source.id)
                 created_source_ids.append(source.id)
+                if source.version_no == 0:
+                    source.version_no = 1
 
         # 2. Events
         now = datetime.now(UTC)
@@ -927,24 +928,19 @@ def import_osa_payload(
                 posted_id=lambda item: item[0],
                 keep=lambda es: (es.source_id, es.role),
             )
-            dropped_source_ids: list[uuid.UUID] = []
             with db.no_autoflush:
-                desired_source_ids = {source_id for source_id, _role in citations}
                 for es in list(geo.event_sources):
-                    if es.source_id not in desired_source_ids:
-                        dropped_source_ids.append(es.source_id)
-                        if es.source.media is not None:
-                            dropped_objects.extend(media_objects([es.source.media]))
                     geo.event_sources.remove(es)
             db.flush()
-            dropped_objects.extend(
-                delete_orphan_sources(db, dropped_source_ids, owner_id=current_user.id)
-            )
 
             for position, (source_id, role) in enumerate(citations):
                 db.add(
                     EventSource(event_id=geo.id, source_id=source_id, role=role, position=position)
                 )
+                if geo.status == STATUS_GEOLOCATED:
+                    geolocated_cited_source_ids.add(source_id)
+                elif geo.status == STATUS_DRAFT:
+                    draft_cited_source_ids.add(source_id)
 
             geo.updated_at = incoming_updated_at
             db.flush()
@@ -1016,19 +1012,37 @@ def import_osa_payload(
                     continue
                 ordered_case_source_ids.append(src.id)
                 exts_by_source_id[src.id] = extract_extensions(ref)
-            dropped_objects.extend(
-                sync_case_sources(
-                    db,
-                    case=case,
-                    source_ids=ordered_case_source_ids,
-                    viewer=current_user,
-                    extensions_by_source_id=exts_by_source_id,
-                )
+            sync_case_sources(
+                db,
+                case=case,
+                source_ids=ordered_case_source_ids,
+                viewer=current_user,
+                extensions_by_source_id=exts_by_source_id,
             )
+            case_cited_source_ids.update(ordered_case_source_ids)
 
             case.updated_at = incoming_updated_at
             db.flush()
             created_case_ids.append(case.id)
+
+        # New sources attached only to draft events start at v0; existing owned v0 sources cited
+        # by a geolocated event in this import advance to v1.
+        for src_id, src in newly_created_sources.items():
+            if (
+                src_id in draft_cited_source_ids
+                and src_id not in geolocated_cited_source_ids
+                and src_id not in case_cited_source_ids
+                and src_id not in unreferenced_source_ids
+            ):
+                src.version_no = 0
+        for src in source_map.values():
+            if (
+                src.id in geolocated_cited_source_ids
+                and src.owner_id == current_user.id
+                and src.head_id is None
+                and src.version_no == 0
+            ):
+                src.version_no = 1
 
         db.commit()
     except IntegrityError as exc:

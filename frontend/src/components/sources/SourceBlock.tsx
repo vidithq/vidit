@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { FilePen } from "lucide-react";
 
 import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { RECORD_SECTIONS } from "@/components/records/SectionHeader";
@@ -124,14 +125,29 @@ export function SourceBlock({
       {children}
     </>
   );
+  const draftPill =
+    source.is_draft && !source.head_id ? (
+      <Pill tone="accent" icon={<FilePen size={11} />}>
+        Draft
+      </Pill>
+    ) : null;
   if (compact) {
+    const compactActions =
+      draftPill || actions ? (
+        <>
+          {draftPill}
+          {actions}
+        </>
+      ) : null;
     return (
       <section
         aria-label={name}
         className={cn(LIST_TILE, "relative space-y-2 text-sm", resolvedHref && TAPPABLE_HOVER)}
       >
         {cover}
-        {!hideHeader && <SourceHeader as="h4" name={heading} subtitle={subtitle} />}
+        {!hideHeader && (
+          <SourceHeader as="h4" name={heading} subtitle={subtitle} actions={compactActions} />
+        )}
         {file}
         {rows}
       </section>
@@ -149,8 +165,9 @@ export function SourceBlock({
     />
   ) : null;
   const headerActions =
-    exportAction || actions ? (
+    draftPill || exportAction || actions ? (
       <>
+        {draftPill}
         {exportAction}
         {actions}
       </>
@@ -175,7 +192,13 @@ export function sourceVersionPills(source: Source): ReactNode {
   if (!source.head_id || source.current_version_no === null) return null;
   return (
     <>
-      <Pill tone="neutral">Version {source.version_no}</Pill>
+      {source.version_no === 0 ? (
+        <Pill tone="accent" icon={<FilePen size={11} />}>
+          Draft
+        </Pill>
+      ) : (
+        <Pill tone="neutral">Version {source.version_no}</Pill>
+      )}
       <Link href={sourceHref(source.head_id)} className="inline-flex rounded-full">
         <Pill tone="warning">Version {source.current_version_no} is current</Pill>
       </Link>

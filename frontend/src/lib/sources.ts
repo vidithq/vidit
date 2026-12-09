@@ -921,6 +921,7 @@ export function listSources(
     scope?: "mine" | "public";
     captureDevice?: string;
     author?: string;
+    isDraft?: boolean;
     limit?: number;
     offset?: number;
   } = {},
@@ -931,6 +932,7 @@ export function listSources(
   if (params.scope) qs.set("scope", params.scope);
   if (params.captureDevice) qs.set("capture_device", params.captureDevice);
   if (params.author) qs.set("author", params.author);
+  if (params.isDraft !== undefined) qs.set("is_draft", String(params.isDraft));
   if (params.limit !== undefined) qs.set("limit", String(params.limit));
   if (params.offset !== undefined) qs.set("offset", String(params.offset));
   const query = qs.toString();
@@ -1000,9 +1002,9 @@ export function sourceVersioned(
   const idOf = new Map(source.versions.map((version) => [version.version_no, version.id]));
   return {
     latest: stored[0],
-    first: 1,
+    first: stored.includes(0) ? 0 : 1,
     stored,
-    label: (number) => `v${number}`,
+    label: (number) => (number === 0 ? "Draft" : `v${number}`),
     href: (number) => sourceHref(idOf.get(number) ?? ""),
     historyHref: sourceHistoryHref(source.head_id ?? source.id),
   };

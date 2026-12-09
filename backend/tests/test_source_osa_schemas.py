@@ -85,7 +85,10 @@ def test_model_constraints_exist_for_shared_sources_and_osa_columns():
         "ck_sources_capture_device_valid",
         "ck_sources_site_capture",
         "ck_sources_site_fields",
+        "ck_sources_version_no_nonnegative",
+        "ck_sources_head_fields",
     } <= source_checks
+    assert "ck_sources_site_not_standalone" not in source_checks
     assert "ck_sources_one_owner" not in source_checks
     assert "ck_sources_publisher_name" not in source_checks
     assert "ck_sources_origin_tool" not in source_checks

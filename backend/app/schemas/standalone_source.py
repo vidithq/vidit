@@ -88,6 +88,7 @@ class SourceMatchRead(BaseModel):
     capture_device: CaptureDevice | None = None
     is_graphic: bool = False
     media: MediaRead | None = None
+    is_draft: bool = False
     created_at: datetime
     match_reason: str
     event_citation_count: int
@@ -98,7 +99,6 @@ class StandaloneSourceListItem(SourceRead):
     """One non-site source in a catalogue, profile, or search listing."""
 
     owner: AuthorRef
-    is_standalone: bool
     duplicated_from_source_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
@@ -163,9 +163,8 @@ class StandaloneSourceDetail(StandaloneSourceListItem):
     cited_cases: list[CaseRead]
     # Every version of the source, newest first.
     versions: list[SourceVersionRead]
-    # The version a write to the content creates: ``version_no`` + 1 while the source is
-    # standalone, an event with a public status cites one of its versions, or a published event
-    # cites the head, else ``version_no``.
+    # The version a content save creates: 1 for a draft source, ``version_no`` + 1 for a
+    # validated source.
     next_version_no: int
     # Empty unless the reader can edit the source.
     citing_events: list[CitingEventRead]

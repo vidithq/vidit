@@ -1382,3 +1382,44 @@ def test_deleting_one_sibling_keeps_the_source_and_file_the_other_cites(
     admin.hard_delete_event(db, actor_id=admin_user.id, event_id=second)
     if erasure == "hard":
         assert stored_keys() == set()
+
+
+def test_detection_creates_v0_sources_and_reimport_never_deletes_v1_sources(db, owner):
+    _persist(
+        db,
+        owner=owner,
+        detections=[_detection(source_url="https://t.me/v0check/1", media=[_img()])],
+        fetch_media=_image_fetcher,
+    )
+    row = db.query(Event).filter(Event.owner_id == owner.id).one()
+    [source] = row.sources
+    assert source.version_no == 0
+    v0_id = source.id
+
+    # Re-import replaces an unused v0 source and deletes the replaced v0 head.
+    _persist(
+        db,
+        owner=owner,
+        detections=[_detection(source_url="https://t.me/v0check/2", media=[_img()])],
+        fetch_media=_image_fetcher,
+    )
+    db.expire_all()
+    assert db.get(Source, v0_id) is None
+    row = db.query(Event).filter(Event.owner_id == owner.id).one()
+    [replacement] = row.sources
+    assert replacement.version_no == 0
+    validated_id = replacement.id
+
+    # Once the analyst validates the source to v1, a subsequent re-import does not delete it.
+    replacement.version_no = 1
+    db.commit()
+    _persist(
+        db,
+        owner=owner,
+        detections=[_detection(source_url="https://t.me/v0check/3", media=[_img()])],
+        fetch_media=_image_fetcher,
+    )
+    db.expire_all()
+    kept = db.get(Source, validated_id)
+    assert kept is not None
+    assert kept.version_no == 1

@@ -200,15 +200,24 @@ export function StandaloneSourceForm({
   };
 
   const busy = save.loading || remove.loading;
+  const isDraft = mode === "edit" && Boolean(initial?.is_draft);
   const graphicOnly =
     initial !== undefined &&
     draft.isGraphic !== initial.is_graphic &&
     !sourceContentChanged(initial, draft);
   const nextVersion =
-    mode === "edit" && initial && initial.next_version_no !== initial.version_no && !graphicOnly
+    mode === "edit" &&
+    initial &&
+    !isDraft &&
+    initial.next_version_no !== initial.version_no &&
+    !graphicOnly
       ? initial.next_version_no
       : null;
-  const publishLabel = nextVersion ? `Publish version ${nextVersion}` : "Publish changes";
+  const publishLabel = isDraft
+    ? "Publish source"
+    : nextVersion
+      ? `Publish version ${nextVersion}`
+      : "Publish changes";
   const asksNote = nextVersion !== null && changed && !asksEvents;
   const publishAction = usePublishAction({ check, write: () => void save.run(), ask: asksNote });
 

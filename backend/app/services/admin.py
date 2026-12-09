@@ -47,7 +47,6 @@ from app.schemas.admin import (
 )
 from app.services import api_tokens, geolocator_credit, organizations
 from app.services.audit import log_admin_event
-from app.services.cases import owned_case_source_cleanup_targets
 from app.services.events.sources import delete_orphan_sources, hand_over_citations
 from app.services.evidence_intake import (
     StoredObject,
@@ -72,7 +71,8 @@ _EVENT_CLEANUP_LOADS = (
 def _purge_events(
     db: Session, events: list[Event], *, keep_sources: bool = False
 ) -> list[StoredObject]:
-    """Collect stored objects of ``events``, delete the events, flush, and purge their sources."""
+    """Collect stored objects of ``events``, delete the events, flush, and purge unused owned
+    sources unless ``keep_sources`` is true."""
     objects: list[StoredObject] = []
     source_ids: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     for geo in events:
@@ -81,12 +81,11 @@ def _purge_events(
     for geo in events:
         db.delete(geo)
     db.flush()
-    for owner_id, ids in source_ids.items():
-        objects.extend(
-            delete_orphan_sources(
-                db, ids, owner_id=owner_id, preserve_case_links=False, keep_owned=keep_sources
+    if not keep_sources:
+        for owner_id, ids in source_ids.items():
+            objects.extend(
+                delete_orphan_sources(db, ids, owner_id=owner_id, preserve_case_links=False)
             )
-        )
     return objects
 
 
@@ -382,8 +381,6 @@ def hard_delete_user(
         upload_object(upload) for upload in db.query(Upload).filter(Upload.uploader_id == user.id)
     ]
     objects.extend(owned_site_objects(db, user.id))
-    case_source_ids, case_source_objects = owned_case_source_cleanup_targets(db, user.id)
-    objects.extend(case_source_objects)
     avatar_key = avatar_key_of(user.avatar_url)
 
     objects.extend(_purge_events(db, deleted_events))
@@ -412,7 +409,6 @@ def hard_delete_user(
     )
     db.delete(user)
     db.flush()
-    objects.extend(delete_orphan_sources(db, case_source_ids, owner_id=user_id))
 
     log_admin_event(db, actor_id=actor_id, action=ACTION_USER_HARD_DELETED, target=target)
     db.commit()

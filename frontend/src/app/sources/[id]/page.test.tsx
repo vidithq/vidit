@@ -43,7 +43,6 @@ function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSour
       },
     }),
     owner: { id: ANA.id, username: ANA.username, avatar_url: null },
-    is_standalone: true,
     duplicated_from_source_id: null,
     created_at: "2026-05-09T08:00:00Z",
     updated_at: "2026-05-09T08:00:00Z",
@@ -384,5 +383,49 @@ describe("SourcePage", () => {
       expect(screen.queryByRole("button", { name: /^(Withhold|Restore) the source$/ })).toBeNull();
       unmount();
     }
+  });
+
+  it("shows a Draft pill and omits the version selector on a v0 draft source", () => {
+    useAuth.mockReturnValue(signedInAs(ANA.username, { id: ANA.id }));
+    useApiResource.mockReturnValue({
+      data: detail({
+        version_no: 0,
+        is_draft: true,
+        next_version_no: 1,
+        versions: [
+          { id: "src-1", version_no: 0, updated_at: "2026-05-09T08:00:00Z", note: null, event_citation_count: 1 },
+        ],
+      }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    expect(screen.getByText("Draft")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /choose a version/ })).toBeNull();
+  });
+
+  it("shows the draft banner on a superseded v0 version", () => {
+    useAuth.mockReturnValue(signedOut());
+    useApiResource.mockReturnValue({
+      data: detail({
+        id: "src-v0",
+        head_id: "src-head",
+        version_no: 0,
+        is_draft: true,
+        current_version_no: 1,
+        versions: [
+          { id: "src-head", version_no: 1, updated_at: "2026-06-02T08:00:00Z", note: null, event_citation_count: 0 },
+          { id: "src-v0", version_no: 0, updated_at: "2026-05-09T08:00:00Z", note: null, event_citation_count: 1 },
+        ],
+      }),
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<SourcePage />);
+
+    expect(screen.getByText(/The draft this source was published from, imported by/)).toBeInTheDocument();
   });
 });

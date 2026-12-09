@@ -1,6 +1,7 @@
 import type { Conflict, EventStatus, Media, Tag } from "@/types";
 import type { ActiveFilter } from "./ActiveFilterPills";
 import { accountName } from "@/lib/accounts";
+import { SOURCE_STATUSES } from "@/lib/api-constants";
 import { EVENT_STATUS_META } from "@/lib/eventMeta";
 import { formatDate } from "@/lib/format";
 import type { Option } from "@/components/ui/OptionSearch";
@@ -36,6 +37,11 @@ const MEDIA_LABELS: Record<Media["kind"], string> = {
   video: "Video",
 };
 
+const SOURCE_STATUS_LABELS: Record<(typeof SOURCE_STATUSES)[number], string> = {
+  draft: "Draft",
+  published: "Published",
+};
+
 function showLabel(value: string): string {
   if (isStatus(value)) return EVENT_STATUS_META[value as EventStatus].label;
   const kind = SHOW_KINDS.find((k) => k === value);
@@ -62,6 +68,8 @@ export function dimensionOptions(
       return [...vocabulary.tags]
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((t) => ({ value: t.name, label: t.name }));
+    case "sourceStatus":
+      return SOURCE_STATUSES.map((value) => ({ value, label: SOURCE_STATUS_LABELS[value] }));
     case "captureDevice":
       return [...CAPTURE_DEVICE_OPTIONS];
     case "role":

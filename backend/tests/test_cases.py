@@ -1765,9 +1765,8 @@ def test_case_sources_attach_order_create_and_detach(db, owner, stranger):
     assert db.query(CaseSource).filter(CaseSource.case_id == case.id).count() == 1
 
 
-def test_shared_source_survives_event_detach_and_cleans_up_on_case_detach_or_delete(db, owner):
-    """A source linked to both an event and a case survives event deletion, then is removed when
-    its last case link goes."""
+def test_shared_source_survives_event_detach_and_case_delete(db, owner):
+    """A source linked to an event and a case survives event detach and case deletion."""
     from app.services.events.sources import delete_orphan_sources
 
     event = _make_event(db, author=owner, occurred_date=date(2026, 5, 1))
@@ -1795,10 +1794,10 @@ def test_shared_source_survives_event_detach_and_cleans_up_on_case_detach_or_del
     db.expire_all()
     assert db.query(Source).filter(Source.id == shared_source_id).first() is not None
 
-    # Now delete the case: the source has no remaining event, site, or case links, so it is cleaned up.
+    # Deleting the case does not silently delete the source.
     assert client.delete(f"/api/v1/cases/{case_id}", headers=headers).status_code == 204
     db.expire_all()
-    assert db.query(Source).filter(Source.id == shared_source_id).first() is None
+    assert db.query(Source).filter(Source.id == shared_source_id).first() is not None
 
 
 def test_deleting_case_preserves_source_still_linked_to_event(db, owner):
@@ -1823,10 +1822,10 @@ def test_deleting_case_preserves_source_still_linked_to_event(db, owner):
     assert db.query(Source).filter(Source.id == shared_source_id).first() is not None
 
 
-def test_case_detail_and_osa_filter_out_moderated_event_and_site_sources(
+def test_case_detail_and_osa_filter_out_moderated_sources_and_site_sources(
     db, owner, stranger, admin_user
 ):
-    """Moderating or soft-deleting an originating event, or hiding a site or removing its source,
+    """Moderating or soft-deleting a source, or hiding a site or removing its source,
     immediately removes that CaseSource from CaseDetail, profile counts, and OSA exports."""
     import io
 
@@ -1865,7 +1864,7 @@ def test_case_detail_and_osa_filter_out_moderated_event_and_site_sources(
             zone=from_shape(zone, srid=4326),
         )
     )
-    standalone_src = Source(title="Case standalone lead")
+    standalone_src = Source(owner_id=owner.id, title="Case standalone lead")
     standalone_src.links = [SourceLink(url="https://example.com/standalone-lead")]
     db.add(standalone_src)
     db.flush()
@@ -1894,8 +1893,10 @@ def test_case_detail_and_osa_filter_out_moderated_event_and_site_sources(
         str(standalone_src_id),
     ]
 
-    # Hide the originating event: event source drops out for anonymous and owner, stays for admin.
-    event.hidden_at = datetime.now(UTC)
+    # Hide the source itself: it drops out for anonymous and owner, stays for admin until soft-deleted.
+    event_src = db.get(Source, event_src_id)
+    assert event_src is not None
+    event_src.hidden_at = datetime.now(UTC)
     db.commit()
 
     anon_detail = client.get(f"/api/v1/cases/{case.id}").json()
@@ -1923,7 +1924,7 @@ def test_case_detail_and_osa_filter_out_moderated_event_and_site_sources(
     osa_zip_doc = osa.read_package(io.BytesIO(osa_zip_resp.content))
     assert str(event_src_id) not in {s["id"] for s in osa_zip_doc["sources"]}
 
-    # Standalone source endpoint also refuses the moderated event source despite CaseSource link.
+    # Standalone source endpoint also refuses the moderated source despite CaseSource link.
     assert client.get(f"/api/v1/sources/{event_src_id}/osa").status_code == 404
     assert (
         client.get(
@@ -1933,13 +1934,13 @@ def test_case_detail_and_osa_filter_out_moderated_event_and_site_sources(
     )
     client.cookies.clear()
 
-    # Admin still sees withheld event source on the case, until soft-deleted.
+    # Admin still sees withheld source on the case, until soft-deleted.
     admin_detail = client.get(
         f"/api/v1/cases/{case.id}", headers=login_as(client, admin_user)
     ).json()
     assert str(event_src_id) in {s["id"] for s in admin_detail["sources"]}
 
-    event.deleted_at = datetime.now(UTC)
+    event_src.deleted_at = datetime.now(UTC)
     db.commit()
     admin_after_delete = client.get(
         f"/api/v1/cases/{case.id}", headers=login_as(client, admin_user)
@@ -2289,11 +2290,9 @@ def test_case_create_and_patch_enforce_single_owner_source_reuse(db, owner, stra
     own_src_id = own_src.json()["id"]
     client.cookies.clear()
 
-    # Private draft event source and site source cannot be attached.
-    private_ev = _make_event(
-        db, author=stranger, occurred_date=date(2026, 5, 1), status=STATUS_DRAFT
-    )
-    private_src_id = private_ev.sources[0].id
+    # Draft event sources are public and attachable; site sources and hidden sources cannot be attached.
+    draft_ev = _make_event(db, author=stranger, occurred_date=date(2026, 5, 1), status=STATUS_DRAFT)
+    draft_src_id = draft_ev.sources[0].id
     site = Site(owner_id=owner.id, name="Airfield", kind="airbase")
     db.add(site)
     db.flush()
@@ -2311,7 +2310,6 @@ def test_case_create_and_patch_enforce_single_owner_source_reuse(db, owner, stra
     db.add(SiteContour(site_id=site.id, source_id=site_src.id, zone=from_shape(sq, srid=4326)))
     hidden_src = Source(
         owner_id=stranger.id,
-        is_standalone=True,
         hidden_at=datetime.now(UTC),
         title="Hidden",
         links=[SourceLink(url="https://example.com/hidden")],
@@ -2320,7 +2318,7 @@ def test_case_create_and_patch_enforce_single_owner_source_reuse(db, owner, stra
     db.commit()
 
     owner_headers = login_as(client, owner)
-    for bad_id in (private_src_id, site_src.id, hidden_src.id):
+    for bad_id in (site_src.id, hidden_src.id):
         refused = client.post(
             "/api/v1/cases",
             json={
@@ -2332,6 +2330,19 @@ def test_case_create_and_patch_enforce_single_owner_source_reuse(db, owner, stra
         )
         assert refused.status_code == 400
         assert refused.json()["detail"]["code"] == "source_not_found"
+
+    # Another analyst's v0 draft source can be attached to a case.
+    draft_case = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Draft source case",
+            "description": _description("Attaches a public v0 source."),
+            "source_ids": [str(draft_src_id)],
+        },
+        headers=owner_headers,
+    )
+    assert draft_case.status_code == 201, draft_case.text
+    assert draft_case.json()["sources"][0]["is_draft"] is True
 
     # Create case with own source + stranger's source.
     created = client.post(

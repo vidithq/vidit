@@ -204,6 +204,9 @@ ROLE_VALUES = frozenset(get_args(SourceRole))
 # Accepted ``status`` filter values (the ``Event.status`` domain); a typo returns 422.
 STATUSES = frozenset({STATUS_DRAFT, STATUS_GEOLOCATED, STATUS_CLOSED})
 
+# Accepted ``source_status`` filter values on search; a typo returns 422.
+SOURCE_STATUSES = frozenset({"draft", "published"})
+
 
 def owner_username_matches(author: str) -> ColumnElement[bool]:
     """The ``?author=`` predicate on a joined :class:`User` row.
@@ -249,6 +252,10 @@ def validate_source_filters(capture_device: list[str] | None, role: list[str] | 
 
 def validate_status_filter(status: list[str] | None) -> None:
     _check_domain("status", status, STATUSES)
+
+
+def validate_source_status_filter(source_status: list[str] | None) -> None:
+    _check_domain("source_status", source_status, SOURCE_STATUSES)
 
 
 def parse_bbox(bbox: str) -> tuple[float, float, float, float]:
@@ -411,6 +418,7 @@ class EventFilters:
     empty query)."""
 
     status: list[str] | None = None
+    source_status: list[str] | None = None
     conflict: list[str] | None = None
     capture_device: list[str] | None = None
     role: list[str] | None = None
@@ -504,6 +512,7 @@ class EventFilters:
         """
         validate_media_types(self.media)
         validate_status_filter(self.status)
+        validate_source_status_filter(self.source_status)
         validate_source_filters(self.capture_device, self.role)
         for field in ("author", "approved_by", "approved_by_org"):
             value = getattr(self, field)

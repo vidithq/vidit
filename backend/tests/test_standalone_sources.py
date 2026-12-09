@@ -77,7 +77,9 @@ def test_create_read_update_delete_standalone_source(db, make_user, make_tag):
         upload_id=upload["id"],
     )
     src_id = created["id"]
-    assert created["is_standalone"] is True
+    assert "is_standalone" not in created
+    assert created["version_no"] == 1
+    assert created["is_draft"] is False
     assert created["owner"]["username"] == alice.username
     assert created["can_edit"] is True
     assert created["can_delete"] is True
@@ -156,7 +158,7 @@ def test_create_read_update_delete_standalone_source(db, make_user, make_tag):
     assert not stored_path(old_key).exists()
 
 
-def test_cited_source_cannot_be_deleted_and_orphan_sweep_keeps_standalone(db, make_user):
+def test_cited_source_cannot_be_deleted_and_draft_only_sweep_keeps_v1(db, make_user):
     alice = make_user("citealice")
     created = _create_source(
         alice,
@@ -165,8 +167,8 @@ def test_cited_source_cannot_be_deleted_and_orphan_sweep_keeps_standalone(db, ma
     )
     src_uuid = uuid.UUID(created["id"])
 
-    # Standalone source survives delete_orphan_sources even with zero links.
-    delete_orphan_sources(db, [src_uuid], owner_id=alice.id)
+    # Validated v1+ sources survive draft_only orphan sweeps even with zero links.
+    delete_orphan_sources(db, [src_uuid], owner_id=alice.id, draft_only=True)
     db.commit()
     assert db.get(Source, src_uuid) is not None
 
@@ -420,23 +422,51 @@ def test_search_sources_by_title_url_and_filters(db, make_user, make_tag):
         capture_device="smartphone",
         links=[{"url": f"https://example.com/{token}/20"}],
     )
-    # Source on a private detected event stays out of public search.
+    # Draft event source (v0) is public and included by default in search.
     det = make_event(
         db,
         author=alice,
-        title="Private detection",
+        title="Draft detection",
         status=STATUS_DRAFT,
-        source_url=f"https://t.me/{token}/private",
+        source_url=f"https://t.me/{token}/draft",
     )
     det_src = det.event_sources[0].source
-    det_src.title = f"Private {token}"
+    det_src.title = f"Draft {token}"
     db.commit()
+    det_src_id = str(det_src.id)
 
-    # Title FTS + highlight + URL substring + filters.
+    # Title FTS + highlight + URL substring + filters (drafts included by default).
     by_title = client.get("/api/v1/search", params={"q": token, "type": "source"}).json()
-    assert {h["id"] for h in by_title["hits"]} == {mine["id"], theirs["id"]}
+    assert {h["id"] for h in by_title["hits"]} == {mine["id"], theirs["id"], det_src_id}
     mine_hit = next(h for h in by_title["hits"] if h["id"] == mine["id"])
+    det_hit = next(h for h in by_title["hits"] if h["id"] == det_src_id)
     assert f"{HIGHLIGHT_START}{token}{HIGHLIGHT_STOP}" in mine_hit["title_highlight"]
+    assert mine_hit["is_draft"] is False
+    assert det_hit["is_draft"] is True
+
+    # source_status filter isolates drafts or published sources.
+    only_drafts = client.get(
+        "/api/v1/search", params={"q": token, "type": "source", "source_status": "draft"}
+    ).json()
+    assert [h["id"] for h in only_drafts["hits"]] == [det_src_id]
+    only_published = client.get(
+        "/api/v1/search", params={"q": token, "type": "source", "source_status": "published"}
+    ).json()
+    assert {h["id"] for h in only_published["hits"]} == {mine["id"], theirs["id"]}
+    bad_status = client.get("/api/v1/search", params={"q": token, "source_status": "unknown"})
+    assert bad_status.status_code == 422
+
+    # GET /sources supports is_draft filter (all by default).
+    listed_all = client.get("/api/v1/sources", params={"q": token}).json()["items"]
+    assert {item["id"] for item in listed_all} == {mine["id"], theirs["id"], det_src_id}
+    listed_draft = client.get("/api/v1/sources", params={"q": token, "is_draft": "true"}).json()[
+        "items"
+    ]
+    assert [item["id"] for item in listed_draft] == [det_src_id]
+    listed_pub = client.get("/api/v1/sources", params={"q": token, "is_draft": "false"}).json()[
+        "items"
+    ]
+    assert {item["id"] for item in listed_pub} == {mine["id"], theirs["id"]}
 
     by_url = client.get("/api/v1/search", params={"q": f"t.me/{token}/10", "type": "source"}).json()
     assert [h["id"] for h in by_url["hits"]] == [mine["id"]]
@@ -618,7 +648,7 @@ def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
         assert pinned["title"] == "Alice drone clip"
         assert pinned["media"]["storage_url"] == alice_media_url
     db.expire_all()
-    assert db.get(Source, uuid.UUID(alice_src_id)).is_standalone is True
+    assert db.get(Source, uuid.UUID(alice_src_id)).version_no == 2
     assert db.query(Source).filter(Source.duplicated_from_source_id.isnot(None)).count() == 0
 
     # 4) Another analyst attaching alice_src cites the same row.
@@ -842,25 +872,24 @@ def test_event_source_reuse_rejections_and_visibility(db, make_user, conflict):
     assert error_code(bad_media) == "source_media_not_found"
     client.cookies.clear()
 
-    # Private draft source, hidden source, deleted source, and site source all rejected.
+    # Draft v0 source is public and attachable by another analyst; hidden, deleted, and site sources are rejected.
     det = make_event(
         db,
         author=alice,
-        title="Private draft",
+        title="Public draft",
         status=STATUS_DRAFT,
-        source_url="https://t.me/rej/private",
+        source_url="https://t.me/rej/draft",
+        with_media=True,
     )
-    private_src_id = det.event_sources[0].source_id
+    draft_src_id = det.event_sources[0].source_id
     hidden_src = Source(
         owner_id=alice.id,
-        is_standalone=True,
         hidden_at=datetime.now(UTC),
         title="Hidden",
         links=[SourceLink(url="https://t.me/rej/hidden")],
     )
     deleted_src = Source(
         owner_id=alice.id,
-        is_standalone=True,
         deleted_at=datetime.now(UTC),
         title="Deleted",
         links=[SourceLink(url="https://t.me/rej/deleted")],
@@ -884,7 +913,7 @@ def test_event_source_reuse_rejections_and_visibility(db, make_user, conflict):
 
     bob_headers = login_as(client, bob)
     bob_proof = staged_proof(bob)
-    for bad_id in (private_src_id, hidden_src.id, deleted_src.id, site_src.id):
+    for bad_id in (hidden_src.id, deleted_src.id, site_src.id):
         resp = client.post(
             "/api/v1/events",
             json=_event_body(
@@ -900,6 +929,25 @@ def test_event_source_reuse_rejections_and_visibility(db, make_user, conflict):
         )
         assert resp.status_code == 400
         assert error_code(resp) == "source_not_found"
+
+    # Bob can attach Alice's v0 draft source to a geolocated event.
+    attached = client.post(
+        "/api/v1/events",
+        json=_event_body(
+            conflict,
+            "Attaches draft source",
+            48.5,
+            37.8,
+            "2026-06-01",
+            [{"source_id": str(draft_src_id), "role": "direct"}],
+            proof=bob_proof,
+        ),
+        headers=bob_headers,
+    )
+    assert attached.status_code == 201, attached.text
+    assert attached.json()["sources"][0]["id"] == str(draft_src_id)
+    assert attached.json()["sources"][0]["version_no"] == 0
+    assert attached.json()["sources"][0]["is_draft"] is True
     client.cookies.clear()
 
 

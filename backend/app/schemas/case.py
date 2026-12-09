@@ -112,6 +112,7 @@ class EventFilterSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: list[str] | None = None
+    source_status: list[str] | None = None
     conflict: list[str] | None = None
     capture_device: list[str] | None = None
     role: list[str] | None = None

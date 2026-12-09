@@ -69,6 +69,10 @@ def list_sources(
     q: str = Query("", max_length=200),
     capture_device: CaptureDevice | None = Query(None),
     author: str | None = Query(None, pattern=r"^$|" + USERNAME_PATTERN),
+    is_draft: bool | None = Query(
+        None,
+        description="Filter by draft state (true: v0 drafts only, false: published v1+ sources only, omitted: all)",
+    ),
     limit: int = Query(20, ge=1, le=50),
     offset: int = Query(0, ge=0),
 ) -> StandaloneSourceListResponse:
@@ -80,6 +84,7 @@ def list_sources(
         q=q,
         capture_device=capture_device,
         author=author or None,
+        is_draft=is_draft,
         limit=limit,
         offset=offset,
     )

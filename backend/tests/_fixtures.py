@@ -200,6 +200,12 @@ def make_event(
         )
         if sources is None:
             event_sources: list[EventSource] = []
+            source_version_no = (
+                0
+                if status == STATUS_DRAFT
+                or (status == STATUS_CLOSED and before_closed_status == STATUS_DRAFT)
+                else 1
+            )
             if source_url is not None or with_media:
                 event_sources.append(
                     EventSource(
@@ -207,6 +213,7 @@ def make_event(
                         position=0,
                         source=Source(
                             owner_id=author.id,
+                            version_no=source_version_no,
                             capture_device=capture_device,
                             is_graphic=is_graphic,
                             created_at=now,
@@ -232,6 +239,7 @@ def make_event(
                         position=len(event_sources),
                         source=Source(
                             owner_id=author.id,
+                            version_no=source_version_no,
                             capture_device=None,
                             created_at=now + timedelta(microseconds=offset),
                             links=[SourceLink(url=url)],

@@ -4267,6 +4267,8 @@ export interface components {
             occurred_date_to?: string | null;
             /** Role */
             role?: string[] | null;
+            /** Source Status */
+            source_status?: string[] | null;
             /** Status */
             status?: string[] | null;
             /** Submitted From */
@@ -5591,10 +5593,10 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Draft */
+            is_draft: boolean;
             /** Is Graphic */
             is_graphic: boolean;
-            /** Is Standalone */
-            is_standalone: boolean;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
@@ -6021,6 +6023,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Draft */
+            is_draft: boolean;
             /** Is Graphic */
             is_graphic: boolean;
             /** Links */
@@ -6066,6 +6070,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Draft */
+            is_draft: boolean;
             /** Is Graphic */
             is_graphic: boolean;
             /** Links */
@@ -6229,9 +6235,8 @@ export interface components {
          *     stored source of this event; ``source_id`` cites an existing visible source, whoever owns
          *     it. A block that changes the content of a source the event owner owns writes that source,
          *     and one that changes a source another analyst owns is refused. A source without either is
-         *     created, and a stored source the list leaves out is detached (and deleted if no other event
-         *     or case cites it and it is not standalone), except a withheld source when the caller is not
-         *     an admin, which stays cited.
+         *     created, and a stored source the list leaves out is detached (remaining in the owner's
+         *     sources), except a withheld source when the caller is not an admin, which stays cited.
          *
          *     The file is one of ``upload_id`` (a staged file from ``POST /uploads``) and ``media_id``
          *     (a stored file of this event or of the source named by ``source_id``). Neither means no file
@@ -6333,6 +6338,11 @@ export interface components {
              */
             id: string;
             /**
+             * Is Draft
+             * @default false
+             */
+            is_draft: boolean;
+            /**
              * Is Graphic
              * @default false
              */
@@ -6386,6 +6396,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Draft */
+            is_draft: boolean;
             /** Is Graphic */
             is_graphic: boolean;
             /** Links */
@@ -6571,10 +6583,10 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Draft */
+            is_draft: boolean;
             /** Is Graphic */
             is_graphic: boolean;
-            /** Is Standalone */
-            is_standalone: boolean;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
@@ -6631,10 +6643,10 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Draft */
+            is_draft: boolean;
             /** Is Graphic */
             is_graphic: boolean;
-            /** Is Standalone */
-            is_standalone: boolean;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
             media: components["schemas"]["MediaRead"] | null;
@@ -10906,6 +10918,8 @@ export interface operations {
                 q?: string;
                 /** @description Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'. Omitted, every type */
                 type?: string[] | null;
+                /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
+                source_status?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
                 capture_device?: string[] | null;
@@ -10990,6 +11004,8 @@ export interface operations {
                 q?: string;
                 /** @description Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'. Omitted, every type */
                 type?: string[] | null;
+                /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
+                source_status?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
                 capture_device?: string[] | null;
@@ -11044,6 +11060,8 @@ export interface operations {
                 q?: string;
                 /** @description Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'. Omitted, every type */
                 type?: string[] | null;
+                /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
+                source_status?: string[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
                 capture_device?: string[] | null;
@@ -11446,6 +11464,8 @@ export interface operations {
                 q?: string;
                 capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
                 author?: string | null;
+                /** @description Filter by draft state (true: v0 drafts only, false: published v1+ sources only, omitted: all) */
+                is_draft?: boolean | null;
                 limit?: number;
                 offset?: number;
             };

@@ -277,6 +277,7 @@ def test_export_case_with_events_and_uncited_sources_and_empty_case(db, regular_
     event_id = uuid.UUID(created["id"])
 
     uncited_src = Source(
+        owner_id=regular_user.id,
         title="Satellite lead",
         capture_device="satellite",
         osa_extensions={"azimut:lead": True},
@@ -385,7 +386,11 @@ def test_import_osa_zip_round_trip_with_bearer_and_conflict_rules(
     )
     src_row.osa_extensions = build_osa_extensions({"azimut:src": "orig"}, rich_source_passive())
 
-    uncited = Source(title="Extra lead", osa_extensions={"azimut:extra": 1})
+    uncited = Source(
+        owner_id=regular_user.id,
+        title="Extra lead",
+        osa_extensions={"azimut:extra": 1},
+    )
     uncited.links = [SourceLink(url="https://example.com/extra-lead")]
     db.add(uncited)
     db.flush()
@@ -799,11 +804,26 @@ def test_export_standalone_source_json_zip_visibility_and_unexportable(
     assert pkg_doc["events"] == []
     assert len(pkg_doc["sources"]) == 1
 
-    # Source attached only to a private detected event is hidden from anonymous and strangers,
-    # readable by its owner and admins.
+    # Draft v0 source exports publicly for anonymous readers, strangers, owner, and admins.
     detected = make_event(db, author=regular_user, status=STATUS_DRAFT)
     detected_src_id = detected.event_sources[0].source_id
 
+    anon_draft = client.get(f"/api/v1/sources/{detected_src_id}/osa")
+    assert anon_draft.status_code == 200, anon_draft.text
+    osa.validate(anon_draft.json())
+    assert anon_draft.json()["sources"][0]["vidit:version_no"] == 0
+    assert (
+        client.get(
+            f"/api/v1/sources/{detected_src_id}/osa",
+            headers=login_as(client, second_user),
+        ).status_code
+        == 200
+    )
+    client.cookies.clear()
+
+    # Withholding the source hides it from anonymous, strangers, and owner; admins still read it.
+    db.get(Source, detected_src_id).hidden_at = datetime.now(UTC)
+    db.commit()
     assert client.get(f"/api/v1/sources/{detected_src_id}/osa").status_code == 404
     assert (
         client.get(
@@ -813,13 +833,13 @@ def test_export_standalone_source_json_zip_visibility_and_unexportable(
         == 404
     )
     client.cookies.clear()
-
-    owner_resp = client.get(
-        f"/api/v1/sources/{detected_src_id}/osa",
-        headers=login_as(client, regular_user),
+    assert (
+        client.get(
+            f"/api/v1/sources/{detected_src_id}/osa",
+            headers=login_as(client, regular_user),
+        ).status_code
+        == 404
     )
-    assert owner_resp.status_code == 200, owner_resp.text
-    osa.validate(owner_resp.json())
     client.cookies.clear()
 
     admin_resp = client.get(
@@ -830,7 +850,11 @@ def test_export_standalone_source_json_zip_visibility_and_unexportable(
     client.cookies.clear()
 
     # Source attached to a visible case exports publicly.
-    case_src = Source(title="Case-only lead", capture_device="satellite")
+    case_src = Source(
+        owner_id=regular_user.id,
+        title="Case-only lead",
+        capture_device="satellite",
+    )
     case_src.links = [SourceLink(url="https://example.com/case-lead")]
     db.add(case_src)
     db.flush()
@@ -848,19 +872,13 @@ def test_export_standalone_source_json_zip_visibility_and_unexportable(
     assert case_src_resp.status_code == 200, case_src_resp.text
     osa.validate(case_src_resp.json())
 
-    # Unattached source returns 404 to non-admins; a bare source with neither links nor media
-    # returns 422 source_not_exportable when visible to an admin.
-    bare_src = Source(title="Bare source")
+    # A bare source with neither links nor media returns 422 source_not_exportable when visible.
+    bare_src = Source(owner_id=regular_user.id, title="Bare source")
     db.add(bare_src)
     db.commit()
-    assert client.get(f"/api/v1/sources/{bare_src.id}/osa").status_code == 404
-    bare_admin = client.get(
-        f"/api/v1/sources/{bare_src.id}/osa",
-        headers=login_as(client, admin_user),
-    )
-    assert bare_admin.status_code == 422
-    assert bare_admin.json()["detail"]["code"] == "source_not_exportable"
-    client.cookies.clear()
+    bare_resp = client.get(f"/api/v1/sources/{bare_src.id}/osa")
+    assert bare_resp.status_code == 422
+    assert bare_resp.json()["detail"]["code"] == "source_not_exportable"
 
 
 def test_osa_reimport_sweeps_replaced_media_and_promotes_detected(db, regular_user, conflict):
@@ -1018,8 +1036,9 @@ def test_osa_reimport_sweeps_replaced_media_and_promotes_detected(db, regular_us
 
     db.expire_all()
     assert db.query(Media).filter(Media.storage_url == proof1_url).count() == 0
-    assert db.get(Source, drop_ev_src_id) is None
-    assert db.get(Source, drop_case_src_id) is None
+    # Detaching sources on event or case re-import leaves the source rows intact.
+    assert db.get(Source, drop_ev_src_id) is not None
+    assert db.get(Source, drop_case_src_id) is not None
     ev_row = db.get(Event, ev_row_id)
     assert ev_row is not None
     assert len(ev_row.media) == 1
@@ -1029,10 +1048,10 @@ def test_osa_reimport_sweeps_replaced_media_and_promotes_detected(db, regular_us
     src2_url = src1_row.media.storage_url
 
     keys_after_v2 = stored_keys()
-    for dropped_url in (proof1_url, src1_url, drop_ev_url, drop_case_url):
-        assert storage_key(dropped_url) not in keys_after_v2
-    assert storage_key(proof2_url) in keys_after_v2
-    assert storage_key(src2_url) in keys_after_v2
+    for replaced_url in (proof1_url, src1_url):
+        assert storage_key(replaced_url) not in keys_after_v2
+    for retained_url in (drop_ev_url, drop_case_url, proof2_url, src2_url):
+        assert storage_key(retained_url) in keys_after_v2
 
     # 3. Re-import with conflict_id -> promotes detected event to geolocated and credits owner.
     doc3 = json.loads(json.dumps(doc2))
@@ -1337,7 +1356,7 @@ def test_import_sources_only_osa_creates_and_reuses_standalone_sources(db, regul
     source_id = body1["created_source_ids"][0]
     row = db.get(Source, uuid.UUID(source_id))
     assert row is not None
-    assert row.is_standalone is True
+    assert row.version_no == 1
     assert row.owner_id == regular_user.id
 
     # Publicly readable as a standalone source.
@@ -1434,3 +1453,104 @@ def test_import_sources_only_osa_creates_and_reuses_standalone_sources(db, regul
     assert len(mixed_body["created_source_ids"]) == 1
     assert mixed_body["events"] == {"created": 2, "updated": 0, "skipped": 0}
     assert mixed_body["cases"] == {"created": 1, "updated": 0, "skipped": 0}
+
+
+def test_osa_draft_only_source_starts_at_v0_exports_and_promotes_on_geolocated_import(
+    db, regular_user, conflict
+):
+    """A new source attached only to a draft OSA event starts at v0, round-trips through OSA
+    export with vidit:version_no == 0, and advances to v1 when a geolocated event cites it."""
+    headers = login_as(client, regular_user)
+    draft_ev_osa_id = str(uuid.uuid4())
+    draft_src_osa_id = str(uuid.uuid4())
+    ts = "2026-06-02T12:00:00Z"
+    draft_doc = osa_doc(
+        created_at=ts,
+        events=[
+            event_entry(
+                draft_ev_osa_id,
+                [draft_src_osa_id],
+                title="Draft OSA event",
+                updated_at=ts,
+                lat=48.6,
+                lng=35.2,
+            )
+        ],
+        sources=[
+            source_entry(
+                draft_src_osa_id,
+                "https://t.me/osa_v0_roundtrip/1",
+                title="Draft OSA clip",
+            )
+        ],
+    )
+    osa.validate(draft_doc)
+
+    imported = client.post(
+        "/api/v1/osa/import",
+        params={"conflict_id": str(conflict.id)},
+        json=draft_doc,
+        headers=headers,
+    )
+    assert imported.status_code == 200, imported.text
+    row = (
+        db.query(Source)
+        .filter(Source.owner_id == regular_user.id, Source.osa_id == uuid.UUID(draft_src_osa_id))
+        .one()
+    )
+    assert row.version_no == 0
+
+    # Exporting the v0 source produces a valid OSA document carrying vidit:version_no == 0.
+    exported = client.get(f"/api/v1/sources/{row.id}/osa")
+    assert exported.status_code == 200, exported.text
+    exported_doc = exported.json()
+    osa.validate(exported_doc)
+    assert exported_doc["sources"][0]["vidit:version_no"] == 0
+
+    # Importing a geolocated event that cites the same OSA source promotes it to v1.
+    proof_bytes, proof_sha = image_bytes((120, 180, 90))
+    src_bytes, src_sha = image_bytes((90, 120, 180))
+    geo_ev_osa_id = str(uuid.uuid4())
+    geo_doc = osa_doc(
+        created_at="2026-06-03T12:00:00Z",
+        events=[
+            event_entry(
+                geo_ev_osa_id,
+                [draft_src_osa_id],
+                title="Geolocated OSA event",
+                updated_at="2026-06-03T12:00:00Z",
+                lat=48.6,
+                lng=35.2,
+                proof={
+                    "text": "Matched on imagery.",
+                    "media": [media_entry(proof_sha, "proof.png", "image/png")],
+                },
+            )
+        ],
+        sources=[
+            source_entry(
+                draft_src_osa_id,
+                "https://t.me/osa_v0_roundtrip/1",
+                title="Draft OSA clip",
+                media=media_entry(src_sha, "clip.png", "image/png"),
+            )
+        ],
+    )
+    osa.validate(geo_doc)
+    zip_bytes = build_osa_zip(
+        geo_doc,
+        {
+            proof_sha: (proof_bytes, "image/png"),
+            src_sha: (src_bytes, "image/png"),
+        },
+    )
+    promoted = client.post(
+        "/api/v1/osa/import",
+        params={"conflict_id": str(conflict.id)},
+        files={"file": ("geo.osa.zip", zip_bytes, "application/zip")},
+        headers=login_as(client, regular_user),
+    )
+    assert promoted.status_code == 200, promoted.text
+    assert len(promoted.json()["created_event_ids"]) == 1
+    db.expire_all()
+    assert db.get(Source, row.id).version_no == 1
