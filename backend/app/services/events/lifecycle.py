@@ -13,6 +13,7 @@ from shapely.geometry import Point
 from sqlalchemy.orm import Session
 
 from app.cache import points_cache
+from app.errors import EventNotFoundError
 from app.models.event import (
     ORIGIN_MANUAL,
     ORIGIN_X_ARCHIVE,
@@ -28,16 +29,23 @@ from app.models.event import (
     EventOrigin,
 )
 from app.models.user import User
-from app.schemas.event import EventWriteBase
+from app.schemas.event import EventClosePreviewRead, EventWriteBase
 from app.services import geolocator_credit, versions
+from app.services.event_filters import visible_events
+from app.services.evidence_intake import StoredObject, sweep_unreferenced
 from app.services.permissions import ensure_owner
 from app.services.row_locks import lock_live_event
 
 from .coordinates import validate_coordinates
 from .errors import EventStateError, NothingChangedError, VersionMismatchError
 from .form import commit_form, prepare_form, write_form
-from .queries import reload_event_detail
-from .sources import comparable
+from .queries import SOURCE_LOAD, reload_event_detail
+from .sources import (
+    classify_event_sources,
+    comparable,
+    delete_orphan_sources,
+    shown_event_sources,
+)
 
 # The states ``publish_version`` accepts. ``draft`` is version 0 and leaves it published.
 _WRITABLE = (STATUS_DRAFT, STATUS_GEOLOCATED)
@@ -206,8 +214,33 @@ def publish_version(
     return reloaded
 
 
-def close(db: Session, *, event_id: uuid.UUID, current_user: User, close_reason: str) -> Event:
-    """Close an event (owner-only, any live state). Nothing reopens a closed row."""
+def close_preview(db: Session, *, event_id: uuid.UUID, current_user: User) -> EventClosePreviewRead:
+    """Preview which sources closing ``event_id`` can delete or must keep (owner-only)."""
+    geo = (
+        db.query(Event).options(SOURCE_LOAD).filter(Event.id == event_id, *visible_events()).first()
+    )
+    if geo is None:
+        raise EventNotFoundError("Event not found")
+    ensure_owner(geo, current_user)
+    if geo.status == STATUS_CLOSED:
+        raise EventStateError("This event is already closed")
+    return classify_event_sources(db, geo, viewer=current_user)
+
+
+def close(
+    db: Session,
+    *,
+    event_id: uuid.UUID,
+    current_user: User,
+    close_reason: str,
+    delete_unused_sources: bool = False,
+) -> Event:
+    """Close an event (owner-only, any live state). Nothing reopens a closed row.
+
+    When ``delete_unused_sources`` is true, deletes each non-site source head owned by the event
+    owner that this event cites and no other event or case cites, then sweeps unreferenced stored
+    files after commit.
+    """
     geo = lock_live_event(db, event_id)
     ensure_owner(geo, current_user)
     if geo.status == STATUS_CLOSED:
@@ -216,6 +249,22 @@ def close(db: Session, *, event_id: uuid.UUID, current_user: User, close_reason:
     geo.status = STATUS_CLOSED
     geo.closed_at = datetime.now(UTC)
     geo.close_reason = close_reason
+    removed: list[StoredObject] = []
+    if delete_unused_sources:
+        db.flush()
+        source_ids = [es.source_id for es in shown_event_sources(geo, current_user)]
+        removed = delete_orphan_sources(
+            db,
+            source_ids,
+            owner_id=geo.owner_id,
+            preserve_case_links=True,
+            exclude_event_id=geo.id,
+            include_named_files=True,
+            exclude_hidden=not current_user.is_admin,
+        )
+        db.expire(geo, ["event_sources", "sources"])
     db.commit()
     points_cache.invalidate()
+    if removed:
+        sweep_unreferenced(db, removed, context=f"event {event_id} close")
     return reload_event_detail(db, event_id)

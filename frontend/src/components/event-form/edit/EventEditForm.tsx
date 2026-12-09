@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { ApiError } from "@/lib/api";
@@ -23,7 +24,10 @@ import {
   type CitingPublishOverride,
 } from "@/components/event-form/useEventWrite";
 
+import { Callout } from "@/components/ui/Callout";
+import { Pill } from "@/components/ui/Pill";
 import { RemoveButton } from "@/components/ui/RemoveButton";
+import { TEXT_LINK } from "@/components/ui/styles";
 import { CloseEventDialog, closeActionLabel } from "@/components/event/CloseEventDialog";
 import {
   GeolocatorsByline,
@@ -37,14 +41,19 @@ import {
   type EventVersionFormState,
 } from "@/lib/events";
 import { countLabel } from "@/lib/format";
+import { sourceHref } from "@/lib/routes";
 import { nothingChangedMessage } from "@/lib/versions";
 import {
   fetchCitingEventsForDrafts,
+  isForeignSource,
   modifiedOwnedSourceIds,
+  sourceCitationLabel,
+  sourceDisplayTitle,
   sourcesChanged,
   withSourcePublishEventIds,
   type CitingEvent,
   type SourceDraft,
+  type StandaloneSourceListItem,
 } from "@/lib/sources";
 import type { EventDetail } from "@/types";
 
@@ -123,6 +132,32 @@ export function EventEditForm({
 
   const versionChanged = editingPublished && hasVersionChanges(geo, versionState());
   const linksOnly = editingPublished && !versionChanged && form.siteLinks.changed;
+  const ownerUsername = currentUsername ?? geo.owner.username;
+  const draftSourcesToPublish = useMemo(() => {
+    if (editingPublished) return [];
+    const seen = new Set<string>();
+    const list: {
+      id: string;
+      title: string;
+      eventCitationCount: number;
+      caseCitationCount: number;
+    }[] = [];
+    for (const draft of form.fields.sources) {
+      const stored = draft.stored;
+      if (!stored || !stored.is_draft || stored.head_id !== null) continue;
+      if (isForeignSource(stored, ownerUsername)) continue;
+      if (seen.has(stored.id)) continue;
+      seen.add(stored.id);
+      const item = stored as Partial<StandaloneSourceListItem>;
+      list.push({
+        id: stored.id,
+        title: draft.title.trim() || sourceDisplayTitle(stored),
+        eventCitationCount: item.event_citation_count ?? 0,
+        caseCitationCount: item.case_citation_count ?? 0,
+      });
+    }
+    return list;
+  }, [editingPublished, form.fields.sources, ownerUsername]);
   const modifiedOwned = modifiedOwnedSourceIds(form.fields.sources, geo.sources, currentUsername);
   const needsCitingCheck = modifiedOwned.length > 0 && checkedSources !== form.fields.sources;
 
@@ -275,6 +310,41 @@ export function EventEditForm({
     />
   );
 
+  const draftSourcesNotice =
+    draftSourcesToPublish.length > 0 ? (
+      <Callout role="status" className="space-y-1.5 text-xs">
+        <p className="font-medium text-amber-200">
+          Publishing this event also publishes{" "}
+          {countLabel(draftSourcesToPublish.length, "draft source")} to version 1:
+        </p>
+        <ul className="space-y-1">
+          {draftSourcesToPublish.map((src) => {
+            const hasCitations = src.eventCitationCount > 0 || src.caseCitationCount > 0;
+            return (
+              <li key={src.id} className="flex flex-wrap items-center gap-1.5">
+                <Link href={sourceHref(src.id)} target="_blank" className={TEXT_LINK}>
+                  {src.title}
+                </Link>
+                {hasCitations && (
+                  <Pill tone="neutral">
+                    {sourceCitationLabel(src.eventCitationCount, src.caseCitationCount)}
+                  </Pill>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </Callout>
+    ) : null;
+
+  const combinedPanels =
+    panels || draftSourcesNotice ? (
+      <>
+        {panels}
+        {draftSourcesNotice}
+      </>
+    ) : undefined;
+
   return (
     <>
       <EventFormShell
@@ -291,7 +361,7 @@ export function EventEditForm({
         }
         backFallback={redirectTo}
         actions={actions}
-        panels={panels}
+        panels={combinedPanels}
         formId={EDIT_FORM_ID}
         onSubmit={submit.action.attempt}
         fields={{ row: geo }}

@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import json
 import uuid
+from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -52,6 +53,12 @@ from app.models.source import (
 from app.models.tag import Tag
 from app.models.upload import Upload
 from app.models.user import User
+from app.schemas.event import (
+    EventCloseCitationRef,
+    EventCloseKeptSourceRead,
+    EventClosePreviewRead,
+    EventCloseUnusedSourceRead,
+)
 from app.schemas.source import (
     ArchivedLinkRead,
     CoordsRead,
@@ -61,6 +68,7 @@ from app.schemas.source import (
     SourceRead,
     SourceWarning,
 )
+from app.schemas.user import AuthorRef
 from app.services import notifications, uploads, versions
 from app.services.case_reads import version_ids, visible_source_predicate
 from app.services.event_filters import visible_events
@@ -967,6 +975,161 @@ def _link_rows(source: Source, links: list[_CleanLink]) -> list[SourceLink]:
     return rows
 
 
+def cited_head_ids(
+    db: Session,
+    head_ids: Collection[uuid.UUID],
+    *,
+    exclude_event_id: uuid.UUID | None = None,
+) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+    """Return ``(by_event, by_case)`` among ``head_ids``: heads cited through any version by an
+    event (other than ``exclude_event_id``) or by a case."""
+    ids = list(dict.fromkeys(head_ids))
+    if not ids:
+        return set(), set()
+    head = func.coalesce(Source.head_id, Source.id)
+    event_query = (
+        select(head).join(EventSource, EventSource.source_id == Source.id).where(head.in_(ids))
+    )
+    if exclude_event_id is not None:
+        event_query = event_query.where(EventSource.event_id != exclude_event_id)
+    by_event = set(db.scalars(event_query))
+    by_case = set(
+        db.scalars(
+            select(head).join(CaseSource, CaseSource.source_id == Source.id).where(head.in_(ids))
+        )
+    )
+    return by_event, by_case
+
+
+def classify_event_sources(
+    db: Session,
+    geo: Event,
+    *,
+    viewer: User,
+) -> EventClosePreviewRead:
+    """Classify the non-site source heads ``geo`` cites into unused (deletable on close) and
+    kept (owned by another analyst, or cited by another event or a case)."""
+    shown = shown_event_sources(geo, viewer)
+    head_ids = list(dict.fromkeys(es.source.head_id or es.source_id for es in shown))
+    if not head_ids:
+        return EventClosePreviewRead(unused_sources=[], kept_sources=[])
+
+    heads_by_id = {
+        row.id: row
+        for row in db.query(Source)
+        .options(selectinload(Source.links), selectinload(Source.owner))
+        .filter(Source.id.in_(head_ids))
+        .all()
+    }
+    live_heads = [
+        heads_by_id[hid]
+        for hid in head_ids
+        if hid in heads_by_id
+        and heads_by_id[hid].site_id is None
+        and heads_by_id[hid].deleted_at is None
+        and (viewer.is_admin or heads_by_id[hid].hidden_at is None)
+    ]
+    if not live_heads:
+        return EventClosePreviewRead(unused_sources=[], kept_sources=[])
+
+    live_head_ids = [head.id for head in live_heads]
+    by_event, by_case = cited_head_ids(db, live_head_ids, exclude_event_id=geo.id)
+
+    citing_events: dict[uuid.UUID, list[EventCloseCitationRef]] = defaultdict(list)
+    hidden_events: dict[uuid.UUID, int] = defaultdict(int)
+    event_head_ids = [hid for hid in live_head_ids if hid in by_event]
+    if event_head_ids:
+        head_col = func.coalesce(Source.head_id, Source.id)
+        seen_events: set[tuple[uuid.UUID, uuid.UUID]] = set()
+        event_rows = (
+            db.query(head_col, Event)
+            .join(EventSource, EventSource.source_id == Source.id)
+            .join(Event, Event.id == EventSource.event_id)
+            .filter(head_col.in_(event_head_ids), EventSource.event_id != geo.id)
+            .order_by(Event.created_at.desc(), Event.id.desc())
+            .all()
+        )
+        for hid, ev in event_rows:
+            pair = (hid, ev.id)
+            if pair in seen_events:
+                continue
+            seen_events.add(pair)
+            if ev.deleted_at is None and (viewer.is_admin or ev.hidden_at is None):
+                citing_events[hid].append(
+                    EventCloseCitationRef(id=ev.id, title=ev.title, status=ev.status)
+                )
+            else:
+                hidden_events[hid] += 1
+
+    citing_cases: dict[uuid.UUID, list[EventCloseCitationRef]] = defaultdict(list)
+    hidden_cases: dict[uuid.UUID, int] = defaultdict(int)
+    case_head_ids = [hid for hid in live_head_ids if hid in by_case]
+    if case_head_ids:
+        head_col = func.coalesce(Source.head_id, Source.id)
+        seen_cases: set[tuple[uuid.UUID, uuid.UUID]] = set()
+        case_rows = (
+            db.query(head_col, Case)
+            .join(CaseSource, CaseSource.source_id == Source.id)
+            .join(Case, Case.id == CaseSource.case_id)
+            .options(joinedload(Case.owner))
+            .filter(head_col.in_(case_head_ids))
+            .order_by(Case.created_at.desc(), Case.id.desc())
+            .all()
+        )
+        for hid, case_row in case_rows:
+            pair = (hid, case_row.id)
+            if pair in seen_cases:
+                continue
+            seen_cases.add(pair)
+            owner_live = case_row.owner is not None and case_row.owner.deleted_at is None
+            if case_row.deleted_at is None and (
+                viewer.is_admin or (case_row.hidden_at is None and owner_live)
+            ):
+                citing_cases[hid].append(
+                    EventCloseCitationRef(id=case_row.id, title=case_row.title)
+                )
+            else:
+                hidden_cases[hid] += 1
+
+    unused_sources: list[EventCloseUnusedSourceRead] = []
+    kept_sources: list[EventCloseKeptSourceRead] = []
+    for head in live_heads:
+        first_url = head.links[0].url if head.links else None
+        is_draft = head.version_no == 0
+        is_foreign = head.owner_id != geo.owner_id
+        if not is_foreign and head.id not in by_event and head.id not in by_case:
+            unused_sources.append(
+                EventCloseUnusedSourceRead(
+                    source_id=head.id,
+                    title=head.title,
+                    first_url=first_url,
+                    is_draft=is_draft,
+                )
+            )
+        else:
+            owner_ref = (
+                AuthorRef.model_validate(head.owner)
+                if head.owner is not None and head.owner.deleted_at is None
+                else None
+            )
+            kept_sources.append(
+                EventCloseKeptSourceRead(
+                    source_id=head.id,
+                    title=head.title,
+                    first_url=first_url,
+                    is_draft=is_draft,
+                    is_foreign=is_foreign,
+                    owner=owner_ref,
+                    citing_events=citing_events.get(head.id, []),
+                    citing_cases=citing_cases.get(head.id, []),
+                    hidden_event_count=hidden_events.get(head.id, 0),
+                    hidden_case_count=hidden_cases.get(head.id, 0),
+                )
+            )
+
+    return EventClosePreviewRead(unused_sources=unused_sources, kept_sources=kept_sources)
+
+
 def delete_orphan_sources(
     db: Session,
     source_ids: Iterable[uuid.UUID],
@@ -974,19 +1137,24 @@ def delete_orphan_sources(
     owner_id: uuid.UUID,
     preserve_case_links: bool = True,
     draft_only: bool = False,
+    exclude_event_id: uuid.UUID | None = None,
+    include_named_files: bool = False,
+    exclude_hidden: bool = False,
 ) -> list[StoredObject]:
     """Delete the non-site heads of ``source_ids`` owned by ``owner_id`` (each id names a head
-    or one of its versions) that no event cites through any version. A head goes with all its
-    versions; a version never goes alone. Heads another analyst owns are never deleted.
+    or one of its versions) that no event (other than ``exclude_event_id``) cites through any
+    version. A head goes with all its versions; a version never goes alone. Heads another analyst
+    owns are never deleted.
 
     When ``draft_only`` is true (detection re-import), only ``version_no == 0`` heads are
     deleted; validated ``v1+`` heads stay. When ``preserve_case_links`` is true, heads still
     linked to any case stay. Admin hard-delete passes ``preserve_case_links=False``: a head a
     case of its owner cites stays, and the cases of other analysts first get their own
-    duplicates (:func:`hand_over_citations`).
+    duplicates (:func:`hand_over_citations`). When ``exclude_hidden`` is true, withheld heads
+    stay.
 
-    Returns the stored files of the rows deleted that way, which the caller did not name, to
-    sweep after the commit with its own.
+    Returns the stored files of the deleted heads to sweep after commit: only versions not named
+    in ``source_ids`` by default, or every version when ``include_named_files`` is true.
     """
     ids = list(dict.fromkeys(source_ids))
     if not ids:
@@ -996,13 +1164,21 @@ def delete_orphan_sources(
             db.scalars(select(func.coalesce(Source.head_id, Source.id)).where(Source.id.in_(ids)))
         )
     )
-    files = (
+    if not head_ids:
+        return []
+    if exclude_event_id is not None:
+        lock_row(db, Source, Source.id.in_(head_ids)).order_by(Source.id).all()
+    files_query = (
         db.query(Media, func.coalesce(Source.head_id, Source.id))
         .join(Source, Source.id == Media.source_id)
-        .filter(or_(Source.id.in_(head_ids), Source.head_id.in_(head_ids)), Source.id.not_in(ids))
-        .all()
+        .filter(or_(Source.id.in_(head_ids), Source.head_id.in_(head_ids)))
     )
+    if not include_named_files:
+        files_query = files_query.filter(Source.id.not_in(ids))
+    files = files_query.all()
     cited = exists().where(EventSource.source_id.in_(version_ids()))
+    if exclude_event_id is not None:
+        cited = cited.where(EventSource.event_id != exclude_event_id)
     case_link = exists().where(CaseSource.source_id.in_(version_ids()))
     if not preserve_case_links:
         case_link = case_link.where(CaseSource.case_id == Case.id, Case.owner_id == Source.owner_id)
@@ -1016,6 +1192,8 @@ def delete_orphan_sources(
     ]
     if draft_only:
         orphans.append(Source.version_no == 0)
+    if exclude_hidden:
+        orphans.append(Source.hidden_at.is_(None))
     if not preserve_case_links:
         hand_over_citations(db, db.scalars(select(Source.id).where(*orphans)).all())
     deleted = set(db.scalars(delete(Source).where(*orphans).returning(Source.id)))

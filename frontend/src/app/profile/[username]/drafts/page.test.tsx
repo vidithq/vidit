@@ -46,14 +46,16 @@ vi.mock("@/lib/events", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/events")>()),
   saveVersion: vi.fn(),
   closeEvent: vi.fn(),
+  getEventClosePreview: vi.fn(),
 }));
 
-import { closeEvent, saveVersion } from "@/lib/events";
+import { closeEvent, getEventClosePreview, saveVersion } from "@/lib/events";
 
 import DraftsPage from "./page";
 
 const saveVersionMock = vi.mocked(saveVersion);
 const closeMock = vi.mocked(closeEvent);
+const closePreviewMock = vi.mocked(getEventClosePreview);
 
 const MEDIA = mediaItem({ storage_url: "/local-storage/evidence.jpg" });
 
@@ -232,16 +234,19 @@ describe("DraftsPage review workspace", () => {
   });
 
   it("advances to the next draft after closing", async () => {
+    closePreviewMock.mockResolvedValue({ unused_sources: [], kept_sources: [] });
     closeMock.mockResolvedValue(detectionFixture("d1", "Strike near Bakhmut", { status: "closed" }));
     render(<DraftsPage />);
 
     const actions = screen.getByRole("complementary", { name: "Actions" });
     fireEvent.click(within(actions).getByRole("button", { name: "Close this draft" }));
     const dialog = screen.getByRole("dialog", { name: "Close this draft" });
+    const confirm = within(dialog).getByRole("button", { name: "Close this draft" });
+    await waitFor(() => expect(confirm).not.toBeDisabled());
     fireEvent.change(within(dialog).getByLabelText(/Close reason/), {
       target: { value: "Duplicate." },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close this draft" }));
+    fireEvent.click(confirm);
 
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(

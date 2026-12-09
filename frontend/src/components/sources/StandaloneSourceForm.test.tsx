@@ -15,7 +15,7 @@ vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 
 import { ApiError } from "@/lib/api";
 import type { StandaloneSourceDetail } from "@/lib/sources";
-import { source } from "@/test/eventDetail";
+import { BOB, source } from "@/test/eventDetail";
 import { StandaloneSourceForm } from "./StandaloneSourceForm";
 
 const SAVED: StandaloneSourceDetail = {
@@ -428,6 +428,134 @@ describe("StandaloneSourceForm", () => {
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(patchBody()).not.toHaveProperty("version_note");
+    });
+
+    it("shows the v0 validation impact summary for citing draft events and cases", () => {
+      const draftCase: StandaloneSourceDetail["cited_cases"][number] = {
+        id: "case-1",
+        owner: SAVED.owner,
+        title: "Harbor dossier",
+        description: "<p>Notes</p>",
+        description_text: "Notes",
+        cover: [],
+        tags: [],
+        event_count: 1,
+        source_count: 1,
+        first_date: "2026-05-01",
+        last_date: "2026-05-09",
+        created_at: "2026-05-09T08:00:00Z",
+        updated_at: "2026-05-09T08:00:00Z",
+        hidden_at: null,
+      };
+      const draftSource: StandaloneSourceDetail = {
+        ...SAVED,
+        version_no: 0,
+        is_draft: true,
+        next_version_no: 1,
+        can_delete: false,
+        cited_events: [
+          citing("ev-draft", "Unverified harbor strike", { status: "draft", cited_version_no: 0 }),
+        ],
+        cited_cases: [draftCase],
+      };
+
+      render(<StandaloneSourceForm mode="edit" initial={draftSource} />);
+
+      expect(
+        screen.getByText(
+          "Publishing moves this draft source to version 1. Citing draft events stay in draft, and citing cases follow version 1.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByRole("link", { name: "Unverified harbor strike" })[0],
+      ).toHaveAttribute("href", "/events/ev-draft");
+      expect(screen.getByRole("link", { name: "Harbor dossier" })).toHaveAttribute(
+        "href",
+        "/cases/case-1",
+      );
+    });
+
+    it("surfaces direct links to blocking owner events when delete is disabled", () => {
+      const blocked: StandaloneSourceDetail = {
+        ...SAVED,
+        can_delete: false,
+        cited_events: [
+          citing("ev-own", "Owner depot strike", { owner: SAVED.owner }),
+          citing("ev-other", "Bob strike", { owner: BOB }),
+        ],
+      };
+
+      render(<StandaloneSourceForm mode="edit" initial={blocked} />);
+
+      expect(screen.getByRole("button", { name: "Delete this source" })).toBeDisabled();
+      expect(
+        screen.getByText(/Delete is disabled while your event cites this source:/),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Owner depot strike" })).toHaveAttribute(
+        "href",
+        "/events/ev-own",
+      );
+      expect(screen.queryByRole("link", { name: "Bob strike" })).toBeNull();
+    });
+
+    it("opens a delete impact ConfirmDialog when cited by owner cases or other analysts", async () => {
+      const ownerCase: StandaloneSourceDetail["cited_cases"][number] = {
+        id: "case-own",
+        owner: SAVED.owner,
+        title: "My port dossier",
+        description: "<p>Notes</p>",
+        description_text: "Notes",
+        cover: [],
+        tags: [],
+        event_count: 1,
+        source_count: 1,
+        first_date: null,
+        last_date: null,
+        created_at: "2026-05-09T08:00:00Z",
+        updated_at: "2026-05-09T08:00:00Z",
+        hidden_at: null,
+      };
+      const bobCase: StandaloneSourceDetail["cited_cases"][number] = {
+        ...ownerCase,
+        id: "case-bob",
+        owner: BOB,
+        title: "Bob dossier",
+      };
+      const citedForDelete: StandaloneSourceDetail = {
+        ...SAVED,
+        can_delete: true,
+        cited_events: [citing("ev-bob", "Bob convoy", { owner: BOB })],
+        cited_cases: [ownerCase, bobCase],
+      };
+
+      render(<StandaloneSourceForm mode="edit" initial={citedForDelete} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete this source" }));
+      expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", { method: "DELETE" });
+
+      const dialog = screen.getByRole("dialog", { name: "Delete this source" });
+      expect(within(dialog).getByText("Removed from your case:")).toBeInTheDocument();
+      expect(within(dialog).getByRole("link", { name: "My port dossier" })).toHaveAttribute(
+        "href",
+        "/cases/case-own",
+      );
+      expect(
+        within(dialog).getByText("Other analysts keep their own copy (nothing breaks):"),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByRole("link", { name: "Bob convoy" })).toHaveAttribute(
+        "href",
+        "/events/ev-bob",
+      );
+      expect(within(dialog).getByRole("link", { name: "Bob dossier" })).toHaveAttribute(
+        "href",
+        "/cases/case-bob",
+      );
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete this source" }));
+      await waitFor(() =>
+        expect(apiFetch).toHaveBeenCalledWith("/sources/src-new", { method: "DELETE" }),
+      );
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana"));
     });
   });
 });

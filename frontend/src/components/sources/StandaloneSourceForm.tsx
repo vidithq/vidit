@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 
-import { sourceItem } from "@/components/items";
+import { caseItem, eventItem, sourceItem } from "@/components/items";
 import {
   PublishActions,
   PUBLISHING_LABEL,
@@ -15,18 +16,21 @@ import { VersionNotePanel } from "@/components/records/VersionNotePanel";
 import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
 import { SourceEditor } from "@/components/sources/SourceEditor";
 import { sourcesBlockWrite, sourceDraftUpdaters } from "@/components/sources/SourcesField";
+import { Callout } from "@/components/ui/Callout";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { Item } from "@/components/ui/Item";
 import { PageShell } from "@/components/ui/PageShell";
-import { WARNING_CALLOUT } from "@/components/ui/styles";
+import { RemoveButton } from "@/components/ui/RemoveButton";
+import { TEXT_LINK, WARNING_CALLOUT } from "@/components/ui/styles";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { profileHref, sourceHref, submitHref } from "@/lib/routes";
+import { eventHref, profileHref, sourceHref, submitHref } from "@/lib/routes";
 import {
   capturePositionInvalid,
   createStandaloneSource,
@@ -140,6 +144,7 @@ export function StandaloneSourceForm({
     mode === "create" && probeResult.key === probeKey ? probeResult.matches : [];
 
   const [publishing, setPublishing] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [note, setNote] = useState("");
 
   const save = useMutation<StandaloneSourceDetail, [eventIds?: string[]]>(
@@ -201,6 +206,61 @@ export function StandaloneSourceForm({
 
   const busy = save.loading || remove.loading;
   const isDraft = mode === "edit" && Boolean(initial?.is_draft);
+  const ownerId = initial?.owner.id ?? null;
+  const ownerBlockingEvents = useMemo(
+    () =>
+      mode === "edit" && initial && !initial.can_delete
+        ? initial.cited_events.filter((ev) => ev.owner.id === ownerId)
+        : [],
+    [mode, initial, ownerId],
+  );
+  const ownerCases = useMemo(
+    () =>
+      mode === "edit" && initial
+        ? initial.cited_cases.filter((c) => c.owner.id === ownerId)
+        : [],
+    [mode, initial, ownerId],
+  );
+  const otherCitedEvents = useMemo(
+    () =>
+      mode === "edit" && initial
+        ? initial.cited_events.filter((ev) => ev.owner.id !== ownerId)
+        : [],
+    [mode, initial, ownerId],
+  );
+  const otherCitedCases = useMemo(
+    () =>
+      mode === "edit" && initial
+        ? initial.cited_cases.filter((c) => c.owner.id !== ownerId)
+        : [],
+    [mode, initial, ownerId],
+  );
+  const hasDeleteImpact =
+    ownerCases.length > 0 || otherCitedEvents.length > 0 || otherCitedCases.length > 0;
+  const draftCitedEvents = useMemo(
+    () =>
+      isDraft && initial
+        ? initial.cited_events.filter((ev) => ev.status === "draft")
+        : [],
+    [isDraft, initial],
+  );
+  const draftImpactEvents = useMemo(() => {
+    if (!isDraft || !initial) return [];
+    if (draftCitedEvents.length > 0 || initial.cited_cases.length > 0) return draftCitedEvents;
+    return initial.cited_events;
+  }, [isDraft, initial, draftCitedEvents]);
+  const showDraftImpact =
+    isDraft &&
+    initial !== undefined &&
+    (draftImpactEvents.length > 0 || initial.cited_cases.length > 0);
+  const draftImpactText =
+    draftCitedEvents.length > 0 && (initial?.cited_cases.length ?? 0) > 0
+      ? "Publishing moves this draft source to version 1. Citing draft events stay in draft, and citing cases follow version 1."
+      : draftCitedEvents.length > 0
+        ? "Publishing moves this draft source to version 1. Citing draft events stay in draft."
+        : (initial?.cited_cases.length ?? 0) > 0
+          ? "Publishing moves this draft source to version 1. Citing cases follow version 1."
+          : "Publishing moves this draft source to version 1.";
   const graphicOnly =
     initial !== undefined &&
     draft.isGraphic !== initial.is_graphic &&
@@ -251,20 +311,33 @@ export function StandaloneSourceForm({
           },
         ]}
         trailing={
-          <ConfirmButton
-            icon
-            label="Delete this source"
-            disabled={busy || !initial.can_delete}
-            title={
-              !initial.can_delete
-                ? "Remove this source from your events before deleting it."
-                : undefined
-            }
-            onConfirm={() => {
-              save.reset();
-              return remove.run();
-            }}
-          />
+          initial.can_delete && hasDeleteImpact ? (
+            <RemoveButton
+              confirms
+              label="Delete this source"
+              disabled={busy}
+              onClick={() => {
+                save.reset();
+                remove.reset();
+                setConfirmingDelete(true);
+              }}
+            />
+          ) : (
+            <ConfirmButton
+              icon
+              label="Delete this source"
+              disabled={busy || !initial.can_delete}
+              title={
+                !initial.can_delete
+                  ? "Remove this source from your events before deleting it."
+                  : undefined
+              }
+              onConfirm={() => {
+                save.reset();
+                return remove.run();
+              }}
+            />
+          )
         }
       />
     ) : (
@@ -286,7 +359,7 @@ export function StandaloneSourceForm({
     );
 
   const pageTitle = mode === "edit" ? "Edit source" : "New source";
-  const writeError = save.error ?? remove.error;
+  const writeError = save.error ?? (confirmingDelete ? null : remove.error);
 
   return (
     <>
@@ -325,6 +398,46 @@ export function StandaloneSourceForm({
           {writeError && <ErrorNotice error={writeError} />}
           {validationError && <FieldError alert>{validationError}</FieldError>}
           <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing.map((m) => m.label) : []} />
+
+          {showDraftImpact && initial && (
+            <Callout role="status" className="space-y-2.5 text-sm">
+              <p className="text-amber-200">{draftImpactText}</p>
+              <ul className="space-y-1">
+                {draftImpactEvents.map((ev) => (
+                  <li key={ev.id}>
+                    <Item variant="compact" {...eventItem(ev)} newTab />
+                  </li>
+                ))}
+                {initial.cited_cases.map((c) => (
+                  <li key={c.id}>
+                    <Item variant="compact" {...caseItem(c)} newTab />
+                  </li>
+                ))}
+              </ul>
+            </Callout>
+          )}
+
+          {mode === "edit" && initial && !initial.can_delete && (
+            <Callout role="status" className="text-xs">
+              {ownerBlockingEvents.length > 0 ? (
+                <>
+                  Delete is disabled while your{" "}
+                  {ownerBlockingEvents.length === 1 ? "event cites" : "events cite"} this source:{" "}
+                  {ownerBlockingEvents.map((ev, index) => (
+                    <Fragment key={ev.id}>
+                      {index > 0 && ", "}
+                      <Link href={eventHref(ev.id)} className={TEXT_LINK}>
+                        {ev.title}
+                      </Link>
+                    </Fragment>
+                  ))}
+                  .
+                </>
+              ) : (
+                "Remove this source from your events before deleting it."
+              )}
+            </Callout>
+          )}
 
           {duplicateMatches.length > 0 && (
             <section
@@ -403,6 +516,57 @@ export function StandaloneSourceForm({
               void save.run(pickedEventIds);
             }}
           />
+        )}
+        {confirmingDelete && initial && (
+          <ConfirmDialog
+            title="Delete this source"
+            confirmLabel="Delete this source"
+            confirmAction="delete"
+            busyLabel="Deleting…"
+            busy={remove.loading}
+            error={remove.error}
+            tone="danger"
+            onConfirm={() => void remove.run()}
+            onCancel={() => {
+              remove.reset();
+              setConfirmingDelete(false);
+            }}
+          >
+            <p>Deleting removes this source and its versions from your sources.</p>
+            {ownerCases.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-neutral-300">
+                  Removed from your {ownerCases.length === 1 ? "case" : "cases"}:
+                </p>
+                <ul className="space-y-1">
+                  {ownerCases.map((c) => (
+                    <li key={c.id}>
+                      <Item variant="compact" {...caseItem(c)} newTab />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {(otherCitedEvents.length > 0 || otherCitedCases.length > 0) && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-neutral-300">
+                  Other analysts keep their own copy (nothing breaks):
+                </p>
+                <ul className="space-y-1">
+                  {otherCitedEvents.map((ev) => (
+                    <li key={ev.id}>
+                      <Item variant="compact" {...eventItem(ev)} newTab />
+                    </li>
+                  ))}
+                  {otherCitedCases.map((c) => (
+                    <li key={c.id}>
+                      <Item variant="compact" {...caseItem(c)} newTab />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </ConfirmDialog>
         )}
       </PageShell>
     </>

@@ -97,6 +97,7 @@ const ROUTES: [RegExp, unknown][] = [
   [/^\/conflicts$/, CONFLICTS],
   [/^\/conflicts\/suggested$/, []],
   [new RegExp(`^/events/${EVENT_ID}$`), EVENT],
+  [/^\/events\/[^/]+\/close-preview$/, { unused_sources: [], kept_sources: [] }],
   [
     new RegExp(`^/events/${EVENT_ID}/approvals$`),
     {

@@ -25,7 +25,6 @@ from app.models.audit_log import (
     ACTION_X_HANDLE_CLEARED,
     ACTION_X_HANDLE_LINKED,
 )
-from app.models.case import CaseSource
 from app.models.event import (
     STATUS_CLOSED,
     STATUS_DRAFT,
@@ -47,7 +46,7 @@ from app.schemas.admin import (
 )
 from app.services import api_tokens, geolocator_credit, organizations
 from app.services.audit import log_admin_event
-from app.services.events.sources import delete_orphan_sources, hand_over_citations
+from app.services.events.sources import cited_head_ids, delete_orphan_sources, hand_over_citations
 from app.services.evidence_intake import (
     StoredObject,
     event_objects,
@@ -91,18 +90,8 @@ def _purge_events(
 
 def _source_outcomes(db: Session, titles: dict[uuid.UUID, str]) -> list[AdminEventDeleteSourceRead]:
     """What became of each head in ``titles`` once the event that cited it is gone."""
-    head = func.coalesce(Source.head_id, Source.id)
     left = set(db.scalars(select(Source.id).where(Source.id.in_(list(titles)))))
-    by_event = set(
-        db.scalars(
-            select(head).join(EventSource, EventSource.source_id == Source.id).where(head.in_(left))
-        )
-    )
-    by_case = set(
-        db.scalars(
-            select(head).join(CaseSource, CaseSource.source_id == Source.id).where(head.in_(left))
-        )
-    )
+    by_event, by_case = cited_head_ids(db, left)
 
     def outcome(head_id: uuid.UUID) -> SourceOutcome:
         if head_id not in left:
