@@ -8,7 +8,7 @@ import { ImageResponse } from "next/og";
 // doesn't compose the Tailwind primitives. `_og` is a Next private folder: no route.
 //
 // `runtime = "nodejs"` (not "edge") for the `readFileSync` below and `process.cwd()`; the
-// `outputFileTracingIncludes` rule in `next.config.mjs` puts the .ttf in the Vercel bundle,
+// `outputFileTracingIncludes` rule in `next.config.mjs` puts the .ttf in the standalone server bundle,
 // without which every card request 500s with ENOENT.
 
 const MONTSERRAT_700 = readFileSync(

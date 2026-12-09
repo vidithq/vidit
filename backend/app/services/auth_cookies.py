@@ -44,7 +44,7 @@ def extract_bearer_token(authorization: str | None) -> str | None:
 def _attributes(name: str) -> dict[str, Any]:
     """Issuance and deletion share these: browsers match the deletion ``Set-Cookie`` against
     them, and ``SameSite=None`` without ``Secure`` drops the header, silently leaving the session
-    cookie alive in prod."""
+    cookie alive in production."""
     return {
         "path": "/",
         "domain": settings.cookie_domain or None,

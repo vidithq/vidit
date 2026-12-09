@@ -214,7 +214,7 @@ def test_register_soft_deleted_user_still_blocks_email(client, invite_code, sent
 def test_register_schedules_email_send_via_background_tasks(
     client, invite_code, sent_emails, monkeypatch
 ):
-    """The Resend round-trip is scheduled, not called inline.
+    """The outbound email round-trip is scheduled, not called inline.
 
     An inline call makes the success branch slower than the error branches
     and leaks state via response time. TestClient runs BackgroundTasks before

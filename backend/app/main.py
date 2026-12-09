@@ -303,9 +303,9 @@ app.add_middleware(
 
 
 # HSTS for 6 months (15768000 s). No `includeSubDomains`/`preload`: those
-# commitments can't be unwound for months. Per-origin: Vercel sets its own on
-# `vidit.app`. Registered last so it is outermost and also stamps CORS
-# preflight and CSRF rejections.
+# commitments can't be unwound for months. Scoped to the API origin: the
+# frontend origin sets its own HSTS header. Registered last so it is outermost
+# and also stamps CORS preflight and CSRF rejections.
 @app.middleware("http")
 async def add_hsts_header(request: Request, call_next):
     response = await call_next(request)
@@ -348,9 +348,9 @@ if settings.storage_backend == "local":
     local_dir.mkdir(parents=True, exist_ok=True)
     app.mount(LOCAL_STORAGE_MOUNT_PATH, StaticFiles(directory=local_dir), name="local-storage")
 
-    # Dev/CI stand-in for the S3 POST-policy target the presign returns in prod
-    # (``LocalStorage.presign_staging_upload``), same form contract. Never
-    # mounted with STORAGE_BACKEND=s3. Enforces the strict staging-key shape (a
+    # Dev/CI stand-in for the S3 POST-policy target returned by presign in
+    # production (``LocalStorage.presign_staging_upload``), same form contract.
+    # Never mounted with STORAGE_BACKEND=s3. Enforces the strict staging-key shape (a
     # free ``key`` could traverse out of the storage root) and the archive size
     # guard.
     @app.post(DEV_STAGING_UPLOAD_PATH, include_in_schema=False)
