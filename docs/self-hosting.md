@@ -70,8 +70,8 @@ All four backend roles (`api`, `migrate`, `worker`, `sync-conflicts`) run from t
 | Service | Requirement | Notes and examples |
 |---|---|---|
 | PostgreSQL 16 + PostGIS 3 | Stock `postgis/postgis:16-3.4` extensions: `postgis`, `postgis_topology`, `postgis_tiger_geocoder`, `fuzzystrmatch`, `unaccent`, `pg_trgm` | Pin `pg_dump` and `pg_restore` to major version 16 so dumps restore without format mismatches ([`engineering.md`](engineering.md#deployment)). |
-| S3-compatible object storage + CDN | Versioning, Object Lock, public HTTPS read host, CORS for `GET`/`HEAD` and presigned `POST`, lifecycle expiry, prefix-scoped credentials, and off-region replication | Any S3-compatible store and CDN that meets [Object storage requirements](#object-storage-requirements) (for example, AWS S3 with CloudFront). |
-| Outbound transactional email | Verified sending domain (SPF, DKIM, DMARC) with daily quota headroom above `NOTIFICATION_EMAIL_DAILY_CAP` for inline auth mail | Requires an SMTP or HTTP mail provider; configure `EMAIL_PROVIDER` to `resend` for production HTTPS delivery or `console` for local stdout. |
+| S3-compatible object storage + CDN | Versioning, Object Lock, public HTTPS read host, CORS for `GET`/`HEAD` and presigned `POST`, lifecycle expiry, prefix-scoped credentials, and off-region replication | Any S3-compatible store and CDN that meets [Object storage requirements](#object-storage-requirements). Set `S3_ENDPOINT_URL` for non-AWS providers. |
+| Outbound transactional email | Verified sending domain (SPF, DKIM, DMARC) with daily quota headroom above `NOTIFICATION_EMAIL_DAILY_CAP` for inline auth mail | Requires an SMTP or HTTP mail provider; configure `EMAIL_PROVIDER` to `smtp` (recommended) or `resend` for production delivery, or `console` for local stdout. |
 | Reverse proxy | Terminates TLS for frontend and API hosts, appends the connecting client IP to `X-Forwarded-For`, allows request bodies up to `MAX_VIDEO_SIZE` plus multipart overhead | Examples: Caddy, Nginx, HAProxy, or a managed load balancer. Exclude the API host from bot challenges so frontend SSR share-card fetches succeed. |
 | Scheduler | Runs `sync-conflicts` once per day and takes daily off-host database dumps | Host cron, a systemd timer, or a container orchestrator cron job invoking the backend image with `sync-conflicts`. |
 
@@ -98,20 +98,20 @@ Configure reverse-proxy trust to match your topology:
 Configure your S3-compatible bucket and media delivery host to meet these requirements before starting the backend:
 
 1. Enable bucket versioning and Object Lock to protect archived evidence against accidental deletion.
-2. Serve bucket objects over HTTPS from a dedicated media hostname (CDN or bucket endpoint). Pass that bare hostname as `CLOUDFRONT_DOMAIN` to the backend and as `NEXT_PUBLIC_MEDIA_HOST` when building the frontend image.
+2. Serve bucket objects over HTTPS from a dedicated media hostname (CDN or bucket endpoint). Pass that bare hostname as `MEDIA_PUBLIC_HOST` to the backend and as `NEXT_PUBLIC_MEDIA_HOST` when building the frontend image.
 3. Configure bucket CORS to allow `GET`, `HEAD`, and browser presigned `POST` requests from `FRONTEND_URL`, allowing the `Content-Type` request header and exposing the `ETag` response header.
-4. Add lifecycle rules that abort incomplete multipart uploads after 7 days bucket-wide and expire current objects and noncurrent versions under `archive-imports/` after 7 days.
-5. Issue credentials scoped to object permissions across five prefixes: `uploads/`, `proof/`, `archive-imports/`, `detected/`, and `avatars/`. For example, on AWS S3, attach an IAM policy scoped to those five prefixes in the target bucket.
+4. Add lifecycle rules that abort incomplete multipart uploads after 7 days bucket-wide and expire current objects and noncurrent versions under `archive-imports/` after 7 days. To keep temporary staging objects out of an Object-Locked media bucket, set `S3_STAGING_BUCKET` to a separate bucket with the 7-day `archive-imports/` expiry rule.
+5. Issue credentials scoped to object permissions across five prefixes: `uploads/`, `proof/`, `archive-imports/`, `detected/`, and `avatars/`. For example, attach an IAM or bucket policy restricted to those five prefixes in the target bucket.
 6. Replicate `uploads/`, `proof/`, `detected/`, and `avatars/` to a replica bucket in another region with delete-marker replication turned off. Exclude `archive-imports/` from replication.
 
 ### Migrating between media hosts
 
 To move an existing instance from one media host to another without breaking stored proof images, thumbnails, or share cards:
 
-1. Rebuild the frontend with `NEXT_PUBLIC_MEDIA_HOST` set to the new bare hostname and `NEXT_PUBLIC_LEGACY_MEDIA_HOST` set to the previous bare hostname.
+1. Set `MEDIA_LEGACY_HOSTS` on the backend to the previous bare hostname and rebuild the frontend with `NEXT_PUBLIC_MEDIA_HOST` set to the new bare hostname and `NEXT_PUBLIC_LEGACY_MEDIA_HOST` set to the previous bare hostname.
 2. Deploy the rebuilt frontend so `next/image`, proof image sanitization (`frontend/src/lib/proofHtml.ts`), and share-card image fetches (`frontend/src/app/_og/data.ts`) accept both hosts.
-3. Switch the backend to the new storage host and backfill stored media URLs.
-4. Remove `NEXT_PUBLIC_LEGACY_MEDIA_HOST` and rebuild the frontend once no stored records reference the previous host.
+3. Switch the backend to the new storage host (`MEDIA_PUBLIC_HOST`, plus `S3_ENDPOINT_URL` if moving S3 providers) and backfill stored media URLs.
+4. Remove `MEDIA_LEGACY_HOSTS` from the backend, remove `NEXT_PUBLIC_LEGACY_MEDIA_HOST` from the frontend build, and rebuild the frontend once no stored records reference the previous host.
 
 ## Environment variables by role
 
@@ -147,11 +147,20 @@ In addition to the shared startup variables, `api` uses the variables below. Obj
 | `STORAGE_BACKEND` | Yes (production: `s3`) | `local` | Media backend: `s3` or `local`. Setting `S3_BUCKET` with `local` fails startup. |
 | `S3_BUCKET` | When `STORAGE_BACKEND=s3` | Empty | Bucket name for media uploads and derivatives. |
 | `AWS_REGION` | When `STORAGE_BACKEND=s3` | Empty | Bucket region passed to the S3 client. |
-| `CLOUDFRONT_DOMAIN` | No | Empty | Bare public media hostname (no scheme or path) for stored media URLs and proof image pinning. When empty, falls back to the bucket endpoint. |
+| `S3_ENDPOINT_URL` | No | Empty | Custom S3-compatible endpoint URL (`http` or `https` with a hostname, for example `https://s3.example.com`). When empty, uses the standard AWS S3 endpoint for `AWS_REGION`. |
+| `S3_STAGING_BUCKET` | No | Empty | Optional separate bucket for temporary `archive-imports/` staging uploads so staging objects can live outside an Object-Locked media bucket. Defaults to `S3_BUCKET`. |
+| `MEDIA_PUBLIC_HOST` | No | Empty | Bare public media hostname (no scheme or path) for stored media URLs and proof image pinning. When empty, falls back to the bucket endpoint. (`CLOUDFRONT_DOMAIN` stays supported as a fallback alias when `MEDIA_PUBLIC_HOST` is unset.) |
+| `MEDIA_LEGACY_HOSTS` | No | Empty | Optional comma-separated bare hostnames accepted alongside `MEDIA_PUBLIC_HOST` during a media-host migration. |
 | `AWS_ACCESS_KEY_ID` | Conditional | Empty | S3 access key ID (omit when using host identity or instance roles). |
 | `AWS_SECRET_ACCESS_KEY` | Conditional | Empty | S3 secret access key (omit when using host identity or instance roles). |
 | `LOCAL_STORAGE_DIR` | When `STORAGE_BACKEND=local` | `.local-storage` | Local directory for offline development storage. |
-| `EMAIL_PROVIDER` | Yes (production: `resend`) | `console` | Outbound mail provider: `console` (stdout) or `resend` (HTTPS API). |
+| `EMAIL_PROVIDER` | Yes (production: `smtp` or `resend`) | `console` | Outbound mail provider: `console` (stdout), `smtp` (recommended for production), or `resend` (HTTPS API). |
+| `SMTP_HOST` | When `EMAIL_PROVIDER=smtp` | Empty | SMTP server hostname. |
+| `SMTP_PORT` | No | `587` | SMTP server port (`1` to `65535`). |
+| `SMTP_USERNAME` | No | Empty | Optional SMTP authentication username. |
+| `SMTP_PASSWORD` | No | Empty | Optional SMTP authentication password. |
+| `SMTP_USE_TLS` | No | `true` | Upgrades the SMTP connection with STARTTLS. |
+| `SMTP_USE_SSL` | No | `false` | Uses implicit TLS on connect (typically port `465`); overrides `SMTP_USE_TLS` when `true`. |
 | `RESEND_API_KEY` | When `EMAIL_PROVIDER=resend` | Empty | API key for the `resend` provider. |
 | `EMAIL_FROM` | Yes (production) | See `backend/.env.example` | Sender address on a verified sending domain (for example `noreply@example.org`). |
 | `EMAIL_FROM_NAME` | No | `Vidit` | Display name paired with `EMAIL_FROM`. |
@@ -202,9 +211,10 @@ Both roles read only the [shared backend startup variables](#shared-backend-star
 | Variable | Stage | Required | Default | Description |
 |---|---|---|---|---|
 | `NEXT_PUBLIC_API_URL` | Build | Yes | None (build fails if unset) | Public API base URL including `/api/v1` (must match backend `API_URL`). |
-| `NEXT_PUBLIC_MEDIA_HOST` | Build | Yes (production) | Empty | Bare public media hostname (no scheme or path) matching backend `CLOUDFRONT_DOMAIN` or bucket endpoint. Pins `next/image`, proof rendering, and share-card image fetches. |
+| `NEXT_PUBLIC_MEDIA_HOST` | Build | Yes (production) | Empty | Bare public media hostname (no scheme or path) matching backend `MEDIA_PUBLIC_HOST` or bucket endpoint. Pins `next/image`, proof rendering, and share-card image fetches. |
 | `NEXT_PUBLIC_LEGACY_MEDIA_HOST` | Build | No | Empty | Optional second bare media hostname accepted alongside `NEXT_PUBLIC_MEDIA_HOST` during a media host migration. |
 | `NEXT_PUBLIC_DEMO_VIDEO_URL` | Build | No | Empty | Landing-page demo video URL (embed URL or direct video file). When unset, the landing page shows a static placeholder. |
+| `NEXT_PUBLIC_LEGAL_HOSTS` | Build | No | Empty | Optional JSON array of hosting providers displayed on `/legal` (`[{ name, role, address, site? }]`). When unset or invalid JSON, `/legal` displays a generic operator-configured notice. Valid `http` or `https` `site` URLs open in one click via `OutboundLink`. |
 | `NEXT_PUBLIC_BUILD_VERSION` | Build | No | `git describe` or `dev` | Version string shown in the application version badge. |
 | `PORT` | Runtime | No | `3000` | Listen port for the standalone Node.js server (`server.js`). |
 | `HOSTNAME` | Runtime | No | `0.0.0.0` | Bind address for the standalone Node.js server. |

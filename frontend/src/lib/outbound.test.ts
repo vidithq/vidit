@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { linkKind, linkTarget, splitLinks } from "./outbound";
 
 describe("linkKind", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it.each([
     ["an exact known host", "https://x.com/ana/status/1"],
     ["a subdomain of a known host", "https://help.x.com/en/archive"],
@@ -52,6 +56,25 @@ describe("linkKind", () => {
     ["a mailto: URL", "mailto:a@example.com"],
   ])("refuses %s", (_, href) => {
     expect(linkKind(href)).toBeNull();
+  });
+
+  it("opens hostnames configured in NEXT_PUBLIC_LEGAL_HOSTS directly", () => {
+    expect(linkKind("https://host.example.org/legal")).toBe("unknown");
+
+    vi.stubEnv(
+      "NEXT_PUBLIC_LEGAL_HOSTS",
+      JSON.stringify([
+        {
+          name: "Example Host",
+          role: "hosts the site.",
+          address: "1 Main St",
+          site: "https://host.example.org",
+        },
+      ]),
+    );
+
+    expect(linkKind("https://host.example.org/legal")).toBe("known");
+    expect(linkKind("https://docs.host.example.org/")).toBe("known");
   });
 });
 

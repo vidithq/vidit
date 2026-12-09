@@ -1,6 +1,7 @@
 import { MAP_SOURCES } from "./mapSources";
 
 import { parseHttp } from "./format";
+import { getLegalHosts } from "./legalHosts";
 import { SNAPSHOT_HOSTS } from "./snapshots";
 
 /** Vidit's own domain: a link to it, or to a subdomain, stays in the app. */
@@ -21,9 +22,6 @@ const KNOWN_HOSTS: readonly string[] = [
   "discord.gg",
   "www.google.com/maps",
   "www.wikidata.org",
-  "vercel.com",
-  "railway.com",
-  "aws.amazon.com",
   // Each map source page by host and path. Its link sits in a `?` inside the basemap panel, which
   // the leave dialog would close.
   ...Object.values(MAP_SOURCES).map(({ href }) => {
@@ -49,6 +47,13 @@ function isKnown(url: URL, entry: string): boolean {
   return url.hostname === entry.slice(0, slash) && url.pathname === entry.slice(slash);
 }
 
+function knownHosts(): readonly string[] {
+  const legalHostnames = getLegalHosts()
+    .map((host) => (host.site ? httpHostname(host.site) : null))
+    .filter((host): host is string => host !== null);
+  return legalHostnames.length > 0 ? [...KNOWN_HOSTS, ...legalHostnames] : KNOWN_HOSTS;
+}
+
 type LinkKind = "internal" | "known" | "unknown";
 
 /** How a link renders: `internal` routes in the app, `known` opens in one click, `unknown` asks
@@ -60,7 +65,7 @@ export function linkKind(href: string): LinkKind | null {
   if (onHost(url.hostname, VIDIT_HOST)) {
     return url.pathname.startsWith("//") ? "unknown" : "internal";
   }
-  return KNOWN_HOSTS.some((entry) => isKnown(url, entry)) ? "known" : "unknown";
+  return knownHosts().some((entry) => isKnown(url, entry)) ? "known" : "unknown";
 }
 
 /** Where an unknown link leads: a Vidit URL whose path starts `//` resolves to the host in that

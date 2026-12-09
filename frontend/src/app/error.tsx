@@ -7,7 +7,7 @@
 // The Next.js default error page renders a generic message for both
 // server- and client-side crashes and never surfaces the digest in a
 // copy-pasteable form. This page brings the digest forward so it can be
-// cross-referenced against the Vercel runtime log.
+// cross-referenced against the server runtime log.
 
 import { useEffect } from "react";
 
