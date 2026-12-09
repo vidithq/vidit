@@ -29,9 +29,9 @@ function resolveDownload(source: DownloadSource): {
 
 // The download control on a media tile or lightbox corner: fetches the object as
 // a blob and saves it under its resolved filename. The blob hop is required:
-// media lives on a separate origin (CloudFront in prod), where `<a download>` is
-// ignored. Needs the media origin to answer CORS on GET/HEAD (CloudFront's
-// SimpleCORS policy; local storage inherits the backend's CORS allowlist).
+// media lives on a separate origin in production, where `<a download>` is
+// ignored. Needs the media origin to answer CORS on GET/HEAD (local storage
+// inherits the backend's CORS allowlist).
 // Composes `<Button icon variant="ghost">` with the `FLOATING_CONTROL` backdrop.
 export function MediaDownloadButton({
   source,

@@ -153,9 +153,8 @@ export default function PrivacyPage() {
           <p className={PARAGRAPH}>
             Data is neither sold nor transferred. It is processed by the
             technical providers the site needs to run: application and database
-            hosting, file storage, service email delivery, aggregate audience
-            measurement and error reporting. The content you publish is, by
-            nature, public.
+            hosting, file storage, service email delivery and operational logs.
+            The content you publish is, by nature, public.
           </p>
         </Card>
 

@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/Card";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { OutboundLink } from "@/components/ui/OutboundLink";
+import { getLegalHosts } from "@/lib/legalHosts";
 import { staticPageMetadata } from "../_og/metadata";
 
 // Public legal notice (see `PUBLIC_PREFIXES` in `proxy.ts`). The publisher is non-professional under LCEN article
@@ -23,31 +24,10 @@ export const metadata: Metadata = staticPageMetadata({
 
 const CONTACT_EMAIL = "contact@vidit.app";
 
-// The hosting providers and their roles (legal name, postal address, site, per article 6-III-2).
-const HOSTS = [
-  {
-    name: "Vercel Inc.",
-    role: "hosts the site (web interface).",
-    address: "440 N Barranca Ave #4133, Covina, CA 91723, United States",
-    site: "https://vercel.com",
-  },
-  {
-    name: "Railway Corp.",
-    role: "hosts the API and the database.",
-    address: "548 Market St PMB 68956, San Francisco, CA 94104, United States",
-    site: "https://railway.com",
-  },
-  {
-    name: "Amazon Web Services, Inc.",
-    role: "stores and serves the media.",
-    address: "410 Terry Avenue North, Seattle, WA 98109-5210, United States",
-    site: "https://aws.amazon.com",
-  },
-];
-
 const PARAGRAPH = "text-sm text-neutral-300 leading-relaxed";
 
 export default function LegalPage() {
+  const hosts = getLegalHosts();
   return (
     <PageShell title={TITLE} back backFallback="/about">
       <div className="space-y-6">
@@ -69,18 +49,29 @@ export default function LegalPage() {
 
         <Card as="section">
           <SectionEyebrow title="Hosting providers" margin="none" />
-          {HOSTS.map((host) => (
-            <p key={host.name} className={PARAGRAPH}>
-              <span className="text-neutral-100">{host.name}</span>:{" "}
-              {host.role}
-              <br />
-              {host.address}
-              <br />
-              <OutboundLink href={host.site} className={TEXT_LINK}>
-                {host.site}
-              </OutboundLink>
+          {hosts.length === 0 ? (
+            <p className={PARAGRAPH}>
+              Hosting provider details are configured by the instance operator
+              via NEXT_PUBLIC_LEGAL_HOSTS.
             </p>
-          ))}
+          ) : (
+            hosts.map((host, index) => (
+              <p key={`${host.name}-${index}`} className={PARAGRAPH}>
+                <span className="text-neutral-100">{host.name}</span>:{" "}
+                {host.role}
+                <br />
+                {host.address}
+                {host.site && (
+                  <>
+                    <br />
+                    <OutboundLink href={host.site} className={TEXT_LINK}>
+                      {host.site}
+                    </OutboundLink>
+                  </>
+                )}
+              </p>
+            ))
+          )}
         </Card>
 
         <Card as="section">
