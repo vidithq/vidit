@@ -24,7 +24,7 @@ import {
   type CitingPublishOverride,
 } from "@/components/event-form/useEventWrite";
 
-import { Callout } from "@/components/ui/Callout";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Pill } from "@/components/ui/Pill";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { TEXT_LINK } from "@/components/ui/styles";
@@ -118,6 +118,7 @@ export function EventEditForm({
   // Edit only: a publish files version 0, which keeps no note of its own.
   const [editNote, setEditNote] = useState("");
   const [closing, setClosing] = useState(false);
+  const [confirmingDraftSources, setConfirmingDraftSources] = useState(false);
   const [lastGeoId, setLastGeoId] = useState(geo.id);
   const [citingPrompt, setCitingPrompt] = useState<{
     events: CitingEvent[];
@@ -208,6 +209,10 @@ export function EventEditForm({
           return CITING_ASK_NOTE;
         }
       }
+      if (!citing && !editingPublished && draftSourcesToPublish.length > 0) {
+        setConfirmingDraftSources(true);
+        return CITING_PAUSED;
+      }
       if (editingPublished) {
         await form.siteLinks.save(geo.id);
         return versionChanged ? save(citing) : null;
@@ -225,13 +230,14 @@ export function EventEditForm({
         ? err.message || nothingChangedMessage(geo.version_no)
         : undefined,
     onSuccess: () => {
+      setConfirmingDraftSources(false);
       if (!editingPublished) {
         // The badge counts `draft` rows, which a publish removes.
         refreshDetectionCount();
       }
       finish();
     },
-    confirm: editingPublished ? undefined : PUBLISH_CONFIRM,
+    confirm: editingPublished || draftSourcesToPublish.length > 0 ? undefined : PUBLISH_CONFIRM,
     ask: versionChanged && !needsCitingCheck,
     // The server refuses the same edit with the same words.
     extraCheck: () =>
@@ -244,6 +250,7 @@ export function EventEditForm({
     setLastGeoId(geo.id);
     setEditNote("");
     setClosing(false);
+    setConfirmingDraftSources(false);
     setCitingPrompt(null);
     setCheckedSources(null);
     submit.reset();
@@ -258,7 +265,7 @@ export function EventEditForm({
   const actions = (
     <PublishActions
       disabled={submit.busy}
-      error={submit.error}
+      error={confirmingDraftSources ? null : submit.error}
       help={editingPublished ? undefined : "action_publish"}
       buttons={[
         editingPublished
@@ -310,14 +317,14 @@ export function EventEditForm({
     />
   );
 
-  const draftSourcesNotice =
+  const draftSourcesList =
     draftSourcesToPublish.length > 0 ? (
-      <Callout role="status" className="space-y-1.5 text-xs">
-        <p className="font-medium text-amber-200">
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-neutral-300">
           Publishing this event also publishes{" "}
           {countLabel(draftSourcesToPublish.length, "draft source")} to version 1:
         </p>
-        <ul className="space-y-1">
+        <ul className="space-y-1 text-xs">
           {draftSourcesToPublish.map((src) => {
             const hasCitations = src.eventCitationCount > 0 || src.caseCitationCount > 0;
             return (
@@ -334,16 +341,8 @@ export function EventEditForm({
             );
           })}
         </ul>
-      </Callout>
+      </div>
     ) : null;
-
-  const combinedPanels =
-    panels || draftSourcesNotice ? (
-      <>
-        {panels}
-        {draftSourcesNotice}
-      </>
-    ) : undefined;
 
   return (
     <>
@@ -361,11 +360,31 @@ export function EventEditForm({
         }
         backFallback={redirectTo}
         actions={actions}
-        panels={combinedPanels}
+        panels={panels}
         formId={EDIT_FORM_ID}
         onSubmit={submit.action.attempt}
         fields={{ row: geo }}
       />
+      {confirmingDraftSources && draftSourcesList && (
+        <ConfirmDialog
+          title="Publish geolocation?"
+          confirmLabel="Publish"
+          confirmAction="publish"
+          busyLabel={PUBLISHING_LABEL}
+          busy={submit.busy}
+          error={submit.error}
+          onConfirm={() =>
+            submit.commit({ pickedEventIds: [], sourceIdsByEvent: {}, note: "" })
+          }
+          onCancel={() => {
+            submit.reset();
+            setConfirmingDraftSources(false);
+          }}
+        >
+          <p>The geolocation becomes public at version 1; later changes become versions.</p>
+          {draftSourcesList}
+        </ConfirmDialog>
+      )}
       {citingPrompt && (
         <PublishCitingEventsDialog
           events={citingPrompt.events}
@@ -394,7 +413,11 @@ export function EventEditForm({
               note: editNote,
             });
           }}
-        />
+        >
+          {draftSourcesList && (
+            <div className="border-t border-neutral-800 pt-3">{draftSourcesList}</div>
+          )}
+        </PublishCitingEventsDialog>
       )}
     </>
   );
