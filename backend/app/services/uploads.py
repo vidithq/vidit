@@ -60,6 +60,7 @@ from app.services.tweet_ingest import (
     chase_post,
     download_cdn_media,
     is_importable_link,
+    source_posted_at,
 )
 
 # Staged files one account may hold at once: two full event forms' worth (10 source files
@@ -226,8 +227,8 @@ def stage_upload(
 
 def stage_from_link(
     db: Session, *, uploader: User, url: str, index: int = 0
-) -> tuple[Upload, list[MediaKind]]:
-    """Stage file ``index`` of the post ``url`` names, with the kind of every file it holds.
+) -> tuple[Upload, list[MediaKind], datetime | None]:
+    """Stage file ``index`` of the post ``url`` names, with its media kinds and UTC post time.
 
     Only a link a chaser reads is fetched (``tweet_ingest.chase_post``), and only a trusted CDN
     serves the file.
@@ -265,7 +266,8 @@ def stage_from_link(
         now=now,
         store=upload_source_bytes,
     )
-    return upload, [item.kind for item in media]
+    posted_at = source_posted_at(url, chased.post.posted_at)
+    return upload, [item.kind for item in media], posted_at
 
 
 def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, url: str) -> Upload:

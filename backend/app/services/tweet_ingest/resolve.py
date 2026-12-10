@@ -295,17 +295,17 @@ def resolve_source(thread: list[TweetRecord]) -> tuple[str | None, datetime | No
     """
     quote = sole_quote(thread)
     if quote is not None:
-        return quote.url, _source_posted_at(quote.url, quote.posted_at)
+        return quote.url, source_posted_at(quote.url, quote.posted_at)
     if quoted_posts(thread):
         return None, None
     link = sole_candidate(thread)
     if link is not None:
         footage = _chased_footage(thread, link)
-        return link, _source_posted_at(link, footage.posted_at if footage is not None else None)
+        return link, source_posted_at(link, footage.posted_at if footage is not None else None)
     return None, None
 
 
-def _source_posted_at(url: str, served: str | None) -> datetime | None:
+def source_posted_at(url: str, served: str | None) -> datetime | None:
     """The source's post date: an X status's id, else the date its read served (ISO 8601)."""
     return x_status_posted_at(url) or (_posted_at(served) if served else None)
 

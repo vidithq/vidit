@@ -4524,6 +4524,8 @@ export interface components {
             original_sha256?: string | null;
             /** Post Media */
             post_media: ("image" | "video")[];
+            /** Posted At */
+            posted_at: string | null;
             /**
              * Purpose
              * @enum {string}

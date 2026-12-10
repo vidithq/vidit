@@ -69,7 +69,7 @@ export const FIELD_HELP = {
     label: "What is the capture position?",
   },
   source_links: {
-    text: "Where the file was posted: the original post first, then each mirror, never your own geolocation post. The archive mark beside a link opens its archived copy, which keeps the evidence once the post is deleted, and greys out while there is none.",
+    text: "Where the file was posted, including mirrors, never your own geolocation post. Links sort automatically by posted time (UTC), earliest first. The archive mark beside a link opens its archived copy, which keeps the evidence once the post is deleted, and greys out while there is none.",
     label: "What are the source links?",
   },
   coordinates: {

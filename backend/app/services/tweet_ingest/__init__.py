@@ -45,6 +45,7 @@ from .resolve import (
     Resolution,
     resolve_threads,
     sole_refusal,
+    source_posted_at,
 )
 from .stitch import stitch
 from .urls import is_importable_link, is_trusted_media_url, normalise_tweet_url
@@ -93,6 +94,7 @@ __all__ = [
     "record_by_id",
     "resolve_threads",
     "sole_refusal",
+    "source_posted_at",
     "stitch",
     "tags_bot",
 ]

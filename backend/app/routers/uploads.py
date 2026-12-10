@@ -60,14 +60,16 @@ def create_upload_from_link(
 ) -> LinkUploadRead:
     """Stage the file of a post link, as ``POST /uploads`` stages a picked one."""
     try:
-        row, post_media = uploads_service.stage_from_link(
+        row, post_media, posted_at = uploads_service.stage_from_link(
             db, uploader=current_user, url=body.url, index=body.index
         )
     except uploads_service.LinkImportError as exc:
         if exc.code == "upstream_busy":
             logger.warning("Link import busy for %s: %s", scrub_log(body.url), exc)
         raise
-    return LinkUploadRead(**_upload_read(row).model_dump(), post_media=post_media)
+    return LinkUploadRead(
+        **_upload_read(row).model_dump(), post_media=post_media, posted_at=posted_at
+    )
 
 
 @router.post("/from-proof", response_model=UploadRead, status_code=status.HTTP_201_CREATED)

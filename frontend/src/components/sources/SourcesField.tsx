@@ -42,6 +42,7 @@ import {
   uploadsRunning,
   uploadSourceFile,
   UPLOADS_RUNNING_MESSAGE,
+  type LinkDraft,
   type LinkPost,
   type ProofImages,
   type Source,
@@ -52,7 +53,7 @@ import {
   type SourceListItem,
   type Upload,
 } from "@/lib/sources";
-import { safeHostname } from "@/lib/format";
+import { safeHostname, toDateUTC, toTimeUTC } from "@/lib/format";
 import { sourceHref } from "@/lib/routes";
 import { gifSplitFrames } from "@/lib/proofImages";
 import type { Tag } from "@/types";
@@ -322,8 +323,20 @@ export function sourceDraftUpdaters(
     const token = ++uploadToken;
     update(key)({ file: { state: "importing", post, token } });
     try {
-      const { post_media: kinds, ...upload } = await importSourceFile(post.url, post.index);
-      settle(key, token, { state: "staged", upload, post: { ...post, kinds } });
+      const { post_media: kinds, posted_at: postedAt, ...upload } = await importSourceFile(
+        post.url,
+        post.index
+      );
+      setSources((prev) =>
+        prev.map((d) => {
+          if (d.key !== key || !fileRunning(d.file) || d.file.token !== token) return d;
+          return {
+            ...d,
+            file: { state: "staged", upload, post: { ...post, kinds } },
+            links: fillLinkPostedAt(d.links, post.url, postedAt),
+          };
+        })
+      );
     } catch (err) {
       settle(key, token, { state: "failed", name: safeHostname(post.url), error: uploadError(err) });
     }
@@ -341,6 +354,25 @@ export function sourceDraftUpdaters(
   };
 
   return { update, pickFile, importLink, copyProofImage };
+}
+
+/** Pre-fills empty UTC posted date and time on the link row matching `url` after a link import. */
+function fillLinkPostedAt(
+  links: LinkDraft[],
+  url: string,
+  postedAt: string | null | undefined
+): LinkDraft[] {
+  if (!postedAt) return links;
+  const postedDate = toDateUTC(postedAt);
+  if (!postedDate) return links;
+  const postedTime = toTimeUTC(postedAt);
+  let changed = false;
+  const next = links.map((link) => {
+    if (link.url.trim() !== url || link.postedDate !== "") return link;
+    changed = true;
+    return { ...link, postedDate, postedTime };
+  });
+  return changed ? next : links;
 }
 
 /** The drafts once a pick's staged files land: the first fills the draft that picked it, and each

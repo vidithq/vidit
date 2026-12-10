@@ -56,14 +56,15 @@ def _syndication(*media: dict[str, object]) -> Handler:
     )
 
 
-def _telegram(media_html: str) -> Handler:
-    return _answer(
-        text=f'<div class="tgme_widget_message">{media_html}'
-        '<time datetime="2026-03-04T13:20:00+00:00"></time></div>'
-    )
+def _telegram(media_html: str, *, posted_at: str | None = "2026-03-04T13:20:00+00:00") -> Handler:
+    time_html = f'<time datetime="{posted_at}"></time>' if posted_at is not None else ""
+    return _answer(text=f'<div class="tgme_widget_message">{media_html}{time_html}</div>')
 
 
-_TELEGRAM_VIDEO = _telegram('<video src="https://cdn4.cdn-telegram.org/file/video1.mp4"></video>')
+_TELEGRAM_VIDEO_HTML = '<video src="https://cdn4.cdn-telegram.org/file/video1.mp4"></video>'
+_TELEGRAM_VIDEO = _telegram(_TELEGRAM_VIDEO_HTML)
+_TELEGRAM_VIDEO_OFFSET = _telegram(_TELEGRAM_VIDEO_HTML, posted_at="2026-03-04T15:20:00+02:00")
+_TELEGRAM_VIDEO_UNDATED = _telegram(_TELEGRAM_VIDEO_HTML, posted_at=None)
 _TELEGRAM_SENSITIVE = _telegram(
     '<div class="message_media_not_supported">Please open Telegram to view this post</div>'
 )
@@ -137,21 +138,40 @@ def test_an_x_post_file_is_staged_like_an_upload_and_taken_by_the_event_write(
 
 
 @pytest.mark.parametrize(
-    "host,route,url,index,kind,post_media",
+    "host,route,url,index,kind,post_media,posted_at",
     [
-        ("t.me", _TELEGRAM_VIDEO, _TELEGRAM_URL, 0, "video", ["video"]),
-        ("www.tiktok.com", _tiktok(), _TIKTOK_URL, 0, "video", ["video"]),
-        (_SYNDICATION, _syndication(_PHOTO, _VIDEO), _STATUS_URL, 1, "video", ["image", "video"]),
+        ("t.me", _TELEGRAM_VIDEO, _TELEGRAM_URL, 0, "video", ["video"], "2026-03-04T13:20:00Z"),
+        (
+            "t.me",
+            _TELEGRAM_VIDEO_OFFSET,
+            _TELEGRAM_URL,
+            0,
+            "video",
+            ["video"],
+            "2026-03-04T13:20:00Z",
+        ),
+        ("t.me", _TELEGRAM_VIDEO_UNDATED, _TELEGRAM_URL, 0, "video", ["video"], None),
+        ("www.tiktok.com", _tiktok(), _TIKTOK_URL, 0, "video", ["video"], "2026-03-04T13:20:00Z"),
+        (
+            _SYNDICATION,
+            _syndication(_PHOTO, _VIDEO),
+            _STATUS_URL,
+            1,
+            "video",
+            ["image", "video"],
+            "2024-05-13T12:43:51Z",
+        ),
     ],
-    ids=["telegram", "tiktok", "x-index"],
+    ids=["telegram", "telegram-offset", "telegram-undated", "tiktok", "x-index"],
 )
 def test_the_file_at_the_index_is_staged(
-    upstream, author, host, route, url, index, kind, post_media
+    upstream, author, host, route, url, index, kind, post_media, posted_at
 ):
     upstream.routes[host] = route
     response = _import(author, url, index=index)
     assert response.status_code == 201, response.text
-    assert (response.json()["kind"], response.json()["post_media"]) == (kind, post_media)
+    body = response.json()
+    assert (body["kind"], body["post_media"], body["posted_at"]) == (kind, post_media, posted_at)
     assert "pbs.twimg.com" not in upstream.seen
 
 

@@ -223,6 +223,8 @@ class LinkUploadRead(UploadRead):
 
     # The kind of every file the post holds, in post order; ``index`` picks one.
     post_media: list[MediaKind]
+    # UTC publication timestamp read from the post, when available.
+    posted_at: datetime | None
 
 
 class SourceCheckLink(BaseModel):
