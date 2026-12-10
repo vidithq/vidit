@@ -27,7 +27,7 @@ from app.models.event import (
 )
 from app.models.media import Media
 from app.models.notification import Notification
-from app.models.source import SourceLink
+from app.models.source import Source, SourceLink
 from app.services import versions as versions_service
 from app.services.sanitize import extract_image_srcs
 from tests._fixtures import make_event, run_in_threads, storage_key, stored_keys, stored_path
@@ -261,6 +261,13 @@ def test_a_superseded_source_file_outlives_its_row_until_the_last_version_naming
     )
     assert response.status_code == 200, response.text
     assert old_url not in {s["media"]["storage_url"] for s in response.json()["sources"]}
+
+    if how == "dropped":
+        # Detaching leaves the source intact until the owner explicitly deletes it.
+        assert db.get(Source, uuid.UUID(second["id"])) is not None
+        deleted = client.delete(f"/api/v1/sources/{second['id']}", headers=login_as(client, author))
+        assert deleted.status_code == 204
+        client.cookies.clear()
 
     db.expire_all()
     assert db.query(Media).filter(Media.id == uuid.UUID(target["media"]["id"])).count() == 0

@@ -581,7 +581,6 @@ def test_create_prove_from_existing_vidit_source(client, regular_user, db, monke
     uploaded = upload_source_bytes(TINY_JPEG, "image/jpeg")
     src = Source(
         owner_id=regular_user.id,
-        is_standalone=True,
         title="Existing Vidit clip",
         links=[SourceLink(url="https://example.com/video/77")],
         media=Media(

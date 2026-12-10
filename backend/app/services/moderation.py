@@ -36,7 +36,6 @@ from app.services.events.sources import (
     source_versions,
 )
 from app.services.evidence_intake import (
-    StoredObject,
     orphaned_source_media,
     prune_unreferenced_proof_media,
     sweep_snapshot_media,
@@ -267,18 +266,13 @@ def resolve_report(
             "resolution": resolution,
         },
     )
-    case_sweep: list[StoredObject] = []
     if case is not None:
         erased = {"case_id": str(case.id), "title": case.title}
-        released = erase_if_released(db, case=case)
-        if released is not None:
-            case_sweep = released
+        if erase_if_released(db, case=case):
             log_admin_event(db, actor_id=actor_id, action=ACTION_CASE_ERASED, target=erased)
     db.commit()
     if hidden_changed:
         points_cache.invalidate()
-    if case_sweep:
-        sweep_unreferenced(db, case_sweep, context=f"report {report_id} case erase")
     return (
         db.query(ContentReport).options(*REPORT_LOADS).filter(ContentReport.id == report_id).one()
     )

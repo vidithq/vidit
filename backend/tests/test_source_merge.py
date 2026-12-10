@@ -20,7 +20,6 @@ from app.services.source_merge import (
     SKIP_EARLIER_VERSION,
     SKIP_GRAPHIC,
     SKIP_ORIGINAL_DELETED,
-    SKIP_ORIGINAL_PRIVATE,
     SKIP_ORIGINAL_SUPERSEDED,
     SKIP_ORIGINAL_WITHHELD,
     SKIP_PROOF,
@@ -99,8 +98,8 @@ def _exists(db, source_id) -> bool:
 def test_identical_rows_merge_onto_the_oldest(db, make_user):
     owner = make_user()
     sha = fake_sha256()
-    first = _row(owner, sha=sha)
-    second = _row(owner, sha=sha, minutes=1, is_graphic=True, is_standalone=True)
+    first = _row(owner, sha=sha, version_no=0)
+    second = _row(owner, sha=sha, minutes=1, is_graphic=True, version_no=1)
     one = _cite(db, owner, first)
     other_row = Source(owner_id=owner.id, title="Map", links=[SourceLink(url="https://m.ap/1")])
     two = _cite(db, owner, other_row, second, role="indirect", status=STATUS_DRAFT)
@@ -113,7 +112,7 @@ def test_identical_rows_merge_onto_the_oldest(db, make_user):
     assert not _exists(db, second.id)
     survivor = db.get(Source, first.id)
     assert survivor is not None
-    assert survivor.is_graphic and survivor.is_standalone
+    assert survivor.is_graphic and survivor.version_no == 1
 
 
 def test_a_published_event_files_no_version(db, make_user):
@@ -307,8 +306,7 @@ def test_an_upload_of_a_stored_file_names_the_stored_object(db, make_user):
 
 
 def _original(db, owner, link: str, **columns) -> Source:
-    """A public source of ``owner``, standalone unless ``columns`` say otherwise."""
-    columns.setdefault("is_standalone", True)
+    """A public source of ``owner``."""
     row = _row(owner, sha=fake_sha256(), link=link, title="Clip", **columns)
     db.add(row)
     db.commit()
@@ -336,7 +334,7 @@ def _duplicate(original: Source, owner, *, url: str | None = None, **columns) ->
 def test_an_identical_duplicate_becomes_a_citation_of_its_original(db, make_user):
     alice, bob = make_user(), make_user()
     original = _original(db, alice, "https://x.com/a/status/41")
-    duplicate = _duplicate(original, bob, is_standalone=True)
+    duplicate = _duplicate(original, bob)
     other = _row(bob, sha=fake_sha256(), link="https://x.com/b/status/2", title="Bob map")
     geo = _cite(db, bob, other, duplicate, role="indirect")
     case = make_case(db, owner=bob)
@@ -391,9 +389,8 @@ def test_duplicates_the_pass_cannot_turn_into_citations_are_skipped(db, make_use
     pair("differs", title="Bob's reading")
     pair("withheld", _original(db, alice, next(links), hidden_at=_START))
     pair("deleted", _original(db, alice, next(links), deleted_at=_START))
-    pair("private", _original(db, alice, next(links), is_standalone=False))
     head = _original(db, alice, next(links), version_no=2)
-    superseded = _original(db, alice, next(links), is_standalone=False, head_id=head.id)
+    superseded = _original(db, alice, next(links), head_id=head.id)
     pair("superseded", superseded)
     pair("osa", osa_id=uuid.uuid4())
     pair("graphic", is_graphic=True)
@@ -401,7 +398,7 @@ def test_duplicates_the_pass_cannot_turn_into_citations_are_skipped(db, make_use
     proof_url = _stored_url(b"own copy")
     pair("proof", url=proof_url)
     versioned = pair("earlier")
-    earlier = _original(db, alice, next(links), is_standalone=False, head_id=versioned.id)
+    earlier = _original(db, alice, next(links), head_id=versioned.id)
     roles = pair("roles")
     pair("versions", version_no=2)
 
@@ -431,7 +428,6 @@ def test_duplicates_the_pass_cannot_turn_into_citations_are_skipped(db, make_use
         "differs": SKIP_DIFFERS,
         "withheld": SKIP_ORIGINAL_WITHHELD,
         "deleted": SKIP_ORIGINAL_DELETED,
-        "private": SKIP_ORIGINAL_PRIVATE,
         "superseded": SKIP_ORIGINAL_SUPERSEDED,
         "osa": SKIP_DUPLICATE_OSA_ID,
         "graphic": SKIP_GRAPHIC,

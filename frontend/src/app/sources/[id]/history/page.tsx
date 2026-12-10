@@ -50,7 +50,7 @@ export default function SourceHistoryPage() {
             key={version.number}
             record={record}
             version={version}
-            summary={versionChangeSummary(version, { 1: "Published" })}
+            summary={versionChangeSummary(version, { 0: "Draft", 1: "Published" })}
           />
         ))}
       </VersionHistory>

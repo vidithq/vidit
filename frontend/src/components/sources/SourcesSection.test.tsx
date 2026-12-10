@@ -12,7 +12,6 @@ function sourceRow(overrides: Partial<StandaloneSourceListItem> = {}): Standalon
   return {
     ...source({ id: "s1", title: "Drone footage over depot" }),
     owner: { id: "u1", username: "ana", avatar_url: null },
-    is_standalone: true,
     duplicated_from_source_id: null,
     created_at: "2026-05-09T08:00:00Z",
     updated_at: "2026-05-09T08:00:00Z",

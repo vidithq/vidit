@@ -45,8 +45,18 @@ describe("the filter model", () => {
   it("offers on search only what the picked kinds answer once no event is listed", () => {
     expect(offeredDimensions("search", ["case"])).toEqual(["show", "tags", "author"]);
     expect(offeredDimensions("search", ["site"])).toEqual(["show", "author"]);
+    expect(offeredDimensions("search", ["source"])).toEqual([
+      "show",
+      "tags",
+      "sourceStatus",
+      "captureDevice",
+      "media",
+      "author",
+    ]);
     expect(offeredDimensions("search", ["user"])).toEqual(["show"]);
     expect(offeredDimensions("search", ["geolocated", "user"])).toContain("role");
+    expect(offeredDimensions("search", ["geolocated"])).not.toContain("sourceStatus");
+    expect(offeredDimensions("search", [])).toContain("sourceStatus");
     expect(datesOffered("search", ["case"])).toBe(false);
     expect(datesOffered("search", ["draft"])).toBe(true);
     expect(datesOffered("map", ["site"])).toBe(true);
@@ -55,7 +65,13 @@ describe("the filter model", () => {
   it("drops the values a pick no longer offers", () => {
     const scoped = scopeState(
       "search",
-      state({ show: ["case"], tags: ["drone"], roles: ["direct"], eventFrom: "2024-01-01" }),
+      state({
+        show: ["case"],
+        tags: ["drone"],
+        sourceStatuses: ["draft"],
+        roles: ["direct"],
+        eventFrom: "2024-01-01",
+      }),
     );
     expect(scoped).toEqual(state({ show: ["case"], tags: ["drone"] }));
   });

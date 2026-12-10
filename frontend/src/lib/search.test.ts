@@ -63,6 +63,7 @@ describe("the event filter keys", () => {
     appendEventFilterParams(params, {
       show: ["geolocated"],
       conflicts: ["Ukraine"],
+      sourceStatuses: ["draft"],
       captureDevices: ["drone"],
       roles: ["direct"],
       tags: ["drone", "night"],
@@ -76,13 +77,14 @@ describe("the event filter keys", () => {
       addedTo: "2026-02-01",
     });
     expect(params.toString()).toBe(
-      "status=geolocated&conflict=Ukraine&capture_device=drone&role=direct&tag=drone&tag=night&media=video" +
+      "status=geolocated&conflict=Ukraine&source_status=draft&capture_device=drone&role=direct&tag=drone&tag=night&media=video" +
         "&author=ana&approved=true&approved_by=bo&occurred_date_from=2026-01-01" +
         "&submitted_to=2026-02-01",
     );
     expect(readEventFilterParams(params)).toEqual({
       show: ["geolocated"],
       conflicts: ["Ukraine"],
+      sourceStatuses: ["draft"],
       captureDevices: ["drone"],
       roles: ["direct"],
       tags: ["drone", "night"],

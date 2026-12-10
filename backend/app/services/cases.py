@@ -60,11 +60,9 @@ from app.services.events.queries import CARD_LOADS, SOURCE_RELATIONS
 from app.services.events.sources import (
     build_source_read,
     cited_sources_still_exist,
-    delete_orphan_sources,
     keep_withheld,
     resolve_attachable_sources,
 )
-from app.services.evidence_intake import StoredObject, media_objects, sweep_unreferenced
 from app.services.pagination import keyset_after, keyset_before
 from app.services.permissions import ensure_owner
 from app.services.row_locks import lock_row
@@ -300,10 +298,10 @@ def sync_case_sources(
     source_ids: Sequence[uuid.UUID],
     viewer: User,
     extensions_by_source_id: Mapping[uuid.UUID, dict[str, Any]] | None = None,
-) -> list[StoredObject]:
-    """Synchronize ``case.case_sources`` to ``source_ids`` as ``viewer`` posted them, delete
-    orphaned sources, and return any dropped stored objects to sweep post-commit. A citation of a
-    withheld source the list leaves out stays (:func:`keep_withheld`)."""
+) -> None:
+    """Synchronize ``case.case_sources`` to ``source_ids`` as ``viewer`` posted them. Detached
+    sources remain in their owner's sources. A citation of a withheld source the list leaves out
+    stays (:func:`keep_withheld`)."""
     desired = keep_withheld(
         case.case_sources,
         list(dict.fromkeys(source_ids)),
@@ -314,14 +312,9 @@ def sync_case_sources(
     desired_set = set(desired)
     existing_by_id = {cs.source_id: cs for cs in case.case_sources}
 
-    dropped_ids: list[uuid.UUID] = []
-    removed: list[StoredObject] = []
     with db.no_autoflush:
         for cs in list(case.case_sources):
             if cs.source_id not in desired_set:
-                dropped_ids.append(cs.source_id)
-                if cs.source.media is not None:
-                    removed.extend(media_objects([cs.source.media]))
                 case.case_sources.remove(cs)
         for position, source_id in enumerate(desired):
             existing = existing_by_id.get(source_id)
@@ -341,8 +334,6 @@ def sync_case_sources(
                 db.add(row)
     with cited_sources_still_exist():
         db.flush()
-    removed.extend(delete_orphan_sources(db, dropped_ids, owner_id=case.owner_id))
-    return removed
 
 
 def create_case(
@@ -397,47 +388,14 @@ def update_case_details(
     case.title = title
     case.description = checked.html
     case.description_text = checked.text
-    removed: list[StoredObject] = []
     if "source_ids" in fields:
         existing_ids = {cs.source_id for cs in case.case_sources}
         attached_ids = _checked_case_source_ids(
             db, source_ids=source_ids, user=user, existing_source_ids=existing_ids
         )
-        removed = sync_case_sources(db, case=case, source_ids=attached_ids, viewer=user)
+        sync_case_sources(db, case=case, source_ids=attached_ids, viewer=user)
     db.commit()
-    if removed:
-        sweep_unreferenced(db, removed, context=f"case {case_id} update sources")
     return _reload_case_detail(db, case_id)
-
-
-def _case_source_cleanup_targets(
-    db: Session, case_id: uuid.UUID
-) -> tuple[list[uuid.UUID], list[StoredObject]]:
-    rows = (
-        db.query(CaseSource)
-        .options(joinedload(CaseSource.source).joinedload(Source.media))
-        .filter(CaseSource.case_id == case_id)
-        .all()
-    )
-    source_ids = [row.source_id for row in rows]
-    objects = media_objects(row.source.media for row in rows if row.source.media is not None)
-    return source_ids, objects
-
-
-def owned_case_source_cleanup_targets(
-    db: Session, owner_id: uuid.UUID
-) -> tuple[list[uuid.UUID], list[StoredObject]]:
-    """Source ids and stored media of every collected source on ``owner_id``'s cases."""
-    rows = (
-        db.query(CaseSource)
-        .join(Case, Case.id == CaseSource.case_id)
-        .options(joinedload(CaseSource.source).joinedload(Source.media))
-        .filter(Case.owner_id == owner_id)
-        .all()
-    )
-    source_ids = [row.source_id for row in rows]
-    objects = media_objects(row.source.media for row in rows if row.source.media is not None)
-    return source_ids, objects
 
 
 def _has_open_report(db: Session, case_id: uuid.UUID) -> bool:
@@ -455,38 +413,28 @@ def _has_open_report(db: Session, case_id: uuid.UUID) -> bool:
 
 def delete_case(db: Session, *, case_id: uuid.UUID, user: User) -> None:
     """Erase ``case_id``, or only stamp ``deleted_at`` while an open content report names it,
-    so the moderators keep the evidence until :func:`erase_if_released`."""
+    so the moderators keep the evidence until :func:`erase_if_released`. Collected sources stay
+    in their owners' sources."""
     # Locked like ``services/reports.resolve_report`` locks it, and both decide on the open
     # reports after the lock, so whichever runs second sees the other's write: a delete racing
     # the last verdict either erases at once or is erased by the verdict.
     locked = lock_owned_live_case(db, case_id=case_id, user=user)
-    objects: list[StoredObject] = []
     if _has_open_report(db, locked.id):
         if locked.deleted_at is None:
             locked.deleted_at = datetime.now(UTC)
     else:
-        source_ids, objects = _case_source_cleanup_targets(db, locked.id)
-        owner_id = locked.owner_id
         db.delete(locked)
-        db.flush()
-        objects.extend(delete_orphan_sources(db, source_ids, owner_id=owner_id))
     db.commit()
-    if objects:
-        sweep_unreferenced(db, objects, context=f"case {case_id} delete")
 
 
-def erase_if_released(db: Session, *, case: Case) -> list[StoredObject] | None:
-    """Erase a case its owner deleted once no open report names it, returning the stored objects
-    of its collected sources to sweep after commit, or ``None`` if it stays. The caller holds the
-    row lock and commits."""
+def erase_if_released(db: Session, *, case: Case) -> bool:
+    """Erase a case its owner deleted once no open report names it, returning whether it was
+    erased. The caller holds the row lock and commits."""
     if case.deleted_at is None or _has_open_report(db, case.id):
-        return None
-    source_ids, objects = _case_source_cleanup_targets(db, case.id)
-    owner_id = case.owner_id
+        return False
     db.delete(case)
     db.flush()
-    objects.extend(delete_orphan_sources(db, source_ids, owner_id=owner_id))
-    return objects
+    return True
 
 
 def add_event(db: Session, *, case_id: uuid.UUID, event_id: uuid.UUID, user: User) -> None:

@@ -269,7 +269,7 @@ flowchart LR
 ```
 
 - **Siblings:** [`detection._siblings`](../backend/app/services/detection.py) reads the sources and proof images of the owner's live events whose `event_detections` share a post id with the detection (the provenance leg of [re-import](#re-import)). It leaves out withheld sources. It reads them from the database on every write, so a sibling written earlier in the same pass counts and a rolled-back one does not.
-- **Match key:** [`detection._cite_sources`](../backend/app/services/detection.py) cites a sibling's source when its capture device, title, links and file `sha256` (or the absence of a file) equal what the detection declares. The links alone do not identify a source, because one post can carry several files. Only an unmatched source is created, and only its footage is uploaded.
+- **Match key:** [`detection._cite_sources`](../backend/app/services/detection.py) cites a sibling's source when its capture device, title, links and file `sha256` (or the absence of a file) equal what the detection declares. The links alone do not identify a source, because one post can carry several files. Only an unmatched source is created (at `version_no = 0`), and only its footage is uploaded.
 - **Proof images:** A proof image whose `sha256` matches a sibling's proof image gets its own `media` row on the same `storage_url`.
 - **Storage key:** Detected media is stored under `detected/<uuid>`, a key that names no event.
 - **Scope:** Another post with the same footage gets its own source. The `duplicate_media` warning reports it.
@@ -299,7 +299,7 @@ An update never edits a source in place. When the declared sources or the footag
 
 - **New footage:** The first sibling re-imported uploads the new file onto a new source. Each later sibling in the pass cites that source.
 - **Moved links, same footage:** The row cites a new source that names the stored object again.
-- **Old source:** It keeps its row, links and file while any other event or case cites it. A sibling the pass does not re-import keeps the old footage.
+- **Old source:** A replaced `v0` source keeps its row, links, and file while any other event or case cites it, and is deleted when unused. A validated `v1+` source is never deleted on re-import. A sibling the pass does not re-import keeps the old footage.
 - **Old object:** [`sweep_unreferenced`](data-model.md#media-derivatives-two-layer-uploads-and-sha-256-tracking) deletes it after the commit once no `media` row and no readable version names it.
 
 Deleting or hard-deleting one sibling keeps the shared source and its object while another event cites them.
@@ -356,7 +356,7 @@ An X "Download your data" `.zip` export provides full reply edges and local medi
 
 ## OSA 0.5.0 import
 
-`POST /osa/import` ([`services/osa/importing.py`](../backend/app/services/osa/importing.py)) ingests validated OSA 0.5.0 JSON documents and `.osa.zip` packages for the signed-in analyst. Caller-owned live non-site sources (including standalone sources) match by `osa_id`, by `id`, or by the `id` of one of their superseded versions for reuse without duplicating ([source versions in imports](api.md#osa-exchange)); sources not cited by any event or case in the document become standalone sources (`is_standalone = true`). Events meeting the publish floor land as `geolocated` (`created_event_ids`); incomplete events land as `draft` (`draft_event_ids`); imported cases return in `created_case_ids`, and imported standalone sources return in `created_source_ids`.
+`POST /osa/import` ([`services/osa/importing.py`](../backend/app/services/osa/importing.py)) ingests validated OSA 0.5.0 JSON documents and `.osa.zip` packages for the signed-in analyst. Caller-owned live non-site sources match by `osa_id`, by `id`, or by the `id` of one of their superseded versions for reuse without duplicating ([source versions in imports](api.md#osa-exchange)). New sources attached only to `draft` events start at `version_no = 0`; sources attached to a `geolocated` event or case, or not cited by any event or case in the document, start at `version_no = 1`. Events meeting the publish floor land as `geolocated` (`created_event_ids`); incomplete events land as `draft` (`draft_event_ids`); imported cases return in `created_case_ids`, and imported unreferenced sources return in `created_source_ids`.
 
 On `/submit?mode=osa`, [`lib/osaParser.ts`](../frontend/src/lib/osaParser.ts) unpacks `.osa.json` and `.osa.zip` files client-side with `fflate` and routes by package shape:
 

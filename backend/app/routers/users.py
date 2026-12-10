@@ -185,7 +185,6 @@ def get_user_sources(
     window = sources_service.list_user_sources(
         db,
         owner_id=user.id,
-        viewer=current_user,
         limit=size,
         cursor=decode_cursor(cursor),
     )

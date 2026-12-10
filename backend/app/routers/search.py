@@ -8,7 +8,7 @@ abuse floor. FTS plumbing is in ``services/search.py``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -21,7 +21,11 @@ from app.schemas import USERNAME_PATTERN
 from app.schemas.event import DateHistogram
 from app.schemas.search import AuthorSuggestions, SearchResponse, SearchSections
 from app.services import search as search_service
-from app.services.event_filters import EventFilters, InvalidFilterError
+from app.services.event_filters import (
+    EventFilters,
+    InvalidFilterError,
+    validate_source_status_filter,
+)
 from app.services.pagination import decode_ranked_cursor
 
 router = APIRouter()
@@ -44,16 +48,21 @@ def _search_request(
             " Omitted, every type"
         ),
     ),
+    source_status: list[str] | None = Query(
+        None,
+        description="Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone.",
+    ),
 ) -> _SearchRequest:
     """The query, the types and the filters every search read takes, 422 on a value outside its
     domain."""
     unknown = sorted(set(type or ()) - set(search_service.SEARCH_TYPES))
     if unknown:
         raise InvalidFilterError(f"type must be one of: {', '.join(search_service.SEARCH_TYPES)}")
+    validate_source_status_filter(source_status)
     return _SearchRequest(
         q=q,
         types=frozenset(type or search_service.SEARCH_TYPES),
-        filters=filters,
+        filters=replace(filters, source_status=source_status) if source_status else filters,
     )
 
 

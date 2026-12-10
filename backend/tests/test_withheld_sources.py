@@ -271,7 +271,7 @@ def test_an_admin_removes_the_citation_of_a_withheld_source(db, make_user, confl
     saved = _save(_event(event["id"], admin), admin, conflict, [_stored_form(kept)])
     assert saved.status_code == 200, saved.text
     assert _citations(db, event["id"]) == [(kept["id"], "direct", 0)]
-    assert db.get(Source, uuid.UUID(withheld["id"])) is None
+    assert db.get(Source, uuid.UUID(withheld["id"])) is not None
 
 
 def _draft(db, user, sources: list[tuple[dict, str]]) -> str:

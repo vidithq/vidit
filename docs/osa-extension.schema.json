@@ -6,9 +6,9 @@
   "type": "object",
   "properties": {
     "vidit:version_no": {
-      "description": "On a source entry: the number of the version of the source whose content the entry holds. On an event's citation of a source: the number of the version that event cites, which can be lower than the entry's. Versions of one source share its id and count up from 1.",
+      "description": "On a source entry: the number of the version of the source whose content the entry holds. On an event's citation of a source: the number of the version that event cites, which can be lower than the entry's. Versions of one source share its id: 0 for a draft source, counting up from 1 once validated.",
       "type": "integer",
-      "minimum": 1
+      "minimum": 0
     }
   }
 }

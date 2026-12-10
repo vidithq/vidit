@@ -11,7 +11,7 @@ from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select, u
 from sqlalchemy.orm import Session, aliased
 
 from app.models.case import Case, CaseEvent, CaseSource
-from app.models.event import PUBLIC_STATUSES, Event
+from app.models.event import Event
 from app.models.media import Media
 from app.models.site import Site
 from app.models.source import EventSource, Source, source_tags
@@ -21,8 +21,6 @@ from app.schemas.case import CaseCoverTile, CaseRead
 from app.schemas.tag import TagRead
 from app.services.event_filters import (
     collectable_events,
-    credited_to,
-    visible_events,
     visible_sites,
 )
 from app.services.thumbnails import has_thumbnail, thumbnail_candidates, thumbnail_loads
@@ -122,48 +120,20 @@ def visible_source_predicate(
 ) -> ColumnElement[bool]:
     """SQL predicate for a ``Source`` row readable by ``viewer``.
 
-    A source originated by an event or a site keeps that record's visibility rules even when
-    attached to a public case, so hiding or soft-deleting the originating event or site
-    immediately filters the source out of every case read and export. A head is cited by the
-    events that cite any of its versions (:func:`version_ids`). A standalone source is readable
-    whenever it is live, not withheld, and owned by a live account. The owner of a non-site
-    source reads it wherever it is cited, unless it or an event of the owner that
-    cites it is withheld or deleted.
+    Every live, unhidden non-site source owned by a live account is publicly readable. A site
+    source keeps its site's visibility rules, so hiding the site filters its sources out of every
+    case read and export.
     """
-    cited = EventSource.source_id.in_(version_ids())
-    has_event = exists().where(cited)
     if viewer is not None and viewer.is_admin:
-        live_event = exists().where(
-            cited,
-            EventSource.event_id == Event.id,
-            Event.deleted_at.is_(None),
-        )
-        admin_visible = and_(
-            Source.deleted_at.is_(None),
-            or_(Source.is_standalone.is_(True), ~has_event, live_event),
-        )
+        admin_visible = Source.deleted_at.is_(None)
         return (
             admin_visible
             if allow_removed_for_owner
             else and_(Source.removed_at.is_(None), admin_visible)
         )
 
-    public_event_status = Event.status.in_(PUBLIC_STATUSES)
-    event_cond = and_(
-        *visible_events(),
-        or_(public_event_status, credited_to([viewer.id]))
-        if viewer is not None
-        else public_event_status,
-    )
-    via_event = exists().where(
-        cited,
-        EventSource.event_id == Event.id,
-        event_cond,
-    )
-
-    via_standalone = and_(
+    via_non_site = and_(
         Source.site_id.is_(None),
-        Source.is_standalone.is_(True),
         Source.owner.has(User.deleted_at.is_(None)),
     )
 
@@ -185,46 +155,10 @@ def visible_source_predicate(
         exists().where(Site.id == Source.site_id, site_cond),
     )
 
-    # Explicit aliases prevent SQLAlchemy from correlating against outer Case / CaseSource joins.
-    case_source_alias = aliased(CaseSource)
-    case_alias = aliased(Case)
-    case_visible = and_(*visible_cases(case_alias))
-    case_cond = (
-        or_(
-            case_visible,
-            and_(
-                case_alias.hidden_at.is_(None),
-                case_alias.deleted_at.is_(None),
-                case_alias.owner_id == viewer.id,
-            ),
-        )
-        if viewer is not None
-        else case_visible
-    )
-    via_standalone_case = and_(
-        Source.site_id.is_(None),
-        ~has_event,
-        exists().where(
-            case_source_alias.source_id == Source.id,
-            case_source_alias.case_id == case_alias.id,
-            case_cond,
-        ),
-    )
-    routes = [via_standalone, via_event, via_site, via_standalone_case]
-    if viewer is not None:
-        own_withdrawn_event = exists().where(
-            cited,
-            EventSource.event_id == Event.id,
-            Event.owner_id == viewer.id,
-            ~and_(*visible_events()),
-        )
-        routes.append(
-            and_(Source.site_id.is_(None), Source.owner_id == viewer.id, ~own_withdrawn_event)
-        )
     return and_(
         Source.deleted_at.is_(None),
         Source.hidden_at.is_(None),
-        or_(*routes),
+        or_(via_non_site, via_site),
     )
 
 

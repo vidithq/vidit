@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Copy, Link2, SquarePen } from "lucide-react";
+import { Copy, FilePen, Link2, SquarePen } from "lucide-react";
 
 import { WithheldBanner } from "@/components/WithheldBanner";
 import { useTakedown } from "@/components/admin/useTakedown";
@@ -91,7 +91,7 @@ export default function SourcePage() {
         extra:
           ev.cited_version_no === source.version_no
             ? undefined
-            : [`Cites version ${ev.cited_version_no}`],
+            : [ev.cited_version_no === 0 ? "Cites draft" : `Cites version ${ev.cited_version_no}`],
       },
     })),
     ...source.cited_cases.map((c) => ({
@@ -103,7 +103,10 @@ export default function SourcePage() {
 
   const sha = source.media?.sha256 ?? null;
 
-  const selector = <VersionSelector record={versioned} selected={source.version_no} />;
+  const selector =
+    !superseded && source.is_draft && source.versions.length <= 1 ? null : (
+      <VersionSelector record={versioned} selected={source.version_no} />
+    );
   const actions = superseded ? (
     selector
   ) : (
@@ -211,6 +214,11 @@ export default function SourcePage() {
           <Pill tone="neutral" icon={<Link2 size={11} />}>
             Source
           </Pill>
+          {source.is_draft && (
+            <Pill tone="accent" icon={<FilePen size={11} />}>
+              Draft
+            </Pill>
+          )}
         </span>
       }
       stickyActions={actions}
@@ -220,7 +228,14 @@ export default function SourcePage() {
         <VersionBanner
           record={versioned}
           version={sourceVersion(source)}
-          verb={source.version_no === 1 ? "published" : "edited"}
+          verb={
+            source.version_no === 0
+              ? "imported"
+              : source.version_no === 1
+                ? "published"
+                : "edited"
+          }
+          lead={source.version_no === 0 ? "The draft this source was published from" : undefined}
         />
       )}
       {!superseded && !isOwner && report.panel}

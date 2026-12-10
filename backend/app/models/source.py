@@ -90,15 +90,13 @@ class Source(Base):
         ForeignKey("sites.id", ondelete="CASCADE"), index=True
     )
     owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    is_standalone: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=text("false")
-    )
     duplicated_from_source_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sources.id", ondelete="SET NULL")
     )
     # NULL on a head, the row that holds the latest content. Set on a superseded version, which
-    # holds an earlier content and lives as long as its head. ``version_no`` moves on every
-    # content change of a public source (``services/events/sources.keep_cited_version``).
+    # holds an earlier content and lives as long as its head. Machine-created draft sources start
+    # at 0; human-created and validated sources start at 1 and increment on every content change
+    # (``services/events/sources.keep_cited_version``).
     head_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
     version_no: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     # The owner's words about the write that produced this version; NULL when they left none or
@@ -161,11 +159,11 @@ class Source(Base):
             name="ck_sources_site_fields",
         ),
         CheckConstraint(
-            "site_id IS NULL OR is_standalone IS FALSE",
-            name="ck_sources_site_not_standalone",
+            "version_no >= 0",
+            name="ck_sources_version_no_nonnegative",
         ),
         CheckConstraint(
-            "head_id IS NULL OR (site_id IS NULL AND is_standalone IS FALSE AND osa_id IS NULL)",
+            "head_id IS NULL OR (site_id IS NULL AND osa_id IS NULL)",
             name="ck_sources_head_fields",
         ),
         Index("ix_sources_author_id", "author_id", postgresql_where=text("author_id IS NOT NULL")),
@@ -177,11 +175,11 @@ class Source(Base):
         ),
         Index("ix_sources_head_id", "head_id", postgresql_where=text("head_id IS NOT NULL")),
         Index(
-            "ix_sources_standalone_created",
+            "ix_sources_public_created",
             "created_at",
             "id",
             postgresql_where=text(
-                "is_standalone IS TRUE AND deleted_at IS NULL AND hidden_at IS NULL"
+                "site_id IS NULL AND head_id IS NULL AND deleted_at IS NULL AND hidden_at IS NULL"
             ),
         ),
         Index(

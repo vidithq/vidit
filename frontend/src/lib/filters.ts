@@ -26,6 +26,7 @@ export interface FilterState {
   show: string[];
   conflicts: string[];
   tags: string[];
+  sourceStatuses: string[];
   captureDevices: string[];
   roles: string[];
   mediaTypes: string[];
@@ -43,6 +44,7 @@ export const EMPTY_FILTERS: FilterState = {
   show: [],
   conflicts: [],
   tags: [],
+  sourceStatuses: [],
   captureDevices: [],
   roles: [],
   mediaTypes: [],
@@ -67,6 +69,7 @@ export type DimensionKey =
   | "show"
   | "conflict"
   | "tags"
+  | "sourceStatus"
   | "captureDevice"
   | "role"
   | "media"
@@ -79,6 +82,7 @@ export type ListField =
   | "show"
   | "conflicts"
   | "tags"
+  | "sourceStatuses"
   | "captureDevices"
   | "roles"
   | "mediaTypes";
@@ -116,6 +120,12 @@ export const DIMENSIONS: Record<DimensionKey, DimensionSpec> = {
     control: { kind: "options", field: "conflicts", placeholder: "Search conflicts" },
     param: "conflict",
     surfaces: ALL,
+  },
+  sourceStatus: {
+    name: "Source status",
+    control: { kind: "options", field: "sourceStatuses", placeholder: "Search source status" },
+    param: "source_status",
+    surfaces: ["search"],
   },
   captureDevice: {
     name: "Capture device",
@@ -182,7 +192,7 @@ export interface FilterGroup {
 export const FILTER_GROUPS: ReadonlyArray<FilterGroup> = [
   { title: "What", dimensions: ["show", "conflict", "tags"] },
   { title: "When", dimensions: [], dates: true },
-  { title: "Source", dimensions: ["captureDevice", "role", "media"] },
+  { title: "Source", dimensions: ["sourceStatus", "captureDevice", "role", "media"] },
   { title: "Who", dimensions: ["following", "author", "approved", "approvedBy"] },
 ];
 
@@ -225,7 +235,7 @@ export const KIND_DIMENSIONS: Record<
 > = {
   site: ["author"],
   case: ["tags", "author"],
-  source: ["tags", "captureDevice", "media", "author"],
+  source: ["tags", "sourceStatus", "captureDevice", "media", "author"],
   user: [],
   organization: [],
 };
@@ -265,16 +275,23 @@ export function showScope(show: string[]): { events: boolean; others: boolean } 
   return { events: none || statuses.length > 0, others: none || kinds.length > 0 };
 }
 
-/** The dimensions a surface offers for a Show pick, in panel order. On search a pick that lists
- *  no event offers only Show and what its kinds answer. */
+/** The dimensions a surface offers for a Show pick, in panel order. On search, a pick that lists
+ *  no event offers only Show and what its kinds answer, and Source status is offered only while
+ *  sources are in scope. */
 export function offeredDimensions(surface: Surface, show: string[]): DimensionKey[] {
   const all = FILTER_GROUPS.flatMap((g) => g.dimensions).filter((key) =>
     DIMENSIONS[key].surfaces.includes(surface),
   );
-  if (surface !== "search" || showScope(show).events) return all;
+  if (surface !== "search") return all;
+  const { statuses, kinds } = splitShow(show);
+  const none = statuses.length === 0 && kinds.length === 0;
+  if (showScope(show).events) {
+    const sourcesShown = none || kinds.includes("source");
+    return sourcesShown ? all : all.filter((key) => key !== "sourceStatus");
+  }
   const answered = new Set<DimensionKey>([
     "show",
-    ...splitShow(show).kinds.flatMap((kind) => KIND_DIMENSIONS[kind]),
+    ...kinds.flatMap((kind) => KIND_DIMENSIONS[kind]),
   ]);
   return all.filter((key) => answered.has(key));
 }

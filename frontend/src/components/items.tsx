@@ -1,3 +1,5 @@
+import { FilePen } from "lucide-react";
+
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { SiteKindPill } from "@/components/sites/SiteBadges";
 import { Highlighted, ITEM_KINDS, type ItemData, type ItemKind } from "@/components/ui/Item";
@@ -108,12 +110,12 @@ export function caseItem(caseRecord: ItemCase): ItemData {
 }
 
 export type ItemSource = Pick<Source, "id" | "title" | "links"> &
-  Partial<Pick<Source, "capture_device" | "media" | "is_graphic" | "owner">> &
+  Partial<Pick<Source, "capture_device" | "media" | "is_graphic" | "owner" | "is_draft">> &
   Partial<
     Pick<StandaloneSourceListItem, "created_at" | "event_citation_count" | "case_citation_count">
   >;
 
-/** A source: its media preview, capture device, author, and citation count badge. */
+/** A source: its media preview, capture device, author, Draft pill when v0, and citation count. */
 export function sourceItem(source: ItemSource): ItemData {
   const title = sourceDisplayTitle(source);
   const host = source.links[0]?.url ? safeHostname(source.links[0].url) : null;
@@ -126,6 +128,18 @@ export function sourceItem(source: ItemSource): ItemData {
   if (host && host !== title) extra.push(host);
   const eventCount = source.event_citation_count ?? 0;
   const caseCount = source.case_citation_count ?? 0;
+  const hasCitations = eventCount > 0 || caseCount > 0;
+  const badge =
+    source.is_draft || hasCitations ? (
+      <>
+        {source.is_draft && (
+          <Pill tone="accent" icon={<FilePen size={11} />}>
+            Draft
+          </Pill>
+        )}
+        {hasCitations && <Pill tone="neutral">{sourceCitationLabel(eventCount, caseCount)}</Pill>}
+      </>
+    ) : undefined;
   return {
     kind: "source",
     title,
@@ -133,10 +147,7 @@ export function sourceItem(source: ItemSource): ItemData {
     date: source.created_at ? formatDate(source.created_at) : null,
     analyst: source.owner ? { author: source.owner } : null,
     extra,
-    badge:
-      eventCount > 0 || caseCount > 0 ? (
-        <Pill tone="neutral">{sourceCitationLabel(eventCount, caseCount)}</Pill>
-      ) : undefined,
+    badge,
     href: sourceHref(source.id),
   };
 }

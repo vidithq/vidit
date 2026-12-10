@@ -18,7 +18,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from sqlalchemy import delete, exists, func, or_, select, text, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models.case import Case, CaseSource
@@ -38,7 +38,6 @@ from app.services.evidence_intake import (
     unreferenced,
 )
 from app.services.row_locks import lock_row
-from app.services.sources import public_sources_criteria
 
 SKIP_VERSIONS = "a row has superseded versions"
 SKIP_OSA_IDS = "the rows carry different OSA ids"
@@ -52,7 +51,6 @@ SKIP_ORIGINAL_DELETED = "the original is deleted"
 SKIP_ORIGINAL_SUPERSEDED = "the original is a superseded version"
 SKIP_ORIGINAL_WITHHELD = "the original is withheld"
 SKIP_ORIGINAL_OWN = "the original belongs to the same owner"
-SKIP_ORIGINAL_PRIVATE = "the original is not public"
 SKIP_DUPLICATE_OSA_ID = "the duplicate carries an OSA id"
 SKIP_GRAPHIC = "the duplicate is graphic and the original is not"
 SKIP_REPORTED = "a report names the duplicate"
@@ -260,7 +258,7 @@ def _merge_group(
     group_ids = {row.id for row in group}
     if any(row.is_graphic for row in group) and not survivor.is_graphic:
         set_graphic(db, survivor, True)
-    survivor.is_standalone = any(row.is_standalone for row in group)
+    survivor.version_no = max(row.version_no for row in group)
     if survivor.osa_id is None:
         survivor.osa_id = next((row.osa_id for row in merged if row.osa_id is not None), None)
     if survivor.duplicated_from_source_id in group_ids:
@@ -298,7 +296,7 @@ def _merge_group(
     return files
 
 
-def _original_skip(original: Source | None, owner_id: uuid.UUID, db: Session) -> str | None:
+def _original_skip(original: Source | None, owner_id: uuid.UUID) -> str | None:
     if (
         original is None
         or original.deleted_at is not None
@@ -312,10 +310,6 @@ def _original_skip(original: Source | None, owner_id: uuid.UUID, db: Session) ->
         return SKIP_ORIGINAL_WITHHELD
     if original.owner_id == owner_id:
         return SKIP_ORIGINAL_OWN
-    if not db.scalar(
-        select(exists().where(Source.id == original.id, *public_sources_criteria(None)))
-    ):
-        return SKIP_ORIGINAL_PRIVATE
     return None
 
 
@@ -328,7 +322,7 @@ def _cite_original(
     result: OwnerMerge,
 ) -> tuple[str | None, list[StoredObject]]:
     """Move the citations of ``duplicate`` onto ``original`` and delete ``duplicate``, or say why not."""
-    reason = _original_skip(original, result.owner_id, db)
+    reason = _original_skip(original, result.owner_id)
     if reason is not None or original is None:
         return reason or SKIP_ORIGINAL_DELETED, []
     if _has_versions(db, [duplicate.id]):

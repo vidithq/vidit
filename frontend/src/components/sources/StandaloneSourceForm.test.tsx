@@ -21,7 +21,6 @@ import { StandaloneSourceForm } from "./StandaloneSourceForm";
 const SAVED: StandaloneSourceDetail = {
   ...source({ id: "src-new", title: "Harbor clip" }),
   owner: { id: "u1", username: "ana", avatar_url: null },
-  is_standalone: true,
   duplicated_from_source_id: null,
   created_at: "2026-05-09T08:00:00Z",
   updated_at: "2026-05-09T08:00:00Z",
@@ -402,6 +401,33 @@ describe("StandaloneSourceForm", () => {
 
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
       expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("publishes a v0 draft source with a single button and no version note prompt", async () => {
+      const draft: StandaloneSourceDetail = {
+        ...SAVED,
+        version_no: 0,
+        is_draft: true,
+        next_version_no: 1,
+        versions: [
+          {
+            id: SAVED.id,
+            version_no: 0,
+            updated_at: "2026-05-09T08:00:00Z",
+            note: null,
+            event_citation_count: 1,
+          },
+        ],
+      };
+      render(<StandaloneSourceForm mode="edit" initial={draft} />);
+
+      const button = screen.getByRole("button", { name: "Publish source" });
+      expect(button).not.toBeDisabled();
+      fireEvent.click(button);
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(patchBody()).not.toHaveProperty("version_note");
     });
   });
 });

@@ -33,7 +33,6 @@ EventStatus = Literal["draft", "geolocated", "closed"]
 STATUS_DRAFT: EventStatus = "draft"
 STATUS_GEOLOCATED: EventStatus = "geolocated"
 STATUS_CLOSED: EventStatus = "closed"
-PUBLIC_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED,)
 
 BeforeClosedStatus = Literal["draft", "geolocated"]
 

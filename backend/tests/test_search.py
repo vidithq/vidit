@@ -1463,11 +1463,13 @@ def test_case_tag_filter_matches_case_sources_and_excludes_empty_cases(db, calle
     ev_id = ev.id
 
     tagged_src_visible = Source(
+        owner_id=caller.id,
         title="Visible case source",
         links=[SourceLink(url="https://example.com/cs1")],
         tags=[tag],
     )
     tagged_src_empty = Source(
+        owner_id=caller.id,
         title="Empty case source",
         links=[SourceLink(url="https://example.com/cs2")],
         tags=[tag],

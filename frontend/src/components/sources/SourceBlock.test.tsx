@@ -451,7 +451,29 @@ describe("sourceVersionPills", () => {
     );
   });
 
+  it("labels a superseded v0 version as Draft", () => {
+    render(<>{sourceVersionPills(source({ head_id: "head", version_no: 0, is_draft: true, current_version_no: 1 }))}</>);
+
+    expect(screen.getByText("Draft")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Version 1 is current" })).toHaveAttribute(
+      "href",
+      "/sources/head",
+    );
+  });
+
   it("marks nothing on a current version", () => {
     expect(sourceVersionPills(source({ version_no: 2 }))).toBeNull();
+  });
+});
+
+describe("SourceBlock draft badge", () => {
+  it("shows a Draft pill on a v0 source and hides it on v1+", () => {
+    const { rerender } = render(
+      <SourceBlock source={source({ version_no: 0, is_draft: true })} index={0} alt={ALT} />,
+    );
+    expect(screen.getByText("Draft")).toBeInTheDocument();
+
+    rerender(<SourceBlock source={source({ version_no: 1, is_draft: false })} index={0} alt={ALT} />);
+    expect(screen.queryByText("Draft")).toBeNull();
   });
 });

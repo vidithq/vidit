@@ -27,6 +27,7 @@ export const source = (overrides: Partial<Source> = {}): Source => ({
   media: null,
   warnings: [],
   version_no: 1,
+  is_draft: false,
   head_id: null,
   current_version_no: null,
   owner: OWNER,
@@ -39,7 +40,6 @@ export const standaloneSourceItem = (
 ): StandaloneSourceListItem => ({
   ...source({ role: null }),
   owner: OWNER,
-  is_standalone: true,
   duplicated_from_source_id: null,
   created_at: "2026-06-01T10:00:00Z",
   updated_at: "2026-06-01T10:00:00Z",

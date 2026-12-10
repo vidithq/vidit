@@ -476,7 +476,7 @@ def test_three_edits_store_versions_one_to_three_and_the_detail_lists_them(db, m
     ]
 
 
-def test_an_uncited_version_reads_as_its_head_reads(db, make_user, conflict):
+def test_an_uncited_version_reads_as_its_head_reads(db, make_user, admin_user, conflict):
     alice = make_user("veralice")
     bob = make_user("verbob")
     draft = make_event(db, author=alice, status=STATUS_DRAFT, with_media=True)
@@ -484,33 +484,45 @@ def test_an_uncited_version_reads_as_its_head_reads(db, make_user, conflict):
     published = _publish(alice, conflict, [{"source_id": source_id, "role": "direct"}])
     assert _patch(source_id, alice, title="Clip, v2").status_code == 200
     assert _patch(source_id, alice, title="Clip, v3").status_code == 200
-    uncited = next(row for row in _superseded(db, source_id) if row.version_no == 2)
-    assert _source(str(uncited.id), bob).json()["version_no"] == 2
+    uncited = next(row for row in _superseded(db, source_id) if row.version_no == 1)
+    assert _source(str(uncited.id), bob).json()["version_no"] == 1
 
-    # Once no public event cites the head or its versions, a non-owner reads no version of it.
+    # Closing the citing event does not hide a live source or its versions.
     pub_row = db.get(Event, uuid.UUID(published["id"]))
     pub_row.status = STATUS_CLOSED
     pub_row.before_closed_status = STATUS_GEOLOCATED
     pub_row.closed_at = datetime.now(UTC)
     db.commit()
-    for reader in (None, bob):
+    for reader in (None, bob, alice):
+        assert _source(source_id, reader).status_code == 200
+        assert _source(str(uncited.id), reader).status_code == 200
+
+    # Withholding the head hides both the head and its uncited versions from non-admins.
+    head_row = db.get(Source, uuid.UUID(source_id))
+    head_row.hidden_at = datetime.now(UTC)
+    db.commit()
+    for reader in (None, bob, alice):
         assert _source(source_id, reader).status_code == 404
         assert _source(str(uncited.id), reader).status_code == 404
-    assert _source(str(uncited.id), alice).status_code == 200
+    assert _source(str(uncited.id), admin_user).status_code == 200
 
 
-def test_a_source_only_a_draft_cites_stays_at_version_one_through_its_publish(
-    db, make_user, conflict
-):
+def test_a_v0_draft_source_validates_on_first_save_or_event_publish(db, make_user, conflict):
     alice = make_user("veralice")
+    bob = make_user("verbob")
+
+    # 1) A v0 source on a draft event is public and shows the draft in cited_events.
     draft = make_event(db, author=alice, status=STATUS_DRAFT, with_media=True)
     [source_id] = [str(es.source_id) for es in draft.event_sources]
-    assert _source(source_id, alice).json()["next_version_no"] == 1
+    initial = _source(source_id).json()
+    assert (initial["version_no"], initial["is_draft"], initial["next_version_no"]) == (0, True, 1)
+    assert initial["event_citation_count"] == 1
+    assert [(e["id"], e["cited_version_no"]) for e in initial["cited_events"]] == [
+        (str(draft.id), 0)
+    ]
 
-    corrected = _patch(source_id, alice, title="Draft clip, corrected")
-    assert corrected.status_code == 200, corrected.text
-    assert (corrected.json()["version_no"], corrected.json()["next_version_no"]) == (1, 1)
-
+    # Publishing the draft event advances its uncited-by-geolocated v0 source to v1 with no
+    # superseded v0 row.
     event = _event(str(draft.id), alice)
     published = _save(
         event,
@@ -522,13 +534,76 @@ def test_a_source_only_a_draft_cites_stays_at_version_one_through_its_publish(
     assert published.status_code == 200, published.text
     assert published.json()["version_no"] == 1
     [source] = published.json()["sources"]
-    assert (source["id"], source["title"], source["version_no"]) == (
+    assert (source["id"], source["title"], source["version_no"], source["is_draft"]) == (
         source_id,
         "Published clip",
         1,
+        False,
     )
     assert _superseded(db, source_id) == []
     assert _source(source_id, alice).json()["next_version_no"] == 2
+
+    # 2) First human PATCH on a v0 source with no field changes promotes v0 to v1 without a note.
+    draft_unchanged = make_event(db, author=alice, status=STATUS_DRAFT, with_media=True)
+    [unchanged_id] = [str(es.source_id) for es in draft_unchanged.event_sources]
+    promoted = _patch(unchanged_id, alice)
+    assert promoted.status_code == 200, promoted.text
+    assert (
+        promoted.json()["version_no"],
+        promoted.json()["is_draft"],
+        promoted.json()["next_version_no"],
+    ) == (1, False, 2)
+    assert _superseded(db, unchanged_id) == []
+
+    # 3) First human PATCH with edits on an unpinned v0 source promotes v0 to v1 with no archive.
+    draft_edited = make_event(db, author=alice, status=STATUS_DRAFT, with_media=True)
+    [edited_id] = [str(es.source_id) for es in draft_edited.event_sources]
+    corrected = _patch(edited_id, alice, title="Draft clip, corrected")
+    assert corrected.status_code == 200, corrected.text
+    assert (
+        corrected.json()["version_no"],
+        corrected.json()["is_draft"],
+        corrected.json()["next_version_no"],
+    ) == (1, False, 2)
+    assert _superseded(db, edited_id) == []
+
+    # 4) A v0 source cited by another analyst's geolocated event archives v0 on edit and notifies.
+    draft_pinned = make_event(db, author=alice, status=STATUS_DRAFT, with_media=True)
+    [pinned_id] = [str(es.source_id) for es in draft_pinned.event_sources]
+    bob_event = _publish(bob, conflict, [{"source_id": pinned_id, "role": "direct"}])
+    assert bob_event["sources"][0]["version_no"] == 0
+
+    advanced = _patch(pinned_id, alice, title="Alice verified clip")
+    assert advanced.status_code == 200, advanced.text
+    assert (advanced.json()["version_no"], advanced.json()["is_draft"]) == (1, False)
+    superseded_rows = _superseded(db, pinned_id)
+    assert [row.version_no for row in superseded_rows] == [0]
+    bob_after = _event(bob_event["id"], bob)
+    assert (bob_after["sources"][0]["head_id"], bob_after["sources"][0]["version_no"]) == (
+        pinned_id,
+        0,
+    )
+    notifs = (
+        db.query(Notification)
+        .filter(Notification.user_id == bob.id, Notification.kind == "source_version_published")
+        .all()
+    )
+    assert len(notifs) == 1
+
+    # 5) Detaching a source in an event form does not delete the source.
+    replacement = _create_source(
+        alice, title="Replacement clip", links=[{"url": "https://t.me/versions/repl"}]
+    )
+    detached_event = _event(published.json()["id"], alice)
+    replaced = _save(
+        detached_event,
+        alice,
+        conflict,
+        [_attach(replacement)],
+        version_no=1,
+    )
+    assert replaced.status_code == 200, replaced.text
+    assert _source(source_id).status_code == 200
 
 
 def test_a_superseded_version_refuses_every_write(db, make_user, conflict):
@@ -1087,7 +1162,7 @@ def test_duplicate_creates_an_owned_source_from_the_version_read(db, make_user, 
     assert (duplicate["title"], duplicate["owner"]["username"]) == ("Alice clip", bob.username)
     assert (duplicate["version_no"], duplicate["head_id"], duplicate["can_edit"]) == (1, None, True)
     assert duplicate["duplicated_from_source_id"] == src["id"]
-    assert duplicate["is_standalone"] is True
+    assert duplicate["is_draft"] is False
     assert duplicate["media"]["storage_url"] == src["media"]["storage_url"]
     assert duplicate["media"]["id"] != src["media"]["id"]
     assert _source_count(db) == count + 1
@@ -1136,13 +1211,12 @@ def test_duplicate_refuses_the_owner_a_reader_who_cannot_see_it_and_a_visitor(db
     assert (hidden.status_code, error_code(hidden)) == (404, "standalone_source_not_found")
 
 
-def _cited_version(db, author, *, standalone: bool) -> tuple[Event, Source, Source]:
+def _cited_version(db, author, *, head_version_no: int = 2) -> tuple[Event, Source, Source]:
     """A published event citing the superseded version of a head that nothing else cites."""
     event = make_event(db, author=author, source_url=None)
     head = Source(
         owner_id=author.id,
-        is_standalone=standalone,
-        version_no=2,
+        version_no=head_version_no,
         links=[SourceLink(url="https://example.com/head")],
         media=Media(storage_url="http://localhost:8000/local-storage/uploads/head.jpg", **_FILE),
     )
@@ -1165,7 +1239,7 @@ _FILE: dict[str, Any] = {"kind": "image", "sha256": "0" * 64}
 
 
 def test_a_head_that_loses_its_last_citation_goes_with_every_version(db, author):
-    event, head, version = _cited_version(db, author, standalone=False)
+    event, head, version = _cited_version(db, author)
     head_id, version_id = head.id, version.id
 
     # While the event cites the version, neither row is an orphan.
@@ -1184,12 +1258,14 @@ def test_a_head_that_loses_its_last_citation_goes_with_every_version(db, author)
     ]
 
 
-def test_the_orphan_clean_up_keeps_the_uncited_versions_of_a_head_that_stays(db, author):
-    event, head, version = _cited_version(db, author, standalone=True)
+def test_the_draft_only_orphan_clean_up_keeps_v1_heads_and_their_versions(db, author):
+    event, head, version = _cited_version(db, author)
     head_id, version_id = head.id, version.id
 
     db.query(EventSource).filter(EventSource.event_id == event.id).delete()
-    assert delete_orphan_sources(db, [version_id, head_id], owner_id=author.id) == []
+    assert (
+        delete_orphan_sources(db, [version_id, head_id], owner_id=author.id, draft_only=True) == []
+    )
     db.commit()
     db.expire_all()
     assert db.get(Source, version_id) is not None
@@ -1432,7 +1508,7 @@ def test_deleting_a_source_hands_each_citing_analyst_their_own_duplicate(db, mak
         assert after["version_no"] == 1
         assert _filed(db, event["id"]) == []
         duplicate = _owned_by(db, cited["id"])
-        assert (duplicate.duplicated_from_source_id, duplicate.is_standalone) == (None, True)
+        assert (duplicate.duplicated_from_source_id, duplicate.version_no) == (None, 1)
     assert _event(pinned["id"])["sources"][0]["title"] == "Alice clip"
     assert _event(current["id"])["sources"][0]["title"] == "Alice clip, corrected"
     [shelved] = client.get(f"/api/v1/cases/{case.json()['id']}").json()["sources"]
@@ -1458,16 +1534,21 @@ def test_the_owners_own_citing_event_still_blocks_a_delete(db, make_user, confli
     assert db.query(Source).filter(Source.owner_id == bob.id).count() == 0
 
 
-def test_an_owner_reads_their_source_that_only_another_analysts_draft_cites(db, make_user):
+def test_any_reader_reads_a_source_that_only_another_analysts_draft_cites(db, make_user):
     alice = make_user("veralice")
     bob = make_user("verbob")
-    source = Source(owner_id=alice.id, title="Alice lead", links=[SourceLink(url="https://a.b/1")])
+    source = Source(
+        owner_id=alice.id,
+        version_no=0,
+        title="Alice lead",
+        links=[SourceLink(url="https://a.b/1")],
+    )
     make_event(
         db, author=bob, status=STATUS_DRAFT, sources=[EventSource(role="direct", source=source)]
     )
     source_id = str(source.id)
 
-    assert _source(source_id).status_code == 404
+    assert _source(source_id).status_code == 200
     assert _source(source_id, alice).status_code == 200
     mine = client.get("/api/v1/sources?scope=mine", headers=login_as(client, alice)).json()
     client.cookies.clear()
@@ -1568,8 +1649,6 @@ def test_a_hard_deleted_event_strands_no_other_analysts_citation(
     db.add(CaseSource(case_id=case.id, source_id=uuid.UUID(alices), position=3))
     db.commit()
     case_id = case.id
-    db.query(Source).filter(Source.id == uuid.UUID(bobs["id"])).update({"is_standalone": False})
-    db.commit()
 
     resp = client.delete(
         f"/api/v1/admin/events/{event['id']}?hard=true", headers=login_as(client, admin_user)
@@ -1584,7 +1663,7 @@ def test_a_hard_deleted_event_strands_no_other_analysts_citation(
     assert (duplicate.owner_id, duplicate.title, shelved.position) == (bob.id, "Alice clip", 3)
     assert duplicate.media is not None
     kept = _owned_by(db, bobs["id"])
-    assert (kept.owner_id, kept.is_standalone) == (bob.id, True)
+    assert kept.owner_id == bob.id
 
 
 @pytest.mark.parametrize("keep_sources", [False, True])
@@ -1608,7 +1687,6 @@ def test_a_hard_deleted_event_reports_what_became_of_each_source(
     db.add(CaseSource(case_id=own_case.id, source_id=uuid.UUID(cased["id"]), position=0))
     db.add(CaseSource(case_id=bobs_case.id, source_id=uuid.UUID(handed["id"]), position=0))
     ids = [uuid.UUID(s["id"]) for s in (unused, shared, cased, handed)]
-    db.query(Source).filter(Source.id.in_(ids)).update({"is_standalone": False})
     db.commit()
     own_case_id, bobs_case_id = own_case.id, bobs_case.id
     unused_file = stored_path(storage_key(unused["media"]["storage_url"]))
@@ -1620,26 +1698,28 @@ def test_a_hard_deleted_event_reports_what_became_of_each_source(
     client.cookies.clear()
     assert resp.status_code == 200, resp.text
 
-    gone = "kept_in_owner_sources" if keep_sources else "deleted"
     assert [(s["source_id"], s["title"], s["outcome"]) for s in resp.json()["sources"]] == [
-        (unused["id"], "Unused clip", gone),
+        (unused["id"], "Unused clip", "kept_in_owner_sources" if keep_sources else "deleted"),
         (shared["id"], "Shared clip", "cited_by_event"),
         (cased["id"], "Cased clip", "cited_by_case"),
-        (handed["id"], "Handed clip", gone),
+        (handed["id"], "Handed clip", "cited_by_case" if keep_sources else "deleted"),
     ]
     assert resp.json()["media_count"] == (1 if keep_sources else 2)
     assert unused_file.exists() is keep_sources
     db.expire_all()
-    for kept in (unused, handed) if keep_sources else ():
-        row = _owned_by(db, kept["id"])
-        assert (row.owner_id, row.is_standalone, row.media is not None) == (alice.id, True, True)
-    if not keep_sources:
+    if keep_sources:
+        for kept in (unused, handed):
+            row = _owned_by(db, kept["id"])
+            assert (row.owner_id, row.media is not None) == (alice.id, True)
+        [shelved] = db.query(CaseSource).filter(CaseSource.case_id == bobs_case_id).all()
+        assert shelved.source_id == ids[3]
+    else:
         assert db.get(Source, ids[0]) is None
         assert db.get(Source, ids[3]) is None
+        [shelved] = db.query(CaseSource).filter(CaseSource.case_id == bobs_case_id).all()
+        duplicate = _owned_by(db, str(shelved.source_id))
+        assert (duplicate.owner_id, duplicate.title) == (bob.id, "Handed clip")
     assert [c.source_id for c in db.query(CaseSource).filter_by(case_id=own_case_id)] == [ids[2]]
-    [shelved] = db.query(CaseSource).filter(CaseSource.case_id == bobs_case_id).all()
-    duplicate = _owned_by(db, str(shelved.source_id))
-    assert (duplicate.owner_id, duplicate.title) == (bob.id, "Handed clip")
 
 
 def test_a_soft_delete_ignores_keep_sources(db, make_user, admin_user, conflict):
@@ -1654,10 +1734,10 @@ def test_a_soft_delete_ignores_keep_sources(db, make_user, admin_user, conflict)
     client.cookies.clear()
     assert resp.status_code == 200, resp.text
     assert (resp.json()["mode"], resp.json()["sources"]) == ("soft", [])
-    assert _owned_by(db, src["id"]).is_standalone is True
+    assert _owned_by(db, src["id"]).version_no == 1
 
 
-def test_a_deleted_case_keeps_another_analysts_source_as_their_standalone_source(db, make_user):
+def test_a_deleted_case_keeps_another_analysts_source(db, make_user):
     alice = make_user("veralice")
     bob = make_user("verbob")
     src = _create_source(bob, title="Bob clip", links=[{"url": "https://t.me/versions/35"}])
@@ -1671,15 +1751,13 @@ def test_a_deleted_case_keeps_another_analysts_source_as_their_standalone_source
         headers=login_as(client, alice),
     )
     assert case.status_code == 201, case.text
-    db.query(Source).filter(Source.id == uuid.UUID(src["id"])).update({"is_standalone": False})
-    db.commit()
 
     deleted = client.delete(f"/api/v1/cases/{case.json()['id']}", headers=login_as(client, alice))
     client.cookies.clear()
     assert deleted.status_code == 204
 
     kept = _owned_by(db, src["id"])
-    assert (kept.owner_id, kept.is_standalone) == (bob.id, True)
+    assert kept.owner_id == bob.id
 
 
 def _version_notes(source_id: str, user) -> list[tuple[int, str | None]]:

@@ -144,6 +144,10 @@ export const SOCIAL_PROFILE_HOSTS = {
     "github.com"
   ]
 } as const;
+export const SOURCE_STATUSES = [
+  "draft",
+  "published"
+] as const;
 export const SOURCE_TITLE_MAX_LEN = 255;
 export const SOURCE_URL_MAX_LEN = 2000;
 export const TAG_NAME_MAX_LEN = 100;

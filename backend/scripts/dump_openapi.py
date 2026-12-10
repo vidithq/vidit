@@ -56,7 +56,11 @@ from app.schemas.site import MAX_ZONE_AREA_KM2, SITE_SOURCE_NOTE_MAX_LENGTH
 from app.schemas.user import BIO_MAX_LEN, SOCIAL_HANDLE_PATTERNS, SOCIAL_PROFILE_HOSTS
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER
 from app.services.cases import COVER_TILES
-from app.services.event_filters import COLLECTABLE_STATUSES, SITE_LINKABLE_STATUS
+from app.services.event_filters import (
+    COLLECTABLE_STATUSES,
+    SITE_LINKABLE_STATUS,
+    SOURCE_STATUSES,
+)
 from app.services.maintenance import PASSWORD_RESET_TOKEN_RETENTION_DAYS
 from app.services.osa.package import MAX_OSA_JSON_BYTES, MAX_OSA_ZIP_BYTES
 from app.services.registration import CONFIRMATION_TOKEN_MINUTES
@@ -156,6 +160,7 @@ def frontend_constants() -> dict[str, object]:
             field: SOCIAL_HANDLE_PATTERNS[field].pattern for field in SOCIAL_PROFILE_HOSTS
         },
         "SOCIAL_PROFILE_HOSTS": SOCIAL_PROFILE_HOSTS,
+        "SOURCE_STATUSES": sorted(SOURCE_STATUSES),
         "SOURCE_TITLE_MAX_LEN": SOURCE_TITLE_MAX_LENGTH,
         "SOURCE_URL_MAX_LEN": SOURCE_URL_MAX_LENGTH,
         "TAG_NAME_MAX_LEN": TAG_NAME_MAX_LENGTH,
