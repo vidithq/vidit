@@ -49,15 +49,16 @@ export const OG_COLOR = {
 
 /** Canonical [Split Cut V]idit lockup rendered in the card header. */
 function OgWordmark({ fontSize = 40 }: { fontSize?: number }) {
-  const markHeight = Math.round(fontSize * 0.72);
+  const markHeight = Math.round(fontSize * 0.7);
   const markWidth = Math.round(markHeight * (17 / 18));
-  const kerning = -Math.max(1, Math.round(fontSize * 0.04));
+  const baselineOffset = Math.round(fontSize * 0.142);
+  const kerning = Math.max(1, Math.round(fontSize * 0.03));
 
   return (
     <div
       style={{
         display: "flex",
-        alignItems: "baseline",
+        alignItems: "flex-end",
         fontSize: `${fontSize}px`,
         fontWeight: 700,
         letterSpacing: "-0.02em",
@@ -69,7 +70,7 @@ function OgWordmark({ fontSize = 40 }: { fontSize?: number }) {
         height={markHeight}
         viewBox="3.5 3 17 18"
         fill="none"
-        style={{ marginRight: `${kerning}px` }}
+        style={{ marginBottom: `${baselineOffset}px`, marginRight: `${kerning}px` }}
       >
         <path d="M3.5 3 H8 L14.25 21 H9.75 Z" fill={OG_COLOR.accent} />
         <path d="M16 3 H20.5 L15.2 18.26 L12.95 11.78 Z" fill={OG_COLOR.text} />
