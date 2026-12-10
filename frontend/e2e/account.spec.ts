@@ -51,7 +51,7 @@ test.describe("settings", () => {
     await expect(kinds).toHaveAttribute("aria-checked", "true");
     const viewportWidth = page.viewportSize()!.width;
     for (const name of ["Geolocator invitation", "New follower", "Approval request"]) {
-      const row = page.getByRole("switch", { name });
+      const row = page.getByRole("switch", { name, exact: true });
       await row.scrollIntoViewIfNeeded();
       const box = (await row.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(36);

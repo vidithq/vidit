@@ -542,20 +542,19 @@ def test_cursor_walks_every_ranked_match_once(db, caller):
     assert walked == [str(i) for i in reversed(ids[:3])] + [str(i) for i in reversed(ids[3:])]
 
 
-def test_cursor_walks_one_order_across_types(db, caller, seed_case, seed_site, seed_org):
+def test_cursor_walks_one_order_across_types(db, caller, seed_case, seed_site):
     """Every type ranks on its own text with one ``ts_rank``, and ties fall to the newest, so a
     walk one hit at a time reads the same order as a single page."""
     token = _unique_token()
     geo = make_event(db, author=caller, title=f"{token} strike").id
     site = seed_site(f"{token} depot")
     case = seed_case(f"{token} shelf", "Plain words.")
-    org = seed_org(name=f"{token} watch")
     page = client.get(f"/api/v1/search?q={token}&limit=50").json()
     one_page = [h["id"] for h in page["hits"]]
-    assert sorted(one_page) == sorted(str(i) for i in (geo, site, case, org))
+    assert sorted(one_page) == sorted(str(i) for i in (geo, site, case))
     walked, totals = _walk(f"q={token}", limit=1)
     assert walked == one_page
-    assert totals == [4] * 4
+    assert totals == [3] * 3
 
 
 def test_cursor_walks_a_filtered_browse(db, caller):

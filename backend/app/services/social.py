@@ -2,10 +2,10 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import Row, Select, and_, or_, select
+from sqlalchemy import Row, and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Query as SAQuery
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
 from app.errors import CodedError
 from app.models.event import Event, feed_at
@@ -61,25 +61,6 @@ def unfollow_user(db: Session, *, follower_id: uuid.UUID, followed_user: User) -
 
 def is_following(db: Session, *, follower_id: uuid.UUID, followed_id: uuid.UUID) -> bool:
     return db.get(Follow, (follower_id, followed_id)) is not None
-
-
-def is_mutual_follow(db: Session, *, a_id: uuid.UUID, b_id: uuid.UUID) -> bool:
-    return is_following(db, follower_id=a_id, followed_id=b_id) and is_following(
-        db, follower_id=b_id, followed_id=a_id
-    )
-
-
-def mutual_follow_ids(user_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
-    """The ids of every analyst ``user_id`` follows and who follows them back."""
-    back = aliased(Follow)
-    return (
-        select(Follow.followed_id)
-        .join(
-            back,
-            and_(back.follower_id == Follow.followed_id, back.followed_id == Follow.follower_id),
-        )
-        .where(Follow.follower_id == user_id)
-    )
 
 
 def _feed_rows(

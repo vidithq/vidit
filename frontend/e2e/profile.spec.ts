@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { countLabel } from "@/lib/format";
 import { ANALYST_PROFILE, SIGNED_IN_USER } from "./support/fixtures";
 import { mockApi } from "./support/mockApi";
 import { expectNarrowViewportLayout } from "./support/narrowLayout";
@@ -12,7 +13,9 @@ test.describe("profile", () => {
     await mockApi(page);
     await page.goto(`/profile/${SIGNED_IN_USER.username}`);
 
-    const followers = page.getByRole("button", { name: `${ANALYST_PROFILE.followers_count} followers` });
+    const followers = page.getByRole("button", {
+      name: countLabel(ANALYST_PROFILE.followers_count, "follower"),
+    });
     await expectNarrowViewportLayout(page, followers);
     await expect(page.getByRole("heading", { name: "Insights" })).toBeVisible();
   });
