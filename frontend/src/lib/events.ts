@@ -528,12 +528,30 @@ export function batchCompletionBlockers(geo: {
   return missing;
 }
 
+export type EventClosePreview = components["schemas"]["EventClosePreviewRead"];
+
+/** `GET /events/{id}/close-preview`: preview which sources closing the event can delete or must
+ *  keep (owner-only). */
+export function getEventClosePreview(
+  id: string,
+  signal?: AbortSignal,
+): Promise<EventClosePreview> {
+  return apiFetch<EventClosePreview>(`/events/${id}/close-preview`, { signal });
+}
+
 /** `POST /events/{id}/close`: reject a detection or retract a geolocation (owner-only). The
  *  reason is public, so required; closing is terminal. */
-export function closeEvent(id: string, closeReason: string): Promise<EventDetail> {
+export function closeEvent(
+  id: string,
+  closeReason: string,
+  options?: { deleteSourceIds?: string[] },
+): Promise<EventDetail> {
   return apiFetch<EventDetail>(`/events/${id}/close`, {
     method: "POST",
-    body: JSON.stringify({ close_reason: closeReason }),
+    body: JSON.stringify({
+      close_reason: closeReason,
+      delete_source_ids: options?.deleteSourceIds ?? [],
+    }),
   });
 }
 

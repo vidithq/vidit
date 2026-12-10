@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { eventItem } from "@/components/items";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
@@ -29,6 +29,7 @@ export function PublishCitingEventsDialog({
   onCancel,
   onPublishOnly,
   onPublishWithEvents,
+  children,
 }: {
   events: CitingEvent[];
   note: string;
@@ -40,6 +41,7 @@ export function PublishCitingEventsDialog({
   onCancel: () => void;
   onPublishOnly: () => void;
   onPublishWithEvents: (pickedEventIds: string[]) => void;
+  children?: ReactNode;
 }) {
   const [picked, setPicked] = useState<string[]>(() => events.map((event) => event.id));
   const [noteMissing, setNoteMissing] = useState(false);
@@ -90,6 +92,7 @@ export function PublishCitingEventsDialog({
           );
         })}
       </div>
+      {children}
       <VersionNotePanel
         note={note}
         setNote={(next) => {

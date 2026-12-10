@@ -11,6 +11,7 @@ from app.ratelimit import authenticated_read_quota, limiter
 from app.routers._pagination import paged
 from app.schemas.case import CaseMembershipRead
 from app.schemas.event import (
+    EventClosePreviewRead,
     EventCloseRequest,
     EventRead,
     EventVersionCreate,
@@ -111,6 +112,18 @@ def list_event_cases(request: Request, event_id: uuid.UUID, current_user: Curren
     return cases_service.list_memberships(db, owner=current_user, event_id=geo.id)
 
 
+@router.get("/{event_id}/close-preview", response_model=EventClosePreviewRead)
+@limiter.limit("120/minute")
+def get_close_preview(
+    request: Request,
+    event_id: uuid.UUID,
+    current_user: CurrentUser,
+    db: DB,
+):
+    """Preview which sources closing this event can delete or must keep (owner-only)."""
+    return events_service.close_preview(db, event_id=event_id, current_user=current_user)
+
+
 @router.post("/{event_id}/close", response_model=EventRead)
 @limiter.limit("60/minute")
 def close_event(
@@ -122,6 +135,10 @@ def close_event(
 ):
     """Close an event: reject a detection or retract a geolocation (owner-only)."""
     closed = events_service.close(
-        db, event_id=event_id, current_user=current_user, close_reason=body.close_reason
+        db,
+        event_id=event_id,
+        current_user=current_user,
+        close_reason=body.close_reason,
+        delete_source_ids=body.delete_source_ids,
     )
     return events_service.serialize_event(db, closed, viewer=current_user)

@@ -44,20 +44,22 @@ vi.mock("@/lib/events", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/events")>()),
   saveVersion: vi.fn(),
   closeEvent: vi.fn(),
+  getEventClosePreview: vi.fn(),
 }));
 
 import { FORM_INVALID_LABEL } from "@/components/ui/form-styles";
-import { closeEvent, saveVersion } from "@/lib/events";
+import { closeEvent, getEventClosePreview, saveVersion } from "@/lib/events";
 import { PUBLISH_CONFIRM } from "@/components/records/PublishActions";
 import type { Source } from "@/lib/sources";
 import type { EventDetail, Tag } from "@/types";
 
 import EditEventPage from "./page";
-import { eventDetail, source as urlSource, standaloneSourceItem } from "@/test/eventDetail";
+import { BOB, eventDetail, source as urlSource, standaloneSourceItem } from "@/test/eventDetail";
 import { pickOption } from "@/test/options";
 
 const saveVersionMock = vi.mocked(saveVersion);
 const closeMock = vi.mocked(closeEvent);
+const closePreviewMock = vi.mocked(getEventClosePreview);
 
 const TAGS: Tag[] = [tagRow({ id: "t-drone" })];
 
@@ -170,18 +172,20 @@ async function saveNewVersion(note?: string) {
 }
 
 /** Close the row on screen: the red close button, then the reason dialog. */
-function closeRow(label: string, reason: string) {
+async function closeRow(label: string, reason: string) {
   fireEvent.click(within(screen.getByRole("complementary", { name: "Actions" })).getByRole("button", { name: label }));
   const dialog = screen.getByRole("dialog", { name: label });
+  const confirm = within(dialog).getByRole("button", { name: label });
+  await waitFor(() => expect(confirm).not.toBeDisabled());
   fireEvent.change(within(dialog).getByLabelText(/Close reason/), {
     target: { value: reason },
   });
-  fireEvent.click(within(dialog).getByRole("button", { name: label }));
+  fireEvent.click(confirm);
 }
 
 /** Close the draft on screen. */
 function closeDetection(reason: string) {
-  closeRow("Close this draft", reason);
+  return closeRow("Close this draft", reason);
 }
 
 beforeEach(() => {
@@ -190,6 +194,7 @@ beforeEach(() => {
   useAuth.mockReturnValue(signedInAs("ana", ANA));
   apiFetch.mockResolvedValue([]);
   saveVersionMock.mockResolvedValue(publishedFixture({ version_no: 2 }));
+  closePreviewMock.mockResolvedValue({ unused_sources: [], kept_sources: [] });
   row = detectionFixture();
   auth.user = OWNER;
 });
@@ -224,7 +229,7 @@ describe("the detection edit surface", () => {
     closeMock.mockResolvedValue(detectionFixture({ status: "closed" }));
     render(<EditEventPage />);
 
-    closeDetection("Not a strike.");
+    await closeDetection("Not a strike.");
     // A disposed detection leaves for the drafts workspace.
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith("/profile/ana/drafts")
@@ -274,6 +279,150 @@ describe("the detection edit surface", () => {
     await publishDetection();
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
     expect(saveVersionMock.mock.calls[0][1].geolocator_invites).toEqual(["dee"]);
+  });
+
+  it("opens a click-time ConfirmDialog listing owner v0 draft sources and excludes foreign or v1 sources", async () => {
+    row = detectionFixture({
+      sources: [
+        source({ id: "s-draft", title: "Drone clip", version_no: 0, is_draft: true }),
+        source({ id: "s-v1", title: "Published clip", version_no: 1, is_draft: false }),
+        source({ id: "s-foreign", title: "Bob draft", version_no: 0, is_draft: true, owner: BOB }),
+      ],
+    });
+    render(<EditEventPage />);
+
+    expect(
+      screen.queryAllByRole("status").filter((el) => !el.className.includes("sr-only")),
+    ).toEqual([]);
+    expect(screen.queryByText(/also publishes/)).toBeNull();
+
+    pickOption("Conflict", /Russian invasion of Ukraine/);
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Publish geolocation?" });
+    expect(saveVersionMock).not.toHaveBeenCalled();
+    expect(
+      within(dialog).getByText(/Publishing this event also publishes 1 draft source to version 1/),
+    ).toBeInTheDocument();
+    const link = within(dialog).getByRole("link", { name: "Drone clip" });
+    expect(link).toHaveAttribute("href", "/sources/s-draft");
+    expect(within(dialog).queryByRole("link", { name: "Published clip" })).toBeNull();
+    expect(within(dialog).queryByRole("link", { name: "Bob draft" })).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(saveVersionMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    const reopen = await screen.findByRole("dialog", { name: "Publish geolocation?" });
+    fireEvent.click(within(reopen).getByRole("button", { name: "Publish" }));
+
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana/drafts"));
+  });
+
+  it("shows attached owned v0 sources with citation pills in the click-time publish dialog", async () => {
+    const pickerDraft = standaloneSourceItem({
+      id: "s-picked",
+      title: "Picked v0 clip",
+      version_no: 0,
+      is_draft: true,
+      capture_device: "drone",
+      event_citation_count: 2,
+      case_citation_count: 1,
+    });
+    apiFetch.mockImplementation((path: string) => {
+      if (path.startsWith("/sources?")) {
+        return Promise.resolve({ items: [pickerDraft], total: 1 });
+      }
+      return Promise.resolve([]);
+    });
+
+    row = detectionFixture({
+      sources: [source({ id: "s-v1", title: "Existing v1", version_no: 1, is_draft: false })],
+    });
+    render(<EditEventPage />);
+    expect(screen.queryByText(/also publishes/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Attach existing" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Picked v0 clip/ }));
+    expect(screen.queryByText(/also publishes/)).toBeNull();
+
+    pickOption("Conflict", /Russian invasion of Ukraine/);
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Publish geolocation?" });
+    expect(
+      within(dialog).getByText(/Publishing this event also publishes 1 draft source to version 1/),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Picked v0 clip" })).toHaveAttribute(
+      "href",
+      "/sources/s-picked",
+    );
+    expect(within(dialog).getByText("2 events · 1 case")).toBeInTheDocument();
+  });
+
+  it("includes draft sources inside PublishCitingEventsDialog when a draft publish also edits a shared owned source", async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/sources/s-v1") {
+        return Promise.resolve({
+          ...standaloneSourceItem({ id: "s-v1" }),
+          can_edit: true,
+          can_delete: false,
+          cited_events: [],
+          cited_cases: [],
+          versions: [],
+          next_version_no: 2,
+          citing_events: [
+            {
+              id: "ev-2",
+              title: "Convoy at bridge",
+              coords: null,
+              occurred_date: "2026-06-01",
+              is_graphic: false,
+              status: "geolocated" as const,
+              before_closed_status: null,
+              owner: ANA,
+              geolocators: [],
+              media: null,
+              tags: [],
+              conflicts: [],
+              cited_version_no: 1,
+              approval_count: 0,
+            },
+          ],
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    row = detectionFixture({
+      sources: [
+        source({ id: "s-v1", title: "Shared clip", version_no: 1, is_draft: false }),
+        source({ id: "s-draft", title: "Draft drone clip", version_no: 0, is_draft: true }),
+      ],
+    });
+    render(<EditEventPage />);
+    expect(screen.queryByText(/also publishes/)).toBeNull();
+
+    pickOption("Conflict", /Russian invasion of Ukraine/);
+    fireEvent.change(screen.getByRole("textbox", { name: "Source 1 link 1" }), {
+      target: { value: "https://t.me/channel/999" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Publish to your other events too?" });
+    expect(within(dialog).getByText("Convoy at bridge")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Publishing this event also publishes 1 draft source to version 1/),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Draft drone clip" })).toHaveAttribute(
+      "href",
+      "/sources/s-draft",
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publish this event only" }));
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
   });
 
 });
@@ -354,8 +503,12 @@ describe("editing a published geolocation", () => {
     closeMock.mockResolvedValue(publishedFixture({ status: "closed" }));
     render(<EditEventPage />);
 
-    closeRow("Close this geolocation", "Wrong town.");
-    await waitFor(() => expect(closeMock).toHaveBeenCalledWith("d1", "Wrong town."));
+    await closeRow("Close this geolocation", "Wrong town.");
+    await waitFor(() =>
+      expect(closeMock).toHaveBeenCalledWith("d1", "Wrong town.", {
+        deleteSourceIds: [],
+      })
+    );
     await waitFor(() => expect(push).toHaveBeenCalledWith("/events/d1"));
   });
 

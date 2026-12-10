@@ -46,14 +46,16 @@ vi.mock("@/lib/events", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/events")>()),
   saveVersion: vi.fn(),
   closeEvent: vi.fn(),
+  getEventClosePreview: vi.fn(),
 }));
 
-import { closeEvent, saveVersion } from "@/lib/events";
+import { closeEvent, getEventClosePreview, saveVersion } from "@/lib/events";
 
 import DraftsPage from "./page";
 
 const saveVersionMock = vi.mocked(saveVersion);
 const closeMock = vi.mocked(closeEvent);
+const closePreviewMock = vi.mocked(getEventClosePreview);
 
 const MEDIA = mediaItem({ storage_url: "/local-storage/evidence.jpg" });
 
@@ -231,17 +233,63 @@ describe("DraftsPage review workspace", () => {
     expect(refreshCount).toHaveBeenCalledTimes(1);
   });
 
+  it("confirms owned v0 draft sources in a click-time dialog without an inline banner", async () => {
+    queueItems = [
+      detectionFixture("d1", "Strike near Bakhmut", {
+        sources: [
+          urlSource({
+            id: "s-draft",
+            title: "Draft drone footage",
+            version_no: 0,
+            is_draft: true,
+            capture_device: "drone",
+            media: MEDIA,
+          }),
+        ],
+      }),
+      detectionFixture("d2", "Convoy north of El Fasher", { origin: "azimut", origin_url: null }),
+    ];
+    saveVersionMock.mockResolvedValue(
+      detectionFixture("d1", "Strike near Bakhmut", { status: "geolocated", version_no: 1 }),
+    );
+    render(<DraftsPage />);
+
+    expect(screen.queryByText(/also publishes/)).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add Russian invasion of Ukraine (2022-present)" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Publish geolocation?" });
+    expect(within(dialog).getByRole("link", { name: "Draft drone footage" })).toHaveAttribute(
+      "href",
+      "/sources/s-draft",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publish" }));
+
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(
+        "Convoy north of El Fasher",
+      ),
+    );
+  });
+
   it("advances to the next draft after closing", async () => {
+    closePreviewMock.mockResolvedValue({ unused_sources: [], kept_sources: [] });
     closeMock.mockResolvedValue(detectionFixture("d1", "Strike near Bakhmut", { status: "closed" }));
     render(<DraftsPage />);
 
     const actions = screen.getByRole("complementary", { name: "Actions" });
     fireEvent.click(within(actions).getByRole("button", { name: "Close this draft" }));
     const dialog = screen.getByRole("dialog", { name: "Close this draft" });
+    const confirm = within(dialog).getByRole("button", { name: "Close this draft" });
+    await waitFor(() => expect(confirm).not.toBeDisabled());
     fireEvent.change(within(dialog).getByLabelText(/Close reason/), {
       target: { value: "Duplicate." },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close this draft" }));
+    fireEvent.click(confirm);
 
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(

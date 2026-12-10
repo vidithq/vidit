@@ -7,6 +7,7 @@ from .errors import EventStateError, InvalidCoordinatesError
 from .lifecycle import (
     ImportProvenance,
     close,
+    close_preview,
     create_with_evidence,
     credit_geolocator,
     publish_version,
@@ -49,6 +50,7 @@ __all__ = [
     "build_version_read",
     "build_version_reads",
     "close",
+    "close_preview",
     "create_with_evidence",
     "credit_geolocator",
     "detection_ready_predicate",
