@@ -119,7 +119,7 @@ export function SearchSelectionActions({ selection }: { selection: SearchSelecti
       <Popover
         label="Add to case"
         renderTrigger={({ triggerProps }) => (
-          <Button action="collect" variant="primary" {...triggerProps}>
+          <Button action="case" variant="primary" {...triggerProps}>
             Add to case
           </Button>
         )}

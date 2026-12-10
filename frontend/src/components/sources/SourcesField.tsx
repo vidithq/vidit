@@ -272,7 +272,6 @@ export function SourcesField({
             suggestedTags={suggestedTags}
             invalid={sourceGaps(draft, invalidKeys)}
             actions={actions}
-            wide={sources.length === 1}
           />
         );
       })}

@@ -223,36 +223,31 @@ export function SourceForm({
   const asksNote = wantsVersionNote && !needsConfirmDialog;
   const publishAction = usePublishAction({ check, write: () => void save.run(), ask: asksNote });
 
-  const stickyActions =
-    mode === "edit" && initial ? (
-      <PublishActions
-        disabled={busy}
-        buttons={[
-          {
-            action: publishAction,
-            label: publishLabel,
-            busyLabel: PUBLISHING_LABEL,
-            busy: save.loading,
-            variant: "primary",
-            icon: "publish",
-            missing,
-            form: formId,
-            ...(asksNote && {
-              ask: {
-                label: "Version note",
-                content: (
-                  <VersionNotePanel
-                    note={note}
-                    setNote={setNote}
-                    publishLabel={publishLabel}
-                    onPublish={publishAction.confirmAsk}
-                  />
-                ),
-              },
-            }),
-          },
-        ]}
-        trailing={
+  const stickyActions = (
+    <PublishActions
+      action={publishAction}
+      label={mode === "edit" && initial ? publishLabel : "Publish source"}
+      busy={save.loading}
+      disabled={busy}
+      missing={missing}
+      form={formId}
+      ask={
+        mode === "edit" && initial && asksNote
+          ? {
+              label: "Version note",
+              content: (
+                <VersionNotePanel
+                  note={note}
+                  setNote={setNote}
+                  publishLabel={publishLabel}
+                  onPublish={publishAction.confirmAsk}
+                />
+              ),
+            }
+          : undefined
+      }
+      trailing={
+        mode === "edit" && initial ? (
           !initial.can_delete || hasDeleteImpact ? (
             <RemoveButton
               confirms
@@ -275,25 +270,10 @@ export function SourceForm({
               }}
             />
           )
-        }
-      />
-    ) : (
-      <PublishActions
-        disabled={busy}
-        buttons={[
-          {
-            action: publishAction,
-            label: "Publish source",
-            busyLabel: PUBLISHING_LABEL,
-            busy: save.loading,
-            variant: "primary",
-            icon: "publish",
-            missing,
-            form: formId,
-          },
-        ]}
-      />
-    );
+        ) : undefined
+      }
+    />
+  );
 
   const pageTitle = mode === "edit" ? "Edit source" : "New source";
   const writeError =
@@ -340,8 +320,7 @@ export function SourceForm({
           <SourceEditor
             draft={draft}
             index={0}
-            wide
-            variant="standalone"
+            variant="source"
             name="Source"
             hideTitleField
             update={(patch) => {

@@ -1,14 +1,24 @@
-"""Read-only event collection endpoints: map points, card lists, and draft queue."""
+"""Event collection endpoints: map points, card lists, drafts, duplicate probe, and create."""
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import Response
 
 from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, CurrentUser, Cursor
+from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN
 from app.ratelimit import authenticated_read_quota, limiter
 from app.routers._filters import Filters, FiltersWithStatus
 from app.routers._pagination import next_link
-from app.schemas.event import EventList, EventListSort, MapPointItem, PaginatedEventDetails
+from app.schemas.event import (
+    EventCreate,
+    EventList,
+    EventListSort,
+    EventRead,
+    MapPointItem,
+    PaginatedEventDetails,
+    PossibleDuplicateRead,
+)
+from app.services import events as events_service
 from app.services.events import DraftReadiness
 from app.services.events import queries as events_queries
 from app.services.pagination import page_size
@@ -82,3 +92,38 @@ def list_drafts(
         per_page=page_size(per_page),
         readiness=readiness,
     )
+
+
+@router.get("/possible-duplicates", response_model=list[PossibleDuplicateRead])
+@authenticated_read_quota
+@limiter.limit("60/minute")
+def list_possible_duplicates(
+    request: Request,
+    current_user: CurrentUser,
+    db: DB,
+    lat: float = Query(..., ge=LAT_MIN, le=LAT_MAX),
+    lng: float = Query(..., ge=LNG_MIN, le=LNG_MAX),
+    source_url: str | None = Query(None, max_length=2048),
+    occurred_date: str | None = Query(None, max_length=32),
+):
+    """Soft-warning probe returning events that might duplicate the one being submitted."""
+    return events_queries.list_possible_duplicates(
+        db,
+        lat=lat,
+        lng=lng,
+        source_url=source_url,
+        occurred_date=occurred_date,
+    )
+
+
+@router.post("", response_model=EventRead, status_code=status.HTTP_201_CREATED)
+@limiter.limit("30/minute")
+def create_event(
+    request: Request,
+    body: EventCreate,
+    current_user: CurrentUser,
+    db: DB,
+):
+    """Direct geolocate: create an event born ``geolocated``."""
+    geo = events_service.create_with_evidence(db, current_user=current_user, form=body)
+    return events_service.serialize_event(db, geo, viewer=current_user)

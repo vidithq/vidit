@@ -4,6 +4,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.approval_request import ApprovalRequestStatus
+from app.schemas import UsernameRef
 from app.schemas.user import AuthorRef
 
 
@@ -13,7 +14,7 @@ class ApprovalRequestCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    username: str = Field(min_length=1, max_length=50)
+    username: UsernameRef
 
 
 class ApprovalRequestRead(BaseModel):

@@ -120,11 +120,11 @@ function isBlankLink(link: LinkDraft): boolean {
  * images the slot may take a copy of while it is empty. `actions` is the header's slot for the
  * list's controls (remove).
  *
- * `variant="standalone"` omits Role and places Capture device alone between the file and links.
+ * `variant="source"` omits Role and places Capture device alone between the file and links.
  * `variant="site-source"` is a site's satellite source: its capture device and role are fixed
- * (satellite, context), so neither shows, the capture time is required right under the file (or
- * beside it when `wide` and the card is at least 42rem wide), and `extra` (the source's note)
- * closes the card in place of **Capture details**.
+ * (satellite, context), so neither shows, the capture time is required beside the file once the
+ * card is at least 42rem wide, and `extra` (the source's note) closes the card in place of
+ * **Capture details**.
  */
 export function SourceEditor({
   draft,
@@ -139,7 +139,6 @@ export function SourceEditor({
   suggestedTags,
   invalid = {},
   actions,
-  wide = false,
   variant = "event",
   name = sourceName(index),
   hideTitleField = false,
@@ -160,9 +159,7 @@ export function SourceEditor({
   suggestedTags?: Tag[];
   invalid?: SourceEditorInvalid;
   actions?: ReactNode;
-  /** Sets the file beside the capture time on a site source once the card is wide enough. */
-  wide?: boolean;
-  variant?: "event" | "site-source" | "standalone";
+  variant?: "event" | "site-source" | "source";
   /** The card's accessible name, placeholder fallback, and root of its fields' accessible names. */
   name?: string;
   /** Omits the header title input (e.g. when `PageShell`'s `titleField` edits the title). */
@@ -171,7 +168,7 @@ export function SourceEditor({
   extra?: ReactNode;
 }) {
   const siteSource = variant === "site-source";
-  const standalone = variant === "standalone";
+  const isSource = variant === "source";
   const id = (field: string) => `${draft.key}-${field}`;
   const file = draft.file;
   const hasFile = file !== null && file.state !== "failed";
@@ -339,7 +336,7 @@ export function SourceEditor({
 
   const essentials = siteSource ? (
     <div className="space-y-4">{captured}</div>
-  ) : standalone ? (
+  ) : isSource ? (
     captureDeviceField
   ) : (
     <div className="grid grid-cols-1 gap-4 @sm:grid-cols-2">
@@ -527,7 +524,7 @@ export function SourceEditor({
       value={draft.title}
       maxLength={SOURCE_TITLE_MAX_LEN}
       onChange={(e) => update({ title: e.target.value })}
-      placeholder={standalone ? "Source title (optional)" : name}
+      placeholder={name}
       className="font-medium"
     />
   ) : undefined;
@@ -544,21 +541,19 @@ export function SourceEditor({
       </>
     ) : undefined;
 
-  const split = wide && siteSource;
-
   return (
     <Card as="section" aria-label={name} dense className="@container">
       {(titleInput || headerActions) && (
         <SourceHeader titleField={titleInput} actions={headerActions} />
       )}
-      {/* A wide site source sets the file left of the required capture time (3:2, `DetailCard
+      {/* A site source sets the file left of the required capture time (3:2, `DetailCard
           leadBeside`) once the card is 42rem wide, with links and note spanning both columns
-          below; event and standalone sources stack the file, the top fields row, and the rest
+          below; event and standalone source pages stack the file, the top fields row, and the rest
           across the card width. */}
-      <div className={cn("grid gap-4", split && cn(LEAD_BESIDE_SPLIT, "@2xl:gap-x-5"))}>
+      <div className={cn("grid gap-4", siteSource && cn(LEAD_BESIDE_SPLIT, "@2xl:gap-x-5"))}>
         {fileSlot}
         {essentials}
-        <div className={cn(split && "@2xl:col-span-2")}>{rest}</div>
+        <div className={cn(siteSource && "@2xl:col-span-2")}>{rest}</div>
       </div>
     </Card>
   );

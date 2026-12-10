@@ -110,7 +110,6 @@ export const PROOF_TEXT_TAGS = [
   "ul"
 ] as const;
 export const REPORT_DETAILS_MAX_LEN = 2000;
-export const SITE_LINKABLE_STATUS = "geolocated";
 export const SITE_MARGIN_M = 10000;
 export const SITE_NAME_MAX_LEN = 255;
 export const SITE_SOURCE_NOTE_MAX_LEN = 500;

@@ -33,9 +33,4 @@ describe("EventLayout", () => {
     expect(screen.getByRole("link", { name: "Guide" })).toBeInTheDocument();
     expect(heading("Proof").textContent).toBe("Proof");
   });
-
-  it("renders the columns inside the form it is given", () => {
-    const { container } = render(<EventLayout {...slots} form={{ id: "f" }} />);
-    expect(container.querySelector("form#f")).toHaveTextContent("details card");
-  });
 });

@@ -31,7 +31,6 @@ import {
   PUBLISH_CONFIRM,
   PublishActions,
   PUBLISHING_LABEL,
-  publishEventButton,
 } from "@/components/records/PublishActions";
 import {
   CITING_PAUSED,
@@ -239,10 +238,12 @@ function SubmitForm() {
   // the banner.
   const actions = (
     <PublishActions
-      disabled={publication.busy}
+      action={publication.action}
+      label="Publish geolocation"
+      busy={publication.busy}
+      missing={publication.missing}
       error={confirmingWarnings ? null : publication.error}
       help="action_submit"
-      buttons={[publishEventButton(publication, "Publish geolocation")]}
     />
   );
 

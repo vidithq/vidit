@@ -1422,7 +1422,7 @@ export interface paths {
         put?: never;
         /**
          * Save Event Version
-         * @description Publish a detection or correct a published event, filing a version.
+         * @description Publish a draft or correct a published event, filing a version.
          */
         post: operations["save_event_version_api_v1_events__event_id__versions_post"];
         delete?: never;
@@ -2661,16 +2661,15 @@ export interface components {
         };
         /**
          * AdminMaintenanceResponse
-         * @description Single shape for every Maintenance-panel action; keys are optional and
-         *     the UI renders those present.
+         * @description Counts returned by ``POST /admin/maintenance/send-completion-digests``.
          */
         AdminMaintenanceResponse: {
             /** Analysts Notified */
-            analysts_notified?: number | null;
+            analysts_notified: number;
             /** Digest Send Failures */
-            digest_send_failures?: number | null;
+            digest_send_failures: number;
             /** Drafts Pending */
-            drafts_pending?: number | null;
+            drafts_pending: number;
         };
         /**
          * AdminPurgeDraftsResponse
@@ -4251,7 +4250,7 @@ export interface components {
         };
         /**
          * EventVersionCreate
-         * @description Body of ``POST /events/{id}/versions``: publish a detection or edit a published event.
+         * @description Body of ``POST /events/{id}/versions``: publish a draft or edit a published event.
          */
         EventVersionCreate: {
             /** Conflict Ids */

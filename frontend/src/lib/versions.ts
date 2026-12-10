@@ -6,15 +6,14 @@ type Author = components["schemas"]["AuthorRef"];
  *  record (an event, a site, a source): its live and first numbers, the name of each version
  *  and where each one opens. The live version opens the record's own page. `stored` lists the
  *  numbers that exist, newest first, for a record whose read lists its versions; without it
- *  every number from `first` to `latest` exists. A record without `historyHref` has no history
- *  page. */
+ *  every number from `first` to `latest` exists. */
 export interface VersionedRecord {
   latest: number;
   first: number;
   stored?: readonly number[];
   label: (number: number) => string;
   href: (number: number) => string;
-  historyHref?: string;
+  historyHref: string;
 }
 
 /** One version as a history surface lists it, described by the write that produced it. */

@@ -196,12 +196,10 @@ export function setTakedown<K extends TakedownKind>(
   });
 }
 
-/** The maintenance jobs, each `POST /admin/maintenance/{job}`. */
-export type MaintenanceJob = "send-completion-digests";
-
-/** The counts one job returns; a job fills only its own keys. */
 export type AdminMaintenanceResult = components["schemas"]["AdminMaintenanceResponse"];
 
-export function runMaintenance(job: MaintenanceJob): Promise<AdminMaintenanceResult> {
-  return apiFetch<AdminMaintenanceResult>(`/admin/maintenance/${job}`, { method: "POST" });
+export function sendCompletionDigests(): Promise<AdminMaintenanceResult> {
+  return apiFetch<AdminMaintenanceResult>("/admin/maintenance/send-completion-digests", {
+    method: "POST",
+  });
 }

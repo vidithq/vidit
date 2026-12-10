@@ -74,7 +74,6 @@ from app.services.source_archive import (
     same_snapshot,
     validate_snapshot,
 )
-from app.services.source_archive import provider_of as snapshot_provider
 
 from .coordinates import _optional_point
 from .errors import (
@@ -1363,51 +1362,6 @@ def file_source(
     return source
 
 
-def create_source_record(db: Session, *, spec: SourceCreate, uploader: User) -> Source:
-    """Create a source outside an event write (such as ``POST /sources``).
-    Staged and flushed; the caller links it to its parent (if any) and commits."""
-    if spec.source_id is not None:
-        raise EventSourceNotFoundError("source_id is only supported on event writes")
-    if spec.media_id is not None:
-        raise SourceMediaNotFoundError("media_id is only supported on event writes")
-    cleaned_links = _clean_links(spec.links, require_link=False)
-    staged = uploads.take_uploads(
-        db, uploader=uploader, upload_ids=[spec.upload_id] if spec.upload_id else []
-    )
-    upload = staged.get(spec.upload_id) if spec.upload_id else None
-    if (spec.links and not cleaned_links) or (not cleaned_links and upload is None):
-        raise SourceLinkRequiredError("Every source needs a URL or a file")
-    tags = (
-        db.query(Tag).filter(Tag.id.in_(spec.tag_ids)).order_by(Tag.name).all()
-        if spec.tag_ids
-        else []
-    )
-    position = spec.capture_position
-    source = Source(
-        owner_id=uploader.id,
-        title=spec.title,
-        capture_device=spec.capture_device,
-        captured_at=spec.captured_at,
-        capture_position=_optional_point(
-            position.lat if position else None,
-            position.lng if position else None,
-            field="capture_position",
-        ),
-        is_graphic=spec.is_graphic,
-    )
-    source.links = _link_rows(source, cleaned_links)
-    source.tags = tags
-    _attach_file(
-        db,
-        source,
-        upload=upload,
-        copy_of=None,
-    )
-    db.add(source)
-    db.flush()
-    return source
-
-
 def _instant(value: datetime | None) -> str | None:
     return value.astimezone(UTC).isoformat() if value is not None else None
 
@@ -1508,12 +1462,13 @@ def build_source_read(source: Source, *, role: SourceRole | None = None) -> Sour
     point = versions.point_shape(source.capture_position)
     links: list[SourceLinkRead] = []
     for link in source.links:
-        provider = link.archive_provider or (
-            snapshot_provider(link.snapshot_url) if link.snapshot_url else None
-        )
         archived = (
-            ArchivedLinkRead(url=link.snapshot_url, provider=provider, archived_at=link.archived_at)
-            if link.snapshot_url and provider is not None
+            ArchivedLinkRead(
+                url=link.snapshot_url,
+                provider=link.archive_provider,
+                archived_at=link.archived_at,
+            )
+            if link.snapshot_url and link.archive_provider is not None
             else None
         )
         links.append(

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { runMaintenance, type AdminMaintenanceResult, type MaintenanceJob } from "@/lib/admin";
+import { sendCompletionDigests, type AdminMaintenanceResult } from "@/lib/admin";
 import { useMutation } from "@/hooks/useMutation";
 import { ActionReceipt } from "@/components/admin/ActionReceipt";
 import { Card } from "@/components/ui/Card";
@@ -10,12 +10,8 @@ import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 
-/** One button per `POST /admin/maintenance/{job}`. The digest emails analysts, so it confirms. */
-const JOBS: { job: MaintenanceJob; label: string }[] = [
-  { job: "send-completion-digests", label: "Send completion digests" },
-];
+const DIGEST_LABEL = "Send completion digests";
 
-/** The receipt's line for each count a job returns, in the order a job fills them. */
 const COUNT_LABELS: Record<keyof AdminMaintenanceResult, string> = {
   analysts_notified: "Analysts emailed",
   drafts_pending: "Drafts the emails covered",
@@ -23,17 +19,14 @@ const COUNT_LABELS: Record<keyof AdminMaintenanceResult, string> = {
 };
 
 /**
- * The maintenance jobs, run on demand: each one is audited under its own action and answers with
- * its counts, which the receipt lists. Run the digest again to reach the analysts past its
- * per-run cap.
+ * On-demand completion digest dispatch (`POST /admin/maintenance/send-completion-digests`):
+ * audited and capped at 200 analysts per run. Run again to reach the remaining analysts.
  */
 export function MaintenancePanel() {
-  const [receipt, setReceipt] = useState<{ label: string; data: AdminMaintenanceResult } | null>(
-    null,
-  );
-  const run = useMutation((job: (typeof JOBS)[number]) => runMaintenance(job.job), {
+  const [receipt, setReceipt] = useState<AdminMaintenanceResult | null>(null);
+  const run = useMutation(sendCompletionDigests, {
     fallback: "Maintenance job failed",
-    onSuccess: (data, job) => setReceipt({ label: job.label, data }),
+    onSuccess: setReceipt,
   });
 
   return (
@@ -48,26 +41,21 @@ export function MaintenancePanel() {
       {run.error && <ErrorNotice error={run.error} />}
 
       <div className="flex flex-wrap gap-2">
-        {JOBS.map((job) => (
-          <ConfirmButton
-            key={job.job}
-            action="send"
-            label={job.label}
-            disabled={run.loading}
-            onConfirm={() => run.run(job)}
-          />
-        ))}
+        <ConfirmButton
+          action="send"
+          label={DIGEST_LABEL}
+          disabled={run.loading}
+          onConfirm={() => run.run()}
+        />
       </div>
 
       {receipt && (
-        <ActionReceipt action="Done" header={<span className="font-medium">{receipt.label}</span>}>
-          {(Object.keys(COUNT_LABELS) as (keyof AdminMaintenanceResult)[])
-            .filter((key) => receipt.data[key] != null)
-            .map((key) => (
-              <div key={key} className="text-neutral-500">
-                {COUNT_LABELS[key]}: {receipt.data[key]}
-              </div>
-            ))}
+        <ActionReceipt action="Done" header={<span className="font-medium">{DIGEST_LABEL}</span>}>
+          {(Object.keys(COUNT_LABELS) as (keyof AdminMaintenanceResult)[]).map((key) => (
+            <div key={key} className="text-neutral-500">
+              {COUNT_LABELS[key]}: {receipt[key]}
+            </div>
+          ))}
         </ActionReceipt>
       )}
     </Card>

@@ -33,8 +33,9 @@ from app.schemas.event import (
     EventCloseKeptSourceRead,
     EventClosePreviewRead,
     EventCloseSourceRead,
+    EventCreate,
     EventList,
-    EventWriteBase,
+    EventVersionCreate,
 )
 from app.services import geolocator_credit, versions
 from app.services.case_reads import build_case_reads
@@ -101,13 +102,10 @@ def create_with_evidence(
     db: Session,
     *,
     current_user: User,
-    form: EventWriteBase,
-    lat: float,
-    lng: float,
-    geolocator_invites: Sequence[str] = (),
+    form: EventCreate,
 ) -> Event:
     """Create a ``geolocated`` event with its evidence under the full floor."""
-    validate_coordinates(lat, lng)
+    validate_coordinates(form.lat, form.lng)
     prepared = prepare_form(db, form, geo=None, uploader=current_user)
 
     # ``proof`` lands via the intake below; the model default covers NOT NULL until then.
@@ -116,11 +114,13 @@ def create_with_evidence(
         geolocated_at=datetime.now(UTC),
         origin=ORIGIN_MANUAL,
     )
-    write_form(db, geo, form, prepared, from_shape(Point(lng, lat), srid=4326))
+    write_form(db, geo, form, prepared, from_shape(Point(form.lng, form.lat), srid=4326))
     db.add(geo)
     db.flush()
     credit_geolocator(db, geo, current_user)
-    geolocator_credit.invite_on_publish(db, geo=geo, usernames=geolocator_invites)
+    geolocator_credit.invite_on_publish(
+        db, geo=geo, usernames=[invite.username for invite in form.geolocator_invites]
+    )
     reloaded = commit_form(
         db,
         geo,
@@ -138,35 +138,31 @@ def publish_version(
     *,
     event_id: uuid.UUID,
     current_user: User,
-    form: EventWriteBase,
-    lat: float,
-    lng: float,
-    note: str | None = None,
-    expected_version: int | None = None,
-    geolocator_invites: Sequence[str] = (),
+    form: EventVersionCreate,
 ) -> Event:
     """Write the posted form onto the event and file the state it supersedes as a version."""
     geo = lock_live_event(db, event_id)
     if geo.status not in _WRITABLE:
         raise EventStateError("Only a draft or a geolocated event can be edited")
-    if expected_version is not None and expected_version != geo.version_no:
+    if form.version_no is not None and form.version_no != geo.version_no:
         raise VersionMismatchError(
             f"This event is at version {geo.version_no}; reload it before saving"
         )
     publishing = geo.status == STATUS_DRAFT
-    if geolocator_invites and not publishing:
+    invite_usernames = [invite.username for invite in form.geolocator_invites]
+    if invite_usernames and not publishing:
         raise EventStateError(
             "A published event invites its geolocators through its geolocator invitations"
         )
     ensure_owner(geo, current_user)
 
-    validate_coordinates(lat, lng)
+    validate_coordinates(form.lat, form.lng)
     prepared = prepare_form(db, form, geo=geo, uploader=current_user)
     proof = prepared.proof if prepared.proof is not None else geo.proof
 
     proposed = {
         "title": form.title,
-        "coords": {"lat": lat, "lng": lng},
+        "coords": {"lat": form.lat, "lng": form.lng},
         "occurred_date": (
             form.occurred_date.isoformat() if form.occurred_date is not None else None
         ),
@@ -188,29 +184,28 @@ def publish_version(
     if not fields_move and not copies_move:
         raise NothingChangedError(f"Nothing changed since version {geo.version_no}.")
 
-    effective_note = note if note is not None else form.note
     versions.file_version(
         db,
         geo=geo,
         edited_by=current_user,
-        note=effective_note,
+        note=form.note,
         snapshot=current_snapshot,
         enforce_ceiling=fields_move,
     )
 
-    write_form(db, geo, form, prepared, from_shape(Point(lng, lat), srid=4326))
+    write_form(db, geo, form, prepared, from_shape(Point(form.lng, form.lat), srid=4326))
     if publishing:
         geo.status = STATUS_GEOLOCATED
         geo.geolocated_at = datetime.now(UTC)
         credit_geolocator(db, geo, current_user)
-        geolocator_credit.invite_on_publish(db, geo=geo, usernames=geolocator_invites)
+        geolocator_credit.invite_on_publish(db, geo=geo, usernames=invite_usernames)
     reloaded = commit_form(
         db,
         geo,
         prepared,
         uploader=current_user,
         sweep_context=f"event {geo.id} publish_version rollback",
-        note=effective_note,
+        note=form.note,
     )
     points_cache.invalidate()
     return reloaded

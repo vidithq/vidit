@@ -10,7 +10,7 @@ import {
 } from "@/lib/events";
 import { VersionApprovals } from "@/components/event/Approvals";
 import { eventLocation, eventPageSlots } from "@/components/event/EventDetailBody";
-import { EventByline } from "@/components/event/EventReadPage";
+import { EventByline } from "@/components/event/EventByline";
 import { EventShell } from "@/components/event/EventShell";
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { RecordSubtitle } from "@/components/records/RecordBadges";

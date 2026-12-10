@@ -350,12 +350,14 @@ _INVITES_DESCRIPTION = (
 )
 
 
-class EventWriteBase(BaseModel):
-    """Fields every event write carries."""
+class EventCreate(BaseModel):
+    """Body of ``POST /events``: direct geolocate."""
 
     model_config = ConfigDict(extra="forbid")
 
     title: EventTitle
+    lat: float
+    lng: float
     occurred_date: date | None = None
     occurred_time: NaiveTime | None = None
     proof: str | None = None
@@ -365,36 +367,22 @@ class EventWriteBase(BaseModel):
     tag_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     conflict_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
     sources: list[SourceCreate] = Field(max_length=LIST_PARSE_CEILING)
+    geolocator_invites: list[GeolocatorInviteCreate] = Field(
+        default_factory=list,
+        max_length=MAX_EVENT_GEOLOCATORS,
+        description=_INVITES_DESCRIPTION,
+    )
 
     _blank_note_is_none = field_validator("note")(blank_is_none)
 
 
-class EventCreate(EventWriteBase):
-    """Body of ``POST /events``: direct geolocate."""
+class EventVersionCreate(EventCreate):
+    """Body of ``POST /events/{id}/versions``: publish a draft or edit a published event."""
 
-    lat: float
-    lng: float
-    geolocator_invites: list[GeolocatorInviteCreate] = Field(
-        default_factory=list,
-        max_length=MAX_EVENT_GEOLOCATORS,
-        description=_INVITES_DESCRIPTION,
-    )
-
-
-class EventVersionCreate(EventWriteBase):
-    """Body of ``POST /events/{id}/versions``: publish a detection or edit a published event."""
-
-    lat: float
-    lng: float
     version_no: int | None = Field(
         None,
         ge=0,
         description="The version the form was loaded at; a row that moved past it answers 409.",
-    )
-    geolocator_invites: list[GeolocatorInviteCreate] = Field(
-        default_factory=list,
-        max_length=MAX_EVENT_GEOLOCATORS,
-        description=_INVITES_DESCRIPTION,
     )
 
 

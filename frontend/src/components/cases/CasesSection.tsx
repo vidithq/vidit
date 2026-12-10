@@ -84,7 +84,7 @@ export function CasesSection({
         // Owner only (the visitor case returned above).
         <EmptyState
           variant="plain"
-          icon={ACTION_ICONS.collect}
+          icon={ACTION_ICONS.case}
           lead="No cases yet."
           cta={
             <Link href={newCaseHref()} className={buttonClasses("secondary")}>

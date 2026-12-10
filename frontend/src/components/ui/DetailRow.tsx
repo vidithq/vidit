@@ -6,12 +6,12 @@ import { Pill } from "./Pill";
 import type { Concept } from "@/lib/fieldHelp";
 
 // Label/value definition rows shared by the event detail body (page and dense
-// map-panel `compact` variant), the request detail page and the source blocks.
+// map-panel `compact` variant) and the source blocks.
 // Pass a text-ish `value`, or a raw node (a `StatusBadge`, a `SourceLabel`) as
 // `children`, rendered as-is.
 
 /** A lead slot beside the rows, 3:2, once the card is 42rem wide: a lone source's file, on the
- *  page (`DetailCard leadBeside`) and in the form (`SourceEditor wide`). */
+ *  page (`DetailCard leadBeside`) and in a site source form (`SourceEditor`). */
 export const LEAD_BESIDE_SPLIT = "@2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]";
 
 export function DetailCard({

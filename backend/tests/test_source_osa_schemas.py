@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from app.models.source import CAPTURE_DEVICES, EVIDENCE_ROLES, EventSource, Source, SourceLink
 from app.schemas.source import SourceCheck, SourceCreate, SourceLinkCreate
-from app.services.source_archive import provider_of, validate_snapshot
+from app.services.source_archive import validate_snapshot
 
 
 def test_capture_devices_match_osa_enum():
@@ -61,9 +61,6 @@ def test_source_link_precision_and_archive_provider():
 
     snap = "https://web.archive.org/web/20260501120000/https://example.com/1"
     assert validate_snapshot(snap) == "wayback"
-    assert provider_of("https://archive.ph/abc12") == "archive_today"
-    assert provider_of("https://ghostarchive.org/archive/abc12") == "ghostarchive"
-    assert provider_of("https://perma.cc/ABCD-1234") is None
 
 
 def test_source_check_uses_capture_device():

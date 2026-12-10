@@ -6,7 +6,7 @@ import { Callout } from "./Callout";
 describe("Callout", () => {
   it("renders warning styling, supports custom element and role, and merges classes", () => {
     render(
-      <Callout as="p" tone="warning" role="status" className="text-xs">
+      <Callout as="p" role="status" className="text-xs">
         Check before saving.
       </Callout>,
     );

@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.models.audit_log import ACTION_MAINTENANCE_COMPLETION_DIGESTS
 from app.models.event import STATUS_DRAFT, Event
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
+from app.schemas.admin import AdminMaintenanceResponse
 from app.services import email as email_service
 from app.services.audit import log_admin_event
 from app.services.event_filters import visible_events
@@ -22,16 +23,6 @@ logger = logging.getLogger(__name__)
 
 # Consumed tokens stay for replay debugging; expired unconsumed rows are dropped at once.
 PASSWORD_RESET_TOKEN_RETENTION_DAYS = 30
-
-
-def run_logged(
-    db: Session, *, actor_id: uuid.UUID, action: str, job: Callable[[Session], dict[str, int]]
-) -> dict[str, int]:
-    """Run ``job``, record its counts in ``audit_log`` under ``action``, and commit."""
-    result = job(db)
-    log_admin_event(db, actor_id=actor_id, action=action, target=result)
-    db.commit()
-    return result
 
 
 def reap_password_reset_tokens(db: Session, *, commit: bool = True) -> dict[str, int]:
@@ -92,38 +83,49 @@ def drafts_awaiting_completion(
     return [(user, count) for user, count in rows]
 
 
-def send_completion_digests(db: Session) -> dict[str, int]:
-    """A provider failure is logged and counted, never raised, so the rest still send."""
+def send_completion_digests(
+    db: Session, *, actor_id: uuid.UUID | None = None
+) -> AdminMaintenanceResponse:
+    """A provider failure is logged and counted, never raised, so the rest still send.
+
+    When ``actor_id`` is given, logs the result in ``audit_log`` and commits.
+    """
     notified = 0
     drafts = 0
     failures = 0
     pending = drafts_awaiting_completion(db)
-    if not pending:
-        return {
-            "analysts_notified": 0,
-            "drafts_pending": 0,
-            "digest_send_failures": 0,
-        }
-    with httpx.Client(timeout=10.0) as client:
-        for user, count in pending:
-            try:
-                email_service.send(
-                    email_service.completion_digest_email(
-                        to=user.email,
-                        count=count,
-                        link=email_service.drafts_link(user.username),
-                    ),
-                    client=client,
-                )
-            except email_service.EmailSendError:
-                failures += 1
-                logger.warning("completion digest send failed for user %s", user.id, exc_info=True)
-                continue
-            notified += 1
-            # Counted after the send: only delivered digests cover drafts.
-            drafts += count
-    return {
-        "analysts_notified": notified,
-        "drafts_pending": drafts,
-        "digest_send_failures": failures,
-    }
+    if pending:
+        with httpx.Client(timeout=10.0) as client:
+            for user, count in pending:
+                try:
+                    email_service.send(
+                        email_service.completion_digest_email(
+                            to=user.email,
+                            count=count,
+                            link=email_service.drafts_link(user.username),
+                        ),
+                        client=client,
+                    )
+                except email_service.EmailSendError:
+                    failures += 1
+                    logger.warning(
+                        "completion digest send failed for user %s", user.id, exc_info=True
+                    )
+                    continue
+                notified += 1
+                # Counted after the send: only delivered digests cover drafts.
+                drafts += count
+    result = AdminMaintenanceResponse(
+        analysts_notified=notified,
+        drafts_pending=drafts,
+        digest_send_failures=failures,
+    )
+    if actor_id is not None:
+        log_admin_event(
+            db,
+            actor_id=actor_id,
+            action=ACTION_MAINTENANCE_COMPLETION_DIGESTS,
+            target=result.model_dump(mode="json"),
+        )
+        db.commit()
+    return result

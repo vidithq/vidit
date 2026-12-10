@@ -10,22 +10,18 @@ catch-all would shadow the literal-path GETs (``/points``,
 from app.routers.events import (
     approval_requests,
     approvals,
-    duplicates,
     geolocators,
     import_archive,
     import_tweet,
     item,
     read,
     sites,
-    write,
 )
 
 routers = (
     read.router,
-    duplicates.router,
     import_tweet.router,
     import_archive.router,
-    write.router,
     geolocators.router,
     approvals.router,
     approval_requests.router,

@@ -12,7 +12,6 @@ import {
   PUBLISH_CONFIRM,
   PublishActions,
   PUBLISHING_LABEL,
-  publishEventButton,
 } from "@/components/records/PublishActions";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
 import {
@@ -321,33 +320,28 @@ export function EventEditForm({
 
   const actions = (
     <PublishActions
-      disabled={submit.busy}
+      action={submit.action}
+      label={editingPublished ? publishLabel : "Publish geolocation"}
+      busy={submit.busy}
+      missing={editingPublished ? undefined : submit.missing}
+      form={EDIT_FORM_ID}
       error={confirmingDraftSources || confirmingWarnings ? null : submit.error}
       help={editingPublished ? undefined : "action_publish"}
-      buttons={[
+      ask={
         editingPublished
           ? {
-              action: submit.action,
-              label: publishLabel,
-              busyLabel: PUBLISHING_LABEL,
-              busy: submit.busy,
-              variant: "primary",
-              icon: "publish",
-              form: EDIT_FORM_ID,
-              ask: {
-                label: "Version note",
-                content: (
-                  <VersionNotePanel
-                    note={editNote}
-                    setNote={setEditNote}
-                    publishLabel={publishLabel}
-                    onPublish={submit.action.confirmAsk}
-                  />
-                ),
-              },
+              label: "Version note",
+              content: (
+                <VersionNotePanel
+                  note={editNote}
+                  setNote={setEditNote}
+                  publishLabel={publishLabel}
+                  onPublish={submit.action.confirmAsk}
+                />
+              ),
             }
-          : { ...publishEventButton(submit, "Publish geolocation"), form: EDIT_FORM_ID },
-      ]}
+          : undefined
+      }
       trailing={
         <>
           {/* The close is destructive and asks first, so it shows as a red trash beside the
@@ -416,7 +410,7 @@ export function EventEditForm({
         panels={panels}
         formId={EDIT_FORM_ID}
         onSubmit={submit.action.attempt}
-        fields={{ row: geo }}
+        row={geo}
       />
       {confirmingWarnings && hasProbeMatches && (
         <EventSourceMatchesDialog
