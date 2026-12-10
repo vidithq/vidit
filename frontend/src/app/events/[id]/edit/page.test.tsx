@@ -1145,6 +1145,40 @@ describe("editing a published geolocation", () => {
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
   });
 
+  it("confirms a mismatched archived snapshot in one dialog on Publish version with optional version note and no inline banner", async () => {
+    render(<EditEventPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Archive source 1, t.me" }));
+    fireEvent.change(screen.getByLabelText("Archived copy of source 1, t.me"), {
+      target: {
+        value: "https://web.archive.org/web/20260601120000/https://elsewhere.test/wrong",
+      },
+    });
+    expect(screen.queryByText(/looks like a copy of/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Archived snapshot looks like another link",
+    });
+    expect(within(dialog).getByText("https://elsewhere.test/wrong")).toBeInTheDocument();
+    expect(saveVersionMock).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+    const reopen = await screen.findByRole("dialog", {
+      name: "Archived snapshot looks like another link",
+    });
+    fireEvent.change(within(reopen).getByLabelText("Version note"), {
+      target: { value: "Kept alternate mirror" },
+    });
+    fireEvent.click(within(reopen).getByRole("button", { name: "Publish anyway" }));
+
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+    expect(saveVersionMock.mock.calls[0][1].note).toBe("Kept alternate mirror");
+  });
+
 });
 
 describe("a state with no owner edit", () => {

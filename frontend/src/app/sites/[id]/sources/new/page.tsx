@@ -8,6 +8,11 @@ import { usePublishAction } from "@/components/records/PublishActions";
 import { RecordShell } from "@/components/records/RecordShell";
 import { SiteLocation } from "@/components/sites/SiteLocation";
 import { SiteSourceEditor, SiteWriteActions, useSiteSourceDraft } from "@/components/sites/SiteSourceEditor";
+import {
+  snapshotMismatchHeading,
+  SnapshotMismatchList,
+} from "@/components/sources/ArchivedCopies";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { PageColumns, PageError, PageLoading } from "@/components/ui/PageShell";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
@@ -27,10 +32,20 @@ export default function FileSiteSourcePage() {
   const { data: site, error, refetch } = useApiResource<Site>(siteId ? sitePath(siteId) : null);
   const draft = useSiteSourceDraft();
   const [attempt, setAttempt] = useState(0);
+  const [confirmingFile, setConfirmingFile] = useState(false);
+
+  const hasSnapshotMismatches = draft.mismatchedSnapshots.length > 0;
+  if (confirmingFile && !hasSnapshotMismatches) {
+    setConfirmingFile(false);
+  }
+
   const write = useMutation(() => fileSiteSource(siteId, draft.payload()), {
     fallback: "The source was not filed. Try again.",
     onError: sourceWriteError,
-    onSuccess: () => router.push(siteHref(siteId)),
+    onSuccess: () => {
+      setConfirmingFile(false);
+      router.push(siteHref(siteId));
+    },
   });
 
   const action = usePublishAction({
@@ -38,7 +53,13 @@ export default function FileSiteSourcePage() {
       setAttempt((n) => n + 1);
       if (draft.missing.length > 0) return false;
       write.setError(draft.held);
-      return draft.held === null;
+      if (draft.held !== null) return false;
+      if (hasSnapshotMismatches) {
+        write.reset();
+        setConfirmingFile(true);
+        return false;
+      }
+      return true;
     },
     write: () => void write.run(),
   });
@@ -56,48 +77,69 @@ export default function FileSiteSourcePage() {
   );
 
   return (
-    <RecordShell
-      backFallback={siteHref(site.id)}
-      title="File a source"
-      subtitle={subtitle}
-      actions={{
-        pinned: (
-          <SiteWriteActions
-            action={action}
-            label="File the source"
-            busyLabel="Filing…"
-            icon="fileSource"
-            missing={draft.missing}
-            busy={write.loading}
-            error={write.error}
-            form={formId}
-          />
-        ),
-        below: <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? draft.missing : []} />,
-      }}
-      form={{
-        id: formId,
-        noValidate: true,
-        onSubmit: (e) => {
-          e.preventDefault();
-          if (!write.loading) action.attempt();
-        },
-      }}
-    >
-      <PageColumns
-        main={
-          <section>
-            <SectionEyebrow title="Satellite source" concept="site_source" besideScroller />
-            <SiteSourceEditor state={draft} flagged={attempt > 0} name={sourceName(site.sources.length)} />
-          </section>
-        }
-        side={
-          <section>
-            <SectionEyebrow title="Current zone" concept="site_zone" besideScroller />
-            <SiteLocation site={site} source={latestSource(site.sources)} goToField />
-          </section>
-        }
-      />
-    </RecordShell>
+    <>
+      <RecordShell
+        backFallback={siteHref(site.id)}
+        title="File a source"
+        subtitle={subtitle}
+        actions={{
+          pinned: (
+            <SiteWriteActions
+              action={action}
+              label="File the source"
+              busyLabel="Filing…"
+              icon="fileSource"
+              missing={draft.missing}
+              busy={write.loading}
+              error={confirmingFile ? null : write.error}
+              form={formId}
+            />
+          ),
+          below: <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? draft.missing : []} />,
+        }}
+        form={{
+          id: formId,
+          noValidate: true,
+          onSubmit: (e) => {
+            e.preventDefault();
+            if (!write.loading) action.attempt();
+          },
+        }}
+      >
+        <PageColumns
+          main={
+            <section>
+              <SectionEyebrow title="Satellite source" concept="site_source" besideScroller />
+              <SiteSourceEditor state={draft} flagged={attempt > 0} name={sourceName(site.sources.length)} />
+            </section>
+          }
+          side={
+            <section>
+              <SectionEyebrow title="Current zone" concept="site_zone" besideScroller />
+              <SiteLocation site={site} source={latestSource(site.sources)} goToField />
+            </section>
+          }
+        />
+      </RecordShell>
+      {confirmingFile && hasSnapshotMismatches && (
+        <ConfirmDialog
+          title={snapshotMismatchHeading(draft.mismatchedSnapshots.length)}
+          confirmLabel="File anyway"
+          confirmAction="fileSource"
+          busyLabel="Filing…"
+          busy={write.loading}
+          error={write.error}
+          className="w-[min(32rem,calc(100vw-3rem))]"
+          onConfirm={() => void write.run()}
+          onCancel={() => {
+            write.reset();
+            setConfirmingFile(false);
+          }}
+        >
+          <p>Check that you pasted the right archived copy before filing.</p>
+          <SnapshotMismatchList mismatches={draft.mismatchedSnapshots} />
+        </ConfirmDialog>
+      )}
+    </>
   );
 }

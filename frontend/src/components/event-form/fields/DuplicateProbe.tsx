@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
@@ -10,12 +9,12 @@ import { formatDistance } from "@/lib/format";
 import { eventItem } from "@/components/items";
 import type { PossibleDuplicate } from "@/types";
 import { Item } from "@/components/ui/Item";
-import { WARNING_CALLOUT } from "@/components/ui/styles";
 
 // "User paused typing" threshold.
 const DUPLICATE_PROBE_DEBOUNCE_MS = 500;
 
-interface DuplicateProbeProps {
+interface DuplicateProbeParams {
+  enabled?: boolean;
   lat: string;
   lng: string;
   sourceUrl: string;
@@ -23,21 +22,23 @@ interface DuplicateProbeProps {
 }
 
 /**
- * Possible-duplicate probe and inline warning, fired after a debounce on change
- * of coords, source URL or event date. The backend drops unusable legs (none
- * usable returns []), so it is safe to call while typing. Renders nothing until
- * candidates surface; never blocks submission.
+ * Silent background possible-duplicate probe, fired after a debounce on change of coords,
+ * source URL, or event date. Surfaces hits in the submit action-click confirmation dialog
+ * rather than inline while editing.
  */
-export function DuplicateProbe({
+export function useDuplicateProbe({
+  enabled = true,
   lat,
   lng,
   sourceUrl,
   eventDate,
-}: DuplicateProbeProps) {
+}: DuplicateProbeParams): PossibleDuplicate[] {
   const [hits, setHits] = useState<PossibleDuplicate[]>([]);
 
-  // Null when this edit can't be probed: missing or out-of-range coords (the always-on proximity leg), or no source URL and no event date.
+  // Null when this edit can't be probed: disabled, missing or out-of-range coords (the always-on
+  // proximity leg), or no source URL and no event date.
   const query = useMemo(() => {
+    if (!enabled) return null;
     const pair = coordinatePair(lat, lng);
     if (!pair) return null;
     if (!sourceUrl && !eventDate) return null;
@@ -48,9 +49,9 @@ export function DuplicateProbe({
     if (sourceUrl) params.set("source_url", sourceUrl);
     if (eventDate) params.set("occurred_date", eventDate);
     return params.toString();
-  }, [lat, lng, sourceUrl, eventDate]);
+  }, [enabled, lat, lng, sourceUrl, eventDate]);
 
-  // Not debounced: an unprobeable edit drops the warning on the keystroke.
+  // Not debounced: an unprobeable edit drops stale hits on the keystroke.
   const [lastQuery, setLastQuery] = useState(query);
   if (query !== lastQuery) {
     setLastQuery(query);
@@ -69,8 +70,8 @@ export function DuplicateProbe({
           setHits(rows);
         })
         .catch(() => {
-          // Drop failures (429 from rapid edits, 5xx, network) without clearing
-          // hits, so a transient 429 doesn't wipe a warning in view.
+          // Drop failures (429 from rapid edits, 5xx, network) without clearing hits,
+          // so a transient 429 does not wipe previously matched candidates.
         });
       return () => controller.abort();
     },
@@ -78,47 +79,33 @@ export function DuplicateProbe({
     DUPLICATE_PROBE_DEBOUNCE_MS,
   );
 
-  if (hits.length === 0) return null;
-  return <DuplicateWarning hits={hits} />;
+  return hits;
+}
+
+export function duplicateMatchesHeading(count: number): string {
+  return count === 1
+    ? "1 possibly related geolocation"
+    : `${count} possibly related geolocations`;
 }
 
 /**
- * Inline warning listing duplicate candidates; each row opens the existing
- * geolocation in a new tab to keep the in-progress form. The card is amber;
- * clickable affordances stay orange (`design.md`).
+ * Neutral dialog-body list of duplicate candidates; each row opens the existing geolocation
+ * in a new tab so the analyst keeps the in-progress form.
  */
-function DuplicateWarning({ hits }: { hits: PossibleDuplicate[] }) {
+export function DuplicateMatchesList({ hits }: { hits: readonly PossibleDuplicate[] }) {
+  if (hits.length === 0) return null;
   return (
-    <section
-      className={`rounded-md p-4 space-y-3 ${WARNING_CALLOUT}`}
-      aria-live="polite"
-    >
-      <header className="flex items-start gap-2 text-amber-200">
-        <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <h2 className="text-sm font-medium">
-            {hits.length === 1
-              ? "1 possibly related geolocation"
-              : `${hits.length} possibly related geolocations`}
-          </h2>
-          <p className="text-xs text-amber-200/80">
-            Same area + matching source or event date. Check before
-            submitting; submission isn&apos;t blocked.
-          </p>
-        </div>
-      </header>
-      <ul className="space-y-1">
-        {hits.map((hit) => (
-          <li key={hit.id}>
-            <Item
-              variant="compact"
-              {...eventItem(hit)}
-              place={formatDistance(hit.distance_m)}
-              newTab
-            />
-          </li>
-        ))}
-      </ul>
-    </section>
+    <ul className="space-y-1">
+      {hits.map((hit) => (
+        <li key={hit.id}>
+          <Item
+            variant="compact"
+            {...eventItem(hit)}
+            place={formatDistance(hit.distance_m)}
+            newTab
+          />
+        </li>
+      ))}
+    </ul>
   );
 }

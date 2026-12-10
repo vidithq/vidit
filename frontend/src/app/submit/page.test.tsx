@@ -564,4 +564,188 @@ describe("source probe click-time dialog on submit", () => {
 
     await vi.waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1));
   });
+
+  it("shows duplicate probe hits only on Publish click with no inline banner and supports Cancel and Publish anyway", async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path.startsWith("/events/possible-duplicates?")) {
+        return Promise.resolve([
+          {
+            id: "ev-dup",
+            title: "Earlier depot strike",
+            coords: { lat: 48.3112, lng: 38.0421 },
+            occurred_date: "2026-10-20",
+            source_urls: ["https://t.me/channel/77"],
+            distance_m: 85,
+            owner: BOB,
+          },
+        ]);
+      }
+      if (path === "/sources/probe") return Promise.resolve({ matches: [] });
+      return Promise.resolve([]);
+    });
+    vi.mocked(createEvent).mockReset();
+    vi.mocked(createEvent).mockResolvedValue({ id: "ev-created" } as never);
+
+    storesDrafts = true;
+    storedDraft.value = seededDraft;
+    render(<SubmitPage />);
+
+    await screen.findByDisplayValue("Strike on depot");
+    await vi.waitFor(() =>
+      expect(
+        apiFetch.mock.calls.some(([path]) =>
+          String(path).startsWith("/events/possible-duplicates?"),
+        ),
+      ).toBe(true),
+    );
+    expect(screen.queryByText(/possibly related geolocation/i)).toBeNull();
+    expect(
+      screen.queryAllByRole("status").filter((el) => !el.className.includes("sr-only")),
+    ).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    const dialog = screen.getByRole("dialog", { name: "1 possibly related geolocation" });
+    expect(createEvent).not.toHaveBeenCalled();
+    const dupLink = within(dialog).getByRole("link", { name: "Earlier depot strike" });
+    expect(dupLink).toHaveAttribute("href", "/events/ev-dup");
+    expect(dupLink).toHaveAttribute("target", "_blank");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(createEvent).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    const reopen = screen.getByRole("dialog", { name: "1 possibly related geolocation" });
+    fireEvent.click(within(reopen).getByRole("button", { name: "Publish anyway" }));
+
+    await vi.waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1));
+  });
+
+  it("combines source probe matches, duplicate hits, and snapshot mismatches in one single dialog", async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/sources/probe") {
+        return Promise.resolve({
+          matches: [
+            {
+              id: "src-bob",
+              title: "Bob depot clip",
+              owner: BOB,
+              links: [],
+              capture_device: "drone",
+              is_graphic: false,
+              media: null,
+              is_draft: false,
+              created_at: "2026-05-01T00:00:00Z",
+              match_reason: "Same source URL",
+              event_citation_count: 1,
+              case_citation_count: 0,
+            },
+          ],
+        });
+      }
+      if (path.startsWith("/events/possible-duplicates?")) {
+        return Promise.resolve([
+          {
+            id: "ev-dup",
+            title: "Earlier depot strike",
+            coords: { lat: 48.3112, lng: 38.0421 },
+            occurred_date: "2026-10-20",
+            source_urls: ["https://t.me/channel/77"],
+            distance_m: 85,
+            owner: BOB,
+          },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+    vi.mocked(createEvent).mockReset();
+    vi.mocked(createEvent).mockResolvedValue({ id: "ev-created" } as never);
+
+    storesDrafts = true;
+    storedDraft.value = {
+      ...seededDraft,
+      form: {
+        ...seededDraft.form,
+        sources: [
+          {
+            ...seededDraft.form.sources[0],
+            links: [
+              {
+                ...blankLink(),
+                url: "https://t.me/channel/77",
+                snapshotUrl: "https://web.archive.org/web/20260601120000/https://elsewhere.test/wrong",
+              },
+            ],
+          },
+        ],
+      },
+    };
+    render(<SubmitPage />);
+
+    await screen.findByDisplayValue("Strike on depot");
+    await vi.waitFor(() =>
+      expect(
+        apiFetch.mock.calls.some(([path]) => path === "/sources/probe") &&
+          apiFetch.mock.calls.some(([path]) =>
+            String(path).startsWith("/events/possible-duplicates?"),
+          ),
+      ).toBe(true),
+    );
+    expect(screen.queryByText(/possibly related geolocation/i)).toBeNull();
+    expect(screen.queryByText(/looks like a copy of/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    const dialog = screen.getByRole("dialog", { name: "1 matching source from another analyst" });
+    expect(within(dialog).getByRole("link", { name: "Bob depot clip" })).toBeInTheDocument();
+    expect(within(dialog).getByText("1 possibly related geolocation")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Earlier depot strike" })).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Archived snapshot looks like another link"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("https://elsewhere.test/wrong")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publish anyway" }));
+    await vi.waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1));
+  });
+
+  it("confirms a standalone mismatched snapshot on Publish geolocation with no inline banner", async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/sources/probe") return Promise.resolve({ matches: [] });
+      return Promise.resolve([]);
+    });
+    vi.mocked(createEvent).mockReset();
+    vi.mocked(createEvent).mockResolvedValue({ id: "ev-created" } as never);
+
+    storesDrafts = true;
+    storedDraft.value = {
+      ...seededDraft,
+      form: {
+        ...seededDraft.form,
+        sources: [
+          {
+            ...seededDraft.form.sources[0],
+            links: [
+              {
+                ...blankLink(),
+                url: "https://t.me/channel/77",
+                snapshotUrl: "https://web.archive.org/web/20260601120000/https://elsewhere.test/wrong",
+              },
+            ],
+          },
+        ],
+      },
+    };
+    render(<SubmitPage />);
+
+    await screen.findByDisplayValue("Strike on depot");
+    expect(screen.queryByText(/looks like a copy of/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    const dialog = screen.getByRole("dialog", { name: "Archived snapshot looks like another link" });
+    expect(within(dialog).getByText("https://elsewhere.test/wrong")).toBeInTheDocument();
+    expect(createEvent).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publish anyway" }));
+    await vi.waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1));
+  });
 });

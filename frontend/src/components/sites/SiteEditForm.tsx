@@ -8,15 +8,19 @@ import { RecordShell } from "@/components/records/RecordShell";
 import { SectionHeader } from "@/components/records/SectionHeader";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
 import { PublishActions, PUBLISHING_LABEL, usePublishAction } from "@/components/records/PublishActions";
+import {
+  snapshotMismatchHeading,
+  SnapshotMismatchList,
+} from "@/components/sources/ArchivedCopies";
 import { SourceBlock } from "@/components/sources/SourceBlock";
 import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import type { HorizontalScrollerHandle } from "@/components/ui/HorizontalScroller";
 import { PageColumns } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { RemoveButton } from "@/components/ui/RemoveButton";
-import { WARNING_CALLOUT } from "@/components/ui/styles";
 import { useMutation } from "@/hooks/useMutation";
 import { cn } from "@/lib/cn";
 import type { components } from "@/lib/api-types";
@@ -46,6 +50,11 @@ type Author = components["schemas"]["AuthorRef"];
 
 /** The contour key of the source the form adds, beside the live sources' ids. */
 const ADDED = "added";
+
+function safeUtcDay(iso: string | null | undefined): string | null {
+  if (!iso || Number.isNaN(Date.parse(iso))) return null;
+  return utcDay(iso);
+}
 
 /**
  * The owner's edit of a site, laid out like the site page: the name typed in the page title, the
@@ -84,6 +93,7 @@ export function SiteEditForm({
   const [drafts, setDrafts] = useState<Record<string, ContourDraftValue>>({});
   const [attempt, setAttempt] = useState(0);
   const [note, setNote] = useState("");
+  const [confirmingSave, setConfirmingSave] = useState(false);
 
   const sources = sortSources(site.sources);
   const addedName = sourceName(sources.length);
@@ -142,6 +152,58 @@ export function SiteEditForm({
   ];
   const flagged = attempt > 0;
 
+  const effectiveContourDates: string[] = [];
+  for (const source of kept) {
+    const zone = zoneOf(source.id);
+    if (zone !== null && zone !== "open" && safeUtcDay(source.captured_at)) {
+      effectiveContourDates.push(source.captured_at!);
+    }
+  }
+  const addedCapturedAt = adding ? newSource.payload().captured_at : "";
+  if (adding) {
+    const addedZone = zoneOf(ADDED);
+    if (addedZone !== null && addedZone !== "open" && safeUtcDay(addedCapturedAt)) {
+      effectiveContourDates.push(addedCapturedAt);
+    }
+  }
+  const latestContourCapturedAt = effectiveContourDates.reduce<string | null>((latest, iso) => {
+    const day = safeUtcDay(iso);
+    const latestDay = safeUtcDay(latest);
+    if (!day) return latest;
+    return !latestDay || day > latestDay ? iso : latest;
+  }, null);
+  const predatedContours: { key: string; label: string; capturedAt: string }[] = [];
+  const latestDay = safeUtcDay(latestContourCapturedAt);
+  if (latestDay) {
+    for (const [key, value] of changes) {
+      if (value === undefined || value === "open" || value === null) continue;
+      if (key === ADDED) {
+        const day = safeUtcDay(addedCapturedAt);
+        if (day && day < latestDay) {
+          predatedContours.push({ key, label: addedName, capturedAt: addedCapturedAt });
+        }
+      } else {
+        const source = kept.find((s) => s.id === key);
+        const day = safeUtcDay(source?.captured_at);
+        if (source?.captured_at && day && day < latestDay) {
+          predatedContours.push({
+            key,
+            label: siteSourceMention(source),
+            capturedAt: source.captured_at,
+          });
+        }
+      }
+    }
+  }
+  const snapshotMismatches = adding ? newSource.mismatchedSnapshots : [];
+  const hasPredatedContours = predatedContours.length > 0;
+  const hasSnapshotMismatches = snapshotMismatches.length > 0;
+  const hasWarnings = hasPredatedContours || hasSnapshotMismatches;
+
+  if (confirmingSave && !hasWarnings) {
+    setConfirmingSave(false);
+  }
+
   const save = useMutation(
     () =>
       saveSiteVersion(site.id, {
@@ -156,7 +218,10 @@ export function SiteEditForm({
     {
       fallback: "The site was not published. Try again.",
       onError: sourceWriteError,
-      onSuccess: () => router.push(siteHref(site.id)),
+      onSuccess: () => {
+        setConfirmingSave(false);
+        router.push(siteHref(site.id));
+      },
     },
   );
   const publishLabel = `Publish version ${site.version_no + 1}`;
@@ -166,10 +231,16 @@ export function SiteEditForm({
       if (missing.length > 0) return false;
       const held = !changed ? nothingChangedMessage(site.version_no) : adding ? newSource.held : null;
       save.setError(held);
-      return held === null;
+      if (held !== null) return false;
+      if (hasWarnings) {
+        save.reset();
+        setConfirmingSave(true);
+        return false;
+      }
+      return true;
     },
     write: () => void save.run(),
-    ask: true,
+    ask: !hasWarnings,
   });
 
   const sourceControls = (source: SiteSource) => {
@@ -199,171 +270,235 @@ export function SiteEditForm({
     );
   };
 
-  const pickedSource = kept.find((i) => i.id === pickedKey) ?? null;
   const pickedZone = zoneOf(pickedKey);
-  const capturedAt = pickedKey === ADDED ? newSource.payload().captured_at : pickedSource?.captured_at;
-  const olderThanCurrent =
-    capturedAt && current && utcDay(capturedAt) < utcDay(current.captured_at);
   const bounds = positionsBounds(site.contours.flatMap((c) => zoneVertices(c.zone)));
 
   return (
-    <RecordShell
-      title="Edit the site"
-      titleField={
-        <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
-      }
-      backFallback={siteHref(site.id)}
-      actions={{
-        pinned: (
-          <PublishActions
-            disabled={save.loading}
-            error={save.error}
-            buttons={[
-              {
-                action: write,
-                label: publishLabel,
-                busyLabel: PUBLISHING_LABEL,
-                busy: save.loading,
-                variant: "primary",
-                icon: "publish",
-                form: formId,
-                missing: missing.map((label) => ({ label })),
-                ask: {
-                  label: "Version note",
-                  content: (
-                    <VersionNotePanel
-                      note={note}
-                      setNote={setNote}
-                      publishLabel={publishLabel}
-                      onPublish={write.confirmAsk}
-                    />
-                  ),
+    <>
+      <RecordShell
+        title="Edit the site"
+        titleField={
+          <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
+        }
+        backFallback={siteHref(site.id)}
+        actions={{
+          pinned: (
+            <PublishActions
+              disabled={save.loading}
+              error={confirmingSave ? null : save.error}
+              buttons={[
+                {
+                  action: write,
+                  label: publishLabel,
+                  busyLabel: PUBLISHING_LABEL,
+                  busy: save.loading,
+                  variant: "primary",
+                  icon: "publish",
+                  form: formId,
+                  missing: missing.map((label) => ({ label })),
+                  ...(!hasWarnings && {
+                    ask: {
+                      label: "Version note",
+                      content: (
+                        <VersionNotePanel
+                          note={note}
+                          setNote={setNote}
+                          publishLabel={publishLabel}
+                          onPublish={write.confirmAsk}
+                        />
+                      ),
+                    },
+                  }),
                 },
-              },
-            ]}
-          />
-        ),
-        below: <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing : []} />,
-      }}
-      form={{
-        id: formId,
-        noValidate: true,
-        onSubmit: (e) => {
-          e.preventDefault();
-          if (!save.loading) write.attempt();
-        },
-      }}
-    >
-      <PageColumns
-        main={
-          <SourcesRow
-            ref={scroller}
-            count={kept.length + (adding ? 1 : 0)}
-            invalid={flagged && adding && newSource.missing.length > 0}
-            actions={
-              !adding && (
-                <Button
-                  action="add"
-                  variant="secondary"
-                  onClick={() => {
-                    setAdding(true);
-                    pickSource(ADDED);
-                  }}
-                >
-                  Add a source
-                </Button>
-              )
-            }
-          >
-            {adding && (
-              <SiteSourceEditor
-                state={newSource}
-                flagged={flagged}
-                name={addedName}
-                actions={
-                  <>
-                    <ShowOnMap
-                      name={addedName}
-                      shown={pickedKey === ADDED}
-                      onShow={() => pickSource(ADDED)}
-                    />
-                    <RemoveButton
-                      label="Discard the new source"
-                      onClick={() => {
-                        setAdding(false);
-                        setDraft(ADDED, undefined);
-                      }}
-                    />
-                  </>
-                }
-              />
-            )}
-            {sources.map((source, index) => {
-              const zone = zoneOf(source.id);
-              return (
-                <SourceBlock
-                  key={source.id}
-                  source={source}
-                  index={index}
-                  alt={site.name}
-                  wide={sources.length === 1 && !adding}
-                  {...siteSourceExtras({
-                    source,
-                    contour: zone && zone !== "open" ? { zone } : null,
-                    shown: source.id === pickedKey,
-                    onShow: () => pickSource(source.id),
-                    controls: sourceControls(source),
-                  })}
-                  className={cn(
-                    source.id === pickedKey && "border-orange-500/50",
-                    removed.has(source.id) && "opacity-60",
-                  )}
-                />
-              );
-            })}
-          </SourcesRow>
-        }
-        side={
-          <>
-            <SectionHeader
-              name="location"
-              concept="site_location"
-              besideScroller
-              slot={{
-                invalid: flagged && (open || !anyContour),
-                content: (
-                  <div className="space-y-3">
-                    {pickedKey && (
-                      <ContourDraft
-                        key={pickedKey}
-                        live={liveZone(pickedKey)}
-                        start={pickedZone === "open" ? liveZone(pickedKey) : pickedZone}
-                        reference={liveZone(pickedKey) ?? site.zone}
-                        onChange={(value) => setDraft(pickedKey, value)}
-                        bounds={bounds ? padBounds(bounds) : undefined}
-                        invalid={flagged && (pickedZone === "open" || !anyContour)}
+              ]}
+            />
+          ),
+          below: <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing : []} />,
+        }}
+        form={{
+          id: formId,
+          noValidate: true,
+          onSubmit: (e) => {
+            e.preventDefault();
+            if (!save.loading) write.attempt();
+          },
+        }}
+      >
+        <PageColumns
+          main={
+            <SourcesRow
+              ref={scroller}
+              count={kept.length + (adding ? 1 : 0)}
+              invalid={flagged && adding && newSource.missing.length > 0}
+              actions={
+                !adding && (
+                  <Button
+                    action="add"
+                    variant="secondary"
+                    onClick={() => {
+                      setAdding(true);
+                      pickSource(ADDED);
+                    }}
+                  >
+                    Add a source
+                  </Button>
+                )
+              }
+            >
+              {adding && (
+                <SiteSourceEditor
+                  state={newSource}
+                  flagged={flagged}
+                  name={addedName}
+                  actions={
+                    <>
+                      <ShowOnMap
+                        name={addedName}
+                        shown={pickedKey === ADDED}
+                        onShow={() => pickSource(ADDED)}
                       />
+                      <RemoveButton
+                        label="Discard the new source"
+                        onClick={() => {
+                          setAdding(false);
+                          setDraft(ADDED, undefined);
+                        }}
+                      />
+                    </>
+                  }
+                />
+              )}
+              {sources.map((source, index) => {
+                const zone = zoneOf(source.id);
+                return (
+                  <SourceBlock
+                    key={source.id}
+                    source={source}
+                    index={index}
+                    alt={site.name}
+                    wide={sources.length === 1 && !adding}
+                    {...siteSourceExtras({
+                      source,
+                      contour: zone && zone !== "open" ? { zone } : null,
+                      shown: source.id === pickedKey,
+                      onShow: () => pickSource(source.id),
+                      controls: sourceControls(source),
+                    })}
+                    className={cn(
+                      source.id === pickedKey && "border-orange-500/50",
+                      removed.has(source.id) && "opacity-60",
                     )}
-                    {olderThanCurrent && current && (
-                      <p className={cn("rounded-md px-3 py-2 text-xs", WARNING_CALLOUT)}>
-                        This source predates the current contour, from{" "}
-                        {formatDate(current.captured_at)}. A contour drawn on it holds from{" "}
-                        {formatDate(capturedAt)} until then, and the current zone stays as it
-                        is.
-                      </p>
-                    )}
-                  </div>
-                ),
-              }}
+                  />
+                );
+              })}
+            </SourcesRow>
+          }
+          side={
+            <>
+              <SectionHeader
+                name="location"
+                concept="site_location"
+                besideScroller
+                slot={{
+                  invalid: flagged && (open || !anyContour),
+                  content: (
+                    <div className="space-y-3">
+                      {pickedKey && (
+                        <ContourDraft
+                          key={pickedKey}
+                          live={liveZone(pickedKey)}
+                          start={pickedZone === "open" ? liveZone(pickedKey) : pickedZone}
+                          reference={liveZone(pickedKey) ?? site.zone}
+                          onChange={(value) => setDraft(pickedKey, value)}
+                          bounds={bounds ? padBounds(bounds) : undefined}
+                          invalid={flagged && (pickedZone === "open" || !anyContour)}
+                        />
+                      )}
+                    </div>
+                  ),
+                }}
+              />
+              <SectionHeader
+                name="details"
+                concept="site_details"
+                slot={{ content: <SiteKindCard value={kind} onChange={setKind} invalid={flagged && !kind} /> }}
+              />
+            </>
+          }
+        />
+      </RecordShell>
+      {confirmingSave && hasWarnings && (
+        <ConfirmDialog
+          title={
+            hasPredatedContours
+              ? predatedContours.length === 1
+                ? "Contour predates the current zone"
+                : "Contours predate the current zone"
+              : snapshotMismatchHeading(snapshotMismatches.length)
+          }
+          confirmLabel="Publish anyway"
+          confirmAction="publish"
+          busyLabel={PUBLISHING_LABEL}
+          busy={save.loading}
+          error={save.error}
+          className="w-[min(34rem,calc(100vw-3rem))]"
+          onConfirm={() => void save.run()}
+          onCancel={() => {
+            save.reset();
+            setConfirmingSave(false);
+          }}
+        >
+          {hasPredatedContours && latestContourCapturedAt && (
+            predatedContours.length === 1 ? (
+              <p>
+                This source predates the current contour, from{" "}
+                {formatDate(latestContourCapturedAt)}. A contour drawn on it holds from{" "}
+                {formatDate(predatedContours[0].capturedAt)} until then, and the current zone
+                stays as it is.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <p>
+                  These sources predate the current contour, from{" "}
+                  {formatDate(latestContourCapturedAt)}. Contours drawn on them hold until then,
+                  and the current zone stays as it is.
+                </p>
+                <ul className="space-y-1 text-xs text-neutral-300">
+                  {predatedContours.map((entry) => (
+                    <li key={entry.key}>
+                      <span className="font-medium text-neutral-200">{entry.label}</span>: holds
+                      from {formatDate(entry.capturedAt)} until{" "}
+                      {formatDate(latestContourCapturedAt)}.
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
+          )}
+          {hasSnapshotMismatches &&
+            (hasPredatedContours ? (
+              <div className="space-y-2 border-t border-neutral-800 pt-3">
+                <p className="text-xs font-medium text-neutral-300">
+                  {snapshotMismatchHeading(snapshotMismatches.length)}
+                </p>
+                <SnapshotMismatchList mismatches={snapshotMismatches} />
+              </div>
+            ) : (
+              <>
+                <p>Check that you pasted the right archived copy before publishing.</p>
+                <SnapshotMismatchList mismatches={snapshotMismatches} />
+              </>
+            ))}
+          <div className="border-t border-neutral-800 pt-3">
+            <VersionNotePanel
+              note={note}
+              setNote={setNote}
+              onPublish={() => void save.run()}
+              autoFocus={false}
             />
-            <SectionHeader
-              name="details"
-              concept="site_details"
-              slot={{ content: <SiteKindCard value={kind} onChange={setKind} invalid={flagged && !kind} /> }}
-            />
-          </>
-        }
-      />
-    </RecordShell>
+          </div>
+        </ConfirmDialog>
+      )}
+    </>
   );
 }

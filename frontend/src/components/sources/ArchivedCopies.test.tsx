@@ -6,9 +6,15 @@ import {
   ArchivedCopies,
   ArchiveSnapshotField,
   isSnapshotUrl,
+  mismatchedArchiveSnapshots,
   SNAPSHOT_HINT,
+  snapshotMismatchForLink,
+  snapshotMismatchHeading,
+  SnapshotMismatchList,
 } from "./ArchivedCopies";
 import { SNAPSHOT_HOSTS } from "@/lib/snapshots";
+import { blankLink, newSourceDraft, sourceDraftFrom } from "@/lib/sources";
+import { BOB, source } from "@/test/eventDetail";
 
 /** The two states of one link's archive affordance: a copy exists, or it does not. */
 describe("ArchivedCopies", () => {
@@ -147,11 +153,11 @@ describe("the pasted snapshot, whichever service produced it", () => {
     expect(screen.getByText(SNAPSHOT_HINT)).toBeInTheDocument();
   });
 
-  // The mis-paste warning never refuses: the value stays and posts, and the field
-  // stays valid.
-  it("warns, without refusing, on a snapshot that replays another link", () => {
+  // A snapshot replaying another link renders no inline banner while editing; forms confirm it on submit.
+  it("accepts a snapshot that replays another link without rendering an inline warning banner", () => {
     const snapshot = "https://web.archive.org/web/20260601120000/https://elsewhere.test/x";
     expect(isSnapshotUrl(snapshot)).toBe(true);
+    expect(snapshotMismatchForLink(SOURCE, snapshot)).toBe("https://elsewhere.test/x");
 
     render(
       <ArchiveSnapshotField
@@ -162,21 +168,87 @@ describe("the pasted snapshot, whichever service produced it", () => {
       />
     );
 
-    expect(screen.getByText("https://elsewhere.test/x")).toBeInTheDocument();
-    expect(screen.getByText(SOURCE)).toBeInTheDocument();
+    expect(screen.queryByText("https://elsewhere.test/x")).toBeNull();
+    expect(screen.queryByText(/looks like a copy of/i)).toBeNull();
     expect(screen.queryByText(SNAPSHOT_HINT)).toBeNull();
     expect(screen.getByRole("textbox")).toHaveValue(snapshot);
   });
 
-  it("says nothing when the snapshot replays the link it sits under", () => {
-    render(
-      <ArchiveSnapshotField
-        link={SOURCE}
-        describes={"the source"}
-        value={`https://web.archive.org/web/20260601120000/${SOURCE}`}
-        onChange={() => {}}
-      />
+  it("reports no mismatch when the snapshot replays the link it sits under or is invalid", () => {
+    const matching = `https://web.archive.org/web/20260601120000/${SOURCE}`;
+    expect(snapshotMismatchForLink(SOURCE, matching)).toBeNull();
+    expect(snapshotMismatchForLink(SOURCE, "https://example.test/not-an-archive")).toBeNull();
+    expect(snapshotMismatchForLink(SOURCE, "")).toBeNull();
+  });
+
+  it("collects mismatched snapshots across editable drafts while skipping read-only and untouched stored links", () => {
+    const mismatchSnapshot = "https://web.archive.org/web/20260601120000/https://elsewhere.test/x";
+    const editableDraft = {
+      ...newSourceDraft(),
+      title: "Bridge clip",
+      links: [{ ...blankLink(), url: SOURCE, snapshotUrl: mismatchSnapshot }],
+    };
+    const foreignDraft = sourceDraftFrom(
+      source({
+        id: "s-foreign",
+        owner: BOB,
+        links: [
+          {
+            url: SOURCE,
+            posted_at: null,
+            posted_at_precision: "instant",
+            archived: {
+              url: mismatchSnapshot,
+              provider: "wayback",
+              archived_at: "2026-06-01T12:00:00Z",
+            },
+          },
+        ],
+      }),
     );
-    expect(screen.queryByText(SOURCE)).toBeNull();
+    const untouchedStored = sourceDraftFrom(
+      source({
+        id: "s-own",
+        links: [
+          {
+            url: SOURCE,
+            posted_at: null,
+            posted_at_precision: "instant",
+            archived: {
+              url: mismatchSnapshot,
+              provider: "wayback",
+              archived_at: "2026-06-01T12:00:00Z",
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(mismatchedArchiveSnapshots([editableDraft])).toEqual([
+      {
+        sourceLabel: null,
+        linkUrl: SOURCE,
+        replayedUrl: "https://elsewhere.test/x",
+      },
+    ]);
+
+    const multi = mismatchedArchiveSnapshots([editableDraft, foreignDraft, untouchedStored], {
+      currentUsername: "ana",
+    });
+    expect(multi).toEqual([
+      {
+        sourceLabel: "Source 1: Bridge clip",
+        linkUrl: SOURCE,
+        replayedUrl: "https://elsewhere.test/x",
+      },
+    ]);
+
+    expect(snapshotMismatchHeading(1)).toBe("Archived snapshot looks like another link");
+    expect(snapshotMismatchHeading(2)).toBe("2 archived snapshots look like other links");
+
+    render(<SnapshotMismatchList mismatches={multi} />);
+    expect(screen.getByText("Source 1: Bridge clip")).toBeInTheDocument();
+    expect(screen.getByText("https://elsewhere.test/x")).toBeInTheDocument();
+    expect(screen.getByText(SOURCE)).toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 
+import { mismatchedArchiveSnapshots } from "@/components/sources/ArchivedCopies";
 import { SourceEditor } from "@/components/sources/SourceEditor";
 import { sourceDraftUpdaters, sourcesBlockWrite } from "@/components/sources/SourcesField";
 import { PublishActions, type PublishAction } from "@/components/records/PublishActions";
@@ -33,6 +34,8 @@ export function useSiteSourceDraft() {
     missing: siteSourceMissing(draft, note, todayUtc()),
     /** A running upload or a refused archived copy, which hold the write. */
     held: sourcesBlockWrite(drafts),
+    /** Pasted snapshots that visibly archive another link, confirmed on submit. */
+    mismatchedSnapshots: mismatchedArchiveSnapshots(drafts),
     payload: () => siteSourcePayload(draft, note),
   };
 }
