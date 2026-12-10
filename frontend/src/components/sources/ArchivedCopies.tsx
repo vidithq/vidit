@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/Input";
 import { IconLink } from "@/components/ui/IconLink";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { WARNING_CALLOUT } from "@/components/ui/styles";
 import {
   GHOSTARCHIVE_HOST,
   SNAPSHOT_HOSTS,
@@ -17,7 +16,12 @@ import {
   snapshotProvider,
   WAYBACK_HOST,
 } from "@/lib/snapshots";
-import { SOURCE_URL_MAX_LEN, sourceName } from "@/lib/sources";
+import {
+  readOnlySource,
+  SOURCE_URL_MAX_LEN,
+  sourceName,
+  type SourceDraft,
+} from "@/lib/sources";
 import { FieldError } from "@/components/ui/ErrorNotice";
 
 interface ArchivedCopiesProps {
@@ -230,10 +234,8 @@ export function ArchiveBox({
  * The trailing control opens `https://web.archive.org/save/<link>` for the
  * link as currently typed, and goes grey while that link does not parse.
  *
- * `isSnapshotUrl` runs as the analyst types. A paste that reads as a copy of
- * another link raises an amber, non-blocking warning
- * (`snapshotArchivesAnotherLink`), shown only when the value is not already
- * refused.
+ * `isSnapshotUrl` runs as the analyst types. Mismatched snapshots are surfaced
+ * in the form's action-click confirmation dialog via `mismatchedArchiveSnapshots`.
  */
 export function ArchiveSnapshotField({
   link,
@@ -250,7 +252,6 @@ export function ArchiveSnapshotField({
   const pasted = value.trim();
   // An empty field is not an error.
   const invalid = pasted !== "" && !isSnapshotUrl(pasted);
-  const archivesAnother = invalid ? null : snapshotArchivesAnotherLink(link, pasted);
 
   return (
     <div className="space-y-1">
@@ -266,15 +267,91 @@ export function ArchiveSnapshotField({
         trailing={<SavePageDoor target={target} describes={describes} />}
       />
       {invalid && <FieldError>{SNAPSHOT_HINT}</FieldError>}
-      {archivesAnother && (
-        <p className={`rounded-md px-2 py-1 text-xs ${WARNING_CALLOUT}`}>
-          That snapshot looks like a copy of{" "}
-          <span className="break-all">{archivesAnother}</span>, not of{" "}
-          <span className="break-all">{link.trim()}</span>. Nothing is blocked: save it if
-          that is what you meant.
-        </p>
-      )}
     </div>
+  );
+}
+
+export interface SnapshotMismatch {
+  /** Source label when multiple sources exist, or null for single-source forms. */
+  sourceLabel: string | null;
+  /** The source link URL typed by the analyst. */
+  linkUrl: string;
+  /** The URL embedded in the pasted snapshot. */
+  replayedUrl: string;
+}
+
+/** Returns the replayed URL when `snapshotUrl` is a valid snapshot host URL that visibly archives another link. */
+export function snapshotMismatchForLink(linkUrl: string, snapshotUrl: string): string | null {
+  const pasted = snapshotUrl.trim();
+  if (pasted === "" || !isSnapshotUrl(pasted)) return null;
+  return snapshotArchivesAnotherLink(linkUrl, pasted);
+}
+
+/** Collects mismatched archived snapshots across editable source drafts, skipping untouched stored snapshots. */
+export function mismatchedArchiveSnapshots(
+  drafts: readonly SourceDraft[],
+  options?: { currentUsername?: string | null },
+): SnapshotMismatch[] {
+  const multiple = drafts.length > 1;
+  const mismatches: SnapshotMismatch[] = [];
+  for (let index = 0; index < drafts.length; index += 1) {
+    const draft = drafts[index];
+    if (
+      options?.currentUsername !== undefined &&
+      readOnlySource(draft, options.currentUsername) !== null
+    ) {
+      continue;
+    }
+    const title = draft.title.trim();
+    const sourceLabel = multiple ? (title ? `${sourceName(index)}: ${title}` : sourceName(index)) : null;
+    for (const link of draft.links) {
+      const url = link.url.trim();
+      const pasted = link.snapshotUrl.trim();
+      if (url === "" || pasted === "") continue;
+      if (
+        link.stored &&
+        url === link.stored.url.trim() &&
+        pasted === (link.stored.archived?.url ?? "").trim()
+      ) {
+        continue;
+      }
+      const replayedUrl = snapshotMismatchForLink(url, pasted);
+      if (replayedUrl !== null) {
+        mismatches.push({ sourceLabel, linkUrl: url, replayedUrl });
+      }
+    }
+  }
+  return mismatches;
+}
+
+export function snapshotMismatchHeading(count: number): string {
+  return count === 1
+    ? "Archived snapshot looks like another link"
+    : `${count} archived snapshots look like other links`;
+}
+
+/** Neutral dialog-body list summarizing pasted snapshots that appear to archive another link. */
+export function SnapshotMismatchList({
+  mismatches,
+}: {
+  mismatches: readonly SnapshotMismatch[];
+}) {
+  if (mismatches.length === 0) return null;
+  return (
+    <ul className="space-y-2 text-xs text-neutral-300">
+      {mismatches.map((mismatch, index) => (
+        <li key={`${mismatch.linkUrl}-${mismatch.replayedUrl}-${index}`} className="space-y-0.5">
+          {mismatch.sourceLabel && (
+            <p className="font-medium text-neutral-200">{mismatch.sourceLabel}</p>
+          )}
+          <p className="text-neutral-400">
+            That snapshot looks like a copy of{" "}
+            <span className="break-all text-neutral-200">{mismatch.replayedUrl}</span>, not of{" "}
+            <span className="break-all text-neutral-200">{mismatch.linkUrl}</span>.
+          </p>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -17,6 +17,7 @@ import {
   type CitingEvent,
 } from "@/lib/sources";
 import { Callout } from "@/components/ui/Callout";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
@@ -29,6 +30,7 @@ import { EventFormShell, useEventForm } from "@/components/event-form/EventFormF
 import {
   PUBLISH_CONFIRM,
   PublishActions,
+  PUBLISHING_LABEL,
   publishEventButton,
 } from "@/components/records/PublishActions";
 import {
@@ -36,13 +38,22 @@ import {
   WRITE_FALLBACK,
   useEventWrite,
 } from "@/components/event-form/useEventWrite";
+import {
+  mismatchedArchiveSnapshots,
+  snapshotMismatchHeading,
+  SnapshotMismatchList,
+} from "@/components/sources/ArchivedCopies";
 import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
 import {
   EventSourceMatchesDialog,
   useEventSourcesProbe,
 } from "@/components/sources/SourceProbeMatches";
 import { useDraftGeolocatorsByline } from "@/components/event/useGeolocatorsByline";
-import { DuplicateProbe } from "@/components/event-form/fields/DuplicateProbe";
+import {
+  DuplicateMatchesList,
+  duplicateMatchesHeading,
+  useDuplicateProbe,
+} from "@/components/event-form/fields/DuplicateProbe";
 import { eventHref, submitHref, type SubmitMode } from "@/lib/routes";
 
 // The page's paths, differing only in where the work starts: `single` is one geolocation by hand,
@@ -116,7 +127,7 @@ function SubmitForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, stored.ready]);
 
-  const [confirmingProbe, setConfirmingProbe] = useState(false);
+  const [confirmingWarnings, setConfirmingWarnings] = useState(false);
   const [citingPrompt, setCitingPrompt] = useState<{
     events: CitingEvent[];
     sourceIdsByEvent: Record<string, string[]>;
@@ -128,13 +139,35 @@ function SubmitForm() {
     sources: form.fields.sources,
     currentUsername: user?.username ?? null,
   });
-  const hasProbeMatches = mode === "single" && slotMatches.length > 0;
-  if (confirmingProbe && !hasProbeMatches) {
-    setConfirmingProbe(false);
+  const duplicateHits = useDuplicateProbe({
+    enabled: mode === "single",
+    lat: form.fields.lat,
+    lng: form.fields.lng,
+    sourceUrl: form.fields.sources.flatMap(draftUrls)[0] ?? "",
+    eventDate: form.fields.eventDate,
+  });
+  const snapshotMismatches = useMemo(
+    () =>
+      mode === "single"
+        ? mismatchedArchiveSnapshots(form.fields.sources, {
+            currentUsername: user?.username ?? null,
+          })
+        : [],
+    [mode, form.fields.sources, user],
+  );
+  const hasSourceMatches = mode === "single" && slotMatches.length > 0;
+  const hasDuplicateHits = mode === "single" && duplicateHits.length > 0;
+  const hasSnapshotMismatches = mode === "single" && snapshotMismatches.length > 0;
+  const hasWarnings = hasSourceMatches || hasDuplicateHits || hasSnapshotMismatches;
+  const hasModifiedOwned = Boolean(
+    user && modifiedOwnedSourceIds(form.fields.sources, [], user.username).length > 0,
+  );
+  if (confirmingWarnings && !hasWarnings) {
+    setConfirmingWarnings(false);
   }
 
   const checkCiting = async () => {
-    if (!user || modifiedOwnedSourceIds(form.fields.sources, [], user.username).length === 0) {
+    if (!hasModifiedOwned || !user) {
       return false;
     }
     const found = await fetchCitingEventsForDrafts(form.fields.sources, {
@@ -150,12 +183,16 @@ function SubmitForm() {
   // Publishing is public, so the button arms on a first click and writes on the second.
   const publication = useEventWrite(form, {
     post: async (override) => {
-      if (!override?.probeConfirmed && hasProbeMatches) {
-        setConfirmingProbe(true);
+      if (!override?.warningsConfirmed && hasSourceMatches) {
+        setConfirmingWarnings(true);
         return CITING_PAUSED;
       }
       if (!override?.citing && (await checkCiting())) {
-        setConfirmingProbe(false);
+        setConfirmingWarnings(false);
+        return CITING_PAUSED;
+      }
+      if (!override?.warningsConfirmed && hasWarnings) {
+        setConfirmingWarnings(true);
         return CITING_PAUSED;
       }
       const base = form.publishInput(geolocators.invitees);
@@ -176,14 +213,18 @@ function SubmitForm() {
     },
     fallback: WRITE_FALLBACK.publish,
     onSuccess: (result) => {
-      setConfirmingProbe(false);
+      setConfirmingWarnings(false);
       stored.clear();
       router.push(eventHref(result.id));
     },
-    confirm: hasProbeMatches ? undefined : PUBLISH_CONFIRM,
+    confirm: hasWarnings ? undefined : PUBLISH_CONFIRM,
     beforeWrite: () => {
-      if (hasProbeMatches) {
-        setConfirmingProbe(true);
+      if (hasSourceMatches) {
+        setConfirmingWarnings(true);
+        return false;
+      }
+      if (!hasModifiedOwned && hasWarnings) {
+        setConfirmingWarnings(true);
         return false;
       }
       return true;
@@ -199,7 +240,7 @@ function SubmitForm() {
   const actions = (
     <PublishActions
       disabled={publication.busy}
-      error={confirmingProbe ? null : publication.error}
+      error={confirmingWarnings ? null : publication.error}
       help="action_submit"
       buttons={[publishEventButton(publication, "Publish geolocation")]}
     />
@@ -230,14 +271,26 @@ function SubmitForm() {
       </div>
     ) : undefined;
 
-    const duplicateProbe = (
-      <DuplicateProbe
-        lat={form.fields.lat}
-        lng={form.fields.lng}
-        sourceUrl={form.fields.sources.flatMap(draftUrls)[0] ?? ""}
-        eventDate={form.fields.eventDate}
-      />
-    );
+    const duplicateSection = hasDuplicateHits ? (
+      <div className="space-y-2 border-t border-neutral-800 pt-3">
+        <p className="text-xs font-medium text-neutral-300">
+          {duplicateMatchesHeading(duplicateHits.length)}
+        </p>
+        <p className="text-xs text-neutral-400">
+          Same area and matching source or event date.
+        </p>
+        <DuplicateMatchesList hits={duplicateHits} />
+      </div>
+    ) : null;
+
+    const snapshotMismatchSection = hasSnapshotMismatches ? (
+      <div className="space-y-2 border-t border-neutral-800 pt-3">
+        <p className="text-xs font-medium text-neutral-300">
+          {snapshotMismatchHeading(snapshotMismatches.length)}
+        </p>
+        <SnapshotMismatchList mismatches={snapshotMismatches} />
+      </div>
+    ) : null;
 
     // No `onSubmit`: the publishes are explicit buttons, and one clicked while its floor is short
     // flags the missing fields red.
@@ -249,14 +302,9 @@ function SubmitForm() {
           byline={geolocators.byline}
           onBack={backToChooser}
           actions={actions}
-          panels={
-            <>
-              {handoffPanels}
-              {duplicateProbe}
-            </>
-          }
+          panels={handoffPanels}
         />
-        {confirmingProbe && hasProbeMatches && (
+        {confirmingWarnings && hasSourceMatches && (
           <EventSourceMatchesDialog
             slotMatches={slotMatches}
             totalSources={form.fields.sources.length}
@@ -270,12 +318,51 @@ function SubmitForm() {
                 ),
               );
             }}
-            onConfirm={() => publication.commit({ probeConfirmed: true })}
+            onConfirm={() => publication.commit({ warningsConfirmed: true })}
             onCancel={() => {
               publication.reset();
-              setConfirmingProbe(false);
+              setConfirmingWarnings(false);
             }}
-          />
+          >
+            {duplicateSection}
+            {snapshotMismatchSection}
+          </EventSourceMatchesDialog>
+        )}
+        {confirmingWarnings && !hasSourceMatches && (hasDuplicateHits || hasSnapshotMismatches) && (
+          <ConfirmDialog
+            title={
+              hasDuplicateHits
+                ? duplicateMatchesHeading(duplicateHits.length)
+                : snapshotMismatchHeading(snapshotMismatches.length)
+            }
+            confirmLabel="Publish anyway"
+            confirmAction="publish"
+            busyLabel={PUBLISHING_LABEL}
+            busy={publication.busy}
+            error={publication.error}
+            className="w-[min(34rem,calc(100vw-3rem))]"
+            onConfirm={() => publication.commit({ warningsConfirmed: true })}
+            onCancel={() => {
+              publication.reset();
+              setConfirmingWarnings(false);
+            }}
+          >
+            {hasDuplicateHits && (
+              <>
+                <p>Same area and matching source or event date. Check before publishing.</p>
+                <DuplicateMatchesList hits={duplicateHits} />
+              </>
+            )}
+            {hasSnapshotMismatches &&
+              (hasDuplicateHits ? (
+                snapshotMismatchSection
+              ) : (
+                <>
+                  <p>Check that you pasted the right archived copy before publishing.</p>
+                  <SnapshotMismatchList mismatches={snapshotMismatches} />
+                </>
+              ))}
+          </ConfirmDialog>
         )}
         {citingPrompt && (
           <PublishCitingEventsDialog
@@ -291,7 +378,7 @@ function SubmitForm() {
               const active = citingPrompt;
               setCitingPrompt(null);
               publication.commit({
-                probeConfirmed: true,
+                warningsConfirmed: true,
                 citing: {
                   pickedEventIds: [],
                   sourceIdsByEvent: active.sourceIdsByEvent,
@@ -303,7 +390,7 @@ function SubmitForm() {
               const active = citingPrompt;
               setCitingPrompt(null);
               publication.commit({
-                probeConfirmed: true,
+                warningsConfirmed: true,
                 citing: {
                   pickedEventIds,
                   sourceIdsByEvent: active.sourceIdsByEvent,
@@ -311,7 +398,10 @@ function SubmitForm() {
                 },
               });
             }}
-          />
+          >
+            {!hasSourceMatches && duplicateSection}
+            {!hasSourceMatches && snapshotMismatchSection}
+          </PublishCitingEventsDialog>
         )}
       </>
     );

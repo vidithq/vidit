@@ -15,6 +15,11 @@ import {
   publishEventButton,
 } from "@/components/records/PublishActions";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
+import {
+  mismatchedArchiveSnapshots,
+  snapshotMismatchHeading,
+  SnapshotMismatchList,
+} from "@/components/sources/ArchivedCopies";
 import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
 import {
   EventSourceMatchesDialog,
@@ -123,7 +128,7 @@ export function EventEditForm({
   // Edit only: a publish files version 0, which keeps no note of its own.
   const [editNote, setEditNote] = useState("");
   const [closing, setClosing] = useState(false);
-  const [confirmingProbe, setConfirmingProbe] = useState(false);
+  const [confirmingWarnings, setConfirmingWarnings] = useState(false);
   const [confirmingDraftSources, setConfirmingDraftSources] = useState(false);
   const [lastGeoId, setLastGeoId] = useState(geo.id);
   const [citingPrompt, setCitingPrompt] = useState<{
@@ -146,9 +151,18 @@ export function EventEditForm({
     currentUsername: ownerUsername,
     scopeKey: geo.id,
   });
+  const snapshotMismatches = useMemo(
+    () =>
+      !editingPublished || versionChanged
+        ? mismatchedArchiveSnapshots(form.fields.sources, { currentUsername: ownerUsername })
+        : [],
+    [editingPublished, versionChanged, form.fields.sources, ownerUsername],
+  );
   const hasProbeMatches = (!editingPublished || versionChanged) && slotMatches.length > 0;
-  if (confirmingProbe && !hasProbeMatches) {
-    setConfirmingProbe(false);
+  const hasSnapshotMismatches = snapshotMismatches.length > 0;
+  const hasWarnings = hasProbeMatches || hasSnapshotMismatches;
+  if (confirmingWarnings && !hasWarnings) {
+    setConfirmingWarnings(false);
   }
   const draftSourcesToPublish = useMemo(() => {
     if (editingPublished) return [];
@@ -218,19 +232,27 @@ export function EventEditForm({
   // row is published, and a refused link never holds it.
   const submit = useEventWrite(form, {
     post: async (override) => {
-      if (!override?.probeConfirmed && hasProbeMatches) {
-        setConfirmingProbe(true);
+      if (!override?.warningsConfirmed && hasProbeMatches) {
+        setConfirmingWarnings(true);
         return CITING_PAUSED;
       }
       if (!override?.citing && needsCitingCheck && (!editingPublished || versionChanged)) {
         if (await checkCiting()) {
-          setConfirmingProbe(false);
+          setConfirmingWarnings(false);
           return CITING_PAUSED;
         }
-        if (editingPublished && !override?.probeConfirmed) {
-          setCheckedSources(form.fields.sources);
+        setCheckedSources(form.fields.sources);
+        if (!override?.warningsConfirmed && hasSnapshotMismatches) {
+          setConfirmingWarnings(true);
+          return CITING_PAUSED;
+        }
+        if (editingPublished && !override?.warningsConfirmed) {
           return CITING_ASK_NOTE;
         }
+      }
+      if (!override?.warningsConfirmed && hasSnapshotMismatches) {
+        setConfirmingWarnings(true);
+        return CITING_PAUSED;
       }
       if (
         !override?.draftConfirmed &&
@@ -258,7 +280,7 @@ export function EventEditForm({
         ? err.message || nothingChangedMessage(geo.version_no)
         : undefined,
     onSuccess: () => {
-      setConfirmingProbe(false);
+      setConfirmingWarnings(false);
       setConfirmingDraftSources(false);
       if (!editingPublished) {
         // The badge counts `draft` rows, which a publish removes.
@@ -267,10 +289,10 @@ export function EventEditForm({
       finish();
     },
     confirm:
-      editingPublished || draftSourcesToPublish.length > 0 || hasProbeMatches
+      editingPublished || draftSourcesToPublish.length > 0 || hasWarnings
         ? undefined
         : PUBLISH_CONFIRM,
-    ask: versionChanged && !needsCitingCheck && !hasProbeMatches,
+    ask: versionChanged && !needsCitingCheck && !hasWarnings,
     // The server refuses the same edit with the same words.
     extraCheck: () =>
       editingPublished && !versionChanged && !form.siteLinks.changed
@@ -278,7 +300,11 @@ export function EventEditForm({
         : null,
     beforeWrite: () => {
       if (hasProbeMatches) {
-        setConfirmingProbe(true);
+        setConfirmingWarnings(true);
+        return false;
+      }
+      if (!needsCitingCheck && hasSnapshotMismatches) {
+        setConfirmingWarnings(true);
         return false;
       }
       if (!needsCitingCheck && !editingPublished && draftSourcesToPublish.length > 0) {
@@ -293,7 +319,7 @@ export function EventEditForm({
     setLastGeoId(geo.id);
     setEditNote("");
     setClosing(false);
-    setConfirmingProbe(false);
+    setConfirmingWarnings(false);
     setConfirmingDraftSources(false);
     setCitingPrompt(null);
     setCheckedSources(null);
@@ -309,7 +335,7 @@ export function EventEditForm({
   const actions = (
     <PublishActions
       disabled={submit.busy}
-      error={confirmingDraftSources || confirmingProbe ? null : submit.error}
+      error={confirmingDraftSources || confirmingWarnings ? null : submit.error}
       help={editingPublished ? undefined : "action_publish"}
       buttons={[
         editingPublished
@@ -388,6 +414,15 @@ export function EventEditForm({
       </div>
     ) : null;
 
+  const snapshotMismatchSection = hasSnapshotMismatches ? (
+    <div className="space-y-2 border-t border-neutral-800 pt-3">
+      <p className="text-xs font-medium text-neutral-300">
+        {snapshotMismatchHeading(snapshotMismatches.length)}
+      </p>
+      <SnapshotMismatchList mismatches={snapshotMismatches} />
+    </div>
+  ) : null;
+
   return (
     <>
       <EventFormShell
@@ -409,7 +444,7 @@ export function EventEditForm({
         onSubmit={submit.action.attempt}
         fields={{ row: geo }}
       />
-      {confirmingProbe && hasProbeMatches && (
+      {confirmingWarnings && hasProbeMatches && (
         <EventSourceMatchesDialog
           slotMatches={slotMatches}
           totalSources={form.fields.sources.length}
@@ -423,16 +458,60 @@ export function EventEditForm({
               ),
             );
           }}
-          onConfirm={() => submit.commit({ probeConfirmed: true, draftConfirmed: true })}
+          onConfirm={() => submit.commit({ warningsConfirmed: true, draftConfirmed: true })}
           onCancel={() => {
             submit.reset();
-            setConfirmingProbe(false);
+            setConfirmingWarnings(false);
           }}
         >
+          {snapshotMismatchSection}
           {!editingPublished && draftSourcesList && (
             <div className="border-t border-neutral-800 pt-3">{draftSourcesList}</div>
           )}
         </EventSourceMatchesDialog>
+      )}
+      {confirmingWarnings && !hasProbeMatches && hasSnapshotMismatches && (
+        <ConfirmDialog
+          title={
+            !editingPublished && draftSourcesList
+              ? "Publish geolocation?"
+              : snapshotMismatchHeading(snapshotMismatches.length)
+          }
+          confirmLabel="Publish anyway"
+          confirmAction="publish"
+          busyLabel={PUBLISHING_LABEL}
+          busy={submit.busy}
+          error={submit.error}
+          className="w-[min(34rem,calc(100vw-3rem))]"
+          onConfirm={() => submit.commit({ warningsConfirmed: true, draftConfirmed: true })}
+          onCancel={() => {
+            submit.reset();
+            setConfirmingWarnings(false);
+          }}
+        >
+          {!editingPublished && draftSourcesList ? (
+            <>
+              <p>The geolocation becomes public at version 1; later changes become versions.</p>
+              {draftSourcesList}
+              {snapshotMismatchSection}
+            </>
+          ) : (
+            <>
+              <p>Check that you pasted the right archived copy before publishing.</p>
+              <SnapshotMismatchList mismatches={snapshotMismatches} />
+            </>
+          )}
+          {editingPublished && versionChanged && (
+            <div className="border-t border-neutral-800 pt-3">
+              <VersionNotePanel
+                note={editNote}
+                setNote={setEditNote}
+                onPublish={() => submit.commit({ warningsConfirmed: true, draftConfirmed: true })}
+                autoFocus={false}
+              />
+            </div>
+          )}
+        </ConfirmDialog>
       )}
       {confirmingDraftSources && draftSourcesList && (
         <ConfirmDialog
@@ -442,7 +521,7 @@ export function EventEditForm({
           busyLabel={PUBLISHING_LABEL}
           busy={submit.busy}
           error={submit.error}
-          onConfirm={() => submit.commit({ probeConfirmed: true, draftConfirmed: true })}
+          onConfirm={() => submit.commit({ warningsConfirmed: true, draftConfirmed: true })}
           onCancel={() => {
             submit.reset();
             setConfirmingDraftSources(false);
@@ -466,7 +545,7 @@ export function EventEditForm({
             const active = citingPrompt;
             setCitingPrompt(null);
             submit.commit({
-              probeConfirmed: true,
+              warningsConfirmed: true,
               draftConfirmed: true,
               citing: {
                 pickedEventIds: [],
@@ -479,7 +558,7 @@ export function EventEditForm({
             const active = citingPrompt;
             setCitingPrompt(null);
             submit.commit({
-              probeConfirmed: true,
+              warningsConfirmed: true,
               draftConfirmed: true,
               citing: {
                 pickedEventIds,
@@ -489,6 +568,7 @@ export function EventEditForm({
             });
           }}
         >
+          {!hasProbeMatches && snapshotMismatchSection}
           {draftSourcesList && (
             <div className="border-t border-neutral-800 pt-3">{draftSourcesList}</div>
           )}

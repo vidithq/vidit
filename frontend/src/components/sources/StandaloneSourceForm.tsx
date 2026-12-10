@@ -11,6 +11,11 @@ import {
 } from "@/components/records/PublishActions";
 import { TitleField } from "@/components/records/TitleField";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
+import {
+  mismatchedArchiveSnapshots,
+  snapshotMismatchHeading,
+  SnapshotMismatchList,
+} from "@/components/sources/ArchivedCopies";
 import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
 import { SourceEditor } from "@/components/sources/SourceEditor";
 import {
@@ -91,6 +96,8 @@ export function StandaloneSourceForm({
 
   const isDraft = mode === "edit" && Boolean(initial?.is_draft);
   const duplicateMatches = useSourceProbe({ enabled: mode === "create" || isDraft, draft });
+  const snapshotMismatches = useMemo(() => mismatchedArchiveSnapshots([draft]), [draft]);
+  const hasSnapshotMismatches = snapshotMismatches.length > 0;
 
   const [publishing, setPublishing] = useState(false);
   const [confirmingPublish, setConfirmingPublish] = useState(false);
@@ -191,6 +198,9 @@ export function StandaloneSourceForm({
           ? "Publishing moves this draft source to version 1. Citing cases follow version 1."
           : "Publishing moves this draft source to version 1.";
 
+  const hasPublishWarnings = duplicateMatches.length > 0 || hasSnapshotMismatches;
+  const needsConfirmDialog = showDraftImpact || hasPublishWarnings;
+
   const check = (): boolean => {
     setValidationError(null);
     remove.reset();
@@ -218,7 +228,7 @@ export function StandaloneSourceForm({
       setPublishing(true);
       return false;
     }
-    if (showDraftImpact || duplicateMatches.length > 0) {
+    if (needsConfirmDialog) {
       save.reset();
       setConfirmingPublish(true);
       return false;
@@ -242,7 +252,8 @@ export function StandaloneSourceForm({
     : nextVersion
       ? `Publish version ${nextVersion}`
       : "Publish changes";
-  const asksNote = nextVersion !== null && changed && !asksEvents;
+  const wantsVersionNote = nextVersion !== null && changed && !asksEvents;
+  const asksNote = wantsVersionNote && !needsConfirmDialog;
   const publishAction = usePublishAction({ check, write: () => void save.run(), ask: asksNote });
 
   const stickyActions =
@@ -429,22 +440,32 @@ export function StandaloneSourceForm({
                 <SourceProbeMatches matches={duplicateMatches} currentUsername={currentUsername} />
               </div>
             )}
+            {hasSnapshotMismatches && (
+              <div className="space-y-2 border-t border-neutral-800 pt-3">
+                <p className="text-xs font-medium text-neutral-300">
+                  {snapshotMismatchHeading(snapshotMismatches.length)}
+                </p>
+                <SnapshotMismatchList mismatches={snapshotMismatches} />
+              </div>
+            )}
           </PublishCitingEventsDialog>
         )}
-        {confirmingPublish && (showDraftImpact || duplicateMatches.length > 0) && (
+        {confirmingPublish && needsConfirmDialog && (
           <ConfirmDialog
             title={
               showDraftImpact
                 ? "Publish this draft source?"
-                : sourceProbeHeading(duplicateMatches, currentUsername)
+                : duplicateMatches.length > 0
+                  ? sourceProbeHeading(duplicateMatches, currentUsername)
+                  : snapshotMismatchHeading(snapshotMismatches.length)
             }
-            confirmLabel={duplicateMatches.length > 0 ? "Publish anyway" : "Publish source"}
+            confirmLabel={hasPublishWarnings ? "Publish anyway" : "Publish source"}
             confirmAction="publish"
             busyLabel={PUBLISHING_LABEL}
             busy={save.loading}
             error={save.error}
             className={
-              duplicateMatches.length > 0 ? "w-[min(32rem,calc(100vw-3rem))]" : undefined
+              hasPublishWarnings ? "w-[min(32rem,calc(100vw-3rem))]" : undefined
             }
             onConfirm={() => void save.run()}
             onCancel={() => {
@@ -489,6 +510,30 @@ export function StandaloneSourceForm({
                   />
                 </>
               ))}
+            {hasSnapshotMismatches &&
+              (showDraftImpact || duplicateMatches.length > 0 ? (
+                <div className="space-y-2 border-t border-neutral-800 pt-3">
+                  <p className="text-xs font-medium text-neutral-300">
+                    {snapshotMismatchHeading(snapshotMismatches.length)}
+                  </p>
+                  <SnapshotMismatchList mismatches={snapshotMismatches} />
+                </div>
+              ) : (
+                <>
+                  <p>Check that you pasted the right archived copy before publishing.</p>
+                  <SnapshotMismatchList mismatches={snapshotMismatches} />
+                </>
+              ))}
+            {wantsVersionNote && (
+              <div className="border-t border-neutral-800 pt-3">
+                <VersionNotePanel
+                  note={note}
+                  setNote={setNote}
+                  onPublish={() => void save.run()}
+                  autoFocus={false}
+                />
+              </div>
+            )}
           </ConfirmDialog>
         )}
         {confirmingDelete && initial && !initial.can_delete && (

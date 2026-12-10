@@ -744,5 +744,81 @@ describe("StandaloneSourceForm", () => {
       );
       await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana"));
     });
+
+    it("confirms a mismatched archived snapshot on create without an inline banner", async () => {
+      render(<StandaloneSourceForm mode="create" />);
+
+      fireEvent.change(screen.getByLabelText("Source link 1"), {
+        target: { value: "https://t.me/channel/99" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Archive source 1, t.me" }));
+      fireEvent.change(screen.getByLabelText("Archived copy of source 1, t.me"), {
+        target: {
+          value: "https://web.archive.org/web/20260601120000/https://elsewhere.test/wrong",
+        },
+      });
+
+      expect(screen.queryByText(/looks like a copy of/i)).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
+      const dialog = screen.getByRole("dialog", { name: "Archived snapshot looks like another link" });
+      expect(within(dialog).getByText("https://elsewhere.test/wrong")).toBeInTheDocument();
+      expect(apiFetch).not.toHaveBeenCalledWith("/sources", expect.anything());
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
+      const reopen = screen.getByRole("dialog", { name: "Archived snapshot looks like another link" });
+      fireEvent.click(within(reopen).getByRole("button", { name: "Publish anyway" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+    });
+
+    it("combines mismatched archived snapshot with Version note on a v1+ source edit without double dialogs", async () => {
+      const PUBLIC: StandaloneSourceDetail = { ...SAVED, role: null, next_version_no: 2 };
+      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Archive source 1, t.me" }));
+      fireEvent.change(screen.getByLabelText("Archived copy of source 1, t.me"), {
+        target: {
+          value: "https://web.archive.org/web/20260601120000/https://elsewhere.test/wrong",
+        },
+      });
+      expect(screen.queryByText(/looks like a copy of/i)).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+      const dialog = screen.getByRole("dialog", { name: "Archived snapshot looks like another link" });
+      expect(within(dialog).getByText("https://elsewhere.test/wrong")).toBeInTheDocument();
+      fireEvent.change(within(dialog).getByLabelText("Version note"), {
+        target: { value: "Added fallback mirror" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Publish anyway" }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+      expect(patchBody()).toMatchObject({ version_note: "Added fallback mirror" });
+    });
+
+    it("folds mismatched archived snapshot into PublishCitingEventsDialog when published events cite the source", async () => {
+      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Archive source 1, t.me" }));
+      fireEvent.change(screen.getByLabelText("Archived copy of source 1, t.me"), {
+        target: {
+          value: "https://web.archive.org/web/20260601120000/https://elsewhere.test/wrong",
+        },
+      });
+      expect(screen.queryByText(/looks like a copy of/i)).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
+      const dialog = screen.getByRole("dialog", { name: "Publish to your events too?" });
+      expect(
+        within(dialog).getByText("Archived snapshot looks like another link"),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByText("https://elsewhere.test/wrong")).toBeInTheDocument();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Publish source only" }));
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+    });
   });
 });

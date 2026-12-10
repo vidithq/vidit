@@ -1,7 +1,11 @@
-import { act, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, renderHook, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DuplicateProbe } from "./DuplicateProbe";
+import {
+  DuplicateMatchesList,
+  duplicateMatchesHeading,
+  useDuplicateProbe,
+} from "./DuplicateProbe";
 import type { PossibleDuplicate } from "@/types";
 
 import { apiFetch } from "@/test/apiStub";
@@ -29,8 +33,12 @@ beforeEach(() => {
           resolve,
           reject,
         });
-      })
+      }),
   );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 function hit(id: string, title: string): PossibleDuplicate {
@@ -49,6 +57,7 @@ function hit(id: string, title: string): PossibleDuplicate {
 }
 
 const baseProps = {
+  enabled: true,
   lat: "48.0",
   lng: "37.0",
   sourceUrl: "https://t.me/channel/1",
@@ -56,10 +65,20 @@ const baseProps = {
 };
 
 function renderProbe(overrides: Partial<typeof baseProps> = {}) {
-  return render(<DuplicateProbe {...baseProps} {...overrides} />);
+  return renderHook((props: typeof baseProps) => useDuplicateProbe(props), {
+    initialProps: { ...baseProps, ...overrides },
+  });
 }
 
-describe("DuplicateProbe", () => {
+describe("useDuplicateProbe", () => {
+  it("never probes when disabled", () => {
+    renderProbe({ enabled: false });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(calls).toHaveLength(0);
+  });
+
   it("never probes without valid coordinates", () => {
     renderProbe({ lat: "not-a-number" });
     act(() => {
@@ -84,8 +103,8 @@ describe("DuplicateProbe", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("debounces, then probes with the populated params and renders hits", async () => {
-    renderProbe({ eventDate: "2026-01-05" });
+  it("debounces, probes with the populated params, and returns hits silently", async () => {
+    const { result } = renderProbe({ eventDate: "2026-01-05" });
     act(() => {
       vi.advanceTimersByTime(499);
     });
@@ -95,15 +114,12 @@ describe("DuplicateProbe", () => {
     });
     expect(calls).toHaveLength(1);
     expect(calls[0].path).toBe(
-      "/events/possible-duplicates?lat=48&lng=37&source_url=https%3A%2F%2Ft.me%2Fchannel%2F1&occurred_date=2026-01-05"
+      "/events/possible-duplicates?lat=48&lng=37&source_url=https%3A%2F%2Ft.me%2Fchannel%2F1&occurred_date=2026-01-05",
     );
     await act(async () => {
       calls[0].resolve([hit("1", "Existing geo")]);
     });
-    expect(
-      screen.getByText("1 possibly related geolocation")
-    ).toBeInTheDocument();
-    expect(screen.getByText("Existing geo")).toBeInTheDocument();
+    expect(result.current).toEqual([hit("1", "Existing geo")]);
   });
 
   it("aborts the in-flight probe when an input changes", () => {
@@ -113,21 +129,21 @@ describe("DuplicateProbe", () => {
     });
     expect(calls).toHaveLength(1);
     expect(calls[0].signal.aborted).toBe(false);
-    rerender(<DuplicateProbe {...baseProps} lat="48.1" />);
+    rerender({ ...baseProps, lat: "48.1" });
     expect(calls[0].signal.aborted).toBe(true);
   });
 
   it("keeps the previous hits when a later probe fails", async () => {
-    const { rerender } = renderProbe();
+    const { result, rerender } = renderProbe();
     act(() => {
       vi.advanceTimersByTime(500);
     });
     await act(async () => {
       calls[0].resolve([hit("1", "Existing geo")]);
     });
-    expect(screen.getByText("Existing geo")).toBeInTheDocument();
+    expect(result.current).toHaveLength(1);
 
-    rerender(<DuplicateProbe {...baseProps} lat="48.1" />);
+    rerender({ ...baseProps, lat: "48.1" });
     act(() => {
       vi.advanceTimersByTime(500);
     });
@@ -135,21 +151,41 @@ describe("DuplicateProbe", () => {
     await act(async () => {
       calls[1].reject(new Error("429"));
     });
-    // A transient failure must not wipe a warning already in view.
-    expect(screen.getByText("Existing geo")).toBeInTheDocument();
+    // A transient failure must not wipe previously matched candidates.
+    expect(result.current).toHaveLength(1);
+    expect(result.current[0].title).toBe("Existing geo");
   });
 
-  it("clears the warning when the coordinates go invalid", async () => {
-    const { rerender } = renderProbe();
+  it("clears hits immediately when the coordinates go invalid", async () => {
+    const { result, rerender } = renderProbe();
     act(() => {
       vi.advanceTimersByTime(500);
     });
     await act(async () => {
       calls[0].resolve([hit("1", "Existing geo")]);
     });
-    expect(screen.getByText("Existing geo")).toBeInTheDocument();
+    expect(result.current).toHaveLength(1);
 
-    rerender(<DuplicateProbe {...baseProps} lat="" />);
-    expect(screen.queryByText("Existing geo")).not.toBeInTheDocument();
+    rerender({ ...baseProps, lat: "" });
+    expect(result.current).toEqual([]);
+  });
+});
+
+describe("DuplicateMatchesList and duplicateMatchesHeading", () => {
+  it("formats singular and plural dialog headings", () => {
+    expect(duplicateMatchesHeading(1)).toBe("1 possibly related geolocation");
+    expect(duplicateMatchesHeading(3)).toBe("3 possibly related geolocations");
+  });
+
+  it("renders a neutral list of compact event links opening in a new tab", () => {
+    const { container } = render(
+      <DuplicateMatchesList hits={[hit("e1", "Existing geo"), hit("e2", "Nearby strike")]} />,
+    );
+    expect(container.querySelector("section")).toBeNull();
+    const first = screen.getByRole("link", { name: "Existing geo" });
+    expect(first).toHaveAttribute("href", "/events/e1");
+    expect(first).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Nearby strike" })).toHaveAttribute("target", "_blank");
+    expect(screen.getAllByText(/120 m/)).toHaveLength(2);
   });
 });

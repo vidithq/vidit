@@ -21,7 +21,7 @@ export interface CitingPublishOverride {
 
 interface EventWriteOverride {
   citing?: CitingPublishOverride;
-  probeConfirmed?: boolean;
+  warningsConfirmed?: boolean;
   draftConfirmed?: boolean;
 }
 

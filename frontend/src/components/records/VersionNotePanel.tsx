@@ -11,6 +11,7 @@ export function VersionNotePanel({
   publishLabel,
   onPublish,
   concept = "version_note",
+  autoFocus = true,
 }: {
   note: string;
   setNote: (note: string) => void;
@@ -18,6 +19,7 @@ export function VersionNotePanel({
   publishLabel?: string;
   onPublish: () => void;
   concept?: Concept;
+  autoFocus?: boolean;
 }) {
   return (
     <>
@@ -40,7 +42,7 @@ export function VersionNotePanel({
             onPublish();
           }}
           placeholder="What changed, and why"
-          autoFocus
+          autoFocus={autoFocus}
         />
       </div>
       {publishLabel && (
