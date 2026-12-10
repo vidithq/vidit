@@ -262,7 +262,6 @@ describe("CloseEventDialog", () => {
               occurred_date: "2026-05-01",
               is_graphic: false,
               status: "geolocated",
-              before_closed_status: null,
               owner: ANA,
               geolocators: [],
               media: null,

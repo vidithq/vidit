@@ -2,7 +2,6 @@
 
 import type { EventDetail, EventVersion } from "@/types";
 import { useFiledVersion } from "@/hooks/useVersionPage";
-import { VERSION_ZERO_META } from "@/lib/eventMeta";
 import {
   eventVersion,
   eventVersionPath,
@@ -33,12 +32,7 @@ export default function EventVersionPage() {
 
   const version = eventVersion(geo, number, { own: row, producedBy });
   const zero = number === 0;
-  const verb =
-    zero && geo.version_zero
-      ? VERSION_ZERO_META[geo.version_zero].verb
-      : number === 1
-        ? "published"
-        : "edited";
+  const verb = zero ? "imported" : number === 1 ? "published" : "edited";
 
   const versionStatus = version.view?.status ?? (zero ? "draft" : geo.status);
 
@@ -66,7 +60,7 @@ export default function EventVersionPage() {
             record={versioned}
             version={version}
             verb={verb}
-            lead={zero ? `The ${versionLabel(geo, 0).toLowerCase()} this event was published from` : undefined}
+            lead={zero ? `The ${versionLabel(0).toLowerCase()} this event was published from` : undefined}
           />
           {!version.view && (
             <EmptyState>

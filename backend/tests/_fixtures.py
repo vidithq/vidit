@@ -155,8 +155,7 @@ def make_event(
     status: str = STATUS_GEOLOCATED,
     # The lifecycle stamp of ``status``; now by default.
     at: datetime | None = None,
-    # Bare literal: the column is typed ``BeforeClosedStatus``, the constant ``EventStatus``.
-    before_closed_status: str = "draft",
+    version_no: int | None = None,
     detected_from_url: str | None = None,
     origin: EventOrigin | None = None,
     # The URL of the one ``direct`` source; ``None`` (and no media) models a source-less row.
@@ -190,18 +189,18 @@ def make_event(
             occurred_date=occurred_date,
             occurred_time=occurred_time,
             status=status,
+            version_no=(
+                version_no
+                if version_no is not None
+                else (0 if status in (STATUS_DRAFT, STATUS_CLOSED) else 1)
+            ),
             origin=origin
             if origin is not None
             else (ORIGIN_X_BOT if detected_from_url is not None else ORIGIN_MANUAL),
         )
         if sources is None:
             event_sources: list[EventSource] = []
-            source_version_no = (
-                0
-                if status == STATUS_DRAFT
-                or (status == STATUS_CLOSED and before_closed_status == STATUS_DRAFT)
-                else 1
-            )
+            source_version_no = 0 if geo.version_no == 0 else 1
             if source_url is not None or with_media:
                 event_sources.append(
                     EventSource(
@@ -265,7 +264,6 @@ def make_event(
             geo.drafted_at = stamp
         elif status == STATUS_CLOSED:
             geo.closed_at = stamp
-            geo.before_closed_status = before_closed_status
         if detected_from_url is not None:
             geo.detection = EventDetection(from_url=detected_from_url)
         if deleted:

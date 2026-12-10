@@ -11,7 +11,6 @@ import { apiFetch } from "@/test/apiStub";
 import { eventDetail } from "@/test/eventDetail";
 
 type Viewer = { id: string; username: string } | null;
-type BeforeClosedStatus = NonNullable<EventDetail["before_closed_status"]>;
 
 const mocks = vi.hoisted(() => ({
   approvals: [] as unknown[],
@@ -44,13 +43,11 @@ beforeEach(() => {
 
 function eventFixture(
   status: EventStatus,
-  beforeClosedStatus: BeforeClosedStatus | null = null,
-  versionNo = 1,
+  versionNo = status === "draft" ? 0 : 1,
 ): EventDetail {
   return eventDetail("e1", "Strike near Bakhmut", {
     status,
     version_no: versionNo,
-    before_closed_status: beforeClosedStatus,
     geolocated_at: null,
     geolocators: status === "geolocated" ? [ANA, CO_GEOLOCATOR] : [],
   });
@@ -58,15 +55,13 @@ function eventFixture(
 
 function Harness({
   status,
-  beforeClosedStatus = null,
-  versionNo = 1,
+  versionNo,
 }: {
   status: EventStatus;
-  beforeClosedStatus?: BeforeClosedStatus | null;
   versionNo?: number;
 }) {
   const { panels, actions } = useEventActions({
-    event: eventFixture(status, beforeClosedStatus, versionNo),
+    event: eventFixture(status, versionNo),
   });
   return (
     <>
@@ -238,7 +233,7 @@ describe("the owner's edit", () => {
   );
 
   it("offers no edit on a closed row", () => {
-    renderAs(ANA, { status: "closed", beforeClosedStatus: "geolocated" });
+    renderAs(ANA, { status: "closed", versionNo: 1 });
     expect(within(row()).queryByRole("link", { name: "Edit" })).toBeNull();
   });
 
@@ -357,15 +352,15 @@ describe("the version selector", () => {
 
   // A retraction keeps the record it took back, so its versions are what a reader most needs after one.
   it("stays on a retracted row", () => {
-    renderAs(null, { status: "closed", beforeClosedStatus: "geolocated" });
+    renderAs(null, { status: "closed", versionNo: 1 });
     expect(within(row()).getByRole("button", { name: "v1: choose a version" })).toBeInTheDocument();
   });
 
-  it.each<[EventStatus, BeforeClosedStatus | null]>([
-    ["draft", null],
-    ["closed", "draft"],
-  ])("is absent from a %s row, which never published", (status, before) => {
-    renderAs(ANA, { status, beforeClosedStatus: before });
+  it.each<[EventStatus, number]>([
+    ["draft", 0],
+    ["closed", 0],
+  ])("is absent from a %s row, which never published", (status, versionNo) => {
+    renderAs(ANA, { status, versionNo });
     expect(within(row()).queryByRole("button", { name: /choose a version/ })).toBeNull();
   });
 });

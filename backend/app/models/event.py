@@ -26,21 +26,13 @@ from sqlalchemy.engine.default import DefaultExecutionContext
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database import Base, CreatedAt, UpdatedAt, literal_check, literal_in
+from app.database import Base, CreatedAt, UpdatedAt, literal_check
 from app.models.source import EventSource, Source, event_source_order
 
 EventStatus = Literal["draft", "geolocated", "closed"]
 STATUS_DRAFT: EventStatus = "draft"
 STATUS_GEOLOCATED: EventStatus = "geolocated"
 STATUS_CLOSED: EventStatus = "closed"
-
-BeforeClosedStatus = Literal["draft", "geolocated"]
-
-# What version 0 of an event is: the draft it was published from, or the
-# open row itself (``services/versions.version_zero``).
-VersionZero = Literal["draft"]
-
-DetectedVia = Literal["bot", "paste", "archive"]
 
 EventOrigin = Literal["manual", "x_bot", "x_archive", "azimut", "osa"]
 ORIGIN_MANUAL: EventOrigin = "manual"
@@ -51,9 +43,7 @@ ORIGIN_OSA: EventOrigin = "osa"
 
 
 def _initial_version(context: DefaultExecutionContext) -> int:
-    params = context.get_current_parameters()
-    state = params.get("before_closed_status") or params.get("status")
-    return 0 if state == STATUS_DRAFT else 1
+    return 0 if context.get_current_parameters().get("status") == STATUS_DRAFT else 1
 
 
 # Generated into the frontend's ``lib/api-constants.ts``.
@@ -135,7 +125,6 @@ class EventDetection(Base):
     event_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("events.id", ondelete="CASCADE"), primary_key=True
     )
-    via: Mapped[DetectedVia | None] = mapped_column(String(20))
     from_url: Mapped[str] = mapped_column(Text)
     from_post_id: Mapped[int | None] = mapped_column(BigInteger)
     thread_post_ids: Mapped[list[int] | None] = mapped_column(ARRAY(BigInteger))
@@ -144,7 +133,6 @@ class EventDetection(Base):
     event = relationship("Event", back_populates="detection")
 
     __table_args__ = (
-        literal_check("via", DetectedVia, "ck_event_detections_via_valid", nullable=True),
         Index(
             "ix_event_detections_from_post_id",
             "from_post_id",
@@ -195,7 +183,6 @@ class Event(Base):
     updated_at: Mapped[UpdatedAt]
     closed_at: Mapped[datetime | None]
     close_reason: Mapped[str | None] = mapped_column(Text)
-    before_closed_status: Mapped[BeforeClosedStatus | None] = mapped_column(String(20))
     deleted_at: Mapped[datetime | None]
     hidden_at: Mapped[datetime | None]
     version_no: Mapped[int] = mapped_column(
@@ -256,15 +243,9 @@ class Event(Base):
             name="ck_events_geolocated_stamp",
         ),
         CheckConstraint(
-            # ``IS NOT NULL`` is load-bearing: ``NULL IN (...)`` is unknown, and
-            # Postgres accepts any CHECK that is not FALSE.
-            "(status = 'closed' AND before_closed_status IS NOT NULL"
-            f" AND {literal_in('before_closed_status', BeforeClosedStatus)})"
-            " OR (status <> 'closed' AND before_closed_status IS NULL)",
-            name="ck_events_before_closed_status",
-        ),
-        CheckConstraint(
-            "(version_no = 0) = (COALESCE(before_closed_status, status) = 'draft')",
+            "(status <> 'draft' OR version_no = 0)"
+            " AND (status <> 'geolocated' OR version_no > 0)"
+            " AND version_no >= 0",
             name="ck_events_version_published",
         ),
         literal_check("status", EventStatus, "ck_events_status_valid"),

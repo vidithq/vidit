@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models.bot_mention import BotCatchUpCursor, BotMention, BotMentionOutcome
+from app.models.event import ORIGIN_X_BOT
 from app.models.user import User
 from app.services.detection import Outcome, linked_owner, persist_detections
 from app.services.email_layout import app_url
@@ -404,7 +405,7 @@ def _process_mention(
         db,
         owner=owner,
         resolution=resolution,
-        via="bot",
+        origin=ORIGIN_X_BOT,
         fetch_media=_fetch_media,
     )
     if assembled.reason is not None:

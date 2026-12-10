@@ -72,8 +72,8 @@ const CURRENT: EventDetail = {
   is_graphic: false,
   status: "geolocated",
   version_no: 3,
+  has_version_zero: false,
   close_reason: null,
-  before_closed_status: null,
   owner: { id: "a1", username: "analyst", avatar_url: null },
   tags: [{ id: "t2", name: "Drone" }],
   conflicts: [
@@ -442,13 +442,13 @@ describe("version 0", () => {
   const PUBLISHED: EventDetail = {
     ...CURRENT,
     version_no: 2,
-    version_zero: "draft",
+    has_version_zero: true,
   };
   const rows = [row(1, snapshot({ title: "v1 title" })), row(0, snapshot({ title: "Detected" }))];
 
   it("names version 0 after what the event was published from", () => {
-    expect(versionLabel(PUBLISHED, 0)).toBe("Draft");
-    expect(versionLabel(PUBLISHED, 2)).toBe("v2");
+    expect(versionLabel(0)).toBe("Draft");
+    expect(versionLabel(2)).toBe("v2");
   });
 
   it("walks down to version 0, credited to the owner", () => {

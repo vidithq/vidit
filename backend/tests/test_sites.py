@@ -68,7 +68,7 @@ def _event(
         lat=lat,
         occurred_date=occurred_date,
         status=status,
-        before_closed_status=STATUS_GEOLOCATED,
+        version_no=1,
         source_url=None,
     )
 
@@ -708,7 +708,6 @@ def test_a_closed_or_withheld_event_drops_out_of_the_site(db, make_user):
 
     retracted.status = STATUS_CLOSED
     retracted.closed_at = datetime.now(UTC)
-    retracted.before_closed_status = STATUS_GEOLOCATED
     withheld.hidden_at = datetime.now(UTC)
     db.commit()
 
@@ -788,7 +787,6 @@ def test_map_read_carries_the_owner_and_the_latest_link_effect_on_as_of(db, make
     )
     closed.status = STATUS_CLOSED
     closed.closed_at = datetime.now(UTC)
-    closed.before_closed_status = STATUS_GEOLOCATED
     db.commit()
 
     assert _on_map(site["id"], "2025-12-31")["latest_link_effect"] == {

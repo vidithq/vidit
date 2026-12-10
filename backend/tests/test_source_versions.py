@@ -23,7 +23,6 @@ from app.models.case import CaseSource
 from app.models.event import (
     STATUS_CLOSED,
     STATUS_DRAFT,
-    STATUS_GEOLOCATED,
     Event,
     EventGeolocator,
     EventVersion,
@@ -490,7 +489,6 @@ def test_an_uncited_version_reads_as_its_head_reads(db, make_user, admin_user, c
     # Closing the citing event does not hide a live source or its versions.
     pub_row = db.get(Event, uuid.UUID(published["id"]))
     pub_row.status = STATUS_CLOSED
-    pub_row.before_closed_status = STATUS_GEOLOCATED
     pub_row.closed_at = datetime.now(UTC)
     db.commit()
     for reader in (None, bob, alice):

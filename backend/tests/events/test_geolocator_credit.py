@@ -532,7 +532,6 @@ def test_erasure_hands_over_a_retracted_event_too(db, admin_user, author, second
     geo = published_geo(db, author)
     _credit(db, geo, second_user)
     geo.status = STATUS_CLOSED
-    geo.before_closed_status = "geolocated"
     geo.closed_at = datetime.now(UTC)
     geo.close_reason = "retracted"
     db.commit()

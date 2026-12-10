@@ -230,7 +230,7 @@ def catalog_events() -> ColumnElement[bool]:
         Event.status.in_((STATUS_GEOLOCATED, STATUS_DRAFT)),
         and_(
             Event.status == STATUS_CLOSED,
-            Event.before_closed_status == STATUS_DRAFT,
+            Event.version_no == 0,
         ),
     )
 

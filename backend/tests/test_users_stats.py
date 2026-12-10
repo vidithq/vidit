@@ -27,7 +27,6 @@ import pytest
 from app.models.event import (
     STATUS_CLOSED,
     STATUS_DRAFT,
-    STATUS_GEOLOCATED,
 )
 from app.models.source import EventSource, Source, SourceLink
 from tests._fixtures import client, make_event
@@ -202,21 +201,21 @@ def test_stats_excludes_soft_deleted_events(db, live_user, conflict):
 
 
 @pytest.mark.parametrize(
-    ("before_closed_status", "source_url"),
+    ("version_no", "source_url"),
     [
-        # A detection closed as a duplicate or rejected, with no source.
-        (STATUS_DRAFT, None),
-        (STATUS_GEOLOCATED, "https://retracted.example/post"),
+        # A draft closed as a duplicate or rejected, with no source.
+        (0, None),
+        (1, "https://retracted.example/post"),
     ],
 )
-def test_stats_excludes_closed_rows(db, live_user, conflict, before_closed_status, source_url):
-    """A ``closed`` row (duplicate, rejected detection, or retraction) moves no figure."""
+def test_stats_excludes_closed_rows(db, live_user, conflict, version_no, source_url):
+    """A ``closed`` row (duplicate, rejected draft, or retraction) moves no figure."""
     _make_geo(db, author=live_user, occurred_date=date(2025, 4, 2))
     _make_geo(
         db,
         author=live_user,
         status=STATUS_CLOSED,
-        before_closed_status=before_closed_status,
+        version_no=version_no,
         conflicts=[conflict],
         capture_device="drone",
         with_media=True,

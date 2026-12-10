@@ -84,31 +84,15 @@ def test_coords_status_check_allows_detected_without_coords(db, author):
     db.commit()
 
 
-def test_before_closed_status_check_rejects_value_outside_the_domain(db, author):
-    """``before_closed_status`` on a closed row must name one of the two live states."""
-    bad = _bare_event(
-        db,
-        author=author,
-        status=STATUS_CLOSED,
-        closed_at=datetime.now(UTC),
-        before_closed_status="published",
-        coords=from_shape(Point(34.5, 48.5), srid=4326),
-    )
-    db.add(bad)
-    with pytest.raises(IntegrityError, match="ck_events_before_closed_status"):
-        db.commit()
-    db.rollback()
-
-
-def test_before_closed_status_check_admits_a_retraction(db, author):
-    """A retracted row keeps its coordinate and publication stamp, so all the CHECKs
-    still hold."""
+def test_version_published_check_admits_a_retraction(db, author):
+    """A retracted row keeps its coordinate, version_no >= 1, and publication stamp, so all the
+    CHECKs still hold."""
     ok = _bare_event(
         db,
         author=author,
         status=STATUS_CLOSED,
+        version_no=1,
         closed_at=datetime.now(UTC),
-        before_closed_status="geolocated",
         geolocated_at=datetime.now(UTC),
         coords=from_shape(Point(34.5, 48.5), srid=4326),
     )
@@ -118,32 +102,32 @@ def test_before_closed_status_check_admits_a_retraction(db, author):
     db.commit()
 
 
-def test_before_closed_status_check_rejects_null_on_closed_row(db, author):
-    """A closed row needs a ``before_closed_status``, so a rejected detection stays
-    distinguishable from a retracted geolocation."""
-    bad = _bare_event(
-        db,
-        author=author,
-        status=STATUS_CLOSED,
-        closed_at=datetime.now(UTC),
-        before_closed_status=None,
-    )
-    db.add(bad)
-    with pytest.raises(IntegrityError, match="ck_events_before_closed_status"):
-        db.commit()
-    db.rollback()
-
-
-def test_before_closed_status_check_rejects_value_on_non_closed_row(db, author):
-    """A live row must carry a NULL ``before_closed_status``."""
+def test_version_published_check_rejects_draft_with_nonzero_version(db, author):
+    """A draft row must carry ``version_no = 0``."""
     bad = _bare_event(
         db,
         author=author,
         status=STATUS_DRAFT,
-        before_closed_status="draft",
+        version_no=1,
     )
     db.add(bad)
-    with pytest.raises(IntegrityError, match="ck_events_before_closed_status"):
+    with pytest.raises(IntegrityError, match="ck_events_version_published"):
+        db.commit()
+    db.rollback()
+
+
+def test_version_published_check_rejects_geolocated_with_version_zero(db, author):
+    """A geolocated row must carry ``version_no > 0``."""
+    bad = _bare_event(
+        db,
+        author=author,
+        status=STATUS_GEOLOCATED,
+        version_no=0,
+        geolocated_at=datetime.now(UTC),
+        coords=from_shape(Point(34.5, 48.5), srid=4326),
+    )
+    db.add(bad)
+    with pytest.raises(IntegrityError, match="ck_events_version_published"):
         db.commit()
     db.rollback()
 
@@ -154,7 +138,7 @@ def test_closed_stamp_check_rejects_closed_without_closed_at(db, author):
         db,
         author=author,
         status=STATUS_CLOSED,
-        before_closed_status=STATUS_DRAFT,
+        version_no=0,
         closed_at=None,
     )
     db.add(bad)

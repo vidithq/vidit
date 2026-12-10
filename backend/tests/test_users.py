@@ -89,7 +89,7 @@ def test_feed_serves_published_work_only(db, live_user):
         author=live_user,
         title="rejected",
         status=STATUS_CLOSED,
-        before_closed_status=STATUS_DRAFT,
+        version_no=0,
     )
     removed = make_event(db, author=live_user, title="removed", deleted=True)
 
@@ -113,7 +113,7 @@ def test_profile_count_counts_published_work_only(db, live_user):
         author=live_user,
         title="rejected",
         status=STATUS_CLOSED,
-        before_closed_status=STATUS_DRAFT,
+        version_no=0,
     )
     make_event(db, author=live_user, title="removed", deleted=True)
 
@@ -132,7 +132,7 @@ def test_profile_count_and_stats_report_different_numbers(db, live_user):
         author=live_user,
         title="rejected",
         status=STATUS_CLOSED,
-        before_closed_status=STATUS_DRAFT,
+        version_no=0,
     )
 
     stats = client.get(f"/api/v1/users/{live_user.username}/stats").json()

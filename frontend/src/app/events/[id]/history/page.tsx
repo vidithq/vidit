@@ -2,7 +2,6 @@
 
 import type { EventDetail, EventVersion } from "@/types";
 import { useVersionHistory } from "@/hooks/useVersionPage";
-import { EVENT_STATUS_META, VERSION_ZERO_META } from "@/lib/eventMeta";
 import {
   eventVersioned,
   eventVersions,
@@ -22,10 +21,7 @@ export default function EventHistoryPage() {
   if (history.status !== "ready") return <VersionGate state={history} />;
   const { record: geo, walk } = history;
   const record = eventVersioned(geo);
-  const initialLabels: Record<number, string> = { 1: "Published" };
-  if (geo.version_zero) {
-    initialLabels[0] = EVENT_STATUS_META[VERSION_ZERO_META[geo.version_zero].status].label;
-  }
+  const initialLabels: Record<number, string> = { 0: "Draft", 1: "Published" };
 
   return (
     <PageShell back title="Version history" subtitle={geo.title}>

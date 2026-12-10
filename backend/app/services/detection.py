@@ -26,10 +26,12 @@ from app.cache import points_cache
 from app.errors import CodedError
 from app.models.case import CaseSource
 from app.models.event import (
+    ORIGIN_X_ARCHIVE,
+    ORIGIN_X_BOT,
     STATUS_DRAFT,
-    DetectedVia,
     Event,
     EventDetection,
+    EventOrigin,
     EventVersion,
 )
 from app.models.media import Media, MediaRole
@@ -535,12 +537,12 @@ def _sources_unchanged(
     return True
 
 
-def _provenance(work: Detection, via: DetectedVia) -> ImportProvenance:
+def _provenance(work: Detection, origin: EventOrigin) -> ImportProvenance:
     return ImportProvenance(
         tweet_id=work.detected_from_post_id,
         url=work.detected_from_url,
         thread_tweet_ids=list(work.thread_tweet_ids),
-        via=via,
+        origin=origin,
         post_at=work.detected_post_at,
     )
 
@@ -550,7 +552,7 @@ def _persist_one(
     *,
     owner: User,
     detection: Detection,
-    via: DetectedVia,
+    origin: EventOrigin,
     fetch_media: MediaFetcher,
     media_cache: _MediaCache,
 ) -> Event:
@@ -567,7 +569,7 @@ def _persist_one(
             drafted_at=datetime.now(UTC),
         )
         # Written once (see :func:`_apply_import_fields`).
-        stamp_provenance(geo, _provenance(detection, via))
+        stamp_provenance(geo, _provenance(detection, origin))
         db.add(geo)
         db.flush()  # populate geo.id for the Media FK
 
@@ -967,7 +969,7 @@ def persist_detections(
     *,
     owner: User,
     resolution: Resolution,
-    via: DetectedVia,
+    origin: EventOrigin,
     fetch_media: MediaFetcher,
     on_progress: Callable[[int, int], None] | None = None,
 ) -> Outcome:
@@ -1011,7 +1013,7 @@ def persist_detections(
                         db,
                         owner=owner,
                         detection=detection,
-                        via=via,
+                        origin=origin,
                         fetch_media=fetch_media,
                         media_cache=media_cache,
                     )
@@ -1109,7 +1111,7 @@ def import_pasted_post(
             db,
             owner=owner,
             resolution=acquired.resolve(),
-            via="paste",
+            origin=ORIGIN_X_BOT,
             fetch_media=lambda parsed: fetch_cdn_media(parsed, client=active_client),
         )
 
@@ -1141,7 +1143,7 @@ def backfill_from_archive(
             db,
             owner=owner,
             resolution=resolve_threads(threads),
-            via="archive",
+            origin=ORIGIN_X_ARCHIVE,
             fetch_media=archive_media_fetcher(archive_dir, client=client),
             on_progress=on_progress,
         )

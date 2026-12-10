@@ -95,7 +95,7 @@ describe("EventVersionPage", () => {
   });
 
   it("names version 0 after the draft the event was published from", () => {
-    current = { ...EVENT, version_zero: "draft" };
+    current = { ...EVENT, has_version_zero: true };
     rows[0] = version(0, snapshot("As imported"));
     navState.params = { id: "e1", version: "v0" };
     render(<EventVersionPage />);

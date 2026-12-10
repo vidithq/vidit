@@ -203,7 +203,7 @@ def test_close_preview_classifies_unused_shared_foreign_and_hidden_citations(
         db,
         author=author,
         status=STATUS_CLOSED,
-        before_closed_status=STATUS_GEOLOCATED,
+        version_no=1,
         title="Closed sibling",
         sources=[shared_event_src],
     )
@@ -444,7 +444,7 @@ def test_close_draft_with_delete_source_ids_deletes_selected_unused_only_and_swe
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["status"] == STATUS_CLOSED
-    assert body["before_closed_status"] == STATUS_DRAFT
+    assert body["version_no"] == 0
     # Selected unused source is deleted; unselected unused, shared, case-cited, and foreign stay.
     assert [s["id"] for s in body["sources"]] == [
         str(kept_unused_id),
@@ -520,7 +520,7 @@ def test_close_geolocated_with_delete_source_ids_deletes_unused_and_superseded_v
     )
     assert closed.status_code == 200, closed.text
     assert closed.json()["status"] == STATUS_CLOSED
-    assert closed.json()["before_closed_status"] == STATUS_GEOLOCATED
+    assert closed.json()["version_no"] == 1
     assert closed.json()["sources"] == []
 
     db.expire_all()

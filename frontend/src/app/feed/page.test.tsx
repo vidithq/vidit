@@ -80,7 +80,6 @@ function item(extra: Partial<FeedItem>): FeedItem {
     occurred_date: null,
     is_graphic: false,
     status: "geolocated",
-    before_closed_status: null,
     owner: ANA,
     geolocators: [],
     media: null,

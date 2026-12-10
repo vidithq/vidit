@@ -28,7 +28,7 @@ flowchart LR
   geolocated["`**geolocated**
   geolocated_at; ck_events_coords_status makes the coordinate NOT NULL here`"]:::core
   closed["`**closed**
-  closed_at, close_reason, and before_closed_status: rejected or retracted`"]:::core
+  closed_at and close_reason: rejected draft (v0) or retracted geolocation (v1+)`"]:::core
 
   vouch["`**publish**
   a person vouches: coordinate, a direct or indirect source with its file, one proof image. A detection is filed as version 0`"]:::spec
@@ -182,7 +182,6 @@ erDiagram
         VARCHAR status "draft | geolocated | closed"
         VARCHAR origin "manual | x_bot | x_archive | azimut | osa"
         TEXT close_reason "nullable, free-text"
-        VARCHAR before_closed_status "nullable, draft | geolocated"
         TIMESTAMPTZ deleted_at "nullable, admin soft-delete"
         TIMESTAMPTZ hidden_at "nullable, admin takedown"
         INTEGER version_no "which version the live row is: 0 until published"
@@ -219,7 +218,6 @@ erDiagram
 
     event_detections {
         UUID event_id PK, FK
-        VARCHAR via "nullable, bot | paste | archive"
         TEXT from_url "the post the row was imported from"
         BIGINT from_post_id "nullable, the re-import match anchor"
         BIGINT_ARRAY thread_post_ids "nullable, the thread's post ids"
@@ -595,7 +593,7 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 ### Cross-table constraints and non-obvious indexes
 
 - **Single-parent and single-target CHECKs:** `media` enforces `ck_media_one_parent` (`num_nonnulls(source_id, event_id) = 1`) so every stored file belongs either to a source or to an event proof body. `content_reports` enforces `ck_content_reports_one_target` (`num_nonnulls(event_id, case_id, site_id, source_id) <= 1`); allowing zero targets lets `ON DELETE SET NULL` preserve a report row after its target is hard-deleted, while API routes always set exactly one target on insert. `sources` enforces `ck_sources_version_no_nonnegative` (`version_no >= 0`) and `ck_sources_head_fields` (`head_id IS NULL OR (site_id IS NULL AND osa_id IS NULL)`) so a superseded version is never a site source or the target of an OSA import.
-- **Event lifecycle CHECKs:** `events` enforces status and origin integrity at the database level: `ck_events_status_valid`, `ck_events_origin_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, `ck_events_version_published` (`version_no = 0` iff `COALESCE(before_closed_status, status) = 'draft'`), and `ck_events_before_closed_status`.
+- **Event lifecycle CHECKs:** `events` enforces status and origin integrity at the database level: `ck_events_status_valid`, `ck_events_origin_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, and `ck_events_version_published` (`draft` requires `version_no = 0`, `geolocated` requires `version_no > 0`, and `version_no >= 0`).
 - **Unique and partial unique indexes:**
   - `uq_events_owner_osa_id` and `uq_cases_owner_osa_id` on `(owner_id, osa_id) WHERE osa_id IS NOT NULL` keep OSA identifiers unique per owner while allowing multiple analysts to import independent copies of the same OSA record.
   - `uq_event_approvals_analyst` on `(event_id, version_no, reviewer_id)` allows at most one approval per analyst and version.

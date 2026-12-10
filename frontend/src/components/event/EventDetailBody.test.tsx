@@ -67,8 +67,8 @@ function geoFixture(overrides: Partial<EventDetail> = {}): EventDetail {
     is_graphic: false,
     status: "geolocated",
     version_no: 1,
+    has_version_zero: false,
     close_reason: null,
-    before_closed_status: null,
     origin: "manual",
     origin_url: null,
     owner: {
@@ -310,7 +310,7 @@ describe("eventPanelContent", () => {
       <PageBody
         geo={geoFixture({
           status: "closed",
-          before_closed_status: "draft",
+          version_no: 0,
           close_reason: "Duplicate of an existing draft.",
           closed_at: "2026-06-05T12:00:00Z",
           coords: null,
@@ -336,7 +336,7 @@ describe("eventPanelContent", () => {
       <PageBody
         geo={geoFixture({
           status: "closed",
-          before_closed_status: "geolocated",
+          version_no: 1,
           close_reason: "Wrong village: the footage is from Vovchansk.",
           closed_at: "2026-06-05T12:00:00Z",
         })}
@@ -355,7 +355,7 @@ describe("eventPanelContent", () => {
       <PageBody
         geo={geoFixture({
           status: "closed",
-          before_closed_status: "draft",
+          version_no: 0,
           close_reason: null,
         })}
       />

@@ -268,7 +268,6 @@ def test_feed_excludes_unpublished_closed_deleted_and_hidden_rows(db, make_user)
     detection = make_detection(db, author, source_url=None, title="Detection")
     rejected = make_detection(db, author, source_url=None, title="Rejected detection")
     rejected.status = STATUS_CLOSED
-    rejected.before_closed_status = STATUS_DRAFT
     rejected.closed_at = datetime.now(UTC)
     rejected.close_reason = "Not the place."
     deleted_detection = make_detection(db, author, source_url=None, title="Deleted detection")
@@ -277,7 +276,6 @@ def test_feed_excludes_unpublished_closed_deleted_and_hidden_rows(db, make_user)
     hidden_detection.hidden_at = datetime.now(UTC)
     retracted = make_event(db, author=author, title="Retracted")
     retracted.status = STATUS_CLOSED
-    retracted.before_closed_status = STATUS_GEOLOCATED
     retracted.closed_at = datetime.now(UTC)
     retracted.close_reason = "The footage was misattributed."
     deleted_geo = make_event(db, author=author, title="Deleted geo")

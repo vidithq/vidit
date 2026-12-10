@@ -233,7 +233,6 @@ def test_unknown_target_and_unpublished_event(db, author, make_analyst):
 
     geo.status = STATUS_CLOSED
     geo.closed_at = datetime.now(UTC)
-    geo.before_closed_status = "geolocated"
     db.commit()
     response = _request(geo, author, make_analyst(audience="everyone"))
     assert response.status_code == 409

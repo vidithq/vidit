@@ -292,9 +292,8 @@ def test_list_invite_codes_carries_redeemer_onboarding_stats(admin_user, regular
         assert redeemer["bot_detection_count"] == 3
         assert redeemer["draft_count"] == 1
         assert redeemer["geolocated_count"] == 1
-        # ``last_seen_at`` is NULL for a user with no authenticated request: the read falls back to the login event.
         assert regular_user.last_seen_at is None
-        assert redeemer["last_seen_at"] is not None
+        assert redeemer["last_seen_at"] is None
     finally:
         db.expire_all()
         db.query(BotMention).filter(BotMention.id == mention.id).delete()
@@ -373,26 +372,6 @@ def test_last_seen_is_rewritten_once_per_throttle_window(regular_user, db):
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
     refreshed = _stored_last_seen(db, regular_user)
     assert refreshed is not None and refreshed > stale
-
-
-def test_onboarding_row_falls_back_to_the_newest_login_event_when_last_seen_is_null(
-    admin_user, regular_user, db
-):
-    """A row predating the column carries no stamp, so the auth log stands in."""
-    invite = _redeem(db, regular_user)
-    now = datetime.now(UTC)
-    older = AuditLog(
-        actor_id=regular_user.id, action=ACTION_LOGIN, created_at=now - timedelta(days=3)
-    )
-    newest = AuditLog(
-        actor_id=regular_user.id, action=ACTION_LOGIN, created_at=now - timedelta(days=1)
-    )
-    db.add_all([older, newest])
-    db.commit()
-    assert _stored_last_seen(db, regular_user) is None
-    rows = client.get("/api/v1/admin/invite-codes", headers=login_as(client, admin_user)).json()
-    row = next(r for r in rows if r["code"] == invite.code)
-    assert datetime.fromisoformat(row["redeemer"]["last_seen_at"]) == newest.created_at
 
 
 def test_purge_draft_events_sweeps_drafts_and_keeps_the_rest(admin_user, regular_user, db):
@@ -1021,7 +1000,6 @@ def _stats_row(
     author: User,
     *,
     machine: bool = True,
-    via: str | None = None,
     sources: tuple[tuple[str | None, str, bool], ...] = (),
     proof: tuple[str, ...] = (),
     **kw,
@@ -1040,8 +1018,6 @@ def _stats_row(
         ],
         **kw,
     )
-    if via is not None:
-        event.detection.via = via
     event.media = [_media(f"x/{stem}-p{i}", kind=kind) for i, kind in enumerate(proof)]
     db.commit()
 
@@ -1051,7 +1027,7 @@ def _stats_row(
     [
         pytest.param(
             [
-                {"status": STATUS_CLOSED, "before_closed_status": STATUS_DRAFT},
+                {"status": STATUS_CLOSED, "version_no": 0},
                 {"status": STATUS_GEOLOCATED},
                 {"status": STATUS_DRAFT},
             ],
@@ -1069,7 +1045,7 @@ def _stats_row(
             [
                 {
                     "status": STATUS_CLOSED,
-                    "before_closed_status": STATUS_GEOLOCATED,
+                    "version_no": 1,
                     "machine": False,
                 }
             ],

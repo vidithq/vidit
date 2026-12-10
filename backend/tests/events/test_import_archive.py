@@ -249,7 +249,7 @@ def test_reimport_respects_a_detection_the_analyst_rejected(db, author, sent_ema
         json={"close_reason": "Bot misread the coordinates"},
     )
     assert close_response.status_code == 200, close_response.text
-    assert close_response.json()["before_closed_status"] == STATUS_DRAFT
+    assert close_response.json()["version_no"] == 0
 
     second = _import(author, db, archive)
     assert _counts(second) == {"created": 0, "updated": 0, "skipped": 1, "failed": 0}
@@ -259,7 +259,7 @@ def test_reimport_respects_a_detection_the_analyst_rejected(db, author, sent_ema
     assert len(rows) == 1
     assert rows[0].id == detected.id
     assert rows[0].status == STATUS_CLOSED
-    assert rows[0].before_closed_status == STATUS_DRAFT
+    assert rows[0].version_no == 0
 
 
 def test_malformed_staged_zip_fails_in_the_worker(db, author, sent_emails):

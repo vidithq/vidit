@@ -267,9 +267,7 @@ def test_create_case_refuses_a_foreign_event_and_lands_nothing(db, owner, strang
 
 def test_create_case_refuses_an_ineligible_event_and_lands_nothing(db, owner):
     """A closed event is not eligible for a case: 409, and no half-filled shelf."""
-    closed = _make_event(
-        db, author=owner, status=STATUS_CLOSED, before_closed_status=STATUS_GEOLOCATED
-    )
+    closed = _make_event(db, author=owner, status=STATUS_CLOSED, version_no=1)
     good = _make_event(db, author=owner, occurred_date=date(2026, 5, 1))
 
     response = client.post(
@@ -528,25 +526,23 @@ def test_add_unknown_event_is_404(db, owner):
 
 
 @pytest.mark.parametrize(
-    ("status_value", "before_closed_status", "hidden", "deleted"),
+    ("status_value", "version_no", "hidden", "deleted"),
     [
-        (STATUS_CLOSED, STATUS_DRAFT, False, False),
-        (STATUS_CLOSED, STATUS_GEOLOCATED, False, False),
-        (STATUS_GEOLOCATED, None, True, False),
-        (STATUS_GEOLOCATED, None, False, True),
+        (STATUS_CLOSED, 0, False, False),
+        (STATUS_CLOSED, 1, False, False),
+        (STATUS_GEOLOCATED, 1, True, False),
+        (STATUS_GEOLOCATED, 1, False, True),
     ],
     ids=["rejected", "retracted", "withheld", "soft-deleted"],
 )
-def test_add_ineligible_event_is_409(
-    db, owner, status_value, before_closed_status, hidden, deleted
-):
+def test_add_ineligible_event_is_409(db, owner, status_value, version_no, hidden, deleted):
     """A case shows visible, worked rows: everything else is a 409 (event state, not permission)."""
     case = _make_case(db, owner=owner)
     event = _make_event(
         db,
         author=owner,
         status=status_value,
-        before_closed_status=before_closed_status,
+        version_no=version_no,
         hidden=hidden,
         deleted=deleted,
         occurred_date=date(2026, 5, 1),
@@ -580,7 +576,6 @@ def test_remove_works_on_an_event_that_became_ineligible(db, owner):
 
     event.status = STATUS_CLOSED
     event.closed_at = datetime.now(UTC)
-    event.before_closed_status = STATUS_GEOLOCATED
     db.commit()
 
     response = client.delete(
@@ -1277,7 +1272,7 @@ def test_mosaic_drops_a_withheld_or_closed_item(db, owner):
         author=owner,
         status=STATUS_CLOSED,
         occurred_date=date(2026, 3, 2),
-        before_closed_status=STATUS_GEOLOCATED,
+        version_no=1,
     )
     _add_media(db, closed, "closed.jpg")
     shown = _make_event(db, author=owner, occurred_date=date(2026, 3, 3))
@@ -1356,7 +1351,6 @@ def test_an_item_leaving_the_eligible_set_takes_its_tags_with_it(db, owner, make
 
     leaving.status = STATUS_CLOSED
     leaving.closed_at = datetime.now(UTC)
-    leaving.before_closed_status = STATUS_GEOLOCATED
     leaving.geolocated_at = None
     withheld.hidden_at = datetime.now(UTC)
     db.commit()
@@ -1439,9 +1433,7 @@ def test_bulk_add_by_ids_adds_and_counts_what_it_skips(db, owner):
     fresh = [_make_event(db, author=owner) for _ in range(2)]
     present = _make_event(db, author=owner)
     _add(db, case, present)
-    closed = _make_event(
-        db, author=owner, status=STATUS_CLOSED, before_closed_status=STATUS_GEOLOCATED
-    )
+    closed = _make_event(db, author=owner, status=STATUS_CLOSED, version_no=1)
 
     ids = [str(e.id) for e in (*fresh, present, closed)]
     response = _bulk(case, {"event_ids": [*ids, ids[0]]}, owner)
@@ -1478,7 +1470,7 @@ def test_bulk_add_by_match_shelves_the_callers_matching_events(db, owner, strang
     _titled(db, _make_event(db, author=owner), "Unrelated title")
     _titled(
         db,
-        _make_event(db, author=owner, status=STATUS_CLOSED, before_closed_status=STATUS_GEOLOCATED),
+        _make_event(db, author=owner, status=STATUS_CLOSED, version_no=1),
         f"{token} retracted",
     )
     _titled(db, _make_event(db, author=stranger), f"Their {token}")
@@ -1656,7 +1648,7 @@ def test_eligible_events_pages_the_set_the_count_counts(db, owner, stranger):
     ]
     _titled(
         db,
-        _make_event(db, author=owner, status=STATUS_CLOSED, before_closed_status=STATUS_GEOLOCATED),
+        _make_event(db, author=owner, status=STATUS_CLOSED, version_no=1),
         f"{token} retracted",
     )
     _titled(db, _make_event(db, author=stranger), f"Their {token}")

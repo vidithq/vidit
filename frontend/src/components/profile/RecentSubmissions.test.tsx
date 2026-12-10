@@ -24,7 +24,6 @@ function submission(id: string): RecentSubmission {
     id,
     title: `Strike ${id}`,
     status: "geolocated",
-    before_closed_status: null,
     geolocators: [],
     coords: { lat: 48.1, lng: 37.4 },
     occurred_date: "2026-03-15",

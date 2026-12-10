@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.errors import CodedError
 from app.models.conflict import Conflict
-from app.models.event import Event, EventVersion, VersionZero
+from app.models.event import Event, EventVersion
 from app.models.media import Media
 from app.models.site import SiteVersion
 from app.models.source import EventSource
@@ -257,21 +257,20 @@ def referenced_source_media(db: Session, event_id: uuid.UUID) -> list[dict[str, 
     return _source_files(_fragments(db, event_id, "sources"))
 
 
-def version_zero(db: Session, geo: Event) -> VersionZero | None:
-    """What the event's version 0 is, or ``None`` when its history has none.
+def has_version_zero(db: Session, geo: Event) -> bool:
+    """Whether the event's history includes version 0 (the draft it was published from, or the
+    draft row itself).
 
-    An unpublished row is version 0 itself. A published row has one when it was published
-    from a draft; a row created published, or published before the publish filed
-    version 0, starts at version 1.
+    A row created directly published, or published before publish filed version 0, starts at
+    version 1 and returns ``False``.
     """
-    if (
-        geo.version_no > 0
-        and not db.query(
+    if geo.version_no == 0:
+        return True
+    return bool(
+        db.query(
             exists().where(EventVersion.event_id == geo.id, EventVersion.version_no == 0)
         ).scalar()
-    ):
-        return None
-    return "draft"
+    )
 
 
 def _parent_column(model: type[EventVersion | SiteVersion]) -> Any:
