@@ -21,7 +21,7 @@ export default function manifest(): MetadataRoute.Manifest {
         sizes: "512x512",
         type: "image/png",
       },
-      // No `purpose: maskable`: the brand mark is transparent, so the launcher wallpaper would bleed through.
+      // No `purpose: maskable`: the icon sits on a dark rounded tile, so launchers would crop its corners.
     ],
   };
 }
