@@ -141,6 +141,7 @@ In addition to the shared startup variables, `api` uses the variables below. Obj
 | `CORS_ORIGIN_REGEX` | No | `^https?://localhost:\d+$` | Optional regex OR'd with `CORS_ORIGINS`. The shipped localhost default drops automatically on non-local databases. |
 | `TRUSTED_PROXY_HOPS` | No | `1` | Count of trusted reverse proxies appending to `X-Forwarded-For`. |
 | `CLIENT_IP_HEADER` | No | Empty | Single-value header overwritten by the edge proxy with the client IP (for example `X-Real-IP`); takes precedence over `TRUSTED_PROXY_HOPS` when set. |
+| `UVICORN_FORWARDED_ALLOW_IPS` | No | `*` (disabled when empty or when `TRUSTED_PROXY_HOPS=0` and unset) | Trusted reverse-proxy IP or CIDR passed to `uvicorn --forwarded-allow-ips` by `backend/entrypoint.sh` (for example `127.0.0.1` or the proxy subnet CIDR). Set empty to pass `--no-proxy-headers`. |
 | `RATE_LIMIT_ENABLED` | No | `true` | Enables per-endpoint rate limits. |
 | `FRONTEND_URL` | Yes (production) | `http://localhost:3000` | Public frontend origin with no trailing slash, used in outbound email links. |
 | `PASSWORD_RESET_TOKEN_MINUTES` | No | `15` | Lifetime of password-reset links in minutes. |
