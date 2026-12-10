@@ -32,7 +32,7 @@ DAILY_MINT_LIMIT = 5
 
 
 class SponsoredInviteError(CodedError):
-    code: str = "sponsored_invite_error"
+    code: str
     status_code = 400
 
 

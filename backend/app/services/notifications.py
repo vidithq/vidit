@@ -375,29 +375,6 @@ def list_feed(
     )
 
 
-def _newest_rows(
-    db: Session, *, user: User, kind: NotificationKind, rows: list[Notification], by: tuple
-) -> set[uuid.UUID]:
-    """The ids of ``user``'s newest ``kind`` row per key ``by``, over the whole feed, for the
-    events ``rows`` name. Only the newest row of a key answers: an older one stands for a request
-    already answered."""
-    event_ids = {r.event_id for r in rows if r.kind == kind and r.event_id}
-    if not event_ids:
-        return set()
-    return set(
-        db.scalars(
-            select(Notification.id)
-            .where(
-                Notification.user_id == user.id,
-                Notification.kind == kind,
-                Notification.event_id.in_(event_ids),
-            )
-            .order_by(*by, Notification.created_at.desc(), Notification.id.desc())
-            .distinct(*by)
-        )
-    )
-
-
 # An approval request's key in the feed: the event and the requester. There is one open request
 # per requester, target and event.
 RequestKey = tuple[uuid.UUID, uuid.UUID]
@@ -412,6 +389,7 @@ def answered_approval_requests(
     received = [r for r in rows if r.kind == "approval_request_received" and r.event_id]
     if not received:
         return {}
+    event_ids = {r.event_id for r in received}
     latest: dict[RequestKey, ApprovalRequestStatus] = {}
     for event_id, requester_id, status in db.execute(
         select(
@@ -421,17 +399,27 @@ def answered_approval_requests(
         )
         .where(
             ApprovalRequest.target_user_id == user.id,
-            ApprovalRequest.event_id.in_({r.event_id for r in received}),
+            ApprovalRequest.event_id.in_(event_ids),
         )
         .order_by(ApprovalRequest.created_at, ApprovalRequest.id)
     ).tuples():
         latest[(event_id, requester_id)] = status
-    newest = _newest_rows(
-        db,
-        user=user,
-        kind="approval_request_received",
-        rows=received,
-        by=(Notification.event_id, Notification.actor_id),
+    newest = set(
+        db.scalars(
+            select(Notification.id)
+            .where(
+                Notification.user_id == user.id,
+                Notification.kind == "approval_request_received",
+                Notification.event_id.in_(event_ids),
+            )
+            .order_by(
+                Notification.event_id,
+                Notification.actor_id,
+                Notification.created_at.desc(),
+                Notification.id.desc(),
+            )
+            .distinct(Notification.event_id, Notification.actor_id)
+        )
     )
     answered: dict[uuid.UUID, ApprovalRequestOutcome] = {}
     for r in received:

@@ -40,8 +40,8 @@ def test_case_model_indexes_match_migration():
 
     assert {
         "ix_cases_owner_created_at",
-        "ix_cases_osa_id",
         "uq_cases_owner_osa_id",
         "ix_cases_search_fts",
     } <= case_indexes
+    assert "ix_cases_osa_id" not in case_indexes
     assert "ix_case_sources_source_id" in case_source_indexes

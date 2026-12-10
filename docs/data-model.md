@@ -58,7 +58,7 @@ flowchart LR
   leave["`**DELETE /events/{id}/geolocators/{username}**
   the owner removes a co-geolocator, or one leaves: the row turns departed, and the analyst never approves the row`"]:::spec
   reports[("`**content_reports**
-  any viewer, signed in or not; a row names an event, a case or a site`")]:::store
+  any viewer, signed in or not; a row names an event, a case, a site or a source`")]:::store
   shelve["`**PUT /cases/{id}/events/{event_id}**
   a credited analyst puts the row on one of their named shelves`"]:::spec
   shelves[("`**cases** + **case_events**
@@ -91,7 +91,7 @@ flowchart LR
 ```
 
 
-The two entries on the left show how a row is born: a direct publish (`POST /events`) enters through the [API](api.md), and a machine detection enters through the [ingest engine](ingestion.md). The three statuses and their invariants live on `events` ([`models/event.py`](../backend/app/models/event.py)). Two writes move or correct a row (`publish_version` and `close`), plus batch publish. A detection sits at version 0: `publish_version` publishes a detection (filing version 0) and files each superseded snapshot on later edits. `sources`, `source_links`, and `media` store the evidence the row rests on under the [evidence floor](api.md#evidence-floor). The tables on the right track collaboration and curation: `event_geolocators` records shared credit, `event_detections` stores machine-import provenance, `event_versions` holds superseded snapshots, `event_approvals` and `approval_requests` track analyst peer review, `content_reports` holds viewer reports, and `cases` with `case_events` and `case_sources` hold curated dossiers.
+The two entries on the left show how a row is born: a direct publish (`POST /events`) enters through the [API](api.md), and a machine detection enters through the [ingest engine](ingestion.md). The three statuses and their invariants live on `events` ([`models/event.py`](../backend/app/models/event.py)). Two writes move or correct a row (`publish_version` and `close`). A detection sits at version 0: `publish_version` publishes a detection (filing version 0) and files each superseded snapshot on later edits. `sources`, `source_links`, and `media` store the evidence the row rests on under the [evidence floor](api.md#evidence-floor). The tables on the right track collaboration and curation: `event_geolocators` records shared credit, `event_detections` stores machine-import provenance, `event_versions` holds superseded snapshots, `event_approvals` and `approval_requests` track analyst peer review, `content_reports` holds viewer reports, and `cases` with `case_events` and `case_sources` hold curated dossiers.
 
 
 ## Schema overview
@@ -120,7 +120,7 @@ erDiagram
         UUID id PK
         UUID actor_id FK "nullable, the acting account"
         TEXT action
-        JSON target "nullable, NULL for an action on one's own account"
+        JSONB target "nullable, NULL for an action on one's own account"
         TIMESTAMPTZ created_at
     }
 
@@ -343,13 +343,12 @@ erDiagram
     conflicts {
         UUID id PK
         VARCHAR name "UNIQUE"
-        VARCHAR wikidata_id "nullable, UNIQUE, sync/seed natural key"
+        VARCHAR wikidata_id "nullable, UNIQUE, sync natural key"
         INT start_year "nullable"
-        INT end_year "nullable"
         BOOLEAN is_ongoing
         TIMESTAMPTZ last_seen_at "nullable, last sync sighting"
         VARCHAR tier "nullable, major | minor | conflict"
-        VARCHAR origin "sync | seed | manual"
+        VARCHAR origin "sync | manual"
         TIMESTAMPTZ created_at
     }
 
@@ -418,9 +417,8 @@ erDiagram
     }
 
     event_site_links {
-        UUID id PK
-        UUID event_id FK
-        UUID site_id FK
+        UUID event_id PK,FK
+        UUID site_id PK,FK
         VARCHAR effect
         TIMESTAMPTZ linked_at
     }
@@ -501,6 +499,22 @@ erDiagram
         TIMESTAMPTZ finished_at "nullable"
     }
 
+    assist_runs {
+        UUID id PK
+        UUID user_id FK
+        VARCHAR mode "geolocate | prove"
+        VARCHAR status "queued | running | succeeded | failed | cancelled"
+        VARCHAR outcome "nullable, place | area | none"
+        VARCHAR source_kind "link | osa | source"
+        UUID source_id FK "nullable, SET NULL"
+        UUID published_event_id FK "nullable, SET NULL"
+        JSONB search_area "nullable"
+        JSONB result_summary "nullable"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ started_at "nullable"
+        TIMESTAMPTZ finished_at "nullable"
+    }
+
     users |o--o{ invite_codes : "used_by_id"
     users |o--o{ invite_codes : "created_by_id"
     invite_codes ||--o{ pending_registrations : "invite_code_id"
@@ -529,10 +543,10 @@ erDiagram
     users ||--o{ event_geolocators : "user_id"
     events ||--o| event_detections : "event_id"
     events ||--o{ event_approvals : "event_id"
-    users |o--o{ event_approvals : "reviewer_id"
+    users ||--o{ event_approvals : "reviewer_id"
     events ||--o{ approval_requests : "event_id"
     users ||--o{ approval_requests : "requester_id"
-    users |o--o{ approval_requests : "target_user_id"
+    users ||--o{ approval_requests : "target_user_id"
     events ||--o{ event_versions : "event_id"
     users |o--o{ event_versions : "edited_by_id"
     users |o--o{ event_versions : "redacted_by_id"
@@ -560,11 +574,14 @@ erDiagram
     users ||--o{ notifications : "user_id"
     users |o--o{ notifications : "actor_id"
     events |o--o{ notifications : "event_id"
-    notifications ||--o{ notification_deliveries : "notification_id"
+    notifications |o--o| notification_deliveries : "notification_id"
     users ||--o| user_preferences : "user_id"
     event_approvals |o--o{ notifications : "approval_id"
     sources |o--o{ notifications : "source_id"
     users ||--o{ archive_import_jobs : "owner_id"
+    users ||--o{ assist_runs : "user_id"
+    sources |o--o{ assist_runs : "source_id"
+    events |o--o{ assist_runs : "published_event_id"
 ```
 
 ---
@@ -579,7 +596,7 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 
 - **Single-parent and single-target CHECKs:** `media` enforces `ck_media_one_parent` (`num_nonnulls(source_id, event_id) = 1`) so every stored file belongs either to a source or to an event proof body. `content_reports` enforces `ck_content_reports_one_target` (`num_nonnulls(event_id, case_id, site_id, source_id) <= 1`); allowing zero targets lets `ON DELETE SET NULL` preserve a report row after its target is hard-deleted, while API routes always set exactly one target on insert. `sources` enforces `ck_sources_version_no_nonnegative` (`version_no >= 0`) and `ck_sources_head_fields` (`head_id IS NULL OR (site_id IS NULL AND osa_id IS NULL)`) so a superseded version is never a site source or the target of an OSA import.
 - **Event lifecycle CHECKs:** `events` enforces status and origin integrity at the database level: `ck_events_status_valid`, `ck_events_origin_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, `ck_events_version_published` (`version_no = 0` iff `COALESCE(before_closed_status, status) = 'draft'`), and `ck_events_before_closed_status`.
-- **Unique partial indexes:**
+- **Unique and partial unique indexes:**
   - `uq_events_owner_osa_id` and `uq_cases_owner_osa_id` on `(owner_id, osa_id) WHERE osa_id IS NOT NULL` keep OSA identifiers unique per owner while allowing multiple analysts to import independent copies of the same OSA record.
   - `uq_event_approvals_analyst` on `(event_id, version_no, reviewer_id)` allows at most one approval per analyst and version.
   - `uq_approval_requests_open` enforces at most one `open` approval request per `(event_id, target_user_id, requester_id)` without blocking re-requests after resolution.
@@ -588,7 +605,7 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 - **Expression and full-text indexes coupled to query code:**
   - `ix_events_timeline_at_id` (partial expression index on `(feed_at, id)` for visible non-closed events) must match `models/event.py::feed_at` verbatim so PostgreSQL uses the index for `GET /feed`.
   - `ix_content_reports_queue` on `((resolved_at IS NOT NULL), created_at DESC, id DESC)` must match the admin moderation queue `ORDER BY`.
-  - GIN full-text indexes on `users`, `cases`, `events`, and `sources` (`ix_sources_search_fts`) use `to_tsvector('simple_unaccent', ...)` expressions that must match [`services/search.py`](../backend/app/services/search.py) verbatim.
+  - GIN full-text indexes on `users` (`ix_users_search_fts`), `cases` (`ix_cases_search_fts`), `events` (`ix_events_search_fts`), and `sources` (`ix_sources_search_fts`) use `to_tsvector('simple_unaccent', ...)` expressions that must match [`services/search.py`](../backend/app/services/search.py) verbatim.
 - **Single-owner sources, citations, orphan safety, and singletons:** Non-site `sources` rows have one `owner_id` and can be unlinked or linked by `event_sources` and `case_sources`. Every live, unhidden non-site head owned by a live account is publicly readable and attachable, whether at `version_no = 0` (draft) or `version_no >= 1`. Attaching a source to an event or a case cites that row, whoever owns it. Only the owner changes a source's content: an event write that changes another analyst's source answers `403 not_authorized` (`services/events/sources.py::_action_for`), and an OSA import writes only sources the importer owns, whoever else cites them (`services/osa/importing.py::_lock_reusable_sources`). Both X ingestion and OSA import reuse matching caller-owned live heads through `services/source_match.py::match_owner_source` ([same-owner source deduplication](ingestion.md#same-owner-source-deduplication)). A form that edits a source its event owner owns writes that row ([Source versioning](#source-versioning)). `POST /sources/{id}/duplicate` creates a `v1` row the caller owns from the content of one version of another analyst's source, with `duplicated_from_source_id` set to that source's head and `media` cloned onto the same `storage_url`. Detaching a source in an event form or deleting a case leaves the source intact unless the event form explicitly passes `replaces_draft_source_id` when swapping an unused `v0` draft source for a cited match. `services/events/sources.py::delete_orphan_sources` deletes unused owner heads during detection re-import (`draft_only=True`, deleting only replaced `version_no = 0` heads with no remaining event or case citations), during an event write that names `replaces_draft_source_id` (`draft_only=True`, deleting only the replaced unhidden `version_no = 0` head when nothing else cites it), during owner event close with `delete_source_ids` (`exclude_event_id=event.id`, deleting only named caller-owned non-site heads cited only by the closed event with no other event or case citations across any version, omitting withheld sources for non-admins), and during admin hard-delete of an event (`keep_sources=False`, deleting unused heads owned by the event owner after handing over other analysts' case citations). It never removes a superseded version without its head. `bot_catch_up_cursor` enforces a single-row table via `ck_bot_catch_up_cursor_single_row` (`id = 1`). `follows` enforces `ck_follows_no_self_follow` (`follower_id <> followed_id`).
 
 ---
@@ -615,7 +632,7 @@ Soft-delete (`deleted_at`) and moderation takedown (`hidden_at`) are distinct re
 - **Erasure handovers:** Hard-deleting a user hands live co-geolocated events to the earliest live co-geolocator (`hand_over_owned_events`), and deletes every non-site source the user owns once each other analyst who cites one holds their own duplicate (`services/sources.py::delete_heads`).
 - **Withheld sources:** A reader who is not an admin receives no content of a withheld source through any read that embeds it: the event detail and the event write responses, the detection queue, event version snapshots, card thumbnails and case cover tiles, case tags, and OSA exports leave it out (`services/events/sources.py::shown_event_sources`). Each snapshot entry names the head of its source in `source_id`, which no read returns, and a version read leaves out each entry whose head is withheld. An entry with no `source_id`, or whose head no longer exists, is left out when it shares a stored file or a link URL with a withheld source.
 - **Events that a withheld source holds up:** `services/moderation.py::move_takedown` withholds each `geolocated` event that a source it withholds leaves below the publish floor for readers (`check_publish_floor` over the sources that are not withheld), through the same takedown and audit row as a moderator's, with the source in the audit row's `target.source_id`. When the source is restored, each event whose latest `event_hidden` audit row names a source and that meets the floor again is restored. An event whose latest `event_hidden` row names no source, because a moderator withheld it before or after the source, stays withheld. Withholding a source creates no duplicate and no version.
-- **Deferred case erasure:** Deleting a case with an open content report sets `cases.deleted_at` until the last open report resolves, at which point `services/reports.py::resolve_report` completes erasure.
+- **Deferred case erasure:** Deleting a case with an open content report sets `cases.deleted_at` until the last open report resolves, at which point `services/moderation.py::resolve_report` completes erasure.
 
 ### Event and site versioning
 
@@ -644,7 +661,7 @@ A non-site source is one row, the head. The head holds the source's identity (`i
 
 ### PostGIS geometry invariants
 
-Coordinates and site contours use PostGIS `GEOMETRY` columns (`POINT` SRID 4326 for `events.coords` and `sources.capture_position`; `POLYGON` SRID 4326 for `site_contours.zone`) backed by GIST indexes rather than separate `lat`/`lng` float columns. PostGIS enables native bounding-box filtering, proximity sorting, and polygon overlap queries directly through GeoAlchemy2. Every coordinate passes `validate_coordinates`, and every site polygon must be closed, valid, non-self-intersecting, under 180 degrees wide, and at most 1,000 km² on the spheroid.
+Coordinates and site contours use PostGIS `GEOMETRY` columns (`POINT` SRID 4326 for `events.coords` and `sources.capture_position`; `POLYGON` SRID 4326 for `site_contours.zone`) with GIST indexes on `events.coords` and `site_contours.zone` rather than separate `lat`/`lng` float columns. PostGIS enables native bounding-box filtering, proximity sorting, and polygon overlap queries directly through GeoAlchemy2. Every coordinate passes `validate_coordinates`, and every site polygon must be closed, valid, non-self-intersecting, under 180 degrees wide, and at most 1,000 km² on the spheroid.
 
 ### OSA 0.5.0 lossless extensions
 

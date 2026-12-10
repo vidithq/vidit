@@ -26,9 +26,8 @@ def conflicts_pair(db):
         name=f"ended-{suffix}",
         wikidata_id=f"Q9{suffix[:6]}2",
         start_year=1990,
-        end_year=1995,
         is_ongoing=False,
-        origin="seed",
+        origin="manual",
     )
     db.add_all([ongoing, ended])
     db.commit()
@@ -47,7 +46,6 @@ def test_list_conflicts_returns_full_referential(conflicts_pair):
     assert str(ended.id) in by_id
     row = by_id[str(ended.id)]
     assert row["start_year"] == 1990
-    assert row["end_year"] == 1995
     assert row["is_ongoing"] is False
     assert row["tier"] is None  # never synced, tier unknown
 

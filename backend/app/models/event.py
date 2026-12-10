@@ -271,7 +271,6 @@ class Event(Base):
         literal_check("origin", EventOrigin, "ck_events_origin_valid"),
         Index("ix_events_status_created_at", "status", "created_at"),
         Index("ix_events_owner_created", "owner_id", text("created_at DESC")),
-        Index("ix_events_created_at", "created_at"),
         Index("ix_events_created_at_id", "created_at", "id"),
         Index("ix_events_live", "created_at", postgresql_where=text("deleted_at IS NULL")),
         Index("ix_events_occurred_date", "occurred_date"),
@@ -282,7 +281,14 @@ class Event(Base):
             unique=True,
             postgresql_where=text("osa_id IS NOT NULL"),
         ),
-        Index("ix_events_osa_id", "osa_id"),
+        Index(
+            "ix_events_search_fts",
+            text(
+                "to_tsvector('simple_unaccent'::regconfig,"
+                " COALESCE(title, ''::character varying)::text)"
+            ),
+            postgresql_using="gin",
+        ),
     )
 
 

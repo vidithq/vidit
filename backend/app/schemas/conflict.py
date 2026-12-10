@@ -13,7 +13,6 @@ class ConflictRead(BaseModel):
     name: str
     wikidata_id: str | None
     start_year: int | None
-    end_year: int | None
     tier: ConflictTier | None
     is_ongoing: bool
 

@@ -229,7 +229,6 @@ class S3Storage:
         self,
         bucket: str,
         region: str,
-        cloudfront_domain: str = "",
         aws_access_key_id: str = "",
         aws_secret_access_key: str = "",
         *,
@@ -246,7 +245,7 @@ class S3Storage:
         self.region = region
         self.endpoint_url = endpoint_url.strip().rstrip("/")
         self.staging_bucket = staging_bucket.strip() or bucket
-        self.media_public_host = (media_public_host or cloudfront_domain).strip().lower()
+        self.media_public_host = media_public_host.strip().lower()
         self.media_legacy_hosts = tuple(h.strip().lower() for h in media_legacy_hosts if h.strip())
         client_kwargs: dict[str, str] = {"region_name": region}
         if self.endpoint_url:
@@ -753,8 +752,7 @@ def read_stored_bytes(key: str) -> bytes:
 def detected_media_key(content_type: str) -> str:
     """S3 key for a machine detection's media, under ``detected/`` to separate it from ``uploads/``.
 
-    It names no event: the detections of one post cite one stored object. A bot-opened request
-    stores footage under ``uploads/`` like a manual one."""
+    It names no event: the detections of one post cite one stored object."""
     return f"detected/{uuid4()}{safe_storage_extension(content_type)}"
 
 

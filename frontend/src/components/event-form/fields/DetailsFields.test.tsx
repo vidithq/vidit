@@ -49,28 +49,22 @@ describe("DetailsFields", () => {
   });
 
   it("renders a clean read-only Origin row with a non-clickable badge for imported drafts", () => {
-    render(
-      <DetailsFields
-        {...baseProps}
-        origin="x_bot"
-        originUrl="https://x.com/analyst/status/1"
-      />
-    );
+    render(<DetailsFields {...baseProps} origin="x_bot" />);
     expect(screen.getByText("Origin")).toBeInTheDocument();
     expect(screen.getByText("Bot")).toHaveTextContent("X Bot");
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByText(/provenance, can't change/)).toBeNull();
   });
 
-  it("renders a read-only origin pill when origin is non-manual with no origin URL", () => {
-    render(<DetailsFields {...baseProps} origin="azimut" originUrl={null} />);
+  it("renders a read-only origin pill when origin is non-manual", () => {
+    render(<DetailsFields {...baseProps} origin="azimut" />);
     expect(screen.getByText("Origin")).toBeInTheDocument();
     expect(screen.getByText("Azimut")).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("renders no origin field for a manual event with no provenance URL", () => {
-    render(<DetailsFields {...baseProps} origin="manual" originUrl={null} />);
+  it("renders no origin field for a manual event", () => {
+    render(<DetailsFields {...baseProps} origin="manual" />);
     expect(screen.queryByText("Origin")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
   });

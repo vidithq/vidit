@@ -18,7 +18,6 @@ def dev_media(monkeypatch):
     """The local-storage dev shape: no CDN, so any https image passes."""
     monkeypatch.setattr(settings, "media_public_host", "")
     monkeypatch.setattr(settings, "media_legacy_hosts", "")
-    monkeypatch.setattr(settings, "cloudfront_domain", "")
     monkeypatch.setattr(settings, "s3_endpoint_url", "")
     monkeypatch.setattr(settings, "storage_backend", "local")
 
@@ -140,7 +139,7 @@ def _tags(html: str) -> list[tuple[str, dict[str, str | None]]]:
     ],
 )
 def test_xss_payloads_leave_only_allowlisted_markup(payload, monkeypatch):
-    monkeypatch.setattr(settings, "cloudfront_domain", "cdn.example.com")
+    monkeypatch.setattr(settings, "media_public_host", "cdn.example.com")
     tags = _tags(sanitize_html(payload))
     for tag, attrs in tags:
         assert tag in _ALLOWED, tag
@@ -208,7 +207,7 @@ def test_http_image_dropped_https_only(dev_media):
 
 
 def test_image_off_cdn_dropped_when_cdn_configured(monkeypatch):
-    monkeypatch.setattr(settings, "cloudfront_domain", "cdn.example.com")
+    monkeypatch.setattr(settings, "media_public_host", "cdn.example.com")
     html = '<img src="https://cdn.example.com/a.png"><img src="https://other.example/a.png">'
     assert sanitize_html(html) == '<img src="https://cdn.example.com/a.png">'
 
@@ -229,7 +228,6 @@ def test_local_storage_url_passes_in_dev(dev_media):
 def test_image_src_pinned_to_s3_bucket_when_no_cdn(monkeypatch):
     monkeypatch.setattr(settings, "media_public_host", "")
     monkeypatch.setattr(settings, "media_legacy_hosts", "")
-    monkeypatch.setattr(settings, "cloudfront_domain", "")
     monkeypatch.setattr(settings, "s3_endpoint_url", "")
     monkeypatch.setattr(settings, "storage_backend", "s3")
     monkeypatch.setattr(settings, "s3_bucket", "example-bucket")
@@ -241,13 +239,11 @@ def test_image_src_pinned_to_s3_bucket_when_no_cdn(monkeypatch):
 
 def test_image_src_accepts_media_public_host_and_legacy_hosts(monkeypatch):
     monkeypatch.setattr(settings, "media_public_host", "media.example.com")
-    monkeypatch.setattr(settings, "cloudfront_domain", "replaced.example.com")
     monkeypatch.setattr(settings, "media_legacy_hosts", "old-a.example.com, old-b.example.com")
     html = (
         '<img src="https://media.example.com/proof/a.png">'
         '<img src="https://old-a.example.com/proof/b.png">'
         '<img src="https://old-b.example.com/proof/c.png">'
-        '<img src="https://replaced.example.com/proof/d.png">'
         '<img src="https://attacker.example/pixel.gif">'
     )
     assert sanitize_html(html) == (
@@ -259,7 +255,6 @@ def test_image_src_accepts_media_public_host_and_legacy_hosts(monkeypatch):
 
 def test_image_src_pinned_to_custom_s3_endpoint_bucket(monkeypatch):
     monkeypatch.setattr(settings, "media_public_host", "")
-    monkeypatch.setattr(settings, "cloudfront_domain", "")
     monkeypatch.setattr(settings, "media_legacy_hosts", "legacy.example.com")
     monkeypatch.setattr(settings, "storage_backend", "s3")
     monkeypatch.setattr(settings, "s3_bucket", "vidit-media")
@@ -399,7 +394,7 @@ def test_from_text_appends_images_and_stays_canonical(dev_media):
 
 
 def test_from_text_keeps_minted_srcs_off_the_media_host(monkeypatch):
-    monkeypatch.setattr(settings, "cloudfront_domain", "cdn.example.com")
+    monkeypatch.setattr(settings, "media_public_host", "cdn.example.com")
     out = html_from_text("a", image_srcs=["https://bucket.example/p.png?x=1&y=2"])
     assert out == '<p>a</p><img src="https://bucket.example/p.png?x=1&amp;y=2">'
     assert extract_image_srcs(out) == ["https://bucket.example/p.png?x=1&y=2"]

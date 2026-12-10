@@ -18,7 +18,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session, aliased, joinedload
 
 from app.config import settings
@@ -191,11 +191,10 @@ def list_open(db: Session, *, geo: Event, viewer: User) -> list[ApprovalRequest]
 
 
 def _sent(
-    geo: Event, requester: User, to: ColumnElement[bool], *, declined: bool = False
+    geo: Event, requester: User, target_id: Any, *, declined: bool = False
 ) -> ColumnElement[bool]:
-    """``requester`` holds an open request about ``geo`` to the target ``to`` matches, or with
-    ``declined``, that target declined one within :data:`DECLINE_COOLDOWN`. ``to`` compares a
-    target column with a value, or with the correlated row in scope."""
+    """``requester`` holds an open request about ``geo`` to ``target_id``, or with
+    ``declined``, that target declined one within :data:`DECLINE_COOLDOWN`."""
     state = (
         and_(
             ApprovalRequest.status == "declined",
@@ -208,7 +207,7 @@ def _sent(
         ApprovalRequest.event_id == geo.id,
         ApprovalRequest.requester_id == requester.id,
         state,
-        to,
+        ApprovalRequest.target_user_id == target_id,
     )
 
 
@@ -217,8 +216,8 @@ def _eligible_analysts(db: Session, *, geo: Event, requester: User, q: str) -> l
         User.is_live,
         User.id.not_in(ever_credited_ids(geo.id)),
         User.id.not_in(approved_reviewer_ids(geo)),
-        ~_sent(geo, requester, ApprovalRequest.target_user_id == User.id),
-        ~_sent(geo, requester, ApprovalRequest.target_user_id == User.id, declined=True),
+        ~_sent(geo, requester, User.id),
+        ~_sent(geo, requester, User.id, declined=True),
         _suggested_analyst(requester.id, q),
     )
     if q:
@@ -292,26 +291,6 @@ def _check_daily_cap(db: Session, *, requester: User) -> None:
         )
 
 
-def _check_standing(
-    db: Session,
-    *,
-    geo: Event,
-    requester: User,
-    audience: Select[Any] | None,
-    reviewed: Select[Any],
-    to: ColumnElement[bool],
-) -> None:
-    """Standing refusals in order: audience, already reviewed, open request, decline cooldown."""
-    if audience is not None and not db.scalar(audience):
-        raise RequestsNotAcceptedError(REFUSAL_MESSAGE)
-    if db.scalar(select(exists(reviewed))):
-        raise AlreadyApprovedError("This analyst already reviewed the live version")
-    if db.scalar(select(_sent(geo, requester, to))):
-        raise AlreadyRequestedError("You already asked this analyst to approve this event")
-    if db.scalar(select(_sent(geo, requester, to, declined=True))):
-        raise RecentlyDeclinedError(_DECLINED_MESSAGE)
-
-
 def _check_analyst_target(
     db: Session, *, geo: Event, requester: User, username: str, check_audience: bool = True
 ) -> User:
@@ -322,20 +301,18 @@ def _check_analyst_target(
         raise TargetIsGeolocatorError(
             "A geolocator of this event, current or former, cannot review it"
         )
-    _check_standing(
-        db,
-        geo=geo,
-        requester=requester,
-        audience=(
-            select(accepts_requests_from(requester.id))
-            .select_from(User)
-            .where(User.id == target.id)
-            if check_audience
-            else None
-        ),
-        reviewed=approved_reviewer_ids(geo).where(EventApproval.reviewer_id == target.id),
-        to=ApprovalRequest.target_user_id == target.id,
-    )
+    if check_audience and not db.scalar(
+        select(accepts_requests_from(requester.id)).select_from(User).where(User.id == target.id)
+    ):
+        raise RequestsNotAcceptedError(REFUSAL_MESSAGE)
+    if db.scalar(
+        select(exists(approved_reviewer_ids(geo).where(EventApproval.reviewer_id == target.id)))
+    ):
+        raise AlreadyApprovedError("This analyst already reviewed the live version")
+    if db.scalar(select(_sent(geo, requester, target.id))):
+        raise AlreadyRequestedError("You already asked this analyst to approve this event")
+    if db.scalar(select(_sent(geo, requester, target.id, declined=True))):
+        raise RecentlyDeclinedError(_DECLINED_MESSAGE)
     return target
 
 

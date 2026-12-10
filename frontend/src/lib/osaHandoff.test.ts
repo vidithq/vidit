@@ -22,7 +22,6 @@ const CONFLICT: Conflict = {
   id: "c1",
   name: "Russo-Ukrainian war",
   start_year: 2014,
-  end_year: null,
   is_ongoing: true,
   tier: "major",
   wikidata_id: "Q110999040",

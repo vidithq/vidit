@@ -1,13 +1,9 @@
-import { ExternalLink, FileJson } from "lucide-react";
+import { FileJson } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { AzimutGlyph, XGlyph } from "@/components/ui/BrandGlyphs";
-import { OutboundLink } from "@/components/ui/OutboundLink";
 import { Pill } from "@/components/ui/Pill";
-import { TEXT_LINK } from "@/components/ui/styles";
-import { cn } from "@/lib/cn";
 import { EVENT_ORIGIN_LABELS } from "@/lib/eventMeta";
-import { safeHostname } from "@/lib/format";
 import type { EventOrigin } from "@/types";
 
 function originIcon(origin: EventOrigin | null): ReactNode {
@@ -55,42 +51,16 @@ export function OriginInline({ origin }: { origin: EventOrigin }) {
 }
 
 /**
- * The origin of an imported event: logo plus label as a neutral, non-clickable pill. Renders as
- * an outbound link only when a URL is passed without an imported origin (such as a bot-opened
- * request). Returns null for manual or unknown entries without a URL.
+ * The origin of an imported event: logo plus label as a neutral, non-clickable pill. Returns null
+ * for manual or unknown entries.
  */
-export function OriginBadge({
-  origin,
-  url,
-  className,
-}: {
-  origin: EventOrigin | null;
-  url?: string | null;
-  className?: string;
-}) {
+export function OriginBadge({ origin }: { origin: EventOrigin | null }) {
   const effectiveOrigin = origin && origin !== "manual" ? origin : null;
-  if (!effectiveOrigin && !url) return null;
-
-  if (effectiveOrigin) {
-    return (
-      <Pill tone="neutral" icon={originIcon(effectiveOrigin)}>
-        {originLabel(effectiveOrigin)}
-      </Pill>
-    );
-  }
+  if (!effectiveOrigin) return null;
 
   return (
-    <OutboundLink
-      href={url!}
-      title={url!}
-      className={cn(
-        TEXT_LINK,
-        "relative z-20 inline-flex min-w-0 items-center gap-1.5 font-medium",
-        className,
-      )}
-    >
-      <span className="truncate">{safeHostname(url!)}</span>
-      <ExternalLink size={12} className="shrink-0 opacity-70" aria-hidden />
-    </OutboundLink>
+    <Pill tone="neutral" icon={originIcon(effectiveOrigin)}>
+      {originLabel(effectiveOrigin)}
+    </Pill>
   );
 }

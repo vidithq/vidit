@@ -380,7 +380,6 @@ function eventFormSlots(
             eventTime={form.fields.eventTime}
             setEventTime={form.set("eventTime")}
             origin={row?.origin}
-            originUrl={row?.origin_url}
             taxonomy={form.taxonomy}
             selectedTagIds={form.fields.tagIds}
             setSelectedTagIds={form.set("tagIds")}

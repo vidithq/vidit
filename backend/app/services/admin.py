@@ -6,13 +6,12 @@ import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.cache import points_cache
 from app.errors import EventNotFoundError
-from app.models.approval import EventApproval
 from app.models.audit_log import (
     ACTION_DETECTED_EVENTS_PURGED,
     ACTION_EVENT_HARD_DELETED,
@@ -390,7 +389,6 @@ def hard_delete_user(
         "media_count": len(objects),
     }
 
-    db.execute(delete(EventApproval).where(EventApproval.reviewer_id == user.id))
     db.delete(user)
     db.flush()
 

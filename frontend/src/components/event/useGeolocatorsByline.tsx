@@ -237,7 +237,7 @@ export function GeolocatorsByline({
 }
 
 /**
- * A form that publishes (the submit form, a request's or a detection's publish form): the
+ * A form that publishes (the submit form or a draft's publish form): the
  * reader's byline, since the reader owns the event once it is published, and the co-geolocators
  * they pick, faded until the publish invites them. Nothing is sent from the byline: `invitees`
  * are the picked usernames, which only the publish posts.
@@ -290,7 +290,7 @@ export function useDraftGeolocatorsByline(resetKey?: string): {
             onAdd={add}
             onClearError={() => setError(null)}
             error={error}
-            note={`Invited when you publish the geolocation, credited once they accept. Publishing or editing a request invites no one. ${GEOLOCATOR_CAP_MESSAGE}`}
+            note={`Invited when you publish the geolocation, credited once they accept. ${GEOLOCATOR_CAP_MESSAGE}`}
           />
         }
       />
