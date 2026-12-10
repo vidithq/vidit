@@ -35,8 +35,8 @@ class Settings(BaseSettings):
     aws_secret_access_key: str = ""
     local_storage_dir: str = ".local-storage"
     max_image_size: int = 10 * 1024 * 1024  # 10 MB
-    # 95 MiB, not 100: a max-size video plus multipart overhead must stay under
-    # Cloudflare's free-plan 100 MB request cap.
+    # 95 MiB, not 100: a max-size video plus multipart overhead stays under a
+    # 100 MB reverse-proxy or CDN request body cap.
     max_video_size: int = 95 * 1024 * 1024
     # Per-event cap on inline proof images displayed in a proof body.
     max_proof_images_per_event: int = 10
