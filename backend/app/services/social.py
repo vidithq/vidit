@@ -19,7 +19,6 @@ from app.services.event_filters import (
     EventFilters,
     date_histogram,
     live_detections,
-    open_requests,
     published_credited_to,
     published_events,
 )
@@ -97,12 +96,11 @@ def _feed_rows(
         followed = select(Follow.followed_id).where(Follow.follower_id == user_id)
         legs = or_(
             published_credited_to(followed),
-            and_(open_requests(), Event.owner_id.in_(followed)),
             and_(live_detections(), Event.owner_id.in_(followed)),
         )
     else:
-        legs = or_(published_events(), open_requests(), live_detections())
-    return filters.apply(db.query(*columns).filter(legs), view=None)
+        legs = or_(published_events(), live_detections())
+    return filters.apply(db.query(*columns).filter(legs), catalog=False)
 
 
 def get_feed(
@@ -116,10 +114,9 @@ def get_feed(
 ) -> list[Row[tuple[Event, datetime]]]:
     """One window of the feed, over-fetched by one row for ``pagination.paged``.
 
-    An open request's owner is its requester: ownership moves only when a request is
-    geolocated. A detection's owner is the analyst whose post was imported. ``feed_at DESC, id
-    DESC`` is a total order over the three kinds, so a keyset walk neither repeats nor skips a
-    row.
+    A detection's owner is the analyst whose post was imported. ``feed_at DESC, id DESC`` is a
+    total order over published geolocations and detections, so a keyset walk neither repeats nor
+    skips a row.
     """
     key = feed_at()
     query = _feed_rows(

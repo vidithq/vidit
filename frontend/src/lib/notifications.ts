@@ -40,10 +40,6 @@ export const NOTIFICATION_KIND_COPY: Record<
   NotificationKind,
   { label: string; setting: string }
 > = {
-  request_fulfilled: {
-    label: NOTIFICATION_KIND_LABELS.request_fulfilled,
-    setting: "Someone geolocates a request you opened.",
-  },
   new_follower: {
     label: NOTIFICATION_KIND_LABELS.new_follower,
     setting: "Someone follows you.",
@@ -140,11 +136,6 @@ export function describeNotification(n: Notification): { text: string; href: str
   const toEvent = n.event ? eventHref(n.event.id) : "/notifications";
   const organization = n.organization?.name ?? "an organization";
   switch (n.kind) {
-    case "request_fulfilled":
-      return {
-        text: `${actor} geolocated your request: ${title}`,
-        href: n.event ? eventHref(n.event.id) : "/requests",
-      };
     case "new_follower":
       return {
         text: `${actor} followed you`,

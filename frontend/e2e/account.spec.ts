@@ -46,11 +46,11 @@ test.describe("settings", () => {
     await mockApi(page);
     await page.goto("/settings");
 
-    const kinds = page.getByRole("switch", { name: "Request fulfilled" });
+    const kinds = page.getByRole("switch", { name: "Geolocator invitation" });
     await expect(kinds).toHaveCount(1);
     await expect(kinds).toHaveAttribute("aria-checked", "true");
     const viewportWidth = page.viewportSize()!.width;
-    for (const name of ["Request fulfilled", "New follower", "Organization invite"]) {
+    for (const name of ["Geolocator invitation", "New follower", "Organization invite"]) {
       const row = page.getByRole("switch", { name });
       await row.scrollIntoViewIfNeeded();
       const box = (await row.boundingBox())!;

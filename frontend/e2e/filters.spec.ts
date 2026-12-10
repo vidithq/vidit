@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { LONG_TAG_NAME, REQUESTED_EVENT } from "./support/fixtures";
+import { FEED_EVENT, LONG_TAG_NAME } from "./support/fixtures";
 import { openFilterGroups } from "./support/filters";
 import { grantSession, mockApi } from "./support/mockApi";
 import {
@@ -12,7 +12,7 @@ import {
 import { runAtOneWidth } from "./support/wideViewport";
 
 /**
- * The filter panel on the three lists that carry it. From `lg` up the panel is a sticky right
+ * The filter panel on the two lists that carry it. From `lg` up the panel is a sticky right
  * rail beside the list, open under its Filters header; below `lg` it leaves the page, and a bar
  * of the Filters button and the active filters opens it in a sheet from the bottom edge. Its
  * groups start collapsed. A searched line lists its matches under its field, over the sheet, and
@@ -20,7 +20,6 @@ import { runAtOneWidth } from "./support/wideViewport";
  */
 const PAGES = [
   { name: "feed", path: "/feed", signedIn: true },
-  { name: "requests", path: "/requests", signedIn: false },
   { name: "search", path: "/search?q=rail", signedIn: false },
 ];
 
@@ -86,7 +85,7 @@ for (const target of PAGES) {
       await expect(page.locator('button[aria-haspopup="dialog"]', { hasText: "Filters" })).toBeHidden();
       await expect(rail).toHaveCSS("position", "sticky");
 
-      const column = page.getByRole("link", { name: REQUESTED_EVENT.title });
+      const column = page.getByRole("link", { name: FEED_EVENT.title });
       await expect(column).toBeVisible();
       const [railBox, columnBox] = [(await rail.boundingBox())!, (await column.boundingBox())!];
       expect(railBox.x, "the rail sits right of the list").toBeGreaterThanOrEqual(

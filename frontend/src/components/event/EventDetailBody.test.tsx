@@ -94,10 +94,6 @@ function geoFixture(overrides: Partial<EventDetail> = {}): EventDetail {
     geolocated_at: "2026-06-03T10:00:00Z",
     closed_at: null,
     thumbnail: IMAGE,
-    requested_by: {
-      id: "u2",
-      username: "poster",
-    },
     geolocators: [],
     ...overrides,
   };
@@ -136,14 +132,12 @@ describe("eventPanelContent", () => {
     expect(screen.getByText("Anchor points match the imagery.")).toBeInTheDocument();
   });
 
-  it("page: hero media and the requested-by row, no author row", () => {
+  it("page: hero media, no author row", () => {
     render(<PageBody geo={geoFixture()} />);
     const img = screen.getByRole("img", { name: TITLE });
     expect(decodeURIComponent(img.getAttribute("src") ?? "")).toContain(
       displayUrlsFor(IMAGE).hero
     );
-    expect(screen.getByText("Requested by")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "poster" })).toHaveAttribute("href", "/profile/poster");
     // The page header carries the byline.
     expect(screen.queryByText("Author")).not.toBeInTheDocument();
   });
@@ -222,38 +216,6 @@ describe("eventPanelContent", () => {
     expect(screen.getByText("No proof provided")).toBeInTheDocument();
   });
 
-  it("omits an empty Proof section on open requests, on both page and panel", () => {
-    const openRequest = geoFixture({
-      status: "requested",
-      coords: null,
-      geolocated_at: null,
-      proof: null,
-    });
-    const { unmount } = render(<PageBody geo={openRequest} />);
-    expect(screen.queryByRole("heading", { name: "Proof" })).not.toBeInTheDocument();
-    expect(screen.queryByText("No proof provided")).not.toBeInTheDocument();
-    unmount();
-
-    render(<PanelBody geo={openRequest} />);
-    expect(screen.queryByRole("heading", { name: "Proof" })).not.toBeInTheDocument();
-    expect(screen.queryByText("No proof provided")).not.toBeInTheDocument();
-  });
-
-  it("keeps the Proof section on an open request that already carries proof text", () => {
-    render(
-      <PageBody
-        geo={geoFixture({
-          status: "requested",
-          coords: null,
-          geolocated_at: null,
-          proof: "<p>Initial landmark notes.</p>",
-        })}
-      />,
-    );
-    expect(screen.getByRole("heading", { name: "Proof" })).toBeInTheDocument();
-    expect(screen.getByText("Initial landmark notes.")).toBeInTheDocument();
-  });
-
   it("renders video media in the shared player, not as an image", async () => {
     const { container } = render(
       <PanelBody
@@ -314,8 +276,6 @@ describe("eventPanelContent", () => {
           status: "detected",
           origin: "x_bot",
           origin_url: "https://x.com/ana/status/123",
-          // A draft is nobody's request: the two provenance stamps never share a row outside a fixture.
-          requested_by: null,
         })}
       />
     );
@@ -346,22 +306,13 @@ describe("eventPanelContent", () => {
     expect(screen.queryByRole("link", { name: "Azimut" })).toBeNull();
   });
 
-  it("page without a requested-by trace omits the row", () => {
-    render(
-      <PageBody
-        geo={geoFixture({ requested_by: null })}
-      />
-    );
-    expect(screen.queryByText("Requested by")).not.toBeInTheDocument();
-  });
-
   it("shows the closer's reason on a closed row, beside the status badge", () => {
     render(
       <PageBody
         geo={geoFixture({
           status: "closed",
-          before_closed_status: "requested",
-          close_reason: "Duplicate of an existing request.",
+          before_closed_status: "detected",
+          close_reason: "Duplicate of an existing draft.",
           closed_at: "2026-06-05T12:00:00Z",
           coords: null,
         })}
@@ -369,7 +320,7 @@ describe("eventPanelContent", () => {
     );
     expect(screen.getByText("Reason")).toBeInTheDocument();
     expect(
-      screen.getByText("Duplicate of an existing request.")
+      screen.getByText("Duplicate of an existing draft.")
     ).toBeInTheDocument();
     expect(screen.getByText("5 Jun 2026")).toBeInTheDocument();
     // The badge is the state, the Reason is why: neither carries hover text, and the `status`
@@ -440,25 +391,5 @@ describe("eventPanelContent", () => {
   it("omits the Event time row when no time is set", () => {
     render(<PageBody geo={geoFixture({ occurred_time: null })} />);
     expect(screen.queryByText("Event time")).not.toBeInTheDocument();
-  });
-
-  it("a request opened from a post reads Requested from with an outbound link", () => {
-    render(
-      <PageBody
-        geo={geoFixture({
-          status: "requested",
-          coords: null,
-          geolocated_at: null,
-          origin: "x_bot",
-          origin_url: "https://x.com/ana/status/123",
-        })}
-      />
-    );
-    expect(screen.getByText("Requested from")).toBeInTheDocument();
-    expect(screen.queryByText("Origin")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "x.com" })).toHaveAttribute(
-      "href",
-      "https://x.com/ana/status/123",
-    );
   });
 });

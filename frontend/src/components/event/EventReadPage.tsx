@@ -17,7 +17,7 @@ import { Popover } from "@/components/ui/Popover";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { eventLocation, eventPageSlots } from "@/components/event/EventDetailBody";
 import { EventShell } from "@/components/event/EventShell";
-import { useEventActions, type ActionSurface } from "@/components/event/useEventActions";
+import { useEventActions } from "@/components/event/useEventActions";
 
 /** One credited analyst. The reader's own row carries **Leave**, which takes their credit away,
  * so it confirms in place. */
@@ -135,17 +135,15 @@ export function EventByline({
 }
 
 /**
- * The read page of one row at `/events/{id}` or `/requests/{id}`: `EventShell` filled from
- * `GET /events/{id}`, the actions of `useEventActions` for the surface, the body of
- * `eventPageSlots`. A request carries no Location module, since its coordinates are a guess, and
- * no Sites block.
+ * The read page of one row at `/events/{id}`: `EventShell` filled from `GET /events/{id}`, the
+ * actions of `useEventActions`, and the body of `eventPageSlots`.
  */
-export function EventReadPage({ surface }: { surface: ActionSurface }) {
+export function EventReadPage() {
   const params = useParams();
   const id = typeof params.id === "string" ? params.id : "";
   const { data: geo, error, refetch } = useApiResource<EventDetail>(id ? `/events/${id}` : null);
   // Called before the early returns.
-  const { panels, actions, sites } = useEventActions({ event: geo, surface, onChanged: refetch });
+  const { panels, actions, sites } = useEventActions({ event: geo, onChanged: refetch });
 
   if (error) return <PageError error={error} onRetry={refetch} />;
   if (!geo) return <PageLoading />;
@@ -153,16 +151,10 @@ export function EventReadPage({ surface }: { surface: ActionSurface }) {
   return (
     <EventShell
       title={geo.title}
-      byline={
-        <EventByline event={geo} onCreditChanged={surface === "event" ? refetch : undefined} />
-      }
+      byline={<EventByline event={geo} onCreditChanged={refetch} />}
       actions={actions}
       panels={panels}
-      body={
-        surface === "event"
-          ? { ...eventPageSlots(geo, eventLocation(geo)), sites }
-          : eventPageSlots(geo, null)
-      }
+      body={{ ...eventPageSlots(geo, eventLocation(geo)), sites }}
     />
   );
 }

@@ -26,7 +26,7 @@ def get_feed(
     limit: int = Query(10, ge=1),
     cursor: Cursor = None,
 ) -> list[FeedItemRead]:
-    """Published geolocations, open requests and machine detections, newest first."""
+    """Published geolocations and machine detections, newest first."""
     size = page_size(limit)
     window = social.get_feed(
         db,

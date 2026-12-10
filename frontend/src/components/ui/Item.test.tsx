@@ -59,14 +59,6 @@ const KINDS: { name: string; bare: ItemData; pictured: ItemData; href: string; d
     badge: "Draft",
   },
   {
-    name: "request",
-    bare: eventItem({ ...EVENT, status: "requested", occurred_date: null }),
-    pictured: eventItem({ ...EVENT, status: "requested", occurred_date: null, media: MEDIA }),
-    href: "/requests/e1",
-    detail: /Request ?· ?A?ana/,
-    badge: "Requested",
-  },
-  {
     name: "site",
     bare: siteItem(SITE),
     pictured: siteItem({ ...SITE, media: MEDIA }),

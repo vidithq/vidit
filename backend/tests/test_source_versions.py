@@ -20,7 +20,14 @@ from sqlalchemy.exc import IntegrityError
 from app.cache import points_cache
 from app.database import engine
 from app.models.case import CaseSource
-from app.models.event import STATUS_DETECTED, Event, EventGeolocator, EventVersion
+from app.models.event import (
+    STATUS_CLOSED,
+    STATUS_DETECTED,
+    STATUS_GEOLOCATED,
+    Event,
+    EventGeolocator,
+    EventVersion,
+)
 from app.models.media import Media
 from app.models.notification import Notification
 from app.models.source import EventSource, Source, SourceLink
@@ -178,7 +185,7 @@ def _filed(db, event_id: str) -> list[EventVersion]:
     )
 
 
-def test_a_patch_pins_the_published_event_and_moves_the_request_and_the_case(
+def test_a_patch_pins_the_published_event_and_moves_the_detection_and_the_case(
     db, make_user, conflict
 ):
     alice = make_user("veralice")
@@ -188,12 +195,13 @@ def test_a_patch_pins_the_published_event_and_moves_the_request_and_the_case(
     assert (src["version_no"], src["head_id"]) == (1, None)
 
     published = _publish(alice, conflict, [_attach(src)])
-    request = client.post(
-        "/api/v1/events/requests",
-        json={"title": "Open request", "sources": [_attach(src)]},
-        headers=login_as(client, alice),
+    detection = make_event(db, author=alice, status=STATUS_DETECTED, source_url=None)
+    db.add(
+        EventSource(
+            event_id=detection.id, source_id=uuid.UUID(src["id"]), role="direct", position=0
+        )
     )
-    assert request.status_code == 201, request.text
+    db.commit()
     case = client.post(
         "/api/v1/cases",
         json={
@@ -231,8 +239,8 @@ def test_a_patch_pins_the_published_event_and_moves_the_request_and_the_case(
     approvals = client.get(f"/api/v1/events/{published['id']}/approvals").json()["items"]
     assert [(a["id"], a["current"]) for a in approvals] == [(approval.json()["id"], True)]
 
-    [requested] = _event(request.json()["id"])["sources"]
-    assert (requested["id"], requested["title"]) == (src["id"], "Clip, corrected")
+    [detected] = _event(str(detection.id), alice)["sources"]
+    assert (detected["id"], detected["title"]) == (src["id"], "Clip, corrected")
     [collected] = client.get(f"/api/v1/cases/{case.json()['id']}").json()["sources"]
     assert (collected["id"], collected["title"]) == (src["id"], "Clip, corrected")
 
@@ -387,68 +395,44 @@ def test_a_patch_checks_the_owner_before_it_locks_an_event(db, make_user, confli
     assert _source(src["id"]).json()["title"] == "Shared clip"
 
 
-def test_a_source_a_request_cites_moves_on_with_each_change(db, make_user, conflict):
+def test_a_source_a_published_event_cites_moves_on_with_each_change(db, make_user, conflict):
     alice = make_user("veralice")
-    request = client.post(
-        "/api/v1/events/requests",
-        json={
-            "title": "Request",
-            "sources": [
-                {
-                    "role": "direct",
-                    "title": "Draft clip",
-                    "links": [{"url": "https://t.me/versions/4"}],
-                    "upload_id": stage_file(alice),
-                }
-            ],
-        },
-        headers=login_as(client, alice),
-    )
-    assert request.status_code == 201, request.text
-    event = request.json()
-    assert _source(event["sources"][0]["id"], alice).json()["next_version_no"] == 2
-
-    edited = client.put(
-        f"/api/v1/events/{event['id']}/request",
-        json={
-            "title": "Request",
-            "sources": [_stored_form(event["sources"][0], title="Draft clip, edited")],
-        },
-        headers=login_as(client, alice),
-    )
-    assert edited.status_code == 200, edited.text
-    assert edited.json()["sources"][0]["version_no"] == 2
-
-    # The fulfilment changes the source too, and the request made the content it leaves public.
-    published = _save(
-        edited.json(),
+    published = _publish(
         alice,
         conflict,
-        [_stored_form(edited.json()["sources"][0], title="Published clip")],
-        lat=48.5,
-        lng=37.8,
-        occurred_date="2026-06-01",
-        proof=staged_proof(alice),
-        version_no=0,
+        [
+            {
+                "role": "direct",
+                "title": "Published clip",
+                "links": [{"url": "https://t.me/versions/4"}],
+                "upload_id": stage_file(alice),
+            }
+        ],
     )
-    assert published.status_code == 200, published.text
-    assert published.json()["sources"][0]["version_no"] == 3
-    assert [row.version_no for row in _superseded(db, published.json()["sources"][0]["id"])] == [
-        1,
-        2,
-    ]
+    assert _source(published["sources"][0]["id"], alice).json()["next_version_no"] == 2
 
-    # The event's own correction moves the source on and files version 3.
+    # The event's own correction moves the source on and files version 1.
     corrected = _save(
-        published.json(),
+        published,
         alice,
         conflict,
-        [_stored_form(published.json()["sources"][0], title="Published clip, corrected")],
+        [_stored_form(published["sources"][0], title="Published clip, corrected")],
     )
     assert corrected.status_code == 200, corrected.text
     [source] = corrected.json()["sources"]
-    assert (source["version_no"], source["head_id"]) == (4, None)
-    assert [row.version_no for row in _superseded(db, source["id"])] == [1, 2, 3]
+    assert (source["version_no"], source["head_id"]) == (2, None)
+    assert [row.version_no for row in _superseded(db, source["id"])] == [1]
+
+    again = _save(
+        corrected.json(),
+        alice,
+        conflict,
+        [_stored_form(source, title="Published clip, second pass")],
+    )
+    assert again.status_code == 200, again.text
+    [source] = again.json()["sources"]
+    assert (source["version_no"], source["head_id"]) == (3, None)
+    assert [row.version_no for row in _superseded(db, source["id"])] == [1, 2]
 
 
 def test_an_uncited_standalone_source_moves_on_with_each_content_change(db, make_user):
@@ -497,18 +481,22 @@ def test_an_uncited_version_reads_as_its_head_reads(db, make_user, conflict):
     bob = make_user("verbob")
     draft = make_event(db, author=alice, status=STATUS_DETECTED, with_media=True)
     [source_id] = [str(es.source_id) for es in draft.event_sources]
-    request = _request(alice, [{"source_id": source_id, "role": "direct"}])
-    assert _patch(source_id, alice, title="Clip, corrected").status_code == 200
-    [earlier] = _superseded(db, source_id)
-    assert _source(str(earlier.id), bob).json()["version_no"] == 1
+    published = _publish(alice, conflict, [{"source_id": source_id, "role": "direct"}])
+    assert _patch(source_id, alice, title="Clip, v2").status_code == 200
+    assert _patch(source_id, alice, title="Clip, v3").status_code == 200
+    uncited = next(row for row in _superseded(db, source_id) if row.version_no == 2)
+    assert _source(str(uncited.id), bob).json()["version_no"] == 2
 
-    # Once no public event cites the head, a reader who is not its owner reads no version of it.
-    db.get(Event, uuid.UUID(request["id"])).status = STATUS_DETECTED
+    # Once no public event cites the head or its versions, a non-owner reads no version of it.
+    pub_row = db.get(Event, uuid.UUID(published["id"]))
+    pub_row.status = STATUS_CLOSED
+    pub_row.before_closed_status = STATUS_GEOLOCATED
+    pub_row.closed_at = datetime.now(UTC)
     db.commit()
     for reader in (None, bob):
         assert _source(source_id, reader).status_code == 404
-        assert _source(str(earlier.id), reader).status_code == 404
-    assert _source(str(earlier.id), alice).status_code == 200
+        assert _source(str(uncited.id), reader).status_code == 404
+    assert _source(str(uncited.id), alice).status_code == 200
 
 
 def test_a_source_only_a_draft_cites_stays_at_version_one_through_its_publish(
@@ -573,8 +561,16 @@ def test_a_superseded_version_refuses_every_write(db, make_user, conflict):
 
     # A superseded version is no source to attach.
     attach = client.post(
-        "/api/v1/events/requests",
-        json={"title": "Request", "sources": [_attach(pinned)]},
+        "/api/v1/events",
+        json={
+            "title": "Attach superseded",
+            "lat": 48.5,
+            "lng": 37.8,
+            "occurred_date": "2026-06-01",
+            "conflict_ids": [str(conflict.id)],
+            "sources": [_attach(pinned)],
+            "proof": staged_proof(alice),
+        },
         headers=login_as(client, alice),
     )
     assert (attach.status_code, error_code(attach)) == (400, "source_not_found")
@@ -1001,31 +997,6 @@ def test_a_package_file_the_source_stores_is_not_stored_again(db, make_user, con
     assert (head.media.storage_url, head.version_no) == (src["media"]["storage_url"], 1)
 
 
-def _request(user, sources: list[dict]) -> dict:
-    resp = client.post(
-        "/api/v1/events/requests",
-        json={"title": "Request", "sources": sources},
-        headers=login_as(client, user),
-    )
-    assert resp.status_code == 201, resp.text
-    client.cookies.clear()
-    return resp.json()
-
-
-def _fulfil(request: dict, user, conflict, sources: list[dict]):
-    return _save(
-        request,
-        user,
-        conflict,
-        sources,
-        lat=48.5,
-        lng=37.8,
-        occurred_date="2026-06-01",
-        proof=staged_proof(user),
-        version_no=0,
-    )
-
-
 def test_an_event_cites_another_analysts_source_and_pins_its_published_version(
     db, make_user, conflict
 ):
@@ -1035,12 +1006,19 @@ def test_an_event_cites_another_analysts_source_and_pins_its_published_version(
     count = _source_count(db)
 
     published = _publish(bob, conflict, [_attach(src)], title="Bob's event")
-    request = _request(
-        bob, [{**_stored_form({**src, "role": "direct"}), "id": None, "source_id": src["id"]}]
+    case = client.post(
+        "/api/v1/cases",
+        json={
+            "title": "Bob's case",
+            "description": case_description()["description"],
+            "source_ids": [src["id"]],
+        },
+        headers=login_as(client, bob),
     )
+    assert case.status_code == 201, case.text
+    client.cookies.clear()
     [cited] = published["sources"]
     assert (cited["id"], cited["owner"]["username"]) == (src["id"], alice.username)
-    assert request["sources"][0]["id"] == src["id"]
     assert _source_count(db) == count
     assert db.query(Source).filter(Source.duplicated_from_source_id.is_not(None)).count() == 0
 
@@ -1048,7 +1026,7 @@ def test_an_event_cites_another_analysts_source_and_pins_its_published_version(
     [pinned] = _event(published["id"])["sources"]
     assert (pinned["head_id"], pinned["title"]) == (src["id"], "Alice clip")
     assert _event(published["id"])["version_no"] == 1
-    [followed] = _event(request["id"])["sources"]
+    [followed] = client.get(f"/api/v1/cases/{case.json()['id']}").json()["sources"]
     assert (followed["id"], followed["title"]) == (src["id"], "Alice clip, corrected")
 
 
@@ -1060,8 +1038,16 @@ def test_no_event_form_changes_another_analysts_source(db, make_user, conflict):
 
     for change in ({"title": "Bob's reading"}, {"links": []}, {"is_graphic": True}):
         refused = client.post(
-            "/api/v1/events/requests",
-            json={"title": "Request", "sources": [{**attached, **change}]},
+            "/api/v1/events",
+            json={
+                "title": "Bob's event",
+                "lat": 48.5,
+                "lng": 37.8,
+                "occurred_date": "2026-06-01",
+                "conflict_ids": [str(conflict.id)],
+                "sources": [{**attached, **change}],
+                "proof": staged_proof(bob),
+            },
             headers=login_as(client, bob),
         )
         assert (refused.status_code, error_code(refused)) == (403, "not_authorized")
@@ -1082,48 +1068,6 @@ def test_no_event_form_changes_another_analysts_source(db, make_user, conflict):
     assert [(s["id"], s["role"]) for s in kept.json()["sources"]] == [(src["id"], "indirect")]
     fresh = _source(src["id"]).json()
     assert (fresh["title"], fresh["is_graphic"], fresh["version_no"]) == ("Alice clip", False, 1)
-
-
-def test_a_fulfiller_cites_the_requesters_sources_and_adds_their_own(db, make_user, conflict):
-    alice = make_user("veralice")
-    bob = make_user("verbob")
-    request = _request(
-        alice,
-        [
-            {
-                "role": "direct",
-                "title": "Alice clip",
-                "links": [{"url": "https://t.me/versions/14"}],
-                "upload_id": stage_file(alice),
-            }
-        ],
-    )
-    [stored] = request["sources"]
-
-    refused = _fulfil(request, bob, conflict, [_stored_form(stored, title="Bob's reading")])
-    assert (refused.status_code, error_code(refused)) == (403, "not_authorized")
-
-    fulfilled = _fulfil(
-        request,
-        bob,
-        conflict,
-        [
-            _stored_form(stored),
-            {
-                "role": "indirect",
-                "title": "Bob clip",
-                "links": [{"url": "https://t.me/versions/15"}],
-                "upload_id": stage_file(bob),
-            },
-        ],
-    )
-    assert fulfilled.status_code == 200, fulfilled.text
-    cited, added = fulfilled.json()["sources"]
-    assert (cited["id"], cited["owner"]["username"]) == (stored["id"], alice.username)
-    assert added["owner"]["username"] == bob.username
-    db.expire_all()
-    row = db.get(Source, uuid.UUID(stored["id"]))
-    assert (row.owner_id, row.title) == (alice.id, "Alice clip")
 
 
 def test_duplicate_creates_an_owned_source_from_the_version_read(db, make_user, conflict):
@@ -1353,13 +1297,13 @@ def test_a_publish_the_rules_refuse_writes_nothing(db, make_user, conflict):
     unrelated = _publish(alice, conflict, [_attach(other)], title="Unrelated event")
     bobs_source = _create_source(bob, title="Bob", links=[{"url": "https://t.me/versions/bob"}])
     bobs = _publish(bob, conflict, [_attach(bobs_source)])
-    request = client.post(
-        "/api/v1/events/requests",
-        json={"title": "Open request", "sources": [_attach(src)]},
-        headers=login_as(client, alice),
+    detection = make_event(db, author=alice, status=STATUS_DETECTED, source_url=None)
+    db.add(
+        EventSource(
+            event_id=detection.id, source_id=uuid.UUID(src["id"]), role="direct", position=0
+        )
     )
-    assert request.status_code == 201, request.text
-    client.cookies.clear()
+    db.commit()
 
     def publish(event_id: str, **body: Any):
         return _patch(
@@ -1373,7 +1317,7 @@ def test_a_publish_the_rules_refuse_writes_nothing(db, make_user, conflict):
     cases = [
         (publish(published["id"]), 400, "version_note_required"),
         (publish(bobs["id"], version_note="n"), 403, "not_authorized"),
-        (publish(request.json()["id"], version_note="n"), 409, "invalid_state"),
+        (publish(str(detection.id), version_note="n"), 409, "invalid_state"),
         (publish(unrelated["id"], version_note="n"), 409, "source_version_not_cited"),
         (publish(str(uuid.uuid4()), version_note="n"), 404, "event_not_found"),
     ]
@@ -1788,9 +1732,13 @@ def test_a_new_version_tells_each_other_citing_analyst_once(db, make_user, confl
     _publish(bob, conflict, [_attach(src)], title="Bob's first event")
     _publish(bob, conflict, [_attach(src)], title="Bob's second event")
     _publish(carol, conflict, [_attach(src)], title="Carol's event")
-    _request(
-        dave, [{**_stored_form({**src, "role": "direct"}), "id": None, "source_id": src["id"]}]
+    daves_draft = make_event(db, author=dave, status=STATUS_DETECTED, source_url=None)
+    db.add(
+        EventSource(
+            event_id=daves_draft.id, source_id=uuid.UUID(src["id"]), role="direct", position=0
+        )
     )
+    db.commit()
 
     assert _patch(src["id"], alice, is_graphic=True).status_code == 200
     assert _patch(src["id"], alice, title="Clip").status_code == 200

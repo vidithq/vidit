@@ -20,7 +20,6 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
 )
 from app.models.media import Media
@@ -267,16 +266,18 @@ def test_create_case_refuses_a_foreign_event_and_lands_nothing(db, owner, strang
 
 
 def test_create_case_refuses_an_ineligible_event_and_lands_nothing(db, owner):
-    """A request is an ask rather than an answer: 409, and no half-filled shelf."""
-    asked = _make_event(db, author=owner, status=STATUS_REQUESTED)
+    """A closed event is not collectable: 409, and no half-filled shelf."""
+    closed = _make_event(
+        db, author=owner, status=STATUS_CLOSED, before_closed_status=STATUS_GEOLOCATED
+    )
     good = _make_event(db, author=owner, occurred_date=date(2026, 5, 1))
 
     response = client.post(
         "/api/v1/cases",
         json={
             "title": "Mixed pick",
-            "description": _description("One row that stands and one that is only an ask."),
-            "event_ids": [str(good.id), str(asked.id)],
+            "description": _description("One row that stands and one that is closed."),
+            "event_ids": [str(good.id), str(closed.id)],
         },
         headers=login_as(client, owner),
     )
@@ -529,12 +530,12 @@ def test_add_unknown_event_is_404(db, owner):
 @pytest.mark.parametrize(
     ("status_value", "before_closed_status", "hidden", "deleted"),
     [
-        (STATUS_REQUESTED, None, False, False),
+        (STATUS_CLOSED, STATUS_DETECTED, False, False),
         (STATUS_CLOSED, STATUS_GEOLOCATED, False, False),
         (STATUS_GEOLOCATED, None, True, False),
         (STATUS_GEOLOCATED, None, False, True),
     ],
-    ids=["requested", "retracted", "withheld", "soft-deleted"],
+    ids=["rejected", "retracted", "withheld", "soft-deleted"],
 )
 def test_add_ineligible_event_is_409(
     db, owner, status_value, before_closed_status, hidden, deleted
@@ -1278,7 +1279,7 @@ def test_mosaic_drops_a_withheld_or_closed_item(db, owner):
         author=owner,
         status=STATUS_CLOSED,
         occurred_date=date(2026, 3, 2),
-        before_closed_status=STATUS_REQUESTED,
+        before_closed_status=STATUS_GEOLOCATED,
     )
     _add_media(db, closed, "closed.jpg")
     shown = _make_event(db, author=owner, occurred_date=date(2026, 3, 3))
@@ -1440,9 +1441,11 @@ def test_bulk_add_by_ids_adds_and_counts_what_it_skips(db, owner):
     fresh = [_make_event(db, author=owner) for _ in range(2)]
     present = _make_event(db, author=owner)
     _add(db, case, present)
-    request = _make_event(db, author=owner, status=STATUS_REQUESTED)
+    closed = _make_event(
+        db, author=owner, status=STATUS_CLOSED, before_closed_status=STATUS_GEOLOCATED
+    )
 
-    ids = [str(e.id) for e in (*fresh, present, request)]
+    ids = [str(e.id) for e in (*fresh, present, closed)]
     response = _bulk(case, {"event_ids": [*ids, ids[0]]}, owner)
 
     assert response.status_code == 200
@@ -1475,7 +1478,11 @@ def test_bulk_add_by_match_shelves_the_callers_matching_events(db, owner, strang
         _titled(db, _make_event(db, author=owner, status=STATUS_DETECTED), f"{token} depot"),
     ]
     _titled(db, _make_event(db, author=owner), "Unrelated title")
-    _titled(db, _make_event(db, author=owner, status=STATUS_REQUESTED), f"{token} ask")
+    _titled(
+        db,
+        _make_event(db, author=owner, status=STATUS_CLOSED, before_closed_status=STATUS_GEOLOCATED),
+        f"{token} retracted",
+    )
     _titled(db, _make_event(db, author=stranger), f"Their {token}")
     match = {"q": token, "filters": {}}
 
@@ -1651,7 +1658,11 @@ def test_collectable_events_pages_the_set_the_count_counts(db, owner, stranger):
     mine = [
         _titled(db, _make_event(db, author=owner), f"Strike near {token} {n}") for n in range(3)
     ]
-    _titled(db, _make_event(db, author=owner, status=STATUS_REQUESTED), f"{token} ask")
+    _titled(
+        db,
+        _make_event(db, author=owner, status=STATUS_CLOSED, before_closed_status=STATUS_GEOLOCATED),
+        f"{token} retracted",
+    )
     _titled(db, _make_event(db, author=stranger), f"Their {token}")
     headers = login_as(client, owner)
     match = {"q": token, "filters": {}}

@@ -20,7 +20,6 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
     EventGeolocator,
 )
@@ -70,13 +69,13 @@ def test_coords_status_check_rejects_geolocated_without_coords(db, author):
     db.rollback()
 
 
-def test_coords_status_check_allows_requested_without_coords(db, author):
-    """``requested`` with no coordinate is valid: the CHECK binds only ``geolocated``."""
+def test_coords_status_check_allows_detected_without_coords(db, author):
+    """``detected`` with no coordinate is valid: the CHECK binds only ``geolocated``."""
     ok = _bare_event(
         db,
         author=author,
-        status=STATUS_REQUESTED,
-        requested_at=datetime.now(UTC),
+        status=STATUS_DETECTED,
+        detected_at=datetime.now(UTC),
         coords=None,
     )
     db.add(ok)
@@ -86,7 +85,7 @@ def test_coords_status_check_allows_requested_without_coords(db, author):
 
 
 def test_before_closed_status_check_rejects_value_outside_the_domain(db, author):
-    """``before_closed_status`` on a closed row must name one of the three live states."""
+    """``before_closed_status`` on a closed row must name one of the two live states."""
     bad = _bare_event(
         db,
         author=author,
@@ -120,8 +119,8 @@ def test_before_closed_status_check_admits_a_retraction(db, author):
 
 
 def test_before_closed_status_check_rejects_null_on_closed_row(db, author):
-    """A closed row needs a ``before_closed_status``, so a withdrawn request stays
-    distinguishable from a rejected detection."""
+    """A closed row needs a ``before_closed_status``, so a rejected detection stays
+    distinguishable from a retracted geolocation."""
     bad = _bare_event(
         db,
         author=author,
@@ -140,8 +139,8 @@ def test_before_closed_status_check_rejects_value_on_non_closed_row(db, author):
     bad = _bare_event(
         db,
         author=author,
-        status=STATUS_REQUESTED,
-        before_closed_status="requested",
+        status=STATUS_DETECTED,
+        before_closed_status="detected",
     )
     db.add(bad)
     with pytest.raises(IntegrityError, match="ck_events_before_closed_status"):
@@ -155,7 +154,7 @@ def test_closed_stamp_check_rejects_closed_without_closed_at(db, author):
         db,
         author=author,
         status=STATUS_CLOSED,
-        before_closed_status=STATUS_REQUESTED,
+        before_closed_status=STATUS_DETECTED,
         closed_at=None,
     )
     db.add(bad)
@@ -332,18 +331,18 @@ def test_event_geolocators_reverse_query_by_user(db, author, second_user):
 
 def test_event_owner_osa_id_uniqueness(db, author, second_user):
     shared_osa_id = uuid.uuid4()
-    first = _bare_event(db, author=author, status=STATUS_REQUESTED, osa_id=shared_osa_id)
+    first = _bare_event(db, author=author, status=STATUS_DETECTED, osa_id=shared_osa_id)
     db.add(first)
     db.commit()
     try:
-        same_owner = _bare_event(db, author=author, status=STATUS_REQUESTED, osa_id=shared_osa_id)
+        same_owner = _bare_event(db, author=author, status=STATUS_DETECTED, osa_id=shared_osa_id)
         db.add(same_owner)
         with pytest.raises(IntegrityError, match="uq_events_owner_osa_id"):
             db.commit()
         db.rollback()
 
         other_owner = _bare_event(
-            db, author=second_user, status=STATUS_REQUESTED, osa_id=shared_osa_id
+            db, author=second_user, status=STATUS_DETECTED, osa_id=shared_osa_id
         )
         db.add(other_owner)
         db.commit()
@@ -355,7 +354,7 @@ def test_event_owner_osa_id_uniqueness(db, author, second_user):
 
 
 def test_event_origin_check_rejects_unknown_value(db, author):
-    bad = _bare_event(db, author=author, status=STATUS_REQUESTED, origin="telegram")
+    bad = _bare_event(db, author=author, status=STATUS_DETECTED, origin="telegram")
     db.add(bad)
     with pytest.raises(IntegrityError, match="ck_events_origin_valid"):
         db.commit()

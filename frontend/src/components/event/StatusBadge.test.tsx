@@ -5,9 +5,7 @@ import { StatusBadge } from "./StatusBadge";
 
 describe("StatusBadge", () => {
   it("renders each lifecycle label", () => {
-    const { rerender } = render(<StatusBadge status="requested" />);
-    expect(screen.getByText("Requested")).toBeInTheDocument();
-    rerender(<StatusBadge status="detected" />);
+    const { rerender } = render(<StatusBadge status="detected" />);
     expect(screen.getByText("Draft")).toBeInTheDocument();
     rerender(<StatusBadge status="geolocated" />);
     expect(screen.getByText("Geolocated")).toBeInTheDocument();

@@ -293,7 +293,6 @@ describe("StandaloneSourceForm", () => {
       is_graphic: false,
       status: "geolocated",
       before_closed_status: null,
-      requested_at: null,
       owner: { id: "u1", username: "ana", avatar_url: null },
       geolocators: [],
       media: null,

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ANA, userRow } from "@/test/auth";
 import { authState } from "@/test/authStub";
 import { EventByline } from "./EventReadPage";
-import { useEventActions, type ActionSurface } from "./useEventActions";
+import { useEventActions } from "./useEventActions";
 import type { Approval } from "@/lib/approvals";
 import type { EventDetail, EventStatus } from "@/types";
 import { apiFetch } from "@/test/apiStub";
@@ -59,18 +59,15 @@ function eventFixture(
 
 function Harness({
   status,
-  surface,
   beforeClosedStatus = null,
   versionNo = 1,
 }: {
   status: EventStatus;
-  surface: ActionSurface;
   beforeClosedStatus?: BeforeClosedStatus | null;
   versionNo?: number;
 }) {
   const { panels, actions } = useEventActions({
     event: eventFixture(status, beforeClosedStatus, versionNo),
-    surface,
   });
   return (
     <>
@@ -107,9 +104,6 @@ const stamp = (id: string, username: string, over: Partial<Approval> = {}): Appr
   ...over,
 });
 
-/** Geolocate's `?`, which follows it in the row. */
-const HELP = "What does Geolocate do?";
-
 /** The row of controls, buttons and links, left to right, by accessible name. */
 const rowControls = () =>
   [...row().querySelectorAll<HTMLElement>("button, a")].map(
@@ -124,7 +118,7 @@ const openShare = () => {
 
 describe("the event actions per reader", () => {
   it("keeps the owner's controls in unified order with Share popover and Request approval in Approvals", async () => {
-    renderAs(ANA, { status: "geolocated", surface: "event" });
+    renderAs(ANA, { status: "geolocated" });
     await approvalsRead();
     expect(rowControls()).toEqual([
       "v1: choose a version",
@@ -154,7 +148,7 @@ describe("the event actions per reader", () => {
   });
 
   it("gives an analyst who may approve version, Share, then Report in the header, and Approve in Approvals", async () => {
-    renderAs(ANALYST, { status: "geolocated", surface: "event" });
+    renderAs(ANALYST, { status: "geolocated" });
     const approvalsRegion = await screen.findByRole("region", { name: "Approvals" });
     expect(within(approvalsRegion).getByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(
@@ -177,7 +171,7 @@ describe("the event actions per reader", () => {
   // Credit only: a co-geolocator shelves the row, requests approval in Approvals, and never edits,
   // closes or approves it.
   it("gives a co-geolocator version, Add to case, Share, and Report in the header", async () => {
-    renderAs(CO_GEOLOCATOR, { status: "geolocated", surface: "event" });
+    renderAs(CO_GEOLOCATOR, { status: "geolocated" });
     await approvalsRead();
     expect(rowControls()).toEqual([
       "v1: choose a version",
@@ -193,7 +187,7 @@ describe("the event actions per reader", () => {
   });
 
   it("gives a signed-out reader version, Share (with export), and Report", async () => {
-    renderAs(null, { status: "geolocated", surface: "event" });
+    renderAs(null, { status: "geolocated" });
     await approvalsRead();
     expect(rowControls()).toEqual(["v1: choose a version", "Share", "Report"]);
     const shareMenu = openShare();
@@ -212,7 +206,6 @@ describe("the event actions per reader", () => {
     function Custom({ overrides }: { overrides: Partial<EventDetail> }) {
       const { actions } = useEventActions({
         event: { ...eventFixture("geolocated"), ...overrides },
-        surface: "event",
       });
       return <>{actions?.pinned}</>;
     }
@@ -226,7 +219,7 @@ describe("the event actions per reader", () => {
 
   it("carries no close, no stamps and no approve control in the row", async () => {
     mocks.approvals = [stamp("a1", "maya")];
-    renderAs(ANA, { status: "geolocated", surface: "event" });
+    renderAs(ANA, { status: "geolocated" });
     await screen.findByRole("link", { name: /^maya approved/ });
     expect(within(row()).queryByRole("button", { name: /^Close/ })).toBeNull();
     expect(within(row()).queryByRole("list", { name: "Approved by" })).toBeNull();
@@ -235,10 +228,10 @@ describe("the event actions per reader", () => {
 });
 
 describe("the owner's edit", () => {
-  it.each<EventStatus>(["requested", "detected", "geolocated"])(
+  it.each<EventStatus>(["detected", "geolocated"])(
     "leads the owner of a %s row to the edit page, where they also close it",
     (status) => {
-      renderAs(ANA, { status, surface: "event" });
+      renderAs(ANA, { status });
       expect(within(row()).getByRole("link", { name: "Edit" })).toHaveAttribute(
         "href",
         "/events/e1/edit",
@@ -247,59 +240,30 @@ describe("the owner's edit", () => {
   );
 
   it("offers no edit on a closed row", () => {
-    renderAs(ANA, { status: "closed", surface: "event", beforeClosedStatus: "geolocated" });
+    renderAs(ANA, { status: "closed", beforeClosedStatus: "geolocated" });
     expect(within(row()).queryByRole("link", { name: "Edit" })).toBeNull();
   });
 
-  it("gives the asker Edit and direct Copy link only on the request page", () => {
-    renderAs(ANA, { status: "requested", surface: "request" });
-    expect(rowControls()).toEqual(["Edit", "Copy link"]);
-    expect(within(row()).getByRole("button", { name: "Copy link" })).not.toHaveAttribute("aria-haspopup");
-    expect(within(row()).getByRole("link", { name: "Edit" })).toHaveAttribute(
-      "href",
-      "/events/e1/edit",
-    );
-    expect(screen.queryByRole("heading", { name: "Actions" })).toBeNull();
-    expect(row().closest("section")).toBeNull();
-  });
-
-  it("shows a visitor Geolocate, Copy link, then Report on the request page", () => {
-    renderAs(ANALYST, { status: "requested", surface: "request" });
-    expect(rowControls()).toEqual(["Geolocate", HELP, "Copy link", "Report"]);
-    expect(within(row()).getByRole("link", { name: "Geolocate" })).toHaveAttribute(
-      "href",
-      "/events/e1/edit",
-    );
-  });
-
   it("arms a detected row's share with its caveat rather than sharing at once", () => {
-    renderAs(ANALYST, { status: "detected", surface: "event" });
+    renderAs(ANALYST, { status: "detected" });
     fireEvent.click(within(row()).getByRole("button", { name: "Copy link" }));
     expect(screen.getByText("Draft and may still change. Click again to copy.")).toBeVisible();
   });
 
-  it("gives a closed request Copy link and Report, and no Geolocate", () => {
-    renderAs(ANALYST, { status: "closed", surface: "request", beforeClosedStatus: "requested" });
-    expect(screen.queryByRole("link", { name: "Geolocate" })).toBeNull();
-    expect(rowControls()).toEqual(["Copy link", "Report"]);
-  });
-
-  // Destruction is admin-only, so no surface and no status shows a delete.
-  it.each<EventStatus>(["requested", "detected", "geolocated", "closed"])(
-    "offers no delete for a %s row on either detail surface",
+  // Destruction is admin-only, so no status shows a delete.
+  it.each<EventStatus>(["detected", "geolocated", "closed"])(
+    "offers no delete for a %s row",
     (status) => {
-      for (const surface of ["event", "request"] as const) {
-        const { unmount } = renderAs(ANA, { status, surface });
-        expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
-        unmount();
-      }
+      const { unmount } = renderAs(ANA, { status });
+      expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
+      unmount();
     },
   );
 });
 
 describe("panels the row opens", () => {
   it("opens Add to case directly from the header popover and closes on Escape or outside click", async () => {
-    renderAs(ANA, { status: "geolocated", surface: "event" });
+    renderAs(ANA, { status: "geolocated" });
     const toggle = within(row()).getByRole("button", { name: "Add to case" });
     fireEvent.click(toggle);
     const popover = screen.getByRole("dialog", { name: "Add to case" });
@@ -341,17 +305,14 @@ describe("panels the row opens", () => {
     await waitFor(() => expect(onCreditChanged).toHaveBeenCalledOnce());
   });
 
-  it.each<EventStatus>(["requested", "detected"])(
-    "offers no Geolocators trigger on EventByline for a %s row",
-    (status) => {
-      authState.user = userRow(CO_GEOLOCATOR);
-      render(<EventByline event={eventFixture(status)} onCreditChanged={vi.fn()} />);
-      expect(screen.queryByRole("button", { name: "Geolocators" })).toBeNull();
-    },
-  );
+  it("offers no Geolocators trigger on EventByline for a detected row", () => {
+    authState.user = userRow(CO_GEOLOCATOR);
+    render(<EventByline event={eventFixture("detected")} onCreditChanged={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Geolocators" })).toBeNull();
+  });
 
   it("opens the report dialog directly from the header flag, signed out", () => {
-    renderAs(null, { status: "geolocated", surface: "event" });
+    renderAs(null, { status: "geolocated" });
     fireEvent.click(within(row()).getByRole("button", { name: "Report" }));
     expect(screen.getByRole("heading", { name: "Report this event" })).toBeInTheDocument();
   });
@@ -360,7 +321,6 @@ describe("panels the row opens", () => {
     function Withheld() {
       const { panels } = useEventActions({
         event: { ...eventFixture("geolocated"), hidden_at: "2026-10-28T09:30:00Z" },
-        surface: "event",
       });
       return <>{panels}</>;
     }
@@ -372,14 +332,14 @@ describe("panels the row opens", () => {
   });
 
   it("shows no withheld banner on a live event", () => {
-    renderAs(ANA, { status: "geolocated", surface: "event" });
+    renderAs(ANA, { status: "geolocated" });
     expect(screen.queryByText(/Withheld since/)).toBeNull();
   });
 });
 
 describe("the version selector", () => {
   it("names the version on screen and lists every version newest first, then the history", () => {
-    renderAs(null, { status: "geolocated", surface: "event", versionNo: 3 });
+    renderAs(null, { status: "geolocated", versionNo: 3 });
     const trigger = within(row()).getByRole("button", { name: "v3: choose a version" });
     expect(trigger).toHaveTextContent("v3");
     fireEvent.click(trigger);
@@ -399,22 +359,15 @@ describe("the version selector", () => {
 
   // A retraction keeps the record it took back, so its versions are what a reader most needs after one.
   it("stays on a retracted row", () => {
-    renderAs(null, { status: "closed", surface: "event", beforeClosedStatus: "geolocated" });
+    renderAs(null, { status: "closed", beforeClosedStatus: "geolocated" });
     expect(within(row()).getByRole("button", { name: "v1: choose a version" })).toBeInTheDocument();
   });
 
   it.each<[EventStatus, BeforeClosedStatus | null]>([
-    ["requested", null],
     ["detected", null],
-    ["closed", "requested"],
     ["closed", "detected"],
   ])("is absent from a %s row, which never published", (status, before) => {
-    renderAs(ANA, { status, surface: "event", beforeClosedStatus: before });
-    expect(within(row()).queryByRole("button", { name: /choose a version/ })).toBeNull();
-  });
-
-  it("is absent from the request page", () => {
-    renderAs(null, { status: "geolocated", surface: "request" });
+    renderAs(ANA, { status, beforeClosedStatus: before });
     expect(within(row()).queryByRole("button", { name: /choose a version/ })).toBeNull();
   });
 });
@@ -422,17 +375,14 @@ describe("the version selector", () => {
 describe("the approvals beside the actions row", () => {
   it("come with the event page of a published row, in the side, not the sticky actions", async () => {
     mocks.approvals = [stamp("a1", "maya")];
-    renderAs(null, { status: "geolocated", surface: "event" });
+    renderAs(null, { status: "geolocated" });
     const approvals = await screen.findByRole("region", { name: "Approvals" });
     expect(row().contains(approvals)).toBe(false);
     expect(row().compareDocumentPosition(approvals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it.each<[ActionSurface, EventStatus]>([
-    ["request", "geolocated"],
-    ["event", "requested"],
-  ])("is absent from the %s surface of a %s row, which reads no approvals", (surface, status) => {
-    renderAs(null, { status, surface });
+  it("is absent from a detected row, which reads no approvals", () => {
+    renderAs(null, { status: "detected" });
     expect(screen.queryByRole("region", { name: "Approvals" })).toBeNull();
     expect(apiFetch).not.toHaveBeenCalledWith(
       "/events/e1/approvals?all_versions=true",

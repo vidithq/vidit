@@ -76,7 +76,7 @@ Database tables, columns, constraints, and API fields share one name with no ali
 
 | Rule | Pattern | Example |
 |---|---|---|
-| Foreign key | `<role>_id` | `owner_id`, `requested_by_id` |
+| Foreign key | `<role>_id` | `owner_id`, `author_id` |
 | Boolean | `is_*` or `has_*` | `is_graphic`, `is_ongoing` |
 | Timestamp | `*_at` (`TIMESTAMPTZ`) | `created_at`, `hidden_at` |
 | Date / time | `*_date` / `*_time` | `occurred_date`, `occurred_time` |
@@ -119,7 +119,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 | `components/cases/CasesSection.tsx` link `type=case` | `search._TYPE_FILTERS`, where `author` narrows cases | *See all* lands on an empty list |
 | `components/sources/SourcesSection.tsx` link `type=source` | `search._TYPE_FILTERS`, where `author` narrows sources | *See all* lands on an empty list |
 | `lib/filters.ts::KIND_DIMENSIONS` | `search._TYPE_FILTERS` | search panel offers a filter that leaves the picked kind out, or hides one that narrows it |
-| `lib/filters.ts::DIMENSIONS` surfaces (`media`, `has_coords`, date windows on feed; `media` on Requests) | `routers/_filters.event_filters` on `GET /feed`, `GET /events`, `GET /events/points`, `GET /search` | panel offers a filter the API ignores |
+| `lib/filters.ts::DIMENSIONS` surfaces (`media`, date windows on feed) | `routers/_filters.event_filters` on `GET /feed`, `GET /events`, `GET /events/points`, `GET /search` | panel offers a filter the API ignores |
 | `lib/archive.ts` keep-allowlist, root discovery | `tweet_ingest/archive_zip.py` | client trims files the server needs, or uploads an export it refuses |
 | `lib/mediaUrls.ts::displayUrlsFor` | `storage.derivative_key` (`_hero`, `_thumb`) | source image requests a nonexistent derivative (403) |
 | `lib/viewport.ts` | `event_filters.parse_bbox` field order and bounds | map bbox is refused or filters the wrong area |
@@ -127,7 +127,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 | `lib/sources.ts::isImportableLink` URL scheme and plain-URL dispatch (`IMPORTABLE_LINK_PATTERNS` from `api-constants.ts`) | `tweet_ingest/urls.is_importable_link` (`x_status_id`, `telegram_post_url`, `tiktok_post_id`, `tiktok_short_url`) | form offers an import the server refuses (`unsupported_link`), or hides one it accepts |
 | `lib/sources.ts::SOURCE_ERROR_MESSAGES` sentences (keys are `ErrorCode` members) | source refusals of `events/errors` and `sources` (`source_in_use`), upload refusals of `uploads`, `conflict_required`, `invalid_coordinates` | refused write states another cause or cap than the server's |
 | `lib/events.ts::batchCompletionBlockers` | `events/readiness.py::detection_ready_predicate` | queue labels a row ready that the server refuses |
-| `lib/events.ts::missingEventFields`, `missingEventRequestFields` | `events/sources.py::check_publish_floor`, `events/sources.py::_clean_links`, `events/form.py::_require_conflict`, `_require_proof_image` | form calls a submission ready that the server refuses, or blocks one it accepts |
+| `lib/events.ts::missingEventFields` | `events/sources.py::check_publish_floor`, `events/sources.py::_clean_links`, `events/form.py::_require_conflict`, `_require_proof_image` | form calls a submission ready that the server refuses, or blocks one it accepts |
 | `lib/events.ts::changedFields`, `hasVersionChanges` (`EventSnapshotRead` + `COMPARED_VERSION_FIELDS`) | `versions.COMPARED_FIELDS`, `events/sources.comparable` | version pages or no-change checks disagree with the server |
 | `lib/sources.ts::isForeignSource`, `readOnlySource` | `events/sources.py::_action_for` (only the owner of a source changes it through an event write) | event form lets an analyst edit a source the server refuses (`not_authorized`), or locks one the analyst owns |
 | `components/sources/StandaloneSourceForm.tsx::changesContent` (`sourcesChanged` without `is_graphic`) | `events/sources.py::SourceContent` | source edit form publishes a new version without offering to publish to the citing events, or offers it for a publish that creates none |

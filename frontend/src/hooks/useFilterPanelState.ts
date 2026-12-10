@@ -40,7 +40,6 @@ const OPEN_BY_DEFAULT: Record<Surface, boolean> = {
   map: false,
   search: true,
   feed: true,
-  requests: true,
 };
 
 /** Whether a surface's filter panel is open under its **Filters** header, and its toggle. The

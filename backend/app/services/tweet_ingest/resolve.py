@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from typing import Final, Literal, TypedDict
+from typing import Final, Literal
 from urllib.parse import parse_qsl, urlencode, urlparse
 
 from app.core.constants import ImageryKind
@@ -27,7 +27,6 @@ from .records import (
     expand_shortlinks,
 )
 from .urls import (
-    NO_HANDLE,
     TWITTER_URL_HOST_RE,
     canonical_tweet_url,
     context_host,
@@ -41,9 +40,6 @@ from .urls import (
 COORDS_MISSING = "coords_missing"
 COORDS_INVALID = "coords_invalid"
 POST_UNREADABLE: Final = "post_unreadable"
-# Raised by the write path, worded here because the reply reads one table.
-FOOTAGE_UNUSABLE = "footage_unusable"
-REQUEST_NOT_POSSIBLE = "request_not_possible"
 THREAD_TRUNCATED = "thread_truncated"
 
 # The first three are raised by the engine, the last four by ``detection.persist_detections``.
@@ -71,8 +67,6 @@ REFUSAL_MESSAGES: dict[str, str] = {
     COORDS_MISSING: "No coordinate in the post",
     COORDS_INVALID: "The coordinate is out of range (latitude ±90, longitude ±180)",
     POST_UNREADABLE: "Post not readable on X (age-restricted, withheld or gone)",
-    FOOTAGE_UNUSABLE: "Footage too large or unreadable. Open the request by hand",
-    REQUEST_NOT_POSSIBLE: "No coordinate and no footage. Attach the clip to open a request",
     THREAD_TRUNCATED: "Could not read the whole thread. Try again from the coordinate post",
 }
 
@@ -342,22 +336,6 @@ def first_own_video_index(media: list[ParsedMedia]) -> int | None:
     return next((index for index, item in enumerate(media) if item.kind == "video"), None)
 
 
-def request_source_url(url: str) -> str:
-    """``url`` in the one spelling a request stores.
-
-    An X status and a public Telegram post are canonicalized
-    (:func:`urls.canonical_tweet_url`, :func:`urls.telegram_post_url`): the
-    re-tag dedup compares ``source_url`` as a string (``detection._match_legs``),
-    so ``https://www.t.me/ch/351?single`` and ``https://t.me/ch/351`` must match.
-    Other hosts are stored as written.
-    """
-    status_id = x_status_id(url)
-    if status_id is not None:
-        handle = x_status_handle(url)
-        return canonical_tweet_url(status_id, handle if handle is not None else NO_HANDLE)
-    return telegram_post_url(url) or url
-
-
 @dataclass(frozen=True)
 class Detection:
     """One coordinate's worth of a thread: the fields a ``detected`` row needs.
@@ -396,34 +374,6 @@ class Detection:
     warnings: list[str] = field(default_factory=list)
 
 
-@dataclass(frozen=True)
-class RequestDraft:
-    """A coordinate-less mirror post's worth of a thread: the fields a ``requested`` row needs.
-
-    Emitted beside the ``coords_missing`` refusal, not instead of it.
-    """
-
-    title: str
-    proof_text: str
-    # In :func:`request_source_url`'s spelling; never ``None`` (no source is a refusal).
-    source_url: str
-    # UTC, only when the chase served one.
-    source_posted_at: datetime | None
-    # Provisional: the mirror post's date; corrected at fulfilment.
-    occurred_date: date | None
-    detected_post_at: datetime | None
-    # The provenance every entry keys a re-import on; required (a draft without
-    # an id is refused), so the write path always has a match leg.
-    detected_from_post_id: int
-    detected_from_url: str
-    thread_tweet_ids: tuple[int, ...]
-    secondary_sources: list[LinkSource]
-    # Best first: the source's footage, then the analyst's own video.
-    # ``events.submit_request`` requires a file; the write path takes the first
-    # that fetches (as ``detection._resolve_media`` does).
-    footage_candidates: list[ParsedMedia]
-
-
 def sole_refusal(refusals: dict[str, int]) -> str | None:
     """The one refusal code to name, ``None`` when nothing refused or several
     reasons differ (an export reads the counts instead of picking a winner)."""
@@ -439,9 +389,7 @@ class Resolution:
     """
 
     detections: list[Detection] = field(default_factory=list)
-    requests: list[RequestDraft] = field(default_factory=list)
     refusals: dict[str, int] = field(default_factory=dict)
-    request_refusals: dict[str, int] = field(default_factory=dict)
 
     @property
     def warnings(self) -> dict[str, int]:
@@ -452,16 +400,6 @@ class Resolution:
     def reason(self) -> str | None:
         """The one refusal to name when no detection resolved."""
         return None if self.detections else sole_refusal(self.refusals)
-
-    @property
-    def request_reason(self) -> str | None:
-        """The one code naming why no request opened, or ``None``.
-
-        Set when requests were asked for, none opened, and every candidate
-        thread was refused alike. The caller reads it instead of :attr:`reason`
-        so the analyst is told to attach the clip, not add a coordinate.
-        """
-        return None if self.requests else sole_refusal(self.request_refusals)
 
 
 def own_posts(thread: list[TweetRecord]) -> list[TweetRecord]:
@@ -481,59 +419,27 @@ def _warnings_for(
     return warnings
 
 
-class _ThreadFields(TypedDict):
-    """What a thread's detections and its request draft read alike, derived once."""
-
-    title: str
-    proof_text: str
-    source_posted_at: datetime | None
-    occurred_date: date | None
-    detected_post_at: datetime | None
-    detected_from_url: str
-    thread_tweet_ids: tuple[int, ...]
-
-
-def resolve_threads(threads: list[list[TweetRecord]], *, with_requests: bool = False) -> Resolution:
+def resolve_threads(threads: list[list[TweetRecord]]) -> Resolution:
     """The engine: every thread's detections, plus one count per refusal code.
 
     Pure and in memory, so an export resolves in full before any row is written,
     which gives its progress callback an exact total.
-
-    ``with_requests`` opens the second exit; only the bot passes it. Drafting
-    requests for every coordinate-less thread of a 30k-post export would hold
-    the drafts and their media references for nothing.
     """
     detections: list[Detection] = []
-    requests: list[RequestDraft] = []
     refusals: Counter[str] = Counter()
-    request_refusals: Counter[str] = Counter()
     for thread in threads:
-        found, refusal, draft, request_refusal = _thread_detections(
-            thread, with_requests=with_requests
-        )
+        found, refusal = _thread_detections(thread)
         detections.extend(found)
-        if draft is not None:
-            requests.append(draft)
         if refusal is not None:
             refusals[refusal] += 1
-        if request_refusal is not None:
-            request_refusals[request_refusal] += 1
-    return Resolution(
-        detections=detections,
-        requests=requests,
-        refusals=refusals,
-        request_refusals=request_refusals,
-    )
+    return Resolution(detections=detections, refusals=refusals)
 
 
-def _thread_detections(
-    thread: list[TweetRecord], *, with_requests: bool
-) -> tuple[list[Detection], str | None, RequestDraft | None, str | None]:
-    """One ``Detection`` per coordinate, or the refusal reason, plus the request
-    draft a coordinate-less thread may yield (or the code naming why not)."""
+def _thread_detections(thread: list[TweetRecord]) -> tuple[list[Detection], str | None]:
+    """One ``Detection`` per coordinate, or the refusal reason."""
     posts = own_posts(thread)
     if not posts:
-        return [], COORDS_MISSING, None, None
+        return [], COORDS_MISSING
     head = posts[0]
     # Expand ``t.co`` wrappers per record before the join, so reference links
     # reach the proof readable. The bot tag is addressing, so it goes. Local
@@ -547,31 +453,22 @@ def _thread_detections(
     # A coordinate solely in a third party's quoted post is that party's geolocation.
     scan = scan_coords(own_text)
     if not scan.coords and scan.out_of_bounds:
-        return [], COORDS_INVALID, None, None
-    if not scan.coords and not with_requests:
-        return [], COORDS_MISSING, None, None
+        return [], COORDS_INVALID
+    if not scan.coords:
+        return [], COORDS_MISSING
     source_url, source_posted_at = resolve_source(posts)
     source_media, proof_media = split_media(posts)
     detected_post_at = _posted_at(head.created_at)
-    shared = _ThreadFields(
-        title=derive_title(own_text),
-        proof_text=clean_proof_text(own_text),
-        source_posted_at=source_posted_at,
-        occurred_date=_event_date(head.created_at, detected_post_at),
-        detected_post_at=detected_post_at,
-        detected_from_url=canonical_tweet_url(head.tweet_id, head.handle),
-        # Retweets already dropped: what the write path recognises a re-import by.
-        thread_tweet_ids=tuple(
-            tweet_id
-            for tweet_id in (_tweet_id(post.tweet_id) for post in posts)
-            if tweet_id is not None
-        ),
+    title = derive_title(own_text)
+    proof_text = clean_proof_text(own_text)
+    occurred_date = _event_date(head.created_at, detected_post_at)
+    detected_from_url = canonical_tweet_url(head.tweet_id, head.handle)
+    # Retweets already dropped: what the write path recognises a re-import by.
+    thread_tweet_ids = tuple(
+        tweet_id
+        for tweet_id in (_tweet_id(post.tweet_id) for post in posts)
+        if tweet_id is not None
     )
-    if not scan.coords:
-        draft, request_refusal = _request_draft(
-            posts, source_url, source_media, proof_media, shared
-        )
-        return [], COORDS_MISSING, draft, request_refusal
     secondary_sources = resolve_secondary_sources(posts, source_url)
     warnings = _warnings_for(scan.coords, source_url, secondary_sources)
     source_fetch_failed = any(post.chase_outcome == "transient_failure" for post in posts)
@@ -579,69 +476,25 @@ def _thread_detections(
         [
             Detection(
                 coordinate=coord,
+                title=title,
+                proof_text=proof_text,
                 source_url=source_url,
                 detected_from_post_id=_tweet_id(head.tweet_id),
+                detected_from_url=detected_from_url,
+                thread_tweet_ids=thread_tweet_ids,
+                occurred_date=occurred_date,
+                source_posted_at=source_posted_at,
+                detected_post_at=detected_post_at,
                 secondary_sources=secondary_sources,
                 source_media=source_media,
                 proof_media=proof_media,
                 source_fetch_failed=source_fetch_failed,
                 warnings=warnings,
-                **shared,
             )
             for coord in scan.coords
         ],
         None,
-        None,
-        None,
     )
-
-
-def _request_draft(
-    posts: list[TweetRecord],
-    resolved: str | None,
-    source_media: list[ParsedMedia],
-    proof_media: list[ParsedMedia],
-    shared: _ThreadFields,
-) -> tuple[RequestDraft | None, str | None]:
-    """The request a coordinate-less thread yields, or the code naming why not.
-
-    ``docs/ingestion.md`` lists the six conditions. A transient chase failure drafts nothing:
-    a request opened over the analyst's copy would dedup away the later re-tag that reads the
-    source. Only a thread pointing at footage with none to store is actionable, so only it
-    returns ``REQUEST_NOT_POSSIBLE``.
-    """
-    tweet_id = _tweet_id(posts[0].tweet_id)
-    if tweet_id is None:
-        return None, None
-    if any(post.chase_outcome == "transient_failure" for post in posts):
-        return None, None
-    if resolved is None:
-        # Nothing pointed at (no link or quote, or several candidates): keep the flat refusal.
-        return None, None
-    if any(
-        scan_coords(expand_shortlinks(quoted.text, quoted.external_sources)).coords
-        for quoted in quoted_posts(posts)
-    ):
-        return None, None
-    candidates = list(source_media)
-    fallback = first_own_video_index(proof_media)
-    if fallback is not None:
-        # Reached when the chase served a post with no media: the analyst's
-        # re-upload is the only footage the row can be born with.
-        candidates.append(proof_media[fallback])
-    if not candidates:
-        return None, REQUEST_NOT_POSSIBLE
-    if not shared["title"]:
-        return None, None
-    source_url = request_source_url(resolved)
-    draft = RequestDraft(
-        source_url=source_url,
-        detected_from_post_id=tweet_id,
-        secondary_sources=resolve_secondary_sources(posts, source_url),
-        footage_candidates=candidates,
-        **shared,
-    )
-    return draft, None
 
 
 # A snowflake id fits the bigint column. The bound is still checked: an export

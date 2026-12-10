@@ -632,7 +632,7 @@ def collectable_matches(
         *columns,
         criteria=(*located_events(), credited_to([user.id]), collectable_events()),
         query=query,
-        view="located",
+        catalog=True,
         filters=filters,
     )
 

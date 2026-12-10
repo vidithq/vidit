@@ -25,9 +25,6 @@ from tests._fixtures import TINY_MP4, write_archive_js
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
-# The one entry that reads the engine's second exit, so the only path asserting ``expected["request"]``.
-_REQUEST_PATH = "bot"
-
 # Twitter's archive ``created_at`` format.
 _TWITTER_TIME_FMT = "%a %b %d %H:%M:%S %z %Y"
 
@@ -107,10 +104,6 @@ def assert_resolution_matches(typology: str, path: str, resolution: Resolution) 
     One detection per coordinate, in order, each carrying the coordinate, the head post it
     anchors on when the expectation names one, the title, source, mirrors and context links,
     warnings and media split the expectation names. ``paths.<path>.reason`` pins that entry's refusal.
-
-    An ``expected["request"]`` block pins the second exit (the draft a coordinate-less
-    thread yields); a typology without one must yield none. Only the bot asks for the exit
-    (``with_requests=True``), so every other entry resolves none.
     """
     block = load_expected(typology).get("paths", {}).get(path, {})
     expected = expected_for_path(typology, path)
@@ -118,15 +111,6 @@ def assert_resolution_matches(typology: str, path: str, resolution: Resolution) 
     assert len(resolution.detections) == len(expected["coords"]), typology
     if "reason" in block:
         assert resolution.reason == block["reason"], typology
-    request = expected.get("request") if path == _REQUEST_PATH else None
-    if request is None:
-        assert resolution.requests == [], typology
-    else:
-        [draft] = resolution.requests
-        assert draft.source_url == request["source_url"], typology
-        assert draft.title == request["title"], typology
-        footage = draft.footage_candidates[0]
-        assert [footage.kind, footage.origin] == list(request["footage"]), typology
     for detection, (lat, lng) in zip(resolution.detections, expected["coords"], strict=True):
         assert detection.coordinate.lat == pytest.approx(lat), typology
         assert detection.coordinate.lng == pytest.approx(lng), typology

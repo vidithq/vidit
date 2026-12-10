@@ -189,7 +189,7 @@ def test_password_changed_links_to_the_configured_frontend():
 _ONE_CLICK = "https://api.example.com/api/v1/notifications/unsubscribe?token=tok"
 
 
-@pytest.mark.parametrize("name", ["request_fulfilled", "new_follower"])
+@pytest.mark.parametrize("name", ["co_geolocator_invite", "new_follower"])
 def test_notification_email_names_the_switch_and_takes_a_one_click_unsubscribe(name):
     message = email.one_click_unsubscribe(BUILDERS[name](), _ONE_CLICK)
     assert message.headers == {
@@ -198,7 +198,10 @@ def test_notification_email_names_the_switch_and_takes_a_one_click_unsubscribe(n
     }
     assert "notification settings" in message.text
     # The kind's label in Settings, whatever layout shows the channel.
-    label = {"request_fulfilled": "Request fulfilled", "new_follower": "New follower"}[name]
+    label = {
+        "co_geolocator_invite": "Geolocator invitation",
+        "new_follower": "New follower",
+    }[name]
     assert f"email is on for “{label}”" in message.text
     assert "bo" in message.subject
 
@@ -209,9 +212,9 @@ def test_auth_email_carries_no_list_unsubscribe():
 
 def test_console_provider_prints_both_parts(monkeypatch, capsys):
     monkeypatch.setattr(settings, "email_provider", "console")
-    email.send(email.one_click_unsubscribe(BUILDERS["request_fulfilled"](), _ONE_CLICK))
+    email.send(email.one_click_unsubscribe(BUILDERS["co_geolocator_invite"](), _ONE_CLICK))
     out = capsys.readouterr().out
-    assert "View the geolocation:" in out
+    assert "View the invitation:" in out
     assert "List-Unsubscribe:" in out
     assert "=== HTML part ===" in out
     assert "<!doctype html>" in out

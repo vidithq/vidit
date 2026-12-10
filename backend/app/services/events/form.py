@@ -60,21 +60,16 @@ def _resolve_conflicts(db: Session, conflict_ids: list) -> list[Conflict]:
 
 
 def prepare_form(
-    db: Session, form: EventWriteBase, *, geo: Event | None, uploader: User, publication: bool
+    db: Session, form: EventWriteBase, *, geo: Event | None, uploader: User
 ) -> PreparedForm:
     """Run every check of ``form`` before anything is written, ``geo`` being the event it
     replaces (None on a create).
-
-    ``publication`` adds the floors a publish holds: a proof image, in the posted proof or else
-    the stored one, and a conflict.
     """
     proof = _sanitize_proof(form.proof)
-    if publication:
-        _require_proof_image(proof if proof is not None or geo is None else geo.proof)
+    _require_proof_image(proof if proof is not None or geo is None else geo.proof)
     tags = _resolve_tags(db, form.tag_ids)
     conflicts = _resolve_conflicts(db, form.conflict_ids)
-    if publication:
-        _require_conflict(conflicts)
+    _require_conflict(conflicts)
 
     planned = plan_sources(db, geo=geo, specs=form.sources, uploader=uploader)
     check_publish_floor(planned_floor(planned))

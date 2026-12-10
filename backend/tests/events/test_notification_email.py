@@ -16,15 +16,7 @@ from app.services.preferences import email_unsubscribe_token
 from tests.conftest import login_as
 from tests.events._helpers import (
     client,
-)
-from tests.events._helpers import (
-    geolocate_fulfilment as _geolocate_fulfilment,
-)
-from tests.events._helpers import (
-    kept_sources as _kept,
-)
-from tests.events._helpers import (
-    make_request as _make_request,
+    published_geo,
 )
 
 
@@ -44,19 +36,20 @@ def _deliveries(db, user: User) -> list[NotificationDelivery]:
     )
 
 
-def _fulfil(db, requester: User, fulfiller: User, conflict):
-    request = _make_request(db, author=requester)
-    response = _geolocate_fulfilment(
-        request.id, fulfiller, conflict, _kept(request, capture_device=None)
+def _invite(db, recipient: User, actor: User):
+    """Emit one default-on event notification (``co_geolocator_invite``) to ``recipient``."""
+    geo = published_geo(db, actor)
+    response = client.post(
+        f"/api/v1/events/{geo.id}/geolocator-invites",
+        json={"username": recipient.username},
+        headers=login_as(client, actor),
     )
-    assert response.status_code == 200, response.text
-    return request
+    assert response.status_code == 201, response.text
+    return geo
 
 
-def test_fulfilment_queues_and_the_drain_sends_one_branded_email(
-    db, author, second_user, conflict, sent_emails
-):
-    request = _fulfil(db, author, second_user, conflict)
+def test_invite_queues_and_the_drain_sends_one_branded_email(db, author, second_user, sent_emails):
+    geo = _invite(db, author, second_user)
     # The action only queues: nothing is sent inside the request.
     assert sent_emails == []
     [row] = _deliveries(db, author)
@@ -66,7 +59,7 @@ def test_fulfilment_queues_and_the_drain_sends_one_branded_email(
 
     [message] = [m for m in sent_emails if m.to == author.email]
     assert second_user.username in message.subject
-    assert f"/events/{request.id}" in message.text
+    assert f"/events/{geo.id}" in message.text
     assert f"{settings.frontend_url}/settings" in message.text
     assert message.headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
     one_click = message.headers["List-Unsubscribe"].strip("<>")
@@ -76,9 +69,9 @@ def test_fulfilment_queues_and_the_drain_sends_one_branded_email(
     assert row.sent_at is not None
 
 
-def test_no_row_when_the_switch_is_off(db, author, second_user, conflict, sent_emails):
-    _email_off(db, author, "request_fulfilled")
-    _fulfil(db, author, second_user, conflict)
+def test_no_row_when_the_switch_is_off(db, author, second_user, sent_emails):
+    _email_off(db, author, "co_geolocator_invite")
+    _invite(db, author, second_user)
     assert _deliveries(db, author) == []
 
 
@@ -96,11 +89,9 @@ def test_default_off_kind_queues_only_for_an_analyst_who_turned_it_on(
     assert [r.status for r in _deliveries(db, second_user)] == ["queued"]
 
 
-def test_drain_skips_a_row_whose_switch_or_address_changed(
-    db, author, second_user, conflict, sent_emails
-):
-    _fulfil(db, author, second_user, conflict)
-    _email_off(db, author, "request_fulfilled")
+def test_drain_skips_a_row_whose_switch_or_address_changed(db, author, second_user, sent_emails):
+    _invite(db, author, second_user)
+    _email_off(db, author, "co_geolocator_invite")
 
     notification_delivery.drain(db)
 
@@ -108,12 +99,10 @@ def test_drain_skips_a_row_whose_switch_or_address_changed(
     assert [r.status for r in _deliveries(db, author)] == ["skipped"]
 
 
-def test_drain_skips_a_row_whose_event_was_taken_down(
-    db, author, second_user, conflict, sent_emails
-):
-    request = _fulfil(db, author, second_user, conflict)
-    db.refresh(request)
-    request.hidden_at = datetime.now(UTC)
+def test_drain_skips_a_row_whose_event_was_taken_down(db, author, second_user, sent_emails):
+    geo = _invite(db, author, second_user)
+    db.refresh(geo)
+    geo.hidden_at = datetime.now(UTC)
     db.commit()
 
     notification_delivery.drain(db)
@@ -122,9 +111,9 @@ def test_drain_skips_a_row_whose_event_was_taken_down(
 
 
 def test_deliver_skips_when_notification_was_deleted_concurrently(
-    db, author, second_user, conflict, sent_emails
+    db, author, second_user, sent_emails
 ):
-    _fulfil(db, author, second_user, conflict)
+    _invite(db, author, second_user)
     row = notification_delivery._claim_next(db, now=datetime.now(UTC))
     assert row is not None
     row_id = row.id
@@ -142,9 +131,9 @@ def test_deliver_skips_when_notification_was_deleted_concurrently(
 
 
 def test_global_cap_holds_notification_email_but_not_auth_email(
-    db, author, second_user, conflict, sent_emails, monkeypatch
+    db, author, second_user, sent_emails, monkeypatch
 ):
-    _fulfil(db, author, second_user, conflict)
+    _invite(db, author, second_user)
     monkeypatch.setattr(settings, "notification_email_daily_cap", 0)
 
     assert notification_delivery.drain(db) == 0
@@ -156,12 +145,10 @@ def test_global_cap_holds_notification_email_but_not_auth_email(
     assert [m.subject for m in sent_emails if m.to == author.email] == ["Reset your Vidit password"]
 
 
-def test_per_user_cap_holds_only_that_recipient(
-    db, author, second_user, conflict, sent_emails, monkeypatch
-):
-    _fulfil(db, author, second_user, conflict)
-    _fulfil(db, author, second_user, conflict)
-    _fulfil(db, second_user, author, conflict)
+def test_per_user_cap_holds_only_that_recipient(db, author, second_user, sent_emails, monkeypatch):
+    _invite(db, author, second_user)
+    _invite(db, author, second_user)
+    _invite(db, second_user, author)
     first = _deliveries(db, author)[0]
     first.status = "done"
     first.sent_at = datetime.now(UTC)
@@ -186,15 +173,14 @@ def test_the_caps_count_rows_that_may_have_gone_out(
     db,
     author,
     second_user,
-    conflict,
     sent_emails,
     monkeypatch,
     status,
     attempts,
     counted,
 ):
-    _fulfil(db, author, second_user, conflict)
-    _fulfil(db, author, second_user, conflict)
+    _invite(db, author, second_user)
+    _invite(db, author, second_user)
     first = _deliveries(db, author)[0]
     first.status = status
     first.attempt_count = attempts
@@ -207,12 +193,12 @@ def test_the_caps_count_rows_that_may_have_gone_out(
     assert _deliveries(db, author)[1].status == ("queued" if counted else "done")
 
 
-def test_send_failure_never_breaks_the_action(db, author, second_user, conflict, monkeypatch):
+def test_send_failure_never_breaks_the_action(db, author, second_user, monkeypatch):
     def _down(_message: email.Email, **_kw: object) -> None:
         raise email.EmailRejectedError("provider down")
 
     monkeypatch.setattr(email, "send", _down)
-    _fulfil(db, author, second_user, conflict)
+    _invite(db, author, second_user)
 
     notification_delivery.drain(db)
 
@@ -222,12 +208,12 @@ def test_send_failure_never_breaks_the_action(db, author, second_user, conflict,
     assert db.query(Notification).filter(Notification.user_id == author.id).count() == 1
 
 
-def test_refusals_retry_after_a_pause_then_fail(db, author, second_user, conflict, monkeypatch):
+def test_refusals_retry_after_a_pause_then_fail(db, author, second_user, monkeypatch):
     def _refuse(_message: email.Email, **_kw: object) -> None:
         raise email.EmailRejectedError("422")
 
     monkeypatch.setattr(email, "send", _refuse)
-    _fulfil(db, author, second_user, conflict)
+    _invite(db, author, second_user)
 
     for attempt in range(1, notification_delivery.MAX_ATTEMPTS + 1):
         notification_delivery.drain(db)
@@ -242,14 +228,12 @@ def test_refusals_retry_after_a_pause_then_fail(db, author, second_user, conflic
     assert _deliveries(db, author)[0].status == "failed"
 
 
-def test_unknown_outcome_stays_running_then_goes_stale(
-    db, author, second_user, conflict, monkeypatch
-):
+def test_unknown_outcome_stays_running_then_goes_stale(db, author, second_user, monkeypatch):
     def _timeout(_message: email.Email, **_kw: object) -> None:
         raise email.EmailSendError("timeout")
 
     monkeypatch.setattr(email, "send", _timeout)
-    _fulfil(db, author, second_user, conflict)
+    _invite(db, author, second_user)
 
     notification_delivery.drain(db)
     [row] = _deliveries(db, author)
@@ -263,10 +247,8 @@ def test_unknown_outcome_stays_running_then_goes_stale(
     assert _deliveries(db, author)[0].status == "failed"
 
 
-def test_a_row_queued_too_long_is_skipped(
-    db, author, second_user, conflict, sent_emails, monkeypatch
-):
-    _fulfil(db, author, second_user, conflict)
+def test_a_row_queued_too_long_is_skipped(db, author, second_user, sent_emails, monkeypatch):
+    _invite(db, author, second_user)
     [row] = _deliveries(db, author)
     row.created_at = (
         datetime.now(UTC) - notification_delivery.QUEUED_EXPIRES_AFTER - timedelta(minutes=1)
@@ -284,9 +266,9 @@ def test_every_kind_that_can_email_has_copy():
     assert set(NOTIFICATION_KINDS) - set(notification_delivery._COPY) == set()
 
 
-def _two_queued_rows(db, author, second_user, admin_user, conflict) -> None:
-    """A request_fulfilled row for ``author``, then a new_follower row for ``second_user``."""
-    _fulfil(db, author, second_user, conflict)
+def _two_queued_rows(db, author, second_user, admin_user) -> None:
+    """A co_geolocator_invite row for ``author``, then a new_follower row for ``second_user``."""
+    _invite(db, author, second_user)
     db.add(UserPreferences(user_id=second_user.id, notification_overrides={"new_follower": True}))
     db.commit()
     headers = login_as(client, admin_user)
@@ -295,11 +277,11 @@ def _two_queued_rows(db, author, second_user, admin_user, conflict) -> None:
 
 
 def test_a_kind_without_copy_is_skipped_and_the_drain_goes_on(
-    db, author, second_user, admin_user, conflict, sent_emails, monkeypatch
+    db, author, second_user, admin_user, sent_emails, monkeypatch
 ):
-    _two_queued_rows(db, author, second_user, admin_user, conflict)
+    _two_queued_rows(db, author, second_user, admin_user)
     copy = dict(notification_delivery._COPY)
-    del copy["request_fulfilled"]
+    del copy["co_geolocator_invite"]
     monkeypatch.setattr(notification_delivery, "_COPY", copy)
 
     notification_delivery.drain(db)
@@ -310,9 +292,9 @@ def test_a_kind_without_copy_is_skipped_and_the_drain_goes_on(
 
 
 def test_a_row_that_raises_is_retried_and_the_drain_goes_on(
-    db, author, second_user, admin_user, conflict, sent_emails, monkeypatch
+    db, author, second_user, admin_user, sent_emails, monkeypatch
 ):
-    _two_queued_rows(db, author, second_user, admin_user, conflict)
+    _two_queued_rows(db, author, second_user, admin_user)
 
     def _broken(_n: Notification) -> notification_delivery._Copy:
         raise RuntimeError("copy bug")
@@ -320,7 +302,7 @@ def test_a_row_that_raises_is_retried_and_the_drain_goes_on(
     monkeypatch.setattr(
         notification_delivery,
         "_COPY",
-        {**notification_delivery._COPY, "request_fulfilled": _broken},
+        {**notification_delivery._COPY, "co_geolocator_invite": _broken},
     )
 
     notification_delivery.drain(db)
@@ -332,9 +314,9 @@ def test_a_row_that_raises_is_retried_and_the_drain_goes_on(
 
 @pytest.mark.parametrize("outcome", ["sent", "unknown"])
 def test_a_failed_write_after_a_send_never_requeues_the_row(
-    db, author, second_user, conflict, monkeypatch, outcome
+    db, author, second_user, monkeypatch, outcome
 ):
-    _fulfil(db, author, second_user, conflict)
+    _invite(db, author, second_user)
     row = notification_delivery._claim_next(db, now=datetime.now(UTC))
     assert row is not None
 
@@ -349,9 +331,9 @@ def test_a_failed_write_after_a_send_never_requeues_the_row(
 
 
 def test_the_one_click_unsubscribe_turns_off_that_kind_by_email_only(
-    db, author, second_user, conflict, sent_emails
+    db, author, second_user, sent_emails
 ):
-    _fulfil(db, author, second_user, conflict)
+    _invite(db, author, second_user)
     notification_delivery.drain(db)
     [message] = [m for m in sent_emails if m.to == author.email]
     token = message.headers["List-Unsubscribe"].split("token=")[1].rstrip(">")
@@ -363,20 +345,20 @@ def test_the_one_click_unsubscribe_turns_off_that_kind_by_email_only(
 
     db.expire_all()
     prefs = db.get(UserPreferences, author.id)
-    assert prefs.notification_overrides == {"request_fulfilled": False}
+    assert prefs.notification_overrides == {"co_geolocator_invite": False}
 
-    forged = token.replace("request_fulfilled", "new_follower")
+    forged = token.replace("co_geolocator_invite", "new_follower")
     refused = client.post(path, params={"token": forged})
     assert (refused.status_code, refused.json()["detail"]["code"]) == (
         400,
         "invalid_unsubscribe_token",
     )
-    other_purpose = unsubscribe_tokens.sign(b"vidit:other:", author.id, "request_fulfilled")
+    other_purpose = unsubscribe_tokens.sign(b"vidit:other:", author.id, "co_geolocator_invite")
     assert client.post(path, params={"token": other_purpose}).status_code == 400
 
 
 def test_opening_the_unsubscribe_url_confirms_first_and_changes_nothing(db, author):
-    token = email_unsubscribe_token(author.id, "request_fulfilled")
+    token = email_unsubscribe_token(author.id, "co_geolocator_invite")
     client.cookies.clear()
     response = client.get(
         "/api/v1/notifications/unsubscribe", params={"token": token}, follow_redirects=False
@@ -389,16 +371,14 @@ def test_opening_the_unsubscribe_url_confirms_first_and_changes_nothing(db, auth
     assert db.get(UserPreferences, author.id) is None
 
 
-def test_drain_shares_one_httpx_client_across_a_pass(
-    db, author, second_user, conflict, monkeypatch
-):
+def test_drain_shares_one_httpx_client_across_a_pass(db, author, second_user, monkeypatch):
     import httpx
 
     seen_clients: list[httpx.Client | None] = []
     monkeypatch.setattr(email, "send", lambda _msg, *, client=None: seen_clients.append(client))
 
-    _fulfil(db, author, second_user, conflict)
-    _fulfil(db, author, second_user, conflict)
+    _invite(db, author, second_user)
+    _invite(db, author, second_user)
 
     assert notification_delivery.drain(db) == 2
     assert len(seen_clients) == 2

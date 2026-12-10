@@ -7,7 +7,7 @@ import type { PublicProfile } from "@/lib/users";
 
 /**
  * The analyst's public geolocation assist runs, newest first. Rendered on `/profile/[username]`
- * only when the analyst has at least one run, matching the structure of `OpenRequests`.
+ * only when the analyst has at least one run.
  */
 export function AssistRuns({
   profile,

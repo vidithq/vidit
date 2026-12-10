@@ -22,13 +22,13 @@ import SettingsPage from "./page";
 
 const DISPLAY = { palette: "orange", theme: "dark", help_tooltips: true } as const;
 
-function preferences(requestFulfilledEmail = true): UserPreferences {
+function preferences(inviteEmail = true): UserPreferences {
   return {
     display: DISPLAY,
     display_defaults: DISPLAY,
     display_stored: { palette: null, theme: null, help_tooltips: null },
     notifications: [
-      { kind: "request_fulfilled", email: requestFulfilledEmail, default: true },
+      { kind: "co_geolocator_invite", email: inviteEmail, default: true },
       { kind: "new_follower", email: false, default: false },
     ],
     approval_request_audience: "following",
@@ -47,7 +47,7 @@ describe("SettingsPage", () => {
     apiFetch.mockImplementation((_path: string, init?: RequestInit) =>
       Promise.resolve(
         init?.method === "PATCH" &&
-          JSON.parse(String(init.body)).notifications?.request_fulfilled === false
+          JSON.parse(String(init.body)).notifications?.co_geolocator_invite === false
           ? preferences(false)
           : preferences(true),
       ),
@@ -102,22 +102,22 @@ describe("SettingsPage", () => {
   it("lists one email switch per notification kind, its explanation behind its ?", async () => {
     render(<SettingsPage />);
 
-    const fulfilled = await screen.findByRole("switch", { name: "Request fulfilled" });
-    expect(fulfilled).toHaveAttribute("aria-checked", "true");
+    const invite = await screen.findByRole("switch", { name: "Geolocator invitation" });
+    expect(invite).toHaveAttribute("aria-checked", "true");
     expect(
-      screen.getByRole("button", { name: "What is the Request fulfilled notification?" }),
+      screen.getByRole("button", { name: "What is the Geolocator invitation notification?" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "New follower" })).toHaveAttribute(
       "aria-checked",
       "false",
     );
-    expect(screen.queryByText(/a request you opened/)).toBeNull();
+    expect(screen.queryByText(/Someone invites you/)).toBeNull();
 
-    fireEvent.click(fulfilled);
+    fireEvent.click(invite);
 
-    await waitFor(() => expect(fulfilled).toHaveAttribute("aria-checked", "false"));
+    await waitFor(() => expect(invite).toHaveAttribute("aria-checked", "false"));
     expect(patchBodies()).toEqual([
-      { notifications: { request_fulfilled: false } },
+      { notifications: { co_geolocator_invite: false } },
     ]);
   });
 
@@ -126,7 +126,7 @@ describe("SettingsPage", () => {
 
     const notifications = screen.getByRole("heading", { name: /Notifications/ }).parentElement!;
     expect(within(notifications).getByRole("status")).toHaveTextContent("");
-    fireEvent.click(await screen.findByRole("switch", { name: "Request fulfilled" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Geolocator invitation" }));
 
     await waitFor(() => expect(within(notifications).getByRole("status")).toHaveTextContent("Saved"));
   });
@@ -162,7 +162,7 @@ describe("SettingsPage", () => {
 
       await waitFor(() => expect(apiFetch).toHaveBeenCalled());
       expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument();
-      expect(screen.queryByRole("switch", { name: "Request fulfilled" })).toBeNull();
+      expect(screen.queryByRole("switch", { name: "Geolocator invitation" })).toBeNull();
       expect(screen.getByRole("button", { name: "Update password" })).toBeInTheDocument();
     },
   );

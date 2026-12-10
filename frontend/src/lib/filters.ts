@@ -17,7 +17,7 @@ export interface PageUrl<T> {
 }
 
 /** The surfaces that list events behind the filter panel. */
-export type Surface = "map" | "search" | "feed" | "requests";
+export type Surface = "map" | "search" | "feed";
 
 /** One surface's whole filter state. `show` holds the statuses and the other kinds the surface
  *  lists (`site`, `case`, `user`, `organization`); an empty `show` shows everything. An
@@ -29,7 +29,6 @@ export interface FilterState {
   captureDevices: string[];
   roles: string[];
   mediaTypes: string[];
-  locationGuess: string[];
   following: boolean;
   author: string;
   approved: boolean;
@@ -47,7 +46,6 @@ export const EMPTY_FILTERS: FilterState = {
   captureDevices: [],
   roles: [],
   mediaTypes: [],
-  locationGuess: [],
   following: false,
   author: "",
   approved: false,
@@ -72,7 +70,6 @@ export type DimensionKey =
   | "captureDevice"
   | "role"
   | "media"
-  | "locationGuess"
   | "following"
   | "author"
   | "approved"
@@ -84,8 +81,7 @@ export type ListField =
   | "tags"
   | "captureDevices"
   | "roles"
-  | "mediaTypes"
-  | "locationGuess";
+  | "mediaTypes";
 
 /** How a dimension is edited: a search over a list of options, a switch, or an account search. */
 export type Control =
@@ -102,7 +98,7 @@ export interface DimensionSpec {
   surfaces: ReadonlyArray<Surface>;
 }
 
-const ALL: ReadonlyArray<Surface> = ["map", "search", "feed", "requests"];
+const ALL: ReadonlyArray<Surface> = ["map", "search", "feed"];
 
 /** Every dimension the panel offers, its control, the surfaces whose data can serve it, and its
  *  parameter. Following goes out as `scope=all` when off. The surfaces mirror backend `routers/_filters.event_filters`; change both. */
@@ -147,12 +143,6 @@ export const DIMENSIONS: Record<DimensionKey, DimensionSpec> = {
     param: "media",
     surfaces: ALL,
   },
-  locationGuess: {
-    name: "Location guess",
-    control: { kind: "options", field: "locationGuess", placeholder: "Search guesses" },
-    param: "has_coords",
-    surfaces: ["search", "feed", "requests"],
-  },
   following: {
     name: "Following",
     control: { kind: "switch", field: "following" },
@@ -193,7 +183,6 @@ export const FILTER_GROUPS: ReadonlyArray<FilterGroup> = [
   { title: "What", dimensions: ["show", "conflict", "tags"] },
   { title: "When", dimensions: [], dates: true },
   { title: "Source", dimensions: ["captureDevice", "role", "media"] },
-  { title: "Where", dimensions: ["locationGuess"] },
   { title: "Who", dimensions: ["following", "author", "approved", "approvedBy"] },
 ];
 
@@ -246,13 +235,12 @@ export const SHOW_KINDS = Object.keys(KIND_DIMENSIONS) as ReadonlyArray<
   Exclude<SearchHitType, "event">
 >;
 
-/** What each surface's Show field offers: the map draws no request and the feed no kind other
- *  than events. */
+/** What each surface's Show field offers: the map lists events and sites, the feed only
+ *  events. */
 export const SHOW_BY_SURFACE: Record<Surface, ReadonlyArray<string>> = {
   map: ["detected", "geolocated", "site"],
   search: [...FILTER_STATUSES, ...SHOW_KINDS],
   feed: FILTER_STATUSES,
-  requests: [],
 };
 
 export const isStatus = (value: string) => (FILTER_STATUSES as ReadonlyArray<string>).includes(value);
@@ -312,17 +300,6 @@ export function scopeState(surface: Surface, state: FilterState): FilterState {
   }
   return next;
 }
-
-/** The `has_coords` value of a Location guess pick: unset when none or both are picked, since
- *  either way every row matches. */
-export function hasCoordsFilter(locationGuess: ReadonlyArray<string>): boolean | undefined {
-  if (locationGuess.length !== 1) return undefined;
-  return locationGuess[0] === "guessed";
-}
-
-/** The Location guess pick a `has_coords` value names. */
-export const locationGuessOf = (hasCoords: string | null): string[] =>
-  hasCoords === "true" ? ["guessed"] : hasCoords === "false" ? ["blind"] : [];
 
 /** True when an ISO day sits in the window; an unknown day or an open edge never excludes. */
 export function inWindow(day: string | null, from: string, to: string): boolean {

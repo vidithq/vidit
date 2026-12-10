@@ -1,6 +1,6 @@
 # Data model
 
-One `events` row carries a geolocation for its whole life. The status it holds says how far along it is, three writes move or correct it, and the tables below hang off it rather than copy it.
+One `events` row carries a geolocation for its whole life. The status it holds says how far along it is, two writes move or correct it, and the tables below hang off it rather than copy it.
 
 ```mermaid
 flowchart LR
@@ -18,26 +18,20 @@ flowchart LR
     l1 ~~~ l2 ~~~ l3 ~~~ l4
   end
 
-  ask["`**POST /events/requests**
-  an open call to geolocate`"]:::shared
   submit["`**POST /events**
   a finished geolocation, born published`"]:::shared
   engine["`**persist_detections**
   the ingest engine: bot, paste or archive`"]:::shared
 
-  requested["`**requested**
-  requested_at; a coordinate is optional, so the ask may carry a guess`"]:::core
   detected["`**detected**
   detected_at; sources optional, public from the moment it lands`"]:::core
   geolocated["`**geolocated**
   geolocated_at; ck_events_coords_status makes the coordinate NOT NULL here`"]:::core
   closed["`**closed**
-  closed_at, close_reason, and before_closed_status: withdrawn, rejected or retracted`"]:::core
+  closed_at, close_reason, and before_closed_status: rejected or retracted`"]:::core
 
-  amend["`**update_request**
-  the owner corrects the open question: overwritten in place, no version filed`"]:::spec
   vouch["`**publish**
-  a person vouches: coordinate, a direct or indirect source with its file, one proof image. A request or a detection is filed as version 0, and owner_id moves to a request's fulfiller`"]:::spec
+  a person vouches: coordinate, a direct or indirect source with its file, one proof image. A detection is filed as version 0`"]:::spec
   version["`**POST /events/{id}/versions**
   the publish of version 0, then every later correction; refused past 100 versions`"]:::spec
   close["`**close**
@@ -72,18 +66,13 @@ flowchart LR
   shelves[("`**cases** + **case_events**
   which curated sets the row is on`")]:::store
 
-  ask --> requested
   engine --> detected
   engine --> detection
   submit --> vouch
-  requested --> amend --> requested
-  requested --> vouch
   detected --> vouch
   vouch --> geolocated --> version --> geolocated
   vouch --> versions
-  ask --> evidence
   engine --> evidence
-  amend --> evidence
   vouch --> evidence
   version --> evidence
   vouch --> credit
@@ -96,7 +85,6 @@ flowchart LR
   geolocated --> approve --> approvals
   geolocated --> ask_review --> approval_requests
   approve --> approval_requests
-  requested --> close
   detected --> close
   geolocated --> close
   close --> closed
@@ -107,7 +95,7 @@ flowchart LR
 ```
 
 
-The three entries on the left show how a row is born: a request (`POST /events/requests`) and a direct publish (`POST /events`) enter through the [API](api.md), and a machine detection enters through the [ingest engine](ingestion.md). The four statuses and their invariants live on `events` ([`models/event.py`](../backend/app/models/event.py)). Three writes move or correct a row (`update_request`, `publish_version`, and `close`), plus batch publish. A request or detection sits at version 0: `update_request` updates an open request in place, while `publish_version` publishes a request or detection (filing version 0) and files each superseded snapshot on later edits. `sources`, `source_links`, and `media` store the evidence the row rests on under the [evidence floor](api.md#evidence-floor). The tables on the right track collaboration and curation: `event_geolocators` records shared credit, `event_detections` stores machine-import provenance, `event_versions` holds superseded snapshots, `event_approvals` and `approval_requests` track analyst and organization peer review, `content_reports` holds viewer reports, and `cases` with `case_events` and `case_sources` hold curated dossiers.
+The two entries on the left show how a row is born: a direct publish (`POST /events`) enters through the [API](api.md), and a machine detection enters through the [ingest engine](ingestion.md). The three statuses and their invariants live on `events` ([`models/event.py`](../backend/app/models/event.py)). Two writes move or correct a row (`publish_version` and `close`), plus batch publish. A detection sits at version 0: `publish_version` publishes a detection (filing version 0) and files each superseded snapshot on later edits. `sources`, `source_links`, and `media` store the evidence the row rests on under the [evidence floor](api.md#evidence-floor). The tables on the right track collaboration and curation: `event_geolocators` records shared credit, `event_detections` stores machine-import provenance, `event_versions` holds superseded snapshots, `event_approvals` and `approval_requests` track analyst and organization peer review, `content_reports` holds viewer reports, and `cases` with `case_events` and `case_sources` hold curated dossiers.
 
 
 ## Schema overview
@@ -184,8 +172,7 @@ erDiagram
 
     events {
         UUID id PK
-        UUID owner_id FK "edit-rights owner, moves to geolocator"
-        UUID requested_by_id FK "nullable, who opened the request"
+        UUID owner_id FK "edit-rights owner"
         VARCHAR title
         GEOMETRY coords "nullable, the subject; required at geolocated"
         TEXT proof "sanitized HTML"
@@ -193,14 +180,13 @@ erDiagram
         TIME occurred_time "nullable, optional UTC hour"
         UUID osa_id "nullable, external OSA UUID"
         JSONB osa_extensions "default {}, passive OSA fields and extensions"
-        TIMESTAMPTZ requested_at "nullable, entered requested"
         TIMESTAMPTZ detected_at "nullable, entered detected"
         TIMESTAMPTZ geolocated_at "nullable, entered geolocated"
         TIMESTAMPTZ closed_at "nullable, entered closed"
-        VARCHAR status "requested | detected | geolocated | closed"
+        VARCHAR status "detected | geolocated | closed"
         VARCHAR origin "manual | x_bot | x_archive | azimut | osa"
         TEXT close_reason "nullable, free-text"
-        VARCHAR before_closed_status "nullable, requested | detected | geolocated"
+        VARCHAR before_closed_status "nullable, detected | geolocated"
         TIMESTAMPTZ deleted_at "nullable, admin soft-delete"
         TIMESTAMPTZ hidden_at "nullable, admin takedown"
         INTEGER version_no "which version the live row is: 0 until published"
@@ -554,7 +540,6 @@ erDiagram
     users ||--o{ api_tokens : "user_id"
     users |o--o{ audit_log : "actor_id"
     users ||--o{ events : "owner_id"
-    users |o--o{ events : "requested_by_id"
     events ||--o{ event_sources : "event_id"
     sources ||--o{ event_sources : "source_id"
     sites |o--o{ sources : "site_id"
@@ -632,7 +617,7 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 ### Cross-table constraints and non-obvious indexes
 
 - **Single-parent and single-target CHECKs:** `media` enforces `ck_media_one_parent` (`num_nonnulls(source_id, event_id) = 1`) so every stored file belongs either to a source or to an event proof body. `content_reports` enforces `ck_content_reports_one_target` (`num_nonnulls(event_id, case_id, site_id, source_id) <= 1`); allowing zero targets lets `ON DELETE SET NULL` preserve a report row after its target is hard-deleted, while API routes always set exactly one target on insert. `sources` enforces `ck_sources_site_not_standalone` (`site_id IS NULL OR is_standalone IS FALSE`) so site sources remain scoped to their site, and `ck_sources_head_fields` (`head_id IS NULL OR (site_id IS NULL AND is_standalone IS FALSE AND osa_id IS NULL)`) so a superseded version is never a site source, a standalone source, or the target of an OSA import.
-- **Event lifecycle CHECKs:** `events` enforces status and origin integrity at the database level: `ck_events_status_valid`, `ck_events_origin_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, `ck_events_version_published` (`version_no = 0` iff `COALESCE(before_closed_status, status) IN ('requested', 'detected')`), and `ck_events_before_closed_status`.
+- **Event lifecycle CHECKs:** `events` enforces status and origin integrity at the database level: `ck_events_status_valid`, `ck_events_origin_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, `ck_events_version_published` (`version_no = 0` iff `COALESCE(before_closed_status, status) = 'detected'`), and `ck_events_before_closed_status`.
 - **Unique partial indexes:**
   - `uq_events_owner_osa_id` and `uq_cases_owner_osa_id` on `(owner_id, osa_id) WHERE osa_id IS NOT NULL` keep OSA identifiers unique per owner while allowing multiple analysts to import independent copies of the same OSA record.
   - `uq_event_approvals_analyst` on `(event_id, version_no, reviewer_id) WHERE organization_id IS NULL` and `uq_event_approvals_organization` on `(event_id, version_no, organization_id) WHERE organization_id IS NOT NULL` allow one personal approval and one organization approval per version.
@@ -651,7 +636,7 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 
 ### Event lifecycle and five kinds of time
 
-One `events` row carries a geolocation across its entire lifecycle (`requested`, `detected`, `geolocated`, `closed`). Fulfilling a request or publishing a detection updates the same row in place instead of copying it, preserving stable UUID URLs, detection provenance, and links.
+One `events` row carries a geolocation across its entire lifecycle (`detected`, `geolocated`, `closed`). Publishing a detection updates the same row in place instead of copying it, preserving stable UUID URLs, detection provenance, and links.
 
 Vidit separates five timestamps because each marks a distinct step:
 
@@ -675,7 +660,7 @@ Soft-delete (`deleted_at`) and moderation takedown (`hidden_at`) are distinct re
 
 Both `event_versions` and `site_versions` store full JSONB snapshots rather than per-field diffs so historical URLs (`/events/{id}/vN`, `/sites/{id}/versions/{n}`) render directly from one row without replaying a log. Unchanged writes file nothing, and both cap at 100 versions.
 
-- **Events:** Requests and detections stay at `version_no = 0`; publishing files version 0 and advances to version 1. Version numbers are permanent public addresses; admin redaction blanks `snapshot` in place (`redacted_at`) without renumbering.
+- **Events:** Detections stay at `version_no = 0`; publishing files version 0 and advances to version 1. Version numbers are permanent public addresses; admin redaction blanks `snapshot` in place (`redacted_at`) without renumbering.
 - **Sites:** Every edit, source addition, or source removal locks the site row, files a snapshot naming live sources and their contours, and increments `version_no`. Removed site sources keep their `sources` row (`removed_at`) and replaced contours keep their `site_contours` row (`superseded_at`) so historical versions stay readable. A site's zone on any date is computed at read time (`services/sites/reads.py::zones_at`) as the live contour of the latest source captured on or before that date. `event_site_links` holds semantic live links only, with no version history.
 
 ### Source versioning
@@ -683,9 +668,9 @@ Both `event_versions` and `site_versions` store full JSONB snapshots rather than
 A non-site source is one row, the head. The head holds the source's identity (`id`, `osa_id`, `is_standalone`, its case links) and its latest content. A public source moves to its next version with each change to its content, and a published event keeps the content it cites.
 
 - **Content:** A source's content is its title, capture fields, links with their archived copies, tags, file, and `osa_extensions`, where an empty `osa_extensions` and a null one hold the same content. `is_graphic` and `hidden_at` are moderation state: a change to either applies to the head and to every superseded version, and creates no version.
-- **When the version number moves:** `services/events/sources.py::keep_cited_version` runs after every write to a source's content: `PATCH /sources/{id}`, an event form, and `POST /osa/import`. When the content changed and the source was public before the write, the head's `version_no` increments, up to 100 versions: past that, a write answers `409 version_limit` unless its only change is archived copies. A source is public when it is standalone or an event with a public status (`geolocated` or `requested`) cites one of its versions (`is_public_source`). Each caller reads this before it writes, so an event form that publishes a draft reads the draft's status before the publish. A source that only drafts (`detected` events) cite changes in place and keeps its `version_no`: a draft whose source the analyst corrects is published citing version 1.
+- **When the version number moves:** `services/events/sources.py::keep_cited_version` runs after every write to a source's content: `PATCH /sources/{id}`, an event form, and `POST /osa/import`. When the content changed and the source was public before the write, the head's `version_no` increments, up to 100 versions: past that, a write answers `409 version_limit` unless its only change is archived copies. A source is public when it is standalone or a `geolocated` event cites one of its versions (`is_public_source`). Each caller reads this before it writes, so an event form that publishes a draft reads the draft's status before the publish. A source that only drafts (`detected` events) cite changes in place and keeps its `version_no`: a draft whose source the analyst corrects is published citing version 1.
 - **When a superseded version is stored:** Every write that increments the head's `version_no` stores the previous content on a new row, the superseded version, whether or not an event cites it. That row carries `head_id`, the previous `version_no` and its `version_note`, the same owner, `is_standalone = false`, and a `media` row cloned onto the same `storage_url`, so the stored file is shared and never copied. When a published event (`version_no > 0`) cites the head, its `event_sources` row points at the superseded version. The write locks the head and the published events it re-points, and answers `409 lock_timeout` when one of those events is being written.
-- **Which rows follow the head:** The event whose own form or import made the change stays on the head, and that write files the event version as any correction does. Unpublished events (`requested`, `detected`) and cases always cite the head. These rules hold for every event and case that cites the source, whoever owns it.
+- **Which rows follow the head:** The event whose own form or import made the change stays on the head, and that write files the event version as any correction does. Unpublished events (`detected`) and cases always cite the head. These rules hold for every event and case that cites the source, whoever owns it.
 - **Version notes:** A `PATCH /sources/{id}` that creates a version stores its `version_note` on the head as the note of the new version, as an event version keeps the note of the edit that produced it. A write that creates no version stores no note. A version that an event form or an OSA import creates has no note, and a duplicate starts without one.
 - **Publishing events with the current version:** `PATCH /sources/{id}` with `publish_event_ids` points the caller's own published (`geolocated`) events that cite a superseded version of the source at the head once the write is applied (`services/sources.py::_publish_event_versions`). Each event files an event version through `versions.file_version` with `version_note`, so the snapshot, the re-approval request and the version ceiling apply as for an event edit, and its `event_sources` row points at the head with the same role and position. The superseded version stays. An event form publishes its own event with the head by posting the head with `source_id` in place of the superseded version.
 - **Telling the analysts who cite an earlier version:** When `keep_cited_version` moves the head to its next version, each analyst other than the writer whose `geolocated` event, neither deleted nor withheld, cites a superseded version of the head receives one `source_version_published` notification for that version, however many of their events cite it (`services/notifications.py::notify_source_version_published`). The row names the writer as its actor, the head in `source_id` and the new version in `source_version_no` (`ck_notifications_source_version` sets it exactly when `source_id` is set), and leads to the source page. A write that creates no version, such as a graphic flag change, notifies nobody. The analyst points an event at the head from its edit form.

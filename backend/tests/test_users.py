@@ -7,8 +7,8 @@ Contracts:
 * The profile lists only published geolocations (live and `status = 'geolocated'`)
   through `GET /events?author=&status=geolocated&sort=occurred`, and
   `geolocated_count` on `GET /users/{u}/stats` counts the same set (the Insights
-  card's Geolocated tile). `/stats` reports the documented work: the three
-  worked statuses minus withdrawn requests, summed as `total_events`.
+  card's Geolocated tile). `/stats` reports the documented work: the worked
+  statuses (`geolocated` and `detected`), summed as `total_events`.
 * `UserProfile` carries bio, avatar_url and external_links, never `email`.
 * `PATCH /users/me` distinguishes an omitted field (preserved) from null or
   empty (cleared).
@@ -29,7 +29,6 @@ from PIL import Image
 from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
-    STATUS_REQUESTED,
 )
 from app.models.user import User
 from app.services.evidence_processing import (
@@ -82,7 +81,7 @@ def test_user_pages_404_for_an_unknown_or_soft_deleted_user(soft_deleted_user, p
 
 def test_feed_serves_published_work_only(db, live_user):
     """The portfolio lists only what the analyst vouched for: not a `detected` row
-    (unvouched machine output), a closed-off detection, or a `requested` row.
+    (unvouched machine output) or a closed-off detection.
     Detections stay reachable from the owner's queue and the coverage map."""
     published = make_event(db, author=live_user, title="published")
     detection = make_event(db, author=live_user, title="detection", status=STATUS_DETECTED)
@@ -93,13 +92,12 @@ def test_feed_serves_published_work_only(db, live_user):
         status=STATUS_CLOSED,
         before_closed_status=STATUS_DETECTED,
     )
-    request = make_event(db, author=live_user, title="request", status=STATUS_REQUESTED)
     removed = make_event(db, author=live_user, title="removed", deleted=True)
 
     rows = client.get(_published(live_user.username)).json()
 
     assert [row["id"] for row in rows] == [str(published.id)]
-    excluded = {str(detection.id), str(rejected.id), str(request.id), str(removed.id)}
+    excluded = {str(detection.id), str(rejected.id), str(removed.id)}
     assert excluded.isdisjoint({row["id"] for row in rows})
 
 
@@ -117,14 +115,6 @@ def test_profile_count_counts_published_work_only(db, live_user):
         title="rejected",
         status=STATUS_CLOSED,
         before_closed_status=STATUS_DETECTED,
-    )
-    make_event(db, author=live_user, title="request", status=STATUS_REQUESTED)
-    make_event(
-        db,
-        author=live_user,
-        title="withdrawn",
-        status=STATUS_CLOSED,
-        before_closed_status=STATUS_REQUESTED,
     )
     make_event(db, author=live_user, title="removed", deleted=True)
 

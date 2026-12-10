@@ -21,9 +21,9 @@ export type Tag = components["schemas"]["TagRead"];
 /** One row of the conflicts referential (`GET /conflicts`). */
 export type Conflict = components["schemas"]["ConflictRead"];
 
-/** The 4-value event lifecycle: `requested` (open call) → `detected` (imported draft awaiting
- *  owner review) → `geolocated` (a person vouched for it, then corrected as new versions) →
- *  `closed` (taken back by its owner from any of the three). */
+/** The 3-value event lifecycle: `detected` (imported draft awaiting owner review) →
+ *  `geolocated` (a person vouched for it, then corrected as new versions) → `closed` (taken back
+ *  by its owner from either status). */
 export type EventStatus = components["schemas"]["EventRead"]["status"];
 
 /** How an event entered Vidit: manual submit, X bot/paste, X archive, Azimut, or generic OSA. */
@@ -55,9 +55,8 @@ export type PossibleDuplicate = components["schemas"]["PossibleDuplicateRead"];
 export type Media = components["schemas"]["MediaRead"];
 
 /** Full event detail (`GET /events/{id}`, `GET /events/detections`): the compact `EventList`
- *  card plus the sources, proof body, provenance and `requested_by`. Covers every lifecycle
- *  state; `coords` is null on a request without a guess, and `sources` is empty on a
- *  `detected` row with no declared source. */
+ *  card plus the sources, proof body, and provenance. Covers every lifecycle state; `sources` is
+ *  empty on a `detected` row with no declared source. */
 /** `viewer_invite_pending` is per reader: only `GET /events/{id}` computes it, so a row from
  *  any other source may lack it. */
 export type EventDetail = Omit<components["schemas"]["EventRead"], "viewer_invite_pending"> & {

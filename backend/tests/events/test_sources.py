@@ -101,19 +101,17 @@ def test_an_event_holds_several_sources_in_the_posted_order(author, conflict):
     assert response.json()["thumbnail"]["id"] == read[1]["media"]["id"]
 
 
-def test_an_edit_that_moves_the_sources_saves_their_new_order(author):
-    created = client.post(
-        "/api/v1/events/requests",
-        headers=login_as(client, author),
-        json={
-            "title": "Where?",
-            "sources": sources_field(
-                source_spec("https://a.example", upload_id=stage_file(author)),
-                source_spec("https://b.example", role="context"),
-                source_spec("https://c.example", role="context"),
-            ),
-        },
+def test_an_edit_that_moves_the_sources_saves_their_new_order(author, conflict):
+    created = _create(
+        author,
+        conflict,
+        sources_field(
+            source_spec("https://a.example", upload_id=stage_file(author)),
+            source_spec("https://b.example", role="context"),
+            source_spec("https://c.example", role="context"),
+        ),
     )
+    assert created.status_code == 201, created.text
     a, b, c = created.json()["sources"]
 
     def kept(source: dict) -> dict:
@@ -122,10 +120,18 @@ def test_an_edit_that_moves_the_sources_saves_their_new_order(author):
             source["links"][0]["url"], id=source["id"], role=source["role"], media_id=media
         )
 
-    edited = client.put(
-        f"/api/v1/events/{created.json()['id']}/request",
+    edited = client.post(
+        f"/api/v1/events/{created.json()['id']}/versions",
         headers=login_as(client, author),
-        json={"title": "Where?", "sources": sources_field(kept(c), kept(a), kept(b))},
+        json={
+            "title": "Where?",
+            "lat": 48.5,
+            "lng": 34.5,
+            "occurred_date": "2026-05-01",
+            "conflict_ids": [str(conflict.id)],
+            "proof": created.json()["proof"],
+            "sources": sources_field(kept(c), kept(a), kept(b)),
+        },
     )
     assert edited.status_code == 200, edited.text
     assert [s["id"] for s in edited.json()["sources"]] == [c["id"], a["id"], b["id"]]
@@ -188,24 +194,6 @@ def test_capture_device_is_optional_and_accepts_osa_values(author, conflict):
     response = _create(author, conflict, filed_source(author, capture_device=None))
     assert response.status_code == 201, response.text
     assert response.json()["sources"][0]["capture_device"] is None
-
-
-def test_a_request_needs_its_footage(author):
-    headers = login_as(client, author)
-    without_file = client.post(
-        "/api/v1/events/requests",
-        headers=headers,
-        json={"title": "Where?", "sources": sources_field(source_spec(capture_device=None))},
-    )
-    assert without_file.status_code == 400
-    assert without_file.json()["detail"]["code"] == "source_file_required"
-    with_file = client.post(
-        "/api/v1/events/requests",
-        headers=login_as(client, author),
-        json={"title": "Where?", "sources": filed_source(author, capture_device=None)},
-    )
-    assert with_file.status_code == 201, with_file.text
-    assert with_file.json()["sources"][0]["capture_device"] is None
 
 
 def test_a_media_only_source_publishes_and_an_empty_source_is_refused(author, conflict):
@@ -500,21 +488,22 @@ def test_a_source_may_take_a_sibling_sources_file(author, conflict):
     assert stored_path(storage_key(filed["media"]["storage_url"])).exists()
 
 
-def test_a_request_edit_keeps_the_replaced_file_on_the_earlier_version(db, author):
-    created = client.post(
-        "/api/v1/events/requests",
-        headers=login_as(client, author),
-        json={"title": "Where?", "sources": filed_source(author)},
-    )
+def test_an_event_edit_keeps_the_replaced_file_on_the_earlier_version(db, author, conflict):
+    created = _create(author, conflict, filed_source(author))
     assert created.status_code == 201, created.text
     source = created.json()["sources"][0]
     key = storage_key(source["media"]["storage_url"])
     replacement = stage_file(author)
-    edited = client.put(
-        f"/api/v1/events/{created.json()['id']}/request",
+    edited = client.post(
+        f"/api/v1/events/{created.json()['id']}/versions",
         headers=login_as(client, author),
         json={
             "title": "Where?",
+            "lat": 48.5,
+            "lng": 34.5,
+            "occurred_date": "2026-05-01",
+            "conflict_ids": [str(conflict.id)],
+            "proof": created.json()["proof"],
             "sources": sources_field(source_spec(id=source["id"], upload_id=replacement)),
         },
     )
@@ -526,24 +515,27 @@ def test_a_request_edit_keeps_the_replaced_file_on_the_earlier_version(db, autho
     assert earlier.media is not None and storage_key(earlier.media.storage_url) == key
 
 
-def test_a_source_kept_by_id_keeps_its_file_and_a_dropped_one_goes(db, author):
-    created = client.post(
-        "/api/v1/events/requests",
-        headers=login_as(client, author),
-        json={
-            "title": "Where?",
-            "sources": sources_field(
-                source_spec(upload_id=stage_file(author)),
-                source_spec("https://ctx.example", role="context"),
-            ),
-        },
+def test_a_source_kept_by_id_keeps_its_file_and_a_dropped_one_goes(db, author, conflict):
+    created = _create(
+        author,
+        conflict,
+        sources_field(
+            source_spec(upload_id=stage_file(author)),
+            source_spec("https://ctx.example", role="context"),
+        ),
     )
+    assert created.status_code == 201, created.text
     kept, dropped = created.json()["sources"]
-    edited = client.put(
-        f"/api/v1/events/{created.json()['id']}/request",
+    edited = client.post(
+        f"/api/v1/events/{created.json()['id']}/versions",
         headers=login_as(client, author),
         json={
             "title": "Where?",
+            "lat": 48.5,
+            "lng": 34.5,
+            "occurred_date": "2026-05-01",
+            "conflict_ids": [str(conflict.id)],
+            "proof": created.json()["proof"],
             "sources": sources_field(
                 source_spec(id=kept["id"], media_id=kept["media"]["id"], title="Renamed")
             ),
@@ -559,17 +551,12 @@ def test_a_source_kept_by_id_keeps_its_file_and_a_dropped_one_goes(db, author):
     assert db.get(Source, uuid.UUID(dropped["id"])) is None
 
 
-def test_a_foreign_source_id_is_refused(db, author):
+def test_a_foreign_source_id_is_refused(db, author, conflict):
     other = make_event(db, author=author)
-    response = client.post(
-        "/api/v1/events/requests",
-        headers=login_as(client, author),
-        json={
-            "title": "Where?",
-            "sources": sources_field(
-                source_spec(id=str(other.sources[0].id), upload_id=stage_file(author))
-            ),
-        },
+    response = _create(
+        author,
+        conflict,
+        sources_field(source_spec(id=str(other.sources[0].id), upload_id=stage_file(author))),
     )
     # A create has no stored sources, so any id names none of them.
     assert response.status_code == 400

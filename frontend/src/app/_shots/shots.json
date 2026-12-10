@@ -9,8 +9,7 @@
       "alt": "The map with the rail expanded on its left edge, signed in, each rail entry numbered",
       "markers": [
         { "target": "aside a[href=\"/map\"]", "place": "right", "label": "Map: every located event, as a pin." },
-        { "target": "aside a[href=\"/submit\"]", "place": "right", "label": "Submit: a geolocation, a request, or an import from X." },
-        { "target": "aside a[href=\"/requests\"]", "place": "right", "label": "Requests: footage nobody has placed yet." },
+        { "target": "aside a[href=\"/submit\"]", "place": "right", "label": "Submit: a geolocation or an import from X." },
         { "target": "aside a[href=\"/feed\"]", "place": "right", "label": "Feed: what the analysts you follow publish." },
         { "target": "aside a[href=\"/search\"]", "place": "right", "label": "Search, then About, which holds the guides." },
         { "target": "aside a[href^=\"/profile/\"]", "place": "right", "label": "Your profile, with your Drafts queue." },
@@ -71,7 +70,7 @@
       "alt": "The Feed page, signed in, numbered",
       "markers": [
         { "target": "role=group[name=\"Feed scope\"]", "place": "right", "label": "Following shows the analysts you follow. All shows everyone." },
-        { "target": "article >> nth=0", "place": "left", "label": "A new geolocation or request. Click to open it." },
+        { "target": "article >> nth=0", "place": "left", "label": "A new geolocation or draft. Click to open it." },
         { "target": "aside[aria-label=\"Filters\"]", "place": "top-left", "label": "Filters narrow the feed." }
       ]
     },
@@ -85,7 +84,7 @@
       "alt": "The Notifications card of Settings, numbered",
       "markers": [
         { "target": "role=group[name=\"Accept approval requests from\"]", "place": "left", "label": "Who can ask you for an approval." },
-        { "target": "role=switch[name=\"Request fulfilled\"]", "place": "left", "label": "One email switch per kind." }
+        { "target": "role=switch[name=\"New follower\"]", "place": "left", "label": "One email switch per kind." }
       ]
     }
   },

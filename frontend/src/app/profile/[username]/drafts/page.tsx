@@ -190,7 +190,6 @@ function DraftsReviewWorkspace() {
     <EventEditForm
       geo={current}
       redirectTo={backHref}
-      isOwner
       taxonomy={taxonomy}
       onDone={handleDone}
       onCreditChanged={refetchQueue}

@@ -7,10 +7,8 @@ import { UPLOADS_RUNNING_MESSAGE, newSourceDraft, type SourceDraft } from "@/lib
 
 import {
   PROOF_UPLOADS_RUNNING_MESSAGE,
-  REQUEST_SITE_LINKS,
   WRITE_FALLBACK,
   useEventWrite,
-  writeGroup,
   type EventWriteForm,
 } from "./useEventWrite";
 
@@ -27,27 +25,20 @@ const uploading: SourceDraft = {
 /** The slice of the form state the controller reads, with what a test sets. */
 function stubForm({
   publishMissing = [],
-  requestMissing = [],
   blockedMessage = null,
   sources = [],
   proofUploading = false,
-  siteLinks = 0,
 }: {
   publishMissing?: MissingField[];
-  requestMissing?: MissingField[];
   blockedMessage?: string | null;
   sources?: SourceDraft[];
   proofUploading?: boolean;
-  /** How many Linked sites the form holds. */
-  siteLinks?: number;
 } = {}): EventWriteForm {
   return {
     publishMissing,
-    requestMissing,
     taxonomy: { blockedMessage },
     fields: { sources },
     proofUploading,
-    siteLinks: { links: Array.from({ length: siteLinks }, () => ({})) },
     flagIncomplete: vi.fn(),
     clearIncomplete: vi.fn(),
   };
@@ -62,7 +53,6 @@ function renderWrite(
   const onSuccess = vi.fn();
   const hook = renderHook(() =>
     useEventWrite(form, {
-      floor: "publish",
       post,
       fallback: WRITE_FALLBACK.publish,
       onSuccess,
@@ -81,14 +71,6 @@ describe("useEventWrite gate order", () => {
     expect(hook.result.current.error).toBe(LOADING);
     expect(form.flagIncomplete).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
-  });
-
-  it("ignores the conflict options on the request floor", () => {
-    const form = stubForm({ requestMissing: [TITLE], blockedMessage: LOADING });
-    const { hook, attempt } = renderWrite(form, { floor: "request" });
-    attempt();
-    expect(hook.result.current.error).toBeNull();
-    expect(form.flagIncomplete).toHaveBeenCalledWith([TITLE]);
   });
 
   it("flags the floor before a running upload holds the write", () => {
@@ -123,7 +105,6 @@ describe("useEventWrite gate order", () => {
     const post = vi.fn();
     const hook = renderHook(() =>
       useEventWrite(stubForm({ proofUploading }), {
-        floor: "publish",
         post,
         fallback: WRITE_FALLBACK.publish,
         onSuccess: vi.fn(),
@@ -143,18 +124,6 @@ describe("useEventWrite gate order", () => {
     attempt();
     expect(hook.result.current.error).toBe(PROOF_UPLOADS_RUNNING_MESSAGE);
     expect(post).not.toHaveBeenCalled();
-  });
-
-  it("holds a request write that carries Linked sites, and lets a geolocation write post them", () => {
-    const request = renderWrite(stubForm({ siteLinks: 1 }), { floor: "request" });
-    request.attempt();
-    expect(request.hook.result.current.error).toBe(REQUEST_SITE_LINKS);
-    expect(request.post).not.toHaveBeenCalled();
-
-    const publish = renderWrite(stubForm({ siteLinks: 1 }));
-    publish.attempt();
-    expect(publish.hook.result.current.error).toBeNull();
-    expect(publish.post).toHaveBeenCalledTimes(1);
   });
 
   it("runs the surface's own check last", () => {
@@ -193,38 +162,5 @@ describe("useEventWrite errors", () => {
     post.mockRejectedValueOnce("offline");
     attempt();
     await waitFor(() => expect(hook.result.current.error).toBe(WRITE_FALLBACK.publish));
-  });
-});
-
-describe("writeGroup", () => {
-  it("shows one banner, and each click clears every write's", () => {
-    const form = stubForm({ sources: [uploading] });
-    const hook = renderHook(() => {
-      const a = useEventWrite(form, {
-        floor: "publish",
-        post: vi.fn(),
-        fallback: WRITE_FALLBACK.publish,
-        onSuccess: vi.fn(),
-        resetAll: () => group.reset(),
-      });
-      const b = useEventWrite(form, {
-        floor: "request",
-        post: vi.fn(),
-        fallback: WRITE_FALLBACK.publish,
-        onSuccess: vi.fn(),
-        resetAll: () => group.reset(),
-      });
-      const group = writeGroup(a, b);
-      return { a, b, group };
-    });
-
-    act(() => hook.result.current.a.action.attempt());
-    expect(hook.result.current.group.error).toBe(UPLOADS_RUNNING_MESSAGE);
-    expect(hook.result.current.group.busy).toBe(false);
-
-    // The second write's click clears the first's banner before it sets its own.
-    act(() => hook.result.current.b.action.attempt());
-    expect(hook.result.current.a.error).toBeNull();
-    expect(hook.result.current.b.error).toBe(UPLOADS_RUNNING_MESSAGE);
   });
 });

@@ -22,7 +22,7 @@ function Actions({ invited }: { invited: boolean }) {
     owner: ANA,
     viewer_invite_pending: invited,
   };
-  const { actions, panels } = useEventActions({ event, surface: "event" });
+  const { actions, panels } = useEventActions({ event });
   return (
     <>
       {actions?.pinned}

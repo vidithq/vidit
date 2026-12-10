@@ -82,19 +82,7 @@ const STATUSES: { status: EventStatus; note: ReactNode }[] = [
     status: "detected",
     note: "An imported entry awaiting its owner's review before being vouched as Geolocated.",
   },
-  {
-    status: "requested",
-    note: (
-      <>
-        Footage nobody has placed yet, on the{" "}
-        <Link href="/requests" className={TEXT_LINK}>
-          Requests board
-        </Link>
-        .
-      </>
-    ),
-  },
-  { status: "closed", note: "A withdrawn request, a discarded draft, or a retracted geolocation." },
+  { status: "closed", note: "A discarded draft or a retracted geolocation." },
 ];
 
 const DETECTION_STEPS = [
@@ -180,7 +168,7 @@ export default function GuidePage() {
             href={submitHref("single")}
             icon={glyph(Plus)}
             title="Fill in the submit form"
-            note="Anything else, as a geolocation or a request."
+            note="Enter a geolocation manually."
           />
         </div>
       </Section>

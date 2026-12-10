@@ -17,8 +17,7 @@ from geoalchemy2.shape import to_shape
 
 from app.config import settings
 from app.models.bot_mention import BotCatchUpCursor, BotMention
-from app.models.event import STATUS_DETECTED, STATUS_REQUESTED, Event
-from app.models.upload import Upload
+from app.models.event import STATUS_DETECTED, Event
 from app.models.user import User
 from app.services.bot import (
     REPLY_MAX_WEIGHTED_LEN,
@@ -30,7 +29,6 @@ from app.services.bot import (
     catch_up_due,
     compose_failure_reply,
     compose_reply,
-    compose_request_reply,
     drain_mentions,
     next_catch_up_slot,
     reply_weighted_len,
@@ -38,9 +36,7 @@ from app.services.bot import (
 from app.services.detection import Outcome
 from app.services.tweet_ingest import (
     DUPLICATE_MEDIA,
-    FOOTAGE_UNUSABLE,
     REFUSAL_MESSAGES,
-    REQUEST_NOT_POSSIBLE,
     SEVERAL_COORDINATES,
     SOURCE_AMBIGUOUS,
     SOURCE_DATE_UNKNOWN,
@@ -99,24 +95,18 @@ DOWN_PARENT_ID = "9100000000000000030"
 BOT_THREAD_REPLY_ID = "9100000000000000031"
 BOT_POST_ID = "9100000000000000032"
 SOURCE_ID = "9100000000000000042"
-# Request branch: a mirror post with footage and no coordinate. REPOST is the
-# same mirror posted twice, OTHER a second analyst mirroring the same clip.
+# Coordinate-less mirror posts with footage (Telegram, X status, other host)
+# refuse with coords_missing; MIRROR_TG_GEO_ID carries a coordinate and footage.
 MIRROR_TG_ID = "9110000000000000001"
-MIRROR_TG_REPOST_ID = "9110000000000000002"
 MIRROR_X_ID = "9110000000000000003"
 MIRROR_X_SOURCE_ID = "9110000000000000004"
-MIRROR_TG_OTHER_ID = "9110000000000000005"
-# The same mirror re-posted with a coordinate (a geolocation).
 MIRROR_TG_GEO_ID = "9110000000000000006"
-# The mirror naming a host the chase does not read, with and without the analyst's own clip.
 MIRROR_YT_ID = "9110000000000000007"
-MIRROR_YT_NO_VIDEO_ID = "9110000000000000008"
 
 # Mirror posts and the Telegram embed come from the contract catalogue; only
 # id, date, handle and bot tag are overridden.
 _MIRROR_TYPOLOGY = "mirror_telegram_no_coord"
 _MIRROR_BODY = load_body(_MIRROR_TYPOLOGY)
-_TELEGRAM_POST = _MIRROR_BODY["entities"]["urls"][0]["expanded_url"]
 _MIRROR_X_TYPOLOGY = "mirror_x_status_no_coord"
 _MIRROR_X_BODY = load_body(_MIRROR_X_TYPOLOGY)
 _MIRROR_X_SOURCE_BODY = load_chased(
@@ -124,7 +114,6 @@ _MIRROR_X_SOURCE_BODY = load_chased(
 )
 _MIRROR_OTHER_TYPOLOGY = "mirror_other_host_no_coord"
 _MIRROR_OTHER_BODY = load_body(_MIRROR_OTHER_TYPOLOGY)
-_OTHER_HOST_SOURCE = _MIRROR_OTHER_BODY["entities"]["urls"][0]["expanded_url"]
 
 
 def _telegram_embed() -> str:
@@ -322,19 +311,11 @@ BODIES = {
         "text": "original footage",
     },
     MIRROR_TG_ID: _mirror_body(MIRROR_TG_ID, "2026-03-12T08:30:00.000Z"),
-    MIRROR_TG_REPOST_ID: _mirror_body(MIRROR_TG_REPOST_ID, "2026-03-12T08:45:00.000Z"),
-    MIRROR_TG_OTHER_ID: _mirror_body(
-        MIRROR_TG_OTHER_ID, "2026-03-12T09:10:00.000Z", handle=OTHER_HANDLE
-    ),
     MIRROR_TG_GEO_ID: {
         **_mirror_body(MIRROR_TG_GEO_ID, "2026-03-14T11:00:00.000Z"),
         "text": f"@viditbot\n{_MIRROR_BODY['text']}\n48.123456, 37.654321",
     },
-    # Other-host mirror: with the analyst's upload, then without.
     MIRROR_YT_ID: _other_host_mirror(MIRROR_YT_ID, "2026-03-12T10:00:00.000Z", with_video=True),
-    MIRROR_YT_NO_VIDEO_ID: _other_host_mirror(
-        MIRROR_YT_NO_VIDEO_ID, "2026-03-12T10:30:00.000Z", with_video=False
-    ),
     MIRROR_X_ID: {
         **_MIRROR_X_BODY,
         "id_str": MIRROR_X_ID,
@@ -933,7 +914,6 @@ def test_a_climb_cut_by_a_parent_x_will_not_serve_says_so(db, linked_owner):
     )
 
     assert outcome.outcomes["no_detection"] == 1
-    assert outcome.outcomes["requested"] == 0
     assert db.query(Event).filter(Event.owner_id == linked_owner.id).all() == []
     (payload,) = posted
     text = payload["text"]
@@ -993,236 +973,26 @@ def _stub_cdn(monkeypatch):
     return _fetch
 
 
-def _request_row(db, owner: User) -> Event:
-    (row,) = db.query(Event).filter(Event.owner_id == owner.id).all()
-    return row
-
-
-@pytest.mark.parametrize(
-    ("mention_id", "source_url"),
-    [
-        (MIRROR_TG_ID, _TELEGRAM_POST),
-        (MIRROR_X_ID, f"https://x.com/front_owl/status/{MIRROR_X_SOURCE_ID}"),
-    ],
-)
-def test_a_coordinate_less_mirror_post_opens_a_request(
-    db, linked_owner, _stub_cdn, mention_id, source_url
+@pytest.mark.parametrize("mention_id", [MIRROR_TG_ID, MIRROR_X_ID, MIRROR_YT_ID])
+def test_a_coordinate_less_mirror_post_refuses_coords_missing(
+    db, linked_owner, _stub_cdn, mention_id
 ):
-    """The branch on both chase technologies.
-
-    The row is owned by the analyst, stamped ``requested_at``, and carries one
-    direct source with the original's URL and the footage as its file (staged as
-    an upload and taken by the write), with no coordinate and kind ``unknown``.
-    Provenance lets a second tag recognise it.
-    """
+    """Without coordinates, even a mirror post carrying footage refuses with ``coords_missing``
+    and writes no event."""
     outcome, _, posted = _run(db, [mention_id])
 
-    assert outcome.outcomes["requested"] == 1
+    assert outcome.outcomes["no_detection"] == 1
     assert outcome.created_event_count == 0
     assert outcome.replies_posted == 1
-
-    row = _request_row(db, linked_owner)
-    assert row.status == STATUS_REQUESTED
-    assert row.coords is None
-    assert row.requested_at is not None
-    assert row.owner_id == linked_owner.id == row.requested_by_id
-    (event_source,) = row.event_sources
-    source = event_source.source
-    assert (event_source.role, source.capture_device) == ("direct", None)
-    (link,) = source.links
-    # The chased original, not the mirroring post.
-    assert link.url == source_url
-    assert row.detection.from_url == f"https://x.com/{HANDLE}/status/{mention_id}"
-    assert row.detection.via == "bot"
-    assert row.detection.from_post_id == int(mention_id)
-    assert row.detection.thread_post_ids == [int(mention_id)]
-    # Fifth provenance column (``events.stamp_provenance``): when the analyst posted the mirror.
-    assert row.detection.post_at is not None
-    assert row.detection.post_at != link.posted_at
-    # The chase served a date: no date warning.
-    assert link.posted_at is not None
-
-    assert source.media is not None and source.media.kind == "video"
-    assert row.media == []
-    assert db.query(Upload).filter(Upload.uploader_id == linked_owner.id).count() == 0
-
-    ledger = _ledger(db, mention_id)
-    assert ledger.outcome == "requested"
-    assert ledger.created_event_count == 0
-    assert ledger.reply_post_id == 777
+    assert db.query(Event).filter(Event.owner_id == linked_owner.id).all() == []
 
     (payload,) = posted
     assert payload["reply"] == {"in_reply_to_tweet_id": mention_id}
-    text = payload["text"]
-    assert isinstance(text, str)
-    expected_url = f"{settings.frontend_url.rstrip('/')}/requests/{row.id}"
-    assert text == f"\u2705 Geolocation request opened\n{expected_url}"
-    assert "post date" not in text
-    assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
-
-
-def test_the_same_mirror_posted_twice_opens_one_request(db, linked_owner, _stub_cdn):
-    """A repost matches the row the first mention opened (on its source); the bot stays silent."""
-    _run(db, [MIRROR_TG_ID])
-    outcome, _, posted = _run(db, [MIRROR_TG_REPOST_ID])
-
-    assert outcome.outcomes["requested"] == 0
-    assert outcome.outcomes["skipped"] == 1
-    assert posted == []
-    assert len(db.query(Event).filter(Event.owner_id == linked_owner.id).all()) == 1
-    ledger = _ledger(db, MIRROR_TG_REPOST_ID)
-    assert ledger.outcome == "skipped"
-    assert ledger.reply_post_id is None
-
-
-def test_a_second_owner_mirroring_the_same_clip_is_told_it_is_a_duplicate(
-    db, linked_owner, other_linked_owner, _stub_cdn
-):
-    """Two analysts mirroring one clip get a row each (dedup is owner-scoped), and
-    the reply carries ``duplicate_media``."""
-    _run(db, [MIRROR_TG_ID])
-    outcome, _, posted = _run(db, [MIRROR_TG_OTHER_ID], handle=OTHER_HANDLE)
-
-    assert outcome.outcomes["requested"] == 1
-    row = _request_row(db, other_linked_owner)
-    assert row.status == STATUS_REQUESTED
-    assert row.owner_id == other_linked_owner.id
-
-    (payload,) = posted
-    text = payload["text"]
-    assert WARNING_MESSAGES[DUPLICATE_MEDIA] in text
-    assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
-
-
-def test_a_request_shaped_post_from_an_unlinked_author_stays_silent(db, _stub_cdn):
-    """A request-shaped tag from an unlinked handle is ledgered ``no_account`` and nothing else."""
-    outcome, _, posted = _run(db, [MIRROR_TG_ID])
-
-    assert outcome.outcomes["no_account"] == 1
-    assert outcome.outcomes["requested"] == 0
-    assert posted == []
-    assert db.query(User).filter(User.x_handle == HANDLE).first() is None
-    ledger = _ledger(db, MIRROR_TG_ID)
-    assert ledger.outcome == "no_account"
-
-
-def test_footage_that_will_not_fetch_falls_back_to_the_refusal(db, linked_owner, monkeypatch):
-    """A footage fetch that returns nothing falls back to the ❌ ``coords_missing`` reply, not silence."""
-
-    def _nothing(parsed, **_kwargs):
-        return None
-
-    monkeypatch.setattr("app.services.bot.fetch_cdn_media", _nothing)
-    outcome, _, posted = _run(db, [MIRROR_TG_ID])
-
-    assert outcome.outcomes["requested"] == 0
-    assert outcome.outcomes["no_detection"] == 1
-    assert db.query(Event).filter(Event.owner_id == linked_owner.id).all() == []
-
-    (payload,) = posted
     assert payload["text"].startswith("\u274c Nothing saved\n\u26a0 No coordinate in the post\n")
-    ledger = _ledger(db, MIRROR_TG_ID)
+    ledger = _ledger(db, mention_id)
     assert ledger.outcome == "no_detection"
-
-
-def test_a_mirror_of_a_clip_on_another_host_opens_a_request(db, linked_owner, _stub_cdn):
-    """The analyst's upload is the footage; nothing chased the video, so the reply warns of the missing source date."""
-    outcome, _, posted = _run(db, [MIRROR_YT_ID])
-
-    assert outcome.outcomes["requested"] == 1
-    row = _request_row(db, linked_owner)
-    assert row.status == STATUS_REQUESTED
-    (source,) = row.sources
-    assert [(link.url, link.posted_at) for link in source.links] == [(_OTHER_HOST_SOURCE, None)]
-    assert source.media is not None and source.media.kind == "video"
-    assert row.media == []
-
-    (payload,) = posted
-    text = payload["text"]
-    assert isinstance(text, str)
-    expected_url = f"{settings.frontend_url.rstrip('/')}/requests/{row.id}"
-    assert text.startswith("\u2705 Geolocation request opened\n")
-    assert WARNING_MESSAGES[SOURCE_DATE_UNKNOWN] in text
-    assert text.endswith(f"\n{expected_url}")
-    assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
-    ledger = _ledger(db, MIRROR_YT_ID)
-    assert ledger.outcome == "requested"
-
-
-def test_a_mirror_carrying_no_clip_of_its_own_is_told_to_attach_one(db, linked_owner, _stub_cdn):
-    """A YouTube mirror without the upload: ``coords_missing`` would send the
-    analyst hunting for a coordinate they did not write, so the reply names what to attach."""
-    outcome, _, posted = _run(db, [MIRROR_YT_NO_VIDEO_ID])
-
-    assert outcome.outcomes["requested"] == 0
-    assert outcome.outcomes["no_detection"] == 1
-    assert db.query(Event).filter(Event.owner_id == linked_owner.id).all() == []
-
-    (payload,) = posted
-    text = payload["text"]
-    assert isinstance(text, str)
-    assert text.startswith(
-        f"\u274c Nothing saved\n\u26a0 {REFUSAL_MESSAGES[REQUEST_NOT_POSSIBLE]}\n"
-    )
-    assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
-    ledger = _ledger(db, MIRROR_YT_NO_VIDEO_ID)
-    assert ledger.outcome == "no_detection"
-
-
-def test_footage_the_intake_refuses_is_named_back(db, linked_owner, _stub_cdn, monkeypatch):
-    """A clip over the video size cap names ``footage_unusable``; the staged row is rolled back before the ledger commits."""
-    monkeypatch.setattr(settings, "max_video_size", 8)
-    outcome, _, posted = _run(db, [MIRROR_TG_ID])
-
-    assert outcome.outcomes["requested"] == 0
-    assert outcome.outcomes["no_detection"] == 1
-    assert db.query(Event).filter(Event.owner_id == linked_owner.id).all() == []
-
-    (payload,) = posted
-    assert payload["text"].startswith(
-        f"\u274c Nothing saved\n\u26a0 {REFUSAL_MESSAGES[FOOTAGE_UNUSABLE]}\n"
-    )
-    ledger = _ledger(db, MIRROR_TG_ID)
-    assert ledger.outcome == "no_detection"
-
-
-def test_a_coordinate_bearing_re_tag_lands_a_detection_beside_the_request(
-    db, linked_owner, _stub_cdn
-):
-    """A coordinate-less re-tag lands on the open request and moves nothing.
-
-    A re-tag with a coordinate is a geolocation: it takes the detections' path
-    and lands a ``detected`` row beside the request, which stays its owner's.
-    """
-    _run(db, [MIRROR_TG_ID])
-    outcome, _, _ = _run(db, [MIRROR_TG_GEO_ID])
-
-    assert outcome.created_event_count == 1
-    assert outcome.outcomes["requested"] == 0
-
-    rows = db.query(Event).filter(Event.owner_id == linked_owner.id).all()
-    assert sorted(row.status for row in rows) == [STATUS_DETECTED, STATUS_REQUESTED]
-    (request_row,) = [row for row in rows if row.status == STATUS_REQUESTED]
-    assert request_row.closed_at is None
-    assert request_row.deleted_at is None
-    ledger = _ledger(db, MIRROR_TG_GEO_ID)
-    assert ledger.outcome == "created"
-
-
-def test_the_reply_budget_skips_the_reply_and_keeps_the_request(
-    db, linked_owner, _stub_cdn, monkeypatch
-):
-    """Opening a request is unbilled: past the reply cap the row lands and only the gesture is skipped."""
-    monkeypatch.setattr(settings, "bot_max_replies_per_hour", 0)
-    outcome, _, posted = _run(db, [MIRROR_TG_ID])
-
-    assert outcome.outcomes["requested"] == 1
-    assert outcome.replies_posted == 0
-    assert posted == []
-    assert _request_row(db, linked_owner).status == STATUS_REQUESTED
-    ledger = _ledger(db, MIRROR_TG_ID)
-    assert ledger.outcome == "requested"
-    assert ledger.reply_post_id is None
+    assert ledger.created_event_count == 0
+    assert ledger.reply_post_id == 777
 
 
 def test_the_bots_own_post_writes_no_row_and_the_cursor_passes_it(db):
@@ -1425,18 +1195,6 @@ def test_compose_failure_replies_differ_across_mentions():
     a = compose_failure_reply("coords_missing", mention_id="1111100001")
     b = compose_failure_reply("coords_missing", mention_id="2222200002")
     assert a != b
-
-
-def test_compose_request_reply_carries_the_warning_and_stays_in_the_cap():
-    """The request reply carries the same ⚠ lines, request link, and cap as the ✅ reply."""
-    event_id = "94183d44-1a2b-4c5d-8e9f-0a1b2c3d4e5f"
-    text = compose_request_reply(event_id, warnings=[SOURCE_DATE_UNKNOWN])
-
-    expected_url = f"{settings.frontend_url.rstrip('/')}/requests/{event_id}"
-    assert text.startswith("✅ Geolocation request opened\n")
-    assert f"⚠ {WARNING_MESSAGES[SOURCE_DATE_UNKNOWN]}" in text
-    assert text.endswith(f"\n{expected_url}")
-    assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
 
 
 def test_reply_weighted_len_counts_each_url_as_23_alongside_weighted_chars():

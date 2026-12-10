@@ -46,8 +46,6 @@ API_TOKEN_ALLOWED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/v1/events/{event_id}/versions"),
         ("GET", "/api/v1/events/{event_id}/versions/{version_no}"),
         ("POST", "/api/v1/events"),
-        ("POST", "/api/v1/events/requests"),
-        ("PUT", "/api/v1/events/{event_id}/request"),
         ("POST", "/api/v1/events/{event_id}/versions"),
         ("POST", "/api/v1/uploads"),
         # Cases

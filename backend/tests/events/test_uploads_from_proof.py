@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from app.models.event import STATUS_DETECTED, STATUS_REQUESTED, Event
+from app.models.event import STATUS_DETECTED, Event
 from app.models.media import Media
 from app.services import uploads as uploads_service
 from app.services.storage import content_sha256, get_storage
@@ -110,13 +110,6 @@ def test_the_staged_copy_fills_the_detections_source_on_the_publish(db, author, 
     assert published["media"]["sha256"] == content_sha256(TINY_JPEG)
     # The proof still holds its image, so the proof floor holds too.
     assert url in body["proof"]
-
-
-def test_anyone_may_copy_a_proof_image_of_an_open_request(db, author, second_user):
-    geo = make_event(db, author=author, status=STATUS_REQUESTED, with_media=True)
-    url = _with_proof_image(db, geo)
-
-    assert _promote(second_user, geo.id, url).status_code == 201
 
 
 @pytest.mark.parametrize(

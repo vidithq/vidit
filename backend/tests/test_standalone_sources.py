@@ -645,14 +645,12 @@ def test_event_source_reuse_single_owner_minimal_full_edit_and_cross_owner(
     client.cookies.clear()
 
 
-def test_event_source_reuse_on_requests_and_versions(db, make_user, make_tag, conflict):
-    """A request create, a request update and a version save accept a reused source and detect it as
-    a change, including a swap for a twin with identical content, and a fulfiller's own source is
-    reused."""
+def test_event_source_reuse_on_events_and_versions(db, make_user, make_tag, conflict):
+    """An event create and a version save accept a reused source and detect it as a change,
+    including a swap for a twin with identical content."""
     from tests.events._helpers import staged_proof
 
     alice = make_user("reusealice")
-    bob = make_user("reusebob")
     tag = make_tag("reusetag")
 
     alice_src = _clip_source(alice, tag)
@@ -672,18 +670,6 @@ def test_event_source_reuse_on_requests_and_versions(db, make_user, make_tag, co
     )
     assert ev1.status_code == 201, ev1.text
 
-    req_resp = client.post(
-        "/api/v1/events/requests",
-        json={
-            "title": "Request with reused source",
-            "sources": [{"source_id": alice_src_id, "role": "direct"}],
-        },
-        headers=login_as(client, alice),
-    )
-    assert req_resp.status_code == 201, req_resp.text
-    req_id = req_resp.json()["id"]
-    assert req_resp.json()["sources"][0]["id"] == alice_src_id
-
     extra_alice_src = _create_source(
         alice,
         title="Second angle",
@@ -693,13 +679,6 @@ def test_event_source_reuse_on_requests_and_versions(db, make_user, make_tag, co
         _clip_form(alice_src, tag, id=alice_src_id),
         {"source_id": extra_alice_src["id"], "role": "context"},
     ]
-    req_upd = client.put(
-        f"/api/v1/events/{req_id}/request",
-        json={"title": "Request with two sources", "sources": two_sources},
-        headers=login_as(client, alice),
-    )
-    assert req_upd.status_code == 200, req_upd.text
-    assert [s["id"] for s in req_upd.json()["sources"]] == [alice_src_id, extra_alice_src["id"]]
 
     # Attaching a source on POST /events/{id}/versions is recognized as a real change.
     ver_resp = client.post(
@@ -744,29 +723,6 @@ def test_event_source_reuse_on_requests_and_versions(db, make_user, make_tag, co
     )
     assert swap_resp.status_code == 200, swap_resp.text
     assert [s["id"] for s in swap_resp.json()["sources"]] == [twin_src["id"]]
-
-    # Fulfilling another analyst's request while attaching the fulfiller's own source reuses it.
-    bob_own_src = _create_source(
-        bob,
-        title="Bob own angle",
-        links=[{"url": "https://t.me/reuse/bob-own"}],
-        upload_id=_stage_jpeg(bob)["id"],
-    )
-    fulfill_resp = client.post(
-        f"/api/v1/events/{req_id}/versions",
-        json=_event_body(
-            conflict,
-            "Fulfilled request",
-            48.5,
-            37.8,
-            "2026-06-05",
-            [{"source_id": bob_own_src["id"], "role": "direct"}],
-            proof=staged_proof(bob),
-        ),
-        headers=login_as(client, bob),
-    )
-    assert fulfill_resp.status_code == 200, fulfill_resp.text
-    assert fulfill_resp.json()["sources"][0]["id"] == bob_own_src["id"]
     client.cookies.clear()
 
 
@@ -788,25 +744,35 @@ def test_event_source_reuse_rejections_and_visibility(db, make_user, conflict):
 
     # Both id and source_id rejected at schema layer (422).
     both_resp = client.post(
-        "/api/v1/events/requests",
-        json={
-            "title": "Invalid both",
-            "sources": [{"id": alice_src_id, "source_id": alice_src_id, "role": "direct"}],
-        },
+        "/api/v1/events",
+        json=_event_body(
+            conflict,
+            "Invalid both",
+            48.5,
+            37.8,
+            "2026-06-01",
+            [{"id": alice_src_id, "source_id": alice_src_id, "role": "direct"}],
+            proof=staged_proof(alice),
+        ),
         headers=login_as(client, alice),
     )
     assert both_resp.status_code == 422
 
     # Duplicate source_id on one event rejected.
     dup_resp = client.post(
-        "/api/v1/events/requests",
-        json={
-            "title": "Duplicate attach",
-            "sources": [
+        "/api/v1/events",
+        json=_event_body(
+            conflict,
+            "Duplicate attach",
+            48.5,
+            37.8,
+            "2026-06-01",
+            [
                 {"source_id": alice_src_id, "role": "direct"},
                 {"source_id": alice_src_id, "role": "context"},
             ],
-        },
+            proof=staged_proof(alice),
+        ),
         headers=login_as(client, alice),
     )
     assert dup_resp.status_code == 400
@@ -853,10 +819,14 @@ def test_event_source_reuse_rejections_and_visibility(db, make_user, conflict):
 
     # Bogus media_id on attached source rejected with source_media_not_found.
     bad_media = client.post(
-        "/api/v1/events/requests",
-        json={
-            "title": "Bad media",
-            "sources": [
+        "/api/v1/events",
+        json=_event_body(
+            conflict,
+            "Bad media",
+            48.5,
+            37.8,
+            "2026-06-01",
+            [
                 {
                     "source_id": alice_src_id,
                     "role": "direct",
@@ -864,7 +834,8 @@ def test_event_source_reuse_rejections_and_visibility(db, make_user, conflict):
                     "media_id": str(uuid.uuid4()),
                 }
             ],
-        },
+            proof=staged_proof(alice),
+        ),
         headers=login_as(client, alice),
     )
     assert bad_media.status_code == 400
@@ -912,13 +883,19 @@ def test_event_source_reuse_rejections_and_visibility(db, make_user, conflict):
     db.commit()
 
     bob_headers = login_as(client, bob)
+    bob_proof = staged_proof(bob)
     for bad_id in (private_src_id, hidden_src.id, deleted_src.id, site_src.id):
         resp = client.post(
-            "/api/v1/events/requests",
-            json={
-                "title": "Unattachable",
-                "sources": [{"source_id": str(bad_id), "role": "direct"}],
-            },
+            "/api/v1/events",
+            json=_event_body(
+                conflict,
+                "Unattachable",
+                48.5,
+                37.8,
+                "2026-06-01",
+                [{"source_id": str(bad_id), "role": "direct"}],
+                proof=bob_proof,
+            ),
             headers=bob_headers,
         )
         assert resp.status_code == 400
@@ -1105,13 +1082,17 @@ def test_event_write_publish_event_ids_advances_selected_events_and_requires_not
     )
     assert [(v.version_no, v.note) for v in ev3_versions] == [(1, "Add date")]
 
-    # Request write that publishes an existing published event invalidates points_cache.
+    # Event write that publishes an existing published event invalidates points_cache.
     points_cache.set("points:stale", b"[]")
-    req_resp = client.post(
-        "/api/v1/events/requests",
-        json={
-            "title": "Request updating shared source",
-            "sources": [
+    pub_resp = client.post(
+        "/api/v1/events",
+        json=_event_body(
+            conflict,
+            "Event updating shared source",
+            48.5,
+            37.8,
+            "2026-06-05",
+            [
                 _clip_form(
                     src,
                     tag,
@@ -1121,11 +1102,12 @@ def test_event_write_publish_event_ids_advances_selected_events_and_requires_not
                     publish_event_ids=[ev1["id"]],
                 )
             ],
-            "note": "Refine clip title",
-        },
+            proof=staged_proof(alice),
+            note="Refine clip title",
+        ),
         headers=login_as(client, alice),
     )
-    assert req_resp.status_code == 201, req_resp.text
+    assert pub_resp.status_code == 201, pub_resp.text
     assert points_cache.get("points:stale") is None
     assert client.get(f"/api/v1/events/{ev1['id']}").json()["version_no"] == 3
     client.cookies.clear()

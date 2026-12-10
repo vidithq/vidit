@@ -357,7 +357,6 @@ def test_retraction_leaves_the_read_views_and_the_map(db, author):
     assert _close(geo_id, author).status_code == 200
 
     assert str(geo_id) not in {r["id"] for r in client.get("/api/v1/events").json()}
-    assert str(geo_id) not in {r["id"] for r in client.get("/api/v1/events?view=requested").json()}
     assert str(geo_id) not in {
         row[0] for row in client.get(f"/api/v1/events/points?bbox={WORLD_BBOX}").json()
     }
@@ -424,8 +423,6 @@ def test_close_keeps_detected_row_visible(db, author):
     assert detail.json()["status"] == STATUS_CLOSED
     located_ids = {r["id"] for r in client.get("/api/v1/events").json()}
     assert str(geo_id) in located_ids
-    requested_ids = {r["id"] for r in client.get("/api/v1/events?view=requested").json()}
-    assert str(geo_id) not in requested_ids
 
 
 def test_closed_detection_leaves_the_map(db, author):

@@ -239,10 +239,10 @@ describe("the event picker's two sources", () => {
   it("browses the analyst's own collectable events, newest first", () => {
     // Owner-scoped, the two collectable statuses, and the block's row limit.
     expect(pickerBrowsePath("ana", null)).toBe(
-      "/events?view=located&status=geolocated&status=detected&author=ana&limit=5",
+      "/events?status=geolocated&status=detected&author=ana&limit=5",
     );
     expect(pickerBrowsePath("ana", "c2")).toBe(
-      "/events?view=located&status=geolocated&status=detected&author=ana&limit=5&cursor=c2",
+      "/events?status=geolocated&status=detected&author=ana&limit=5&cursor=c2",
     );
   });
 

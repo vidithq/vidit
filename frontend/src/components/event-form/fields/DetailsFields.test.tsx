@@ -69,22 +69,6 @@ describe("DetailsFields", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("renders an outbound link labeled Requested from for a bot-opened request", () => {
-    render(
-      <DetailsFields
-        {...baseProps}
-        origin="x_bot"
-        originUrl="https://x.com/a/status/1"
-        openedAsRequest
-      />
-    );
-    expect(screen.getByText("Requested from")).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: "https://x.com/a/status/1" });
-    expect(link).toHaveAttribute("href", "https://x.com/a/status/1");
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
-  });
-
   it("renders no origin field for a manual event with no provenance URL", () => {
     render(<DetailsFields {...baseProps} origin="manual" originUrl={null} />);
     expect(screen.queryByText("Origin")).toBeNull();

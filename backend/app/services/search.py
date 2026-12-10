@@ -55,7 +55,6 @@ from app.models.case import Case
 from app.models.event import (
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
 )
 from app.models.media import Media
@@ -281,12 +280,12 @@ def _event_terms(db: Session, query: str) -> _EventTerms:
 
 
 def _matching(
-    stmt: SAQuery, *criteria, terms: _EventTerms, view: str | None, filters: EventFilters
+    stmt: SAQuery, *criteria, terms: _EventTerms, catalog: bool, filters: EventFilters
 ) -> SAQuery:
-    """Narrow ``stmt`` to the events search matches: ``filters`` on ``view``, the caller's
+    """Narrow ``stmt`` to the events search matches: ``filters``, the caller's
     ``criteria``, and :func:`_event_match` on the words of ``terms``. A word naming an analyst
     also matches the events credited to them (``services/event_filters.credited_to``)."""
-    stmt = filters.apply(stmt, view=view).filter(*criteria)
+    stmt = filters.apply(stmt, catalog=catalog).filter(*criteria)
     if terms.text:
         stmt = stmt.filter(_event_match(terms.text, terms.parsed.typed))
     for named in terms.handles:
@@ -337,11 +336,8 @@ _NO_RANK = cast(literal_column("0"), DOUBLE_PRECISION)
 
 
 def _searchable_events() -> ColumnElement[bool]:
-    """The events search lists: the located ones (:func:`located_events`) and open requests."""
-    return or_(
-        and_(*located_events()),
-        Event.status == STATUS_REQUESTED,
-    )
+    """The events search lists: the located ones (:func:`located_events`)."""
+    return and_(*located_events())
 
 
 def _candidate(type_: str, id_col: Any, rank: ColumnElement[Any], created_at: Any) -> list[Any]:
@@ -360,7 +356,7 @@ def _event_candidates(db: Session, terms: _EventTerms, filters: EventFilters) ->
     if terms.text or terms.handles:
         rank = _rank(_geo_tsvector(), terms.parsed if terms.text else terms.query_parsed)
     stmt = db.query(*_candidate("event", Event.id, rank, Event.created_at))
-    matched = _matching(stmt, _searchable_events(), terms=terms, view=None, filters=filters)
+    matched = _matching(stmt, _searchable_events(), terms=terms, catalog=False, filters=filters)
     return select(matched.subquery())
 
 
@@ -374,7 +370,7 @@ def search_dates(
     terms = _event_terms(db, query.strip())
     return date_histogram(
         lambda window: _matching(
-            db.query(Event.id), _searchable_events(), terms=terms, view=None, filters=window
+            db.query(Event.id), _searchable_events(), terms=terms, catalog=False, filters=window
         ),
         filters,
     )
@@ -664,13 +660,12 @@ def _hydrate(
 
 
 def _event_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list[dict]:
-    located = Event.status != STATUS_REQUESTED
     rows = (
         db.query(
             Event,
             _headline(Event.title, parsed).label("title_highlight"),
-            case((located, func.ST_Y(Event.coords))).label("lat"),
-            case((located, func.ST_X(Event.coords))).label("lng"),
+            func.ST_Y(Event.coords).label("lat"),
+            func.ST_X(Event.coords).label("lng"),
         )
         .options(*_HIT_LOADS)
         .filter(Event.id.in_(ids))
@@ -806,7 +801,7 @@ def matching_events(
     *columns: Any,
     criteria: Sequence[ColumnElement[bool]] = (),
     query: str,
-    view: str | None,
+    catalog: bool = False,
     filters: EventFilters,
 ) -> SAQuery:
     """Pure FTS and filter query over events matching ``query``, ``filters``, and ``criteria``."""
@@ -815,7 +810,7 @@ def matching_events(
         db.query(*(columns or (Event.id,))),
         *criteria,
         terms=_event_terms(db, q),
-        view=view,
+        catalog=catalog,
         filters=filters,
     )
     return stmt if q or filters.active else stmt.filter(false())
@@ -825,7 +820,7 @@ def matching_events(
 _VOCABULARY_SQL = (
     f"SELECT to_tsvector({_TS_CONFIG_NAME}, coalesce(title, '')) FROM events"
     " WHERE deleted_at IS NULL AND hidden_at IS NULL"
-    f" AND status IN ('{STATUS_GEOLOCATED}', '{STATUS_DETECTED}', '{STATUS_REQUESTED}')"
+    f" AND status IN ('{STATUS_GEOLOCATED}', '{STATUS_DETECTED}')"
     f" UNION ALL SELECT to_tsvector({_TS_CONFIG_NAME}, username) FROM users"
     " WHERE deleted_at IS NULL"
 )

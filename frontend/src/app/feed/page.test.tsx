@@ -87,7 +87,6 @@ function item(extra: Partial<FeedItem>): FeedItem {
     tags: [],
     conflicts: [],
     feed_at: "2026-06-01T10:00:00Z",
-    requested_at: null,
     ...extra,
   };
 }
@@ -132,16 +131,16 @@ function pick(dimension: string, option: string | RegExp) {
 }
 
 describe("FeedPage", () => {
-  it("links a request and a geolocation to their own pages, credited by kind", () => {
+  it("links a draft and a geolocation to their event pages, credited by owner", () => {
     walk.items = [
-      item({ id: "r1", title: "Where is this bridge", status: "requested", owner: BOB }),
+      item({ id: "d1", title: "Imported bridge", status: "detected", owner: BOB }),
       item({ id: "g1", title: "Strike on a depot", coords: { lat: 48.01, lng: 37.8 } }),
     ];
     render(<FeedPage />);
 
-    expect(screen.getByRole("link", { name: "Where is this bridge" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Imported bridge" })).toHaveAttribute(
       "href",
-      "/requests/r1",
+      "/events/d1",
     );
     expect(screen.getByRole("link", { name: "Strike on a depot" })).toHaveAttribute(
       "href",
@@ -249,13 +248,13 @@ describe("FeedPage", () => {
   it("names when each card entered the feed, by kind", () => {
     walk.items = [
       item({ id: "g1", feed_at: "2026-10-03T09:00:00Z" }),
-      item({ id: "r1", title: "Where is this bridge", status: "requested", feed_at: "2026-10-04T09:00:00Z" }),
+      item({ id: "d1", title: "Imported strike", status: "detected", feed_at: "2026-10-05T09:00:00Z" }),
     ];
     render(<FeedPage />);
 
-    const [event, request] = screen.getAllByRole("article");
+    const [event, draft] = screen.getAllByRole("article");
     expect(event).toHaveTextContent("Published 3 Oct 2026");
-    expect(request).toHaveTextContent("Requested 4 Oct 2026");
+    expect(draft).toHaveTextContent("Draft 5 Oct 2026");
   });
 
   it("links a draft to its event page and dates its entry", () => {
@@ -291,17 +290,15 @@ describe("FeedPage", () => {
     walk.items = [item({})];
     render(<FeedPage />);
 
-    pick("Show", "Requested");
+    pick("Show", "Geolocated");
     pick("Conflict", /^Russo-Ukrainian war/);
     pick("Tags", "airstrike");
     pick("Media", "Video");
-    pick("Location guess", "No guess");
     expect(lastPath()).toBe(
-      "/feed?scope=following&status=requested&conflict=Russo-Ukrainian+war&tag=airstrike&media=video" +
-        "&has_coords=false",
+      "/feed?scope=following&status=geolocated&conflict=Russo-Ukrainian+war&tag=airstrike&media=video",
     );
     expect(replace).toHaveBeenLastCalledWith(
-      "/feed?status=requested&conflict=Russo-Ukrainian+war&tag=airstrike&media=video&has_coords=false",
+      "/feed?status=geolocated&conflict=Russo-Ukrainian+war&tag=airstrike&media=video",
       { scroll: false },
     );
   });
@@ -373,7 +370,7 @@ describe("FeedPage", () => {
   it("says nothing matched the filters instead of the follow prompts", () => {
     profile.following_count = 0;
     render(<FeedPage />);
-    pick("Show", "Requested");
+    pick("Show", "Geolocated");
 
     expect(screen.getByText("Nothing in the feed matches the filters.")).toBeInTheDocument();
     expect(screen.queryByText("You follow no analysts yet")).toBeNull();

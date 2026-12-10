@@ -7,7 +7,7 @@ import { runAtOneWidth } from "./support/wideViewport";
 
 /**
  * The one edit form: the owner's correction of a published geolocation, and the publish of a
- * request. The writes are the page's sticky actions, top right of the header: they stay pinned at
+ * draft. The writes are the page's sticky actions, top right of the header: they stay pinned at
  * the top of the viewport while the fields scroll under them, and Publish geolocation counts the requirements
  * it still misses.
  */
@@ -132,12 +132,12 @@ test.describe("event edit", () => {
     await expect(rail.getByRole("button", { name: "Publish version 2" })).toBeInViewport({ ratio: 1 });
   });
 
-  test("shows a request's missing count on hover, inside the phone layout", async ({ page }) => {
+  test("shows a draft's missing count on hover, inside the phone layout", async ({ page }) => {
     await answerWith(page, `/events/${EVENT_ID}`, {
       ...EVENT,
-      status: "requested",
+      status: "detected",
       version_no: 0,
-      version_zero: "request",
+      version_zero: "detection",
       geolocated_at: null,
       geolocators: [],
       conflicts: [],

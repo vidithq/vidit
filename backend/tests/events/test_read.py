@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.models.conflict import Conflict
-from app.models.event import STATUS_DETECTED, STATUS_REQUESTED
+from app.models.event import STATUS_DETECTED
 from app.models.tag import Tag
 from app.services.event_filters import EventFilters, parse_bbox
 from tests._fixtures import fake_sha256, make_detection, make_event
@@ -211,20 +211,6 @@ def test_list_filters_by_bbox(db, author):
     assert str(outside.id) not in ids
 
 
-def test_list_filters_requests_by_location_guess(db, author):
-    guessed = make_event(db, author=author, status=STATUS_REQUESTED)
-    blind = make_event(db, author=author, status=STATUS_REQUESTED, lat=None, lng=None)
-    base = f"/api/v1/events?view=requested&author={author.username}"
-
-    with_guess = client.get(f"{base}&has_coords=true")
-    without_guess = client.get(f"{base}&has_coords=false")
-    either = client.get(base)
-
-    assert [row["id"] for row in with_guess.json()] == [str(guessed.id)]
-    assert [row["id"] for row in without_guess.json()] == [str(blind.id)]
-    assert {row["id"] for row in either.json()} == {str(guessed.id), str(blind.id)}
-
-
 def test_list_filters_media(db, author):
     """``media`` matches a source file or a proof image of that type, as on ``/points``."""
     from app.models.media import Media
@@ -254,21 +240,8 @@ def test_list_filters_media(db, author):
     assert client.get("/api/v1/events", params={"media": "bogus"}).status_code == 422
 
 
-def test_list_carries_requested_at(db, author):
-    request = make_event(db, author=author, status=STATUS_REQUESTED)
-    geo = make_event(db, author=author)
-
-    requested = client.get(f"/api/v1/events?view=requested&author={author.username}").json()
-    located = client.get(f"/api/v1/events?author={author.username}").json()
-
-    assert [row["id"] for row in requested] == [str(request.id)]
-    assert datetime.fromisoformat(requested[0]["requested_at"]) == request.requested_at
-    assert [row["id"] for row in located] == [str(geo.id)]
-    assert located[0]["requested_at"] is None
-
-
 def test_list_honours_limit(db, author):
-    """One ``limit`` code path serves both views, so this covers the requested queue too."""
+    """``limit`` caps the returned page."""
     for _ in range(3):
         make_event(db, author=author)
     response = client.get("/api/v1/events?limit=2")
@@ -525,8 +498,6 @@ def _points_key(**filters) -> str:
         {"approved": True},
         {"approved_by": "x"},
         {"approved_by_org": "x"},
-        {"has_coords": True},
-        {"has_coords": False},
     ],
     ids=lambda filters: next(iter(filters)),
 )

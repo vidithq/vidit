@@ -13,7 +13,6 @@ from app.schemas.case import CaseMembershipRead
 from app.schemas.event import (
     EventCloseRequest,
     EventRead,
-    EventRequestWrite,
     EventVersionCreate,
     EventVersionList,
     EventVersionRead,
@@ -34,27 +33,6 @@ def get_event(request: Request, event_id: uuid.UUID, db: DB, current_user: Optio
     return events_service.get_event_detail(db, event_id=event_id, current_user=current_user)
 
 
-@router.put("/{event_id}/request", response_model=EventRead)
-@limiter.limit("30/minute")
-def update_event_request(
-    request: Request,
-    event_id: uuid.UUID,
-    body: EventRequestWrite,
-    current_user: CurrentUser,
-    db: DB,
-):
-    """Correct an open request, overwriting it in place (owner-only)."""
-    edited = events_service.update_request(
-        db,
-        event_id=event_id,
-        current_user=current_user,
-        form=body,
-        lat=body.lat,
-        lng=body.lng,
-    )
-    return events_service.serialize_event(db, edited, viewer=current_user)
-
-
 @router.post("/{event_id}/versions", response_model=EventRead)
 @limiter.limit("30/minute")
 def save_event_version(
@@ -64,7 +42,7 @@ def save_event_version(
     current_user: CurrentUser,
     db: DB,
 ):
-    """Publish a request or a detection, or correct a published event, filing a version."""
+    """Publish a detection or correct a published event, filing a version."""
     edited = events_service.publish_version(
         db,
         event_id=event_id,
@@ -142,7 +120,7 @@ def close_event(
     current_user: CurrentUser,
     db: DB,
 ):
-    """Close an event: withdraw, reject or retract it (owner-only)."""
+    """Close an event: reject a detection or retract a geolocation (owner-only)."""
     closed = events_service.close(
         db, event_id=event_id, current_user=current_user, close_reason=body.close_reason
     )

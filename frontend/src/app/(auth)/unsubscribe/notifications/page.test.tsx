@@ -10,20 +10,20 @@ import NotificationUnsubscribePage from "./page";
 
 describe("NotificationUnsubscribePage", () => {
   beforeEach(() => {
-    navState.search = "token=abc123.request_fulfilled.sig";
+    navState.search = "token=abc123.co_geolocator_invite.sig";
   });
 
   it("names the kind, turns nothing off until the reader confirms, then posts the token", async () => {
     apiFetch.mockResolvedValue(undefined);
     render(<NotificationUnsubscribePage />);
 
-    expect(screen.getByText(/“Request fulfilled”/)).toBeInTheDocument();
+    expect(screen.getByText(/“Geolocator invitation”/)).toBeInTheDocument();
     expect(apiFetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
 
     expect(await screen.findByText("Email turned off")).toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledWith(
-      "/notifications/unsubscribe?token=abc123.request_fulfilled.sig",
+      "/notifications/unsubscribe?token=abc123.co_geolocator_invite.sig",
       { method: "POST" },
     );
   });

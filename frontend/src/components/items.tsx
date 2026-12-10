@@ -20,7 +20,7 @@ import { formatDate, safeHostname } from "@/lib/format";
 import { creditProps } from "@/lib/geolocatorCredit";
 import type { DisplayMedia } from "@/lib/mediaUrls";
 import { memberCountLabel, organizationPath } from "@/lib/organizations";
-import { assistRunHref, eventHref, profileHref, requestHref, sourceHref } from "@/lib/routes";
+import { assistRunHref, eventHref, profileHref, sourceHref } from "@/lib/routes";
 import { siteHref, type SiteKind } from "@/lib/sites";
 import {
   captureDeviceLabel,
@@ -44,12 +44,10 @@ interface ItemEvent {
   geolocators?: AuthorRef[];
 }
 
-/** An event or a request: the request's page for a request, the event's otherwise, its
- *  lifecycle status as the badge, and its credit line as the analyst. */
+/** An event: its lifecycle status as the badge, and its credit line as the analyst. */
 export function eventItem(event: ItemEvent): ItemData {
-  const requested = event.status === "requested";
   return {
-    kind: requested ? "request" : "event",
+    kind: "event",
     title: event.title,
     media: { file: event.media, isGraphic: event.is_graphic },
     date: event.occurred_date ? formatDate(event.occurred_date) : null,
@@ -59,7 +57,7 @@ export function eventItem(event: ItemEvent): ItemData {
         : { author: event.owner }
       : null,
     badge: event.status && <StatusBadge status={event.status} />,
-    href: requested ? requestHref(event.id) : eventHref(event.id),
+    href: eventHref(event.id),
   };
 }
 
@@ -143,7 +141,7 @@ export function sourceItem(source: ItemSource): ItemData {
   };
 }
 
-/** The item kind of each `GET /search` type. A request is an event hit. */
+/** The item kind of each `GET /search` type. */
 const SEARCH_TYPE_KINDS: Record<SearchHitType, ItemKind> = {
   event: "event",
   site: "site",

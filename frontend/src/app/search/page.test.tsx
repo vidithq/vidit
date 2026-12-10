@@ -205,7 +205,7 @@ describe("the search page with no kind picked", () => {
     searchSections.mockResolvedValue(
       sections([
         eventHit(),
-        eventHit({ id: "r1", status: "requested", title: "Open call", title_highlight: "Open call", occurred_date: null }),
+        eventHit({ id: "d1", status: "detected", title: "Draft hit", title_highlight: "Draft hit", occurred_date: null }),
         siteHit(),
         caseHit(),
         userHit(),
@@ -231,7 +231,7 @@ describe("the search page with no kind picked", () => {
       "href",
       "/events/e1",
     );
-    expect(events).toContainElement(rowOf("/requests/r1"));
+    expect(events).toContainElement(rowOf("/events/d1"));
 
     expect(rowOf("/sites/s1").querySelector("mark")).toHaveTextContent("Kakhovka");
     expect(linkTo("/cases/c1")).toBeInTheDocument();
@@ -359,7 +359,6 @@ describe("the Show field", () => {
     await screen.findByText("Kakhovka spillway");
     fireEvent.focus(line("Show")!);
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
-      "Requested",
       "Draft",
       "Geolocated",
       "Sites",
@@ -433,7 +432,7 @@ describe("the Show field", () => {
     );
     expect(line("Tags")).toBeInTheDocument();
     expect(line("Author")).toBeInTheDocument();
-    for (const name of ["Conflict", "Source kind", "Location guess"]) {
+    for (const name of ["Conflict", "Source kind"]) {
       expect(line(name)).not.toBeInTheDocument();
     }
     expect(heading("When")).not.toBeInTheDocument();
@@ -462,7 +461,7 @@ describe("the Show field", () => {
       expect(search).toHaveBeenCalledWith(
         expect.objectContaining({
           types: ["event"],
-          show: ["requested", "detected", "geolocated"],
+          show: ["detected", "geolocated"],
           author: "ana",
         }),
       ),
@@ -651,21 +650,21 @@ describe("the search page's filter panel", () => {
   });
 
   it("shows the active filters in their lines, and as pills on the phone bar", async () => {
-    navState.search = "q=kakhovka&tag=drone&author=ana&has_coords=false";
+    navState.search = "q=kakhovka&tag=drone&author=ana&media=video";
     searchSections.mockResolvedValue(sections([eventHit()]));
     render(<SearchPage />);
 
     await waitFor(() =>
       expect(searchSections).toHaveBeenCalledWith(
-        expect.objectContaining({ tags: ["drone"], author: "ana", locationGuess: ["blind"] }),
+        expect.objectContaining({ tags: ["drone"], author: "ana", mediaTypes: ["video"] }),
       ),
     );
-    for (const value of ["drone", "ana", "No guess"]) {
+    for (const value of ["drone", "ana", "Video"]) {
       expect(within(rail()).getByRole("button", { name: `Remove ${value}` })).toBeInTheDocument();
     }
     expect(within(rail()).queryByTitle(/^Remove filter/)).not.toBeInTheDocument();
     expect(screen.getByTitle("Remove filter Tags: drone")).toBeInTheDocument();
-    expect(screen.getByTitle("Remove filter Location guess: No guess")).toBeInTheDocument();
+    expect(screen.getByTitle("Remove filter Media: Video")).toBeInTheDocument();
   });
 });
 

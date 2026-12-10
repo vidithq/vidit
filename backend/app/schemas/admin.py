@@ -121,7 +121,7 @@ class AdminUserDeleteResponse(BaseModel):
     username: str
     mode: Literal["soft", "hard"]
     deleted_at: datetime | None = None
-    # One event cascade covers located and requested rows.
+    # Events cascaded with the account delete.
     cascaded_events: int = 0
     # Owned events handed to their earliest live co-geolocator instead of deleted.
     transferred_events: int = 0
@@ -278,10 +278,7 @@ class AdminMaintenanceResponse(BaseModel):
 class AdminDetectionStatsRead(BaseModel):
     """Quality signal on the machine-extraction pipeline (admin-only).
 
-    A machine detection is a row imported from X and never a request:
-    an ``event_detections`` row and ``requested_at`` NULL. The second column
-    keeps a bot-opened request out of the cohort for life, since the stamp is
-    never cleared, even after a fulfiller geolocates it.
+    A machine detection is a row imported from X with an ``event_detections`` row.
 
     Reject-rate: the fraction of machine detections dismissed before
     publication, either closed by an owner straight out of ``detected``

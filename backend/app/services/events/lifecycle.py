@@ -1,4 +1,4 @@
-"""Event lifecycle orchestration: create, open/update request, file version/publish, close."""
+"""Event lifecycle orchestration: create, file version/publish, close."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     BeforeClosedStatus,
     DetectedVia,
     Event,
@@ -30,19 +29,18 @@ from app.models.event import (
 )
 from app.models.user import User
 from app.schemas.event import EventWriteBase
-from app.services import geolocator_credit, notifications, versions
+from app.services import geolocator_credit, versions
 from app.services.permissions import ensure_owner
 from app.services.row_locks import lock_live_event
 
-from .coordinates import _optional_point, validate_coordinates
+from .coordinates import validate_coordinates
 from .errors import EventStateError, NothingChangedError, VersionMismatchError
 from .form import commit_form, prepare_form, write_form
 from .queries import reload_event_detail
 from .sources import comparable
 
-# The states ``publish_version`` accepts. The first two are version 0 and leave it published.
-_UNPUBLISHED = (STATUS_REQUESTED, STATUS_DETECTED)
-_WRITABLE = (*_UNPUBLISHED, STATUS_GEOLOCATED)
+# The states ``publish_version`` accepts. ``detected`` is version 0 and leaves it published.
+_WRITABLE = (STATUS_DETECTED, STATUS_GEOLOCATED)
 
 
 @dataclass(frozen=True)
@@ -100,7 +98,7 @@ def create_with_evidence(
 ) -> Event:
     """Create a ``geolocated`` event with its evidence under the full floor."""
     validate_coordinates(lat, lng)
-    prepared = prepare_form(db, form, geo=None, uploader=current_user, publication=True)
+    prepared = prepare_form(db, form, geo=None, uploader=current_user)
 
     # ``proof`` lands via the intake below; the model default covers NOT NULL until then.
     geo = Event(
@@ -125,70 +123,6 @@ def create_with_evidence(
     return reloaded
 
 
-def submit_request(
-    db: Session,
-    *,
-    current_user: User,
-    form: EventWriteBase,
-    lat: float | None = None,
-    lng: float | None = None,
-    provenance: ImportProvenance | None = None,
-) -> Event:
-    """Create a ``requested`` event with its sources (an open call)."""
-    guess_point = _optional_point(lat, lng, field="coords")
-    prepared = prepare_form(db, form, geo=None, uploader=current_user, publication=False)
-
-    geo = Event(
-        owner_id=current_user.id,
-        # Survives fulfilment, when ``owner_id`` transfers to the fulfiller.
-        requested_by_id=current_user.id,
-        status=STATUS_REQUESTED,
-        origin=ORIGIN_MANUAL,
-        requested_at=datetime.now(UTC),
-    )
-    if provenance is not None:
-        stamp_provenance(geo, provenance)
-    write_form(db, geo, form, prepared, guess_point)
-    db.add(geo)
-    db.flush()
-    return commit_form(
-        db,
-        geo,
-        prepared,
-        uploader=current_user,
-        sweep_context="event request create rollback",
-        note=form.note,
-    )
-
-
-def update_request(
-    db: Session,
-    *,
-    event_id: uuid.UUID,
-    current_user: User,
-    form: EventWriteBase,
-    lat: float | None = None,
-    lng: float | None = None,
-) -> Event:
-    """Correct an open request in place (owner-only, only while ``requested``); no version."""
-    geo = lock_live_event(db, event_id)
-    ensure_owner(geo, current_user)
-    if geo.status != STATUS_REQUESTED:
-        raise EventStateError("Only an open request can be edited")
-
-    guess_point = _optional_point(lat, lng, field="coords")
-    prepared = prepare_form(db, form, geo=geo, uploader=current_user, publication=False)
-    write_form(db, geo, form, prepared, guess_point)
-    return commit_form(
-        db,
-        geo,
-        prepared,
-        uploader=current_user,
-        sweep_context=f"event {geo.id} request edit rollback",
-        note=form.note,
-    )
-
-
 def publish_version(
     db: Session,
     *,
@@ -204,22 +138,20 @@ def publish_version(
     """Write the posted form onto the event and file the state it supersedes as a version."""
     geo = lock_live_event(db, event_id)
     if geo.status not in _WRITABLE:
-        raise EventStateError("Only a request, a detection or a geolocated event can be edited")
+        raise EventStateError("Only a detection or a geolocated event can be edited")
     if expected_version is not None and expected_version != geo.version_no:
         raise VersionMismatchError(
             f"This event is at version {geo.version_no}; reload it before saving"
         )
-    publishing = geo.status in _UNPUBLISHED
+    publishing = geo.status == STATUS_DETECTED
     if geolocator_invites and not publishing:
         raise EventStateError(
             "A published event invites its geolocators through its geolocator invitations"
         )
-    fulfils_request = geo.status == STATUS_REQUESTED
-    if not fulfils_request:
-        ensure_owner(geo, current_user)
+    ensure_owner(geo, current_user)
 
     validate_coordinates(lat, lng)
-    prepared = prepare_form(db, form, geo=geo, uploader=current_user, publication=True)
+    prepared = prepare_form(db, form, geo=geo, uploader=current_user)
     proof = prepared.proof if prepared.proof is not None else geo.proof
 
     proposed = {
@@ -262,8 +194,6 @@ def publish_version(
         geo.geolocated_at = datetime.now(UTC)
         credit_geolocator(db, geo, current_user)
         geolocator_credit.invite_on_publish(db, geo=geo, usernames=geolocator_invites)
-    if fulfils_request:
-        notifications.notify_request_fulfilled(db, event=geo, fulfiller=current_user)
     reloaded = commit_form(
         db,
         geo,

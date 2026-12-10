@@ -31,11 +31,6 @@ import {
 
 // The words of the filter model: each value's label, and the removable pill of each active filter.
 
-const LOCATION_GUESS_OPTIONS: Option[] = [
-  { value: "guessed", label: "With a guess" },
-  { value: "blind", label: "No guess" },
-];
-
 const MEDIA_LABELS: Record<Media["kind"], string> = {
   image: "Image",
   video: "Video",
@@ -73,8 +68,6 @@ export function dimensionOptions(
       return SOURCE_ROLES.map((value) => ({ value, label: ROLE_LABELS[value] }));
     case "media":
       return Object.entries(MEDIA_LABELS).map(([value, label]) => ({ value, label }));
-    case "locationGuess":
-      return LOCATION_GUESS_OPTIONS;
     default:
       return [];
   }

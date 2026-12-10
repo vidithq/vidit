@@ -134,7 +134,6 @@ export function pickerBrowsePath(
   cursor: string | null,
 ): string {
   return eventListPath({
-    view: "located",
     show: COLLECTABLE_STATUSES,
     author: username,
     limit: PICKER_ROW_LIMIT,

@@ -41,7 +41,6 @@ export const DISPLAY_DEFAULTS = {
   "help_tooltips": true
 } as const;
 export const EVENT_STATUSES = [
-  "requested",
   "detected",
   "geolocated",
   "closed"
@@ -79,7 +78,6 @@ export const MAX_SOURCES_PER_EVENT = 10;
 export const MAX_ZONE_AREA_KM2 = 1000;
 export const MOSAIC_MAX_TILES = 4;
 export const NOTIFICATION_KIND_LABELS = {
-  "request_fulfilled": "Request fulfilled",
   "new_follower": "New follower",
   "co_geolocator_invite": "Geolocator invitation",
   "co_geolocator_removed": "Credit removed",

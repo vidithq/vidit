@@ -13,7 +13,6 @@ import { META_LINE, TAPPABLE_HOVER } from "./styles";
 
 export type ItemKind =
   | "event"
-  | "request"
   | "assist"
   | "site"
   | "case"
@@ -27,7 +26,6 @@ export type ItemVariant = "compact" | "list" | "card";
  *  icon of its empty media slot. */
 export const ITEM_KINDS: Record<ItemKind, { label: string; plural: string; icon: LucideIcon }> = {
   event: { label: "Event", plural: "Events", icon: ACTION_ICONS.geolocate },
-  request: { label: "Request", plural: "Requests", icon: ACTION_ICONS.request },
   assist: { label: "Assist", plural: "Assist runs", icon: ACTION_ICONS.assist },
   site: { label: "Site", plural: "Sites", icon: ACTION_ICONS.site },
   case: { label: "Case", plural: "Cases", icon: ACTION_ICONS.collect },
@@ -60,9 +58,9 @@ export interface ItemData {
   date?: string | null;
   analyst?: { author: Author; coAuthors?: Author[] } | null;
   place?: string | null;
-  /** Segments after the place, such as how long a request has been open. */
+  /** Segments after the place, such as when a feed item entered. */
   extra?: ReactNode[];
-  /** The state: Detected, Geolocated, Requested, a site's kind, a case's size. */
+  /** The state: Draft, Geolocated, a site's kind, a case's size. */
   badge?: ReactNode;
   href?: string;
 }
@@ -272,9 +270,9 @@ function DetailLine({
 const SHELL = "relative flex gap-3 rounded-md border border-neutral-800 bg-neutral-900 p-3";
 
 /**
- * One event, request, site or case (or, on the search page, an analyst or an
- * organization), in one of three variants that share one anatomy: the media slot, the title,
- * the detail line (the kind, then the date, the analyst and the place), and the state badge.
+ * One event, site or case (or, on the search page, an analyst or an organization), in one of
+ * three variants that share one anatomy: the media slot, the title, the detail line (the kind,
+ * then the date, the analyst and the place), and the state badge.
  *
  * - `compact`: a bare row with a small media slot, for pickers, link dialogs, map previews and
  *   dense lists.

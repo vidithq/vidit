@@ -13,21 +13,21 @@ vi.mock("@/lib/events", async (importOriginal) => ({
 const mockClose = closeEvent as unknown as Mock;
 
 describe("CloseEventDialog", () => {
-  it("names the row it closes: a request", () => {
+  it("names the row it closes: a geolocation", () => {
     render(
       <CloseEventDialog
         eventId="e1"
-        status="requested"
+        status="geolocated"
         onClosed={() => {}}
         onCancel={() => {}}
       />
     );
-    expect(screen.getByRole("dialog", { name: "Close this request" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Close this geolocation" })).toBeInTheDocument();
     expect(screen.getByText("Close reason")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Close this request" })
+      screen.getByRole("button", { name: "Close this geolocation" })
     ).toBeInTheDocument();
-    expect(screen.getByText(/Closing takes this request back/)).toBeInTheDocument();
+    expect(screen.getByText(/Closing takes this geolocation back/)).toBeInTheDocument();
   });
 
   it("names the row it closes: a draft", () => {
@@ -49,15 +49,15 @@ describe("CloseEventDialog", () => {
     render(
       <CloseEventDialog
         eventId="e1"
-        status="requested"
+        status="geolocated"
         onClosed={() => {}}
         onCancel={() => {}}
       />
     );
-    fireEvent.click(screen.getByRole("button", { name: "Close this request" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close this geolocation" }));
     expect(mockClose).not.toHaveBeenCalled();
     expect(
-      screen.getByText("A reason is required to close this request.")
+      screen.getByText("A reason is required to close this geolocation.")
     ).toBeInTheDocument();
   });
 
@@ -88,7 +88,7 @@ describe("CloseEventDialog", () => {
     render(
       <CloseEventDialog
         eventId="e1"
-        status="requested"
+        status="geolocated"
         onClosed={() => {}}
         onCancel={onCancel}
       />

@@ -8,23 +8,21 @@ import uuid
 
 from app.models.audit_log import AuditLog
 from app.models.case import CaseSource
-from app.models.event import Event, EventVersion
+from app.models.event import STATUS_DETECTED, Event, EventVersion
 from app.models.source import EventSource, Source
 from app.services import moderation
 from app.services.osa.extensions import VERSION_NO_FIELD
-from tests._fixtures import case_description, client, error_code
+from tests._fixtures import case_description, client, error_code, make_event
 from tests._osa import DEFAULT_TS
 from tests.conftest import login_as
-from tests.events._helpers import stage_file
+from tests.events._helpers import stage_file, staged_proof
 from tests.test_source_versions import (
     _attach,
     _create_source,
     _event,
     _filed,
-    _fulfil,
     _patch,
     _publish,
-    _request,
     _save,
     _stored_form,
     _superseded,
@@ -276,26 +274,45 @@ def test_an_admin_removes_the_citation_of_a_withheld_source(db, make_user, confl
     assert db.get(Source, uuid.UUID(withheld["id"])) is None
 
 
-def test_a_fulfilment_keeps_the_citation_of_a_withheld_source(db, make_user, conflict):
-    alice = make_user("wthalice")
-    bob = make_user("wthbob")
-    admin = make_user("wthadmin", is_admin=True)
-    request = _request(
-        alice,
-        [
-            _inline(alice, "Withheld", "https://t.me/wth/12", "context"),
-            _inline(alice, "Footage", "https://t.me/wth/13"),
-        ],
-    )
-    withheld, footage = _ids(request["sources"])
-    _report_and_withhold(withheld, admin)
+def _draft(db, user, sources: list[tuple[dict, str]]) -> str:
+    """A ``detected`` event owned by ``user`` citing ``sources`` (each ``(source_dict, role)``)."""
+    event = make_event(db, author=user, status=STATUS_DETECTED, source_url=None)
+    for pos, (src, role) in enumerate(sources):
+        db.add(
+            EventSource(event_id=event.id, source_id=uuid.UUID(src["id"]), role=role, position=pos)
+        )
+    db.commit()
+    return str(event.id)
 
-    request = _event(request["id"], bob)
-    fulfilled = _fulfil(request, bob, conflict, [_stored_form(s) for s in request["sources"]])
-    assert fulfilled.status_code == 200, fulfilled.text
-    assert _citations(db, request["id"]) == [
-        (withheld, "context", 0),
-        (footage, "direct", 1),
+
+def _publish_draft(draft: dict, user, conflict, sources: list[dict]):
+    return _save(
+        draft,
+        user,
+        conflict,
+        sources,
+        lat=48.5,
+        lng=37.8,
+        occurred_date="2026-06-01",
+        proof=staged_proof(user),
+        version_no=0,
+    )
+
+
+def test_publishing_a_draft_keeps_the_citation_of_a_withheld_source(db, make_user, conflict):
+    alice = make_user("wthalice")
+    admin = make_user("wthadmin", is_admin=True)
+    withheld = _create_source(alice, title="Withheld", links=[{"url": "https://t.me/wth/12"}])
+    footage = _create_source(alice, title="Footage", links=[{"url": "https://t.me/wth/13"}])
+    draft_id = _draft(db, alice, [(withheld, "context"), (footage, "direct")])
+    _report_and_withhold(withheld["id"], admin)
+
+    draft = _event(draft_id, alice)
+    published = _publish_draft(draft, alice, conflict, [_stored_form(s) for s in draft["sources"]])
+    assert published.status_code == 200, published.text
+    assert _citations(db, draft_id) == [
+        (withheld["id"], "context", 0),
+        (footage["id"], "direct", 1),
     ]
 
 
@@ -469,19 +486,21 @@ def _lead(title: str, url: str) -> dict:
 
 def test_a_publish_whose_only_file_evidence_is_withheld_is_refused(db, make_user, conflict):
     alice = make_user("wthalice")
-    bob = make_user("wthbob")
     admin = make_user("wthadmin", is_admin=True)
-    request = _request(
-        alice,
-        [_inline(alice, "Footage", "https://t.me/wth/20"), _lead("Lead", "https://t.me/wth/21")],
+    footage = _create_source(alice, title="Footage", links=[{"url": "https://t.me/wth/20"}])
+    lead = _create_source(
+        alice, title="Lead", links=[{"url": "https://t.me/wth/21"}], upload_id=None
     )
-    footage, lead = _ids(request["sources"])
-    _report_and_withhold(footage, admin)
+    draft_id = _draft(db, alice, [(footage, "direct"), (lead, "indirect")])
+    _report_and_withhold(footage["id"], admin)
 
-    request = _event(request["id"], bob)
-    refused = _fulfil(request, bob, conflict, [_stored_form(s) for s in request["sources"]])
+    draft = _event(draft_id, alice)
+    refused = _publish_draft(draft, alice, conflict, [_stored_form(s) for s in draft["sources"]])
     assert (refused.status_code, error_code(refused)) == (400, "source_file_required")
-    assert _citations(db, request["id"]) == [(footage, "direct", 0), (lead, "indirect", 1)]
+    assert _citations(db, draft_id) == [
+        (footage["id"], "direct", 0),
+        (lead["id"], "indirect", 1),
+    ]
 
 
 def test_an_edit_that_leaves_only_withheld_evidence_is_refused(db, make_user, conflict):

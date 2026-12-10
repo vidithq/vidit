@@ -89,19 +89,15 @@ export const FIELD_HELP = {
     label: "What is the added date?",
   },
   status: {
-    text: "Requested: an open call to geolocate this footage. Draft: an imported entry awaiting its owner's review before being vouched as Geolocated. Geolocated: a person vouched for it (via the form, or by publishing a reviewed draft), not independently verified. Closed: the request was withdrawn, the draft was discarded, or the published geolocation was retracted by its author, whose page stays up with the reason.",
+    text: "Draft: an imported entry awaiting its owner's review before being vouched as Geolocated. Geolocated: a person vouched for it (via the form, or by publishing a reviewed draft), not independently verified. Closed: the draft was discarded, or the published geolocation was retracted by its author, whose page stays up with the reason.",
     label: "What does the status mean?",
   },
   origin: {
     text: "Where this entry entered Vidit: imported from an X bot mention, pasted X post or X archive, or pushed from Azimut or another OSA tool. Kept distinct from the sources (where the footage was posted).",
     label: "What is the origin?",
   },
-  requested_by: {
-    text: "The analyst who opened this as a request. The row stays after fulfilment, as the trace of where the event came from.",
-    label: "Who requested this?",
-  },
   section_location: {
-    text: "The footage being located, and the coordinates of the subject it shows. A request has just the footage; whoever picks it up adds the coordinates.",
+    text: "The footage being located, and the coordinates of the subject it shows.",
     label: "What goes in Location?",
   },
   section_import: {
@@ -113,7 +109,7 @@ export const FIELD_HELP = {
     label: "What goes in Details?",
   },
   section_proof: {
-    text: "Your annotated cross-reference between the source media and satellite imagery, showing how the location was matched so others can audit it. On a request it's the partial reasoning so far, since the match isn't finished yet.",
+    text: "Your annotated cross-reference between the source media and satellite imagery, showing how the location was matched so others can audit it.",
     label: "What goes in Proof?",
   },
   detection_queue_filter: {
@@ -140,25 +136,17 @@ export const FIELD_HELP = {
     text: "Closing takes this draft back. It stays readable, with your reason beside it.",
     label: "What does closing do?",
   },
-  close_request: {
-    text: "Closing takes this request back. It stays readable, with your reason beside it.",
-    label: "What does closing do?",
-  },
   close_reason: {
     text: "The reason stays publicly visible next to the closed badge.",
     label: "Who sees the close reason?",
   },
   action_publish: {
-    text: "Publishes this event with your edits: it becomes a geolocation (a person stands behind it), public, at version 1. The request or draft it was stays readable in its history as version 0, and every later change is kept as a new version. Publishing a request makes you its owner. Give it a full read first, then click Publish geolocation twice to confirm.",
+    text: "Publishes this event with your edits: it becomes a geolocation (a person stands behind it), public, at version 1. The draft it was stays readable in its history as version 0, and every later change is kept as a new version. Give it a full read first, then click Publish geolocation twice to confirm.",
     label: "What does Publish geolocation do?",
   },
   action_submit: {
-    text: "Publish geolocation makes this event and its sources public as a geolocation, under your name, at version 1: it needs the coordinates, the proof and the conflict on top of the sources. Publish request makes it public as a request that anyone can geolocate. Click a button twice to confirm.",
-    label: "What do the publish buttons do?",
-  },
-  geolocate_request: {
-    text: "Opens this request in the edit form, its sources filled in. Publishing it answers the request, and you become the owner of the event.",
-    label: "What does Geolocate do?",
+    text: "Publish geolocation makes this event and its sources public as a geolocation, under your name, at version 1: it needs the coordinates, the proof and the conflict on top of the sources. Click the button twice to confirm.",
+    label: "What does Publish geolocation do?",
   },
   report_reason: {
     text: "The kind of problem you report. An admin reads every report and decides what happens to what it flags. Pick the closest fit.",

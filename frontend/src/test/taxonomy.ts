@@ -6,8 +6,6 @@ export const tagRow = (overrides: Partial<Tag> = {}): Tag => ({
   ...overrides,
 });
 
-export const TAGS: Tag[] = [tagRow()];
-
 export const conflictRow = (overrides: Partial<Conflict> = {}): Conflict => ({
   id: "c1",
   name: "Russian invasion of Ukraine",

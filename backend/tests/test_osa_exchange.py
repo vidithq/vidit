@@ -17,7 +17,6 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
     EventGeolocator,
     EventVersion,
@@ -254,18 +253,18 @@ def test_export_single_event_visibility_and_exportability(
     assert admin_resp.status_code == 200
     client.cookies.clear()
 
-    # Coordinate-less request returns 422 event_not_exportable to its owner.
-    req = make_event(
+    # Coordinate-less detection returns 422 event_not_exportable to its owner.
+    undated = make_event(
         db,
         author=regular_user,
         lat=None,
         lng=None,
         occurred_date=None,
-        title="Needs geolocation",
-        status=STATUS_REQUESTED,
+        title="Needs coordinates",
+        status=STATUS_DETECTED,
         source_url=None,
     )
-    unexportable = client.get(f"/api/v1/events/{req.id}/osa", headers=auth)
+    unexportable = client.get(f"/api/v1/events/{undated.id}/osa", headers=auth)
     assert unexportable.status_code == 422
     assert unexportable.json()["detail"]["code"] == "event_not_exportable"
 

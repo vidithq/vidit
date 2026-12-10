@@ -43,12 +43,11 @@ vi.mock("@/lib/api", () => import("@/test/apiStub"));
 vi.mock("@/lib/events", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/events")>()),
   saveVersion: vi.fn(),
-  updateEventRequest: vi.fn(),
   closeEvent: vi.fn(),
 }));
 
 import { FORM_INVALID_LABEL } from "@/components/ui/form-styles";
-import { closeEvent, saveVersion, updateEventRequest } from "@/lib/events";
+import { closeEvent, saveVersion } from "@/lib/events";
 import { PUBLISH_CONFIRM } from "@/components/records/PublishActions";
 import type { Source } from "@/lib/sources";
 import type { EventDetail, Tag } from "@/types";
@@ -58,7 +57,6 @@ import { eventDetail, source as urlSource, standaloneSourceItem } from "@/test/e
 import { pickOption } from "@/test/options";
 
 const saveVersionMock = vi.mocked(saveVersion);
-const updateRequestMock = vi.mocked(updateEventRequest);
 const closeMock = vi.mocked(closeEvent);
 
 const TAGS: Tag[] = [tagRow({ id: "t-drone" })];
@@ -111,19 +109,6 @@ function publishedFixture(overrides: Partial<EventDetail> = {}): EventDetail {
     sources: [source()],
     tags: TAGS,
     conflicts: CONFLICTS,
-    ...overrides,
-  });
-}
-
-/** An open request its owner is correcting: no coordinate, footage attached, no curated picks. */
-function requestFixture(overrides: Partial<EventDetail> = {}): EventDetail {
-  return detectionFixture({
-    status: "requested",
-    coords: null,
-    origin: "manual",
-    origin_url: null,
-    requested_by: ANA,
-    proof: null,
     ...overrides,
   });
 }
@@ -205,32 +190,16 @@ beforeEach(() => {
   useAuth.mockReturnValue(signedInAs("ana", ANA));
   apiFetch.mockResolvedValue([]);
   saveVersionMock.mockResolvedValue(publishedFixture({ version_no: 2 }));
-  updateRequestMock.mockResolvedValue(requestFixture());
   row = detectionFixture();
   auth.user = OWNER;
 });
 
 describe("the detection edit surface", () => {
-  it.each([
-    ["a draft", () => detectionFixture(), "Origin", "Requested from"],
-    [
-      "a fulfilled bot-opened request",
-      () => publishedFixture({ requested_by: { id: "u2", username: "bo" } }),
-      "Requested from",
-      "Origin",
-    ],
-    [
-      "an open request",
-      () => requestFixture({ origin: "x_bot", origin_url: "https://x.com/analyst/status/1" }),
-      "Requested from",
-      "Origin",
-    ],
-  ])("labels the provenance link of %s", (_, make, label, other) => {
-    row = make();
+  it("labels the provenance link of a draft as Origin", () => {
+    row = detectionFixture();
     render(<EditEventPage />);
 
-    expect(screen.getByText(label)).toBeInTheDocument();
-    expect(screen.queryByText(other)).toBeNull();
+    expect(screen.getByText("Origin")).toBeInTheDocument();
   });
 
   it("renders the form under a bare title, with Publish and the close in the sticky actions", () => {
@@ -597,7 +566,6 @@ describe("editing a published geolocation", () => {
       is_graphic: false,
       status: "geolocated" as const,
       before_closed_status: null,
-      requested_at: null,
       owner: ANA,
       geolocators: [],
       media: null,
@@ -674,130 +642,6 @@ describe("editing a published geolocation", () => {
     expect(saveVersionMock.mock.calls[0][1].sources[0]).not.toHaveProperty("publish_event_ids");
   });
 
-});
-
-describe("editing an open request", () => {
-  beforeEach(() => {
-    row = requestFixture();
-  });
-
-  it("opens the one form with Publish geolocation, Publish changes and the close for its owner", () => {
-    render(<EditEventPage />);
-
-    expect(
-      screen.getByRole("heading", { name: "Edit request" })
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/no edit form/)).toBeNull();
-    const rail = screen.getByRole("complementary", { name: "Actions" });
-    expect(within(rail).getByRole("button", { name: "Publish geolocation" })).toBeInTheDocument();
-    expect(within(rail).getByRole("button", { name: "Publish changes" })).toBeInTheDocument();
-    expect(within(rail).getByRole("button", { name: "Close this request" })).toBeInTheDocument();
-    // A request is version 0: nothing to supersede yet.
-    expect(screen.queryByRole("button", { name: /Publish version/ })).toBeNull();
-  });
-
-  it("offers no Linked sites, since only a published event links to a site", () => {
-    row = requestFixture({ coords: { lat: 48.5, lng: 37.8 } });
-    render(<EditEventPage />);
-
-    expect(screen.getByRole("heading", { name: /^Location/ })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /^Linked sites/ })).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "Search a site by name" })).toBeNull();
-  });
-
-  it("publishes the request as version 1 and opens the event", async () => {
-    row = requestFixture({ coords: { lat: 48.5, lng: 37.8 }, proof: '<img src="https://cdn.test/p.jpg">' });
-    render(<EditEventPage />);
-
-    fillTheFloor();
-    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
-    expect(saveVersionMock.mock.calls[0][1].version_no).toBe(0);
-    expect(updateRequestMock).not.toHaveBeenCalled();
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/events/d1"));
-  });
-
-  it("closes the request from its close button, then lands on the request", async () => {
-    closeMock.mockResolvedValue(requestFixture({ status: "closed" }));
-    render(<EditEventPage />);
-
-    closeRow("Close this request", "Found it.");
-    await waitFor(() => expect(closeMock).toHaveBeenCalledWith("d1", "Found it."));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/requests/d1"));
-  });
-
-  it("offers the fields the request was opened with, seeded from the row", () => {
-    render(<EditEventPage />);
-
-    expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Strike near Bakhmut");
-    expect(screen.getByRole("textbox", { name: "Source 1 link 1" })).toHaveValue(
-      "https://t.me/channel/12345"
-    );
-    // A request's sources are not locked: footage is swappable as on the published edit.
-    expect(screen.getByRole("button", { name: "Remove media" })).toBeInTheDocument();
-  });
-
-  it("overwrites the request and lands back on it", async () => {
-    render(<EditEventPage />);
-    // Saving the request sends no invitation: only the publish does.
-    pickCoGeolocator("dee");
-
-    fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
-      target: { value: "Corrected ask" },
-    });
-    // No arming step and no version: the edit overwrites the question.
-    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
-    await waitFor(() => expect(updateRequestMock).toHaveBeenCalledTimes(1));
-    expect(updateRequestMock.mock.calls[0][0]).toBe("d1");
-    expect(updateRequestMock.mock.calls[0][1]).toMatchObject({
-      title: "Corrected ask",
-      sources: [{ id: "s1", media_id: "m1", links: [{ url: "https://t.me/channel/12345" }] }],
-    });
-    expect(updateRequestMock.mock.calls[0][1]).not.toHaveProperty("geolocator_invites");
-    expect(saveVersionMock).not.toHaveBeenCalled();
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/requests/d1"));
-  });
-
-  it("saves a request whose source has no capture device", async () => {
-    render(<EditEventPage />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
-    await waitFor(() => expect(updateRequestMock).toHaveBeenCalledTimes(1));
-    expect(updateRequestMock.mock.calls[0][1].sources[0].capture_device).toBeNull();
-  });
-
-  it("covers the footage of a flagged source behind the age gate", () => {
-    // The owner can meet footage here they have never seen: a flagged source's file is covered as on other pages.
-    row = requestFixture({ sources: [source({ capture_device: null, is_graphic: true })] });
-    render(<EditEventPage />);
-
-    expect(
-      screen.getByRole("button", { name: "Show graphic content (18 or older)" })
-    ).toBeInTheDocument();
-  });
-
-  it("lets a visitor publish it, without the owner's save and close", () => {
-    auth.user = VISITOR;
-    render(<EditEventPage />);
-
-    expect(
-      screen.getByRole("heading", { name: "Geolocate request" })
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Publish geolocation" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Publish changes" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Close this request" })).toBeNull();
-  });
-
-  it("holds the request floor before it posts", () => {
-    render(<EditEventPage />);
-
-    fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
-      target: { value: "  " },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
-    expect(updateRequestMock).not.toHaveBeenCalled();
-  });
 });
 
 describe("a state with no owner edit", () => {

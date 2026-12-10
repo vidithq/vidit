@@ -78,10 +78,9 @@ describe("<FilterPanel> groups", () => {
       "What",
       "When",
       "Source",
-      "Where",
       "Who",
     ]);
-    for (const name of ["What", "When", "Source", "Where", "Who"]) {
+    for (const name of ["What", "When", "Source", "Who"]) {
       expect(group(name)).toHaveAttribute("aria-expanded", "false");
     }
     expect(screen.queryByRole("combobox", { name: "Show" })).not.toBeInTheDocument();
@@ -137,9 +136,7 @@ describe("<FilterPanel>", () => {
   it("leaves out what a surface's data cannot serve", () => {
     render(<Harness surface="map" />);
 
-    expect(screen.queryByRole("combobox", { name: "Location guess" })).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Following" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Where" })).not.toBeInTheDocument();
   });
 
   it("lists a short list whole on focus, and closes after a pick", () => {

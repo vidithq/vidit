@@ -36,7 +36,7 @@ import {
   ORGANIZATION_APPROVAL_REQUESTS,
   ORGANIZATION_SLUG,
   ONE_PIXEL_PNG,
-  REQUESTED_EVENT,
+  FEED_EVENT,
   SECOND_COLLECTED_EVENT,
   SIGNED_IN_USER,
   SITE,
@@ -79,16 +79,16 @@ const ROUTES: [RegExp, unknown][] = [
   ],
   [/^\/notifications\/unread-count$/, NO_UNREAD],
   [/^\/notifications$/, NOTIFICATION_FEED],
-  // The request board's first page. Every pattern here anchors on the whole
+  // The event list's first page. Every pattern here anchors on the whole
   // path, so the bare list, the detection queue above and the event by id
   // below stay distinct.
-  [/^\/events$/, [REQUESTED_EVENT]],
+  [/^\/events$/, [FEED_EVENT]],
   [/^\/events\/points$/, []],
   [/^\/feed$/, FEED_ITEMS],
   [/^\/search$/, EMPTY_SEARCH],
   [/^\/search\/authors$/, { authors: [] }],
   [/^\/search\/sections$/, SEARCH_SECTIONS],
-  // The timelines of search, the feed and the Requests board.
+  // The timelines of search and the feed.
   [/^\/(search|feed)\/dates$/, DATE_HISTOGRAM],
   [/^\/events\/possible-duplicates$/, []],
   [/^\/tags$/, TAGS],

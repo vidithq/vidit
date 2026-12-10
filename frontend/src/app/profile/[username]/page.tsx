@@ -28,7 +28,6 @@ import { RecentSubmissions } from "@/components/profile/RecentSubmissions";
 import { DetectionsEntry } from "@/components/profile/DetectionsEntry";
 import FollowButton from "@/components/profile/FollowButton";
 import { AssistRuns } from "@/components/profile/AssistRuns";
-import { OpenRequests } from "@/components/profile/OpenRequests";
 import { useProfileEdit } from "@/components/profile/useProfileEdit";
 import { PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { useDetectionsCount } from "@/contexts/DetectionsContext";
@@ -52,18 +51,6 @@ export default function ProfilePage() {
       : null
   );
   const submissions = submissionsData ?? [];
-  // The analyst's open calls, from the requests board's public list; error deliberately unread.
-  const { data: openRequests } = useApiResource<EventListItem[]>(
-    username
-      ? eventListPath({
-          view: "requested",
-          show: ["requested"],
-          author: username,
-          // Same five rows as the submissions block.
-          limit: 5,
-        })
-      : null
-  );
   // The analyst's geolocation assist runs; skipped unless assist is enabled for the viewer; error deliberately unread.
   const { data: assistRuns } = useApiResource<AssistRunListItem[]>(
     assistEnabled && username ? assistRunsPath({ author: username, limit: 5 }) : null,
@@ -105,7 +92,7 @@ export default function ProfilePage() {
   // Portfolio order: identity block (`ProfileIdentity`, organization logos and linked-account icons
   // included) and header actions (`ProfileActions`, with Follow for visitors, Edit for the
   // owner, Share for everyone, and Sign out for the owner), then the coverage map, Insights, cases,
-  // recent submissions, open requests.
+  // sources, and recent submissions.
   // The detections entry is the exception: pending work, so it stays above the fold on the owner's profile.
   // Editing collapses the page to the form alone, with Cancel and Save pinned in the sticky actions.
   // `wide` without a rail: the map, the charts and the lists fill the column the rail pages take.
@@ -160,10 +147,6 @@ export default function ProfilePage() {
             submissions={submissions}
             isOwn={isOwn}
           />
-
-          {openRequests && openRequests.length > 0 && (
-            <OpenRequests profile={profile} requests={openRequests} />
-          )}
 
           {assistEnabled && assistRuns && assistRuns.length > 0 && (
             <AssistRuns profile={profile} runs={assistRuns} />

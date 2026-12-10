@@ -21,7 +21,6 @@ from app.models.event import (
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_GEOLOCATED,
-    STATUS_REQUESTED,
     Event,
     EventGeolocator,
     EventVersion,
@@ -506,28 +505,6 @@ def test_publishing_someone_elses_detection_is_refused(db, author, second_user, 
     assert db.query(EventVersion).filter(EventVersion.event_id == geo.id).count() == 0
 
 
-def test_fulfilling_a_request_files_it_as_version_0(db, author, second_user, conflict):
-    """Anyone may publish a request: it becomes theirs, the requester stays, and the request
-    as it was asked is version 0."""
-    geo = _unpublished(db, author, conflict, STATUS_REQUESTED)
-    geo.requested_by_id = author.id
-    db.commit()
-    assert client.get(f"/api/v1/events/{geo.id}").json()["version_zero"] == "request"
-    response = _publish_version(geo.id, second_user, data=_form(conflict, _kept(geo)))
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["status"] == STATUS_GEOLOCATED
-    assert body["version_no"] == 1
-    assert body["owner"]["id"] == str(second_user.id)
-    assert body["requested_by"]["id"] == str(author.id)
-    assert body["version_zero"] == "request"
-
-    filed = _filed(db, geo.id)
-    assert filed.version_no == 0
-    assert filed.snapshot["title"] == "As imported"
-    assert filed.edited_by_id == second_user.id
-
-
 def _invites(*usernames: str) -> list[dict[str, str]]:
     return [{"username": name} for name in usernames]
 
@@ -598,21 +575,6 @@ def test_publishing_a_detection_invites_co_geolocators(db, author, second_user, 
     assert [g["id"] for g in response.json()["geolocators"]] == [str(author.id)]
     assert _pending_invitees(db, geo.id) == {second_user.id}
     assert _invite_notices(db, geo.id) == [(second_user.id, author.id)]
-
-
-def test_the_fulfiller_of_a_request_invites_as_its_new_owner(db, author, second_user, conflict):
-    """The requester is no geolocator of the published row, so the fulfiller may invite them."""
-    geo = _unpublished(db, author, conflict, STATUS_REQUESTED)
-    geo.requested_by_id = author.id
-    db.commit()
-    response = _publish_version(
-        geo.id,
-        second_user,
-        data=_form(conflict, _kept(geo), geolocator_invites=_invites(author.username)),
-    )
-    assert response.status_code == 200, response.text
-    assert _pending_invitees(db, geo.id) == {author.id}
-    assert _invite_notices(db, geo.id) == [(author.id, second_user.id)]
 
 
 @pytest.mark.parametrize(

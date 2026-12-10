@@ -330,10 +330,8 @@ def test_a_parent_x_will_not_serve_mid_climb_truncates_the_read(retry_sleeps):
     assert retry_sleeps
     assert [r.tweet_id for r in acquired.records] == [_CLIMB_IDS[1], _CLIMB_IDS[0]]
     assert acquired.truncated is True
-    resolution = acquired.resolve(with_requests=True)
+    resolution = acquired.resolve()
     assert resolution.reason == THREAD_TRUNCATED
-    assert resolution.requests == []
-    assert resolution.request_reason is None
 
 
 def test_a_footage_read_x_will_not_serve_leaves_the_detection_untouched():
@@ -466,7 +464,7 @@ def test_chasing_an_x_status_preserves_its_external_sources():
     [record] = acquired.records
     assert record.quoted is not None
     assert record.quoted.external_sources == [SourceLink(maps_url, "https://t.co/chasedMAP")]
-    assert acquired.resolve(with_requests=True).requests == []
+    assert acquired.resolve().detections == []
 
 
 def test_a_chase_that_404s_degrades_to_link_only():

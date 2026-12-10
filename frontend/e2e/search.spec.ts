@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { REQUESTED_EVENT, SITE } from "./support/fixtures";
+import { FEED_EVENT, SITE } from "./support/fixtures";
 import { mockApi } from "./support/mockApi";
 import { expectNarrowViewportLayout } from "./support/narrowLayout";
 
@@ -15,7 +15,7 @@ test.describe("search", () => {
     await page.goto("/search?q=rail");
 
     const events = page.getByRole("region", { name: "Events" });
-    await expect(events.getByRole("link", { name: REQUESTED_EVENT.title })).toBeVisible();
+    await expect(events.getByRole("link", { name: FEED_EVENT.title })).toBeVisible();
     await expect(
       page.getByRole("region", { name: "Sites" }).getByRole("link", { name: SITE.name }),
     ).toBeVisible();
