@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 
 import type {
-  AdminPurgeDetectedResponse,
+  AdminPurgeDraftsResponse,
   AdminUserDeleteResponse,
   AdminUserRestoreResponse,
 } from "@/lib/admin";
 import { Pill } from "@/components/ui/Pill";
 import { countLabel } from "@/lib/format";
 
-/** Post-action receipt shared by the admin panels (analyst delete and restore, detection purge,
+/** Post-action receipt shared by the admin panels (analyst delete and restore, draft purge,
  * event moderation and delete): a quiet summary box whose badge names the action taken. An
  * irreversible or withholding action reads danger (red), the rest neutral, as the invite
  * StatusChip. */
@@ -42,7 +42,7 @@ export function ActionReceipt({
 export type UserOutcome =
   | { kind: "delete"; data: AdminUserDeleteResponse }
   | { kind: "restore"; data: AdminUserRestoreResponse }
-  | { kind: "purge"; data: AdminPurgeDetectedResponse };
+  | { kind: "purge"; data: AdminPurgeDraftsResponse };
 
 function outcomeSummary(outcome: UserOutcome): { action: string; danger: boolean; text: string } {
   switch (outcome.kind) {
@@ -80,7 +80,7 @@ function outcomeSummary(outcome: UserOutcome): { action: string; danger: boolean
       return {
         action: "Purge",
         danger: true,
-        text: `Purged ${countLabel(outcome.data.deleted_events, "detection")}, swept ${countLabel(
+        text: `Purged ${countLabel(outcome.data.deleted_events, "draft")}, swept ${countLabel(
           outcome.data.media_count,
           "storage object",
         )}. Account untouched.`,

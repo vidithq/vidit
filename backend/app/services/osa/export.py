@@ -51,7 +51,7 @@ from app.services import versions
 from app.services.event_filters import (
     EventFilters,
     bbox_predicate,
-    collectable_events,
+    case_eligible_events,
     credited_to,
     parse_bbox,
     visible_events,
@@ -928,7 +928,7 @@ def export_single_case(
         db.query(Event)
         .join(CaseEvent, CaseEvent.event_id == Event.id)
         .options(*DETAIL_LOADS)
-        .filter(CaseEvent.case_id == case.id, collectable_events())
+        .filter(CaseEvent.case_id == case.id, case_eligible_events())
     )
     if not is_owner_or_admin:
         event_query = event_query.filter(Event.status == STATUS_GEOLOCATED)

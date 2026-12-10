@@ -6,8 +6,8 @@ import { textHtml } from "@/test/richTextEditorStub";
 import {
   addEventToCase,
   addEventsToCase,
-  collectableEventsBody,
-  collectableEventsPath,
+  eligibleEventsBody,
+  eligibleEventsPath,
   caseEventsPath,
   caseHref,
   caseMetaSegments,
@@ -236,8 +236,8 @@ describe("casePoints", () => {
 });
 
 describe("the event picker's two sources", () => {
-  it("browses the analyst's own collectable events, newest first", () => {
-    // Owner-scoped, the two collectable statuses, and the block's row limit.
+  it("browses the analyst's own eligible events, newest first", () => {
+    // Owner-scoped, the two case-eligible statuses, and the block's row limit.
     expect(pickerBrowsePath("ana", null)).toBe(
       "/events?status=geolocated&status=draft&author=ana&limit=5",
     );
@@ -472,7 +472,7 @@ describe("the selection handoff to /cases/new", () => {
 
 describe("a search match's bulk requests", () => {
   it("posts the match with the events taken off it", async () => {
-    mockFetch.mockResolvedValue({ added: 1, skipped: { already_in_case: 0, not_collectable: 0 } });
+    mockFetch.mockResolvedValue({ added: 1, skipped: { already_in_case: 0, not_eligible: 0 } });
 
     await addEventsToCase("c1", { match: { q: "dam", tags: ["flood"] }, excludeEventIds: ["e1"] });
 
@@ -484,10 +484,10 @@ describe("a search match's bulk requests", () => {
     });
   });
 
-  it("pages the match's collectable events twenty at a time", () => {
-    expect(collectableEventsPath(null)).toBe("/cases/collectable-events?limit=20");
-    expect(collectableEventsPath("abc")).toBe("/cases/collectable-events?limit=20&cursor=abc");
-    expect(JSON.parse(collectableEventsBody({ q: "dam" }))).toEqual({ q: "dam", filters: {} });
+  it("pages the match's eligible events twenty at a time", () => {
+    expect(eligibleEventsPath(null)).toBe("/cases/eligible-events?limit=20");
+    expect(eligibleEventsPath("abc")).toBe("/cases/eligible-events?limit=20&cursor=abc");
+    expect(JSON.parse(eligibleEventsBody({ q: "dam" }))).toEqual({ q: "dam", filters: {} });
   });
 });
 

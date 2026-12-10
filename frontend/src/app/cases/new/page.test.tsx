@@ -84,7 +84,7 @@ function mockMatchPages(
   more: Partial<{ hasMore: boolean; loadMore: () => void }> = {},
 ) {
   useCursorList.mockImplementation((path: string | null, sent?: string) =>
-    path === "/cases/collectable-events?limit=20" && sent === body
+    path === "/cases/eligible-events?limit=20" && sent === body
       ? walkOf(items, more)
       : walkOf([]),
   );
@@ -262,7 +262,7 @@ describe("NewCasePage with a search selection", () => {
     );
     vi.mocked(addEventsToCase).mockResolvedValue({
       added: 43,
-      skipped: { already_in_case: 0, not_collectable: 0 },
+      skipped: { already_in_case: 0, not_eligible: 0 },
     });
     render(<NewCasePage />);
 
@@ -301,7 +301,7 @@ describe("NewCasePage with a search selection", () => {
 
     vi.mocked(addEventsToCase).mockResolvedValueOnce({
       added: 1,
-      skipped: { already_in_case: 0, not_collectable: 0 },
+      skipped: { already_in_case: 0, not_eligible: 0 },
     });
     fireEvent.click(screen.getByRole("button", { name: "Publish case" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/cases/c9"));

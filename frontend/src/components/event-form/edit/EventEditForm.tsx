@@ -42,7 +42,7 @@ import {
   useDraftGeolocatorsByline,
 } from "@/components/event/useGeolocatorsByline";
 import { useOptionalAuth } from "@/contexts/AuthContext";
-import { useDetectionsCount } from "@/contexts/DetectionsContext";
+import { useDraftsCount } from "@/contexts/DraftsContext";
 import {
   hasVersionChanges,
   saveVersion,
@@ -112,7 +112,7 @@ export function EventEditForm({
   const router = useRouter();
   const auth = useOptionalAuth();
   const currentUsername = auth?.user?.username ?? null;
-  const { refresh: refreshDetectionCount } = useDetectionsCount();
+  const { refresh: refreshDetectionCount } = useDraftsCount();
   // Read off the row so the page and the form cannot disagree about the mode.
   const editingPublished = geo.status === "geolocated";
   const finish = onDone ?? (() => router.push(redirectTo));

@@ -6,7 +6,7 @@ import { SquarePen } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { allApprovalsPath, type ApprovalList } from "@/lib/approvals";
-import { COLLECTABLE_STATUSES } from "@/lib/cases";
+import { CASE_EVENT_STATUSES } from "@/lib/cases";
 import { eventVersioned, hasPublishedRecord } from "@/lib/events";
 import { answerGeolocatorInvite } from "@/lib/geolocatorCredit";
 import { downloadEventOsa, isEventOsaExportable } from "@/lib/osa";
@@ -81,8 +81,8 @@ export function useEventActions({ event, onChanged }: EventActionsOptions): Even
   // no owner edit.
   const canEdit = isAuthor && event.status !== "closed";
   // The two worked statuses only, the set a case may hold
-  // (`services/event_filters.collectable_events`).
-  const canCollect = (isAuthor || isGeolocator) && COLLECTABLE_STATUSES.includes(event.status);
+  // (`services/event_filters.case_eligible_events`).
+  const canCollect = (isAuthor || isGeolocator) && CASE_EVENT_STATUSES.includes(event.status);
   const invited =
     sharesCredit && !isAuthor && !isGeolocator && event.viewer_invite_pending === true &&
     answeredFor !== event.id;

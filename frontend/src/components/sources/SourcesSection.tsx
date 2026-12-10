@@ -13,7 +13,7 @@ import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { useApiResource } from "@/hooks/useApiResource";
 import { NEW_SOURCE_HREF } from "@/lib/routes";
 import { profileSearchHref } from "@/lib/search";
-import { userSourcesPath, type StandaloneSourceListItem } from "@/lib/sources";
+import { userSourcesPath, type SourceListItem } from "@/lib/sources";
 
 const PREVIEW_SIZE = 5;
 
@@ -24,7 +24,7 @@ export function SourcesSection({
   username: string;
   isOwn: boolean;
 }) {
-  const { data } = useApiResource<StandaloneSourceListItem[]>(
+  const { data } = useApiResource<SourceListItem[]>(
     userSourcesPath(username, PREVIEW_SIZE),
   );
 

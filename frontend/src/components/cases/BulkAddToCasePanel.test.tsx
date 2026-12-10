@@ -90,7 +90,7 @@ describe("BulkAddToCasePanel", () => {
   it("adds on a row, then marks it Added N, moves its count and says what the write did", async () => {
     vi.mocked(addEventsToCase).mockResolvedValue({
       added: 44,
-      skipped: { already_in_case: 3, not_collectable: 0 },
+      skipped: { already_in_case: 3, not_eligible: 0 },
     });
     const target = { match: { q: "kakhovka", tags: ["dam"] } };
 

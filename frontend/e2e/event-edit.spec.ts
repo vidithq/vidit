@@ -137,7 +137,7 @@ test.describe("event edit", () => {
       ...EVENT,
       status: "draft",
       version_no: 0,
-      version_zero: "detection",
+      version_zero: "draft",
       geolocated_at: null,
       geolocators: [],
       conflicts: [],

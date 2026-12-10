@@ -53,7 +53,7 @@ class TooManySourceLinksError(EventError):
     code = "too_many_source_links"
 
 
-class SourceNotFoundError(EventError):
+class EventSourceNotFoundError(EventError):
     """A source's ``id`` names no source of this event, or appears twice."""
 
     code = "source_not_found"

@@ -17,7 +17,7 @@ from app.schemas.invite_code import (
 )
 from app.schemas.preferences import UserPreferencesRead, UserPreferencesUpdate
 from app.schemas.profile import UserProfile
-from app.schemas.standalone_source import StandaloneSourceListItem
+from app.schemas.source_api import SourceListItem
 from app.schemas.user import AuthorRef, UserRead, UserStatsRead, UserUpdate
 from app.services import cases as cases_service
 from app.services import preferences as preferences_service
@@ -161,7 +161,7 @@ def get_user_cases(
     return cases_service.build_case_reads(db, rows, viewer=current_user)
 
 
-@router.get("/{username}/sources", response_model=list[StandaloneSourceListItem])
+@router.get("/{username}/sources", response_model=list[SourceListItem])
 @authenticated_read_quota
 @limiter.limit("120/minute")
 def get_user_sources(
@@ -172,7 +172,7 @@ def get_user_sources(
     current_user: OptionalUser,
     limit: int = Query(MAX_PAGE_SIZE, ge=1),
     cursor: Cursor = None,
-) -> list[StandaloneSourceListItem]:
+) -> list[SourceListItem]:
     """One analyst's non-site sources, newest first (``Link: rel="next"`` cursor)."""
     user = _get_live_user_or_404(db, username)
     size = page_size(limit)

@@ -75,12 +75,12 @@ describe("smartBack back-stack", () => {
 
   it("walks the chain back instead of ping-ponging between two pages", () => {
     navigate("/profile/ana");
-    navigate("/profile/ana/detections");
+    navigate("/profile/ana/drafts");
 
     smartBack(router, "/map");
     expect(current).toBe("/profile/ana");
 
-    // The regression: the second back continues up the chain to /map, not back to /detections.
+    // The regression: the second back continues up the chain to /map, not back to /drafts.
     smartBack(router, "/map");
     expect(current).toBe("/map");
 
@@ -90,7 +90,7 @@ describe("smartBack back-stack", () => {
   });
 
   it("falls back when entered directly on a deep page (empty stack)", () => {
-    setLocation("/profile/ana/detections");
+    setLocation("/profile/ana/drafts");
     window.sessionStorage.clear();
     smartBack(router, "/map");
     expect(current).toBe("/map");
@@ -139,32 +139,32 @@ describe("redirect-only routes", () => {
   });
 
   it("leaves the doorway out of the chain, so back reaches the page before it", () => {
-    navigate("/profile/ana/detections");
+    navigate("/profile/ana/drafts");
     // Start reviewing, which lands on a route that only redirects.
-    navigate("/profile/ana/detections/review");
+    navigate("/profile/ana/drafts/review");
     skipBackRecord();
     navigate("/events/d1/edit");
 
-    // Back goes to the queue, not onto the doorway that would redirect to the detection.
-    smartBack(router, "/profile/ana/detections");
-    expect(current).toBe("/profile/ana/detections");
+    // Back goes to the queue, not onto the doorway that would redirect to the draft.
+    smartBack(router, "/profile/ana/drafts");
+    expect(current).toBe("/profile/ana/drafts");
   });
 
-  it("unwinds a walk of detections entered through the doorway", () => {
-    navigate("/profile/ana/detections");
-    navigate("/profile/ana/detections/review");
+  it("unwinds a walk of drafts entered through the doorway", () => {
+    navigate("/profile/ana/drafts");
+    navigate("/profile/ana/drafts/review");
     skipBackRecord();
     navigate("/events/d1/edit");
     navigate("/events/d2/edit");
 
-    smartBack(router, "/profile/ana/detections");
+    smartBack(router, "/profile/ana/drafts");
     expect(current).toBe("/events/d1/edit");
-    smartBack(router, "/profile/ana/detections");
-    expect(current).toBe("/profile/ana/detections");
+    smartBack(router, "/profile/ana/drafts");
+    expect(current).toBe("/profile/ana/drafts");
   });
 
   it("is one-shot: only the navigation it was set for goes unrecorded", () => {
-    navigate("/profile/ana/detections");
+    navigate("/profile/ana/drafts");
     skipBackRecord();
     navigate("/events/d1/edit");
     navigate("/events/d2/edit");

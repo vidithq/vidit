@@ -442,7 +442,7 @@ describe("version 0", () => {
   const PUBLISHED: EventDetail = {
     ...CURRENT,
     version_no: 2,
-    version_zero: "detection",
+    version_zero: "draft",
   };
   const rows = [row(1, snapshot({ title: "v1 title" })), row(0, snapshot({ title: "Detected" }))];
 

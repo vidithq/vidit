@@ -3,11 +3,11 @@
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 
 import {
-  DETECTION_EMPTY,
-  DETECTION_FILTERS,
-  detectionItem,
+  DRAFT_EMPTY,
+  DRAFT_FILTERS,
+  draftItem,
   incompleteLabel,
-} from "@/components/detections/detectionItem";
+} from "@/components/drafts/draftItem";
 import { OriginInline } from "@/components/event/OriginBadge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -18,7 +18,7 @@ import { PageLoading } from "@/components/ui/PageShell";
 import { PopoverPanel } from "@/components/ui/Popover";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { LABEL_TEXT } from "@/components/ui/form-styles";
-import type { DetectionReadiness } from "@/lib/eventMeta";
+import type { DraftReadiness } from "@/lib/eventMeta";
 import { batchCompletionBlockers } from "@/lib/events";
 import type { EventDetail } from "@/types";
 
@@ -42,8 +42,8 @@ export interface ReviewQueueProps {
   currentId: string | null;
   /** `Draft n of m`, or `null` when the filtered list is empty. */
   position: string | null;
-  readiness: DetectionReadiness;
-  onReadinessChange: (value: DetectionReadiness) => void;
+  readiness: DraftReadiness;
+  onReadinessChange: (value: DraftReadiness) => void;
   readyTotal: number;
   incompleteTotal: number;
   loading: boolean;
@@ -80,7 +80,7 @@ function ReviewQueueBody({
         {readyTotal} ready · {incompleteTotal} incomplete
       </p>
       <SegmentedControl
-        options={DETECTION_FILTERS}
+        options={DRAFT_FILTERS}
         value={readiness}
         onChange={onReadinessChange}
         aria-label="Filter the queue"
@@ -89,7 +89,7 @@ function ReviewQueueBody({
       {loading ? (
         <PageLoading variant="compact" />
       ) : items.length === 0 ? (
-        <EmptyState variant="boxed">{DETECTION_EMPTY[readiness]}</EmptyState>
+        <EmptyState variant="boxed">{DRAFT_EMPTY[readiness]}</EmptyState>
       ) : (
         <div className="-mx-1.5 max-h-[55dvh] space-y-1.5 overflow-y-auto px-1.5">
           {items.map((detection) => {
@@ -99,7 +99,7 @@ function ReviewQueueBody({
               <Item
                 key={detection.id}
                 variant="compact"
-                {...detectionItem(detection)}
+                {...draftItem(detection)}
                 analyst={null}
                 badge={undefined}
                 extra={[
@@ -183,7 +183,7 @@ export function ReviewQueueBar(props: ReviewQueueProps) {
             <div className="sticky -top-3 z-10 -mx-4 mb-2 flex items-center justify-between bg-neutral-900 px-4 py-2">
               <span className="inline-flex items-center gap-1.5">
                 <span className={LABEL_TEXT}>Draft queue</span>
-                <FieldHelp concept="detection_queue_filter" />
+                <FieldHelp concept="draft_queue_filter" />
               </span>
               <Button
                 action="accept"
@@ -214,7 +214,7 @@ export function ReviewQueueBar(props: ReviewQueueProps) {
           >
             <div className="flex items-center justify-between gap-2">
               <span className={LABEL_TEXT}>Draft queue</span>
-              <FieldHelp concept="detection_queue_filter" />
+              <FieldHelp concept="draft_queue_filter" />
             </div>
             <ReviewQueueBody
               {...props}

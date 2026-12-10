@@ -22,7 +22,7 @@ from app.schemas.admin import (
     AdminInviteCodeCreate,
     AdminInviteCodeRead,
     AdminMaintenanceResponse,
-    AdminPurgeDetectedResponse,
+    AdminPurgeDraftsResponse,
     AdminSiteModerationRead,
     AdminSourceModerationRead,
     AdminTakedownUpdate,
@@ -154,15 +154,15 @@ def restore_user_admin(
 
 
 @router.delete(
-    "/users/{user_id}/detected-events",
-    response_model=AdminPurgeDetectedResponse,
+    "/users/{user_id}/draft-events",
+    response_model=AdminPurgeDraftsResponse,
 )
 @limiter.limit("30/hour")
-def purge_detected_events_admin(
+def purge_draft_events_admin(
     request: Request, user_id: uuid.UUID, db: DB, current_user: AdminUser
-) -> AdminPurgeDetectedResponse:
-    """Hard-delete every detection the user owns, keeping the account and everything else."""
-    return admin_service.purge_detected_events(db, actor_id=current_user.id, user_id=user_id)
+) -> AdminPurgeDraftsResponse:
+    """Hard-delete every draft the user owns, keeping the account and everything else."""
+    return admin_service.purge_draft_events(db, actor_id=current_user.id, user_id=user_id)
 
 
 @router.delete(
@@ -193,8 +193,8 @@ def delete_event_admin(
 ) -> AdminEventDeleteResponse:
     """Remove an event: soft by default, `?hard=true` for GDPR erasure.
 
-    `keep_sources=true` keeps the sources of a hard-deleted event that nothing else cites as
-    standalone sources of their owner; a soft delete ignores it.
+    `keep_sources=true` keeps the sources of a hard-deleted event that nothing else cites under
+    their owner; a soft delete ignores it.
     """
     if hard:
         return admin_service.hard_delete_event(
@@ -336,7 +336,7 @@ def redact_event_version(
 def maintenance_send_completion_digests(
     request: Request, db: DB, current_user: AdminUser
 ) -> AdminMaintenanceResponse:
-    """Email every analyst holding unpublished detections."""
+    """Email every analyst holding unpublished drafts."""
     result = maintenance_service.run_logged(
         db,
         actor_id=current_user.id,

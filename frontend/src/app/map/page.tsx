@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import {
   POINT_ADDED_DATE,
-  POINT_DETECTED_FLAG,
+  POINT_DRAFT_FLAG,
   POINT_OCCURRED_DATE,
   type EventDetail,
   type MapPoint,
@@ -63,7 +63,7 @@ function pointsQuery(filters: FilterState): string {
 function pointsOfStatuses(points: MapPoint[], statuses: string[]): MapPoint[] {
   if (statuses.length === 0) return points;
   return points.filter((p) =>
-    statuses.includes(p[POINT_DETECTED_FLAG] === 1 ? "draft" : "geolocated"),
+    statuses.includes(p[POINT_DRAFT_FLAG] === 1 ? "draft" : "geolocated"),
   );
 }
 
@@ -208,7 +208,7 @@ export default function HomePage() {
     []
   );
 
-  // The Show field and both timeline windows filter client-side (`POINT_DETECTED_FLAG`, event and
+  // The Show field and both timeline windows filter client-side (`POINT_DRAFT_FLAG`, event and
   // added dates); a point with no event date is never dropped by its window.
   const statusFiltered = useMemo(
     () => (shown.events ? pointsOfStatuses(points, splitShow(filters.show).statuses) : []),

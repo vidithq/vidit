@@ -176,7 +176,7 @@ def test_digest_sends_one_email_per_analyst(db, detection_owner, monkeypatch):
 
 def test_digest_survives_a_provider_failure(db, detection_owner, monkeypatch):
     """A rejected address is counted, not raised (the digest is re-sendable), and
-    ``detections_pending`` counts delivered messages only."""
+    ``drafts_pending`` counts delivered messages only."""
     make_detection(db, detection_owner)
 
     def _boom(email, **_kw):
@@ -187,7 +187,7 @@ def test_digest_survives_a_provider_failure(db, detection_owner, monkeypatch):
     result = maintenance_service.send_completion_digests(db)
     assert result["analysts_notified"] == 0
     assert result["digest_send_failures"] >= 1
-    assert result["detections_pending"] == 0
+    assert result["drafts_pending"] == 0
 
 
 def test_digest_caps_the_addresses_one_click_writes_to(db, make_user):
@@ -210,7 +210,7 @@ def test_send_completion_digests_endpoint_for_admin(admin_user, db, monkeypatch)
     assert response.status_code == 200
     body = response.json()
     assert "analysts_notified" in body
-    assert "detections_pending" in body
+    assert "drafts_pending" in body
 
     assert audit_row(db, admin_user, "maintenance_send_completion_digests") is not None
 

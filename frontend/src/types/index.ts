@@ -40,7 +40,7 @@ export const POINT_OCCURRED_DATE = 3;
 /** Index of `added_date` in the `MapPoint` tuple. */
 export const POINT_ADDED_DATE = 4;
 /** Index of the ``detected`` flag in the `MapPoint` tuple. */
-export const POINT_DETECTED_FLAG = 5;
+export const POINT_DRAFT_FLAG = 5;
 
 /** What one pasted X post did (`POST /events/import-from-tweet`): the ids created, updated and
  * left alone, in engine order. `warnings` are codes for what review must answer; `reason`

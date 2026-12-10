@@ -13,14 +13,14 @@ import { useMutation } from "@/hooks/useMutation";
 import type { ReadableError } from "@/lib/errors";
 import {
   draftUrls,
-  getStandaloneSource,
-  probeStandaloneSource,
+  getSourceDetail,
+  probeSources,
   readOnlySource,
   sourceName,
   type Source,
   type SourceDraft,
   type SourceMatch,
-  type StandaloneSourceDetail,
+  type SourceDetail,
 } from "@/lib/sources";
 
 const PROBE_DEBOUNCE_MS = 450;
@@ -112,7 +112,7 @@ export function useSourceProbe({
     () => {
       if (!probeKey || !payload) return;
       const controller = new AbortController();
-      probeStandaloneSource(payload, controller.signal)
+      probeSources(payload, controller.signal)
         .then((res) => {
           if (controller.signal.aborted) return;
           setProbeResult({ key: probeKey, matches: res?.matches ?? [] });
@@ -202,7 +202,7 @@ export function useEventSourcesProbe({
       if (toFetch.length === 0) return;
       const controller = new AbortController();
       for (const entry of toFetch) {
-        probeStandaloneSource(entry.payload, controller.signal)
+        probeSources(entry.payload, controller.signal)
           .then((res) => {
             if (controller.signal.aborted) return;
             setCache((prev) =>
@@ -360,7 +360,7 @@ export function EventSourceMatchesDialog({
   confirmLabel?: string;
   busy?: boolean;
   error?: ReadableError | string | null;
-  onCiteSlot: (draftKey: string, detail: StandaloneSourceDetail) => void;
+  onCiteSlot: (draftKey: string, detail: SourceDetail) => void;
   onConfirm: () => void;
   onCancel: () => void;
   children?: ReactNode;
@@ -371,7 +371,7 @@ export function EventSourceMatchesDialog({
   const cite = useMutation(
     ({ draftKey, match }: { draftKey: string; match: SourceMatch }) => {
       setCitingTarget({ draftKey, matchId: match.id });
-      return getStandaloneSource(match.id).then((detail) => ({ draftKey, detail }));
+      return getSourceDetail(match.id).then((detail) => ({ draftKey, detail }));
     },
     {
       fallback: "Failed to load the source.",

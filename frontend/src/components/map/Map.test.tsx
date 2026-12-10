@@ -192,7 +192,7 @@ describe("<Map> sites", () => {
     );
     const hoverFeature = {
       geometry: { type: "Point", coordinates: [37.9, 48.6] },
-      properties: { id: EVENT_ID, detected: 0 },
+      properties: { id: EVENT_ID, draft: 0 },
     };
 
     mapStub.fire("mousemove", { onLayer: true, features: [hoverFeature] });

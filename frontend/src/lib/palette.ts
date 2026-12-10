@@ -10,7 +10,7 @@
  *  - Map markers: maplibre paint expressions can't read CSS variables, so the event points and the
  *    sites read the hex values below through `usePalette`.
  *
- * Other entries are Tailwind's scales at the same shade stops. `detected` is the `300` stop:
+ * Other entries are Tailwind's scales at the same shade stops. `draft` is the `300` stop:
  * same family as a submitted point, distinct by lightness.
  */
 
@@ -27,8 +27,8 @@ interface PaletteOption {
   /** Representative swatch (the 500 shade) for the settings picker. */
   swatch: string;
   /** Map-marker colours: submitted point, the density ramp's two darker stops, and the
-   *  lighter `detected` shade. */
-  map: { base: string; rampMid: string; rampHigh: string; detected: string };
+   *  lighter `draft` shade. */
+  map: { base: string; rampMid: string; rampHigh: string; draft: string };
 }
 
 // One entry per backend schemas/preferences.PaletteId, each with its globals.css block; change both.
@@ -40,7 +40,7 @@ const PALETTE_OPTIONS: Record<PaletteId, Omit<PaletteOption, "id">> = {
       base: "#f97316",
       rampMid: "#ea580c",
       rampHigh: "#c2410c",
-      detected: "#fdba74",
+      draft: "#fdba74",
     },
   },
   blue: {
@@ -50,7 +50,7 @@ const PALETTE_OPTIONS: Record<PaletteId, Omit<PaletteOption, "id">> = {
       base: "#3b82f6",
       rampMid: "#2563eb",
       rampHigh: "#1d4ed8",
-      detected: "#93c5fd",
+      draft: "#93c5fd",
     },
   },
   emerald: {
@@ -60,7 +60,7 @@ const PALETTE_OPTIONS: Record<PaletteId, Omit<PaletteOption, "id">> = {
       base: "#10b981",
       rampMid: "#059669",
       rampHigh: "#047857",
-      detected: "#6ee7b7",
+      draft: "#6ee7b7",
     },
   },
   violet: {
@@ -70,7 +70,7 @@ const PALETTE_OPTIONS: Record<PaletteId, Omit<PaletteOption, "id">> = {
       base: "#8b5cf6",
       rampMid: "#7c3aed",
       rampHigh: "#6d28d9",
-      detected: "#c4b5fd",
+      draft: "#c4b5fd",
     },
   },
   rose: {
@@ -80,7 +80,7 @@ const PALETTE_OPTIONS: Record<PaletteId, Omit<PaletteOption, "id">> = {
       base: "#f43f5e",
       rampMid: "#e11d48",
       rampHigh: "#be123c",
-      detected: "#fda4af",
+      draft: "#fda4af",
     },
   },
 };

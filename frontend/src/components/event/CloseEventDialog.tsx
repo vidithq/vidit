@@ -31,7 +31,7 @@ const CLOSE_NOUN: Partial<Record<EventStatus, string>> = {
 
 /** What closing does, per row, as the dialog's opening sentence. */
 const CLOSE_HELP: Partial<Record<EventStatus, Concept>> = {
-  draft: "close_detection",
+  draft: "close_draft",
   geolocated: "close_geolocated",
 };
 

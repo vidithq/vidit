@@ -185,7 +185,7 @@ function InviteCodeRow({
         {count(redeemer?.bot_detection_count)}
       </td>
       <td className="py-2 pr-3 text-xs text-right tabular-nums">
-        {count(redeemer?.detected_count)}
+        {count(redeemer?.draft_count)}
       </td>
       <td className="py-2 pr-3 text-xs text-right tabular-nums">
         {count(redeemer?.geolocated_count)}
@@ -445,7 +445,7 @@ export function OnboardingPanel() {
             sponsor: managedCode?.sponsor ?? null,
             deleted_at: managed.deleted_at,
           }}
-          detectedCount={managed.detected_count}
+          draftCount={managed.draft_count}
           onUpdated={reload}
           onOutcome={onOutcome}
         />

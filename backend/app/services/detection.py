@@ -564,7 +564,7 @@ def _persist_one(
             proof=html_from_text(detection.proof_text),
             occurred_date=detection.occurred_date,
             status=STATUS_DRAFT,
-            detected_at=datetime.now(UTC),
+            drafted_at=datetime.now(UTC),
         )
         # Written once (see :func:`_apply_import_fields`).
         stamp_provenance(geo, _provenance(detection, via))
@@ -635,7 +635,7 @@ def _apply_import_fields(row: Event, detection: Detection) -> bool:
     """Write the scalar state the import owns onto ``row``; returns whether anything moved.
 
     Each field is compared before assignment, so an unchanged re-import emits no UPDATE and
-    ``updated_at`` stays still. ``id``, ``owner_id``, ``created_at``, ``detected_at``,
+    ``updated_at`` stays still. ``id``, ``owner_id``, ``created_at``, ``drafted_at``,
     ``status`` and the ``event_detections`` row are not the import's to move (a bot tag over an
     archive detection still reads ``archive``), except its ``post_at``. The sources are
     :func:`_upsert_one`'s.

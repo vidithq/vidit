@@ -27,7 +27,7 @@ import { isOsaImportFile, osaFileSizeRefusal } from "@/lib/osa";
 import {
   importSourceFile,
   isImportableLink,
-  type StandaloneSourceDetail,
+  type SourceDetail,
   type Upload,
 } from "@/lib/sources";
 
@@ -49,7 +49,7 @@ export interface AssistSourceValue {
   link: AssistLinkState;
   osaFile: File | null;
   sourceInput: string;
-  matchedSource: StandaloneSourceDetail | null;
+  matchedSource: SourceDetail | null;
 }
 
 /**
@@ -100,7 +100,7 @@ export function AssistSourceCard({
 
   const lookupSourceMutation = useMutation(
     async (sourceId: string) =>
-      apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(sourceId)}`),
+      apiFetch<SourceDetail>(`/sources/${encodeURIComponent(sourceId)}`),
     {
       fallback: "Could not load that Vidit source.",
       onSuccess: (detail) => {
@@ -120,7 +120,7 @@ export function AssistSourceCard({
     if (!autoLookupSourceId || autoLookedUpRef.current === autoLookupSourceId) return;
     autoLookedUpRef.current = autoLookupSourceId;
     const controller = new AbortController();
-    apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(autoLookupSourceId)}`, {
+    apiFetch<SourceDetail>(`/sources/${encodeURIComponent(autoLookupSourceId)}`, {
       signal: controller.signal,
     })
       .then((detail) => {

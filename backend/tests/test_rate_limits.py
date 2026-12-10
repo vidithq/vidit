@@ -634,7 +634,7 @@ _DOCUMENTED_LIMITS = [
         {"json": {"x_handle": "someone"}},
     ),
     _Case("delete", f"/api/v1/admin/users/{_MISSING_ID}", 30, "admin"),
-    _Case("delete", f"/api/v1/admin/users/{_MISSING_ID}/detected-events", 30, "admin"),
+    _Case("delete", f"/api/v1/admin/users/{_MISSING_ID}/draft-events", 30, "admin"),
     _Case("post", f"/api/v1/admin/users/{_MISSING_ID}/restore", 30, "admin"),
     _Case("delete", f"/api/v1/admin/events/{_MISSING_ID}", 60, "admin"),
     _Case(

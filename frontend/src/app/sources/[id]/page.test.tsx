@@ -25,11 +25,11 @@ vi.mock("@/lib/sources", async (importOriginal) => ({
 
 import { setTakedown } from "@/lib/admin";
 import { downloadSourceOsa } from "@/lib/osa";
-import { duplicateSource, type StandaloneSourceDetail } from "@/lib/sources";
+import { duplicateSource, type SourceDetail } from "@/lib/sources";
 import { source } from "@/test/eventDetail";
 import SourcePage from "./page";
 
-function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSourceDetail {
+function detail(overrides: Partial<SourceDetail> = {}): SourceDetail {
   return {
     ...source({
       id: "src-1",

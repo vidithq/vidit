@@ -2,19 +2,19 @@
 
 import { useParams } from "next/navigation";
 
-import { StandaloneSourceForm } from "@/components/sources/StandaloneSourceForm";
+import { SourceForm } from "@/components/sources/SourceForm";
 import { PageError, PageLoading } from "@/components/ui/PageShell";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { sourceHref } from "@/lib/routes";
-import type { StandaloneSourceDetail } from "@/lib/sources";
+import type { SourceDetail } from "@/lib/sources";
 
 export default function EditSourcePage() {
   const params = useParams();
   const id = typeof params.id === "string" ? params.id : "";
   const { user, loading: authLoading } = useRequireAuth();
 
-  const { data: source, error, refetch } = useApiResource<StandaloneSourceDetail>(
+  const { data: source, error, refetch } = useApiResource<SourceDetail>(
     id ? `/sources/${encodeURIComponent(id)}` : null,
   );
 
@@ -41,5 +41,5 @@ export default function EditSourcePage() {
     );
   }
 
-  return <StandaloneSourceForm mode="edit" initial={source} />;
+  return <SourceForm mode="edit" initial={source} />;
 }

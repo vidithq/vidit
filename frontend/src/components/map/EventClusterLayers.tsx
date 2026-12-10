@@ -91,10 +91,10 @@ function mapPointFields(p: MapPoint): {
   id: string;
   lat: number;
   lng: number;
-  detected: 0 | 1;
+  draft: 0 | 1;
 } {
-  const [id, lat, lng, , , detected] = p;
-  return { id, lat, lng, detected };
+  const [id, lat, lng, , , draft] = p;
+  return { id, lat, lng, draft };
 }
 
 /** A hovered pin: event id and pin center in map-container px. */
@@ -338,7 +338,7 @@ export function EventClusterLayers({
 }) {
   const { current: map } = useMap();
   const marker = paletteMapColors(usePalette());
-  const DETECTED = marker.detected;
+  const DRAFT = marker.draft;
   const selectedStroke = SELECTED_STROKE[brightness];
 
   // The ceiling crossfade dip applies only while a zoom is in flight; a static ramp would dim
@@ -375,7 +375,7 @@ export function EventClusterLayers({
 
   const geojson = useMemo<FeatureCollection>(() => {
     const features: Feature[] = points.map((p) => {
-      const { id, lat, lng, detected } = mapPointFields(p);
+      const { id, lat, lng, draft } = mapPointFields(p);
       return {
         type: "Feature",
         properties: {
@@ -385,7 +385,7 @@ export function EventClusterLayers({
           // expression reads a property that exists on every feature.
           dimmed: dimmedIds?.has(id) ? 1 : 0,
           // 1 for a machine detection: painted amber.
-          detected,
+          draft,
         },
         geometry: {
           type: "Point",
@@ -561,8 +561,8 @@ export function EventClusterLayers({
           filter={UNSELECTED_POINT_FILTER}
           paint={{
             "circle-radius": POINT_RADIUS,
-            "circle-color": ["case", ["==", ["get", "detected"], 1], DETECTED, marker.base],
-            "circle-stroke-color": ["case", ["==", ["get", "detected"], 1], DETECTED, marker.base],
+            "circle-color": ["case", ["==", ["get", "draft"], 1], DRAFT, marker.base],
+            "circle-stroke-color": ["case", ["==", ["get", "draft"], 1], DRAFT, marker.base],
             "circle-stroke-width": 1,
             "circle-opacity": crossfade(withDim(1), [
               POINTS_ZOOM - 0.01, withDim(1),
@@ -578,7 +578,7 @@ export function EventClusterLayers({
           filter={SELECTED_POINT_FILTER}
           paint={{
             "circle-radius": SELECTED_POINT_RADIUS,
-            "circle-color": ["case", ["==", ["get", "detected"], 1], DETECTED, marker.base],
+            "circle-color": ["case", ["==", ["get", "draft"], 1], DRAFT, marker.base],
             "circle-stroke-color": selectedStroke,
             "circle-stroke-width": SELECTED_STROKE_WIDTH,
             "circle-opacity": 1,

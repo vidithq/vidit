@@ -991,7 +991,7 @@ def import_osa_payload(
                         status=STATUS_DRAFT,
                         origin=origin,
                         version_no=0,
-                        detected_at=now,
+                        drafted_at=now,
                     )
                     warnings.append(
                         f"Event {ev_id_str} imported as {STATUS_DRAFT} "

@@ -48,14 +48,14 @@ interface OgProfileCount {
 }
 
 /** An analyst's headline counts for the share card and the link description, credited as the
- *  profile credits them: geolocated and detected are the Insights figures (co-geolocated events
- *  included), followers the header's. A failed stats read drops geolocated and detected. */
+ *  profile credits them: geolocated and draft are the Insights figures (co-geolocated events
+ *  included), followers the header's. A failed stats read drops geolocated and draft. */
 export function ogProfileCounts(profile: PublicProfile, stats: UserStats | null): OgProfileCount[] {
   return [
     ...(stats
       ? [
           { label: "Geolocated", value: stats.geolocated_count },
-          { label: "Draft", value: stats.detected_count },
+          { label: "Draft", value: stats.draft_count },
         ]
       : []),
     { label: pluralNoun(profile.followers_count, "Follower"), value: profile.followers_count },

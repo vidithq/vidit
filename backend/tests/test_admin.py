@@ -66,7 +66,7 @@ def test_every_admin_route_refuses_a_regular_user(regular_user, method, path):
     [
         ("POST", "/api/v1/admin/invite-codes/{id}/revoke", None),
         ("DELETE", "/api/v1/admin/invite-codes/{id}", None),
-        ("DELETE", "/api/v1/admin/users/{id}/detected-events", None),
+        ("DELETE", "/api/v1/admin/users/{id}/draft-events", None),
         ("POST", "/api/v1/admin/users/{id}/restore", None),
         ("DELETE", "/api/v1/admin/users/{id}", "user_not_found"),
         ("DELETE", "/api/v1/admin/events/{id}", "event_not_found"),
@@ -290,7 +290,7 @@ def test_list_invite_codes_carries_redeemer_onboarding_stats(admin_user, regular
         assert redeemer["archives_imported"] == 1
         # Case-insensitive handle match.
         assert redeemer["bot_detection_count"] == 3
-        assert redeemer["detected_count"] == 1
+        assert redeemer["draft_count"] == 1
         assert redeemer["geolocated_count"] == 1
         # ``last_seen_at`` is NULL for a user with no authenticated request: the read falls back to the login event.
         assert regular_user.last_seen_at is None
@@ -395,14 +395,14 @@ def test_onboarding_row_falls_back_to_the_newest_login_event_when_last_seen_is_n
     assert datetime.fromisoformat(row["redeemer"]["last_seen_at"]) == newest.created_at
 
 
-def test_purge_detected_events_sweeps_detections_and_keeps_the_rest(admin_user, regular_user, db):
+def test_purge_draft_events_sweeps_drafts_and_keeps_the_rest(admin_user, regular_user, db):
     detected_id = make_event(
         db, author=regular_user, status=STATUS_DRAFT, lat=None, lng=None, source_url=None
     ).id
     geolocated_id = make_event(db, author=regular_user, source_url=None).id
 
     response = client.delete(
-        f"/api/v1/admin/users/{regular_user.id}/detected-events",
+        f"/api/v1/admin/users/{regular_user.id}/draft-events",
         headers=login_as(client, admin_user),
     )
     assert response.status_code == 200
@@ -415,7 +415,7 @@ def test_purge_detected_events_sweeps_detections_and_keeps_the_rest(admin_user, 
     assert db.query(Event).filter(Event.id == geolocated_id).first() is not None
     assert db.query(User).filter(User.id == regular_user.id).first() is not None
 
-    audit = audit_row(db, admin_user, "detected_events_purged")
+    audit = audit_row(db, admin_user, "draft_events_purged")
     assert audit.target["deleted_events"] == 1
 
 

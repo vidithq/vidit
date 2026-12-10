@@ -13,13 +13,13 @@ from app.schemas.source import (
     SourceCheckRead,
     SourceLinkCheckRead,
 )
-from app.schemas.standalone_source import (
+from app.schemas.source_api import (
+    SourceCreateRequest,
+    SourceDetail,
+    SourceListResponse,
     SourceProbeRead,
     SourceProbeRequest,
-    StandaloneSourceCreate,
-    StandaloneSourceDetail,
-    StandaloneSourceListResponse,
-    StandaloneSourceUpdate,
+    SourceUpdateRequest,
 )
 from app.services import sources as sources_service
 from app.services.events.sources import warning_reads
@@ -58,7 +58,7 @@ def probe_sources(
     return sources_service.probe_sources(db, body=body, user=current_user)
 
 
-@router.get("", response_model=StandaloneSourceListResponse)
+@router.get("", response_model=SourceListResponse)
 @authenticated_read_quota
 @limiter.limit("120/minute")
 def list_sources(
@@ -75,7 +75,7 @@ def list_sources(
     ),
     limit: int = Query(20, ge=1, le=50),
     offset: int = Query(0, ge=0),
-) -> StandaloneSourceListResponse:
+) -> SourceListResponse:
     """List publicly visible non-site sources or the signed-in caller's own sources."""
     return sources_service.list_sources(
         db,
@@ -90,47 +90,47 @@ def list_sources(
     )
 
 
-@router.post("", response_model=StandaloneSourceDetail, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=SourceDetail, status_code=status.HTTP_201_CREATED)
 @limiter.limit("30/minute")
 def create_source(
-    request: Request, body: StandaloneSourceCreate, db: DB, current_user: CurrentUser
-) -> StandaloneSourceDetail:
-    """Publish a new standalone source."""
+    request: Request, body: SourceCreateRequest, db: DB, current_user: CurrentUser
+) -> SourceDetail:
+    """Publish a new source."""
     return sources_service.create_source(db, body=body, owner=current_user)
 
 
-@router.get("/{source_id}", response_model=StandaloneSourceDetail)
+@router.get("/{source_id}", response_model=SourceDetail)
 @authenticated_read_quota
 @limiter.limit("120/minute")
 def get_source(
     request: Request, source_id: uuid.UUID, db: DB, current_user: OptionalUser
-) -> StandaloneSourceDetail:
+) -> SourceDetail:
     """Read one non-site source with its citations and versions."""
     return sources_service.get_source_detail(db, source_id=source_id, viewer=current_user)
 
 
 @router.post(
     "/{source_id}/duplicate",
-    response_model=StandaloneSourceDetail,
+    response_model=SourceDetail,
     status_code=status.HTTP_201_CREATED,
 )
 @limiter.limit("30/minute")
 def duplicate_source(
     request: Request, source_id: uuid.UUID, db: DB, current_user: CurrentUser
-) -> StandaloneSourceDetail:
+) -> SourceDetail:
     """Duplicate another analyst's source to your sources, as the version you read."""
     return sources_service.duplicate_source(db, source_id=source_id, user=current_user)
 
 
-@router.patch("/{source_id}", response_model=StandaloneSourceDetail)
+@router.patch("/{source_id}", response_model=SourceDetail)
 @limiter.limit("30/minute")
 def update_source(
     request: Request,
     source_id: uuid.UUID,
-    body: StandaloneSourceUpdate,
+    body: SourceUpdateRequest,
     db: DB,
     current_user: CurrentUser,
-) -> StandaloneSourceDetail:
+) -> SourceDetail:
     """Edit a non-site source you own."""
     return sources_service.update_source(db, source_id=source_id, body=body, user=current_user)
 

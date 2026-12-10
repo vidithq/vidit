@@ -22,12 +22,12 @@ import {
   sourceFloor,
   sourcesChanged,
   sourceWriteError,
-  standaloneCreatePayload,
+  createSourcePayload,
   uploadError,
   withSourcePublishEventIds,
   type SourceDraft,
 } from "./sources";
-import { BOB, OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
+import { BOB, OWNER, source, sourceListItem } from "@/test/eventDetail";
 
 const FILE = {
   id: "m1",
@@ -208,7 +208,7 @@ describe("sourceCreatePayload", () => {
   });
 
   it("posts source_id without id when seeded from an existing source, and strips source_id on standalone payloads", () => {
-    const own = standaloneSourceItem({
+    const own = sourceListItem({
       id: "src-own",
       title: "Own drone clip",
       owner: OWNER,
@@ -225,7 +225,7 @@ describe("sourceCreatePayload", () => {
       role: "direct",
     });
 
-    const other = standaloneSourceItem({
+    const other = sourceListItem({
       id: "src-bob",
       title: "Bob clip",
       owner: BOB,
@@ -241,7 +241,7 @@ describe("sourceCreatePayload", () => {
       role: "indirect",
     });
 
-    const standalonePayload = standaloneCreatePayload(ownDraft);
+    const standalonePayload = createSourcePayload(ownDraft);
     expect("source_id" in standalonePayload).toBe(false);
     expect("id" in standalonePayload).toBe(false);
   });
@@ -454,7 +454,7 @@ describe("sourcesChanged", () => {
 
   it("reads an attached existing sourceId draft as a change", () => {
     const attached = sourceDraftFromExisting(
-      standaloneSourceItem({ id: "s1", owner: OWNER }),
+      sourceListItem({ id: "s1", owner: OWNER }),
       "direct",
     );
     expect(sourcesChanged([STORED], [attached])).toBe(true);
@@ -478,7 +478,7 @@ describe("duplicatedDraft", () => {
   it("swaps a read-only draft for an editor of the duplicate, in its place with its role", () => {
     const cited = { ...sourceDraftFrom(source({ id: "src-bob", owner: BOB })), role: "indirect" as const };
     const duplicate = {
-      ...standaloneSourceItem({ id: "dup", owner: OWNER, duplicated_from_source_id: "src-bob" }),
+      ...sourceListItem({ id: "dup", owner: OWNER, duplicated_from_source_id: "src-bob" }),
       can_edit: true,
       can_delete: true,
       cited_events: [],
@@ -582,13 +582,13 @@ describe("modifiedOwnedSourceIds", () => {
       current_version_no: 2,
       owner: OWNER,
     });
-    const attachedOwned = standaloneSourceItem({ id: "s-attached", title: "Attached", owner: OWNER });
-    const attachedUntouched = standaloneSourceItem({
+    const attachedOwned = sourceListItem({ id: "s-attached", title: "Attached", owner: OWNER });
+    const attachedUntouched = sourceListItem({
       id: "s-untouched",
       title: "Untouched",
       owner: OWNER,
     });
-    const attachedForeign = standaloneSourceItem({ id: "s-bob", title: "Bob", owner: BOB });
+    const attachedForeign = sourceListItem({ id: "s-bob", title: "Bob", owner: BOB });
 
     const drafts: SourceDraft[] = [
       { ...sourceDraftFrom(keptOwned), title: "Kept edited" },
@@ -611,7 +611,7 @@ describe("withSourcePublishEventIds", () => {
   it("attaches publish_event_ids to matching kept and attached sources when events are picked", () => {
     const kept = sourceCreatePayload(sourceDraftFrom(STORED));
     const attached = sourceCreatePayload(
-      sourceDraftFromExisting(standaloneSourceItem({ id: "s-attached" }), "direct", OWNER.username),
+      sourceDraftFromExisting(sourceListItem({ id: "s-attached" }), "direct", OWNER.username),
     );
     const fresh = sourceCreatePayload(linked("https://t.me/c/9"));
 

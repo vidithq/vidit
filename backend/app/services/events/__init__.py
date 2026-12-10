@@ -33,13 +33,13 @@ from .queries import (
     resolve_readable_event,
     serialize_event,
 )
-from .readiness import DetectionReadiness, detection_ready_predicate
+from .readiness import DraftReadiness, draft_ready_predicate
 
 __all__ = [
     "CARD_LOADS",
     "CREDIT_LOAD",
     "DETAIL_LOADS",
-    "DetectionReadiness",
+    "DraftReadiness",
     "EventStateError",
     "ImportProvenance",
     "InvalidCoordinatesError",
@@ -53,7 +53,7 @@ __all__ = [
     "close_preview",
     "create_with_evidence",
     "credit_geolocator",
-    "detection_ready_predicate",
+    "draft_ready_predicate",
     "get_event_detail",
     "get_points",
     "list_drafts",

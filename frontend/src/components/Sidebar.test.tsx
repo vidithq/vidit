@@ -7,7 +7,7 @@ import { navState } from "@/test/navigationStub";
 import Sidebar from "./Sidebar";
 
 const viewer = vi.hoisted(() => ({
-  detections: 0,
+  drafts: 0,
   unread: 0,
   assistEnabled: false,
 }));
@@ -20,8 +20,8 @@ vi.mock("@/contexts/AssistConfigContext", () => ({
     refresh: () => {},
   }),
 }));
-vi.mock("@/contexts/DetectionsContext", () => ({
-  useDetectionsCount: () => ({ count: viewer.detections, refresh: () => {} }),
+vi.mock("@/contexts/DraftsContext", () => ({
+  useDraftsCount: () => ({ count: viewer.drafts, refresh: () => {} }),
 }));
 vi.mock("@/contexts/NotificationsContext", () => ({
   useUnreadNotifications: () => ({ unread: viewer.unread, refresh: () => {} }),
@@ -30,7 +30,7 @@ vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 beforeEach(() => {
   authState.user = userRow({ username: "analyst" });
-  viewer.detections = 0;
+  viewer.drafts = 0;
   viewer.unread = 0;
   viewer.assistEnabled = false;
   navState.pathname = "/map";
@@ -61,7 +61,7 @@ describe("Sidebar identity row", () => {
 
   it("counts the drafts to review on the identity row", () => {
     authState.user = userRow({ username: "analyst", avatar_url: "https://cdn.example.com/analyst.jpg" });
-    viewer.detections = 3;
+    viewer.drafts = 3;
     render(<Sidebar />);
 
     expect(screen.getByTitle("analyst · 3 drafts to review")).toHaveTextContent("3 drafts to review");

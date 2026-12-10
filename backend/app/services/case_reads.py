@@ -20,7 +20,7 @@ from app.models.user import User
 from app.schemas.case import CaseCoverTile, CaseRead
 from app.schemas.tag import TagRead
 from app.services.event_filters import (
-    collectable_events,
+    case_eligible_events,
     visible_sites,
 )
 from app.services.thumbnails import has_thumbnail, thumbnail_candidates, thumbnail_loads
@@ -77,7 +77,7 @@ def has_showable_item(*criteria: ColumnElement[bool]) -> ColumnElement[bool]:
         select(1)
         .select_from(CaseEvent)
         .join(Event, Event.id == CaseEvent.event_id)
-        .where(CaseEvent.case_id == Case.id, collectable_events(), *criteria)
+        .where(CaseEvent.case_id == Case.id, case_eligible_events(), *criteria)
         .correlate(Case)
         .exists()
     )
@@ -96,7 +96,7 @@ def stats_for(db: Session, case_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Cas
         )
         .select_from(CaseEvent)
         .join(Event, Event.id == CaseEvent.event_id)
-        .filter(CaseEvent.case_id.in_(case_ids), collectable_events())
+        .filter(CaseEvent.case_id.in_(case_ids), case_eligible_events())
         .group_by(CaseEvent.case_id)
         .all()
     )
@@ -207,7 +207,7 @@ def cover_tiles_for(
         .join(Event, Event.id == CaseEvent.event_id)
         .where(
             CaseEvent.case_id.in_(case_ids),
-            collectable_events(),
+            case_eligible_events(),
             ~Event.is_graphic,
             has_thumbnail(),
         )
@@ -240,7 +240,7 @@ def cover_tiles_for(
 def tags_for(
     db: Session, case_ids: Sequence[uuid.UUID], *, viewer: User | None = None
 ) -> dict[uuid.UUID, list[TagRead]]:
-    """Union of visible collected sources' tags and collectable events'/sources' tags, ordered by name."""
+    """Union of visible collected sources' tags and eligible events'/sources' tags, ordered by name."""
     if not case_ids:
         return {}
     collected_source_tags = (
@@ -253,7 +253,7 @@ def tags_for(
         select(CaseEvent.case_id, event_tags.c.tag_id)
         .join(Event, Event.id == CaseEvent.event_id)
         .join(event_tags, event_tags.c.event_id == Event.id)
-        .where(CaseEvent.case_id.in_(case_ids), collectable_events())
+        .where(CaseEvent.case_id.in_(case_ids), case_eligible_events())
     )
     event_source_tags = (
         select(CaseEvent.case_id, source_tags.c.tag_id)
@@ -261,7 +261,7 @@ def tags_for(
         .join(EventSource, EventSource.event_id == Event.id)
         .join(Source, Source.id == EventSource.source_id)
         .join(source_tags, source_tags.c.source_id == EventSource.source_id)
-        .where(CaseEvent.case_id.in_(case_ids), collectable_events(), Source.hidden_at.is_(None))
+        .where(CaseEvent.case_id.in_(case_ids), case_eligible_events(), Source.hidden_at.is_(None))
     )
     all_case_tags = union(collected_source_tags, event_item_tags, event_source_tags).subquery()
     rows = (

@@ -266,7 +266,7 @@ def test_create_case_refuses_a_foreign_event_and_lands_nothing(db, owner, strang
 
 
 def test_create_case_refuses_an_ineligible_event_and_lands_nothing(db, owner):
-    """A closed event is not collectable: 409, and no half-filled shelf."""
+    """A closed event is not eligible for a case: 409, and no half-filled shelf."""
     closed = _make_event(
         db, author=owner, status=STATUS_CLOSED, before_closed_status=STATUS_GEOLOCATED
     )
@@ -282,7 +282,7 @@ def test_create_case_refuses_an_ineligible_event_and_lands_nothing(db, owner):
         headers=login_as(client, owner),
     )
     assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "event_not_collectable"
+    assert response.json()["detail"]["code"] == "event_not_eligible"
     # The eligible id in the same body is not shelved either: the create is all-or-nothing.
     assert _cases_of(db, owner) == 0
     db.expire_all()
@@ -557,10 +557,10 @@ def test_add_ineligible_event_is_409(
         headers=login_as(client, owner),
     )
     assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "event_not_collectable"
+    assert response.json()["detail"]["code"] == "event_not_eligible"
 
 
-def test_detections_are_collectable(db, owner):
+def test_drafts_are_case_eligible(db, owner):
     """``draft`` is in the set: a case curates work in progress too."""
     case = _make_case(db, owner=owner)
     detection = _make_event(db, author=owner, status=STATUS_DRAFT, occurred_date=date(2026, 5, 1))
@@ -1331,7 +1331,7 @@ def test_tags_include_the_tags_of_the_items_sources(db, owner, make_tag):
     assert _tag_names(body) == [on_source.name, on_event.name, on_both.name]
 
 
-def test_an_item_leaving_the_collectable_set_takes_its_tags_with_it(db, owner, make_tag):
+def test_an_item_leaving_the_eligible_set_takes_its_tags_with_it(db, owner, make_tag):
     """The union uses the same predicate as the count, so closing or withholding an item drops its tags with no membership write."""
     kept = make_tag("kept")
     closed_only = make_tag("closedonly")
@@ -1449,7 +1449,7 @@ def test_bulk_add_by_ids_adds_and_counts_what_it_skips(db, owner):
     assert response.status_code == 200
     assert response.json() == {
         "added": 2,
-        "skipped": {"already_in_case": 1, "not_collectable": 1},
+        "skipped": {"already_in_case": 1, "not_eligible": 1},
     }
     assert _members(db, case) == {fresh[0].id, fresh[1].id, present.id}
 
@@ -1462,12 +1462,12 @@ def test_bulk_add_is_idempotent(db, owner):
     assert _bulk(case, body, owner).json()["added"] == 3
     again = _bulk(case, body, owner).json()
 
-    assert again == {"added": 0, "skipped": {"already_in_case": 3, "not_collectable": 0}}
+    assert again == {"added": 0, "skipped": {"already_in_case": 3, "not_eligible": 0}}
     assert len(_members(db, case)) == 3
 
 
 def test_bulk_add_by_match_shelves_the_callers_matching_events(db, owner, stranger):
-    """A match resolves server-side: the caller's collectable Geolocations hits, nothing else."""
+    """A match resolves server-side: the caller's eligible Geolocations hits, nothing else."""
     token = f"bulk{uuid.uuid4().hex[:10]}"
     case = _make_case(db, owner=owner)
     mine = [
@@ -1484,9 +1484,7 @@ def test_bulk_add_by_match_shelves_the_callers_matching_events(db, owner, strang
     _titled(db, _make_event(db, author=stranger), f"Their {token}")
     match = {"q": token, "filters": {}}
 
-    count = client.post(
-        "/api/v1/cases/collectable-count", json=match, headers=login_as(client, owner)
-    )
+    count = client.post("/api/v1/cases/eligible-count", json=match, headers=login_as(client, owner))
     assert count.status_code == 200
     assert count.json() == {"total": 3}
 
@@ -1495,7 +1493,7 @@ def test_bulk_add_by_match_shelves_the_callers_matching_events(db, owner, strang
     assert response.status_code == 200
     assert response.json() == {
         "added": 3,
-        "skipped": {"already_in_case": 0, "not_collectable": 0},
+        "skipped": {"already_in_case": 0, "not_eligible": 0},
     }
     assert _members(db, case) == {e.id for e in mine}
 
@@ -1591,9 +1589,9 @@ def test_bulk_add_with_an_unknown_event_is_404(db, owner):
     assert response.json()["detail"]["code"] == "event_not_found"
 
 
-def test_collectable_count_requires_auth():
+def test_eligible_count_requires_auth():
     client.cookies.clear()
-    assert client.post("/api/v1/cases/collectable-count", json={"q": "x"}).status_code == 401
+    assert client.post("/api/v1/cases/eligible-count", json={"q": "x"}).status_code == 401
 
 
 def test_bulk_add_by_match_leaves_out_the_excluded_events(db, owner):
@@ -1650,8 +1648,8 @@ def test_bulk_add_caps_the_exclusions(db, owner):
     assert response.json()["detail"]["code"] == "too_many_events"
 
 
-def test_collectable_events_pages_the_set_the_count_counts(db, owner, stranger):
-    """Newest first through the Link cursor; only the caller's collectable matches."""
+def test_eligible_events_pages_the_set_the_count_counts(db, owner, stranger):
+    """Newest first through the Link cursor; only the caller's eligible matches."""
     token = f"bulk{uuid.uuid4().hex[:10]}"
     mine = [
         _titled(db, _make_event(db, author=owner), f"Strike near {token} {n}") for n in range(3)
@@ -1665,7 +1663,7 @@ def test_collectable_events_pages_the_set_the_count_counts(db, owner, stranger):
     headers = login_as(client, owner)
     match = {"q": token, "filters": {}}
 
-    first = client.post("/api/v1/cases/collectable-events?limit=2", json=match, headers=headers)
+    first = client.post("/api/v1/cases/eligible-events?limit=2", json=match, headers=headers)
     assert first.status_code == 200
     second = client.post(first.links["next"]["url"], json=match, headers=headers)
 
@@ -1674,13 +1672,13 @@ def test_collectable_events_pages_the_set_the_count_counts(db, owner, stranger):
     listed = [row["id"] for row in first.json() + second.json()]
     newest_first = sorted(mine, key=lambda e: (e.created_at, e.id), reverse=True)
     assert listed == [str(e.id) for e in newest_first]
-    count = client.post("/api/v1/cases/collectable-count", json=match, headers=headers)
+    count = client.post("/api/v1/cases/eligible-count", json=match, headers=headers)
     assert count.json()["total"] == len(listed)
 
 
-def test_collectable_events_requires_auth():
+def test_eligible_events_requires_auth():
     client.cookies.clear()
-    response = client.post("/api/v1/cases/collectable-events", json={"q": "x"})
+    response = client.post("/api/v1/cases/eligible-events", json={"q": "x"})
     assert response.status_code == 401
 
 

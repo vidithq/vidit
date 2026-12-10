@@ -114,7 +114,7 @@ export function recordNavigation(leftPath: string): void {
 
 /**
  * Keep the page on screen out of the back-stack for the one navigation about to leave it.
- * For redirect-only routes (the detections review entry): walking back onto one reruns its
+ * For redirect-only routes (the drafts review entry): walking back onto one reruns its
  * redirect, so the back arrow does nothing. Call it immediately before the `replace`: the
  * next `recordNavigation` consumes the flag, so one set without a navigation eats the next
  * entry.

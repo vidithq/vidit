@@ -44,7 +44,7 @@ const pageRequest = (body: string | undefined): RequestInit =>
  * A `null` path is no walk: the hook fetches nothing and reports no rows.
  *
  * `body` makes every page a `POST` carrying it, for a read whose query is a JSON object (the
- * collectable matches of a search); a new body starts a new walk, as a new path does.
+ * eligible matches of a search); a new body starts a new walk, as a new path does.
  *
  * A failed `loadMore` keeps the rows and the cursor and sets `error`, so callers render the
  * rows beside the message. Calling `loadMore` again retries the same page and clears `error`

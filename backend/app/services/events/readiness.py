@@ -1,4 +1,4 @@
-"""The publish floor a detection's stored row must clear, projected into SQL for the queue."""
+"""The publish floor a draft's stored row must clear, projected into SQL for the queue."""
 
 from __future__ import annotations
 
@@ -18,11 +18,11 @@ _PROOF_IMAGE_PATTERN = r'<img(\s[a-z-]+="[^"]*")*\ssrc="'
 
 
 # Queue filter values of ``GET /events/drafts``; ``all`` does not narrow.
-DetectionReadiness = Literal["all", "ready", "incomplete"]
+DraftReadiness = Literal["all", "ready", "incomplete"]
 
 
-def detection_ready_predicate() -> ColumnElement[bool]:
-    """The publish floor of a detection's stored row, as one SQL predicate.
+def draft_ready_predicate() -> ColumnElement[bool]:
+    """The publish floor of a draft's stored row, as one SQL predicate.
 
     Ready means everything the review form cannot supply is on the row:
 

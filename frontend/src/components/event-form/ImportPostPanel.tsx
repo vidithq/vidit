@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/Input";
 import { FieldHelp } from "@/components/ui/FieldHelp";
 import { FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
 import { TEXT_LINK, WARNING_CALLOUT } from "@/components/ui/styles";
-import { useDetectionsCount } from "@/contexts/DetectionsContext";
+import { useDraftsCount } from "@/contexts/DraftsContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { importFromPost } from "@/lib/events";
@@ -102,7 +102,7 @@ export function ImportPostPanel({
 }) {
   const formId = useId();
   const router = useRouter();
-  const { refresh: refreshDetectionCount } = useDetectionsCount();
+  const { refresh: refreshDetectionCount } = useDraftsCount();
   const [url, setUrl] = useState("");
   const [outcome, setOutcome] = useState<TweetImportOutcome | null>(null);
 

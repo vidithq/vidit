@@ -26,7 +26,7 @@ import {
   duplicatedDraft,
   duplicateSource,
   fileRunning,
-  getStandaloneSource,
+  getSourceDetail,
   holdsFile,
   importSourceFile,
   isEvidenceRole,
@@ -48,8 +48,8 @@ import {
   type SourceDraft,
   type SourceFile,
   type SourceRole,
-  type StandaloneSourceDetail,
-  type StandaloneSourceListItem,
+  type SourceDetail,
+  type SourceListItem,
   type Upload,
 } from "@/lib/sources";
 import { safeHostname } from "@/lib/format";
@@ -145,7 +145,7 @@ export function SourcesField({
     draft.file === null &&
     draftUrls(draft).length === 0;
 
-  const attachExisting = (source: StandaloneSourceListItem) => {
+  const attachExisting = (source: SourceListItem) => {
     const attached = sourceDraftFromExisting(source, "direct", resolvedUsername);
     reveal.current = attached.key;
     setSources((prev) => {
@@ -448,10 +448,10 @@ function ReadOnlySource({
   actions: ReactNode;
   wide: boolean;
   onRole: (role: SourceRole) => void;
-  onCurrent: (current: StandaloneSourceDetail) => void;
-  onDuplicate: (duplicate: StandaloneSourceDetail) => void;
+  onCurrent: (current: SourceDetail) => void;
+  onDuplicate: (duplicate: SourceDetail) => void;
 }) {
-  const current = useMutation(() => getStandaloneSource(source.head_id ?? source.id), {
+  const current = useMutation(() => getSourceDetail(source.head_id ?? source.id), {
     fallback: "Failed to load the current version.",
     onSuccess: onCurrent,
   });

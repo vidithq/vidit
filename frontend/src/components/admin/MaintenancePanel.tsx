@@ -18,7 +18,7 @@ const JOBS: { job: MaintenanceJob; label: string }[] = [
 /** The receipt's line for each count a job returns, in the order a job fills them. */
 const COUNT_LABELS: Record<keyof AdminMaintenanceResult, string> = {
   analysts_notified: "Analysts emailed",
-  detections_pending: "Drafts the emails covered",
+  drafts_pending: "Drafts the emails covered",
   digest_send_failures: "Failed sends",
 };
 

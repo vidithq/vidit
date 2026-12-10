@@ -51,13 +51,13 @@ function PickInteractions({ onPick }: { onPick: (pair: CoordinatePair) => void }
 
 function PickPinLayer({
   point,
-  detected,
+  draft,
 }: {
   point: CoordinatePair | null;
-  detected: boolean;
+  draft: boolean;
 }) {
   const marker = paletteMapColors(usePalette());
-  const color = detected ? marker.detected : marker.base;
+  const color = draft ? marker.draft : marker.base;
   const data = useMemo<FeatureCollection>(
     () =>
       point
@@ -99,7 +99,7 @@ function PickPinLayer({
 export default function PointMap({
   point,
   id = "point",
-  detected = false,
+  draft = false,
   onPick,
   goTo = null,
   pinPreview,
@@ -109,7 +109,7 @@ export default function PointMap({
   /** The pin's id: the event's on its page, so a hover opens its card. */
   id?: string;
   /** Paints the pin as a machine detection. */
-  detected?: boolean;
+  draft?: boolean;
   onPick?: (pair: CoordinatePair) => void;
   goTo?: CoordinatePair | null;
   /** Overrides hover preview card lookup (defaults to `!onPick`). */
@@ -121,8 +121,8 @@ export default function PointMap({
   const lng = point?.lng ?? null;
   // Form pickers render a lightweight single-pin layer directly without mounting clusters or previews.
   const points = useMemo<MapPoint[]>(
-    () => (onPick || lat === null || lng === null ? [] : [[id, lat, lng, "", "", detected ? 1 : 0]]),
-    [onPick, id, lat, lng, detected],
+    () => (onPick || lat === null || lng === null ? [] : [[id, lat, lng, "", "", draft ? 1 : 0]]),
+    [onPick, id, lat, lng, draft],
   );
   return (
     <Map
@@ -135,7 +135,7 @@ export default function PointMap({
     >
       {onPick && (
         <>
-          <PickPinLayer point={point} detected={detected} />
+          <PickPinLayer point={point} draft={draft} />
           <PickInteractions onPick={onPick} />
         </>
       )}

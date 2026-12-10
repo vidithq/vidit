@@ -10,7 +10,7 @@ vi.mock("@/lib/api", () => import("@/test/apiStub"));
 function statsFixture(overrides: Partial<UserStats> = {}): UserStats {
   return {
     geolocated_count: 12,
-    detected_count: 3,
+    draft_count: 3,
     total_events: 15,
     media_count: 20,
     top_conflicts: [{ name: "Russo-Ukrainian War", count: 9 }],
@@ -81,7 +81,7 @@ describe("ProfileInsights", () => {
       statsFixture({
         total_events: 0,
         geolocated_count: 0,
-        detected_count: 0,
+        draft_count: 0,
         top_conflicts: [],
         capture_devices: [],
       })

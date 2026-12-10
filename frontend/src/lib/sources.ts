@@ -120,12 +120,12 @@ export type SourceCreate = Omit<
   publish_event_ids?: string[];
   replaces_draft_source_id?: string | null;
 };
-type StandaloneSourceCreate = components["schemas"]["StandaloneSourceCreate"];
-type StandaloneSourceUpdate = components["schemas"]["StandaloneSourceUpdate"];
-export type StandaloneSourceListItem = components["schemas"]["StandaloneSourceListItem"];
-type StandaloneSourceListResponse = components["schemas"]["StandaloneSourceListResponse"];
-export type StandaloneSourceDetail = components["schemas"]["StandaloneSourceDetail"];
-export type CitingEvent = StandaloneSourceDetail["citing_events"][number];
+type SourceCreateRequest = components["schemas"]["SourceCreateRequest"];
+type SourceUpdateRequest = components["schemas"]["SourceUpdateRequest"];
+export type SourceListItem = components["schemas"]["SourceListItem"];
+type SourceListResponse = components["schemas"]["SourceListResponse"];
+export type SourceDetail = components["schemas"]["SourceDetail"];
+export type CitingEvent = SourceDetail["citing_events"][number];
 export type SourceMatch = components["schemas"]["SourceMatchRead"];
 type SourceProbeRequest = components["schemas"]["SourceProbeRequest"];
 type SourceProbeResponse = components["schemas"]["SourceProbeRead"];
@@ -417,7 +417,7 @@ export function readOnlySource(draft: SourceDraft, currentUsername: string | nul
 
 /** A read-only draft swapped for the analyst's duplicate of its source, in the same place with
  *  the same role, which the analyst edits. */
-export function duplicatedDraft(draft: SourceDraft, duplicate: StandaloneSourceDetail): SourceDraft {
+export function duplicatedDraft(draft: SourceDraft, duplicate: SourceDetail): SourceDraft {
   return {
     ...sourceDraftFromExisting(duplicate, draft.role),
     key: draft.key,
@@ -431,7 +431,7 @@ export function duplicatedDraft(draft: SourceDraft, duplicate: StandaloneSourceD
  *  the same place with the same role. */
 export function currentVersionDraft(
   draft: SourceDraft,
-  current: StandaloneSourceDetail,
+  current: SourceDetail,
   currentUsername?: string | null,
 ): SourceDraft {
   return {
@@ -445,7 +445,7 @@ export function currentVersionDraft(
  *  an owner-owned v0 draft source on an event, records its id so saving removes the unused v0 row. */
 export function citedMatchDraft(
   draft: SourceDraft,
-  detail: StandaloneSourceDetail,
+  detail: SourceDetail,
   currentUsername?: string | null,
 ): SourceDraft {
   const replacedDraftId =
@@ -466,7 +466,7 @@ export function citedMatchDraft(
 /** An editor seeded from an existing visible source the event form attaches, which cites it:
  *  read-only when another analyst owns it (`readOnlySource`). */
 export function sourceDraftFromExisting(
-  source: StandaloneSourceListItem,
+  source: SourceListItem,
   role: SourceRole | null,
   currentUsername?: string | null,
 ): SourceDraft {
@@ -496,7 +496,7 @@ export function sourceDraftFromExisting(
 }
 
 /** An editor seeded from a standalone source for `/sources/[id]/edit`. */
-export function sourceDraftFromStandalone(source: StandaloneSourceDetail): SourceDraft {
+export function sourceDraftFromDetail(source: SourceDetail): SourceDraft {
   return {
     ...sourceDraftFrom(source),
     role: null,
@@ -915,7 +915,7 @@ export function uploadError(err: unknown): string {
   return errorMessage(err, "The upload failed. Try again.");
 }
 
-export function standaloneCreatePayload(draft: SourceDraft): StandaloneSourceCreate {
+export function createSourcePayload(draft: SourceDraft): SourceCreateRequest {
   const {
     id: _id,
     source_id: _sourceId,
@@ -928,10 +928,10 @@ export function standaloneCreatePayload(draft: SourceDraft): StandaloneSourceCre
   return rest;
 }
 
-export function standaloneUpdatePayload(
+export function updateSourcePayload(
   draft: SourceDraft,
-  initial: StandaloneSourceDetail,
-): StandaloneSourceUpdate {
+  initial: SourceDetail,
+): SourceUpdateRequest {
   const {
     id: _id,
     source_id: _sourceId,
@@ -961,7 +961,7 @@ export function listSources(
     offset?: number;
   } = {},
   signal?: AbortSignal,
-): Promise<StandaloneSourceListResponse> {
+): Promise<SourceListResponse> {
   const qs = new URLSearchParams();
   if (params.q?.trim()) qs.set("q", params.q.trim());
   if (params.scope) qs.set("scope", params.scope);
@@ -971,27 +971,27 @@ export function listSources(
   if (params.limit !== undefined) qs.set("limit", String(params.limit));
   if (params.offset !== undefined) qs.set("offset", String(params.offset));
   const query = qs.toString();
-  return apiFetch<StandaloneSourceListResponse>(`/sources${query ? `?${query}` : ""}`, { signal });
+  return apiFetch<SourceListResponse>(`/sources${query ? `?${query}` : ""}`, { signal });
 }
 
 export function userSourcesPath(username: string, limit = 5): string {
   return `${userPath(username)}/sources?limit=${limit}`;
 }
 
-export function createStandaloneSource(
-  payload: StandaloneSourceCreate,
-): Promise<StandaloneSourceDetail> {
-  return apiFetch<StandaloneSourceDetail>("/sources", {
+export function createSource(
+  payload: SourceCreateRequest,
+): Promise<SourceDetail> {
+  return apiFetch<SourceDetail>("/sources", {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
-export function updateStandaloneSource(
+export function updateSource(
   id: string,
-  payload: StandaloneSourceUpdate,
-): Promise<StandaloneSourceDetail> {
-  return apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(id)}`, {
+  payload: SourceUpdateRequest,
+): Promise<SourceDetail> {
+  return apiFetch<SourceDetail>(`/sources/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
   });
@@ -999,25 +999,21 @@ export function updateStandaloneSource(
 
 /** `POST /sources/{id}/duplicate`: a source the caller owns, holding the content of the version
  *  `id` names. */
-export function duplicateSource(id: string): Promise<StandaloneSourceDetail> {
-  return apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(id)}/duplicate`, {
+export function duplicateSource(id: string): Promise<SourceDetail> {
+  return apiFetch<SourceDetail>(`/sources/${encodeURIComponent(id)}/duplicate`, {
     method: "POST",
   });
 }
 
-export function getSourceDetail(id: string): Promise<StandaloneSourceDetail> {
-  return apiFetch<StandaloneSourceDetail>(`/sources/${encodeURIComponent(id)}`);
+export function getSourceDetail(id: string): Promise<SourceDetail> {
+  return apiFetch<SourceDetail>(`/sources/${encodeURIComponent(id)}`);
 }
 
-export function getStandaloneSource(id: string): Promise<StandaloneSourceDetail> {
-  return getSourceDetail(id);
-}
-
-export function deleteStandaloneSource(id: string): Promise<void> {
+export function deleteSource(id: string): Promise<void> {
   return apiFetch<void>(`/sources/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-export function probeStandaloneSource(
+export function probeSources(
   body: SourceProbeRequest,
   signal?: AbortSignal,
 ): Promise<SourceProbeResponse> {
@@ -1031,7 +1027,7 @@ export function probeStandaloneSource(
 /** The source as the version selector addresses it: the versions its detail lists, each one a
  *  page of its own. */
 export function sourceVersioned(
-  source: Pick<StandaloneSourceDetail, "id" | "head_id" | "versions">,
+  source: Pick<SourceDetail, "id" | "head_id" | "versions">,
 ): VersionedRecord {
   const stored = source.versions.map((version) => version.version_no);
   const idOf = new Map(source.versions.map((version) => [version.version_no, version.id]));
@@ -1046,7 +1042,7 @@ export function sourceVersioned(
 }
 
 /** The versions of the source newest first, as the history page lists them. */
-export function sourceVersions(source: StandaloneSourceDetail): VersionEntry<null>[] {
+export function sourceVersions(source: SourceDetail): VersionEntry<null>[] {
   const headId = source.head_id ?? source.id;
   return source.versions.map((version) => ({
     number: version.version_no,
@@ -1064,7 +1060,7 @@ export function sourceVersions(source: StandaloneSourceDetail): VersionEntry<nul
 
 /** The version of the source on screen, as the version banner reads it: its owner wrote every
  *  version, on the date the version's content was saved, with the note of that write. */
-export function sourceVersion(source: StandaloneSourceDetail): VersionEntry<null> {
+export function sourceVersion(source: SourceDetail): VersionEntry<null> {
   return {
     number: source.version_no,
     current: source.head_id === null,

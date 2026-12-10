@@ -17,11 +17,11 @@ export const APPROVAL_REQUEST_AUDIENCE_DEFAULT = "following";
 export const BIO_MAX_LEN = 500;
 export const BULK_ADD_MAX_EVENTS = 500;
 export const CASE_DESCRIPTION_MAX_LEN = 500;
-export const CLOSE_REASON_MAX_LEN = 2000;
-export const COLLECTABLE_STATUSES = [
+export const CASE_EVENT_STATUSES = [
   "geolocated",
   "draft"
 ] as const;
+export const CLOSE_REASON_MAX_LEN = 2000;
 export const COMPARED_VERSION_FIELDS = [
   "title",
   "coords",

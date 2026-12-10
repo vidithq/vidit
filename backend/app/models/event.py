@@ -36,9 +36,9 @@ STATUS_CLOSED: EventStatus = "closed"
 
 BeforeClosedStatus = Literal["draft", "geolocated"]
 
-# What version 0 of an event is: the detection it was published from, or the
+# What version 0 of an event is: the draft it was published from, or the
 # open row itself (``services/versions.version_zero``).
-VersionZero = Literal["detection"]
+VersionZero = Literal["draft"]
 
 DetectedVia = Literal["bot", "paste", "archive"]
 
@@ -173,7 +173,7 @@ class Event(Base):
     osa_extensions: Mapped[dict[str, Any]] = mapped_column(
         JSONB, default=dict, server_default="{}", nullable=False
     )
-    detected_at: Mapped[datetime | None]
+    drafted_at: Mapped[datetime | None]
     geolocated_at: Mapped[datetime | None]
     status: Mapped[EventStatus] = mapped_column(
         String(20), default=STATUS_GEOLOCATED, server_default=text("'geolocated'")
@@ -301,7 +301,7 @@ def feed_at() -> ColumnElement[datetime]:
     """
     return func.coalesce(
         case(
-            (Event.status == STATUS_DRAFT, Event.detected_at),
+            (Event.status == STATUS_DRAFT, Event.drafted_at),
             else_=Event.geolocated_at,
         ),
         Event.created_at,
@@ -312,7 +312,7 @@ def feed_at() -> ColumnElement[datetime]:
 # included, and SQLAlchemy compiles feed_at() with other parentheses.
 _FEED_AT_INDEXED = (
     "COALESCE(\nCASE\n"
-    "    WHEN status::text = 'draft'::text THEN detected_at\n"
+    "    WHEN status::text = 'draft'::text THEN drafted_at\n"
     "    ELSE geolocated_at\nEND, created_at)"
 )
 

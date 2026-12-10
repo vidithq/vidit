@@ -39,7 +39,7 @@ const deletedCode = {
     is_invite_minting_enabled: true,
     archives_imported: 0,
     bot_detection_count: 0,
-    detected_count: 0,
+    draft_count: 0,
     geolocated_count: 3,
     last_seen_at: null,
     deleted_at: "2026-10-20T10:00:00Z",

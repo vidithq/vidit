@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAdmin, useAuth } from "@/contexts/AuthContext";
 import { useAssistConfig } from "@/contexts/AssistConfigContext";
-import { useDetectionsCount } from "@/contexts/DetectionsContext";
+import { useDraftsCount } from "@/contexts/DraftsContext";
 import { useUnreadNotifications } from "@/contexts/NotificationsContext";
 import { ACCENT_SURFACE } from "@/components/ui/styles";
 import { ICON_TAP_STEP } from "@/components/ui/Button";
@@ -149,7 +149,7 @@ export default function Sidebar() {
   const { user, loading } = useAuth();
   const { enabled: assistEnabled } = useAssistConfig();
   const { isAdmin } = useAdmin();
-  const { count: detectionCount } = useDetectionsCount();
+  const { count: draftCount } = useDraftsCount();
   const { unread } = useUnreadNotifications();
 
   useEffect(() => {
@@ -417,8 +417,8 @@ export default function Sidebar() {
               href={profileHref(user.username)}
               title={
                 !showLabels
-                  ? detectionCount > 0
-                    ? `${user.username} · ${countLabel(detectionCount, "draft")} to review`
+                  ? draftCount > 0
+                    ? `${user.username} · ${countLabel(draftCount, "draft")} to review`
                     : user.username
                   : undefined
               }
@@ -443,7 +443,7 @@ export default function Sidebar() {
                   decorative
                 />
                 {/* Detections-to-review nudge. */}
-                {detectionCount > 0 && (
+                {draftCount > 0 && (
                   <Dot className="absolute -top-0.5 -right-1 ring-2 ring-neutral-900" />
                 )}
               </span>
@@ -452,9 +452,9 @@ export default function Sidebar() {
                   {user.username}
                 </span>
               )}
-              {detectionCount > 0 && (
+              {draftCount > 0 && (
                 <span className="sr-only">
-                  {countLabel(detectionCount, "draft")} to review
+                  {countLabel(draftCount, "draft")} to review
                 </span>
               )}
             </Link>

@@ -19,13 +19,13 @@ vi.mock("@/lib/sources", async (importOriginal) => ({
   importSourceFile: importFile,
   stageProofImage: copyProof,
   listSources: listSourcesMock,
-  getStandaloneSource: getSourceMock,
+  getSourceDetail: getSourceMock,
   duplicateSource: duplicateMock,
-  probeStandaloneSource: probeMock,
+  probeSources: probeMock,
 }));
 
 import { blankLink, newSourceDraft, sourceDraftFrom, type SourceMatch } from "@/lib/sources";
-import { BOB, OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
+import { BOB, OWNER, source, sourceListItem } from "@/test/eventDetail";
 import { tinyGif } from "@/test/gif";
 import { pickOption } from "@/test/options";
 import { pastedSnapshotRefused, sourcesBlockWrite, SourcesField } from "./SourcesField";
@@ -413,8 +413,8 @@ describe("SourcesField", () => {
   });
 
   it("replaces a single blank placeholder when attaching an own source and shows another analyst's read-only", async () => {
-    const own = standaloneSourceItem({ id: "s-own", title: "My clip", owner: OWNER });
-    const other = standaloneSourceItem({ id: "s-bob", title: "Bob clip", owner: BOB });
+    const own = sourceListItem({ id: "s-own", title: "My clip", owner: OWNER });
+    const other = sourceListItem({ id: "s-bob", title: "Bob clip", owner: BOB });
     listSourcesMock.mockResolvedValue({ items: [own, other], total: 2 });
 
     render(<Host initial={[newSourceDraft()]} currentUsername={OWNER.username} />);
@@ -460,7 +460,7 @@ describe("SourcesField with a source pinned to an earlier version", () => {
 
   it("shows the earlier version read-only and swaps it for the current version in place", async () => {
     getSourceMock.mockResolvedValue({
-      ...standaloneSourceItem({ id: "head", title: "Clip, corrected", owner: OWNER }),
+      ...sourceListItem({ id: "head", title: "Clip, corrected", owner: OWNER }),
       can_edit: true,
       can_delete: false,
       cited_events: [],
@@ -501,7 +501,7 @@ describe("SourcesField with another analyst's source", () => {
     capture_device: "drone",
   });
   const detail = (overrides = {}) => ({
-    ...standaloneSourceItem({ id: "dup", title: "Bob clip", owner: OWNER, capture_device: "drone" }),
+    ...sourceListItem({ id: "dup", title: "Bob clip", owner: OWNER, capture_device: "drone" }),
     duplicated_from_source_id: "s-bob",
     can_edit: true,
     can_delete: true,

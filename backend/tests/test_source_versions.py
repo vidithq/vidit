@@ -33,10 +33,10 @@ from app.models.notification import Notification
 from app.models.source import EventSource, Source, SourceLink
 from app.models.user_preferences import UserPreferences
 from app.services import cases, notification_delivery
-from app.services.events.errors import SourceNotFoundError
+from app.services.events.errors import EventSourceNotFoundError
 from app.services.events.sources import cited_sources_still_exist, delete_orphan_sources
 from app.services.osa.extensions import EXTENSION_SCHEMA_URL, VERSION_NO_FIELD
-from app.services.sources import StandaloneSourceNotFoundError, build_source_detail
+from app.services.sources import SourceNotFoundError, build_source_detail
 from tests._fixtures import (
     case_description,
     client,
@@ -1189,7 +1189,7 @@ def test_a_duplicate_waits_for_a_delete_of_its_original_and_then_finds_it_gone(d
             assert not pending.done()
         resp = pending.result()
     client.cookies.clear()
-    assert (resp.status_code, error_code(resp)) == (404, "standalone_source_not_found")
+    assert (resp.status_code, error_code(resp)) == (404, "source_not_found")
     assert db.query(Media).filter(Media.storage_url == src["media"]["storage_url"]).count() == 0
 
 
@@ -1208,7 +1208,7 @@ def test_duplicate_refuses_the_owner_a_reader_who_cannot_see_it_and_a_visitor(db
     db.commit()
     hidden = client.post(f"/api/v1/sources/{src['id']}/duplicate", headers=login_as(client, bob))
     client.cookies.clear()
-    assert (hidden.status_code, error_code(hidden)) == (404, "standalone_source_not_found")
+    assert (hidden.status_code, error_code(hidden)) == (404, "source_not_found")
 
 
 def _cited_version(db, author, *, head_version_no: int = 2) -> tuple[Event, Source, Source]:
@@ -1924,7 +1924,7 @@ def _foreign_key_error(constraint: str) -> IntegrityError:
 
 def test_a_citation_of_a_source_deleted_meanwhile_answers_source_not_found():
     for constraint in ("event_sources_source_id_fkey", "case_sources_source_id_fkey"):
-        with pytest.raises(SourceNotFoundError), cited_sources_still_exist():
+        with pytest.raises(EventSourceNotFoundError), cited_sources_still_exist():
             raise _foreign_key_error(constraint)
     with pytest.raises(IntegrityError), cited_sources_still_exist():
         raise _foreign_key_error("event_sources_event_id_fkey")
@@ -1956,7 +1956,7 @@ def test_a_source_deleted_while_its_detail_is_built_answers_not_found(db, make_u
     with engine.begin() as other:
         other.execute(text("DELETE FROM sources WHERE id = :id"), {"id": src["id"]})
 
-    with pytest.raises(StandaloneSourceNotFoundError):
+    with pytest.raises(SourceNotFoundError):
         build_source_detail(db, read, viewer=alice)
 
 

@@ -68,7 +68,7 @@ export function updateUser(
 export type AdminEventDeleteResponse =
   components["schemas"]["AdminEventDeleteResponse"];
 
-/** `keepSources` keeps the sources nothing else cites as standalone sources of their owner. */
+/** `keepSources` keeps the sources nothing else cites under their owner. */
 export function deleteEvent(
   id: string,
   options: { hard: boolean; keepSources?: boolean }
@@ -99,16 +99,16 @@ export function restoreUser(id: string): Promise<AdminUserRestoreResponse> {
   });
 }
 
-export type AdminPurgeDetectedResponse =
-  components["schemas"]["AdminPurgeDetectedResponse"];
+export type AdminPurgeDraftsResponse =
+  components["schemas"]["AdminPurgeDraftsResponse"];
 
-/** Hard-delete every detection the user owns, keeping the account.
+/** Hard-delete every draft the user owns, keeping the account.
  *  The broken-archive repair. */
-export function purgeDetectedEvents(
+export function purgeDraftEvents(
   id: string
-): Promise<AdminPurgeDetectedResponse> {
-  return apiFetch<AdminPurgeDetectedResponse>(
-    `/admin/users/${id}/detected-events`,
+): Promise<AdminPurgeDraftsResponse> {
+  return apiFetch<AdminPurgeDraftsResponse>(
+    `/admin/users/${id}/draft-events`,
     { method: "DELETE" }
   );
 }

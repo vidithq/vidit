@@ -311,7 +311,7 @@ export const SECOND_COLLECTED_EVENT: EventListItem = {
 };
 
 /** An empty first page of the owner's detection queue, as the sidebar reads it. */
-export const EMPTY_DETECTIONS: components["schemas"]["PaginatedEventDetails"] = {
+export const EMPTY_DRAFTS: components["schemas"]["PaginatedEventDetails"] = {
   items: [],
   total: 0,
   page: 1,
@@ -401,7 +401,7 @@ export const ANALYST_PROFILE: PublicProfile = {
 export const ANALYST_STATS: UserStats = {
   total_events: 12,
   geolocated_count: 12,
-  detected_count: 0,
+  draft_count: 0,
   media_count: 20,
   top_conflicts: [{ name: "Russia-Ukraine", count: 12 }],
   capture_devices: [{ name: "drone", count: 8 }],

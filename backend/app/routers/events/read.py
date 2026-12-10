@@ -9,7 +9,7 @@ from app.ratelimit import authenticated_read_quota, limiter
 from app.routers._filters import Filters, FiltersWithStatus
 from app.routers._pagination import next_link
 from app.schemas.event import EventList, EventListSort, MapPointItem, PaginatedEventDetails
-from app.services.events import DetectionReadiness
+from app.services.events import DraftReadiness
 from app.services.events import queries as events_queries
 from app.services.pagination import page_size
 
@@ -26,7 +26,7 @@ def list_points(
     bbox: str = Query(..., description="south,west,north,east, four floats"),
 ):
     """Return the map's events inside ``bbox`` as a compact array:
-    ``[[id, lat, lng, occurred_date, added_date, detected], ...]``."""
+    ``[[id, lat, lng, occurred_date, added_date, is_draft], ...]``."""
     content, cache_status = events_queries.get_points(db, bbox=bbox, filters=filters)
     return Response(
         content=content,
@@ -72,7 +72,7 @@ def list_drafts(
     db: DB,
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1),
-    readiness: DetectionReadiness = Query("all"),
+    readiness: DraftReadiness = Query("all"),
 ):
     """The caller's ``draft`` events awaiting a publish, newest first."""
     return events_queries.list_drafts(

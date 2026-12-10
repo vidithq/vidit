@@ -89,7 +89,7 @@ describe("EventHistoryPage", () => {
   });
 
   it("ends on the draft the event was published from, named so", () => {
-    event = { ...baseEvent(2), version_zero: "detection" };
+    event = { ...baseEvent(2), version_zero: "draft" };
     walk.items = [version(1, "v1 title"), version(0, "Imported")];
     render(<EventHistoryPage />);
     expect(screen.queryByText(/newest first/)).toBeNull();

@@ -1,4 +1,4 @@
-import type { Source, StandaloneSourceListItem } from "@/lib/sources";
+import type { Source, SourceListItem } from "@/lib/sources";
 import { ANA } from "./auth";
 import type { EventDetail, EventSnapshot, EventVersion } from "@/types";
 
@@ -35,9 +35,9 @@ export const source = (overrides: Partial<Source> = {}): Source => ({
 });
 
 /** One standalone source list row, built on `source()` for picker and reuse tests. */
-export const standaloneSourceItem = (
-  overrides: Partial<StandaloneSourceListItem> = {},
-): StandaloneSourceListItem => ({
+export const sourceListItem = (
+  overrides: Partial<SourceListItem> = {},
+): SourceListItem => ({
   ...source({ role: null }),
   owner: OWNER,
   duplicated_from_source_id: null,

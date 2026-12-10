@@ -8,8 +8,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 const refreshDetections = vi.fn();
-vi.mock("@/contexts/DetectionsContext", () => ({
-  useDetectionsCount: () => ({ count: 0, refresh: refreshDetections }),
+vi.mock("@/contexts/DraftsContext", () => ({
+  useDraftsCount: () => ({ count: 0, refresh: refreshDetections }),
 }));
 
 const conflicts = [

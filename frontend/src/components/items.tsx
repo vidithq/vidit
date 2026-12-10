@@ -27,7 +27,7 @@ import {
   sourceCitationLabel,
   sourceDisplayTitle,
   type Source,
-  type StandaloneSourceListItem,
+  type SourceListItem,
 } from "@/lib/sources";
 import type { AuthorRef, EventStatus, SearchHit, SearchHitType } from "@/types";
 
@@ -110,7 +110,7 @@ export function caseItem(caseRecord: ItemCase): ItemData {
 export type ItemSource = Pick<Source, "id" | "title" | "links"> &
   Partial<Pick<Source, "capture_device" | "media" | "is_graphic" | "owner" | "is_draft">> &
   Partial<
-    Pick<StandaloneSourceListItem, "created_at" | "event_citation_count" | "case_citation_count">
+    Pick<SourceListItem, "created_at" | "event_citation_count" | "case_citation_count">
   >;
 
 /** A source: its media preview, capture device, author, Draft pill when v0, and citation count. */

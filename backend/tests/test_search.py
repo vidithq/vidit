@@ -700,7 +700,7 @@ def test_status_filter_scopes_search(db, caller):
         {
             "status": STATUS_DRAFT,
             "version_no": 0,
-            "detected_at": datetime.now(UTC),
+            "drafted_at": datetime.now(UTC),
             "geolocated_at": None,
         }
     )

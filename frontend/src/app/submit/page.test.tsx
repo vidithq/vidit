@@ -46,7 +46,7 @@ vi.mock("@/lib/drafts", () => ({
 import { clearDraft, readDraft, writeDraft } from "@/lib/drafts";
 import { setSubmitHandoff } from "@/lib/osaHandoff";
 import { blankLink, newSourceDraft } from "@/lib/sources";
-import { BOB, standaloneSourceItem } from "@/test/eventDetail";
+import { BOB, sourceListItem } from "@/test/eventDetail";
 import { mediaItem } from "@/test/media";
 import { pickOption } from "@/test/options";
 import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
@@ -278,7 +278,7 @@ describe("OSA submit handoff", () => {
 
 describe("attaching and editing an own shared source", () => {
   it("opens Publish to your other events too? and posts publish_event_ids and note on confirm", async () => {
-    const shared = standaloneSourceItem({
+    const shared = sourceListItem({
       id: "src-shared",
       title: "Shared drone clip",
       owner: ANA,
@@ -403,7 +403,7 @@ describe("source probe click-time dialog on submit", () => {
   };
 
   it("renders no inline probe banner and opens a click-time dialog supporting Cite this source and Publish anyway", async () => {
-    const bobSource = standaloneSourceItem({
+    const bobSource = sourceListItem({
       id: "src-bob",
       title: "Bob depot clip",
       owner: BOB,

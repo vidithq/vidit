@@ -75,7 +75,7 @@ def test_coords_status_check_allows_detected_without_coords(db, author):
         db,
         author=author,
         status=STATUS_DRAFT,
-        detected_at=datetime.now(UTC),
+        drafted_at=datetime.now(UTC),
         coords=None,
     )
     db.add(ok)

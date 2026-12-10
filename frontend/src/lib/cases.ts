@@ -16,7 +16,7 @@ import { userPath } from "./users";
 import {
   BULK_ADD_MAX_EVENTS,
   CASE_DESCRIPTION_MAX_LEN,
-  COLLECTABLE_STATUSES as BACKEND_COLLECTABLE_STATUSES,
+  CASE_EVENT_STATUSES as BACKEND_CASE_EVENT_STATUSES,
   EVENT_TITLE_MAX_LEN,
 } from "./api-constants";
 
@@ -107,8 +107,8 @@ export async function fetchCaseSequence(
   }
 }
 
-/** Statuses a case may hold, generated from `services/event_filters.COLLECTABLE_STATUSES`. */
-export const COLLECTABLE_STATUSES: EventStatus[] = [...BACKEND_COLLECTABLE_STATUSES];
+/** Statuses a case may hold, generated from `services/event_filters.CASE_EVENT_STATUSES`. */
+export const CASE_EVENT_STATUSES: EventStatus[] = [...BACKEND_CASE_EVENT_STATUSES];
 
 /** One row of the event picker: the slots a compact `<Item>` fills. */
 export type PickableEvent = Pick<
@@ -127,14 +127,14 @@ export type PickableEvent = Pick<
  *  event, not a second catalogue. */
 export const PICKER_ROW_LIMIT = 5;
 
-/** The analyst's collectable events, newest first. The cursor-paged list endpoint serves
+/** The analyst's case-eligible events, newest first. The cursor-paged list endpoint serves
  *  this half so the block knows from the cursor whether more stand behind its rows. */
 export function pickerBrowsePath(
   username: string,
   cursor: string | null,
 ): string {
   return eventListPath({
-    show: COLLECTABLE_STATUSES,
+    show: CASE_EVENT_STATUSES,
     author: username,
     limit: PICKER_ROW_LIMIT,
     cursor,
@@ -170,7 +170,7 @@ export function pickableFromHit(hit: SearchEventHit): PickableEvent {
   };
 }
 
-/** The analyst's collectable events matching a query, via `/search` (the endpoint that
+/** The analyst's case-eligible events matching a query, via `/search` (the endpoint that
  *  reads words). `total` is the pre-cap match count. */
 export async function searchPickableEvents(
   username: string,
@@ -180,7 +180,7 @@ export async function searchPickableEvents(
     q,
     types: ["event"],
     author: username,
-    show: COLLECTABLE_STATUSES,
+    show: CASE_EVENT_STATUSES,
     limit: PICKER_ROW_LIMIT,
   });
   return {
@@ -248,7 +248,7 @@ export type BulkAddResult = components["schemas"]["CaseBulkAddResult"];
 /** One search as the server resolves it: the query and the search page's filters. */
 export type SearchMatchParams = { q: string } & EventFilterParams;
 
-/** What a bulk add shelves: explicit event ids, or every collectable event a search matches
+/** What a bulk add shelves: explicit event ids, or every eligible event a search matches
  *  less `excludeEventIds`. */
 export type BulkTarget =
   | { eventIds: string[] }
@@ -330,16 +330,16 @@ function searchMatchBody({ q, ...filters }: SearchMatchParams) {
 /** Rows a page of a match's events holds on the create page, one **Show more** at a time. */
 const MATCH_PAGE_SIZE = 20;
 
-/** One page of the caller's collectable events a match names, newest first:
- *  `POST /cases/collectable-events`, the set the bulk add shelves. Pair with
- *  `collectableEventsBody` as `useCursorList`'s body. */
-export function collectableEventsPath(cursor: string | null): string {
+/** One page of the caller's eligible events a match names, newest first:
+ *  `POST /cases/eligible-events`, the set the bulk add shelves. Pair with
+ *  `eligibleEventsBody` as `useCursorList`'s body. */
+export function eligibleEventsPath(cursor: string | null): string {
   const params = new URLSearchParams({ limit: String(MATCH_PAGE_SIZE) });
   if (cursor) params.set("cursor", cursor);
-  return `/cases/collectable-events?${params}`;
+  return `/cases/eligible-events?${params}`;
 }
 
-export function collectableEventsBody(match: SearchMatchParams): string {
+export function eligibleEventsBody(match: SearchMatchParams): string {
   return JSON.stringify(searchMatchBody(match));
 }
 
@@ -364,12 +364,12 @@ export function addEventsToCase(
 
 /** How many of the caller's events `match` lists in the Geolocations group that a case
  *  can hold: the set `addEventsToCase` shelves for the same match. */
-export async function countCollectableMatches(
+export async function countEligibleMatches(
   match: SearchMatchParams,
   signal?: AbortSignal,
 ): Promise<number> {
-  const res = await apiFetch<components["schemas"]["CollectableCount"]>(
-    "/cases/collectable-count",
+  const res = await apiFetch<components["schemas"]["CaseEligibleCount"]>(
+    "/cases/eligible-count",
     { method: "POST", body: JSON.stringify(searchMatchBody(match)), signal },
   );
   return res.total;

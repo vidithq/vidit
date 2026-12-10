@@ -39,28 +39,28 @@ import { apiFetch } from "@/lib/api";
 import { profileHref, sourceHref, submitHref } from "@/lib/routes";
 import {
   capturePositionInvalid,
-  createStandaloneSource,
-  deleteStandaloneSource,
+  createSource,
+  deleteSource,
   newSourceDraft,
   SOURCE_TITLE_MAX_LEN,
   sourceContentChanged,
-  sourceDraftFromStandalone,
+  sourceDraftFromDetail,
   sourceFloor,
   sourceWriteError,
-  standaloneCreatePayload,
-  standaloneUpdatePayload,
-  updateStandaloneSource,
+  createSourcePayload,
+  updateSourcePayload,
+  updateSource,
   type SourceDraft,
-  type StandaloneSourceDetail,
+  type SourceDetail,
 } from "@/lib/sources";
 import type { Tag } from "@/types";
 
-export function StandaloneSourceForm({
+export function SourceForm({
   mode,
   initial,
 }: {
   mode: "create" | "edit";
-  initial?: StandaloneSourceDetail;
+  initial?: SourceDetail;
 }) {
   const router = useRouter();
   const formId = useId();
@@ -68,7 +68,7 @@ export function StandaloneSourceForm({
   const currentUsername = auth?.user?.username ?? initial?.owner.username ?? null;
 
   const [drafts, setDrafts] = useState<SourceDraft[]>(() => [
-    initial ? sourceDraftFromStandalone(initial) : { ...newSourceDraft(), role: null },
+    initial ? sourceDraftFromDetail(initial) : { ...newSourceDraft(), role: null },
   ]);
   const [tags, setTags] = useState<Tag[]>([]);
   const { data: suggestedTagsData } = useApiResource<Tag[]>("/tags/suggested");
@@ -104,16 +104,16 @@ export function StandaloneSourceForm({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [note, setNote] = useState("");
 
-  const save = useMutation<StandaloneSourceDetail, [eventIds?: string[]]>(
+  const save = useMutation<SourceDetail, [eventIds?: string[]]>(
     (eventIds) => {
       if (mode === "edit" && initial) {
-        return updateStandaloneSource(initial.id, {
-          ...standaloneUpdatePayload(draft, initial),
+        return updateSource(initial.id, {
+          ...updateSourcePayload(draft, initial),
           ...(note.trim() && { version_note: note }),
           ...(eventIds && { publish_event_ids: eventIds }),
         });
       }
-      return createStandaloneSource(standaloneCreatePayload(draft));
+      return createSource(createSourcePayload(draft));
     },
     {
       fallback: mode === "edit" ? "Failed to publish the changes." : "Failed to publish the source.",
@@ -125,7 +125,7 @@ export function StandaloneSourceForm({
     },
   );
 
-  const remove = useMutation(() => deleteStandaloneSource(initial!.id), {
+  const remove = useMutation(() => deleteSource(initial!.id), {
     fallback: "Failed to delete the source",
     onError: sourceWriteError,
     onSuccess: () => router.push(profileHref(initial?.owner.username ?? "")),

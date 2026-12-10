@@ -1,4 +1,4 @@
-"""``detection_ready_predicate`` (SQL) must match the publish floor checks row by row.
+"""``draft_ready_predicate`` (SQL) must match the publish floor checks row by row.
 
 The third implementation, ``batchCompletionBlockers`` in
 ``frontend/src/lib/events.ts``, is held to the same table by
@@ -8,7 +8,7 @@ The third implementation, ``batchCompletionBlockers`` in
 from __future__ import annotations
 
 from app.models.event import STATUS_DRAFT, Event
-from app.services.events import detection_ready_predicate
+from app.services.events import draft_ready_predicate
 from app.services.events.form import _require_proof_image
 from app.services.events.sources import check_publish_floor
 from app.services.evidence_intake import EvidenceIntakeError
@@ -43,7 +43,7 @@ def test_sql_predicate_and_publish_floor_agree_row_by_row(db, author):
         for (row_id,) in db.query(Event.id).filter(
             Event.id.in_(list(names_by_id)),
             Event.status == STATUS_DRAFT,
-            detection_ready_predicate(),
+            draft_ready_predicate(),
         )
     }
 
@@ -58,7 +58,7 @@ def test_incomplete_is_the_exact_complement(db, author):
     """A NULL predicate leg would drop rows from both queues; every leg must be true or false."""
     rows = [make_detection(db, author, **overrides) for overrides, _ in READINESS_CASES.values()]
     ids = [geo.id for geo in rows]
-    ready = detection_ready_predicate()
+    ready = draft_ready_predicate()
 
     in_ready = {r for (r,) in db.query(Event.id).filter(Event.id.in_(ids), ready)}
     in_incomplete = {r for (r,) in db.query(Event.id).filter(Event.id.in_(ids), ~ready)}

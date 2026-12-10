@@ -11,7 +11,7 @@ import {
   sourceDisplayTitle,
   sourceVersioned,
   sourceVersions,
-  type StandaloneSourceDetail,
+  type SourceDetail,
 } from "@/lib/sources";
 import { versionChangeSummary } from "@/lib/versions";
 
@@ -19,7 +19,7 @@ export default function SourceHistoryPage() {
   const params = useParams();
   const id = typeof params.id === "string" ? params.id : "";
 
-  const { data: source, error, refetch } = useApiResource<StandaloneSourceDetail>(
+  const { data: source, error, refetch } = useApiResource<SourceDetail>(
     id ? `/sources/${encodeURIComponent(id)}` : null,
   );
 

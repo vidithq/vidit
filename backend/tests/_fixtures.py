@@ -262,7 +262,7 @@ def make_event(
         if status == STATUS_GEOLOCATED:
             geo.geolocated_at = stamp
         elif status == STATUS_DRAFT:
-            geo.detected_at = stamp
+            geo.drafted_at = stamp
         elif status == STATUS_CLOSED:
             geo.closed_at = stamp
             geo.before_closed_status = before_closed_status

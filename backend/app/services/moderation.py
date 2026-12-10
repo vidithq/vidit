@@ -59,7 +59,7 @@ from app.services.reports import (
 )
 from app.services.row_locks import lock_row
 from app.services.sites.errors import SiteNotFoundError
-from app.services.sources import StandaloneSourceNotFoundError
+from app.services.sources import SourceNotFoundError
 
 
 def move_takedown(
@@ -169,7 +169,7 @@ def _follow_source(db: Session, source: Source, *, actor_id: uuid.UUID) -> None:
 _TAKEDOWN_NOT_FOUND: dict[type[Case | Site | Source], tuple[type[CodedError], str]] = {
     Case: (CaseNotFoundError, "Case not found"),
     Site: (SiteNotFoundError, "Site not found"),
-    Source: (StandaloneSourceNotFoundError, "Source not found"),
+    Source: (SourceNotFoundError, "Source not found"),
 }
 
 

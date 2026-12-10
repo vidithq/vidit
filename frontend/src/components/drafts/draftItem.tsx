@@ -2,7 +2,7 @@ import { OriginInline } from "@/components/event/OriginBadge";
 import type { ItemData } from "@/components/ui/Item";
 import { Pill } from "@/components/ui/Pill";
 import { SourceLabel } from "@/components/ui/SourceLabel";
-import type { DetectionReadiness } from "@/lib/eventMeta";
+import type { DraftReadiness } from "@/lib/eventMeta";
 import { batchCompletionBlockers } from "@/lib/events";
 import { formatDate } from "@/lib/format";
 import { eventItem } from "@/components/items";
@@ -11,14 +11,14 @@ import { firstSourceUrl } from "@/lib/sources";
 import type { EventDetail } from "@/types";
 
 /** The queue's one filter, answered by the server over the whole queue. */
-export const DETECTION_FILTERS: { value: DetectionReadiness; label: string }[] = [
+export const DRAFT_FILTERS: { value: DraftReadiness; label: string }[] = [
   { value: "all", label: "All" },
   { value: "ready", label: "Ready" },
   { value: "incomplete", label: "Incomplete" },
 ];
 
 /** The empty line per filter, naming the set that came back empty. */
-export const DETECTION_EMPTY: Record<DetectionReadiness, string> = {
+export const DRAFT_EMPTY: Record<DraftReadiness, string> = {
   all: "Nothing left to review.",
   ready: "No ready drafts.",
   incomplete: "No incomplete drafts.",
@@ -41,23 +41,23 @@ export function incompleteLabel(blockers: string[]): string {
  * outline tone. The queue filter's `?` explains the two states. The item opens the draft in
  * the edit form inside a review pass starting at it.
  */
-export function detectionItem(detection: EventDetail): ItemData {
-  const blockers = batchCompletionBlockers(detection);
+export function draftItem(draft: EventDetail): ItemData {
+  const blockers = batchCompletionBlockers(draft);
   const ready = blockers.length === 0;
-  const sourceUrl = firstSourceUrl(detection);
+  const sourceUrl = firstSourceUrl(draft);
   return {
-    ...eventItem({ ...detection, media: detection.thumbnail }),
-    date: detection.occurred_date ? formatDate(detection.occurred_date) : "No event date",
+    ...eventItem({ ...draft, media: draft.thumbnail }),
+    date: draft.occurred_date ? formatDate(draft.occurred_date) : "No event date",
     // No source link makes the draft incomplete, which its badge already says.
     extra: [
       sourceUrl !== null && <SourceLabel variant="inline" url={sourceUrl} />,
-      detection.origin !== "manual" && <OriginInline origin={detection.origin} />,
+      draft.origin !== "manual" && <OriginInline origin={draft.origin} />,
     ],
     badge: (
       <Pill tone={ready ? "secondary" : "neutral"}>
         {ready ? "Ready to review" : incompleteLabel(blockers)}
       </Pill>
     ),
-    href: draftsHref(detection.owner.username, detection.id),
+    href: draftsHref(draft.owner.username, draft.id),
   };
 }

@@ -15,9 +15,9 @@ vi.mock("next/dynamic", () => ({
 
 vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
-const useDetectionsCount = vi.fn();
-vi.mock("@/contexts/DetectionsContext", () => ({
-  useDetectionsCount: () => useDetectionsCount(),
+const useDraftsCount = vi.fn();
+vi.mock("@/contexts/DraftsContext", () => ({
+  useDraftsCount: () => useDraftsCount(),
 }));
 
 const useAssistConfig = vi.fn();
@@ -62,7 +62,7 @@ const SUBMISSION = eventRow("e1", "Strike near Bakhmut", {
 const STATS: UserStats = {
   total_events: 3,
   geolocated_count: 2,
-  detected_count: 1,
+  draft_count: 1,
   media_count: 5,
   top_conflicts: [{ name: "Sahel", count: 3 }],
   capture_devices: [{ name: "drone", count: 2 }],
@@ -166,7 +166,7 @@ beforeEach(() => {
 
 describe("public profile order", () => {
   beforeEach(() => {
-    useDetectionsCount.mockReturnValue({ count: 0, refresh: vi.fn() });
+    useDraftsCount.mockReturnValue({ count: 0, refresh: vi.fn() });
     mockReads();
     useAuth.mockReturnValue(signedOut());
   });
@@ -286,7 +286,7 @@ describe("public profile order", () => {
 
   it("keeps the owner's queue above the work", async () => {
     useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
-    useDetectionsCount.mockReturnValue({ count: 1, refresh: vi.fn() });
+    useDraftsCount.mockReturnValue({ count: 1, refresh: vi.fn() });
 
     const { container } = mountProfile();
     await screen.findByText("Insights");
@@ -384,7 +384,7 @@ describe("public profile order", () => {
 
 describe("public profile identity", () => {
   beforeEach(() => {
-    useDetectionsCount.mockReturnValue({ count: 0, refresh: vi.fn() });
+    useDraftsCount.mockReturnValue({ count: 0, refresh: vi.fn() });
     useAuth.mockReturnValue(signedOut());
   });
 
@@ -498,7 +498,7 @@ describe("public profile identity", () => {
 
 describe("public profile edit mode", () => {
   beforeEach(() => {
-    useDetectionsCount.mockReturnValue({ count: 1, refresh: vi.fn() });
+    useDraftsCount.mockReturnValue({ count: 1, refresh: vi.fn() });
     mockReads();
     useAuth.mockReturnValue(signedInAs("ana", { id: "u1" }));
   });

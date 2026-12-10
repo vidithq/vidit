@@ -50,10 +50,10 @@ vi.mock("@/contexts/MapStateContext", () => ({
 
 vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
-const countCollectableMatches = vi.fn();
+const countEligibleMatches = vi.fn();
 vi.mock("@/lib/cases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/cases")>()),
-  countCollectableMatches: (match: unknown) => countCollectableMatches(match),
+  countEligibleMatches: (match: unknown) => countEligibleMatches(match),
 }));
 const downloadEventsOsa = vi.fn();
 vi.mock("@/lib/osa", async (importOriginal) => ({
@@ -697,7 +697,7 @@ describe("the selection", () => {
   beforeEach(() => {
     authState.user = userRow({ id: OWNER.id, username: OWNER.username });
     navState.search = "q=kakhovka&type=event";
-    countCollectableMatches.mockResolvedValue(7);
+    countEligibleMatches.mockResolvedValue(7);
     search.mockResolvedValue(response({ hits: [eventHit(), theirs()] }));
   });
 
@@ -758,7 +758,7 @@ describe("the selection", () => {
     await waitFor(() => expect(head).toBeEnabled());
     fireEvent.click(head);
 
-    expect(countCollectableMatches).toHaveBeenCalledWith(
+    expect(countEligibleMatches).toHaveBeenCalledWith(
       expect.objectContaining({ q: "kakhovka", show: ["geolocated"] }),
     );
     expect(screen.getByText("7 selected")).toBeInTheDocument();
@@ -770,7 +770,7 @@ describe("the selection", () => {
   });
 
   it("refuses Select all past the bulk add's cap and says why, while rows stay pickable", async () => {
-    countCollectableMatches.mockResolvedValue(501);
+    countEligibleMatches.mockResolvedValue(501);
     render(<SearchPage />);
 
     expect(await screen.findByText("Narrow to 500 or fewer to select all")).toBeInTheDocument();
@@ -790,7 +790,7 @@ describe("the selection", () => {
           total: 2,
         }),
       );
-    countCollectableMatches.mockResolvedValue(2);
+    countEligibleMatches.mockResolvedValue(2);
     render(<SearchPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
 

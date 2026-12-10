@@ -24,8 +24,8 @@ vi.mock("@/hooks/useRequireAuth", () => ({
 
 vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
-vi.mock("@/contexts/DetectionsContext", () => ({
-  useDetectionsCount: () => ({ count: 2, refresh: vi.fn() }),
+vi.mock("@/contexts/DraftsContext", () => ({
+  useDraftsCount: () => ({ count: 2, refresh: vi.fn() }),
 }));
 
 // Every read the surface makes, by path: the row, the review queue, the taxonomy.
@@ -54,7 +54,7 @@ import type { Source } from "@/lib/sources";
 import type { EventDetail, Tag } from "@/types";
 
 import EditEventPage from "./page";
-import { BOB, eventDetail, source as urlSource, standaloneSourceItem } from "@/test/eventDetail";
+import { BOB, eventDetail, source as urlSource, sourceListItem } from "@/test/eventDetail";
 import { pickOption } from "@/test/options";
 
 const saveVersionMock = vi.mocked(saveVersion);
@@ -320,7 +320,7 @@ describe("the detection edit surface", () => {
   });
 
   it("shows attached owned v0 sources with citation pills in the click-time publish dialog", async () => {
-    const pickerDraft = standaloneSourceItem({
+    const pickerDraft = sourceListItem({
       id: "s-picked",
       title: "Picked v0 clip",
       version_no: 0,
@@ -362,7 +362,7 @@ describe("the detection edit surface", () => {
     apiFetch.mockImplementation((path: string) => {
       if (path === "/sources/s-v1") {
         return Promise.resolve({
-          ...standaloneSourceItem({ id: "s-v1" }),
+          ...sourceListItem({ id: "s-v1" }),
           can_edit: true,
           can_delete: false,
           cited_events: [],
@@ -420,7 +420,7 @@ describe("the detection edit surface", () => {
   });
 
   it("replaces a local v0 draft source via the click-time match dialog and sends replaces_draft_source_id on publish", async () => {
-    const bobSource = standaloneSourceItem({
+    const bobSource = sourceListItem({
       id: "s-bob-pub",
       title: "Bob verified footage",
       owner: BOB,
@@ -569,7 +569,7 @@ describe("the detection edit surface", () => {
   });
 
   it("keeps the match dialog open for remaining matched slots after citing one slot", async () => {
-    const bobFirst = standaloneSourceItem({
+    const bobFirst = sourceListItem({
       id: "s-bob-1",
       title: "Bob first clip",
       owner: BOB,
@@ -1019,7 +1019,7 @@ describe("editing a published geolocation", () => {
     apiFetch.mockImplementation((path: string) => {
       if (path === "/sources/s1") {
         return Promise.resolve({
-          ...standaloneSourceItem({ id: "s1" }),
+          ...sourceListItem({ id: "s1" }),
           can_edit: true,
           can_delete: false,
           cited_events: [],

@@ -5,38 +5,38 @@ import { createContext, useContext, type ReactNode } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import {
-  detectionsPath,
+  draftsPath,
   type PaginatedEventDetails,
 } from "@/lib/eventMeta";
 
-interface DetectionsValue {
+interface DraftsValue {
   /** Count of the signed-in user's drafts to review (`draft` events); 0 when logged out or none. */
   count: number;
   /** Re-fetch after a submit or reject so the sidebar dot and profile entry update. */
   refresh: () => void;
 }
 
-const DetectionsContext = createContext<DetectionsValue>({
+const DraftsContext = createContext<DraftsValue>({
   count: 0,
   refresh: () => {},
 });
 
-/** One shared fetch of "how many detections await me" for the sidebar dot and profile entry;
+/** One shared fetch of "how many drafts await me" for the sidebar dot and profile entry;
  * the endpoint is owner-scoped, so it always reflects the signed-in user. */
-export function DetectionsProvider({ children }: { children: ReactNode }) {
+export function DraftsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { data, refetch } = useApiResource<PaginatedEventDetails>(
-    user ? detectionsPath(1, 1) : null
+    user ? draftsPath(1, 1) : null
   );
   return (
-    <DetectionsContext.Provider
+    <DraftsContext.Provider
       value={{ count: data?.total ?? 0, refresh: refetch }}
     >
       {children}
-    </DetectionsContext.Provider>
+    </DraftsContext.Provider>
   );
 }
 
-export function useDetectionsCount(): DetectionsValue {
-  return useContext(DetectionsContext);
+export function useDraftsCount(): DraftsValue {
+  return useContext(DraftsContext);
 }
