@@ -5,7 +5,7 @@ import { Globe } from "lucide-react";
 
 import { displayLinkValue, resolveLinkHref } from "@/lib/users";
 import type { ExternalLinks } from "@/types";
-import { DiscordGlyph, GitHubGlyph, XGlyph } from "@/components/ui/BrandGlyphs";
+import { BlueskyGlyph, DiscordGlyph, GitHubGlyph, XGlyph } from "@/components/ui/BrandGlyphs";
 import { IconLink } from "@/components/ui/IconLink";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { FieldError } from "@/components/ui/ErrorNotice";
@@ -34,6 +34,13 @@ const LINK_PLATFORMS: {
     label: "X / Twitter",
     Icon: XGlyph,
     hint: "@handle or https://x.com/handle",
+    action: "link",
+  },
+  {
+    key: "bluesky",
+    label: "Bluesky",
+    Icon: BlueskyGlyph,
+    hint: "@handle.bsky.social or https://bsky.app/profile/handle",
     action: "link",
   },
   { key: "discord", label: "Discord", Icon: DiscordGlyph, hint: "username", action: "copy" },

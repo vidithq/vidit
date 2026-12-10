@@ -7,6 +7,7 @@ export const EVENT_ORIGIN_LABELS: Record<EventOrigin, string> = {
   manual: "Manual",
   x_bot: "X bot",
   x_archive: "X archive",
+  bluesky_bot: "Bluesky bot",
   azimut: "Azimut",
   osa: "OSA file",
 };

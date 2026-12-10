@@ -19,6 +19,13 @@ TWITTER_URL_HOST_RE = re.compile(r"^(?:www\.)?(?:x|twitter)\.com$", re.IGNORECAS
 TWITTER_STATUS_PATH_RE = re.compile(
     r"^/(?:\w+/status|i/web/status)/[0-9]{1,25}(?:/.*)?$", re.IGNORECASE
 )
+BLUESKY_HOST_RE = re.compile(r"^(?:www\.)?bsky\.app$", re.IGNORECASE)
+BLUESKY_ACTOR_RE = re.compile(
+    r"^(?:did:[a-z]+:[A-Za-z0-9._:%-]+|"
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$",
+    re.IGNORECASE,
+)
+BLUESKY_POST_PATH_RE = re.compile(r"^/profile/([^/]+)/post/([A-Za-z0-9._~-]{1,64})/?$")
 T_CO_HOST_RE = re.compile(r"^t\.co$", re.IGNORECASE)
 TELEGRAM_HOST_RE = re.compile(r"^(?:www\.)?t\.me$", re.IGNORECASE)
 TIKTOK_HOST_RE = re.compile(r"^(?:www\.|m\.)?tiktok\.com$", re.IGNORECASE)
@@ -179,10 +186,53 @@ def tiktok_short_url(url: str) -> str | None:
     return None
 
 
+def parse_bluesky_post_url(raw: str) -> tuple[str, str] | None:
+    """``(actor, rkey)`` when ``raw`` names a valid Bluesky post URL, else ``None``.
+
+    Accepts ``bsky.app/profile/<handle-or-did>/post/<rkey>`` over ``http(s)`` with no
+    credentials or port. Handles are lowercased; DIDs keep their exact spelling.
+    """
+    parts = _plain_web_url(raw.strip())
+    if parts is None or BLUESKY_HOST_RE.match(parts[0]) is None:
+        return None
+    match = BLUESKY_POST_PATH_RE.match(parts[1])
+    if match is None:
+        return None
+    actor, rkey = match.group(1), match.group(2)
+    if len(actor) > 255 or BLUESKY_ACTOR_RE.fullmatch(actor) is None:
+        return None
+    normalized_actor = actor if actor.startswith("did:") else actor.lower()
+    return normalized_actor, rkey
+
+
+def is_bluesky_post_url(raw: str) -> bool:
+    """Whether ``raw`` names a Bluesky post URL."""
+    return parse_bluesky_post_url(raw) is not None
+
+
+def canonical_bluesky_post_url(actor: str, rkey: str) -> str:
+    """The canonical web permalink for a Bluesky post."""
+    return f"https://bsky.app/profile/{actor}/post/{rkey}"
+
+
+def parse_at_uri(uri: str) -> tuple[str, str, str] | None:
+    """``(repo_did, collection, rkey)`` for an ``at://`` post URI, else ``None``."""
+    if not uri.startswith("at://"):
+        return None
+    parts = uri.removeprefix("at://").split("/")
+    if len(parts) != 3 or not all(parts):
+        return None
+    repo, collection, rkey = parts
+    if not repo.startswith("did:"):
+        return None
+    return repo, collection, rkey
+
+
 def is_importable_link(url: str) -> bool:
     """Whether a chaser of ``chase.chase_post`` reads ``url``."""
     return (
         x_status_id(url) is not None
+        or parse_bluesky_post_url(url) is not None
         or telegram_post_url(url) is not None
         or tiktok_post_id(url) is not None
         or tiktok_short_url(url) is not None
@@ -245,7 +295,7 @@ def normalise_tweet_url(raw: str) -> NormalisedTweetUrl:
     """
     status = _parse_x_status(raw)
     if status is None:
-        raise InvalidTweetUrl("Not a tweet URL")
+        raise InvalidTweetUrl("Not an X or Bluesky post URL")
     handle, tweet_id = status
     return NormalisedTweetUrl(tweet_id=tweet_id, handle=handle if handle is not None else NO_HANDLE)
 
@@ -270,6 +320,10 @@ def canonical_tweet_url(tweet_id: str, handle: str) -> str:
 # Allowlist of hosts the backend will fetch media from.
 TWITTER_MEDIA_HOSTS = frozenset({"pbs.twimg.com", "video.twimg.com"})
 
+# Bluesky image CDN and Bluesky-operated PDS blob endpoints.
+BLUESKY_MEDIA_HOSTS = frozenset({"cdn.bsky.app"})
+BLUESKY_PDS_BASE_HOSTS = frozenset({"bsky.network", "bsky.social"})
+
 # Telegram's CDN (apex plus ``cdnN`` shards) and ``telesco.pe``, matched by
 # dot-boundary suffix (:func:`host_matches`) so ``evil-cdn-telegram.org`` fails.
 TELEGRAM_MEDIA_BASE_HOSTS = frozenset({"cdn-telegram.org", "telesco.pe"})
@@ -281,9 +335,8 @@ TIKTOK_MEDIA_BASE_HOSTS = frozenset({"tiktokcdn.com", "tiktokcdn-eu.com", "tikto
 def is_trusted_media_url(url: str) -> bool:
     """The allowlist gate every remote media fetch passes first (SSRF guard).
 
-    Admits the X CDN (exact hosts) and the Telegram and TikTok CDNs
-    (dot-boundary suffix), ``https`` only. The syndication mapper, the Telegram
-    and TikTok embed readers and the archive chase all call this.
+    Admits the X CDN (exact hosts), Bluesky CDN and Bluesky PDS blob reads, and
+    the Telegram and TikTok CDNs (dot-boundary suffix), ``https`` only.
     """
     try:
         parsed = urlparse(url)
@@ -292,7 +345,11 @@ def is_trusted_media_url(url: str) -> bool:
     if parsed.scheme != "https":
         return False
     host = (parsed.hostname or "").lower()
-    if host in TWITTER_MEDIA_HOSTS:
+    if host in TWITTER_MEDIA_HOSTS or host in BLUESKY_MEDIA_HOSTS:
+        return True
+    if parsed.path == "/xrpc/com.atproto.sync.getBlob" and any(
+        host_matches(host, base) for base in BLUESKY_PDS_BASE_HOSTS
+    ):
         return True
     return any(
         host_matches(host, base) for base in TELEGRAM_MEDIA_BASE_HOSTS | TIKTOK_MEDIA_BASE_HOSTS

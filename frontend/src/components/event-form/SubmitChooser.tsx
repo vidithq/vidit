@@ -212,9 +212,9 @@ const IMPORT_PATHS = [
   {
     href: submitHref("xpost"),
     icon: IMPORT_GLYPH.paste,
-    title: "From an X post",
-    note: "You already posted it on X.",
-    needs: ["Post link", "Linked X account"],
+    title: "From a social post",
+    note: "You already posted it on X or Bluesky.",
+    needs: ["Post link", "Linked X or Bluesky account"],
     preview: XPOST_PREVIEW,
   },
 ];

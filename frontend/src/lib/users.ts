@@ -86,23 +86,20 @@ function asHttpUrl(value: string | null | undefined): string | null {
 
 /** Hosts whose URLs name a profile on the platform, canonical first (a parsed handle links
  *  to it); bare hosts only, the parser folds `www.`. */
-const SOCIAL_HOSTS: Record<"x" | "github", readonly string[]> = SOCIAL_PROFILE_HOSTS;
+const SOCIAL_HOSTS: Record<"x" | "bluesky" | "github", readonly string[]> = SOCIAL_PROFILE_HOSTS;
 
 /** Each platform's account-name rule. A value the platform would refuse neither links nor
  *  prints as a handle. */
-const SOCIAL_HANDLE_PATTERN: Record<"x" | "github", RegExp> = {
+const SOCIAL_HANDLE_PATTERN: Record<"x" | "bluesky" | "github", RegExp> = {
   x: new RegExp(SOCIAL_HANDLE_PATTERNS.x),
+  bluesky: new RegExp(SOCIAL_HANDLE_PATTERNS.bluesky),
   github: new RegExp(SOCIAL_HANDLE_PATTERNS.github),
 };
 
-/** The account a stored X or GitHub value names, or `{ handle: null }`; the href and the
- *  printed text both run off this parse. Two forms pass: a bare handle (`ana`, `@ana`), and a
- *  profile URL on the platform's own hosts with exactly one path segment. Compared on
- *  `hostname` (`x.com.evil.example` is foreign). Status URLs, product paths, queries and
- *  fragments carry more than an account; a URL segment is read literally (`/@ana` is not
- *  `ana`). */
+/** The account a stored X, Bluesky, or GitHub value names, or `{ handle: null }`; the href and
+ *  the printed text both run off this parse. */
 function parseSocialLink(
-  platform: "x" | "github",
+  platform: "x" | "bluesky" | "github",
   value: string
 ): { handle: string | null } {
   const trimmed = value.trim();
@@ -114,6 +111,15 @@ function parseSocialLink(
     if (!SOCIAL_HOSTS[platform].includes(host)) return { handle: null };
     if (parsed.search || parsed.hash) return { handle: null };
     const segments = parsed.pathname.split("/").filter(Boolean);
+    if (platform === "bluesky") {
+      if (segments.length !== 2 || segments[0].toLowerCase() !== "profile") {
+        return { handle: null };
+      }
+      const raw = segments[1].replace(/^@/, "");
+      return {
+        handle: SOCIAL_HANDLE_PATTERN.bluesky.test(raw) ? raw.toLowerCase() : null,
+      };
+    }
     if (segments.length !== 1) return { handle: null };
     return {
       handle: SOCIAL_HANDLE_PATTERN[platform].test(segments[0])
@@ -123,10 +129,11 @@ function parseSocialLink(
   }
 
   const handle = trimmed.replace(/^@/, "");
-  return { handle: SOCIAL_HANDLE_PATTERN[platform].test(handle) ? handle : null };
+  if (!SOCIAL_HANDLE_PATTERN[platform].test(handle)) return { handle: null };
+  return { handle: platform === "bluesky" ? handle.toLowerCase() : handle };
 }
 
-/** Resolve a link value to a clickable href, or `null`. X and GitHub build the canonical
+/** Resolve a link value to a clickable href, or `null`. X, Bluesky, and GitHub build the canonical
  *  profile URL from the account the value names (a foreign host resolves to nothing, so a
  *  brand mark never points at someone else's server). Website passes the `asHttpUrl` sniff
  *  (keeps `javascript:` out of the DOM). Discord has no profile URL. */
@@ -138,6 +145,10 @@ export function resolveLinkHref(
   const trimmed = value.trim();
   if (!trimmed) return null;
 
+  if (platform === "bluesky") {
+    const { handle } = parseSocialLink("bluesky", trimmed);
+    return handle ? `https://${SOCIAL_HOSTS.bluesky[0]}/profile/${handle}` : null;
+  }
   if (platform === "x" || platform === "github") {
     const { handle } = parseSocialLink(platform, trimmed);
     return handle ? `https://${SOCIAL_HOSTS[platform][0]}/${handle}` : null;
@@ -146,7 +157,7 @@ export function resolveLinkHref(
   return null;
 }
 
-/** The text to print for a link value (the href stays `resolveLinkHref`'s). X and GitHub
+/** The text to print for a link value (the href stays `resolveLinkHref`'s). X, Bluesky, and GitHub
  *  print the handle with `@`; Website drops the scheme and trailing slash; anything else
  *  prints as stored, since only its owner can vouch for it. */
 export function displayLinkValue(
@@ -156,7 +167,7 @@ export function displayLinkValue(
   const trimmed = value?.trim() ?? "";
   if (!trimmed) return "";
 
-  if (platform === "x" || platform === "github") {
+  if (platform === "x" || platform === "bluesky" || platform === "github") {
     const { handle } = parseSocialLink(platform, trimmed);
     return handle ? `@${handle}` : trimmed;
   }

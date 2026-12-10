@@ -36,6 +36,11 @@ class XHandleConflictError(CodedError):
     status_code = 409
 
 
+class BlueskyHandleConflictError(CodedError):
+    code = "bluesky_handle_conflict"
+    status_code = 409
+
+
 def get_live_by_username(db: Session, username: str) -> User | None:
     return db.query(User).filter(User.username == username, User.is_live).first()
 
@@ -56,6 +61,38 @@ def assert_x_handle_free(
 ) -> None:
     if is_x_handle_taken(db, x_handle, exclude_user_id=exclude_user_id):
         raise XHandleConflictError("x_handle is already linked to another account")
+
+
+def is_bluesky_handle_taken(
+    db: Session, bluesky_handle: str, *, exclude_user_id: uuid.UUID | None = None
+) -> bool:
+    analyst = db.query(User.id).filter(User.bluesky_handle == bluesky_handle)
+    if exclude_user_id is not None:
+        analyst = analyst.filter(User.id != exclude_user_id)
+    return analyst.first() is not None
+
+
+def assert_bluesky_handle_free(
+    db: Session, bluesky_handle: str, *, exclude_user_id: uuid.UUID | None = None
+) -> None:
+    if is_bluesky_handle_taken(db, bluesky_handle, exclude_user_id=exclude_user_id):
+        raise BlueskyHandleConflictError("bluesky_handle is already linked to another account")
+
+
+def is_bluesky_did_taken(
+    db: Session, bluesky_did: str, *, exclude_user_id: uuid.UUID | None = None
+) -> bool:
+    analyst = db.query(User.id).filter(User.bluesky_did == bluesky_did)
+    if exclude_user_id is not None:
+        analyst = analyst.filter(User.id != exclude_user_id)
+    return analyst.first() is not None
+
+
+def assert_bluesky_did_free(
+    db: Session, bluesky_did: str, *, exclude_user_id: uuid.UUID | None = None
+) -> None:
+    if is_bluesky_did_taken(db, bluesky_did, exclude_user_id=exclude_user_id):
+        raise BlueskyHandleConflictError("bluesky_did is already linked to another account")
 
 
 def apply_profile_update(owner: User, body: UserUpdate) -> None:

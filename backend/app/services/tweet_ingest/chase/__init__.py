@@ -13,7 +13,7 @@ from ..resolve import sole_candidate
 from ..retry import is_transient, retrying
 from ..syndication import USER_AGENT, fetch_syndication, http_get, source_post
 from ..urls import x_status_id
-from . import telegram, tiktok
+from . import bluesky, telegram, tiktok
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +70,7 @@ def chase_post(target: str, *, client: httpx.Client | None = None) -> ChaseResul
     """
     chasers = (
         lambda: _chase_x(target, client=client),
+        lambda: bluesky.chase(target, client=client),
         lambda: telegram.chase(
             target,
             read_page=lambda url: read_page(url, client=client),
@@ -132,10 +133,14 @@ def chase_thread(
             for record in records
         ]
     own_handle = records[0].handle.lower() if records else ""
-    if quoted_id is None and (chased.author or "").lower() == own_handle:
+    own_did = records[0].author_did if records else None
+    if quoted_id is None and (
+        (chased.author or "").lower() == own_handle
+        or (own_did is not None and chased.author_did == own_did)
+    ):
         # An own-post link that slipped the URL-level exclusion (the handle-less
-        # ``i/web/status`` form) is a cross-reference. A quote is exempt: quoting
-        # one's own post declares it as the source.
+        # ``i/web/status`` form or a renamed Bluesky handle) is a cross-reference.
+        # A quote is exempt: quoting one's own post declares it as the source.
         return records
     # A status goes in the quote slot (no record carries a quote here), any other post in
     # the linked slot.

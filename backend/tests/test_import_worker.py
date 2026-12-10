@@ -29,11 +29,17 @@ def _mentions(processed: int):
 def idle(monkeypatch):
     """Every collaborator of a pass finds no work; a test overrides the ones it exercises."""
     monkeypatch.setattr(worker.bot, "is_configured", lambda: False)
+    monkeypatch.setattr(worker.bluesky_bot, "is_configured", lambda: False)
     monkeypatch.setattr(worker, "reap_expired_uploads", lambda _db: 0)
     monkeypatch.setattr(worker, "reap_password_reset_tokens", lambda _db: {})
     monkeypatch.setattr(worker, "reap_pending_registrations", lambda _db: {})
     monkeypatch.setattr(worker, "drain_notification_emails", lambda _db: 0)
     monkeypatch.setattr(worker.bot, "drain_mentions", _mentions(0))
+    monkeypatch.setattr(
+        worker.bluesky_bot,
+        "drain_mentions",
+        lambda _db: worker.bluesky_bot.BlueskyBotRunOutcome(),
+    )
     monkeypatch.setattr(worker, "run_archive_jobs", lambda _db, **_kw: 0)
 
 
@@ -167,8 +173,8 @@ def test_the_loop_checks_the_catch_up_at_start_hourly_and_at_the_slot_only(idle,
     cadence = worker._Cadence(clock[0])
     # One pass every 5 seconds, as an idle worker runs, until 12:01.
     while clock[0] < datetime(2026, 11, 10, 12, 1, tzinfo=UTC):
-        reap, catch_up = cadence.due(clock[0])
-        worker._drain(reap=reap, catch_up=catch_up)
+        reap, catch_up, poll_bluesky = cadence.due(clock[0])
+        worker._drain(reap=reap, catch_up=catch_up, poll_bluesky=poll_bluesky)
         cadence.advance(clock[0])
         clock[0] += timedelta(seconds=5)
 
@@ -182,19 +188,21 @@ def test_the_cadence_reaps_hourly_and_checks_at_the_next_slot():
     start = datetime(2026, 11, 10, 9, 30, tzinfo=UTC)
     cadence = worker._Cadence(start)
 
-    def step(at: datetime) -> tuple[bool, bool]:
+    def step(at: datetime) -> tuple[bool, bool, bool]:
         due = cadence.due(at)
         cadence.advance(at)
         return due
 
-    assert step(start) == (True, True)
-    assert step(start + timedelta(minutes=59)) == (False, False)
-    assert step(start + timedelta(hours=1)) == (True, True)
-    assert step(start + timedelta(hours=2, minutes=1)) == (True, True)
+    assert step(start) == (True, True, True)
+    assert step(start + timedelta(seconds=10)) == (False, False, False)
+    assert step(start + timedelta(seconds=30)) == (False, False, True)
+    assert step(start + timedelta(minutes=59)) == (False, False, True)
+    assert step(start + timedelta(hours=1)) == (True, True, True)
+    assert step(start + timedelta(hours=2, minutes=1)) == (True, True, True)
     # 11:59 then 12:00: the slot fires off the hourly tick.
-    assert step(datetime(2026, 11, 10, 11, 59, tzinfo=UTC)) == (False, False)
-    assert step(datetime(2026, 11, 10, 12, 0, tzinfo=UTC)) == (False, True)
-    assert step(datetime(2026, 11, 10, 12, 0, 5, tzinfo=UTC)) == (False, False)
+    assert step(datetime(2026, 11, 10, 11, 59, tzinfo=UTC)) == (False, False, True)
+    assert step(datetime(2026, 11, 10, 12, 0, tzinfo=UTC)) == (False, True, True)
+    assert step(datetime(2026, 11, 10, 12, 0, 5, tzinfo=UTC)) == (False, False, False)
 
 
 def test_run_worker_once_reaps_forces_the_catch_up_and_drains_archives(idle, monkeypatch):
@@ -244,10 +252,10 @@ def test_run_worker_runs_archive_jobs_without_blocking_fast_queues(idle, monkeyp
 
 def test_run_worker_does_not_advance_cadence_when_drain_fails(monkeypatch, caplog):
     stop = threading.Event()
-    calls: list[tuple[bool, bool]] = []
+    calls: list[tuple[bool, bool, bool]] = []
 
-    def flaky_drain(*, reap: bool, catch_up: bool) -> int:
-        calls.append((reap, catch_up))
+    def flaky_drain(*, reap: bool, catch_up: bool, poll_bluesky: bool = False) -> int:
+        calls.append((reap, catch_up, poll_bluesky))
         if len(calls) == 1:
             raise RuntimeError("db outage")
         stop.set()
@@ -263,7 +271,7 @@ def test_run_worker_does_not_advance_cadence_when_drain_fails(monkeypatch, caplo
         worker.run_worker(once=False, stop=stop)
 
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
-    assert calls == [(True, True), (True, True)]
+    assert calls == [(True, True, True), (True, True, True)]
     assert len(errors) == 1
     assert errors[0].exc_info is not None
 

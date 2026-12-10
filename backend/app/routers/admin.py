@@ -62,6 +62,8 @@ def create_invite_code(
         actor_id=current_user.id,
         expires_in_days=body.expires_in_days,
         x_handle=body.x_handle,
+        bluesky_handle=body.bluesky_handle,
+        bluesky_did=body.bluesky_did,
     )
     return invite_codes_service.serialize_invite_code(db, invite)
 

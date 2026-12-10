@@ -4,7 +4,12 @@ from app.models.approval_request import ApprovalRequest
 from app.models.archive_import_job import ArchiveImportJob
 from app.models.assist_run import AssistRun
 from app.models.audit_log import AuditLog
-from app.models.bot_mention import BotCatchUpCursor, BotMention
+from app.models.bot_mention import (
+    BlueskyBotCursor,
+    BlueskyBotMention,
+    BotCatchUpCursor,
+    BotMention,
+)
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.conflict import Conflict, event_conflicts
 from app.models.content_report import ContentReport

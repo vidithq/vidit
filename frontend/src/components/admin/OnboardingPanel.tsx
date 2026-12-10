@@ -276,6 +276,7 @@ export function OnboardingPanel() {
 
   const [expiresInDays, setExpiresInDays] = useState<number | "">(14);
   const [xHandle, setXHandle] = useState("");
+  const [blueskyHandle, setBlueskyHandle] = useState("");
 
   // The mint's error and the loader's share the banner; a row's revoke or delete shows its refusal
   // in its dialog.
@@ -284,11 +285,13 @@ export function OnboardingPanel() {
       createInviteCode({
         expires_in_days: expiresInDays === "" ? null : expiresInDays,
         x_handle: xHandle.trim() === "" ? null : xHandle.trim(),
+        bluesky_handle: blueskyHandle.trim() === "" ? null : blueskyHandle.trim(),
       }),
     {
       fallback: "Failed to mint invite code",
       onSuccess: () => {
         setXHandle("");
+        setBlueskyHandle("");
         reload();
       },
     },
@@ -326,7 +329,7 @@ export function OnboardingPanel() {
 
       <form
         onSubmit={onCreate}
-        className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end"
+        className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-3 items-end"
       >
         <div>
           <label className={FORM_LABEL} htmlFor="expires">
@@ -349,7 +352,7 @@ export function OnboardingPanel() {
         </div>
         <div>
           <label className={FORM_LABEL} htmlFor="invite-x-handle">
-            X handle (optional, linked to the account at redemption)
+            X handle (optional)
           </label>
           <Input
             variant="compact"
@@ -358,6 +361,20 @@ export function OnboardingPanel() {
             placeholder="e.g. @osint_hawk"
             value={xHandle}
             onChange={(e) => setXHandle(e.target.value)}
+            className="mt-1"
+          />
+        </div>
+        <div>
+          <label className={FORM_LABEL} htmlFor="invite-bluesky-handle">
+            Bluesky handle (optional)
+          </label>
+          <Input
+            variant="compact"
+            id="invite-bluesky-handle"
+            type="text"
+            placeholder="e.g. analyst.bsky.social"
+            value={blueskyHandle}
+            onChange={(e) => setBlueskyHandle(e.target.value)}
             className="mt-1"
           />
         </div>
@@ -441,6 +458,8 @@ export function OnboardingPanel() {
             email: managed.email,
             is_admin: managed.is_admin,
             x_handle: managed.x_handle,
+            bluesky_handle: managed.bluesky_handle,
+            bluesky_did: managed.bluesky_did,
             is_invite_minting_enabled: managed.is_invite_minting_enabled,
             sponsor: managedCode?.sponsor ?? null,
             deleted_at: managed.deleted_at,

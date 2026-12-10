@@ -52,6 +52,8 @@ export const EVIDENCE_ROLES = [
 ] as const;
 export const GIF_CONTENT_TYPE = "image/gif";
 export const IMPORTABLE_LINK_PATTERNS = {
+  "bluesky_host": "^(?:www\\.)?bsky\\.app$",
+  "bluesky_post_path": "^/profile/([^/]+)/post/([A-Za-z0-9._~-]{1,64})/?$",
   "telegram_host": "^(?:www\\.)?t\\.me$",
   "telegram_post_path": "^/([A-Za-z0-9_]{1,64})/(\\d{1,19})$",
   "tiktok_host": "^(?:www\\.|m\\.)?tiktok\\.com$",
@@ -127,6 +129,7 @@ export const SNAPSHOT_PROVIDER_HOSTS = {
 export const SNAPSHOT_WAYBACK_REPLAY_PATTERN = "^/web/\\d{4,14}(?:[a-z]{2}_)?/(.+)$";
 export const SOCIAL_HANDLE_PATTERNS = {
   "x": "^[A-Za-z0-9_]{1,15}$",
+  "bluesky": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$",
   "github": "^[A-Za-z0-9-]{1,39}$"
 } as const;
 export const SOCIAL_PROFILE_HOSTS = {
@@ -134,6 +137,9 @@ export const SOCIAL_PROFILE_HOSTS = {
     "x.com",
     "twitter.com",
     "mobile.twitter.com"
+  ],
+  "bluesky": [
+    "bsky.app"
   ],
   "github": [
     "github.com"

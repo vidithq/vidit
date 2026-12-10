@@ -18,6 +18,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     x_handle: Mapped[str | None] = mapped_column(String(50), unique=True)
+    bluesky_handle: Mapped[str | None] = mapped_column(String(255), unique=True)
+    bluesky_did: Mapped[str | None] = mapped_column(String(255), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[CreatedAt]

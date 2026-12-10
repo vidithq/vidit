@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 # The hosts of one platform, canonical first. Bare hosts: ``normalised_host`` folds ``www.``.
 PLATFORM_HOSTS: dict[str, tuple[str, ...]] = {
     "x": ("x.com", "twitter.com", "mobile.twitter.com"),
+    "bluesky": ("bsky.app",),
     "youtube": ("youtube.com", "m.youtube.com", "youtu.be"),
     "telegram": ("t.me", "telegram.me"),
     "tiktok": ("tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"),

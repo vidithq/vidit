@@ -7,13 +7,14 @@ from typing import Any
 
 import httpx
 
+from .bluesky import fetch_bluesky_thread, post_view_to_record
 from .chase import chase_thread
-from .errors import TweetFetchFailed, TweetNotAccessible
+from .errors import InvalidTweetUrl, TweetFetchFailed, TweetNotAccessible
 from .extract import is_mentions_only, scan_coords
 from .records import SourcePost, TweetRecord, expand_shortlinks
 from .resolve import COORDS_MISSING, THREAD_TRUNCATED, Resolution, resolve_threads
 from .syndication import extract_media, extract_source_links, fetch_syndication, source_post
-from .urls import normalise_tweet_url
+from .urls import normalise_tweet_url, parse_bluesky_post_url
 
 
 def _quoted_status_id(body: dict[str, Any]) -> str | None:
@@ -187,3 +188,106 @@ def read_pasted_post(url: str, *, client: httpx.Client | None = None) -> TweetRe
     """The post a pasted URL names, read alone (raises ``InvalidTweetUrl``)."""
     normalised = normalise_tweet_url(url)
     return record_by_id(normalised.tweet_id, handle=normalised.handle, client=client)
+
+
+def _same_bluesky_author(a: TweetRecord, b: TweetRecord) -> bool:
+    if a.author_did is not None and b.author_did is not None:
+        return a.author_did == b.author_did
+    return a.handle.lower() == b.handle.lower()
+
+
+def _bluesky_parent_chain(
+    thread: dict[str, Any], *, post: TweetRecord, client: httpx.Client | None = None
+) -> list[TweetRecord]:
+    """Same-author parent records directly above ``post`` in a ``getPostThread`` response,
+    immediate parent first. Stops cleanly at missing, blocked, or other-author parents."""
+    parents: list[TweetRecord] = []
+    node = thread.get("parent")
+    while isinstance(node, dict) and isinstance(node.get("post"), dict):
+        parent_record = post_view_to_record(node["post"], client=client)
+        if not _same_bluesky_author(parent_record, post):
+            break
+        parents.append(parent_record)
+        node = node.get("parent")
+    return parents
+
+
+def _acquire_bluesky_with_parents(
+    post: TweetRecord,
+    parents: list[TweetRecord],
+    *,
+    client: httpx.Client | None = None,
+) -> AcquiredThread:
+    """Apply the shared one-hop / bare-tag climb rules over pre-fetched Bluesky parents."""
+    truncated = False
+    above: list[TweetRecord] = []
+    if _is_bare_tag(post):
+        climbed: list[TweetRecord] = []
+        current = post
+        anchored = False
+        remaining = _BARE_TAG_MAX_CLIMB
+        for parent in parents:
+            if remaining == 0:
+                break
+            remaining -= 1
+            climbed.append(parent)
+            current = parent
+            if _carries_coordinate(parent):
+                anchored = True
+                break
+        if anchored and not current.media and remaining > 0 and len(parents) > len(climbed):
+            above_coord = parents[len(climbed)]
+            if above_coord.media and not _carries_coordinate(above_coord):
+                climbed.append(above_coord)
+        if not anchored and remaining == 0 and current.in_reply_to_status_id is not None:
+            truncated = True
+        climbed.reverse()
+        above = climbed
+    elif parents:
+        above = [parents[0]]
+    records = chase_thread([*above, post], client=client)
+    return AcquiredThread(records=records, truncated=truncated)
+
+
+def read_pasted_bluesky_post(url: str, *, client: httpx.Client | None = None) -> TweetRecord:
+    """The Bluesky post a pasted URL names, read alone without parents."""
+    parsed = parse_bluesky_post_url(url)
+    if parsed is None:
+        raise InvalidTweetUrl("Not a Bluesky post URL")
+    actor, rkey = parsed
+    thread = fetch_bluesky_thread(actor, rkey, depth=0, parent_height=0, client=client)
+    return post_view_to_record(thread["post"], client=client)
+
+
+def acquire_bluesky_thread(
+    actor: str, rkey: str, *, client: httpx.Client | None = None
+) -> AcquiredThread:
+    """The Bluesky post ``actor``/``rkey`` plus the same author's posts above it, chased."""
+    thread = fetch_bluesky_thread(actor, rkey, depth=0, parent_height=4, client=client)
+    post = post_view_to_record(thread["post"], client=client)
+    parents = _bluesky_parent_chain(thread, post=post, client=client)
+    return _acquire_bluesky_with_parents(post, parents, client=client)
+
+
+def acquire_from_bluesky_post(
+    post: TweetRecord, *, client: httpx.Client | None = None
+) -> AcquiredThread:
+    """Acquire same-author parents (if ``post`` is a reply) and chase sources for ``post``."""
+    parents: list[TweetRecord] = []
+    truncated = False
+    if post.in_reply_to_status_id is not None:
+        try:
+            thread = fetch_bluesky_thread(
+                post.author_did or post.handle,
+                post.tweet_id,
+                depth=0,
+                parent_height=4,
+                client=client,
+            )
+            parents = _bluesky_parent_chain(thread, post=post, client=client)
+        except TweetFetchFailed:
+            truncated = True
+    acquired = _acquire_bluesky_with_parents(post, parents, client=client)
+    if truncated and not acquired.truncated:
+        return AcquiredThread(records=acquired.records, truncated=True)
+    return acquired

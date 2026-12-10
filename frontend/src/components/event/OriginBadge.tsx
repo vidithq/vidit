@@ -1,7 +1,7 @@
 import { FileJson } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { AzimutGlyph, XGlyph } from "@/components/ui/BrandGlyphs";
+import { AzimutGlyph, BlueskyGlyph, XGlyph } from "@/components/ui/BrandGlyphs";
 import { Pill } from "@/components/ui/Pill";
 import { EVENT_ORIGIN_LABELS } from "@/lib/eventMeta";
 import type { EventOrigin } from "@/types";
@@ -11,6 +11,8 @@ function originIcon(origin: EventOrigin | null): ReactNode {
     case "x_bot":
     case "x_archive":
       return <XGlyph size={11} />;
+    case "bluesky_bot":
+      return <BlueskyGlyph size={11} />;
     case "azimut":
       return <AzimutGlyph size={12} />;
     case "osa":
@@ -32,6 +34,12 @@ function originLabel(origin: EventOrigin): ReactNode {
       return (
         <>
           <span className="sr-only">X </span>Archive
+        </>
+      );
+    case "bluesky_bot":
+      return (
+        <>
+          <span className="sr-only">Bluesky </span>Bot
         </>
       );
     default:

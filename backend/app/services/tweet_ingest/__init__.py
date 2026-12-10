@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from .acquire import (
     AcquiredThread,
+    acquire_bluesky_thread,
+    acquire_from_bluesky_post,
     acquire_from_post,
     acquire_thread,
+    read_pasted_bluesky_post,
     read_pasted_post,
     record_by_id,
 )
@@ -47,7 +50,13 @@ from .resolve import (
     sole_refusal,
 )
 from .stitch import stitch
-from .urls import is_importable_link, is_trusted_media_url, normalise_tweet_url
+from .urls import (
+    is_bluesky_post_url,
+    is_importable_link,
+    is_trusted_media_url,
+    normalise_tweet_url,
+    parse_at_uri,
+)
 
 __all__ = [
     "COORDS_INVALID",
@@ -76,6 +85,8 @@ __all__ = [
     "TweetNotAccessible",
     "TweetRecord",
     "TweetUpstreamBusy",
+    "acquire_bluesky_thread",
+    "acquire_from_bluesky_post",
     "acquire_from_post",
     "acquire_thread",
     "archive_media_fetcher",
@@ -85,9 +96,12 @@ __all__ = [
     "derive_title",
     "download_cdn_media",
     "fetch_cdn_media",
+    "is_bluesky_post_url",
     "is_importable_link",
     "is_trusted_media_url",
     "normalise_tweet_url",
+    "parse_at_uri",
+    "read_pasted_bluesky_post",
     "read_pasted_post",
     "read_tweets",
     "record_by_id",

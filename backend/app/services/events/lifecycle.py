@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from geoalchemy2.shape import from_shape
@@ -69,6 +69,7 @@ class ImportProvenance:
     thread_tweet_ids: list[int]
     origin: EventOrigin
     post_at: datetime | None
+    thread_post_uris: list[str] = field(default_factory=list)
 
 
 def stamp_provenance(row: Event, provenance: ImportProvenance) -> None:
@@ -78,6 +79,7 @@ def stamp_provenance(row: Event, provenance: ImportProvenance) -> None:
         from_url=provenance.url,
         from_post_id=provenance.tweet_id,
         thread_post_ids=provenance.thread_tweet_ids or None,
+        thread_post_uris=provenance.thread_post_uris or None,
         post_at=provenance.post_at,
     )
 

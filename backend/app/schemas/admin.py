@@ -8,6 +8,10 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from app.schemas.user import AuthorRef
 
 _X_HANDLE_PATTERN = re.compile(r"^[a-z0-9_]{1,15}$")
+_BLUESKY_HANDLE_PATTERN = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+)
+_BLUESKY_DID_PATTERN = re.compile(r"^did:[a-z]+:[A-Za-z0-9._:%-]+$")
 
 
 def _normalize_x_handle(v: str) -> str:
@@ -17,8 +21,24 @@ def _normalize_x_handle(v: str) -> str:
     return cleaned
 
 
+def _normalize_bluesky_handle(v: str) -> str:
+    cleaned = v.strip().removeprefix("@").lower()
+    if len(cleaned) > 253 or not _BLUESKY_HANDLE_PATTERN.fullmatch(cleaned):
+        raise ValueError("Enter a valid Bluesky domain handle (for example analyst.bsky.social)")
+    return cleaned
+
+
+def _normalize_bluesky_did(v: str) -> str:
+    cleaned = v.strip()
+    if len(cleaned) > 255 or not _BLUESKY_DID_PATTERN.fullmatch(cleaned):
+        raise ValueError("Enter a valid AT Protocol DID (for example did:plc:...)")
+    return cleaned
+
+
 # Every ``x_handle`` intake: one leading ``@`` stripped, lowercased, then the alphabet enforced.
 XHandle = Annotated[str, AfterValidator(_normalize_x_handle)]
+BlueskyHandle = Annotated[str, AfterValidator(_normalize_bluesky_handle)]
+BlueskyDid = Annotated[str, AfterValidator(_normalize_bluesky_did)]
 
 
 InviteCodeStatus = Literal["active", "exhausted", "revoked", "expired"]
@@ -37,6 +57,8 @@ class AdminInviteCodeCreate(BaseModel):
 
     expires_in_days: int | None = Field(default=None, ge=1, le=365)
     x_handle: XHandle | None = None
+    bluesky_handle: BlueskyHandle | None = None
+    bluesky_did: BlueskyDid | None = None
 
 
 class AdminInviteRedeemerRead(BaseModel):
@@ -51,6 +73,8 @@ class AdminInviteRedeemerRead(BaseModel):
     email: str
     is_admin: bool
     x_handle: str | None
+    bluesky_handle: str | None = None
+    bluesky_did: str | None = None
     is_invite_minting_enabled: bool
     # ``done`` archive-import jobs only.
     archives_imported: int
@@ -82,8 +106,10 @@ class AdminInviteCodeRead(BaseModel):
     expires_at: datetime | None
     created_at: datetime
     status: InviteCodeStatus
-    # The X handle the code binds.
+    # The X and Bluesky handles the code binds.
     x_handle: str | None
+    bluesky_handle: str | None = None
+    bluesky_did: str | None = None
     # The analyst who minted the code from Settings; NULL for an admin-minted
     # code, and once that account is erased.
     sponsor: AuthorRef | None
@@ -106,6 +132,8 @@ class AdminUserRead(BaseModel):
     email: str
     is_admin: bool
     x_handle: str | None
+    bluesky_handle: str | None = None
+    bluesky_did: str | None = None
     is_invite_minting_enabled: bool
     # Who minted the code the account was created from (``User.sponsor``).
     sponsor: AuthorRef | None
@@ -241,13 +269,14 @@ class AdminPurgeDraftsResponse(BaseModel):
 class AdminUserUpdate(BaseModel):
     """Body for `PATCH /admin/users/{id}`: an omitted field keeps its value.
 
-    ``x_handle`` set to ``None`` clears the link; a value is normalized and must
-    match ``^[a-z0-9_]{1,15}$`` (else 422).
+    Setting ``x_handle`` or ``bluesky_handle`` to ``None`` clears the link.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     x_handle: XHandle | None = None
+    bluesky_handle: BlueskyHandle | None = None
+    bluesky_did: BlueskyDid | None = None
     invite_minting: bool | None = None
 
     @field_validator("invite_minting")
@@ -260,7 +289,7 @@ class AdminUserUpdate(BaseModel):
     @model_validator(mode="after")
     def _one_field_at_least(self) -> "AdminUserUpdate":
         if not self.model_fields_set:
-            raise ValueError("Send x_handle, invite_minting, or both")
+            raise ValueError("Send at least one field to update")
         return self
 
 

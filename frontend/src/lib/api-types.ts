@@ -994,11 +994,10 @@ export interface paths {
         put?: never;
         /**
          * Import From Tweet
-         * @description Import the caller's own X post as detections.
+         * @description Import the caller's own X or Bluesky post as detections.
          *
          *     One detection per coordinate, owned by the caller; a repeat paste overwrites the open
-         *     detection. Own posts only: the author must be the handle linked to the caller. Per-IP
-         *     30/minute bounds the shared syndication budget.
+         *     detection. Own posts only: the author must be the handle linked to the caller.
          */
         post: operations["import_from_tweet_api_v1_events_import_from_tweet_post"];
         delete?: never;
@@ -2580,6 +2579,10 @@ export interface components {
          *     `PATCH /admin/users/{id}`).
          */
         AdminInviteCodeCreate: {
+            /** Bluesky Did */
+            bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
             /** Expires In Days */
             expires_in_days?: number | null;
             /** X Handle */
@@ -2593,6 +2596,10 @@ export interface components {
          *     stops showing active the moment ``expires_at`` passes.
          */
         AdminInviteCodeRead: {
+            /** Bluesky Did */
+            bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
             /** Can Delete */
             can_delete: boolean;
             /** Can Revoke */
@@ -2633,6 +2640,10 @@ export interface components {
         AdminInviteRedeemerRead: {
             /** Archives Imported */
             archives_imported: number;
+            /** Bluesky Did */
+            bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
             /** Bot Detection Count */
             bot_detection_count: number;
             /** Deleted At */
@@ -2779,6 +2790,10 @@ export interface components {
          *     `x_handle` plus `email`, which `UserProfile` omits.
          */
         AdminUserRead: {
+            /** Bluesky Did */
+            bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -2817,10 +2832,13 @@ export interface components {
          * AdminUserUpdate
          * @description Body for `PATCH /admin/users/{id}`: an omitted field keeps its value.
          *
-         *     ``x_handle`` set to ``None`` clears the link; a value is normalized and must
-         *     match ``^[a-z0-9_]{1,15}$`` (else 422).
+         *     Setting ``x_handle`` or ``bluesky_handle`` to ``None`` clears the link.
          */
         AdminUserUpdate: {
+            /** Bluesky Did */
+            bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
             /** Invite Minting */
             invite_minting?: boolean | null;
             /** X Handle */
@@ -3862,7 +3880,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "assist_access_denied" | "assist_active_run_exists" | "assist_invalid_input" | "assist_not_configured" | "assist_provider_error" | "assist_quota_exceeded" | "assist_result_unavailable" | "assist_run_not_found" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_not_eligible" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "osa_archive_too_large" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "report_already_resolved" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_already_owned" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "assist_access_denied" | "assist_active_run_exists" | "assist_invalid_input" | "assist_not_configured" | "assist_provider_error" | "assist_quota_exceeded" | "assist_result_unavailable" | "assist_run_not_found" | "bluesky_handle_conflict" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_not_eligible" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "osa_archive_too_large" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "report_already_resolved" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_already_owned" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseKeptSourceRead
          * @description One source kept on event close, with the visible reasons it stays.
@@ -4080,7 +4098,7 @@ export interface components {
              * Origin
              * @enum {string}
              */
-            origin: "manual" | "x_bot" | "x_archive" | "azimut" | "osa";
+            origin: "manual" | "x_bot" | "x_archive" | "bluesky_bot" | "azimut" | "osa";
             /** Origin Url */
             origin_url: string | null;
             owner: components["schemas"]["AuthorRef"];
@@ -4337,6 +4355,8 @@ export interface components {
          *     http(s) URL; anything else raises.
          */
         ExternalLinks: {
+            /** Bluesky */
+            bluesky?: string | null;
             /** Discord */
             discord?: string | null;
             /** Github */
@@ -4351,6 +4371,8 @@ export interface components {
          * @description Read shape of external profile links stored in ``external_links`` JSONB.
          */
         ExternalLinksRead: {
+            /** Bluesky */
+            bluesky?: string | null;
             /** Discord */
             discord?: string | null;
             /** Github */
@@ -6409,6 +6431,10 @@ export interface components {
             avatar_url: string | null;
             /** Bio */
             bio: string | null;
+            /** Bluesky Did */
+            bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
             /**
              * Created At
              * Format: date-time

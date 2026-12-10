@@ -27,10 +27,12 @@ from .records import (
     expand_shortlinks,
 )
 from .urls import (
+    BLUESKY_HOST_RE,
     TWITTER_URL_HOST_RE,
     canonical_tweet_url,
     context_host,
     hostname,
+    parse_bluesky_post_url,
     telegram_post_url,
     x_status_handle,
     x_status_id,
@@ -68,22 +70,37 @@ WARNING_MESSAGES: dict[str, str] = {
 REFUSAL_MESSAGES: dict[str, str] = {
     COORDS_MISSING: "No coordinate in the post",
     COORDS_INVALID: "The coordinate is out of range (latitude ±90, longitude ±180)",
-    POST_UNREADABLE: "Post not readable on X (age-restricted, withheld or gone)",
+    POST_UNREADABLE: "Post not readable (age-restricted, withheld or gone)",
     THREAD_TRUNCATED: "Could not read the whole thread. Try again from the coordinate post",
 }
 
 
-def _is_own_status_link(url: str, owner_handle: str) -> bool:
-    """Whether ``url`` is a status link to ``owner_handle``'s own post (a
+def _is_own_status_link(url: str, owner_handle: str, owner_did: str | None = None) -> bool:
+    """Whether ``url`` is a post link to ``owner_handle``'s own post (a
     cross-reference, never a source)."""
     handle = x_status_handle(url)
-    return handle is not None and handle.lower() == owner_handle.lower()
+    if handle is not None and handle.lower() == owner_handle.lower():
+        return True
+    bsky = parse_bluesky_post_url(url)
+    if bsky is not None:
+        actor = bsky[0]
+        if actor.lower() == owner_handle.lower():
+            return True
+        if owner_did is not None and actor == owner_did:
+            return True
+    return False
 
 
 def _is_non_status_x_link(url: str) -> bool:
     """Whether ``url`` points at X without naming a status (profile, search,
     hashtag). X footage lives only at a status."""
     return TWITTER_URL_HOST_RE.match(hostname(url)) is not None and x_status_id(url) is None
+
+
+def _is_non_status_bluesky_link(url: str) -> bool:
+    """Whether ``url`` points at Bluesky without naming a post (profile, feed,
+    hashtag). Bluesky footage lives only at a post."""
+    return BLUESKY_HOST_RE.match(hostname(url)) is not None and parse_bluesky_post_url(url) is None
 
 
 _GOOGLE_HOST_RE = re.compile(r"^(?:www\.|maps\.)?google\.[a-z0-9.\-]+$", re.IGNORECASE)
@@ -136,6 +153,9 @@ def link_identity(url: str) -> str:
     status_id = x_status_id(url)
     if status_id is not None:
         return f"x:{status_id}"
+    bsky = parse_bluesky_post_url(url)
+    if bsky is not None:
+        return f"bsky:{bsky[0].lower()}/{bsky[1]}"
     tg = telegram_post_url(url)
     if tg is not None:
         return tg.removeprefix("https://").lower()
@@ -145,7 +165,9 @@ def link_identity(url: str) -> str:
     return f"{base}?{query}" if query else base
 
 
-def source_candidates(urls: Iterable[str], *, owner_handle: str) -> list[str]:
+def source_candidates(
+    urls: Iterable[str], *, owner_handle: str, owner_did: str | None = None
+) -> list[str]:
     """The footage candidate URLs among ``urls``, in order, deduplicated on :func:`link_identity`.
 
     A candidate is the link as written; what may be fetched is the chase's business.
@@ -153,7 +175,11 @@ def source_candidates(urls: Iterable[str], *, owner_handle: str) -> list[str]:
     candidates: list[str] = []
     seen: set[str] = set()
     for url in urls:
-        if _is_own_status_link(url, owner_handle) or _is_non_status_x_link(url):
+        if (
+            _is_own_status_link(url, owner_handle, owner_did)
+            or _is_non_status_x_link(url)
+            or _is_non_status_bluesky_link(url)
+        ):
             continue
         if _is_coordinate_link(url) or context_host(url) is not None:
             continue
@@ -214,7 +240,11 @@ def thread_candidates(thread: list[TweetRecord]) -> list[str]:
 
     X also writes the quoted permalink into the links; both collapse on :func:`link_identity`.
     """
-    return source_candidates(_thread_links(thread), owner_handle=thread[0].handle if thread else "")
+    return source_candidates(
+        _thread_links(thread),
+        owner_handle=thread[0].handle if thread else "",
+        owner_did=thread[0].author_did if thread else None,
+    )
 
 
 def sole_candidate(thread: list[TweetRecord]) -> str | None:
@@ -254,7 +284,11 @@ def resolve_secondary_sources(
     """
     primary = link_identity(source_url) if source_url else None
     links = _thread_links(thread)
-    candidates = source_candidates(links, owner_handle=thread[0].handle if thread else "")
+    candidates = source_candidates(
+        links,
+        owner_handle=thread[0].handle if thread else "",
+        owner_did=thread[0].author_did if thread else None,
+    )
     urls = [
         candidate for candidate in candidates if link_identity(candidate) != primary
     ] + context_links(links)
@@ -368,6 +402,7 @@ class Detection:
     # tweet's date.
     source_posted_at: datetime | None
     detected_post_at: datetime | None
+    thread_post_uris: tuple[str, ...] = ()
     secondary_sources: list[LinkSource] = field(default_factory=list)
     source_media: list[ParsedMedia] = field(default_factory=list)
     proof_media: list[ParsedMedia] = field(default_factory=list)
@@ -452,6 +487,8 @@ def _thread_detections(thread: list[TweetRecord]) -> tuple[list[Detection], str 
         expand_shortlinks(record.text, record.external_sources) for record in posts if record.text
     )
     own_text = strip_bot_tag(joined, settings.x_bot_handle)
+    if settings.bluesky_bot_handle:
+        own_text = strip_bot_tag(own_text, settings.bluesky_bot_handle)
     # A coordinate solely in a third party's quoted post is that party's geolocation.
     scan = scan_coords(own_text)
     if not scan.coords and scan.out_of_bounds:
@@ -464,13 +501,14 @@ def _thread_detections(thread: list[TweetRecord]) -> tuple[list[Detection], str 
     title = derive_title(own_text)
     proof_text = clean_proof_text(own_text)
     occurred_date = _event_date(head.created_at, detected_post_at)
-    detected_from_url = canonical_tweet_url(head.tweet_id, head.handle)
+    detected_from_url = head.permalink or canonical_tweet_url(head.tweet_id, head.handle)
     # Retweets already dropped: what the write path recognises a re-import by.
     thread_tweet_ids = tuple(
         tweet_id
         for tweet_id in (_tweet_id(post.tweet_id) for post in posts)
         if tweet_id is not None
     )
+    thread_post_uris = tuple(post.post_uri for post in posts if post.post_uri)
     secondary_sources = resolve_secondary_sources(posts, source_url)
     warnings = _warnings_for(scan.coords, source_url, secondary_sources)
     source_fetch_failed = any(post.chase_outcome == "transient_failure" for post in posts)
@@ -484,6 +522,7 @@ def _thread_detections(thread: list[TweetRecord]) -> tuple[list[Detection], str 
                 detected_from_post_id=_tweet_id(head.tweet_id),
                 detected_from_url=detected_from_url,
                 thread_tweet_ids=thread_tweet_ids,
+                thread_post_uris=thread_post_uris,
                 occurred_date=occurred_date,
                 source_posted_at=source_posted_at,
                 detected_post_at=detected_post_at,

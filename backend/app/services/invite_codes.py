@@ -16,16 +16,21 @@ from app.models.audit_log import (
     ACTION_INVITE_DELETED,
     ACTION_INVITE_REVOKED,
 )
-from app.models.bot_mention import BotMention
+from app.models.bot_mention import BlueskyBotMention, BotMention
 from app.models.event import STATUS_DRAFT, STATUS_GEOLOCATED, Event
 from app.models.invite_code import InviteCode
 from app.models.user import User
 from app.schemas.admin import AdminInviteCodeRead, AdminInviteRedeemerRead, InviteCodeStatus
 from app.schemas.user import AuthorRef
 from app.services.audit import log_admin_event
+from app.services.bluesky_api import resolve_handle_best_effort
 from app.services.pagination import keyset_before
 from app.services.row_locks import lock_row
-from app.services.users import assert_x_handle_free
+from app.services.users import (
+    assert_bluesky_did_free,
+    assert_bluesky_handle_free,
+    assert_x_handle_free,
+)
 
 
 class InviteCodeUsedError(CodedError):
@@ -93,6 +98,10 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
         return {}
     ids = [u.id for u in users]
     handles = [u.x_handle.lower() for u in users if u.x_handle]
+    bsky_dids = [u.bluesky_did for u in users if u.bluesky_did]
+    bsky_handles = [
+        u.bluesky_handle.lower() for u in users if u.bluesky_handle and not u.bluesky_did
+    ]
 
     archives: dict[uuid.UUID, int] = {
         owner_id: count
@@ -112,6 +121,34 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
             .all()
         )
         if handles
+        else {}
+    )
+    bsky_by_did: dict[str, int] = (
+        {
+            did: count
+            for did, count in db.query(
+                BlueskyBotMention.author_did,
+                func.coalesce(func.sum(BlueskyBotMention.created_event_count), 0),
+            )
+            .filter(BlueskyBotMention.author_did.in_(bsky_dids))
+            .group_by(BlueskyBotMention.author_did)
+            .all()
+        }
+        if bsky_dids
+        else {}
+    )
+    bsky_by_handle: dict[str, int] = (
+        {
+            handle: count
+            for handle, count in db.query(
+                func.lower(BlueskyBotMention.author_handle),
+                func.coalesce(func.sum(BlueskyBotMention.created_event_count), 0),
+            )
+            .filter(func.lower(BlueskyBotMention.author_handle).in_(bsky_handles))
+            .group_by(func.lower(BlueskyBotMention.author_handle))
+            .all()
+        }
+        if bsky_handles
         else {}
     )
     event_rows = (
@@ -135,9 +172,20 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
             email=u.email,
             is_admin=u.is_admin,
             x_handle=u.x_handle,
+            bluesky_handle=u.bluesky_handle,
+            bluesky_did=u.bluesky_did,
             is_invite_minting_enabled=u.is_invite_minting_enabled,
             archives_imported=archives.get(u.id, 0),
-            bot_detection_count=bot_by_handle.get(u.x_handle.lower(), 0) if u.x_handle else 0,
+            bot_detection_count=(
+                (bot_by_handle.get(u.x_handle.lower(), 0) if u.x_handle else 0)
+                + (
+                    bsky_by_did.get(u.bluesky_did, 0)
+                    if u.bluesky_did
+                    else (
+                        bsky_by_handle.get(u.bluesky_handle.lower(), 0) if u.bluesky_handle else 0
+                    )
+                )
+            ),
             draft_count=by_status.get((u.id, STATUS_DRAFT), 0),
             geolocated_count=by_status.get((u.id, STATUS_GEOLOCATED), 0),
             last_seen_at=u.last_seen_at,
@@ -162,6 +210,8 @@ def serialize_invite_codes(db: Session, invites: list[InviteCode]) -> list[Admin
                 redeemer=redeemers.get(invite.used_by_id) if invite.used_by_id else None,
                 used_at=invite.used_at,
                 x_handle=invite.x_handle,
+                bluesky_handle=invite.bluesky_handle,
+                bluesky_did=invite.bluesky_did,
                 sponsor=(
                     AuthorRef.model_validate(invite.created_by_user)
                     if invite.created_by_user is not None
@@ -184,6 +234,8 @@ def mint_invite_code(
     actor_id: uuid.UUID,
     action: str,
     x_handle: str | None,
+    bluesky_handle: str | None = None,
+    bluesky_did: str | None = None,
     expires_at: datetime | None = None,
     created_by_id: uuid.UUID | None = None,
 ) -> InviteCode:
@@ -192,6 +244,8 @@ def mint_invite_code(
         code=generate_invite_code(),
         expires_at=expires_at,
         x_handle=x_handle,
+        bluesky_handle=bluesky_handle,
+        bluesky_did=bluesky_did,
         created_by_id=created_by_id,
     )
     db.add(invite)
@@ -199,6 +253,10 @@ def mint_invite_code(
     target = {"invite_code_id": str(invite.id)}
     if x_handle is not None:
         target["x_handle"] = x_handle
+    if bluesky_handle is not None:
+        target["bluesky_handle"] = bluesky_handle
+    if bluesky_did is not None:
+        target["bluesky_did"] = bluesky_did
     log_admin_event(db, actor_id=actor_id, action=action, target=target)
     db.commit()
     return invite
@@ -210,14 +268,25 @@ def create_invite_code(
     actor_id: uuid.UUID,
     expires_in_days: int | None,
     x_handle: str | None = None,
+    bluesky_handle: str | None = None,
+    bluesky_did: str | None = None,
 ) -> InviteCode:
     if x_handle is not None:
         assert_x_handle_free(db, x_handle)
+    resolved_did = bluesky_did
+    if bluesky_handle is not None:
+        assert_bluesky_handle_free(db, bluesky_handle)
+        if resolved_did is None:
+            resolved_did = resolve_handle_best_effort(bluesky_handle)
+    if resolved_did is not None:
+        assert_bluesky_did_free(db, resolved_did)
     return mint_invite_code(
         db,
         actor_id=actor_id,
         action=ACTION_INVITE_CREATED,
         x_handle=x_handle,
+        bluesky_handle=bluesky_handle,
+        bluesky_did=resolved_did,
         expires_at=(
             datetime.now(UTC) + timedelta(days=expires_in_days) if expires_in_days else None
         ),

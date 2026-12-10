@@ -566,7 +566,7 @@ def test_tombstoned_tagged_post_earns_a_reply_not_an_error(db, linked_owner, cap
     (payload,) = posted
     assert payload["text"] == (
         "❌ Nothing saved\n"
-        "⚠ Post not readable on X (age-restricted, withheld or gone)\n"
+        "⚠ Post not readable (age-restricted, withheld or gone)\n"
         "Guide in bio (m00017)"
     )
     ledger = _ledger(db, TOMBSTONE_ID)
