@@ -15,10 +15,9 @@ import { PropertyRow } from "./PropertyRow";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { PropertyName, ToggleRow } from "@/components/ui/ToggleRow";
 import { META_LINE } from "@/components/ui/styles";
-import { accountKey, analystAccount } from "@/lib/accounts";
 import { cn } from "@/lib/cn";
 import { countLabel } from "@/lib/format";
-import { accountItem } from "@/components/items";
+import { analystItem } from "@/components/items";
 import { suggestApprovers, suggestAuthors } from "@/lib/search";
 import { USERNAME_RE } from "@/lib/users";
 import { TimelineScrubber } from "./TimelineScrubber";
@@ -141,13 +140,12 @@ function DimensionLine({
       />
     );
   }
-  const author = control.field === "author";
+  const field = control.field;
   // The server's author filters are exact, so a typed fragment becomes a name through the list;
   // a draft the gate refuses is not committed, instead of a 422.
   const commit = (typed: string) => {
     if (!USERNAME_RE.test(typed)) return;
-    if (author) onPatch({ author: typed });
-    else onPatch({ approvedBy: analystAccount({ username: typed }) });
+    onPatch({ [field]: typed });
   };
   return (
     <PropertyRow
@@ -156,14 +154,11 @@ function DimensionLine({
       values={values}
       field={
         <ItemSearch
-          search={author ? suggestAuthors : suggestApprovers}
+          search={field === "author" ? suggestAuthors : suggestApprovers}
           minChars={2}
-          toItem={accountItem}
-          rowKey={accountKey}
-          onPick={(account) => {
-            if (account.kind === "analyst" && author) onPatch({ author: account.username });
-            else if (!author) onPatch({ approvedBy: account });
-          }}
+          toItem={analystItem}
+          rowKey={(analyst) => analyst.username}
+          onPick={(analyst) => onPatch({ [field]: analyst.username })}
           onSubmitText={commit}
           placeholder="Search"
           aria-label={name}

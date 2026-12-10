@@ -1,4 +1,3 @@
-import type { Account } from "@/lib/accounts";
 import {
   DATE_DIMENSIONS,
   DATE_KEYS,
@@ -119,8 +118,8 @@ export function eventFilterFields(
   const author = f.author?.trim();
   if (author && USERNAME_RE.test(author)) fields[DIMENSIONS.author.param] = author;
   if (f.approved) fields[DIMENSIONS.approved.param] = true;
-  const by = f.approvedBy;
-  if (by) fields[DIMENSIONS.approvedBy.param] = by.username;
+  const approvedBy = f.approvedBy?.trim();
+  if (approvedBy && USERNAME_RE.test(approvedBy)) fields[DIMENSIONS.approvedBy.param] = approvedBy;
   for (const key of DATE_KEYS) {
     const { from, to, params } = DATE_DIMENSIONS[key];
     if (f[from]) fields[params[0]] = f[from];
@@ -143,10 +142,7 @@ export function readEventFilterParams(params: {
   getAll(name: string): string[];
 }): Required<EventFilterParams> {
   const author = params.get(DIMENSIONS.author.param) ?? "";
-  const username = params.get(DIMENSIONS.approvedBy.param) ?? "";
-  const approvedBy: Account | null = USERNAME_RE.test(username)
-    ? { kind: "analyst", username }
-    : null;
+  const approvedBy = params.get(DIMENSIONS.approvedBy.param) ?? "";
   const date = (name: string) => params.get(name) ?? "";
   const lists = Object.fromEntries(
     LIST_DIMENSIONS.map(({ field, param }) => [field, params.getAll(param)]),
@@ -155,7 +151,7 @@ export function readEventFilterParams(params: {
     ...lists,
     author: USERNAME_RE.test(author) ? author : "",
     approved: params.get(DIMENSIONS.approved.param) === "true",
-    approvedBy,
+    approvedBy: USERNAME_RE.test(approvedBy) ? approvedBy : "",
     eventFrom: date(DATE_DIMENSIONS.eventDate.params[0]),
     eventTo: date(DATE_DIMENSIONS.eventDate.params[1]),
     addedFrom: date(DATE_DIMENSIONS.added.params[0]),
@@ -166,13 +162,18 @@ export function readEventFilterParams(params: {
 // Per group: the picker shows a short list, the rest is a longer query away.
 const APPROVER_SUGGESTIONS = 5;
 
+/** An analyst suggestion for typeahead pickers (username plus optional avatar). */
+export interface AnalystRef {
+  username: string;
+  avatar_url?: string | null;
+}
+
 /** Analysts for the Approved by filter, through the `user` type of `GET /search`. */
-export async function suggestApprovers(q: string): Promise<Account[]> {
+export async function suggestApprovers(q: string): Promise<AnalystRef[]> {
   const trimmed = q.trim();
   if (!trimmed) return [];
   const users = await search({ q: trimmed, types: ["user"], limit: APPROVER_SUGGESTIONS });
-  return hitsOf(users.hits, "user").map((u): Account => ({
-    kind: "analyst",
+  return hitsOf(users.hits, "user").map((u) => ({
     username: u.username,
     avatar_url: u.avatar_url,
   }));
@@ -204,22 +205,18 @@ export function profileSearchHref(
 /** Username typeahead for the exact-match author filter and the co-geolocator invite:
  *  `GET /search/authors` (prefix matches first). A query the `?author=` gate refuses suggests
  *  nothing instead of a 422. */
-export async function suggestAuthors(q: string): Promise<Account[]> {
+export async function suggestAuthors(q: string): Promise<AnalystRef[]> {
   const trimmed = q.trim();
   if (!USERNAME_RE.test(trimmed)) return [];
   const params = new URLSearchParams({ q: trimmed });
   const res = await apiFetch<components["schemas"]["AuthorSuggestions"]>(`/search/authors?${params.toString()}`);
-  return res.authors.map((username) => ({ kind: "analyst", username }));
+  return res.authors.map((username) => ({ username }));
 }
 
 /** The analyst a query names exactly, among a response's hits: a username
  *  (case and a leading `@` ignored). */
-export function exactProfile(
-  q: string,
-  hits: SearchHit[],
-): { kind: "analyst"; hit: SearchUserHit } | null {
+export function exactProfile(q: string, hits: SearchHit[]): SearchUserHit | null {
   const named = q.trim().replace(/^@/, "").toLowerCase();
   if (!named) return null;
-  const analyst = hitsOf(hits, "user").find((u) => u.username.toLowerCase() === named);
-  return analyst ? { kind: "analyst", hit: analyst } : null;
+  return hitsOf(hits, "user").find((u) => u.username.toLowerCase() === named) ?? null;
 }

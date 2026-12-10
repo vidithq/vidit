@@ -103,7 +103,7 @@ export function ProfileIdentity({ profile }: { profile: PublicProfile }) {
 
 /** The bio, the metadata segments joined by middots, and any linked accounts: the identity block
  * of an analyst's profile. */
-export function IdentityLines({
+function IdentityLines({
   bio: rawBio,
   segments,
   links,

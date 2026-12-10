@@ -28,19 +28,6 @@ interface EditableProfile {
   external_links: ExternalLinks;
 }
 
-/** The three writes a save runs. The avatar calls resolve to the saved row. */
-interface ProfileSaveCalls {
-  update: (body: UserProfileUpdate) => Promise<unknown>;
-  uploadAvatar: (file: File) => Promise<{ avatar_url?: string | null }>;
-  deleteAvatar: () => Promise<{ avatar_url?: string | null }>;
-}
-
-const OWN_PROFILE_CALLS: ProfileSaveCalls = {
-  update: updateMyProfile,
-  uploadAvatar: uploadMyAvatar,
-  deleteAvatar: deleteMyAvatar,
-};
-
 interface UseProfileEditArgs {
   /** Route param: leaving for another profile exits edit mode. */
   username: string;
@@ -49,8 +36,6 @@ interface UseProfileEditArgs {
   refreshAuth?: () => Promise<void>;
   /** Re-fetch the profile so view mode reflects the saved values. */
   refetchProfile: () => void;
-  /** Where a save writes; your own account when omitted. */
-  calls?: ProfileSaveCalls;
 }
 
 /** What the profile-picture surfaces render now: one derivation for the header title and the
@@ -98,7 +83,6 @@ export function useProfileEdit({
   profile,
   refreshAuth,
   refetchProfile,
-  calls = OWN_PROFILE_CALLS,
 }: UseProfileEditArgs): ProfileEditState {
   const [editing, setEditing] = useState(false);
   const [draftBio, setDraftBio] = useState("");
@@ -147,7 +131,7 @@ export function useProfileEdit({
     async () => {
       // Backend wholesale-replaces `external_links`: send every platform (null for empty) so cleared
       // ones aren't left stale in JSONB.
-      await calls.update({
+      await updateMyProfile({
         bio: draftBio,
         external_links: {
           ...Object.fromEntries(LINK_KEYS.map((key) => [key, draftLinks[key] ?? null])),
@@ -156,10 +140,10 @@ export function useProfileEdit({
       // After the PATCH so a rejected bio doesn't leave a stored image the profile never adopted.
       // Removing is a call only when something is stored.
       if (draftAvatarFile) {
-        return (await calls.uploadAvatar(draftAvatarFile)).avatar_url ?? null;
+        return (await uploadMyAvatar(draftAvatarFile)).avatar_url ?? null;
       }
       if (removeAvatar && profile?.avatar_url) {
-        return (await calls.deleteAvatar()).avatar_url ?? null;
+        return (await deleteMyAvatar()).avatar_url ?? null;
       }
       return undefined;
     },

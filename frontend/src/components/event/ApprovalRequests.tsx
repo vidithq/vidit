@@ -17,14 +17,9 @@ import {
   type ApprovalRequestTarget,
   type ApprovalRequestTargets,
 } from "@/lib/approvalRequests";
-import {
-  accountKey,
-  accountName,
-  analystAccount,
-  type Account,
-} from "@/lib/accounts";
+import type { AnalystRef } from "@/lib/search";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { accountItem } from "@/components/items";
+import { analystItem } from "@/components/items";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -51,14 +46,10 @@ function RequestRow({ request }: { request: ApprovalRequest }) {
 
 const TARGET_FIELD_ID = "approval-request-target";
 
-function targetOf(account: Account): ApprovalRequestTarget {
-  return { username: account.username };
-}
-
 function searchTargets(eventId: string, query: string) {
   return apiFetch<ApprovalRequestTargets>(approvalRequestTargetsPath(eventId, query)).then(
     (targets) => ({
-      rows: targets.analysts.map(analystAccount),
+      rows: targets.analysts,
       note: targets.refusal,
     }),
   );
@@ -165,7 +156,7 @@ export function RequestApprovalPanel({
   requests: ApprovalRequests;
   onDone: () => void;
 }) {
-  const [selected, setSelected] = useState<Account | null>(null);
+  const [selected, setSelected] = useState<AnalystRef | null>(null);
   const { refetch } = requests;
   const send = useMutation((target: ApprovalRequestTarget) => requestApproval(eventId, target), {
     fallback: "Failed to send the approval request",
@@ -198,8 +189,8 @@ export function RequestApprovalPanel({
           id={TARGET_FIELD_ID}
           search={(query) => searchTargets(eventId, query)}
           browse={() => searchTargets(eventId, "")}
-          toItem={accountItem}
-          rowKey={accountKey}
+          toItem={analystItem}
+          rowKey={(analyst) => analyst.username}
           selected={selected}
           onPick={setSelected}
           onClear={() => {
@@ -217,12 +208,12 @@ export function RequestApprovalPanel({
           action="askApproval"
           variant="primary"
           disabled={!selected || send.loading}
-          onClick={() => selected && void send.run(targetOf(selected))}
+          onClick={() => selected && void send.run({ username: selected.username })}
         >
           {send.loading
             ? "Sending…"
             : selected
-              ? `Ask ${accountName(selected)}`
+              ? `Ask ${selected.username}`
               : "Ask for approval"}
         </Button>
       </div>

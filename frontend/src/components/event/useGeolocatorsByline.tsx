@@ -18,15 +18,9 @@ import {
   type GeolocatorInvite,
 } from "@/lib/geolocatorCredit";
 import { profileHref } from "@/lib/routes";
-import { suggestAuthors } from "@/lib/search";
-import {
-  accountKey,
-  accountName,
-  analystAccount,
-  type Account,
-} from "@/lib/accounts";
+import { suggestAuthors, type AnalystRef } from "@/lib/search";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { accountItem } from "@/components/items";
+import { analystItem } from "@/components/items";
 import { AuthorByline, BYLINE_GAP } from "@/components/ui/AuthorByline";
 import { cn } from "@/lib/cn";
 import { AvatarStack, type AvatarStackItem } from "@/components/ui/AvatarStack";
@@ -34,8 +28,6 @@ import { Popover } from "@/components/ui/Popover";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
 const ADD_LABEL = "Invite a geolocator";
-
-type Person = { username: string; avatar_url?: string | null };
 
 /** Why `name` cannot join a credit line, or null. `credited` starts with the reader, who owns
  *  the event. The local copies of the server's `already_geolocator`, `already_invited` and
@@ -49,7 +41,7 @@ function inviteRefusal(name: string, credited: string[], invited: string[]): str
 }
 
 function picture(
-  person: Person,
+  person: AnalystRef,
   label: string,
   remove: AvatarStackItem["remove"],
   muted = false,
@@ -97,7 +89,7 @@ function AddGeolocator({
   error,
   note,
 }: {
-  onAdd: (account: Account) => boolean | Promise<boolean>;
+  onAdd: (analyst: AnalystRef) => boolean | Promise<boolean>;
   onClearError: () => void;
   error: string | null;
   note: string;
@@ -108,9 +100,9 @@ function AddGeolocator({
     <Popover label={ADD_LABEL} icon={<UserPlus size={12} />} compact onClose={onClearError}>
       {(close) => {
         // A local pick closes at once; an invitation once it lands.
-        const pick = (account: Account) => {
+        const pick = (analyst: AnalystRef) => {
           pickingRef.current = true;
-          const added = onAdd(account);
+          const added = onAdd(analyst);
           if (added === true) close();
           else if (added instanceof Promise) void added.then((ok) => ok && close());
         };
@@ -120,10 +112,10 @@ function AddGeolocator({
               aria-label={ADD_LABEL}
               search={suggestAuthors}
               minChars={2}
-              toItem={accountItem}
-              rowKey={accountKey}
+              toItem={analystItem}
+              rowKey={(analyst) => analyst.username}
               onPick={pick}
-              onSubmitText={(name) => pick(analystAccount({ username: name }))}
+              onSubmitText={(username) => pick({ username })}
               onQueryChange={() => {
                 if (pickingRef.current) {
                   pickingRef.current = false;
@@ -183,8 +175,8 @@ export function GeolocatorsByline({
     setRefusal(null);
     send.reset();
   };
-  const invite = async (account: Account): Promise<boolean> => {
-    const name = accountName(account);
+  const invite = async (analyst: AnalystRef): Promise<boolean> => {
+    const name = analyst.username;
     const refused = inviteRefusal(
       name,
       credited.map((person) => person.username),
@@ -245,12 +237,12 @@ export function GeolocatorsByline({
 export function useDraftGeolocatorsByline(resetKey?: string): {
   byline: ReactNode;
   invitees: string[];
-  /** The accounts picked so far, which the submit form's stored draft keeps. */
-  picks: Account[];
-  setPicks: (picks: Account[]) => void;
+  /** The analysts picked so far, which the submit form's stored draft keeps. */
+  picks: AnalystRef[];
+  setPicks: (picks: AnalystRef[]) => void;
 } {
   const { user } = useAuth();
-  const [picked, setPicked] = useState<Account[]>([]);
+  const [picked, setPicked] = useState<AnalystRef[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [lastKey, setLastKey] = useState(resetKey);
   if (resetKey !== lastKey) {
@@ -258,23 +250,23 @@ export function useDraftGeolocatorsByline(resetKey?: string): {
     setPicked([]);
     setError(null);
   }
-  const add = (account: Account) => {
-    const name = accountName(account);
+  const add = (analyst: AnalystRef) => {
+    const name = analyst.username;
     // The reader owns the event once it is published, so they hold the first credit.
-    const refused = inviteRefusal(name, user ? [user.username] : [], picked.map(accountName));
+    const refused = inviteRefusal(name, user ? [user.username] : [], picked.map((p) => p.username));
     setError(refused);
     if (refused) return false;
-    setPicked([...picked, account]);
+    setPicked([...picked, analyst]);
     return true;
   };
-  const pictures = picked.map((account) => {
-    const name = accountName(account);
+  const pictures = picked.map((analyst) => {
+    const name = analyst.username;
     return picture(
-      { username: name, avatar_url: account.avatar_url },
+      analyst,
       `${name}, invited when you publish`,
       {
         label: `Remove ${name}`,
-        onClick: () => setPicked(picked.filter((other) => accountName(other) !== name)),
+        onClick: () => setPicked(picked.filter((other) => other.username !== name)),
       },
       true,
       false,
@@ -295,7 +287,7 @@ export function useDraftGeolocatorsByline(resetKey?: string): {
         }
       />
     ),
-    invitees: picked.map(accountName),
+    invitees: picked.map((p) => p.username),
     picks: picked,
     setPicks: setPicked,
   };

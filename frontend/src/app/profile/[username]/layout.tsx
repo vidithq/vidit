@@ -25,7 +25,6 @@ export async function generateMetadata({
   const stats = statsRead.status === "ok" ? statsRead.data : null;
 
   return portfolioMetadata({
-    name: handle,
     username: handle,
     summary: profile
       ? `${ogProfileCounts(profile, stats)

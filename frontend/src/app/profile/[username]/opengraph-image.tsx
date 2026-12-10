@@ -52,7 +52,6 @@ export default async function ProfileOpenGraphImage({
 
   return ogImageResponse(
     <PortfolioCard
-      badge="Analyst"
       caption={conflicts ? ogTruncate(conflicts, 60) : undefined}
       avatar={avatar}
       name={profile.username}

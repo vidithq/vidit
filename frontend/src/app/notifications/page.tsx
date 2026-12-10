@@ -22,7 +22,6 @@ import {
   dismissNotification,
   describeNotification,
   markNotificationsRead,
-  notificationAvatar,
   notificationLabel,
   notificationsPath,
   type Notification,
@@ -51,7 +50,6 @@ const KIND_ICON: Record<NotificationKind, LucideIcon> = {
 
 function NotificationRow({ n, onChanged }: { n: Notification; onChanged: () => void }) {
   const { text, href } = describeNotification(n);
-  const avatar = notificationAvatar(n);
   const dismiss = useMutation(() => dismissNotification(n.id), {
     fallback: "Failed to dismiss the notification",
     onSuccess: onChanged,
@@ -62,11 +60,11 @@ function NotificationRow({ n, onChanged }: { n: Notification; onChanged: () => v
         variant="arrow"
         icon={KIND_ICON[n.kind]}
         leading={
-          avatar && (
+          n.actor && (
             // Decorative: the sentence beside it names the analyst.
             <Avatar
-              src={avatar.avatarUrl}
-              username={avatar.name}
+              src={n.actor.avatar_url ?? null}
+              username={n.actor.username}
               size="size-7"
               decorative
             />

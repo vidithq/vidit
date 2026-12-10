@@ -70,7 +70,7 @@ describe("the event filter keys", () => {
       mediaTypes: ["video"],
       author: " ana ",
       approved: true,
-      approvedBy: { kind: "analyst", username: "bo" },
+      approvedBy: "bo",
       eventFrom: "2026-01-01",
       eventTo: "",
       addedFrom: "",
@@ -91,7 +91,7 @@ describe("the event filter keys", () => {
       mediaTypes: ["video"],
       author: "ana",
       approved: true,
-      approvedBy: { kind: "analyst", username: "bo" },
+      approvedBy: "bo",
       eventFrom: "2026-01-01",
       eventTo: "",
       addedFrom: "",
@@ -105,7 +105,7 @@ describe("the event filter keys", () => {
     expect(refused.toString()).toBe("");
     const read = readEventFilterParams(new URLSearchParams("author=a%25b&approved_by=a%25b"));
     expect(read.author).toBe("");
-    expect(read.approvedBy).toBeNull();
+    expect(read.approvedBy).toBe("");
   });
 });
 
@@ -122,7 +122,7 @@ describe("exactProfile", () => {
   const results: SearchHit[] = [analyst];
 
   it("names an analyst by username, ignoring case and a leading @", () => {
-    expect(exactProfile("@kharkiv_watch ", results)).toEqual({ kind: "analyst", hit: analyst });
+    expect(exactProfile("@kharkiv_watch ", results)).toEqual(analyst);
   });
 
   it("names no one on a partial or longer query", () => {

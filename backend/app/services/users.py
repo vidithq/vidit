@@ -7,7 +7,6 @@ then sweep the old object (see :func:`app.services.storage.sweep_keys`).
 from __future__ import annotations
 
 import uuid
-from typing import Literal
 
 from sqlalchemy.orm import Session
 
@@ -41,23 +40,21 @@ def get_live_by_username(db: Session, username: str) -> User | None:
     return db.query(User).filter(User.username == username, User.is_live).first()
 
 
-def x_handle_holder(
+def is_x_handle_taken(
     db: Session, x_handle: str, *, exclude_user_id: uuid.UUID | None = None
-) -> Literal["analyst"] | None:
+) -> bool:
     """Whether an analyst already carries ``x_handle``. Soft-deleted users count because
     ``users.x_handle`` is UNIQUE across every row."""
     analyst = db.query(User.id).filter(User.x_handle == x_handle)
     if exclude_user_id is not None:
         analyst = analyst.filter(User.id != exclude_user_id)
-    if analyst.first() is not None:
-        return "analyst"
-    return None
+    return analyst.first() is not None
 
 
 def assert_x_handle_free(
     db: Session, x_handle: str, *, exclude_user_id: uuid.UUID | None = None
 ) -> None:
-    if x_handle_holder(db, x_handle, exclude_user_id=exclude_user_id) is not None:
+    if is_x_handle_taken(db, x_handle, exclude_user_id=exclude_user_id):
         raise XHandleConflictError("x_handle is already linked to another account")
 
 

@@ -90,17 +90,6 @@ export function notificationLabel(n: Notification): string {
   return parts.join(" · ");
 }
 
-/** The picture of who is behind a row. Null when the row has no actor (a system kind or an
- *  erased account), so the feed falls back to the kind's icon. */
-export function notificationAvatar(
-  n: Notification,
-): { name: string; avatarUrl: string | null; shape: "circle" } | null {
-  if (n.actor) {
-    return { name: n.actor.username, avatarUrl: n.actor.avatar_url ?? null, shape: "circle" };
-  }
-  return null;
-}
-
 export function describeNotification(n: Notification): { text: string; href: string } {
   const actor = n.actor?.username ?? "Someone";
   const title = n.event?.title ?? "";

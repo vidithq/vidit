@@ -6,8 +6,7 @@ import { searchUsers, type AdminUser } from "@/lib/admin";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { FORM_LABEL } from "@/components/ui/form-styles";
 import { ItemSearch } from "@/components/ui/ItemSearch";
-import { analystAccount } from "@/lib/accounts";
-import { accountItem } from "@/components/items";
+import { analystItem } from "@/components/items";
 import { Card } from "@/components/ui/Card";
 import { UserOutcomeReceipt, type UserOutcome } from "@/components/admin/ActionReceipt";
 import { UserActionsCard } from "@/components/admin/UserActionsCard";
@@ -41,7 +40,7 @@ export function ManageAnalystsPanel() {
           <ItemSearch
             id="user-search"
             search={searchUsers}
-            toItem={(user) => accountItem(analystAccount(user))}
+            toItem={analystItem}
             rowKey={(user) => user.id}
             selected={picked}
             onPick={(user) => {
