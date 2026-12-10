@@ -90,7 +90,7 @@ If the frontend and API use separate registrable domains without a shared parent
 
 Configure reverse-proxy trust to match your topology:
 
-- Set `TRUSTED_PROXY_HOPS` to the exact number of trusted reverse proxies appending to `X-Forwarded-For`. Setting a value higher than the real hop count causes rate limiting (`backend/app/ratelimit.py`) to read the client-supplied leftmost address.
+- Set `TRUSTED_PROXY_HOPS` to the exact number of trusted reverse proxies appending to `X-Forwarded-For`. Setting a value higher than the real hop count causes rate limiting (`backend/app/ratelimit.py`) to read the client-supplied leftmost address. If your edge reverse proxy overwrites a single header with the client IP on every request (for example `X-Real-IP`), set `CLIENT_IP_HEADER` to that header name; it takes precedence over `TRUSTED_PROXY_HOPS`.
 - Disable bot challenges and interactive interstitials on the API host so server-side share-card fetches (`frontend/src/app/_og/data.ts`) receive JSON payloads.
 
 ## Object storage requirements
@@ -140,6 +140,7 @@ In addition to the shared startup variables, `api` uses the variables below. Obj
 | `CORS_ORIGINS` | Yes (production) | `http://localhost:3000,...` | Comma-separated allowed frontend origins (not a JSON list). |
 | `CORS_ORIGIN_REGEX` | No | `^https?://localhost:\d+$` | Optional regex OR'd with `CORS_ORIGINS`. The shipped localhost default drops automatically on non-local databases. |
 | `TRUSTED_PROXY_HOPS` | No | `1` | Count of trusted reverse proxies appending to `X-Forwarded-For`. |
+| `CLIENT_IP_HEADER` | No | Empty | Single-value header overwritten by the edge proxy with the client IP (for example `X-Real-IP`); takes precedence over `TRUSTED_PROXY_HOPS` when set. |
 | `RATE_LIMIT_ENABLED` | No | `true` | Enables per-endpoint rate limits. |
 | `FRONTEND_URL` | Yes (production) | `http://localhost:3000` | Public frontend origin with no trailing slash, used in outbound email links. |
 | `PASSWORD_RESET_TOKEN_MINUTES` | No | `15` | Lifetime of password-reset links in minutes. |

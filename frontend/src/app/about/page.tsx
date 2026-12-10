@@ -230,7 +230,7 @@ export default function AboutPage() {
           Vidit only collects what it needs to operate: your email and
           username, the geolocations you submit, and sign-in timestamps.
           Vidit does not store IP addresses; network-level context exists
-          only in our CDN&apos;s edge logs, outside the application.
+          only in reverse-proxy and CDN access logs, outside the application.
           Everything is hosted in Europe today; the long-term ambition is a
           fully sovereign, self-hosted infrastructure that matches the
           threat model the community works under.
@@ -247,9 +247,8 @@ export default function AboutPage() {
         <p className="text-sm text-neutral-300 leading-relaxed">
           We don&apos;t share user data with third parties, we don&apos;t run
           ads or cross-site trackers, we don&apos;t build user profiles, and
-          we don&apos;t resell data. The platform does run cookieless,
-          aggregate page metrics and crash reporting, neither of them tied to
-          a person. To delete your account and your submissions, email{" "}
+          we don&apos;t resell data. To delete your account and your
+          submissions, email{" "}
           <a
             href="mailto:contact@vidit.app"
             className={TEXT_LINK}
