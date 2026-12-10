@@ -71,11 +71,11 @@ const DETECTIONS_REVIEW_QUEUE = 100;
 
 export type DetectionReadiness = NonNullable<
   NonNullable<
-    operations["list_detections_api_v1_events_detections_get"]["parameters"]["query"]
+    operations["list_drafts_api_v1_events_drafts_get"]["parameters"]["query"]
   >["readiness"]
 >;
 
-/** Shape of `GET /events/detections`. `total` counts the set `readiness` selected;
+/** Shape of `GET /events/drafts`. `total` counts the set `readiness` selected;
  *  `ready_total` and `incomplete_total` count the whole queue under any filter. */
 export type PaginatedEventDetails = Omit<
   components["schemas"]["PaginatedEventDetails"],
@@ -87,7 +87,7 @@ export function detectionsPath(
   perPage = DETECTIONS_PER_PAGE,
   readiness: DetectionReadiness = "all",
 ): string {
-  return `/events/detections?page=${page}&per_page=${perPage}&readiness=${readiness}`;
+  return `/events/drafts?page=${page}&per_page=${perPage}&readiness=${readiness}`;
 }
 
 export function detectionsReviewPath(readiness: DetectionReadiness = "all"): string {

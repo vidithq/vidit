@@ -54,7 +54,7 @@ export type PossibleDuplicate = components["schemas"]["PossibleDuplicateRead"];
 /** A stored media row: a source's file or a proof image. */
 export type Media = components["schemas"]["MediaRead"];
 
-/** Full event detail (`GET /events/{id}`, `GET /events/detections`): the compact `EventList`
+/** Full event detail (`GET /events/{id}`, `GET /events/drafts`): the compact `EventList`
  *  card plus the sources, proof body, and provenance. Covers every lifecycle state; `sources` is
  *  empty on a `draft` row with no declared source. */
 /** `viewer_invite_pending` is per reader: only `GET /events/{id}` computes it, so a row from

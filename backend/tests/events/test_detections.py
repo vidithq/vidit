@@ -1,4 +1,4 @@
-"""The owner Detections queue ``GET /events/detections``.
+"""The owner drafts queue ``GET /events/drafts``.
 
 Scoped to ``current_user`` (any URL username is ignored), in full ``EventRead`` shape,
 with the ``readiness`` filter and its counts.
@@ -16,7 +16,7 @@ from tests.events._readiness_cases import (
     READY_CASE_NAMES,
 )
 
-_URL = "/api/v1/events/detections"
+_URL = "/api/v1/events/drafts"
 
 
 def _mixed_queue(db, author) -> dict[str, str]:

@@ -160,7 +160,7 @@ A single shared **slowapi** limiter ([`backend/app/ratelimit.py`](../backend/app
 Every paged list clamps `limit` or `per_page` to `MAX_PAGE_SIZE = 100` (clamped, not rejected; values below 1 or malformed cursors return 422). [`backend/app/services/pagination.py`](../backend/app/services/pagination.py) defines the cap and cursor encoding.
 
 - **Cursor pagination:** Primary feeds and lists (`/events`, `/feed`, `/cases/{id}/events`, `/notifications`, `/users/{username}/*`, `/events/{id}/versions`, `/sites/{id}/versions`, `/organizations/{slug}/approvals`, `/admin/invite-codes`) take `limit` and an opaque `cursor` encoding the last row's total-order keyset. When another page exists, the response includes a CORS-exposed `Link: <url>; rel="next"` header preserving the active query filters. Most cursor lists return a bare JSON array; version lists return `{items, total}`. Search endpoints (`/search`, `/search/sections`) return cursors in the response body (max 50 and 10 per section).
-- **Offset pagination:** `/events/detections` and `/admin/reports` accept `page` and `per_page` and return `{items, total, page, per_page}` (detections add `ready_total` and `incomplete_total`).
+- **Offset pagination:** `/events/drafts` and `/admin/reports` accept `page` and `per_page` and return `{items, total, page, per_page}` (drafts add `ready_total` and `incomplete_total`).
 - **Bounded unpaged lists:** `/events/points` requires a `bbox` viewport filter. `/tags` and `/conflicts` return the full referential up to the ceiling of 2,000 rows.
 
 ### Concurrency and versioning

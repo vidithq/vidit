@@ -956,7 +956,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/detections": {
+    "/api/v1/events/drafts": {
         parameters: {
             query?: never;
             header?: never;
@@ -964,10 +964,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Detections
+         * List Drafts
          * @description The caller's ``draft`` events awaiting a publish, newest first.
          */
-        get: operations["list_detections_api_v1_events_detections_get"];
+        get: operations["list_drafts_api_v1_events_drafts_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9056,7 +9056,7 @@ export interface operations {
             };
         };
     };
-    list_detections_api_v1_events_detections_get: {
+    list_drafts_api_v1_events_drafts_get: {
         parameters: {
             query?: {
                 page?: number;
