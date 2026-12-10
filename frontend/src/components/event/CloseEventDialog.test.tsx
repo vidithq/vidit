@@ -95,13 +95,13 @@ describe("CloseEventDialog", () => {
     fireEvent.click(button);
     await waitFor(() =>
       expect(mockClose).toHaveBeenCalledWith("e1", "AI-generated image", {
-        deleteUnusedSources: false,
+        deleteSourceIds: [],
       })
     );
     await waitFor(() => expect(onClosed).toHaveBeenCalledWith(closed));
   });
 
-  it("defaults the unused-source checkbox on for drafts and lets the owner toggle it", async () => {
+  it("defaults each unused-source switch on for drafts and lets the owner toggle per source", async () => {
     mockPreview.mockResolvedValue({
       unused_sources: [
         {
@@ -109,6 +109,12 @@ describe("CloseEventDialog", () => {
           title: "Drone clip",
           first_url: "https://t.me/channel/1",
           is_draft: true,
+        },
+        {
+          source_id: "s2",
+          title: "Ground photo",
+          first_url: "https://t.me/channel/2",
+          is_draft: false,
         },
       ],
       kept_sources: [],
@@ -124,10 +130,14 @@ describe("CloseEventDialog", () => {
       />
     );
 
-    const checkbox = await screen.findByRole("checkbox", {
-      name: "Delete these unused sources too",
+    const firstSwitch = await screen.findByRole("switch", {
+      name: "Delete Drone clip",
     });
-    expect(checkbox).toBeChecked();
+    const secondSwitch = screen.getByRole("switch", {
+      name: "Delete Ground photo",
+    });
+    expect(firstSwitch).toHaveAttribute("aria-checked", "true");
+    expect(secondSwitch).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("link", { name: "Drone clip" })).toHaveAttribute("href", "/sources/s1");
     expect(screen.getByText("Draft")).toBeInTheDocument();
 
@@ -137,7 +147,7 @@ describe("CloseEventDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close this draft" }));
     await waitFor(() =>
       expect(mockClose).toHaveBeenCalledWith("e1", "False positive", {
-        deleteUnusedSources: true,
+        deleteSourceIds: ["s1", "s2"],
       })
     );
 
@@ -152,23 +162,23 @@ describe("CloseEventDialog", () => {
         onCancel={() => {}}
       />
     );
-    const secondCheckbox = await screen.findByRole("checkbox", {
-      name: "Delete these unused sources too",
+    const keepSecondSwitch = await screen.findByRole("switch", {
+      name: "Delete Ground photo",
     });
-    fireEvent.click(secondCheckbox);
-    expect(secondCheckbox).not.toBeChecked();
+    fireEvent.click(keepSecondSwitch);
+    expect(keepSecondSwitch).toHaveAttribute("aria-checked", "false");
     fireEvent.change(screen.getByLabelText("Close reason"), {
-      target: { value: "Keep footage" },
+      target: { value: "Keep photo" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Close this draft" }));
     await waitFor(() =>
-      expect(mockClose).toHaveBeenCalledWith("e1", "Keep footage", {
-        deleteUnusedSources: false,
+      expect(mockClose).toHaveBeenCalledWith("e1", "Keep photo", {
+        deleteSourceIds: ["s1"],
       })
     );
   });
 
-  it("defaults the unused-source checkbox off for geolocated events and renders kept sources", async () => {
+  it("defaults unused-source switches off for geolocated events and renders kept sources", async () => {
     mockPreview.mockResolvedValue({
       unused_sources: [
         {
@@ -216,10 +226,10 @@ describe("CloseEventDialog", () => {
       />
     );
 
-    const checkbox = await screen.findByRole("checkbox", {
-      name: "Delete these unused sources too",
+    const toggle = await screen.findByRole("switch", {
+      name: "Delete t.me",
     });
-    expect(checkbox).not.toBeChecked();
+    expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("link", { name: "t.me" })).toHaveAttribute("href", "/sources/s1");
     expect(screen.getByRole("link", { name: "Shared clip" })).toHaveAttribute("href", "/sources/s2");
     expect(screen.getByRole("link", { name: "Convoy at bridge" })).toHaveAttribute("href", "/events/ev-2");
@@ -228,15 +238,15 @@ describe("CloseEventDialog", () => {
     expect(screen.getByRole("link", { name: "Foreign clip" })).toHaveAttribute("href", "/sources/s3");
     expect(screen.getByText(/owned by bob/)).toBeInTheDocument();
 
-    fireEvent.click(checkbox);
-    expect(checkbox).toBeChecked();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
     fireEvent.change(screen.getByLabelText("Close reason"), {
       target: { value: "Wrong town" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Close this geolocation" }));
     await waitFor(() =>
       expect(mockClose).toHaveBeenCalledWith("e1", "Wrong town", {
-        deleteUnusedSources: true,
+        deleteSourceIds: ["s1"],
       })
     );
   });
@@ -256,14 +266,14 @@ describe("CloseEventDialog", () => {
 
     const button = screen.getByRole("button", { name: "Close this draft" });
     await waitFor(() => expect(button).not.toBeDisabled());
-    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
     fireEvent.change(screen.getByLabelText("Close reason"), {
       target: { value: "Not verifiable" },
     });
     fireEvent.click(button);
     await waitFor(() =>
       expect(mockClose).toHaveBeenCalledWith("e1", "Not verifiable", {
-        deleteUnusedSources: false,
+        deleteSourceIds: [],
       })
     );
   });

@@ -4280,11 +4280,8 @@ export interface components {
         EventCloseRequest: {
             /** Close Reason */
             close_reason: string;
-            /**
-             * Delete Unused Sources
-             * @default false
-             */
-            delete_unused_sources: boolean;
+            /** Delete Source Ids */
+            delete_source_ids?: string[];
         };
         /**
          * EventCloseUnusedSourceRead

@@ -284,7 +284,7 @@ class EventCloseRequest(BaseModel):
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=CLOSE_REASON_MAX_LENGTH),
     ]
-    delete_unused_sources: bool = False
+    delete_source_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
 
 
 class EventRead(BaseModel):

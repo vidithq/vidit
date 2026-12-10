@@ -233,13 +233,12 @@ def close(
     event_id: uuid.UUID,
     current_user: User,
     close_reason: str,
-    delete_unused_sources: bool = False,
+    delete_source_ids: Sequence[uuid.UUID] = (),
 ) -> Event:
     """Close an event (owner-only, any live state). Nothing reopens a closed row.
 
-    When ``delete_unused_sources`` is true, deletes each non-site source head owned by the event
-    owner that this event cites and no other event or case cites, then sweeps unreferenced stored
-    files after commit.
+    Deletes each named non-site source head owned by the event owner that this event cites and no
+    other event or case cites, then sweeps unreferenced stored files after commit.
     """
     geo = lock_live_event(db, event_id)
     ensure_owner(geo, current_user)
@@ -250,19 +249,26 @@ def close(
     geo.closed_at = datetime.now(UTC)
     geo.close_reason = close_reason
     removed: list[StoredObject] = []
-    if delete_unused_sources:
+    if delete_source_ids:
         db.flush()
-        source_ids = [es.source_id for es in shown_event_sources(geo, current_user)]
-        removed = delete_orphan_sources(
-            db,
-            source_ids,
-            owner_id=geo.owner_id,
-            preserve_case_links=True,
-            exclude_event_id=geo.id,
-            include_named_files=True,
-            exclude_hidden=not current_user.is_admin,
-        )
-        db.expire(geo, ["event_sources", "sources"])
+        cited_ids = {
+            sid
+            for es in shown_event_sources(geo, current_user)
+            for sid in (es.source_id, es.source.head_id)
+            if sid is not None
+        }
+        selected_ids = list(dict.fromkeys(sid for sid in delete_source_ids if sid in cited_ids))
+        if selected_ids:
+            removed = delete_orphan_sources(
+                db,
+                selected_ids,
+                owner_id=geo.owner_id,
+                preserve_case_links=True,
+                exclude_event_id=geo.id,
+                include_named_files=True,
+                exclude_hidden=not current_user.is_admin,
+            )
+            db.expire(geo, ["event_sources", "sources"])
     db.commit()
     points_cache.invalidate()
     if removed:

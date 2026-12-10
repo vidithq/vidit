@@ -139,6 +139,6 @@ def close_event(
         event_id=event_id,
         current_user=current_user,
         close_reason=body.close_reason,
-        delete_unused_sources=body.delete_unused_sources,
+        delete_source_ids=body.delete_source_ids,
     )
     return events_service.serialize_event(db, closed, viewer=current_user)

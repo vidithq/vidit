@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 
+import { cn } from "@/lib/cn";
 import { CLOSE_REASON_MAX_LEN } from "@/lib/api-constants";
 import { caseHref } from "@/lib/cases";
 import { closeEvent, getEventClosePreview, type EventClosePreview } from "@/lib/events";
@@ -17,6 +18,7 @@ import { FieldHelp } from "@/components/ui/FieldHelp";
 import { Textarea } from "@/components/ui/Input";
 import { FieldError } from "@/components/ui/ErrorNotice";
 import { Pill } from "@/components/ui/Pill";
+import { Switch } from "@/components/ui/Switch";
 import { FORM_LABEL } from "@/components/ui/form-styles";
 import { TEXT_LINK } from "@/components/ui/styles";
 
@@ -127,10 +129,10 @@ export function CloseEventDialog({
 }: CloseEventDialogProps) {
   const [reason, setReason] = useState("");
   const [emptyReason, setEmptyReason] = useState(false);
-  const [deleteUnused, setDeleteUnused] = useState(status === "draft");
   const [previewState, setPreviewState] = useState<{
     eventId: string;
     data: EventClosePreview | null;
+    deleteIds: string[];
   } | null>(null);
 
   useEffect(() => {
@@ -138,22 +140,37 @@ export function CloseEventDialog({
     getEventClosePreview(eventId, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) {
-          setPreviewState({ eventId, data });
+          setPreviewState({
+            eventId,
+            data,
+            deleteIds:
+              status === "draft" ? data.unused_sources.map((src) => src.source_id) : [],
+          });
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setPreviewState({ eventId, data: null });
+          setPreviewState({ eventId, data: null, deleteIds: [] });
         }
       });
     return () => controller.abort();
-  }, [eventId]);
+  }, [eventId, status]);
 
   const previewLoading = previewState?.eventId !== eventId;
   const preview = previewState?.eventId === eventId ? previewState.data : null;
   const unusedSources = preview?.unused_sources ?? [];
   const keptSources = preview?.kept_sources ?? [];
-  const shouldDeleteUnused = unusedSources.length > 0 && deleteUnused;
+  const deleteSourceIds = previewState?.eventId === eventId ? previewState.deleteIds : [];
+
+  const toggleSource = (sourceId: string) => {
+    setPreviewState((prev) => {
+      if (!prev || prev.eventId !== eventId) return prev;
+      const next = prev.deleteIds.includes(sourceId)
+        ? prev.deleteIds.filter((id) => id !== sourceId)
+        : [...prev.deleteIds, sourceId];
+      return { ...prev, deleteIds: next };
+    });
+  };
 
   const noun = closeNoun(status);
   const help = CLOSE_HELP[status];
@@ -161,7 +178,7 @@ export function CloseEventDialog({
   const closeMutation = useMutation(
     () =>
       closeEvent(eventId, reason.trim(), {
-        deleteUnusedSources: shouldDeleteUnused,
+        deleteSourceIds,
       }),
     {
       fallback: "Close failed",
@@ -195,32 +212,45 @@ export function CloseEventDialog({
 
       {unusedSources.length > 0 && (
         <div className="space-y-2 border-t border-neutral-800 pt-2.5">
-          <p className="text-xs font-medium text-neutral-300">
-            Sources used only by this {noun}:
-          </p>
+          <div className="space-y-0.5">
+            <p className="text-xs font-medium text-neutral-300">
+              Sources used only by this {noun}:
+            </p>
+            <p className="text-xs text-neutral-400">
+              Switch on a source to delete it with this {noun}.
+            </p>
+          </div>
           <ul className="space-y-1 text-xs">
-            {unusedSources.map((src) => (
-              <li key={src.source_id} className="flex flex-wrap items-center gap-1.5">
-                <Link
-                  href={sourceHref(src.source_id)}
-                  target="_blank"
-                  className={TEXT_LINK}
+            {unusedSources.map((src) => {
+              const title = previewSourceTitle(src);
+              const isPicked = deleteSourceIds.includes(src.source_id);
+              return (
+                <li
+                  key={src.source_id}
+                  className={cn(
+                    "-mx-1.5 flex items-center justify-between gap-2 rounded-md px-1.5 py-1 transition-colors",
+                    isPicked && "bg-orange-500/10",
+                  )}
                 >
-                  {previewSourceTitle(src)}
-                </Link>
-                {src.is_draft && <Pill tone="accent">Draft</Pill>}
-              </li>
-            ))}
+                  <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <Link
+                      href={sourceHref(src.source_id)}
+                      target="_blank"
+                      className={TEXT_LINK}
+                    >
+                      {title}
+                    </Link>
+                    {src.is_draft && <Pill tone="accent">Draft</Pill>}
+                  </span>
+                  <Switch
+                    on={isPicked}
+                    onToggle={() => toggleSource(src.source_id)}
+                    aria-label={`Delete ${title}`}
+                  />
+                </li>
+              );
+            })}
           </ul>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-neutral-200">
-            <input
-              type="checkbox"
-              className="accent-orange-400"
-              checked={deleteUnused}
-              onChange={(e) => setDeleteUnused(e.target.checked)}
-            />
-            <span>Delete these unused sources too</span>
-          </label>
         </div>
       )}
 

@@ -308,14 +308,14 @@ def test_close_preview_detects_cross_version_citations(db, author):
     ]
 
 
-def test_close_with_delete_unused_false_keeps_all_sources(db, author):
+def test_close_with_empty_delete_source_ids_keeps_all_sources(db, author):
     draft = make_detection(db, author, with_media=True)
     [src] = draft.sources
     src_id = src.id
 
     resp = client.post(
         f"/api/v1/events/{draft.id}/close",
-        json={"close_reason": "Duplicate detection", "delete_unused_sources": False},
+        json={"close_reason": "Duplicate detection", "delete_source_ids": []},
         headers=login_as(client, author),
     )
     assert resp.status_code == 200, resp.text
@@ -326,17 +326,20 @@ def test_close_with_delete_unused_false_keeps_all_sources(db, author):
     assert db.get(Source, src_id) is not None
 
 
-def test_close_draft_with_delete_unused_true_deletes_unused_and_sweeps_files(
+def test_close_draft_with_delete_source_ids_deletes_selected_unused_only_and_sweeps_files(
     db, author, second_user
 ):
     storage = get_storage()
     unused_key = f"uploads/{uuid.uuid4()}/unused.jpg"
+    kept_unused_key = f"uploads/{uuid.uuid4()}/kept-unused.jpg"
     shared_key = f"uploads/{uuid.uuid4()}/shared.jpg"
     foreign_key = f"uploads/{uuid.uuid4()}/foreign.jpg"
     storage.put(TINY_JPEG, unused_key, "image/jpeg")
+    storage.put(TINY_JPEG, kept_unused_key, "image/jpeg")
     storage.put(TINY_JPEG, shared_key, "image/jpeg")
     storage.put(TINY_JPEG, foreign_key, "image/jpeg")
     unused_url = storage.public_url(unused_key)
+    kept_unused_url = storage.public_url(kept_unused_key)
     shared_url = storage.public_url(shared_key)
     foreign_url = storage.public_url(foreign_key)
 
@@ -346,6 +349,19 @@ def test_close_draft_with_delete_unused_true_deletes_unused_and_sweeps_files(
         title="Unused draft clip",
         links=[SourceLink(url="https://t.me/channel/301")],
         media=Media(sha256=fake_sha256(), storage_url=unused_url, kind="image"),
+    )
+    kept_unused_v0 = Source(
+        owner_id=author.id,
+        version_no=0,
+        title="Unselected draft clip",
+        links=[SourceLink(url="https://t.me/channel/301b")],
+        media=Media(sha256=fake_sha256(), storage_url=kept_unused_url, kind="image"),
+    )
+    unrelated_src = Source(
+        owner_id=author.id,
+        version_no=0,
+        title="Unrelated owner source",
+        links=[SourceLink(url="https://t.me/channel/301c")],
     )
     shared_src = Source(
         owner_id=author.id,
@@ -374,7 +390,17 @@ def test_close_draft_with_delete_unused_true_deletes_unused_and_sweeps_files(
         hidden_at=datetime.now(UTC),
         links=[SourceLink(url="https://t.me/channel/305")],
     )
-    db.add_all([unused_v0, shared_src, case_src, foreign_src, withheld_src])
+    db.add_all(
+        [
+            unused_v0,
+            kept_unused_v0,
+            unrelated_src,
+            shared_src,
+            case_src,
+            foreign_src,
+            withheld_src,
+        ]
+    )
     db.flush()
 
     draft = make_event(
@@ -382,35 +408,51 @@ def test_close_draft_with_delete_unused_true_deletes_unused_and_sweeps_files(
         author=author,
         status=STATUS_DRAFT,
         title="Draft to discard",
-        sources=[unused_v0, shared_src, case_src, foreign_src, withheld_src],
+        sources=[unused_v0, kept_unused_v0, shared_src, case_src, foreign_src, withheld_src],
     )
     sibling = make_event(db, author=author, title="Live sibling", sources=[shared_src])
     dossier = make_case(db, owner=author, title="Owner case")
     db.add(CaseSource(case_id=dossier.id, source_id=case_src.id, position=0))
     db.commit()
 
-    unused_id, shared_id, case_src_id, foreign_id, withheld_id = (
+    unused_id, kept_unused_id, unrelated_id, shared_id, case_src_id, foreign_id, withheld_id = (
         unused_v0.id,
+        kept_unused_v0.id,
+        unrelated_src.id,
         shared_src.id,
         case_src.id,
         foreign_src.id,
         withheld_src.id,
     )
     assert stored_path(unused_key).exists()
+    assert stored_path(kept_unused_key).exists()
     assert stored_path(shared_key).exists()
     assert stored_path(foreign_key).exists()
 
+    # Pass the selected unused source along with non-eligible and unrelated ids: only the selected
+    # unused source cited by this event is deleted.
     resp = client.post(
         f"/api/v1/events/{draft.id}/close",
-        json={"close_reason": "False positive", "delete_unused_sources": True},
+        json={
+            "close_reason": "False positive",
+            "delete_source_ids": [
+                str(unused_id),
+                str(unrelated_id),
+                str(shared_id),
+                str(case_src_id),
+                str(foreign_id),
+                str(withheld_id),
+            ],
+        },
         headers=login_as(client, author),
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["status"] == STATUS_CLOSED
     assert body["before_closed_status"] == STATUS_DRAFT
-    # Unused source is deleted; shared, case-cited, and foreign stay on the closed event.
+    # Selected unused source is deleted; unselected unused, shared, case-cited, and foreign stay.
     assert [s["id"] for s in body["sources"]] == [
+        str(kept_unused_id),
         str(shared_id),
         str(case_src_id),
         str(foreign_id),
@@ -418,6 +460,8 @@ def test_close_draft_with_delete_unused_true_deletes_unused_and_sweeps_files(
 
     db.expire_all()
     assert db.get(Source, unused_id) is None
+    assert db.get(Source, kept_unused_id) is not None
+    assert db.get(Source, unrelated_id) is not None
     assert db.get(Source, shared_id) is not None
     assert db.get(Source, case_src_id) is not None
     assert db.get(Source, foreign_id) is not None
@@ -432,11 +476,12 @@ def test_close_draft_with_delete_unused_true_deletes_unused_and_sweeps_files(
     )
     # Unreferenced stored file of deleted source is swept; kept files remain.
     assert not stored_path(unused_key).exists()
+    assert stored_path(kept_unused_key).exists()
     assert stored_path(shared_key).exists()
     assert stored_path(foreign_key).exists()
 
 
-def test_close_geolocated_with_delete_unused_true_deletes_unused_and_superseded_versions(
+def test_close_geolocated_with_delete_source_ids_deletes_unused_and_superseded_versions(
     db, author, conflict
 ):
     src = _create_source_via_api(
@@ -472,10 +517,10 @@ def test_close_geolocated_with_delete_unused_true_deletes_unused_and_superseded_
     assert [s["source_id"] for s in preview.json()["unused_sources"]] == [src["id"]]
     assert preview.json()["kept_sources"] == []
 
-    # Closing with delete_unused_sources=True deletes the head, its superseded v1, and sweeps the file.
+    # Closing with the head id in delete_source_ids deletes the head, its superseded v1, and sweeps the file.
     closed = client.post(
         f"/api/v1/events/{event_id}/close",
-        json={"close_reason": "Wrong coordinates", "delete_unused_sources": True},
+        json={"close_reason": "Wrong coordinates", "delete_source_ids": [src["id"]]},
         headers=login_as(client, author),
     )
     assert closed.status_code == 200, closed.text

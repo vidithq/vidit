@@ -544,13 +544,13 @@ export function getEventClosePreview(
 export function closeEvent(
   id: string,
   closeReason: string,
-  options?: { deleteUnusedSources?: boolean },
+  options?: { deleteSourceIds?: string[] },
 ): Promise<EventDetail> {
   return apiFetch<EventDetail>(`/events/${id}/close`, {
     method: "POST",
     body: JSON.stringify({
       close_reason: closeReason,
-      delete_unused_sources: options?.deleteUnusedSources ?? false,
+      delete_source_ids: options?.deleteSourceIds ?? [],
     }),
   });
 }

@@ -506,7 +506,7 @@ describe("editing a published geolocation", () => {
     await closeRow("Close this geolocation", "Wrong town.");
     await waitFor(() =>
       expect(closeMock).toHaveBeenCalledWith("d1", "Wrong town.", {
-        deleteUnusedSources: false,
+        deleteSourceIds: [],
       })
     );
     await waitFor(() => expect(push).toHaveBeenCalledWith("/events/d1"));
