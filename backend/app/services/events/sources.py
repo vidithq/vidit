@@ -53,11 +53,12 @@ from app.models.source import (
 from app.models.tag import Tag
 from app.models.upload import Upload
 from app.models.user import User
+from app.schemas.case import CaseRead
 from app.schemas.event import (
-    EventCloseCitationRef,
     EventCloseKeptSourceRead,
     EventClosePreviewRead,
-    EventCloseUnusedSourceRead,
+    EventCloseSourceRead,
+    EventList,
 )
 from app.schemas.source import (
     ArchivedLinkRead,
@@ -68,9 +69,8 @@ from app.schemas.source import (
     SourceRead,
     SourceWarning,
 )
-from app.schemas.user import AuthorRef
 from app.services import notifications, uploads, versions
-from app.services.case_reads import version_ids, visible_source_predicate
+from app.services.case_reads import build_case_reads, version_ids, visible_source_predicate
 from app.services.event_filters import visible_events
 from app.services.evidence_intake import StoredObject, media_objects
 from app.services.imagery import LinkCheck, source_warnings
@@ -1009,6 +1009,8 @@ def classify_event_sources(
 ) -> EventClosePreviewRead:
     """Classify the non-site source heads ``geo`` cites into unused (deletable on close) and
     kept (owned by another analyst, or cited by another event or a case)."""
+    from app.services.events.queries import CARD_LOADS, build_event_list
+
     shown = shown_event_sources(geo, viewer)
     head_ids = list(dict.fromkeys(es.source.head_id or es.source_id for es in shown))
     if not head_ids:
@@ -1017,7 +1019,12 @@ def classify_event_sources(
     heads_by_id = {
         row.id: row
         for row in db.query(Source)
-        .options(selectinload(Source.links), selectinload(Source.owner))
+        .options(
+            selectinload(Source.links),
+            selectinload(Source.media),
+            selectinload(Source.tags),
+            selectinload(Source.owner),
+        )
         .filter(Source.id.in_(head_ids))
         .all()
     }
@@ -1035,7 +1042,7 @@ def classify_event_sources(
     live_head_ids = [head.id for head in live_heads]
     by_event, by_case = cited_head_ids(db, live_head_ids, exclude_event_id=geo.id)
 
-    citing_events: dict[uuid.UUID, list[EventCloseCitationRef]] = defaultdict(list)
+    citing_events: dict[uuid.UUID, list[EventList]] = defaultdict(list)
     hidden_events: dict[uuid.UUID, int] = defaultdict(int)
     event_head_ids = [hid for hid in live_head_ids if hid in by_event]
     if event_head_ids:
@@ -1045,6 +1052,7 @@ def classify_event_sources(
             db.query(head_col, Event)
             .join(EventSource, EventSource.source_id == Source.id)
             .join(Event, Event.id == EventSource.event_id)
+            .options(*CARD_LOADS)
             .filter(head_col.in_(event_head_ids), EventSource.event_id != geo.id)
             .order_by(Event.created_at.desc(), Event.id.desc())
             .all()
@@ -1055,13 +1063,12 @@ def classify_event_sources(
                 continue
             seen_events.add(pair)
             if ev.deleted_at is None and (viewer.is_admin or ev.hidden_at is None):
-                citing_events[hid].append(
-                    EventCloseCitationRef(id=ev.id, title=ev.title, status=ev.status)
-                )
+                citing_events[hid].append(build_event_list(ev))
             else:
                 hidden_events[hid] += 1
 
-    citing_cases: dict[uuid.UUID, list[EventCloseCitationRef]] = defaultdict(list)
+    citing_case_ids_by_head: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    visible_case_by_id: dict[uuid.UUID, Case] = {}
     hidden_cases: dict[uuid.UUID, int] = defaultdict(int)
     case_head_ids = [hid for hid in live_head_ids if hid in by_case]
     if case_head_ids:
@@ -1085,43 +1092,41 @@ def classify_event_sources(
             if case_row.deleted_at is None and (
                 viewer.is_admin or (case_row.hidden_at is None and owner_live)
             ):
-                citing_cases[hid].append(
-                    EventCloseCitationRef(id=case_row.id, title=case_row.title)
-                )
+                citing_case_ids_by_head[hid].append(case_row.id)
+                visible_case_by_id.setdefault(case_row.id, case_row)
             else:
                 hidden_cases[hid] += 1
 
-    unused_sources: list[EventCloseUnusedSourceRead] = []
+    case_reads_by_id: dict[uuid.UUID, CaseRead] = (
+        {
+            read.id: read
+            for read in build_case_reads(db, list(visible_case_by_id.values()), viewer=viewer)
+        }
+        if visible_case_by_id
+        else {}
+    )
+
+    unused_sources: list[EventCloseSourceRead] = []
     kept_sources: list[EventCloseKeptSourceRead] = []
     for head in live_heads:
-        first_url = head.links[0].url if head.links else None
-        is_draft = head.version_no == 0
+        source_read = EventCloseSourceRead(
+            **build_source_read(head, role=None).model_dump(),
+            created_at=head.created_at,
+        )
         is_foreign = head.owner_id != geo.owner_id
         if not is_foreign and head.id not in by_event and head.id not in by_case:
-            unused_sources.append(
-                EventCloseUnusedSourceRead(
-                    source_id=head.id,
-                    title=head.title,
-                    first_url=first_url,
-                    is_draft=is_draft,
-                )
-            )
+            unused_sources.append(source_read)
         else:
-            owner_ref = (
-                AuthorRef.model_validate(head.owner)
-                if head.owner is not None and head.owner.deleted_at is None
-                else None
-            )
             kept_sources.append(
                 EventCloseKeptSourceRead(
-                    source_id=head.id,
-                    title=head.title,
-                    first_url=first_url,
-                    is_draft=is_draft,
+                    source=source_read,
                     is_foreign=is_foreign,
-                    owner=owner_ref,
                     citing_events=citing_events.get(head.id, []),
-                    citing_cases=citing_cases.get(head.id, []),
+                    citing_cases=[
+                        case_reads_by_id[cid]
+                        for cid in citing_case_ids_by_head.get(head.id, [])
+                        if cid in case_reads_by_id
+                    ],
                     hidden_event_count=hidden_events.get(head.id, 0),
                     hidden_case_count=hidden_cases.get(head.id, 0),
                 )

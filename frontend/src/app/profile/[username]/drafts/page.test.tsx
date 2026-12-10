@@ -261,7 +261,7 @@ describe("DraftsPage review workspace", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "Publish geolocation?" });
+    const dialog = await screen.findByRole("dialog", { name: "Publish this draft?" });
     expect(within(dialog).getByRole("link", { name: "Draft drone footage" })).toHaveAttribute(
       "href",
       "/sources/s-draft",

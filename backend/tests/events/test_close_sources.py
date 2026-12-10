@@ -224,22 +224,15 @@ def test_close_preview_classifies_unused_shared_foreign_and_hidden_citations(
     body = resp.json()
 
     # Unused preserves source order and omits withheld source for non-admin.
-    assert body["unused_sources"] == [
-        {
-            "source_id": str(unused_v0.id),
-            "title": "Draft footage",
-            "first_url": "https://t.me/channel/101",
-            "is_draft": True,
-        },
-        {
-            "source_id": str(unused_v1.id),
-            "title": "",
-            "first_url": "https://t.me/channel/102",
-            "is_draft": False,
-        },
+    assert [
+        (s["id"], s["title"], s["links"][0]["url"], s["is_draft"]) for s in body["unused_sources"]
+    ] == [
+        (str(unused_v0.id), "Draft footage", "https://t.me/channel/101", True),
+        (str(unused_v1.id), "", "https://t.me/channel/102", False),
     ]
+    assert all(s["created_at"] for s in body["unused_sources"])
 
-    kept_by_id = {row["source_id"]: row for row in body["kept_sources"]}
+    kept_by_id = {row["source"]["id"]: row for row in body["kept_sources"]}
     assert set(kept_by_id) == {
         str(shared_event_src.id),
         str(shared_case_src.id),
@@ -249,21 +242,23 @@ def test_close_preview_classifies_unused_shared_foreign_and_hidden_citations(
 
     # Closed sibling event keeps source and is visible.
     assert kept_by_id[str(shared_event_src.id)]["is_foreign"] is False
-    assert kept_by_id[str(shared_event_src.id)]["citing_events"] == [
-        {"id": str(closed_sibling.id), "title": "Closed sibling", "status": "closed"}
-    ]
+    assert [
+        (ev["id"], ev["title"], ev["status"])
+        for ev in kept_by_id[str(shared_event_src.id)]["citing_events"]
+    ] == [(str(closed_sibling.id), "Closed sibling", "closed")]
     assert kept_by_id[str(shared_event_src.id)]["citing_cases"] == []
 
     # Case citation keeps source.
     assert kept_by_id[str(shared_case_src.id)]["is_foreign"] is False
     assert kept_by_id[str(shared_case_src.id)]["citing_events"] == []
-    assert kept_by_id[str(shared_case_src.id)]["citing_cases"] == [
-        {"id": str(dossier.id), "title": "Port dossier", "status": None}
-    ]
+    assert [
+        (c["id"], c["title"], c["owner"]["username"])
+        for c in kept_by_id[str(shared_case_src.id)]["citing_cases"]
+    ] == [(str(dossier.id), "Port dossier", second_user.username)]
 
     # Foreign source stays even with zero other citations.
     assert kept_by_id[str(foreign_src.id)]["is_foreign"] is True
-    assert kept_by_id[str(foreign_src.id)]["owner"]["username"] == second_user.username
+    assert kept_by_id[str(foreign_src.id)]["source"]["owner"]["username"] == second_user.username
     assert kept_by_id[str(foreign_src.id)]["citing_events"] == []
     assert kept_by_id[str(foreign_src.id)]["citing_cases"] == []
 
@@ -302,10 +297,10 @@ def test_close_preview_detects_cross_version_citations(db, author):
     body = resp.json()
     assert body["unused_sources"] == []
     assert len(body["kept_sources"]) == 1
-    assert body["kept_sources"][0]["source_id"] == str(head.id)
-    assert body["kept_sources"][0]["citing_events"] == [
-        {"id": str(other.id), "title": "Event on v1", "status": "geolocated"}
-    ]
+    assert body["kept_sources"][0]["source"]["id"] == str(head.id)
+    assert [
+        (ev["id"], ev["title"], ev["status"]) for ev in body["kept_sources"][0]["citing_events"]
+    ] == [(str(other.id), "Event on v1", "geolocated")]
 
 
 def test_close_with_empty_delete_source_ids_keeps_all_sources(db, author):
@@ -514,7 +509,7 @@ def test_close_geolocated_with_delete_source_ids_deletes_unused_and_superseded_v
         f"/api/v1/events/{event_id}/close-preview", headers=login_as(client, author)
     )
     assert preview.status_code == 200, preview.text
-    assert [s["source_id"] for s in preview.json()["unused_sources"]] == [src["id"]]
+    assert [s["id"] for s in preview.json()["unused_sources"]] == [src["id"]]
     assert preview.json()["kept_sources"] == []
 
     # Closing with the head id in delete_source_ids deletes the head, its superseded v1, and sweeps the file.

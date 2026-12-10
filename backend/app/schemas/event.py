@@ -31,6 +31,7 @@ from app.models.source import (
     SourceRole,
 )
 from app.schemas import UsernameRef, blank_is_none
+from app.schemas.case import CaseRead
 from app.schemas.conflict import ConflictRead
 from app.schemas.media import MediaRead
 from app.schemas.source import LIST_PARSE_CEILING, CoordsRead, SourceCreate, SourceRead
@@ -234,46 +235,6 @@ class EventVersionList(BaseModel):
     total: int
 
 
-class EventCloseUnusedSourceRead(BaseModel):
-    """One owner source cited only by this event, eligible for deletion on close."""
-
-    source_id: uuid.UUID
-    title: str
-    first_url: str | None
-    is_draft: bool
-
-
-class EventCloseCitationRef(BaseModel):
-    """A visible event or case that cites a source on the event being closed."""
-
-    id: uuid.UUID
-    title: str
-    status: EventStatus | None = None
-
-
-class EventCloseKeptSourceRead(BaseModel):
-    """One source kept on event close, with the visible reasons it stays."""
-
-    source_id: uuid.UUID
-    title: str
-    first_url: str | None
-    is_draft: bool
-    is_foreign: bool
-    owner: AuthorRef | None
-    citing_events: list[EventCloseCitationRef]
-    citing_cases: list[EventCloseCitationRef]
-    # Non-visible citing events or cases that still keep this source from deletion.
-    hidden_event_count: int
-    hidden_case_count: int
-
-
-class EventClosePreviewRead(BaseModel):
-    """Preview of the source impact of closing an event."""
-
-    unused_sources: list[EventCloseUnusedSourceRead]
-    kept_sources: list[EventCloseKeptSourceRead]
-
-
 class EventCloseRequest(BaseModel):
     """Body for ``POST /events/{id}/close``. The reason is required because a
     closed event stays public."""
@@ -360,6 +321,31 @@ class EventList(BaseModel):
     conflicts: list[ConflictRead]
 
     model_config = {"from_attributes": True}
+
+
+class EventCloseSourceRead(SourceRead):
+    """One non-site source listed in an event close impact preview."""
+
+    created_at: datetime
+
+
+class EventCloseKeptSourceRead(BaseModel):
+    """One source kept on event close, with the visible reasons it stays."""
+
+    source: EventCloseSourceRead
+    is_foreign: bool
+    citing_events: list[EventList]
+    citing_cases: list[CaseRead]
+    # Non-visible citing events or cases that still keep this source from deletion.
+    hidden_event_count: int
+    hidden_case_count: int
+
+
+class EventClosePreviewRead(BaseModel):
+    """Preview of the source impact of closing an event."""
+
+    unused_sources: list[EventCloseSourceRead]
+    kept_sources: list[EventCloseKeptSourceRead]
 
 
 class GeolocatorInviteCreate(BaseModel):

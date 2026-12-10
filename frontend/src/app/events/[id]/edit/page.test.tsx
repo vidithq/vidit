@@ -299,11 +299,9 @@ describe("the detection edit surface", () => {
     pickOption("Conflict", /Russian invasion of Ukraine/);
     fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "Publish geolocation?" });
+    const dialog = await screen.findByRole("dialog", { name: "Publish this draft?" });
     expect(saveVersionMock).not.toHaveBeenCalled();
-    expect(
-      within(dialog).getByText(/Publishing this event also publishes 1 draft source to version 1/),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Also published:")).toBeInTheDocument();
     const link = within(dialog).getByRole("link", { name: "Drone clip" });
     expect(link).toHaveAttribute("href", "/sources/s-draft");
     expect(within(dialog).queryByRole("link", { name: "Published clip" })).toBeNull();
@@ -314,7 +312,7 @@ describe("the detection edit surface", () => {
     expect(saveVersionMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
-    const reopen = await screen.findByRole("dialog", { name: "Publish geolocation?" });
+    const reopen = await screen.findByRole("dialog", { name: "Publish this draft?" });
     fireEvent.click(within(reopen).getByRole("button", { name: "Publish" }));
 
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
@@ -351,10 +349,8 @@ describe("the detection edit surface", () => {
     pickOption("Conflict", /Russian invasion of Ukraine/);
     fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "Publish geolocation?" });
-    expect(
-      within(dialog).getByText(/Publishing this event also publishes 1 draft source to version 1/),
-    ).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "Publish this draft?" });
+    expect(within(dialog).getByText("Also published:")).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Picked v0 clip" })).toHaveAttribute(
       "href",
       "/sources/s-picked",
@@ -413,9 +409,7 @@ describe("the detection edit surface", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Publish to your other events too?" });
     expect(within(dialog).getByText("Convoy at bridge")).toBeInTheDocument();
-    expect(
-      within(dialog).getByText(/Publishing this event also publishes 1 draft source to version 1/),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Also published:")).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Draft drone clip" })).toHaveAttribute(
       "href",
       "/sources/s-draft",
@@ -505,9 +499,7 @@ describe("the detection edit surface", () => {
     expect(
       within(dialog).getByRole("link", { name: "Bob verified footage" }),
     ).toHaveAttribute("href", "/sources/s-bob-pub");
-    expect(
-      within(dialog).getByText(/Publishing this event also publishes 1 draft source to version 1/),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Also published:")).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Cite this source" }));
 

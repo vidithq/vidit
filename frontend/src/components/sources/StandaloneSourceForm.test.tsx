@@ -488,7 +488,7 @@ describe("StandaloneSourceForm", () => {
       expect(patchBody()).not.toHaveProperty("version_note");
     });
 
-    it("opens a click-time ConfirmDialog summarizing v0 impact for citing draft events and cases", async () => {
+    it("publishes a v0 draft source directly without a confirmation dialog when no warnings apply", async () => {
       const draftCase: StandaloneSourceDetail["cited_cases"][number] = {
         id: "case-1",
         owner: SAVED.owner,
@@ -520,32 +520,9 @@ describe("StandaloneSourceForm", () => {
       render(<StandaloneSourceForm mode="edit" initial={draftSource} />);
 
       expect(visibleStatusBanners()).toEqual([]);
-      expect(screen.queryByText(/Publishing moves this draft source/)).toBeNull();
 
       fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
-      expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", expect.anything());
-
-      const dialog = screen.getByRole("dialog", { name: "Publish this draft source?" });
-      expect(
-        within(dialog).getByText(
-          "Publishing moves this draft source to version 1. Citing draft events stay in draft, and citing cases follow version 1.",
-        ),
-      ).toBeInTheDocument();
-      expect(
-        within(dialog).getByRole("link", { name: "Unverified harbor strike" }),
-      ).toHaveAttribute("href", "/events/ev-draft");
-      expect(within(dialog).getByRole("link", { name: "Harbor dossier" })).toHaveAttribute(
-        "href",
-        "/cases/case-1",
-      );
-
-      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
       expect(screen.queryByRole("dialog")).toBeNull();
-      expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", expect.anything());
-
-      fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
-      const reopen = screen.getByRole("dialog", { name: "Publish this draft source?" });
-      fireEvent.click(within(reopen).getByRole("button", { name: "Publish source" }));
 
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
       expect(apiFetch).toHaveBeenCalledWith(
@@ -554,7 +531,7 @@ describe("StandaloneSourceForm", () => {
       );
     });
 
-    it("includes v0 draft impact inside PublishCitingEventsDialog when edited content also affects published citing events", async () => {
+    it("opens PublishCitingEventsDialog without passive v0 text when edited draft source also affects published citing events", async () => {
       const draftWithPublished: StandaloneSourceDetail = {
         ...SAVED,
         role: null,
@@ -579,20 +556,13 @@ describe("StandaloneSourceForm", () => {
       expect(
         within(dialog).getByRole("switch", { name: "Include Published bridge strike" }),
       ).toBeChecked();
-      expect(
-        within(dialog).getByText(
-          "Publishing moves this draft source to version 1. Citing draft events stay in draft.",
-        ),
-      ).toBeInTheDocument();
-      expect(
-        within(dialog).getByRole("link", { name: "Unverified harbor strike" }),
-      ).toHaveAttribute("href", "/events/ev-draft");
+      expect(within(dialog).queryByText(/Citing draft events stay in draft/)).toBeNull();
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Publish source only" }));
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
     });
 
-    it("combines v0 draft impact and probe matches in a single click-time dialog", async () => {
+    it("opens the matching-sources warning dialog on publish when a draft source has probe matches", async () => {
       apiFetch.mockImplementation((path: string) => {
         if (path === "/tags") return Promise.resolve([]);
         if (path === "/sources/probe") {
@@ -636,12 +606,11 @@ describe("StandaloneSourceForm", () => {
       expect(visibleStatusBanners()).toEqual([]);
 
       fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
-      const dialog = screen.getByRole("dialog", { name: "Publish this draft source?" });
-      expect(
-        within(dialog).getByText(
-          "Publishing moves this draft source to version 1. Citing draft events stay in draft.",
-        ),
-      ).toBeInTheDocument();
+      const dialog = screen.getByRole("dialog", {
+        name: "1 matching source from another analyst",
+      });
+      expect(within(dialog).getByText("Review these matching sources before publishing.")).toBeInTheDocument();
+      expect(within(dialog).queryByText(/Citing draft events stay in draft/)).toBeNull();
       expect(within(dialog).getByText("Other analysts")).toBeInTheDocument();
       expect(
         within(dialog).getByRole("link", { name: "Bob verified harbor clip" }),

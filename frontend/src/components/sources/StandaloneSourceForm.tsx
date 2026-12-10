@@ -165,41 +165,8 @@ export function StandaloneSourceForm({
   );
   const hasDeleteImpact =
     ownerCases.length > 0 || otherCitedEvents.length > 0 || otherCitedCases.length > 0;
-  const draftCitedEvents = useMemo(
-    () =>
-      isDraft && initial
-        ? initial.cited_events.filter((ev) => ev.status === "draft")
-        : [],
-    [isDraft, initial],
-  );
-  const draftImpactEvents = useMemo(() => {
-    if (!isDraft || !initial) return [];
-    if (draftCitedEvents.length > 0 || initial.cited_cases.length > 0) return draftCitedEvents;
-    return initial.cited_events;
-  }, [isDraft, initial, draftCitedEvents]);
-  const citingEventIds = useMemo(
-    () => new Set((initial?.citing_events ?? []).map((ev) => ev.id)),
-    [initial],
-  );
-  const extraDraftImpactEvents = useMemo(
-    () => draftImpactEvents.filter((ev) => !citingEventIds.has(ev.id)),
-    [draftImpactEvents, citingEventIds],
-  );
-  const showDraftImpact =
-    isDraft &&
-    initial !== undefined &&
-    (draftImpactEvents.length > 0 || initial.cited_cases.length > 0);
-  const draftImpactText =
-    draftCitedEvents.length > 0 && (initial?.cited_cases.length ?? 0) > 0
-      ? "Publishing moves this draft source to version 1. Citing draft events stay in draft, and citing cases follow version 1."
-      : draftCitedEvents.length > 0
-        ? "Publishing moves this draft source to version 1. Citing draft events stay in draft."
-        : (initial?.cited_cases.length ?? 0) > 0
-          ? "Publishing moves this draft source to version 1. Citing cases follow version 1."
-          : "Publishing moves this draft source to version 1.";
-
   const hasPublishWarnings = duplicateMatches.length > 0 || hasSnapshotMismatches;
-  const needsConfirmDialog = showDraftImpact || hasPublishWarnings;
+  const needsConfirmDialog = hasPublishWarnings;
 
   const check = (): boolean => {
     setValidationError(null);
@@ -413,25 +380,6 @@ export function StandaloneSourceForm({
               void save.run(pickedEventIds);
             }}
           >
-            {showDraftImpact && (
-              <div className="space-y-2 border-t border-neutral-800 pt-3">
-                <p className="text-neutral-300">{draftImpactText}</p>
-                {(extraDraftImpactEvents.length > 0 || initial.cited_cases.length > 0) && (
-                  <ul className="space-y-1">
-                    {extraDraftImpactEvents.map((ev) => (
-                      <li key={ev.id}>
-                        <Item variant="compact" {...eventItem(ev)} newTab />
-                      </li>
-                    ))}
-                    {initial.cited_cases.map((c) => (
-                      <li key={c.id}>
-                        <Item variant="compact" {...caseItem(c)} newTab />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
             {duplicateMatches.length > 0 && (
               <div className="space-y-2 border-t border-neutral-800 pt-3">
                 <p className="text-xs font-medium text-neutral-300">
@@ -453,65 +401,33 @@ export function StandaloneSourceForm({
         {confirmingPublish && needsConfirmDialog && (
           <ConfirmDialog
             title={
-              showDraftImpact
-                ? "Publish this draft source?"
-                : duplicateMatches.length > 0
-                  ? sourceProbeHeading(duplicateMatches, currentUsername)
-                  : snapshotMismatchHeading(snapshotMismatches.length)
+              duplicateMatches.length > 0
+                ? sourceProbeHeading(duplicateMatches, currentUsername)
+                : snapshotMismatchHeading(snapshotMismatches.length)
             }
-            confirmLabel={hasPublishWarnings ? "Publish anyway" : "Publish source"}
+            confirmLabel="Publish anyway"
             confirmAction="publish"
             busyLabel={PUBLISHING_LABEL}
             busy={save.loading}
             error={save.error}
-            className={
-              hasPublishWarnings ? "w-[min(32rem,calc(100vw-3rem))]" : undefined
-            }
+            className="w-[min(32rem,calc(100vw-3rem))]"
             onConfirm={() => void save.run()}
             onCancel={() => {
               save.reset();
               setConfirmingPublish(false);
             }}
           >
-            {showDraftImpact && initial && (
+            {duplicateMatches.length > 0 && (
               <>
-                <p>{draftImpactText}</p>
-                <ul className="space-y-1">
-                  {draftImpactEvents.map((ev) => (
-                    <li key={ev.id}>
-                      <Item variant="compact" {...eventItem(ev)} newTab />
-                    </li>
-                  ))}
-                  {initial.cited_cases.map((c) => (
-                    <li key={c.id}>
-                      <Item variant="compact" {...caseItem(c)} newTab />
-                    </li>
-                  ))}
-                </ul>
+                <p>Review these matching sources before publishing.</p>
+                <SourceProbeMatches
+                  matches={duplicateMatches}
+                  currentUsername={currentUsername}
+                />
               </>
             )}
-            {duplicateMatches.length > 0 &&
-              (showDraftImpact ? (
-                <div className="space-y-2 border-t border-neutral-800 pt-3">
-                  <p className="text-xs font-medium text-neutral-300">
-                    {sourceProbeHeading(duplicateMatches, currentUsername)}
-                  </p>
-                  <SourceProbeMatches
-                    matches={duplicateMatches}
-                    currentUsername={currentUsername}
-                  />
-                </div>
-              ) : (
-                <>
-                  <p>Review these matching sources before publishing.</p>
-                  <SourceProbeMatches
-                    matches={duplicateMatches}
-                    currentUsername={currentUsername}
-                  />
-                </>
-              ))}
             {hasSnapshotMismatches &&
-              (showDraftImpact || duplicateMatches.length > 0 ? (
+              (duplicateMatches.length > 0 ? (
                 <div className="space-y-2 border-t border-neutral-800 pt-3">
                   <p className="text-xs font-medium text-neutral-300">
                     {snapshotMismatchHeading(snapshotMismatches.length)}
