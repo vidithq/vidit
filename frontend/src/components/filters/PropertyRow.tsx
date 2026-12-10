@@ -25,9 +25,9 @@ export function PropertyRow({
 }) {
   return (
     <div className="space-y-1.5 py-2">
-      <div className="flex items-center justify-between gap-3">
-        <PropertyName name={name} concept={concept} />
-        <div className="w-[55%] max-w-56 shrink-0">{field}</div>
+      <div className="flex items-center justify-between gap-2">
+        <PropertyName name={name} concept={concept} className="min-w-0 shrink" />
+        <div className="w-[52%] max-w-56 min-w-0 shrink-0">{field}</div>
       </div>
       {values.length > 0 && (
         <div className="flex flex-wrap justify-end gap-1">

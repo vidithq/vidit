@@ -288,7 +288,7 @@ Each UI job has one primitive. Use it everywhere; lint fails on raw HTML control
 | `<TimelineScrubber>` | Pick a filter date range | `../filters/TimelineScrubber.tsx` |
 | `<FilterPanel>` in `FilterCard` or `FilterSheetBar` | Filter a list | `../filters/FilterPanel.tsx` |
 | `<ShareControl>` | Copy link and OSA export | `../share/ShareControl.tsx` |
-| `<RecordShell>`, `<LocationCard>`, `<SectionHeader>`, `<PublishActions>`, `<Version*>` | Shared record shell and blocks | `../records/` |
+| `<RecordShell>`, `<RecordSubtitle>`, `<RecordTypePill>`, `<DraftPill>`, `<LocationCard>`, `<SectionHeader>`, `<PublishActions>`, `<Version*>` | Shared record shell, header badges, and blocks | `../records/` |
 
 #### Gates
 
@@ -386,7 +386,7 @@ Reading views render `<SourceBlock>` and forms render `<SourceEditor>` inside `<
 
 ### Page chrome
 
-Main-app routes compose [`<PageShell>`](../frontend/src/components/ui/PageShell.tsx) (all except `/`, `/map`, `(auth)/*`, and `app/error.tsx`), giving one container x-position, narrower mobile gutters with top clearance for the menu chip, drill-in `back` navigation (`skipBackRecord` on redirect routes), and top-right `stickyActions` with popovers that never shift layout. Public guides (`/guide`, `/methodology`, `/import`) render server-side with `PageShell` and `Card`.
+Main-app routes compose [`<PageShell>`](../frontend/src/components/ui/PageShell.tsx) (all except `/`, `/map`, `(auth)/*`, and `app/error.tsx`), giving one container x-position, narrower mobile gutters with top clearance for the menu chip, drill-in `back` navigation (`skipBackRecord` on redirect routes), and top-right `stickyActions` with popovers that never shift layout. Record detail pages (`/events/[id]`, `/sources/[id]`, `/sites/[id]`, `/cases/[id]`, and event or site version pages) share [`<RecordSubtitle>`](../frontend/src/components/records/RecordBadges.tsx) under the page title: the author byline, a neutral `<RecordTypePill>` fed by `ITEM_KINDS`, and any non-normal status or subtype pill (`Draft` via shared `<DraftPill>`, `Closed`, or `SiteKindPill`). Public guides (`/guide`, `/methodology`, `/import`) render server-side with `PageShell` and `Card`.
 
 #### Getting started page
 

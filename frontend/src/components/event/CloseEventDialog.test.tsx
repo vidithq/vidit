@@ -19,6 +19,33 @@ const EMPTY_PREVIEW: EventClosePreview = {
   kept_sources: [],
 };
 
+const ANA = { id: "u1", username: "ana", avatar_url: null };
+const BOB = { id: "u2", username: "bob", avatar_url: null };
+
+function previewSource(
+  overrides: Partial<EventClosePreview["unused_sources"][number]> & { id: string },
+): EventClosePreview["unused_sources"][number] {
+  return {
+    title: "",
+    role: null,
+    capture_device: null,
+    captured_at: null,
+    capture_position: null,
+    is_graphic: false,
+    links: [],
+    tags: [],
+    media: null,
+    warnings: [],
+    version_no: 1,
+    is_draft: false,
+    head_id: null,
+    current_version_no: null,
+    owner: ANA,
+    created_at: "2026-05-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockPreview.mockResolvedValue(EMPTY_PREVIEW);
@@ -104,18 +131,34 @@ describe("CloseEventDialog", () => {
   it("defaults each unused-source switch on for drafts and lets the owner toggle per source", async () => {
     mockPreview.mockResolvedValue({
       unused_sources: [
-        {
-          source_id: "s1",
+        previewSource({
+          id: "s1",
           title: "Drone clip",
-          first_url: "https://t.me/channel/1",
+          links: [
+            {
+              url: "https://t.me/channel/1",
+              posted_at: null,
+              posted_at_precision: "instant",
+              archived: null,
+            },
+          ],
+          version_no: 0,
           is_draft: true,
-        },
-        {
-          source_id: "s2",
+        }),
+        previewSource({
+          id: "s2",
           title: "Ground photo",
-          first_url: "https://t.me/channel/2",
+          links: [
+            {
+              url: "https://t.me/channel/2",
+              posted_at: null,
+              posted_at_precision: "instant",
+              archived: null,
+            },
+          ],
+          version_no: 1,
           is_draft: false,
-        },
+        }),
       ],
       kept_sources: [],
     } satisfies EventClosePreview);
@@ -181,33 +224,80 @@ describe("CloseEventDialog", () => {
   it("defaults unused-source switches off for geolocated events and renders kept sources", async () => {
     mockPreview.mockResolvedValue({
       unused_sources: [
-        {
-          source_id: "s1",
+        previewSource({
+          id: "s1",
           title: "",
-          first_url: "https://t.me/channel/1",
+          links: [
+            {
+              url: "https://t.me/channel/1",
+              posted_at: null,
+              posted_at_precision: "instant",
+              archived: null,
+            },
+          ],
           is_draft: false,
-        },
+        }),
       ],
       kept_sources: [
         {
-          source_id: "s2",
-          title: "Shared clip",
-          first_url: "https://t.me/channel/2",
-          is_draft: false,
+          source: previewSource({
+            id: "s2",
+            title: "Shared clip",
+            links: [
+              {
+                url: "https://t.me/channel/2",
+                posted_at: null,
+                posted_at_precision: "instant",
+                archived: null,
+              },
+            ],
+            owner: ANA,
+          }),
           is_foreign: false,
-          owner: { id: "u1", username: "ana", avatar_url: null },
-          citing_events: [{ id: "ev-2", title: "Convoy at bridge", status: "geolocated" }],
-          citing_cases: [{ id: "c-1", title: "River crossing" }],
+          citing_events: [
+            {
+              id: "ev-2",
+              title: "Convoy at bridge",
+              coords: null,
+              occurred_date: "2026-05-01",
+              is_graphic: false,
+              status: "geolocated",
+              before_closed_status: null,
+              owner: ANA,
+              geolocators: [],
+              media: null,
+              tags: [],
+              conflicts: [],
+            },
+          ],
+          citing_cases: [
+            {
+              id: "c-1",
+              title: "River crossing",
+              description: "",
+              description_text: "",
+              owner: ANA,
+              event_count: 3,
+              source_count: 1,
+              first_date: null,
+              last_date: null,
+              cover: [],
+              tags: [],
+              created_at: "2026-05-01T00:00:00Z",
+              updated_at: "2026-05-01T00:00:00Z",
+              hidden_at: null,
+            },
+          ],
           hidden_event_count: 1,
           hidden_case_count: 0,
         },
         {
-          source_id: "s3",
-          title: "Foreign clip",
-          first_url: null,
-          is_draft: false,
+          source: previewSource({
+            id: "s3",
+            title: "Foreign clip",
+            owner: BOB,
+          }),
           is_foreign: true,
-          owner: { id: "u2", username: "bob", avatar_url: null },
           citing_events: [],
           citing_cases: [],
           hidden_event_count: 0,
@@ -236,7 +326,7 @@ describe("CloseEventDialog", () => {
     expect(screen.getByRole("link", { name: "River crossing" })).toHaveAttribute("href", "/cases/c-1");
     expect(screen.getByText(/1 other event/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Foreign clip" })).toHaveAttribute("href", "/sources/s3");
-    expect(screen.getByText(/owned by bob/)).toBeInTheDocument();
+    expect(screen.getByText("Owned by bob")).toBeInTheDocument();
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-checked", "true");

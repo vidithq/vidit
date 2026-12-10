@@ -2,12 +2,11 @@
 
 import type { ComponentProps, ReactNode } from "react";
 
+import { RecordSubtitle } from "@/components/records/RecordBadges";
 import { RecordShell } from "@/components/records/RecordShell";
 import { AuthorByline } from "@/components/ui/AuthorByline";
-import { ACTION_ICONS } from "@/components/ui/Button";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
 import { PageColumns } from "@/components/ui/PageShell";
-import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { caseSpanLabel, eventCountLabel } from "@/lib/cases";
 import { formatDate } from "@/lib/format";
@@ -44,12 +43,10 @@ export function CaseShell({
       titleField={titleField}
       backFallback={backFallback}
       subtitle={
-        <span className="flex flex-wrap items-center gap-2">
-          <AuthorByline author={owner} avatar />
-          <Pill tone="neutral" icon={<ACTION_ICONS.collect size={11} />}>
-            Case
-          </Pill>
-        </span>
+        <RecordSubtitle
+          byline={<AuthorByline author={owner} avatar />}
+          kind="case"
+        />
       }
       actions={{ pinned: actions, below }}
       panels={panels}

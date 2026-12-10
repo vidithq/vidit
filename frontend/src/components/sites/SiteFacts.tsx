@@ -1,6 +1,5 @@
 import Link from "next/link";
 
-import { AuthorByline } from "@/components/ui/AuthorByline";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { formatDate } from "@/lib/format";
@@ -33,9 +32,6 @@ export function LatestEffectValue({ effect }: { effect: NonNullable<Site["latest
 export function SiteDetails({ site }: { site: Site }) {
   return (
     <DetailCard>
-      <DetailRow label="Owner">
-        <AuthorByline author={site.owner} avatar className="text-sm" />
-      </DetailRow>
       <DetailRow label="Kind" concept="site_kind" align="center">
         <SiteKindPill kind={site.kind} />
       </DetailRow>

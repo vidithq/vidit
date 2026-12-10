@@ -17,7 +17,9 @@ import { Popover } from "@/components/ui/Popover";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { eventLocation, eventPageSlots } from "@/components/event/EventDetailBody";
 import { EventShell } from "@/components/event/EventShell";
+import { StatusBadge } from "@/components/event/StatusBadge";
 import { useEventActions } from "@/components/event/useEventActions";
+import { RecordSubtitle } from "@/components/records/RecordBadges";
 
 /** One credited analyst. The reader's own row carries **Leave**, which takes their credit away,
  * so it confirms in place. */
@@ -151,7 +153,13 @@ export function EventReadPage() {
   return (
     <EventShell
       title={geo.title}
-      byline={<EventByline event={geo} onCreditChanged={refetch} />}
+      byline={
+        <RecordSubtitle
+          byline={<EventByline event={geo} onCreditChanged={refetch} />}
+          kind="event"
+          badges={geo.status !== "geolocated" ? <StatusBadge status={geo.status} /> : null}
+        />
+      }
       actions={actions}
       panels={panels}
       body={{ ...eventPageSlots(geo, eventLocation(geo)), sites }}

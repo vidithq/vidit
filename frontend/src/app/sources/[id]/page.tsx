@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Copy, FilePen, Link2, SquarePen } from "lucide-react";
+import { Copy, SquarePen } from "lucide-react";
 
 import { WithheldBanner } from "@/components/WithheldBanner";
 import { useTakedown } from "@/components/admin/useTakedown";
 import { caseItem, eventItem } from "@/components/items";
+import { DraftPill, RecordSubtitle } from "@/components/records/RecordBadges";
 import { useReportContent } from "@/components/report/useReportContent";
 import { VersionBanner } from "@/components/records/VersionBanner";
 import { VersionSelector } from "@/components/records/VersionSelector";
@@ -21,7 +22,6 @@ import { FieldError } from "@/components/ui/ErrorNotice";
 import { IconLink } from "@/components/ui/IconLink";
 import { Item } from "@/components/ui/Item";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
-import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
@@ -209,17 +209,11 @@ export default function SourcePage() {
       backFallback="/search?type=source"
       title={displayTitle}
       subtitle={
-        <span className="flex flex-wrap items-center gap-2">
-          <AuthorByline author={source.owner} avatar />
-          <Pill tone="neutral" icon={<Link2 size={11} />}>
-            Source
-          </Pill>
-          {source.is_draft && (
-            <Pill tone="accent" icon={<FilePen size={11} />}>
-              Draft
-            </Pill>
-          )}
-        </span>
+        <RecordSubtitle
+          byline={<AuthorByline author={source.owner} avatar />}
+          kind="source"
+          badges={source.is_draft ? <DraftPill /> : null}
+        />
       }
       stickyActions={actions}
     >

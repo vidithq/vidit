@@ -8,7 +8,8 @@ import { FileArchive, FileJson, FilePen, Link2, MapPin, Upload } from "lucide-re
 import type { ImportShell } from "@/components/event-form/importShell";
 import { StatusBadge } from "@/components/event/StatusBadge";
 import { renderProof } from "@/components/records/ProofBody";
-import { ACTION_ICONS, Button } from "@/components/ui/Button";
+import { RecordTypePill } from "@/components/records/RecordBadges";
+import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
@@ -484,9 +485,7 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
                 {caseRecord.title}
               </h2>
               <div className="flex flex-wrap items-center gap-2">
-                <Pill tone="neutral" icon={<ACTION_ICONS.collect size={11} />}>
-                  Case
-                </Pill>
+                <RecordTypePill kind="case" />
                 <p className={cn(META_LINE, "flex-wrap gap-x-1.5")}>
                   <span>{countLabel(caseRecord.eventIds.length, "event")}</span>
                   {caseRecord.sourceIds.length > 0 && (

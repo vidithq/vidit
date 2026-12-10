@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { FilePen } from "lucide-react";
 
 import { CoordinateValue } from "@/components/records/CoordinateActions";
+import { DraftPill } from "@/components/records/RecordBadges";
 import { RECORD_SECTIONS } from "@/components/records/SectionHeader";
 import { OsaExportMenu } from "@/components/osa/OsaExportMenu";
 import { ArchivedCopies, linkDescription } from "@/components/sources/ArchivedCopies";
@@ -129,12 +129,7 @@ export function SourceBlock({
       {children}
     </>
   );
-  const draftPill =
-    source.is_draft && !source.head_id ? (
-      <Pill tone="accent" icon={<FilePen size={11} />}>
-        Draft
-      </Pill>
-    ) : null;
+  const draftPill = source.is_draft && !source.head_id ? <DraftPill /> : null;
   if (compact) {
     const compactActions =
       draftPill || actions ? (
@@ -197,9 +192,7 @@ export function sourceVersionPills(source: Source): ReactNode {
   return (
     <>
       {source.version_no === 0 ? (
-        <Pill tone="accent" icon={<FilePen size={11} />}>
-          Draft
-        </Pill>
+        <DraftPill />
       ) : (
         <Pill tone="neutral">Version {source.version_no}</Pill>
       )}

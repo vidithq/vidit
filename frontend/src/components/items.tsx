@@ -1,6 +1,5 @@
-import { FilePen } from "lucide-react";
-
 import { StatusBadge } from "@/components/event/StatusBadge";
+import { DraftPill } from "@/components/records/RecordBadges";
 import { SiteKindPill } from "@/components/sites/SiteBadges";
 import { Highlighted, ITEM_KINDS, type ItemData, type ItemKind } from "@/components/ui/Item";
 import { Pill } from "@/components/ui/Pill";
@@ -132,11 +131,7 @@ export function sourceItem(source: ItemSource): ItemData {
   const badge =
     source.is_draft || hasCitations ? (
       <>
-        {source.is_draft && (
-          <Pill tone="accent" icon={<FilePen size={11} />}>
-            Draft
-          </Pill>
-        )}
+        {source.is_draft && <DraftPill />}
         {hasCitations && <Pill tone="neutral">{sourceCitationLabel(eventCount, caseCount)}</Pill>}
       </>
     ) : undefined;

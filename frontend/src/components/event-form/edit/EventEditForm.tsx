@@ -1,11 +1,11 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { ApiError } from "@/lib/api";
 
+import { sourceItem, type ItemSource } from "@/components/items";
 import { EventFormShell, useEventForm } from "@/components/event-form/EventFormFields";
 import type { TaxonomyState } from "@/hooks/useTaxonomy";
 import {
@@ -34,9 +34,8 @@ import {
 } from "@/components/event-form/useEventWrite";
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { Pill } from "@/components/ui/Pill";
+import { Item } from "@/components/ui/Item";
 import { RemoveButton } from "@/components/ui/RemoveButton";
-import { TEXT_LINK } from "@/components/ui/styles";
 import { CloseEventDialog, closeActionLabel } from "@/components/event/CloseEventDialog";
 import {
   GeolocatorsByline,
@@ -50,20 +49,16 @@ import {
   type EventVersionFormState,
 } from "@/lib/events";
 import { countLabel } from "@/lib/format";
-import { sourceHref } from "@/lib/routes";
 import { nothingChangedMessage } from "@/lib/versions";
 import {
   citedMatchDraft,
   fetchCitingEventsForDrafts,
   isForeignSource,
   modifiedOwnedSourceIds,
-  sourceCitationLabel,
-  sourceDisplayTitle,
   sourcesChanged,
   withSourcePublishEventIds,
   type CitingEvent,
   type SourceDraft,
-  type StandaloneSourceListItem,
 } from "@/lib/sources";
 import type { EventDetail } from "@/types";
 
@@ -167,24 +162,16 @@ export function EventEditForm({
   const draftSourcesToPublish = useMemo(() => {
     if (editingPublished) return [];
     const seen = new Set<string>();
-    const list: {
-      id: string;
-      title: string;
-      eventCitationCount: number;
-      caseCitationCount: number;
-    }[] = [];
+    const list: ItemSource[] = [];
     for (const draft of form.fields.sources) {
       const stored = draft.stored;
       if (!stored || !stored.is_draft || stored.head_id !== null) continue;
       if (isForeignSource(stored, ownerUsername)) continue;
       if (seen.has(stored.id)) continue;
       seen.add(stored.id);
-      const item = stored as Partial<StandaloneSourceListItem>;
       list.push({
-        id: stored.id,
-        title: draft.title.trim() || sourceDisplayTitle(stored),
-        eventCitationCount: item.event_citation_count ?? 0,
-        caseCitationCount: item.case_citation_count ?? 0,
+        ...stored,
+        title: draft.title.trim() || stored.title,
       });
     }
     return list;
@@ -390,26 +377,13 @@ export function EventEditForm({
   const draftSourcesList =
     draftSourcesToPublish.length > 0 ? (
       <div className="space-y-1.5">
-        <p className="text-xs font-medium text-neutral-300">
-          Publishing this event also publishes{" "}
-          {countLabel(draftSourcesToPublish.length, "draft source")} to version 1:
-        </p>
-        <ul className="space-y-1 text-xs">
-          {draftSourcesToPublish.map((src) => {
-            const hasCitations = src.eventCitationCount > 0 || src.caseCitationCount > 0;
-            return (
-              <li key={src.id} className="flex flex-wrap items-center gap-1.5">
-                <Link href={sourceHref(src.id)} target="_blank" className={TEXT_LINK}>
-                  {src.title}
-                </Link>
-                {hasCitations && (
-                  <Pill tone="neutral">
-                    {sourceCitationLabel(src.eventCitationCount, src.caseCitationCount)}
-                  </Pill>
-                )}
-              </li>
-            );
-          })}
+        <p className="text-xs font-medium text-neutral-300">Also published:</p>
+        <ul className="space-y-1">
+          {draftSourcesToPublish.map((src) => (
+            <li key={src.id}>
+              <Item variant="compact" {...sourceItem(src)} newTab />
+            </li>
+          ))}
         </ul>
       </div>
     ) : null;
@@ -474,7 +448,7 @@ export function EventEditForm({
         <ConfirmDialog
           title={
             !editingPublished && draftSourcesList
-              ? "Publish geolocation?"
+              ? "Publish this draft?"
               : snapshotMismatchHeading(snapshotMismatches.length)
           }
           confirmLabel="Publish anyway"
@@ -491,7 +465,6 @@ export function EventEditForm({
         >
           {!editingPublished && draftSourcesList ? (
             <>
-              <p>The geolocation becomes public at version 1; later changes become versions.</p>
               {draftSourcesList}
               {snapshotMismatchSection}
             </>
@@ -515,19 +488,19 @@ export function EventEditForm({
       )}
       {confirmingDraftSources && draftSourcesList && (
         <ConfirmDialog
-          title="Publish geolocation?"
+          title="Publish this draft?"
           confirmLabel="Publish"
           confirmAction="publish"
           busyLabel={PUBLISHING_LABEL}
           busy={submit.busy}
           error={submit.error}
+          className="w-[min(32rem,calc(100vw-3rem))]"
           onConfirm={() => submit.commit({ warningsConfirmed: true, draftConfirmed: true })}
           onCancel={() => {
             submit.reset();
             setConfirmingDraftSources(false);
           }}
         >
-          <p>The geolocation becomes public at version 1; later changes become versions.</p>
           {draftSourcesList}
         </ConfirmDialog>
       )}

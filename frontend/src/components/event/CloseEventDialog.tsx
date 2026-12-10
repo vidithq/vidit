@@ -1,26 +1,22 @@
 "use client";
 
-import { Fragment, useEffect, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { useEffect, useState } from "react";
 
-import { cn } from "@/lib/cn";
 import { CLOSE_REASON_MAX_LEN } from "@/lib/api-constants";
-import { caseHref } from "@/lib/cases";
 import { closeEvent, getEventClosePreview, type EventClosePreview } from "@/lib/events";
-import { countLabel, safeHostname } from "@/lib/format";
-import { eventHref, sourceHref } from "@/lib/routes";
+import { countLabel } from "@/lib/format";
 import { useMutation } from "@/hooks/useMutation";
 import type { EventDetail, EventStatus } from "@/types";
 import { FIELD_HELP, type Concept } from "@/lib/fieldHelp";
+import { caseItem, eventItem, sourceItem } from "@/components/items";
 import { CharCounter } from "@/components/ui/CharCounter";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { FieldHelp } from "@/components/ui/FieldHelp";
 import { Textarea } from "@/components/ui/Input";
 import { FieldError } from "@/components/ui/ErrorNotice";
-import { Pill } from "@/components/ui/Pill";
+import { Item } from "@/components/ui/Item";
 import { Switch } from "@/components/ui/Switch";
 import { FORM_LABEL } from "@/components/ui/form-styles";
-import { TEXT_LINK } from "@/components/ui/styles";
 
 /**
  * What each row is called, for the one verb that closes all of them. The verb is always *Close*:
@@ -39,67 +35,13 @@ const CLOSE_HELP: Partial<Record<EventStatus, Concept>> = {
   geolocated: "close_geolocated",
 };
 
-/** What this row is called in the close copy (see `CLOSE_NOUN`). */
 function closeNoun(status: EventStatus): string {
   return CLOSE_NOUN[status] ?? "event";
 }
 
-/** The row's own close label, as the menu item and the dialog's confirm button print it. */
+/** The button, menu item, and confirm label: *Close this draft*, *Close this geolocation*. */
 export function closeActionLabel(status: EventStatus): string {
   return `Close this ${closeNoun(status)}`;
-}
-
-function previewSourceTitle(source: { title: string; first_url: string | null }): string {
-  const trimmed = source.title.trim();
-  if (trimmed) return trimmed;
-  if (source.first_url) {
-    const host = safeHostname(source.first_url);
-    if (host) return host;
-  }
-  return "Source";
-}
-
-function keptReasons(
-  source: EventClosePreview["kept_sources"][number],
-): ReactNode[] {
-  const parts: ReactNode[] = [];
-  if (source.is_foreign) {
-    parts.push(
-      source.owner ? `owned by ${source.owner.username}` : "owned by another analyst",
-    );
-  }
-  const refs: ReactNode[] = [
-    ...source.citing_events.map((ev) => (
-      <Link key={`e-${ev.id}`} href={eventHref(ev.id)} target="_blank" className={TEXT_LINK}>
-        {ev.title}
-      </Link>
-    )),
-    ...source.citing_cases.map((c) => (
-      <Link key={`c-${c.id}`} href={caseHref(c.id)} target="_blank" className={TEXT_LINK}>
-        {c.title}
-      </Link>
-    )),
-  ];
-  if (source.hidden_event_count > 0) {
-    refs.push(countLabel(source.hidden_event_count, "other event"));
-  }
-  if (source.hidden_case_count > 0) {
-    refs.push(countLabel(source.hidden_case_count, "other case"));
-  }
-  if (refs.length > 0) {
-    parts.push(
-      <>
-        cited by{" "}
-        {refs.map((ref, index) => (
-          <Fragment key={index}>
-            {index > 0 && ", "}
-            {ref}
-          </Fragment>
-        ))}
-      </>,
-    );
-  }
-  return parts;
 }
 
 interface CloseEventDialogProps {
@@ -117,8 +59,8 @@ interface CloseEventDialogProps {
 /**
  * The close of an owner's edit page, opened from its red close button: a `ConfirmDialog` that
  * says what closing does, previews the source impact (optional deletion of unused owner sources
- * and why shared or foreign sources stay), then a required free-text reason, **Cancel** and
- * **Close this …**.
+ * and why shared or foreign sources stay) using compact `Item` cards, then a required free-text
+ * reason, **Cancel** and **Close this …**.
  */
 export function CloseEventDialog({
   eventId,
@@ -144,7 +86,7 @@ export function CloseEventDialog({
             eventId,
             data,
             deleteIds:
-              status === "draft" ? data.unused_sources.map((src) => src.source_id) : [],
+              status === "draft" ? data.unused_sources.map((src) => src.id) : [],
           });
         }
       })
@@ -161,6 +103,7 @@ export function CloseEventDialog({
   const unusedSources = preview?.unused_sources ?? [];
   const keptSources = preview?.kept_sources ?? [];
   const deleteSourceIds = previewState?.eventId === eventId ? previewState.deleteIds : [];
+  const hasSources = unusedSources.length > 0 || keptSources.length > 0;
 
   const toggleSource = (sourceId: string) => {
     setPreviewState((prev) => {
@@ -205,6 +148,7 @@ export function CloseEventDialog({
       confirmDisabled={disabled || previewLoading}
       error={closeMutation.error}
       tone="danger"
+      className={hasSources ? "w-[min(34rem,calc(100vw-3rem))]" : undefined}
       onConfirm={submit}
       onCancel={onCancel}
     >
@@ -220,32 +164,26 @@ export function CloseEventDialog({
               Switch on a source to delete it with this {noun}.
             </p>
           </div>
-          <ul className="space-y-1 text-xs">
+          <ul className="space-y-1">
             {unusedSources.map((src) => {
-              const title = previewSourceTitle(src);
-              const isPicked = deleteSourceIds.includes(src.source_id);
+              const item = sourceItem(src);
+              const isPicked = deleteSourceIds.includes(src.id);
               return (
-                <li
-                  key={src.source_id}
-                  className={cn(
-                    "-mx-1.5 flex items-center justify-between gap-2 rounded-md px-1.5 py-1 transition-colors",
-                    isPicked && "bg-orange-500/10",
-                  )}
-                >
-                  <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <Link
-                      href={sourceHref(src.source_id)}
-                      target="_blank"
-                      className={TEXT_LINK}
-                    >
-                      {title}
-                    </Link>
-                    {src.is_draft && <Pill tone="accent">Draft</Pill>}
-                  </span>
-                  <Switch
-                    on={isPicked}
-                    onToggle={() => toggleSource(src.source_id)}
-                    aria-label={`Delete ${title}`}
+                <li key={src.id}>
+                  <Item
+                    variant="compact"
+                    {...item}
+                    newTab
+                    selected={isPicked}
+                    actions={
+                      <span className={item.badge ? "ml-1.5 inline-flex" : "inline-flex"}>
+                        <Switch
+                          on={isPicked}
+                          onToggle={() => toggleSource(src.id)}
+                          aria-label={`Delete ${item.title}`}
+                        />
+                      </span>
+                    }
                   />
                 </li>
               );
@@ -255,35 +193,59 @@ export function CloseEventDialog({
       )}
 
       {keptSources.length > 0 && (
-        <div className="space-y-1.5 border-t border-neutral-800 pt-2.5">
+        <div className="space-y-2 border-t border-neutral-800 pt-2.5">
           <p className="text-xs font-medium text-neutral-300">Sources that stay:</p>
-          <ul className="space-y-1 text-xs text-neutral-400">
-            {keptSources.map((src) => {
-              const reasons = keptReasons(src);
+          <ul className="space-y-3">
+            {keptSources.map((kept) => {
+              const hiddenParts: string[] = [];
+              if (kept.hidden_event_count > 0) {
+                hiddenParts.push(countLabel(kept.hidden_event_count, "other event"));
+              }
+              if (kept.hidden_case_count > 0) {
+                hiddenParts.push(countLabel(kept.hidden_case_count, "other case"));
+              }
+              const hasVisibleCitations =
+                kept.citing_events.length > 0 || kept.citing_cases.length > 0;
+              const hasCitations = hasVisibleCitations || hiddenParts.length > 0;
               return (
-                <li key={src.source_id} className="leading-relaxed">
-                  <Link
-                    href={sourceHref(src.source_id)}
-                    target="_blank"
-                    className={TEXT_LINK}
-                  >
-                    {previewSourceTitle(src)}
-                  </Link>
-                  {src.is_draft && (
-                    <span className="ml-1.5 inline-flex align-middle">
-                      <Pill tone="accent">Draft</Pill>
-                    </span>
-                  )}
-                  {reasons.length > 0 && (
-                    <span>
-                      :{" "}
-                      {reasons.map((part, index) => (
-                        <Fragment key={index}>
-                          {index > 0 && "; "}
-                          {part}
-                        </Fragment>
-                      ))}
-                    </span>
+                <li key={kept.source.id} className="space-y-1.5">
+                  <Item variant="compact" {...sourceItem(kept.source)} newTab />
+                  {(kept.is_foreign || hasCitations) && (
+                    <div className="ml-3 space-y-1.5 border-l border-neutral-800 pl-3">
+                      {kept.is_foreign && (
+                        <p className="text-xs text-neutral-400">
+                          {kept.source.owner
+                            ? `Owned by ${kept.source.owner.username}`
+                            : "Owned by another analyst"}
+                        </p>
+                      )}
+                      {hasCitations && (
+                        <div className="space-y-1">
+                          <p className="text-xs text-neutral-400">Cited by:</p>
+                          {hasVisibleCitations && (
+                            <ul className="space-y-1">
+                              {kept.citing_events.map((ev) => (
+                                <li key={`e-${ev.id}`}>
+                                  <Item variant="compact" {...eventItem(ev)} newTab />
+                                </li>
+                              ))}
+                              {kept.citing_cases.map((c) => (
+                                <li key={`c-${c.id}`}>
+                                  <Item variant="compact" {...caseItem(c)} newTab />
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {hiddenParts.length > 0 && (
+                            <p className="text-xs text-neutral-500">
+                              {hasVisibleCitations
+                                ? `Plus ${hiddenParts.join(" and ")}`
+                                : hiddenParts.join(" and ")}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </li>
               );
@@ -293,31 +255,29 @@ export function CloseEventDialog({
       )}
 
       <div className="space-y-1.5">
-        <span className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1">
-            <label htmlFor="close_reason" className={FORM_LABEL}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1">
+            <label htmlFor="close-reason" className={FORM_LABEL}>
               Close reason
             </label>
             <FieldHelp concept="close_reason" />
           </span>
           <CharCounter length={reason.length} max={CLOSE_REASON_MAX_LEN} />
-        </span>
+        </div>
         <Textarea
-          id="close_reason"
-          rows={3}
-          maxLength={CLOSE_REASON_MAX_LEN}
+          id="close-reason"
           value={reason}
           onChange={(e) => {
             setReason(e.target.value);
-            if (emptyReason) setEmptyReason(false);
+            if (emptyReason && e.target.value.trim()) setEmptyReason(false);
           }}
-          invalid={emptyReason}
-          aria-describedby={emptyReason ? "close_reason_error" : undefined}
+          rows={3}
+          maxLength={CLOSE_REASON_MAX_LEN}
           placeholder={`Why are you closing this ${noun}? (stays visible on the closed row)`}
+          invalid={emptyReason}
+          autoFocus
         />
-        {emptyReason && (
-          <FieldError id="close_reason_error">A reason is required to close this {noun}.</FieldError>
-        )}
+        {emptyReason && <FieldError alert>A reason is required to close this {noun}.</FieldError>}
       </div>
     </ConfirmDialog>
   );

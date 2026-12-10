@@ -19,7 +19,6 @@ from __future__ import annotations
 import copy
 import json
 import uuid
-from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -53,12 +52,6 @@ from app.models.source import (
 from app.models.tag import Tag
 from app.models.upload import Upload
 from app.models.user import User
-from app.schemas.event import (
-    EventCloseCitationRef,
-    EventCloseKeptSourceRead,
-    EventClosePreviewRead,
-    EventCloseUnusedSourceRead,
-)
 from app.schemas.source import (
     ArchivedLinkRead,
     CoordsRead,
@@ -68,7 +61,6 @@ from app.schemas.source import (
     SourceRead,
     SourceWarning,
 )
-from app.schemas.user import AuthorRef
 from app.services import notifications, uploads, versions
 from app.services.case_reads import version_ids, visible_source_predicate
 from app.services.event_filters import visible_events
@@ -999,135 +991,6 @@ def cited_head_ids(
         )
     )
     return by_event, by_case
-
-
-def classify_event_sources(
-    db: Session,
-    geo: Event,
-    *,
-    viewer: User,
-) -> EventClosePreviewRead:
-    """Classify the non-site source heads ``geo`` cites into unused (deletable on close) and
-    kept (owned by another analyst, or cited by another event or a case)."""
-    shown = shown_event_sources(geo, viewer)
-    head_ids = list(dict.fromkeys(es.source.head_id or es.source_id for es in shown))
-    if not head_ids:
-        return EventClosePreviewRead(unused_sources=[], kept_sources=[])
-
-    heads_by_id = {
-        row.id: row
-        for row in db.query(Source)
-        .options(selectinload(Source.links), selectinload(Source.owner))
-        .filter(Source.id.in_(head_ids))
-        .all()
-    }
-    live_heads = [
-        heads_by_id[hid]
-        for hid in head_ids
-        if hid in heads_by_id
-        and heads_by_id[hid].site_id is None
-        and heads_by_id[hid].deleted_at is None
-        and (viewer.is_admin or heads_by_id[hid].hidden_at is None)
-    ]
-    if not live_heads:
-        return EventClosePreviewRead(unused_sources=[], kept_sources=[])
-
-    live_head_ids = [head.id for head in live_heads]
-    by_event, by_case = cited_head_ids(db, live_head_ids, exclude_event_id=geo.id)
-
-    citing_events: dict[uuid.UUID, list[EventCloseCitationRef]] = defaultdict(list)
-    hidden_events: dict[uuid.UUID, int] = defaultdict(int)
-    event_head_ids = [hid for hid in live_head_ids if hid in by_event]
-    if event_head_ids:
-        head_col = func.coalesce(Source.head_id, Source.id)
-        seen_events: set[tuple[uuid.UUID, uuid.UUID]] = set()
-        event_rows = (
-            db.query(head_col, Event)
-            .join(EventSource, EventSource.source_id == Source.id)
-            .join(Event, Event.id == EventSource.event_id)
-            .filter(head_col.in_(event_head_ids), EventSource.event_id != geo.id)
-            .order_by(Event.created_at.desc(), Event.id.desc())
-            .all()
-        )
-        for hid, ev in event_rows:
-            pair = (hid, ev.id)
-            if pair in seen_events:
-                continue
-            seen_events.add(pair)
-            if ev.deleted_at is None and (viewer.is_admin or ev.hidden_at is None):
-                citing_events[hid].append(
-                    EventCloseCitationRef(id=ev.id, title=ev.title, status=ev.status)
-                )
-            else:
-                hidden_events[hid] += 1
-
-    citing_cases: dict[uuid.UUID, list[EventCloseCitationRef]] = defaultdict(list)
-    hidden_cases: dict[uuid.UUID, int] = defaultdict(int)
-    case_head_ids = [hid for hid in live_head_ids if hid in by_case]
-    if case_head_ids:
-        head_col = func.coalesce(Source.head_id, Source.id)
-        seen_cases: set[tuple[uuid.UUID, uuid.UUID]] = set()
-        case_rows = (
-            db.query(head_col, Case)
-            .join(CaseSource, CaseSource.source_id == Source.id)
-            .join(Case, Case.id == CaseSource.case_id)
-            .options(joinedload(Case.owner))
-            .filter(head_col.in_(case_head_ids))
-            .order_by(Case.created_at.desc(), Case.id.desc())
-            .all()
-        )
-        for hid, case_row in case_rows:
-            pair = (hid, case_row.id)
-            if pair in seen_cases:
-                continue
-            seen_cases.add(pair)
-            owner_live = case_row.owner is not None and case_row.owner.deleted_at is None
-            if case_row.deleted_at is None and (
-                viewer.is_admin or (case_row.hidden_at is None and owner_live)
-            ):
-                citing_cases[hid].append(
-                    EventCloseCitationRef(id=case_row.id, title=case_row.title)
-                )
-            else:
-                hidden_cases[hid] += 1
-
-    unused_sources: list[EventCloseUnusedSourceRead] = []
-    kept_sources: list[EventCloseKeptSourceRead] = []
-    for head in live_heads:
-        first_url = head.links[0].url if head.links else None
-        is_draft = head.version_no == 0
-        is_foreign = head.owner_id != geo.owner_id
-        if not is_foreign and head.id not in by_event and head.id not in by_case:
-            unused_sources.append(
-                EventCloseUnusedSourceRead(
-                    source_id=head.id,
-                    title=head.title,
-                    first_url=first_url,
-                    is_draft=is_draft,
-                )
-            )
-        else:
-            owner_ref = (
-                AuthorRef.model_validate(head.owner)
-                if head.owner is not None and head.owner.deleted_at is None
-                else None
-            )
-            kept_sources.append(
-                EventCloseKeptSourceRead(
-                    source_id=head.id,
-                    title=head.title,
-                    first_url=first_url,
-                    is_draft=is_draft,
-                    is_foreign=is_foreign,
-                    owner=owner_ref,
-                    citing_events=citing_events.get(head.id, []),
-                    citing_cases=citing_cases.get(head.id, []),
-                    hidden_event_count=hidden_events.get(head.id, 0),
-                    hidden_case_count=hidden_cases.get(head.id, 0),
-                )
-            )
-
-    return EventClosePreviewRead(unused_sources=unused_sources, kept_sources=kept_sources)
 
 
 def delete_orphan_sources(
