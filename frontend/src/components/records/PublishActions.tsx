@@ -68,106 +68,82 @@ export function usePublishAction({
 
 export type PublishAction = ReturnType<typeof usePublishAction>;
 
-interface PublishButton {
+export function PublishActions({
+  action,
+  label,
+  busyLabel = PUBLISHING_LABEL,
+  busy,
+  icon = "publish",
+  missing = [],
+  form,
+  ask,
+  help,
+  trailing,
+  error,
+  disabled = busy,
+}: {
   action: PublishAction;
   label: string;
-  busyLabel: string;
+  busyLabel?: string;
   busy: boolean;
-  variant: "primary" | "secondary";
-  icon: ButtonAction;
+  icon?: ButtonAction;
   missing?: readonly { key?: string; label: string }[];
   form?: string;
   ask?: { label: string; content: ReactNode };
-}
-
-type ButtonWrite = Pick<PublishButton, "action" | "busy" | "missing">;
-
-export function publishEventButton(
-  { action, busy, missing }: ButtonWrite,
-  label: string,
-): PublishButton {
-  return {
-    action,
-    busy,
-    missing,
-    label,
-    busyLabel: PUBLISHING_LABEL,
-    variant: "primary",
-    icon: "publish",
-  };
-}
-
-export function PublishActions({
-  buttons,
-  help,
-  beforeButtons,
-  trailing,
-  error,
-  disabled,
-}: {
-  buttons: PublishButton[];
   help?: Concept;
-  beforeButtons?: ReactNode;
   trailing?: ReactNode;
   error?: ReadableError | string | null;
-  disabled: boolean;
+  disabled?: boolean;
 }) {
-  const armed = buttons.find((b) => b.action.armed);
+  const shownLabel = busy ? busyLabel : action.armed ? ARMED_LABEL : label;
+  const asking = ask !== undefined && action.asking;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {beforeButtons}
-        {buttons.map((b) => {
-          const missing = b.missing ?? [];
-          const label = b.busy ? b.busyLabel : b.action.armed ? ARMED_LABEL : b.label;
-          const asking = b.ask !== undefined && b.action.asking;
-          return (
-            <CountBadge key={b.label} count={missing.length} label={missingSummary(missing)}>
-              {(describedBy) => (
-                <>
-                  <Button
-                    action={b.icon}
-                    ref={b.action.controlRef}
-                    type={b.form ? "submit" : "button"}
-                    form={b.form}
-                    onClick={b.form ? undefined : b.action.attempt}
-                    variant={b.variant}
-                    disabled={disabled}
-                    aria-label={label}
-                    aria-describedby={describedBy}
-                    aria-haspopup={b.ask ? "dialog" : undefined}
-                    aria-expanded={b.ask ? asking : undefined}
-                    className={cn(
-                      "shrink-0 whitespace-nowrap",
-                      missing.length > 0 && "opacity-60",
-                      b.action.armed && ARMED_RING,
-                      asking && ACCENT_SURFACE,
-                    )}
-                  >
-                    {/* Both labels share one grid cell so arming never resizes the button. */}
-                    <span aria-hidden className="grid">
-                      <span className="invisible col-start-1 row-start-1">{b.label}</span>
-                      {b.action.confirm && (
-                        <span className="invisible col-start-1 row-start-1">{ARMED_LABEL}</span>
-                      )}
-                      <span className="col-start-1 row-start-1">{label}</span>
-                    </span>
-                  </Button>
-                  {asking && (
-                    <PopoverPanel
-                      label={b.ask!.label}
-                      anchorRef={b.action.controlRef}
-                      onClose={b.action.cancelAsk}
-                      align="end"
-                    >
-                      {b.ask!.content}
-                    </PopoverPanel>
+        <CountBadge count={missing.length} label={missingSummary(missing)}>
+          {(describedBy) => (
+            <>
+              <Button
+                action={icon}
+                ref={action.controlRef}
+                type={form ? "submit" : "button"}
+                form={form}
+                onClick={form ? undefined : action.attempt}
+                variant="primary"
+                disabled={disabled}
+                aria-label={shownLabel}
+                aria-describedby={describedBy}
+                aria-haspopup={ask ? "dialog" : undefined}
+                aria-expanded={ask ? asking : undefined}
+                className={cn(
+                  "shrink-0 whitespace-nowrap",
+                  missing.length > 0 && "opacity-60",
+                  action.armed && ARMED_RING,
+                  asking && ACCENT_SURFACE,
+                )}
+              >
+                {/* Both labels share one grid cell so arming never resizes the button. */}
+                <span aria-hidden className="grid">
+                  <span className="invisible col-start-1 row-start-1">{label}</span>
+                  {action.confirm && (
+                    <span className="invisible col-start-1 row-start-1">{ARMED_LABEL}</span>
                   )}
-                </>
+                  <span className="col-start-1 row-start-1">{shownLabel}</span>
+                </span>
+              </Button>
+              {asking && (
+                <PopoverPanel
+                  label={ask.label}
+                  anchorRef={action.controlRef}
+                  onClose={action.cancelAsk}
+                  align="end"
+                >
+                  {ask.content}
+                </PopoverPanel>
               )}
-            </CountBadge>
-          );
-        })}
+            </>
+          )}
+        </CountBadge>
         {help && (
           <span className={cn("flex", !trailing && "max-sm:pr-2")}>
             <FieldHelp concept={help} />
@@ -175,7 +151,7 @@ export function PublishActions({
         )}
         {trailing}
         <span className="sr-only" role="status" aria-live="polite">
-          {armed?.action.confirm ?? ""}
+          {action.armed ? (action.confirm ?? "") : ""}
         </span>
       </div>
       {error && <ErrorNotice error={error} />}

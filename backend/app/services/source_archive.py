@@ -181,8 +181,3 @@ def validate_snapshot(snapshot_url: str) -> ArchiveProvider:
     if not any(pattern.match(parsed.path) for pattern in patterns):
         raise SnapshotRejected(code, message)
     return provider
-
-
-def provider_of(snapshot_url: str) -> ArchiveProvider | None:
-    """The provider a stored snapshot URL lives on, read off its host."""
-    return PROVIDER_HOSTS.get((urlparse(snapshot_url).hostname or "").lower())

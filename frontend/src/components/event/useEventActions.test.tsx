@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ANA, userRow } from "@/test/auth";
 import { authState } from "@/test/authStub";
-import { EventByline } from "./EventReadPage";
+import { EventByline } from "./EventByline";
 import { useEventActions } from "./useEventActions";
 import type { Approval } from "@/lib/approvals";
 import type { EventDetail, EventStatus } from "@/types";

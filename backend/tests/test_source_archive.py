@@ -140,19 +140,6 @@ def test_validate_snapshot_refuses(snapshot, code):
     assert _reject_code(snapshot) == code
 
 
-# ── provider of a stored copy ──────────────────────────────────────────
-
-
-def test_provider_of_reads_the_provider_off_the_host():
-    assert source_archive.provider_of(WAYBACK_SNAPSHOT) == "wayback"
-    assert source_archive.provider_of("https://ARCHIVE.IS/abcde") == "archive_today"
-    assert source_archive.provider_of("https://ghostarchive.org/archive/aBcD1") == "ghostarchive"
-
-
-def test_provider_of_a_host_outside_the_allowlist_is_none():
-    assert source_archive.provider_of("https://elsewhere.example/web/1/x") is None
-
-
 # ── is this paste the copy already stored ──────────────────────────────
 
 

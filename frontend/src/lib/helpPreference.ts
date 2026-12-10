@@ -8,7 +8,7 @@ import { DISPLAY_DEFAULTS } from "./api-constants";
  * The signed-in analyst's value lives on the server as `help_tooltips` (`lib/preferences.ts`);
  * `localStorage` holds the local cache read synchronously.
  */
-export const HELP_PREF_EVENT = "vidit:help-hidden-changed";
+const HELP_PREF_EVENT = "vidit:help-hidden-changed";
 
 const store = createClientStore<boolean>({
   key: "vidit:help-hidden",

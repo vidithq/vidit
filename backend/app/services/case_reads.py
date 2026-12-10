@@ -62,12 +62,12 @@ def cursor_values(event: Event) -> tuple[date, time, datetime, uuid.UUID]:
     )
 
 
-def visible_cases(model: Any = Case) -> tuple[ColumnElement[bool], ...]:
+def visible_cases() -> tuple[ColumnElement[bool], ...]:
     """Not withheld, not deleted by its owner pending a report, and owned by a live account."""
     return (
-        model.hidden_at.is_(None),
-        model.deleted_at.is_(None),
-        model.owner.has(User.deleted_at.is_(None)),
+        Case.hidden_at.is_(None),
+        Case.deleted_at.is_(None),
+        Case.owner.has(User.deleted_at.is_(None)),
     )
 
 

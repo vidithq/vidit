@@ -11,7 +11,7 @@ import { DISPLAY_DEFAULTS } from "./api-constants";
 export type ThemeId = components["schemas"]["DisplayPreferences"]["theme"];
 
 export const DEFAULT_THEME: ThemeId = DISPLAY_DEFAULTS.theme;
-export const THEME_EVENT = "vidit:theme-changed";
+const THEME_EVENT = "vidit:theme-changed";
 
 const THEME_IDS = { dark: null, light: null } satisfies Record<ThemeId, null>;
 

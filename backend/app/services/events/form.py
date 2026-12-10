@@ -12,7 +12,7 @@ from app.models.conflict import Conflict
 from app.models.event import Event
 from app.models.tag import Tag
 from app.models.user import User
-from app.schemas.event import EventWriteBase
+from app.schemas.event import EventCreate
 from app.services import uploads
 from app.services.evidence_intake import attach_evidence_and_commit
 from app.services.sanitize import extract_image_srcs, sanitize_html
@@ -58,7 +58,7 @@ def _resolve_conflicts(db: Session, conflict_ids: list) -> list[Conflict]:
 
 
 def prepare_form(
-    db: Session, form: EventWriteBase, *, geo: Event | None, uploader: User
+    db: Session, form: EventCreate, *, geo: Event | None, uploader: User
 ) -> PreparedForm:
     """Run every check of ``form`` before anything is written, ``geo`` being the event it
     replaces (None on a create).
@@ -83,9 +83,9 @@ def prepare_form(
 def write_form(
     db: Session,
     geo: Event,
-    form: EventWriteBase,
+    form: EventCreate,
     prepared: PreparedForm,
-    coords: WKBElement | None,
+    coords: WKBElement,
 ) -> None:
     # The collection assignments lazy-load, which would flush a half-edited row.
     with db.no_autoflush:

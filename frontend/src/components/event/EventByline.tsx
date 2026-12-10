@@ -1,25 +1,17 @@
 "use client";
 
-import { useParams } from "next/navigation";
 import { Users } from "lucide-react";
 
 import type { EventDetail } from "@/types";
 import { useOptionalAuth } from "@/contexts/AuthContext";
-import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { cn } from "@/lib/cn";
 import { creditedAuthors, creditProps, removeGeolocator } from "@/lib/geolocatorCredit";
 import { AuthorByline, BYLINE_GAP } from "@/components/ui/AuthorByline";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
-import { PageError, PageLoading } from "@/components/ui/PageShell";
 import { Popover } from "@/components/ui/Popover";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { eventLocation, eventPageSlots } from "@/components/event/EventDetailBody";
-import { EventShell } from "@/components/event/EventShell";
-import { StatusBadge } from "@/components/event/StatusBadge";
-import { useEventActions } from "@/components/event/useEventActions";
-import { RecordSubtitle } from "@/components/records/RecordBadges";
 
 /** One credited analyst. The reader's own row carries **Leave**, which takes their credit away,
  * so it confirms in place. */
@@ -133,36 +125,5 @@ export function EventByline({
         )}
       </Popover>
     </span>
-  );
-}
-
-/**
- * The read page of one row at `/events/{id}`: `EventShell` filled from `GET /events/{id}`, the
- * actions of `useEventActions`, and the body of `eventPageSlots`.
- */
-export function EventReadPage() {
-  const params = useParams();
-  const id = typeof params.id === "string" ? params.id : "";
-  const { data: geo, error, refetch } = useApiResource<EventDetail>(id ? `/events/${id}` : null);
-  // Called before the early returns.
-  const { panels, actions, sites } = useEventActions({ event: geo, onChanged: refetch });
-
-  if (error) return <PageError error={error} onRetry={refetch} />;
-  if (!geo) return <PageLoading />;
-
-  return (
-    <EventShell
-      title={geo.title}
-      byline={
-        <RecordSubtitle
-          byline={<EventByline event={geo} onCreditChanged={refetch} />}
-          kind="event"
-          badges={geo.status !== "geolocated" ? <StatusBadge status={geo.status} /> : null}
-        />
-      }
-      actions={actions}
-      panels={panels}
-      body={{ ...eventPageSlots(geo, eventLocation(geo)), sites }}
-    />
   );
 }

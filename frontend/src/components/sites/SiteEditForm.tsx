@@ -284,20 +284,15 @@ export function SiteEditForm({
         actions={{
           pinned: (
             <PublishActions
-              disabled={save.loading}
+              action={write}
+              label={publishLabel}
+              busy={save.loading}
+              form={formId}
+              missing={missing.map((label) => ({ label }))}
               error={confirmingSave ? null : save.error}
-              buttons={[
-                {
-                  action: write,
-                  label: publishLabel,
-                  busyLabel: PUBLISHING_LABEL,
-                  busy: save.loading,
-                  variant: "primary",
-                  icon: "publish",
-                  form: formId,
-                  missing: missing.map((label) => ({ label })),
-                  ...(!hasWarnings && {
-                    ask: {
+              ask={
+                !hasWarnings
+                  ? {
                       label: "Version note",
                       content: (
                         <VersionNotePanel
@@ -307,10 +302,9 @@ export function SiteEditForm({
                           onPublish={write.confirmAsk}
                         />
                       ),
-                    },
-                  }),
-                },
-              ]}
+                    }
+                  : undefined
+              }
             />
           ),
           below: <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing : []} />,

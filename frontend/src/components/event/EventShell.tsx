@@ -1,11 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { EventLayout, type EventLayoutSlots } from "@/components/event/EventLayout";
 import { RecordShell, type RecordShellActions } from "@/components/records/RecordShell";
-
-export type EventShellActions = RecordShellActions;
 
 export function EventShell({
   title,
@@ -15,6 +13,7 @@ export function EventShell({
   onBack,
   actions,
   panels,
+  form,
   body,
 }: {
   title: ReactNode;
@@ -24,6 +23,7 @@ export function EventShell({
   onBack?: () => void;
   actions?: RecordShellActions;
   panels?: ReactNode;
+  form?: ComponentProps<"form">;
   body?: EventLayoutSlots;
 }) {
   return (
@@ -35,6 +35,7 @@ export function EventShell({
       onBack={onBack}
       actions={actions}
       panels={panels}
+      form={form}
     >
       {body && <EventLayout {...body} />}
     </RecordShell>

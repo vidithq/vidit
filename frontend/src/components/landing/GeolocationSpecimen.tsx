@@ -2,7 +2,7 @@
 
 import { eventLocation, eventPageSlots } from "@/components/event/EventDetailBody";
 import { EventLayout } from "@/components/event/EventLayout";
-import { EventByline } from "@/components/event/EventReadPage";
+import { EventByline } from "@/components/event/EventByline";
 import { PAGE_TITLE_TEXT, PageColumns } from "@/components/ui/PageShell";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { cn } from "@/lib/cn";

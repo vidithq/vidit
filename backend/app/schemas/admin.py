@@ -265,13 +265,11 @@ class AdminUserUpdate(BaseModel):
 
 
 class AdminMaintenanceResponse(BaseModel):
-    """Single shape for every Maintenance-panel action; keys are optional and
-    the UI renders those present."""
+    """Counts returned by ``POST /admin/maintenance/send-completion-digests``."""
 
-    # Completion digest: analysts written to, drafts covered, sends rejected.
-    analysts_notified: int | None = None
-    drafts_pending: int | None = None
-    digest_send_failures: int | None = None
+    analysts_notified: int
+    drafts_pending: int
+    digest_send_failures: int
 
 
 class AdminDetectionStatsRead(BaseModel):

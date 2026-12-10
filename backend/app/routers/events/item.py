@@ -43,17 +43,12 @@ def save_event_version(
     current_user: CurrentUser,
     db: DB,
 ):
-    """Publish a detection or correct a published event, filing a version."""
+    """Publish a draft or correct a published event, filing a version."""
     edited = events_service.publish_version(
         db,
         event_id=event_id,
         current_user=current_user,
         form=body,
-        lat=body.lat,
-        lng=body.lng,
-        note=body.note,
-        expected_version=body.version_no,
-        geolocator_invites=[invite.username for invite in body.geolocator_invites],
     )
     return events_service.serialize_event(db, edited, viewer=current_user)
 

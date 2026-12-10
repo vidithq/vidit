@@ -20,7 +20,6 @@ from app.models.source import CaptureDevice, EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.upload import Upload
 from app.models.user import User
-from app.schemas.source import SourceCreate
 from app.schemas.source_api import (
     CitedEventRead,
     CitingEventRead,
@@ -66,7 +65,6 @@ from app.services.events.sources import (
     _clean_links,
     _link_rows,
     build_source_read,
-    create_source_record,
     duplicate_row,
     hand_over_citations,
     keep_cited_version,
@@ -485,18 +483,36 @@ def _citing_events(db: Session, head: Source, *, owner: User) -> list[CitingEven
 
 def create_source(db: Session, *, body: SourceCreateRequest, owner: User) -> SourceDetail:
     """Publish a new source owned by ``owner``."""
-    spec = SourceCreate(
+    cleaned_links = _clean_links(body.links, require_link=False)
+    staged = uploads.take_uploads(
+        db, uploader=owner, upload_ids=[body.upload_id] if body.upload_id else []
+    )
+    upload = staged.get(body.upload_id) if body.upload_id else None
+    if (body.links and not cleaned_links) or (not cleaned_links and upload is None):
+        raise SourceLinkRequiredError("Every source needs a URL or a file")
+    tags = (
+        db.query(Tag).filter(Tag.id.in_(body.tag_ids)).order_by(Tag.name).all()
+        if body.tag_ids
+        else []
+    )
+    position = body.capture_position
+    source = Source(
+        owner_id=owner.id,
         title=body.title,
-        role=None,
         capture_device=body.capture_device,
         captured_at=body.captured_at,
-        capture_position=body.capture_position,
+        capture_position=_optional_point(
+            position.lat if position else None,
+            position.lng if position else None,
+            field="capture_position",
+        ),
         is_graphic=body.is_graphic,
-        links=body.links,
-        tag_ids=body.tag_ids,
-        upload_id=body.upload_id,
     )
-    source = create_source_record(db, spec=spec, uploader=owner)
+    source.links = _link_rows(source, cleaned_links)
+    source.tags = tags
+    _attach_file(db, source, upload=upload, copy_of=None)
+    db.add(source)
+    db.flush()
     source_id = source.id
     db.commit()
     return build_source_detail(db, _reload_source(db, source_id), viewer=owner)

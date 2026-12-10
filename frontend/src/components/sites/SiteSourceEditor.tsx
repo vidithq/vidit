@@ -68,7 +68,6 @@ export function SiteSourceEditor({
       index={0}
       name={name}
       variant="site-source"
-      wide
       actions={actions}
       update={update(draft.key)}
       onPickFile={(file) => void pickFile(draft.key)(file)}
@@ -126,20 +125,14 @@ export function SiteWriteActions({
   return (
     <div className="max-w-sm">
       <PublishActions
-        disabled={busy}
+        action={action}
+        label={label}
+        busyLabel={busyLabel}
+        busy={busy}
+        icon={icon}
+        form={form}
+        missing={missing.map((m) => ({ label: m }))}
         error={error}
-        buttons={[
-          {
-            action,
-            label,
-            busyLabel,
-            busy,
-            variant: "primary",
-            icon,
-            form,
-            missing: missing.map((m) => ({ label: m })),
-          },
-        ]}
       />
     </div>
   );

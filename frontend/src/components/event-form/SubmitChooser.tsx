@@ -255,7 +255,7 @@ const CREATE_PATHS = [
   },
   {
     href: newCaseHref(),
-    icon: <ACTION_ICONS.collect {...GLYPH} />,
+    icon: <ACTION_ICONS.case {...GLYPH} />,
     title: "Case",
     note: "You want to share a set of events.",
     needs: ["Title", "Description"],

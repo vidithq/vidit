@@ -68,40 +68,6 @@ def test_reap_password_reset_tokens_drops_expired_and_old_consumed(db, regular_u
     )
 
 
-def test_run_logged_keeps_reap_uncommitted_until_audit_succeeds(
-    db, regular_user, admin_user, monkeypatch
-):
-    """If logging the audit row fails, the in-transaction reap is rolled back cleanly."""
-    token = PasswordResetToken(
-        user_id=regular_user.id,
-        token_hash=f"exp-atomic-{uuid.uuid4().hex}",
-        expires_at=datetime.now(UTC) - timedelta(hours=1),
-    )
-    db.add(token)
-    db.commit()
-    token_id = token.id
-
-    def _boom(*_args, **_kwargs):
-        raise RuntimeError("audit failure")
-
-    monkeypatch.setattr(maintenance_service, "log_admin_event", _boom)
-
-    with pytest.raises(RuntimeError, match="audit failure"):
-        maintenance_service.run_logged(
-            db,
-            actor_id=admin_user.id,
-            action="maintenance_reap_password_reset_tokens",
-            job=lambda session: maintenance_service.reap_password_reset_tokens(
-                session, commit=False
-            ),
-        )
-    db.rollback()
-
-    assert (
-        db.query(PasswordResetToken).filter(PasswordResetToken.id == token_id).first() is not None
-    )
-
-
 # ── send_completion_digests ────────────────────────────────────────────
 
 
@@ -166,8 +132,8 @@ def test_digest_sends_one_email_per_analyst(db, detection_owner, monkeypatch):
 
     result = maintenance_service.send_completion_digests(db)
 
-    assert result["analysts_notified"] >= 1
-    assert result["digest_send_failures"] == 0
+    assert result.analysts_notified >= 1
+    assert result.digest_send_failures == 0
     mine = [email for email in sent if email.to == detection_owner.email]
     assert len(mine) == 1
     assert "2" in mine[0].subject
@@ -185,9 +151,9 @@ def test_digest_survives_a_provider_failure(db, detection_owner, monkeypatch):
     monkeypatch.setattr(maintenance_service.email_service, "send", _boom)
 
     result = maintenance_service.send_completion_digests(db)
-    assert result["analysts_notified"] == 0
-    assert result["digest_send_failures"] >= 1
-    assert result["drafts_pending"] == 0
+    assert result.analysts_notified == 0
+    assert result.digest_send_failures >= 1
+    assert result.drafts_pending == 0
 
 
 def test_digest_caps_the_addresses_one_click_writes_to(db, make_user):

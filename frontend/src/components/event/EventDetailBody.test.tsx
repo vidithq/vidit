@@ -2,7 +2,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { eventPageSlots, eventPanelContent } from "./EventDetailBody";
-import { EventLayout, type EventSlot } from "./EventLayout";
+import { EventLayout } from "./EventLayout";
+import type { RecordSlot } from "@/components/records/SectionHeader";
 import { MapPanelBody } from "@/components/map/MapSidePanel";
 import { displayUrlsFor } from "@/lib/mediaUrls";
 import type { Source } from "@/lib/sources";
@@ -104,7 +105,7 @@ function PanelBody({ geo }: { geo: EventDetail }) {
 }
 
 // The event page's body, as `EventShell` lays it out.
-function PageBody({ geo, location }: { geo: EventDetail; location?: EventSlot }) {
+function PageBody({ geo, location }: { geo: EventDetail; location?: RecordSlot }) {
   return <EventLayout {...eventPageSlots(geo, location)} />;
 }
 

@@ -58,7 +58,6 @@ from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER
 from app.services.cases import COVER_TILES
 from app.services.event_filters import (
     CASE_EVENT_STATUSES,
-    SITE_LINKABLE_STATUS,
     SOURCE_STATUSES,
 )
 from app.services.maintenance import PASSWORD_RESET_TOKEN_RETENTION_DAYS
@@ -149,7 +148,6 @@ def frontend_constants() -> dict[str, object]:
         "PASSWORD_RESET_TOKEN_RETENTION_DAYS": PASSWORD_RESET_TOKEN_RETENTION_DAYS,
         "PROOF_TEXT_TAGS": sorted(TEXT_TAGS),
         "REPORT_DETAILS_MAX_LEN": DETAILS_MAX_LENGTH,
-        "SITE_LINKABLE_STATUS": SITE_LINKABLE_STATUS,
         "SITE_MARGIN_M": DEFAULT_MARGIN_M,
         "SITE_NAME_MAX_LEN": TITLE_MAX_LENGTH,
         "SITE_SOURCE_NOTE_MAX_LEN": SITE_SOURCE_NOTE_MAX_LENGTH,

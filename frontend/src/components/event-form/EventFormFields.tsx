@@ -186,21 +186,6 @@ export function useEventForm(
     setDraftRevision((rev) => rev + 1);
   };
 
-  const shared = (): Omit<EventWriteInput, "lat" | "lng"> => ({
-    title: title.trim(),
-    sources: sources.map(sourceCreatePayload),
-    occurred_date: fields.eventDate || undefined,
-    // An untouched time goes back at the row's own precision, not as the input's truncation:
-    // an absent value clears it.
-    occurred_time:
-      seed && eventTime === seededEventTime
-        ? (seed.occurred_time ?? undefined)
-        : eventTime || undefined,
-    proof,
-    tag_ids: fields.tagIds,
-    conflict_ids: conflictIds,
-  });
-
   return {
     fields,
     set,
@@ -208,7 +193,18 @@ export function useEventForm(
     siteLinks,
     publishMissing,
     publishInput: (invitees) => ({
-      ...shared(),
+      title: title.trim(),
+      sources: sources.map(sourceCreatePayload),
+      occurred_date: fields.eventDate || undefined,
+      // An untouched time goes back at the row's own precision, not as the input's truncation:
+      // an absent value clears it.
+      occurred_time:
+        seed && eventTime === seededEventTime
+          ? (seed.occurred_time ?? undefined)
+          : eventTime || undefined,
+      proof,
+      tag_ids: fields.tagIds,
+      conflict_ids: conflictIds,
       lat: cleanNumber(lat) ?? NaN,
       lng: cleanNumber(lng) ?? NaN,
       ...(invitees && { geolocator_invites: invitees }),
@@ -224,13 +220,6 @@ export function useEventForm(
     draftRevision,
     restoreDraft,
   };
-}
-
-/** Where the fields come from and what follows them, past the form state. */
-interface EventFormFieldsOptions {
-  /** The stored row behind the form (the edited or published event). `null` on a fresh
-   *  submit. */
-  row?: EventDetail | null;
 }
 
 /**
@@ -251,7 +240,7 @@ export function EventFormShell({
   panels,
   formId,
   onSubmit,
-  fields,
+  row = null,
 }: {
   form: EventFormState;
   /** The page name: a visually hidden `h1` and the browser tab's title. */
@@ -265,12 +254,10 @@ export function EventFormShell({
   /** The `<form>`'s id, which the Title field and a submit button join from outside it. */
   formId?: string;
   onSubmit?: () => void;
-  fields?: EventFormFieldsOptions;
+  /** The stored row behind the form (the edited or published event). `null` on a fresh submit. */
+  row?: EventDetail | null;
 }) {
-  const { titleField, body } = eventFormSlots(form, {
-    ...fields,
-    formId,
-  });
+  const { titleField, body } = eventFormSlots(form, { row, formId });
   return (
     <EventShell
       title={title}
@@ -288,17 +275,15 @@ export function EventFormShell({
           />
         ),
       }}
-      body={{
-        ...body,
-        form: {
-          id: formId,
-          onSubmit: (e) => {
-            e.preventDefault();
-            onSubmit?.();
-          },
-          noValidate: true,
+      form={{
+        id: formId,
+        onSubmit: (e) => {
+          e.preventDefault();
+          onSubmit?.();
         },
+        noValidate: true,
       }}
+      body={body}
     />
   );
 }
@@ -318,11 +303,12 @@ function eventFormSlots(
   {
     row = null,
     formId,
-  }: EventFormFieldsOptions & {
+  }: {
+    row?: EventDetail | null;
     /** The body `<form>`'s id, which the Title field joins from the title section. */
     formId?: string;
   },
-): { titleField: ReactNode; body: Omit<EventLayoutSlots, "form"> } {
+): { titleField: ReactNode; body: EventLayoutSlots } {
   const { invalidKeys } = form;
   const proofInvalid = invalidKeys.has("proof") || invalidKeys.has("proof_image");
 

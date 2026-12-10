@@ -7,7 +7,7 @@ import { DRAFT_EMPTY } from "@/components/drafts/draftItem";
 import {
   ReviewQueueBar,
   type ReviewQueueProps,
-} from "@/components/drafts/ReviewQueueRail";
+} from "@/components/drafts/ReviewQueueBar";
 import { useTaxonomy } from "@/hooks/useTaxonomy";
 import { EventEditForm } from "@/components/event-form/edit/EventEditForm";
 import { EmptyState } from "@/components/ui/EmptyState";

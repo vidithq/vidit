@@ -78,13 +78,12 @@ def visible_sites() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
 
 
 CASE_EVENT_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED, STATUS_DRAFT)
-SITE_LINKABLE_STATUS: EventStatus = STATUS_GEOLOCATED
 
 
 def published_events() -> ColumnElement[bool]:
     """Work an analyst stands behind: ``geolocated`` alone. A retraction leaves every count and
     feed that filters on it at once."""
-    return Event.status == SITE_LINKABLE_STATUS
+    return Event.status == STATUS_GEOLOCATED
 
 
 def located_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
@@ -137,11 +136,6 @@ def published_credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElemen
         ),
     )
     return and_(published_events(), Event.id.in_(credited))
-
-
-def live_drafts() -> ColumnElement[bool]:
-    """A draft event awaiting its owner: ``draft``."""
-    return Event.status == STATUS_DRAFT
 
 
 def case_eligible_events() -> ColumnElement[bool]:

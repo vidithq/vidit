@@ -4,9 +4,6 @@ from fastapi import APIRouter, Query, Request, Response, status
 
 from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, AdminUser, Cursor
-from app.models.audit_log import (
-    ACTION_MAINTENANCE_COMPLETION_DIGESTS,
-)
 from app.models.case import Case
 from app.models.site import Site
 from app.models.source import Source
@@ -337,10 +334,4 @@ def maintenance_send_completion_digests(
     request: Request, db: DB, current_user: AdminUser
 ) -> AdminMaintenanceResponse:
     """Email every analyst holding unpublished drafts."""
-    result = maintenance_service.run_logged(
-        db,
-        actor_id=current_user.id,
-        action=ACTION_MAINTENANCE_COMPLETION_DIGESTS,
-        job=maintenance_service.send_completion_digests,
-    )
-    return AdminMaintenanceResponse(**result)
+    return maintenance_service.send_completion_digests(db, actor_id=current_user.id)

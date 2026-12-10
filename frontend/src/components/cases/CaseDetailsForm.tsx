@@ -10,7 +10,6 @@ import { LazyRichTextEditor } from "@/components/editor/LazyRichTextEditor";
 import type { ItemSource } from "@/components/items";
 import {
   PublishActions,
-  PUBLISHING_LABEL,
   usePublishAction,
 } from "@/components/records/PublishActions";
 import { TitleField } from "@/components/records/TitleField";
@@ -210,20 +209,13 @@ export function CaseDetailsForm({
   const anyBusy = busy || deleteBusy;
   const actions = (
     <PublishActions
+      action={submitWrite}
+      label={submitLabel}
+      busy={busy}
       disabled={anyBusy}
+      form={formId}
+      missing={missing}
       error={error}
-      buttons={[
-        {
-          action: submitWrite,
-          label: submitLabel,
-          busyLabel: PUBLISHING_LABEL,
-          busy,
-          variant: "primary",
-          icon: "publish",
-          form: formId,
-          missing,
-        },
-      ]}
       trailing={
         onDelete && (
           <ConfirmButton

@@ -27,7 +27,7 @@ export const ITEM_KINDS: Record<ItemKind, { label: string; plural: string; icon:
   event: { label: "Event", plural: "Events", icon: ACTION_ICONS.geolocate },
   assist: { label: "Assist", plural: "Assist runs", icon: ACTION_ICONS.assist },
   site: { label: "Site", plural: "Sites", icon: ACTION_ICONS.site },
-  case: { label: "Case", plural: "Cases", icon: ACTION_ICONS.collect },
+  case: { label: "Case", plural: "Cases", icon: ACTION_ICONS.case },
   source: { label: "Source", plural: "Sources", icon: ACTION_ICONS.link },
   analyst: { label: "Analyst", plural: "Analysts", icon: Users },
 };

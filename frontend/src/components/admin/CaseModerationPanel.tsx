@@ -81,7 +81,7 @@ export function CaseModerationPanel() {
           danger={receipt.hidden_at !== null}
           header={
             <>
-              <ACTION_ICONS.collect size={12} className="text-orange-400" />
+              <ACTION_ICONS.case size={12} className="text-orange-400" />
               <span className="font-medium">{receipt.title}</span>
             </>
           }

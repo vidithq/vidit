@@ -91,7 +91,7 @@ export const PALETTES: readonly PaletteOption[] = (
 
 export const DEFAULT_PALETTE: PaletteId = DISPLAY_DEFAULTS.palette;
 
-export const PALETTE_EVENT = "vidit:palette-changed";
+const PALETTE_EVENT = "vidit:palette-changed";
 
 function parsePaletteId(value: unknown): PaletteId | null {
   return typeof value === "string" && PALETTES.some((p) => p.id === value)

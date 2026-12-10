@@ -13,7 +13,6 @@ import {
 } from "./versions";
 import type { EventStatus } from "@/types";
 import {
-  SITE_LINKABLE_STATUS,
   SITE_MARGIN_M,
   SITE_NAME_MAX_LEN,
   SITE_SOURCE_NOTE_MAX_LEN,
@@ -224,7 +223,7 @@ export { formatDistance } from "./format";
 
 /** Whether a site may link the event: a published one only. */
 export function isSiteLinkable(event: { status: EventStatus }): boolean {
-  return event.status === SITE_LINKABLE_STATUS;
+  return event.status === "geolocated";
 }
 
 /** Whether the viewer owns the site: the one reader who edits it. */

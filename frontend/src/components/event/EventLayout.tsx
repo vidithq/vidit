@@ -1,10 +1,7 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { SectionHeader, type RecordSlot } from "@/components/records/SectionHeader";
 import { PageColumns } from "@/components/ui/PageShell";
-import { cn } from "@/lib/cn";
-
-export type EventSlot = RecordSlot;
 
 /** The body of `EventShell`, filled the same way by the event page and the forms. */
 export interface EventLayoutSlots {
@@ -13,7 +10,6 @@ export interface EventLayoutSlots {
   details: RecordSlot;
   location?: RecordSlot | null;
   sites?: ReactNode;
-  form?: ComponentProps<"form">;
 }
 
 /** Two-column body grid of `EventShell` pinning Sources, Proof, Location, Details, and Sites. */
@@ -23,9 +19,8 @@ export function EventLayout({
   details,
   location,
   sites,
-  form,
 }: EventLayoutSlots) {
-  const columns = (
+  return (
     <PageColumns
       main={
         <>
@@ -41,12 +36,5 @@ export function EventLayout({
         </>
       }
     />
-  );
-  return form ? (
-    <form {...form} className={cn("contents", form.className)}>
-      {columns}
-    </form>
-  ) : (
-    columns
   );
 }

@@ -30,20 +30,16 @@ export function VersionSelector({
       icon={<ChevronDown size={14} />}
       menuLabel="Versions"
       matchTriggerWidth={compact}
-      items={
-        historyHref === undefined
-          ? versions
-          : [
-              ...versions,
-              {
-                key: "history",
-                label: "History",
-                icon: <History size={14} />,
-                href: historyHref,
-                iconOnly: compact,
-              },
-            ]
-      }
+      items={[
+        ...versions,
+        {
+          key: "history",
+          label: "History",
+          icon: <History size={14} />,
+          href: historyHref,
+          iconOnly: compact,
+        },
+      ]}
     />
   );
 }

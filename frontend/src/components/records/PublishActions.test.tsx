@@ -23,20 +23,13 @@ function Host({
   const action = usePublishAction({ check, write, confirm });
   return (
     <PublishActions
-      disabled={false}
+      action={action}
+      label="Publish geolocation"
+      busy={false}
+      icon="geolocate"
+      missing={missing}
       error={error}
       help="action_publish"
-      buttons={[
-        {
-          action,
-          label: "Publish geolocation",
-          busyLabel: "Publishing…",
-          busy: false,
-          variant: "primary",
-          icon: "geolocate",
-          missing,
-        },
-      ]}
     />
   );
 }

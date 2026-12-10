@@ -8,7 +8,7 @@ from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
 from app.errors import CodedError
-from app.models.event import Event, feed_at
+from app.models.event import STATUS_DRAFT, Event, feed_at
 from app.models.follow import Follow
 from app.models.user import User
 from app.schemas.user import ExternalLinksRead, UserProfile
@@ -16,7 +16,6 @@ from app.services import notifications
 from app.services.event_filters import (
     EventFilters,
     date_histogram,
-    live_drafts,
     published_credited_to,
     published_events,
 )
@@ -75,10 +74,10 @@ def _feed_rows(
         followed = select(Follow.followed_id).where(Follow.follower_id == user_id)
         legs = or_(
             published_credited_to(followed),
-            and_(live_drafts(), Event.owner_id.in_(followed)),
+            and_(Event.status == STATUS_DRAFT, Event.owner_id.in_(followed)),
         )
     else:
-        legs = or_(published_events(), live_drafts())
+        legs = or_(published_events(), Event.status == STATUS_DRAFT)
     return filters.apply(db.query(*columns).filter(legs), catalog=False)
 
 

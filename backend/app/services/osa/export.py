@@ -59,7 +59,6 @@ from app.services.event_filters import (
 from app.services.events.queries import DETAIL_LOADS, readable_events
 from app.services.events.sources import shown_event_sources
 from app.services.sanitize import extract_image_srcs
-from app.services.source_archive import provider_of as snapshot_provider
 from app.services.storage import Storage, content_type_of_key, get_storage
 
 from .errors import (
@@ -296,7 +295,7 @@ def _serialize_source(
                 link_entry["posted_at"] = format_instant(link.posted_at)
         snapshot_url = _valid_osa_url(link.snapshot_url)
         if snapshot_url is not None:
-            provider = link.archive_provider or snapshot_provider(snapshot_url) or "other"
+            provider = link.archive_provider or "other"
             archive_entry: dict[str, Any] = {"url": snapshot_url, "provider": provider}
             if link.archived_at is not None:
                 archive_entry["archived_at"] = format_instant(link.archived_at)

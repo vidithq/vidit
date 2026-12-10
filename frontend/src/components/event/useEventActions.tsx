@@ -18,9 +18,9 @@ import { Popover } from "@/components/ui/Popover";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { WithheldBanner } from "@/components/WithheldBanner";
 import { GeolocatorInviteCard } from "@/components/event/GeolocatorCredit";
-import type { EventShellActions } from "@/components/event/EventShell";
 import { useEventApprovals } from "@/components/event/EventApprovals";
 import { InviteAnswerButtons } from "./InviteAnswerButtons";
+import type { RecordShellActions } from "@/components/records/RecordShell";
 import { VersionSelector } from "@/components/records/VersionSelector";
 import { useReportContent } from "@/components/report/useReportContent";
 import { useEventSites } from "@/components/sites/useEventSites";
@@ -49,7 +49,7 @@ interface EventActions {
    *  receipt a sent report leaves, for under the header. */
   panels: ReactNode;
   /** The actions block: the row, pinned; the approvals under it. */
-  actions: EventShellActions | undefined;
+  actions: RecordShellActions | undefined;
   /** The event page's Sites block, for the side column. */
   sites: ReactNode;
 }
@@ -82,7 +82,7 @@ export function useEventActions({ event, onChanged }: EventActionsOptions): Even
   const canEdit = isAuthor && event.status !== "closed";
   // The two worked statuses only, the set a case may hold
   // (`services/event_filters.case_eligible_events`).
-  const canCollect = (isAuthor || isGeolocator) && CASE_EVENT_STATUSES.includes(event.status);
+  const canAddToCase = (isAuthor || isGeolocator) && CASE_EVENT_STATUSES.includes(event.status);
   const invited =
     sharesCredit && !isAuthor && !isGeolocator && event.viewer_invite_pending === true &&
     answeredFor !== event.id;
@@ -99,11 +99,11 @@ export function useEventActions({ event, onChanged }: EventActionsOptions): Even
     ),
     // Keyed by the row: this hook survives a client navigation between rows, and the next row
     // must not open with the previous one's popover open.
-    canCollect && (
+    canAddToCase && (
       <Popover
-        key={`collect-${event.id}`}
+        key={`case-${event.id}`}
         label="Add to case"
-        icon={<ACTION_ICONS.collect size={14} />}
+        icon={<ACTION_ICONS.case size={14} />}
         align="end"
       >
         {() => (
