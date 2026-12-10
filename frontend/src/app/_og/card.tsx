@@ -14,6 +14,9 @@ import { ImageResponse } from "next/og";
 const MONTSERRAT_700 = readFileSync(
   join(process.cwd(), "src/app/Montserrat-700.ttf"),
 );
+const MONTSERRAT_500 = readFileSync(
+  join(process.cwd(), "src/app/Montserrat-500.ttf"),
+);
 
 /** 1200×630, the canonical Open Graph aspect. X and Discord both crop to it. */
 export const OG_SIZE = { width: 1200, height: 630 };
@@ -44,13 +47,34 @@ export const OG_COLOR = {
   faint: "#737373",
 } as const;
 
-/** The sidebar wordmark: accent `V` plus neutral `idit`. Satori allows only
- * `display: flex | block | none`, so two flex children carry the contrast. */
+/** Canonical [Split Cut V]idit lockup rendered in the card header. */
 function OgWordmark({ fontSize = 40 }: { fontSize?: number }) {
+  const markHeight = Math.round(fontSize * 0.72);
+  const markWidth = Math.round(markHeight * (17 / 18));
+  const kerning = -Math.max(1, Math.round(fontSize * 0.04));
+
   return (
-    <div style={{ display: "flex", alignItems: "baseline", fontSize: `${fontSize}px` }}>
-      <div style={{ color: OG_COLOR.accent }}>V</div>
-      <div style={{ color: OG_COLOR.text }}>idit</div>
+    <div
+      style={{
+        display: "flex",
+        alignItems: "baseline",
+        fontSize: `${fontSize}px`,
+        fontWeight: 700,
+        letterSpacing: "-0.02em",
+        lineHeight: 1,
+      }}
+    >
+      <svg
+        width={markWidth}
+        height={markHeight}
+        viewBox="3.5 3 17 18"
+        fill="none"
+        style={{ marginRight: `${kerning}px` }}
+      >
+        <path d="M3.5 3 H8 L14.25 21 H9.75 Z" fill={OG_COLOR.accent} />
+        <path d="M16 3 H20.5 L15.2 18.26 L12.95 11.78 Z" fill={OG_COLOR.text} />
+      </svg>
+      <div style={{ display: "flex", color: OG_COLOR.text }}>idit</div>
     </div>
   );
 }
@@ -66,6 +90,7 @@ export function OgBadge({ label, tone = "neutral" }: { label: string; tone?: "ne
         padding: "10px 22px",
         borderRadius: "999px",
         fontSize: "22px",
+        fontWeight: 500,
         letterSpacing: "0.08em",
         border: `2px solid ${accent ? OG_COLOR.accent : OG_COLOR.border}`,
         color: accent ? OG_COLOR.accent : OG_COLOR.muted,
@@ -98,8 +123,6 @@ export function OgCard({
         padding: "64px",
         background: OG_COLOR.surface,
         color: OG_COLOR.text,
-        // Only the 700 cut is bundled; Satori falls back to its default font for other weights,
-        // so every node uses 700 and differs by size and colour.
         fontFamily: "Montserrat",
         fontWeight: 700,
       }}
@@ -120,6 +143,7 @@ export function OgCard({
           // stat row sits flush on it.
           paddingTop: "28px",
           fontSize: "22px",
+          fontWeight: 500,
           color: OG_COLOR.faint,
         }}
       >
@@ -140,6 +164,7 @@ export function OgDefaultBody() {
       <div
         style={{
           fontSize: "84px",
+          fontWeight: 700,
           letterSpacing: "-0.025em",
           lineHeight: 1.05,
           display: "flex",
@@ -147,21 +172,21 @@ export function OgDefaultBody() {
         }}
       >
         <div>An open archive of</div>
-        <div>conflict geolocations.</div>
+        <div>conflict geolocations</div>
       </div>
-      {/* Subhead: smaller and neutral so it reads as subordinate despite the shared 700 weight. */}
       <div
         style={{
           marginTop: "32px",
           fontSize: "28px",
+          fontWeight: 500,
           color: OG_COLOR.muted,
           lineHeight: 1.4,
           maxWidth: "1060px",
           display: "flex",
         }}
       >
-        The open source platform where OSINT/GEOINT analysts publish, archive
-        and share geolocated events from armed conflicts.
+        The open source platform where OSINT and GEOINT analysts publish,
+        archive, and share geolocated events from armed conflicts.
       </div>
     </div>
   );
@@ -171,8 +196,18 @@ export function OgNotFoundCard({ title, line }: { title: string; line: string })
   return (
     <OgCard>
       <div style={{ display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        <div style={{ display: "flex", fontSize: "72px", color: OG_COLOR.text }}>{title}</div>
-        <div style={{ display: "flex", marginTop: "20px", fontSize: "30px", color: OG_COLOR.muted }}>
+        <div style={{ display: "flex", fontSize: "72px", fontWeight: 700, color: OG_COLOR.text }}>
+          {title}
+        </div>
+        <div
+          style={{
+            display: "flex",
+            marginTop: "20px",
+            fontSize: "30px",
+            fontWeight: 500,
+            color: OG_COLOR.muted,
+          }}
+        >
           {line}
         </div>
       </div>
@@ -208,6 +243,12 @@ export function ogImageResponse(
         name: "Montserrat",
         data: MONTSERRAT_700,
         weight: 700,
+        style: "normal",
+      },
+      {
+        name: "Montserrat",
+        data: MONTSERRAT_500,
+        weight: 500,
         style: "normal",
       },
     ],

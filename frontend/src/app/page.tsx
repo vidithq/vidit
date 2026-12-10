@@ -1,105 +1,64 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  Globe,
-  AtSign,
-  Import,
-  Crosshair,
-  Archive,
-  Code,
-  BookOpen,
-  IdCard,
-  Play,
-} from "lucide-react";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { OutboundLink } from "@/components/ui/OutboundLink";
-import { LegalLinks } from "@/components/ui/LegalLinks";
 import { PageFrame } from "@/components/ui/PageFrame";
 import { ActionIcon, buttonClasses } from "@/components/ui/Button";
+import { BrandWordmark } from "@/components/ui/BrandMark";
 import DemoVideo from "@/components/landing/DemoVideo";
+import GeolocationSpecimen from "@/components/landing/GeolocationSpecimen";
 import { staticPageMetadata } from "./_og/metadata";
 
-// Public landing at `vidit.app`, reachable without an account (see
-// `PUBLIC_EXACT` in `proxy.ts`); the app lives behind login at `/map`.
-// Server component for SEO (no "use client"); the hero CTA is a plain link,
-// the same one for every visitor. `PageFrame` offsets it by `sm:pl-14` to keep
-// the shared sidebar rail, which is a fixed column from `sm` up and a drawer
-// below, where the page takes no left inset at all.
-
-// `openGraph` + `twitter` blocks render a rich summary_large_image card
-// instead of a bare text card. The image comes from the sibling
-// `opengraph-image.tsx` / `twitter-image.tsx` route files.
+// Public landing page, reachable without an account (see `PUBLIC_EXACT` in
+// `proxy.ts`), alongside `/map` and all public records. Server component for
+// SEO (no "use client"). `PageFrame` offsets it by `sm:pl-14` to keep the
+// shared sidebar rail.
 export const metadata: Metadata = staticPageMetadata({
   path: "/",
   title: "Vidit: archive and map conflict geolocations",
   description:
-    "Vidit is the open source platform where OSINT/GEOINT analysts publish, archive and share geolocated events from armed conflicts.",
+    "Vidit is the open source platform where OSINT and GEOINT analysts publish, archive, and share geolocated events from armed conflicts.",
 });
 
-// Set NEXT_PUBLIC_DEMO_VIDEO_URL to an embed URL or a direct .mp4 to light
-// up the player (placeholder until then), so the video ships without a
-// code change.
 const DEMO_VIDEO_URL = process.env.NEXT_PUBLIC_DEMO_VIDEO_URL;
-// A self-hosted file plays in a native <video>; an embed URL needs an
-// <iframe>. Pick the element by file extension.
 const DEMO_VIDEO_IS_FILE =
   !!DEMO_VIDEO_URL && /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(DEMO_VIDEO_URL);
 
-// Features are grouped by who they are for, and the page renders one titled
-// grid per group in this order. Icons reuse the product's vocabulary: `Globe`
-// echoes the map, `AtSign`/`Import` the two on-ramp channels, `Crosshair` the
-// proof.
-const FEATURE_GROUPS: {
-  audience: string;
-  features: { icon: typeof Globe; title: string; body: string }[];
+const WORKFLOW_COLUMNS: {
+  heading: string;
+  items: { title: string; body: string }[];
 }[] = [
   {
-    audience: "For everyone",
-    features: [
+    heading: "Capture & preserve",
+    items: [
       {
-        icon: Globe,
-        title: "One interactive map",
-        body: "Every geolocation the community submits, on one map you can filter by conflict, source kind, date, or analyst.",
+        title: "Permanent source preservation",
+        body: "Uploaded images and videos are stored so cited sources survive deleted posts, vanished channels, and banned accounts.",
       },
       {
-        icon: Crosshair,
-        title: "Proof, not just a pin",
-        body: "Each geolocation carries its argument: the footage of each source next to the satellite view, annotated anchors, coordinates, event date, and source kind.",
+        title: "One-step X archive import",
+        body: "Upload an X archive to backfill past geolocations as structured drafts ready for review and publication.",
       },
       {
-        icon: Code,
-        title: "Open source, end to end",
-        body: "The entire platform is AGPL-3.0 on GitHub: auditable, forkable, self-hostable. Infrastructure the community can trust because it can read it.",
-      },
-      {
-        icon: BookOpen,
-        title: "Open to read, no account",
-        body: "The map, every event page and every profile are public. No account and no paywall: the record is there to be read.",
+        title: "Capture in thread with @ViditBot",
+        body: "Mention @ViditBot under a geolocation post on X to save a structured draft without leaving your thread.",
       },
     ],
   },
   {
-    audience: "For analysts",
-    features: [
+    heading: "Map & publish",
+    items: [
       {
-        icon: Import,
-        title: "Your history, imported in one step",
-        body: "Upload your official X archive and every geolocation you've already published is backfilled as drafts you review and vouch for. No manual re-entry.",
+        title: "Structured proof and coordinates",
+        body: "Pair source footage, visual proof comparisons, exact coordinates, and Plus Codes in one versioned record.",
       },
       {
-        icon: AtSign,
-        title: "Tag @ViditBot, it's archived",
-        body: "Tag @ViditBot under a geolocation post on X and it lands here as a structured draft, with an in-thread reply telling you what was captured. You never leave your workflow.",
+        title: "One searchable map",
+        body: "Filter geolocations by conflict, source kind, date range, or analyst. Public records stay readable without an account.",
       },
       {
-        icon: Archive,
-        title: "Your work outlives its source",
-        body: "Every image and video is copied to Vidit's own storage as a permanent, locked record, so it survives even when the original is deleted, the channel vanishes, or an account is banned.",
-      },
-      {
-        icon: IdCard,
-        title: "A portfolio that speaks for you",
-        body: "Your public profile reads as a portfolio: your insights, a coverage map of your geolocations, and rich link previews wherever you share it.",
+        title: "Public portfolio and OSA export",
+        body: "Maintain an indexed analyst profile with coverage insights and export in Open Standard for Analysts (OSA) on an open-source AGPL-3.0 codebase.",
       },
     ],
   },
@@ -110,36 +69,48 @@ const GITHUB_URL = "https://github.com/vidithq/vidit";
 export default function LandingPage() {
   return (
     <main className="bg-neutral-950 text-neutral-100">
-      {/* PageFrame aligns the landing with every app page; sections add only vertical rhythm. */}
-      <PageFrame>
-        <section className="pt-16 pb-12 text-center">
-          <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.1]">
+      <PageFrame className="max-w-6xl pb-24">
+        <header className="pt-14 pb-10 sm:pt-16 sm:pb-12">
+          <h1 className="max-w-2xl text-3xl font-semibold tracking-tight leading-[1.12] text-neutral-100 sm:text-4xl">
             An open archive of conflict geolocations
           </h1>
-          <p className="mx-auto mt-5 max-w-xl text-base text-neutral-400 leading-relaxed">
+          <p className="mt-4 max-w-xl text-sm leading-relaxed text-neutral-400 sm:text-base">
             Vidit is the{" "}
-            <OutboundLink
-              href={GITHUB_URL}
-              className={TEXT_LINK}
-            >
+            <OutboundLink href={GITHUB_URL} className={TEXT_LINK}>
               open source
             </OutboundLink>{" "}
-            platform where OSINT/GEOINT analysts publish, archive and share
-            geolocated events from armed conflicts.
+            platform where OSINT and GEOINT analysts publish, archive, and
+            share geolocated events from armed conflicts.
           </p>
-          {/* The hero carries the read path alone; joining lives in the sidebar's sign-in. */}
-          <div className="mt-8 flex items-center justify-center">
+          <div className="mt-7 flex flex-wrap items-center gap-3">
             <Link href="/map" className={buttonClasses("primary")}>
               <ActionIcon action="map" />
               Explore the map
             </Link>
+            <Link href="/methodology" className={buttonClasses("secondary")}>
+              <ActionIcon action="guide" />
+              Read methodology
+            </Link>
+            {DEMO_VIDEO_URL && (
+              <Link href="#demo" className={buttonClasses("ghost")}>
+                <ActionIcon action="play" />
+                Watch demo
+              </Link>
+            )}
           </div>
+        </header>
+
+        <section className="pb-16">
+          <GeolocationSpecimen />
         </section>
 
-        <section className="pb-20">
-          <div className="aspect-video w-full overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900">
-            {DEMO_VIDEO_URL ? (
-              DEMO_VIDEO_IS_FILE ? (
+        {DEMO_VIDEO_URL && (
+          <section id="demo" className="pb-16 scroll-mt-10">
+            <p className="mb-3 font-mono text-[11px] uppercase tracking-wider text-neutral-500">
+              Product walkthrough
+            </p>
+            <div className="aspect-video w-full overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900">
+              {DEMO_VIDEO_IS_FILE ? (
                 <DemoVideo src={DEMO_VIDEO_URL} />
               ) : (
                 <iframe
@@ -149,49 +120,72 @@ export default function LandingPage() {
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen
                 />
-              )
-            ) : (
-              /* Fallback when `DEMO_VIDEO_URL` is unset (local dev or a misconfigured deploy). */
-              <div className="flex h-full w-full flex-col items-center justify-center gap-3 text-center">
-                <span className="size-12 rounded-full bg-neutral-800 border border-neutral-700 flex items-center justify-center text-neutral-400">
-                  <Play size={18} />
-                </span>
-                <p className="text-sm text-neutral-400">Product demo</p>
+              )}
+            </div>
+          </section>
+        )}
+
+        <section
+          aria-label="Geolocation workflow capabilities"
+          className="border-t border-neutral-800 py-14"
+        >
+          <div className="grid gap-12 md:grid-cols-2 md:gap-10">
+            {WORKFLOW_COLUMNS.map((column) => (
+              <div key={column.heading}>
+                <h2 className="font-mono text-xs font-medium uppercase tracking-wider text-neutral-400">
+                  {column.heading}
+                </h2>
+                <dl className="mt-4 divide-y divide-neutral-800 border-t border-neutral-800">
+                  {column.items.map((item) => (
+                    <div key={item.title} className="py-4">
+                      <dt className="text-sm font-medium text-neutral-100">
+                        {item.title}
+                      </dt>
+                      <dd className="mt-1.5 text-[13px] leading-relaxed text-neutral-400">
+                        {item.body}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               </div>
-            )}
+            ))}
           </div>
         </section>
 
-        {FEATURE_GROUPS.map(({ audience, features }) => (
-          <section key={audience} className="pb-20">
-            <div className="text-center">
-              <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-200">
-                {audience}
-              </h2>
+        <footer className="border-t border-neutral-800 pt-8 pb-8">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 text-xs text-neutral-400">
+              <BrandWordmark className="text-sm text-neutral-100" />
+              <span className="text-neutral-700" aria-hidden="true">
+                ·
+              </span>
+              <span>AGPL-3.0 open source</span>
             </div>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              {features.map(({ icon: Icon, title, body }) => (
-                <div
-                  key={title}
-                  className="rounded-lg border border-neutral-800 bg-neutral-900 p-5"
-                >
-                  <span className="size-9 rounded-md bg-neutral-800 border border-neutral-700 flex items-center justify-center text-orange-400">
-                    <Icon size={17} />
-                  </span>
-                  <h3 className="mt-4 text-sm font-medium text-neutral-100">
-                    {title}
-                  </h3>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-neutral-400">
-                    {body}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </section>
-        ))}
 
-        <footer className="pb-8 text-center">
-          <LegalLinks />
+            <nav
+              aria-label="Footer navigation"
+              className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs"
+            >
+              <Link href="/about" className={TEXT_LINK}>
+                About
+              </Link>
+              <Link href="/methodology" className={TEXT_LINK}>
+                Methodology
+              </Link>
+              <Link href="/guide" className={TEXT_LINK}>
+                Guide
+              </Link>
+              <OutboundLink href={GITHUB_URL} className={TEXT_LINK}>
+                GitHub
+              </OutboundLink>
+              <Link href="/legal" className={TEXT_LINK}>
+                Legal notice
+              </Link>
+              <Link href="/privacy" className={TEXT_LINK}>
+                Privacy policy
+              </Link>
+            </nav>
+          </div>
         </footer>
       </PageFrame>
     </main>

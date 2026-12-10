@@ -85,7 +85,7 @@ const XPOST_PREVIEW = (
   <Plate>
     <div className="w-[48%] rounded-lg border border-neutral-800 bg-black p-2">
       <div className="mb-1.5 flex items-center gap-1.5">
-        <span className="size-4 rounded-full bg-gradient-to-br from-orange-500 to-red-600" />
+        <span className="size-4 rounded-full bg-neutral-700" />
         <span className="text-neutral-400">
           <XGlyph size={9} />
         </span>

@@ -102,6 +102,8 @@ export default function PointMap({
   detected = false,
   onPick,
   goTo = null,
+  pinPreview,
+  zoom,
 }: {
   point: CoordinatePair | null;
   /** The pin's id: the event's on its page, so a hover opens its card. */
@@ -110,6 +112,10 @@ export default function PointMap({
   detected?: boolean;
   onPick?: (pair: CoordinatePair) => void;
   goTo?: CoordinatePair | null;
+  /** Overrides hover preview card lookup (defaults to `!onPick`). */
+  pinPreview?: boolean;
+  /** Initial zoom level when `point` is set (defaults to `POINT_ZOOM`). */
+  zoom?: number;
 }) {
   const lat = point?.lat ?? null;
   const lng = point?.lng ?? null;
@@ -122,9 +128,9 @@ export default function PointMap({
     <Map
       points={points}
       center={point ?? undefined}
-      zoom={point ? POINT_ZOOM : undefined}
+      zoom={point ? (zoom ?? POINT_ZOOM) : undefined}
       goTo={goTo}
-      pinPreview={!onPick}
+      pinPreview={pinPreview ?? !onPick}
       embedded
     >
       {onPick && (

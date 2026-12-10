@@ -10,6 +10,7 @@ import { useUnreadNotifications } from "@/contexts/NotificationsContext";
 import { ACCENT_SURFACE } from "@/components/ui/styles";
 import { ICON_TAP_STEP } from "@/components/ui/Button";
 import { Avatar } from "@/components/ui/Avatar";
+import { BrandMark } from "@/components/ui/BrandMark";
 import { Dot } from "@/components/ui/Dot";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import {
@@ -362,8 +363,8 @@ export default function Sidebar() {
                 : "text-neutral-100 hover:bg-neutral-800"
             }`}
           >
-            <span className="w-[18px] flex items-center justify-center shrink-0 text-orange-500 font-bold text-lg leading-none">
-              V
+            <span className="w-[18px] flex items-center justify-center shrink-0 text-neutral-100">
+              <BrandMark size={18} />
             </span>
           </Link>
           {showLabels && (

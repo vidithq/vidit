@@ -13,13 +13,13 @@ import { X_BOT_HANDLE } from "@/lib/api-constants";
 export const MOCK_ANALYST = {
   name: "analyst",
   handle: "@analyst",
-  avatar: "bg-gradient-to-br from-orange-500 to-red-600",
+  avatar: "bg-neutral-700",
 } as const;
 
 export const MOCK_BOT = {
   name: "Vidit",
   handle: `@${X_BOT_HANDLE}`,
-  avatar: "bg-gradient-to-br from-orange-500 to-amber-500",
+  avatar: "bg-orange-600",
   bot: true,
 } as const;
 
@@ -35,7 +35,7 @@ function Attachment({
   label: ReactNode;
 }) {
   return (
-    <div className="flex aspect-video items-center justify-center rounded-xl border border-neutral-800 bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+    <div className="flex aspect-video items-center justify-center rounded-xl border border-neutral-800 bg-neutral-900">
       <span className="flex flex-col items-center gap-2 text-neutral-500">
         <span className="flex size-10 items-center justify-center rounded-full border border-neutral-700 bg-neutral-900">
           {kind === "video" ? <Play size={16} /> : <ImageIcon size={16} />}
@@ -58,7 +58,7 @@ export function MockPost({
 }: {
   name: string;
   handle: string;
-  /** A gradient class; the initial rides on top. */
+  /** A background class; the initial rides on top. */
   avatar: string;
   /** Render the bot glyph instead of the initial. */
   bot?: boolean;

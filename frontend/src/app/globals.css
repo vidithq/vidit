@@ -2,6 +2,7 @@
 
 @theme {
   --font-sans: var(--font-montserrat), Montserrat, system-ui, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
   --animate-label-in: label-in 150ms ease-out both;
 
@@ -139,9 +140,7 @@
      WARNING_CALLOUT, danger pills / buttons) are tuned light-on-dark, so on a
      light surface the pale text stops wash out. Mirror each scale about its 500
      midpoint: the hue stays, only lightness flips, giving dark saturated text on
-     a light tint (the light-mode counterpart of the dark recipe). The orange
-     accent is owned by the palette switch above, so it is deliberately left
-     alone here. */
+     a light tint (the light-mode counterpart of the dark recipe). */
   --color-red-50: #450a0a;
   --color-red-100: #7f1d1d;
   --color-red-200: #991b1b;
@@ -164,6 +163,36 @@
   --color-amber-800: #fde68a;
   --color-amber-900: #fef3c7;
   --color-amber-950: #fffbeb;
+
+  /* Darken interactive accent text and primary button stops on light surfaces
+     so links, accents, and white-on-accent buttons meet WCAG AA contrast. */
+  --color-orange-400: #c2410c;
+  --color-orange-500: #c2410c;
+  --color-orange-600: #9a3412;
+}
+
+[data-theme="light"][data-palette="blue"] {
+  --color-orange-400: #1d4ed8;
+  --color-orange-500: #1d4ed8;
+  --color-orange-600: #1e40af;
+}
+
+[data-theme="light"][data-palette="emerald"] {
+  --color-orange-400: #047857;
+  --color-orange-500: #047857;
+  --color-orange-600: #065f46;
+}
+
+[data-theme="light"][data-palette="violet"] {
+  --color-orange-400: #6d28d9;
+  --color-orange-500: #6d28d9;
+  --color-orange-600: #5b21b6;
+}
+
+[data-theme="light"][data-palette="rose"] {
+  --color-orange-400: #be123c;
+  --color-orange-500: #be123c;
+  --color-orange-600: #9f1239;
 }
 
 /*
