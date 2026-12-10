@@ -112,7 +112,7 @@ def detection_owner(make_user):
 
 def _counts(db, owner) -> int | None:
     """The digest's count for ``owner``, or None when they aren't selected."""
-    for user, _address, count in maintenance_service.detections_awaiting_completion(db):
+    for user, _address, count in maintenance_service.drafts_awaiting_completion(db):
         if user.id == owner.id:
             return count
     return None
@@ -197,7 +197,7 @@ def test_digest_caps_the_addresses_one_click_writes_to(db, make_user):
     make_detection(db, small)
     make_detection(db, big)
     make_detection(db, big)
-    [(user, _address, count)] = maintenance_service.detections_awaiting_completion(db, limit=1)
+    [(user, _address, count)] = maintenance_service.drafts_awaiting_completion(db, limit=1)
     assert (user.id, count) == (big.id, 2)
 
 
