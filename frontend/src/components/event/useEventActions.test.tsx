@@ -34,7 +34,6 @@ beforeEach(() => {
             // What the server says: signed in and outside the credit.
             viewer_can_approve:
               authState.user !== null && ![ANA.id, CO_GEOLOCATOR.id].includes(authState.user.id),
-            eligible_organizations: [],
             viewer_can_request_approval:
               authState.user !== null && [ANA.id, CO_GEOLOCATOR.id].includes(authState.user.id),
           }
@@ -100,7 +99,6 @@ const stamp = (id: string, username: string, over: Partial<Approval> = {}): Appr
   reviewer: { id: `r-${id}`, username },
   created_at: "2026-10-15T09:00:00Z",
   current: true,
-  organization: null,
   ...over,
 });
 

@@ -240,7 +240,6 @@ def test_emit_many_skips_non_live_recipients_without_burning_actor_cap(
 ):
     from app.config import settings
     from app.models.approval import EventApproval
-    from app.models.organization import Organization, OrganizationMember
     from app.services import notifications
 
     monkeypatch.setattr(settings, "notification_email_daily_cap_per_actor", 1)
@@ -272,32 +271,13 @@ def test_emit_many_skips_non_live_recipients_without_burning_actor_cap(
     )
     assert len(deliveries) == 1
 
-    # notify_re_approve_requested also skips deactivated organization members.
-    org = Organization(slug=f"norg-{uuid.uuid4().hex[:8]}", name="N Org")
-    db.add(org)
-    db.flush()
+    # notify_re_approve_requested also skips deactivated reviewers.
     db.add_all(
         [
-            OrganizationMember(
-                organization_id=org.id,
-                user_id=deactivated.id,
-                state="active",
-                role="member",
-                joined_at=datetime.now(UTC),
-            ),
-            OrganizationMember(
-                organization_id=org.id,
-                user_id=third_user.id,
-                state="active",
-                role="manager",
-                joined_at=datetime.now(UTC),
-            ),
+            EventApproval(event_id=geo.id, version_no=1, reviewer_id=deactivated.id),
+            EventApproval(event_id=geo.id, version_no=1, reviewer_id=third_user.id),
         ]
     )
-    approval = EventApproval(
-        event_id=geo.id, version_no=1, reviewer_id=third_user.id, organization_id=org.id
-    )
-    db.add(approval)
     db.commit()
 
     notifications.notify_re_approve_requested(
@@ -306,5 +286,3 @@ def test_emit_many_skips_non_live_recipients_without_burning_actor_cap(
     db.commit()
     assert _rows(db, deactivated) == []
     assert any(r.kind == "re_approve_requested" for r in _rows(db, third_user))
-    db.query(Organization).filter(Organization.id == org.id).delete()
-    db.commit()

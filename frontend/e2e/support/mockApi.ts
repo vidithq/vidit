@@ -26,15 +26,8 @@ import {
   EVENT_APPROVALS,
   EVENT_ID,
   FEED_ITEMS,
-  INVITE_CANDIDATES,
   NO_UNREAD,
   NOTIFICATION_FEED,
-  ORGANIZATION,
-  ORGANIZATION_APPROVALS,
-  ORGANIZATION_INVITES,
-  ORGANIZATION_MEMBERS,
-  ORGANIZATION_APPROVAL_REQUESTS,
-  ORGANIZATION_SLUG,
   ONE_PIXEL_PNG,
   FEED_EVENT,
   SECOND_COLLECTED_EVENT,
@@ -64,7 +57,6 @@ const ROUTES: [RegExp, unknown][] = [
   [/^\/auth\/tokens$/, { items: [] }],
   [/^\/assist\/config$/, { enabled: false, modes: [], quota: null }],
   [/^\/assist\/runs$/, []],
-  [/^\/admin\/organizations$/, []],
   [/^\/events\/drafts$/, EMPTY_DETECTIONS],
   [/^\/users\/me\/preferences$/, DEFAULT_PREFERENCES],
   [
@@ -103,7 +95,6 @@ const ROUTES: [RegExp, unknown][] = [
     {
       items: EVENT_APPROVALS,
       viewer_can_approve: false,
-      eligible_organizations: [],
       viewer_can_request_approval: false,
     },
   ],
@@ -127,20 +118,7 @@ const ROUTES: [RegExp, unknown][] = [
   [/^\/sources$/, { items: [], total: 0 }],
   [/^\/sources\/check$/, { links: [], warnings: [] }],
   [/^\/sources\/probe$/, { matches: [] }],
-  // The organization page as its org manager reads it.
-  [new RegExp(`^/organizations/${ORGANIZATION_SLUG}$`), ORGANIZATION],
-  [new RegExp(`^/organizations/${ORGANIZATION_SLUG}/members$`), ORGANIZATION_MEMBERS],
-  [new RegExp(`^/organizations/${ORGANIZATION_SLUG}/invites$`), ORGANIZATION_INVITES],
-  [new RegExp(`^/organizations/${ORGANIZATION_SLUG}/approvals$`), ORGANIZATION_APPROVALS],
-  [
-    new RegExp(`^/organizations/${ORGANIZATION_SLUG}/approval-requests$`),
-    ORGANIZATION_APPROVAL_REQUESTS,
-  ],
-  [
-    new RegExp(`^/organizations/${ORGANIZATION_SLUG}/invite-candidates$`),
-    INVITE_CANDIDATES,
-  ],
-  // The analyst's profile: its header, organizations and Insights figures.
+  // The analyst's profile: its header and Insights figures.
   [new RegExp(`^/users/${SIGNED_IN_USER.username}$`), ANALYST_PROFILE],
   [new RegExp(`^/users/${SIGNED_IN_USER.username}/stats$`), ANALYST_STATS],
   // The profile's Cases grid and Sources list, which the signed-in analyst owns.

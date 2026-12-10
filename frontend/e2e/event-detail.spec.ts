@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 
 import {
-  ANALYST_ORGANIZATIONS,
   ANALYST_PROFILE,
   ANALYST_STATS,
   EVENT,
@@ -88,8 +87,7 @@ test.describe("shared event link", () => {
   test("puts Approve in the Approvals section for a reader who may approve", async ({ page, context }) => {
     await grantSession(context);
     await mockApi(page);
-    // Someone else's event, so the signed-in analyst may approve as themselves and as each of
-    // their organizations: one Approve that opens the menu of them.
+    // Someone else's event, so the signed-in analyst may approve it.
     await answerWith(page, `/events/${EVENT_ID}`, {
       ...EVENT,
       owner: { id: "33333333-3333-4333-8333-333333333333", username: "other", avatar_url: null },
@@ -97,7 +95,6 @@ test.describe("shared event link", () => {
     await answerWith(page, `/events/${EVENT_ID}/approvals`, {
       items: [],
       viewer_can_approve: true,
-      eligible_organizations: ANALYST_ORGANIZATIONS.map((m) => m.organization),
       viewer_can_request_approval: false,
     });
     await page.goto(`/events/${EVENT_ID}`);
@@ -105,13 +102,14 @@ test.describe("shared event link", () => {
     const row = page.getByRole("group", { name: "Event actions" });
     const approve = page
       .getByRole("region", { name: "Approvals" })
-      .getByRole("button", { name: "Approve as…" });
+      .getByRole("button", { name: "Approve" });
     await expect(approve).toBeVisible();
     await expect(row.getByRole("button", { name: /^Approve\b/ })).toHaveCount(0);
     await expectNarrowViewportLayout(page, approve);
     await approve.click();
-    await expect(page.getByRole("menu", { name: "Approve as" }).getByRole("menuitem")).toHaveCount(7);
-    await expectNarrowViewportLayout(page, page.getByRole("menuitem").last());
+    const dialog = page.getByRole("dialog", { name: "Approve this version?" });
+    await expect(dialog).toBeVisible();
+    await expectNarrowViewportLayout(page, dialog.getByRole("button", { name: "Approve" }));
   });
 
   test("stacks the approvals under the actions, before the sources", async ({ page }) => {

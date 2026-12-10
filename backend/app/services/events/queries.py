@@ -279,7 +279,7 @@ def _points_cache_key(bbox: tuple[float, float, float, float], filters: EventFil
     for name, value in normalised.items():
         if isinstance(value, list):
             normalised[name] = sorted(value) if value else None
-        elif name in ("author", "approved_by", "approved_by_org") and value:
+        elif name in ("author", "approved_by") and value:
             normalised[name] = value.lower()
     payload = orjson.dumps([list(bbox), normalised], option=orjson.OPT_SORT_KEYS)
     return f"points:{hashlib.sha256(payload).hexdigest()}"

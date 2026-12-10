@@ -41,7 +41,6 @@ from tests.conftest import login_as
 from tests.events._helpers import WORLD_BBOX
 
 ME = "/api/v1/users/me"
-_ORG = "/api/v1/organizations/no-such-org"
 
 
 def _auth(regular_user: User, ip: str) -> dict[str, str]:
@@ -111,9 +110,6 @@ _READ_LIMITS = [
     (f"/api/v1/sites/{uuid.UUID(int=0)}/versions", 120),
     (f"/api/v1/sites/{uuid.UUID(int=0)}/versions/1", 120),
     (f"/api/v1/events/{uuid.UUID(int=0)}/site-links", 120),
-    (_ORG, 120),
-    (f"{_ORG}/members", 120),
-    (f"{_ORG}/approvals", 120),
 ]
 
 
@@ -612,40 +608,6 @@ _DOCUMENTED_LIMITS = [
     _Case("post", f"/api/v1/events/{_MISSING_ID}/geolocator-invites/accept", 60),
     _Case("post", f"/api/v1/events/{_MISSING_ID}/geolocator-invites/decline", 60),
     _Case("delete", f"/api/v1/events/{_MISSING_ID}/geolocators/probe", 60),
-    _Case("patch", _ORG, 30, "user", {"json": {"bio": "probe"}}),
-    _Case(
-        "put",
-        f"{_ORG}/avatar",
-        20,
-        "user",
-        {"files": {"file": ("probe.txt", b"probe", "text/plain")}},
-    ),
-    _Case("delete", f"{_ORG}/avatar", 20),
-    _Case("get", f"{_ORG}/invites", 60),
-    _Case("get", f"{_ORG}/invite-candidates", 60),
-    _Case("get", f"{_ORG}/approval-requests", 60),
-    _Case("post", f"{_ORG}/invites", 30, "user", {"json": {"username": "nobody"}}),
-    _Case("delete", f"{_ORG}/invites/{_MISSING_ID}", 60),
-    _Case("post", f"{_ORG}/invites/accept", 30),
-    _Case("post", f"{_ORG}/invites/decline", 30),
-    _Case("patch", f"{_ORG}/members/nobody", 60, "user", {"json": {"role": "member"}}),
-    _Case("delete", f"{_ORG}/members/nobody", 60),
-    # The named first admin does not exist, so the create 404s after the limiter.
-    _Case(
-        "post",
-        "/api/v1/admin/organizations",
-        30,
-        "admin",
-        {"json": {"name": "Probe", "slug": "probe-org", "manager_username": "nobody-at-all"}},
-    ),
-    _Case("delete", "/api/v1/admin/organizations/no-such-org", 30, "admin"),
-    _Case(
-        "post",
-        "/api/v1/admin/organizations/no-such-org/managers",
-        30,
-        "admin",
-        {"json": {"username": "nobody"}},
-    ),
     _Case("get", f"/api/v1/events/{_MISSING_ID}/approvals", 120),
     _Case(
         "post", f"/api/v1/events/{_MISSING_ID}/approvals", 60, "user", {"json": {"version_no": 1}}

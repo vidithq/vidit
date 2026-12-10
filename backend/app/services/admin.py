@@ -44,7 +44,7 @@ from app.schemas.admin import (
     AdminUserUpdate,
     SourceOutcome,
 )
-from app.services import api_tokens, geolocator_credit, organizations
+from app.services import api_tokens, geolocator_credit
 from app.services.audit import log_admin_event
 from app.services.events.sources import cited_head_ids, delete_orphan_sources, hand_over_citations
 from app.services.evidence_intake import (
@@ -240,7 +240,7 @@ def hard_delete_event(
 def _hand_over_on_departure(
     db: Session, user: User, *, live_only: bool
 ) -> tuple[list[Event], set[uuid.UUID]]:
-    """Lock events ``user`` owns, hand over shared ones and last org manager roles."""
+    """Lock events ``user`` owns and hand over shared ones."""
     query = lock_row(db, Event, Event.owner_id == user.id)
     if live_only:
         query = query.filter(Event.deleted_at.is_(None))
@@ -249,7 +249,6 @@ def _hand_over_on_departure(
     owned = query.order_by(Event.id).all()
     handed_over = geolocator_credit.hand_over_owned_events(db, owner=user, events=owned)
     db.flush()
-    organizations.hand_over_manager_roles(db, leaving_user_id=user.id)
     return owned, handed_over
 
 
@@ -391,11 +390,7 @@ def hard_delete_user(
         "media_count": len(objects),
     }
 
-    db.execute(
-        delete(EventApproval).where(
-            EventApproval.reviewer_id == user.id, EventApproval.organization_id.is_(None)
-        )
-    )
+    db.execute(delete(EventApproval).where(EventApproval.reviewer_id == user.id))
     db.delete(user)
     db.flush()
 

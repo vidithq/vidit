@@ -41,11 +41,6 @@ def event_filters(
         pattern=USERNAME_PATTERN,
         description="Keep events this analyst approved on their live version (username)",
     ),
-    approved_by_org: str | None = Query(
-        None,
-        pattern=USERNAME_PATTERN,
-        description="Keep events this organization approved on their live version (slug)",
-    ),
 ) -> EventFilters:
     """The filter set, ``status`` left unset; 422 on a value outside its domain. Dates are
     parsed when the filters apply (``EventFilters.apply``)."""
@@ -64,7 +59,6 @@ def event_filters(
         media=media,
         approved=approved,
         approved_by=approved_by,
-        approved_by_org=approved_by_org,
     )
 
 

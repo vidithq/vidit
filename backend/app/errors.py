@@ -60,11 +60,6 @@ class NotAuthorizedError(CodedError):
     status_code = 403
 
 
-class OrganizationNotFoundError(CodedError):
-    code = "organization_not_found"
-    status_code = 404
-
-
 class VersionNotFoundError(CodedError):
     code = "version_not_found"
     status_code = 404

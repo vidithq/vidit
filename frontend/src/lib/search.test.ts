@@ -99,19 +99,6 @@ describe("the event filter keys", () => {
     });
   });
 
-  it("name an organization approver by its slug", () => {
-    const org = new URLSearchParams();
-    appendEventFilterParams(org, {
-      approvedBy: { kind: "organization", slug: "osw", name: "Open Source Watch" },
-    });
-    expect(org.toString()).toBe("approved_by_org=osw");
-    expect(readEventFilterParams(org).approvedBy).toEqual({
-      kind: "organization",
-      slug: "osw",
-      name: "osw",
-    });
-  });
-
   it("drop a name the handle gate refuses", () => {
     const refused = new URLSearchParams();
     appendEventFilterParams(refused, { author: "a%b" });
@@ -132,26 +119,10 @@ describe("exactProfile", () => {
     bio_highlight: null,
     avatar_url: null,
   };
-  const organization = {
-    type: "organization" as const,
-    id: "o1",
-    slug: "open-source-watch",
-    name: "Open Source Watch",
-    name_highlight: "Open Source Watch",
-    bio: null,
-    bio_highlight: null,
-    avatar_url: null,
-    member_count: 3,
-  };
-  const results: SearchHit[] = [organization, analyst];
+  const results: SearchHit[] = [analyst];
 
   it("names an analyst by username, ignoring case and a leading @", () => {
     expect(exactProfile("@kharkiv_watch ", results)).toEqual({ kind: "analyst", hit: analyst });
-  });
-
-  it("names an organization by slug or by name", () => {
-    expect(exactProfile("open-source-watch", results)?.hit).toBe(organization);
-    expect(exactProfile("open source watch", results)?.hit).toBe(organization);
   });
 
   it("names no one on a partial or longer query", () => {

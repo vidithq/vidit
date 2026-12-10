@@ -15,8 +15,6 @@ export interface AvatarStackItem {
   key: string;
   name: string;
   avatarUrl?: string | null;
-  /** An organization takes the rounded square, an analyst the circle. */
-  variant: "analyst" | "organization";
   /** The picture's accessible name and tooltip. */
   label: string;
   /** The picture's own page, which the picture links to. Without one the picture is not a link
@@ -61,11 +59,11 @@ const CHECK =
   "pointer-events-none absolute -bottom-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-orange-500 text-neutral-950 ring-2 ring-neutral-950";
 
 /**
- * A row of pictures: the approval stamps under the event page's actions, the organization
- * logos on a profile. `spacing="gap"` sets the pictures apart instead of overlapping them.
- * `checked` puts an accent check badge on each picture's corner. Each picture links to its page
- * and shows its label in a `<Tooltip>` on hover or keyboard focus, or on a first tap on a touch
- * screen, where the second tap follows the link. Every item shows.
+ * A row of pictures, such as the approval stamps under the event page's actions or the
+ * co-geolocator avatars on a byline. `spacing="gap"` sets the pictures apart instead of
+ * overlapping them. `checked` puts an accent check badge on each picture's corner. Each picture
+ * links to its page and shows its label in a `<Tooltip>` on hover or keyboard focus, or on a first
+ * tap on a touch screen, where the second tap follows the link. Every item shows.
  */
 export function AvatarStack({
   items,
@@ -95,8 +93,7 @@ export function AvatarStack({
     <ul aria-label={label} className={trailing ? "contents" : row}>
       {items.map((item) => {
         const boxClass = cn(
-          "relative flex hover:z-20 focus-visible:z-20",
-          item.variant === "organization" ? "rounded-md" : "rounded-full",
+          "relative flex rounded-full hover:z-20 focus-visible:z-20",
           ring,
           item.muted && "opacity-50",
         );
@@ -107,7 +104,6 @@ export function AvatarStack({
               src={item.avatarUrl}
               username={item.name}
               size={dims.picture}
-              shape={item.variant === "organization" ? "square" : "circle"}
               decorative
             />
             {checked && (

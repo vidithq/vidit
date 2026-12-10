@@ -20,7 +20,6 @@ import {
 import { formatDate, safeHostname } from "@/lib/format";
 import { creditProps } from "@/lib/geolocatorCredit";
 import type { DisplayMedia } from "@/lib/mediaUrls";
-import { memberCountLabel, organizationPath } from "@/lib/organizations";
 import { assistRunHref, eventHref, profileHref, sourceHref } from "@/lib/routes";
 import { siteHref, type SiteKind } from "@/lib/sites";
 import {
@@ -154,7 +153,6 @@ const SEARCH_TYPE_KINDS: Record<SearchHitType, ItemKind> = {
   case: "case",
   source: "source",
   user: "analyst",
-  organization: "organization",
 };
 
 /** The name of a search type's section and of its Show chip: *Events*, *Sites*, *Analysts*. */
@@ -188,30 +186,19 @@ export function searchHitItem(hit: SearchHit): ItemData {
         extra: [hit.bio_highlight && <Highlighted value={hit.bio_highlight} />],
         href: profileHref(hit.username),
       };
-    case "organization":
-      return {
-        kind: "organization",
-        title: hit.name,
-        highlight: hit.name_highlight,
-        media: { avatar: { src: hit.avatar_url, name: hit.name, square: true } },
-        extra: [hit.bio_highlight && <Highlighted value={hit.bio_highlight} />],
-        badge: <Pill tone="neutral">{memberCountLabel(hit.member_count)}</Pill>,
-        href: organizationPath(hit.slug),
-      };
   }
 }
 
-/** An analyst or an organization a picker offers: the picture, the name and, for an
- *  organization, its slug. */
+/** An analyst a picker offers: the picture and the username. */
 export function accountItem(account: Account): ItemData {
   const name = accountName(account);
   return {
     kind: account.kind,
     title: name,
     media: {
-      avatar: { src: account.avatar_url, name, square: account.kind === "organization" },
+      avatar: { src: account.avatar_url, name },
     },
-    extra: account.kind === "organization" ? [account.slug] : [],
+    extra: [],
   };
 }
 

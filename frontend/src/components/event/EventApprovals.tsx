@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 
 import { useAuth } from "@/contexts/AuthContext";
 import type { ApiResource } from "@/hooks/useApiResource";
-import { approvalBefore, approveOptions, type ApprovalList } from "@/lib/approvals";
+import { approvalBefore, canApproveLive, type ApprovalList } from "@/lib/approvals";
 import { cn } from "@/lib/cn";
 import type { EventDetail } from "@/types";
 import { Button } from "@/components/ui/Button";
@@ -27,10 +27,9 @@ import {
 /**
  * A published event's approvals, about the live version only, as the `Approvals` section under the
  * actions row: the stamps that link to each signer's page, then the reader's actions in the same
- * row (**Approve**, a menu of identities when the reader may approve as several, **Decline** for a
- * reader someone asked, and **Request approval** for a geolocator), the reader's own outdated
- * approval with what changed since, and who asked the reader for approval. Null when none of these
- * applies.
+ * row (**Approve**, **Decline** for a reader someone asked, and **Request approval** for a
+ * geolocator), the reader's own outdated approval with what changed since, and who asked the reader
+ * for approval. Null when none of these applies.
  *
  * Outdated approvals are read on each version's page. `event` is null while the row loads and on
  * a surface without approvals: the result is null then.
@@ -50,11 +49,10 @@ export function useEventApprovals(
   // The live version's approvals: current, or, on a closed event, those it held when it closed.
   const standing = rows.filter((a) => a.version_no === event.version_no);
   const outdatedOwn = approvalBefore(
-    rows.filter((a) => !a.organization && a.reviewer?.id === user?.id),
+    rows.filter((a) => a.reviewer?.id === user?.id),
     event.version_no,
   );
-  const options = approvals.data && approveOptions(event, approvals.data, user?.id);
-  const mayApprove = !!options && (options.eligible || options.organizations.length > 0);
+  const mayApprove = !!approvals.data && canApproveLive(event, approvals.data, user?.id);
   const canRequest = Boolean(viewerCanRequest);
   const shows =
     standing.length > 0 ||

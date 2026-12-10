@@ -2,9 +2,8 @@ import { ogTruncate } from "@/lib/og";
 
 import { OG_COLOR, OgBadge, OgCard } from "./card";
 
-// The share card of a public profile: an analyst's (`/profile/{username}`) or an
-// organization's (`/organizations/{slug}`). Avatar, name and bio over a row of
-// stat tiles, inside the shared frame.
+// The share card of an analyst's public profile (`/profile/{username}`).
+// Avatar, name and bio over a row of stat tiles, inside the shared frame.
 
 /** Enough of a bio to place the profile, cut before it can wrap past two lines. */
 const BIO_MAX = 120;
@@ -70,7 +69,7 @@ export function PortfolioCard({
   bio,
   stats,
 }: {
-  /** The kind in the corner: `Analyst` or `Organization`. */
+  /** The kind in the corner: `Analyst`. */
   badge: string;
   caption?: string;
   /** A data URI from `ogImageDataUri`, or null for the monogram. */

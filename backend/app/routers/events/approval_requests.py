@@ -23,7 +23,7 @@ def list_approval_requests(
     request: Request, event_id: uuid.UUID, current_user: CurrentUser, db: DB
 ) -> list[ApprovalRequestRead]:
     """Open approval requests on this event: all of them for its geolocators, those addressed to
-    you or to an organization you manage otherwise."""
+    you otherwise."""
     geo = resolve_live_event(db, event_id)
     rows = approval_requests.list_open(db, geo=geo, viewer=current_user)
     return [approval_requests.build_read(row) for row in rows]
@@ -36,11 +36,9 @@ def list_approval_request_targets(
     event_id: uuid.UUID,
     current_user: CurrentUser,
     db: DB,
-    q: str = Query(
-        "", max_length=50, description="Narrows by a substring of the username or organization"
-    ),
+    q: str = Query("", max_length=50, description="Narrows by a substring of the username"),
 ) -> ApprovalRequestTargetList:
-    """Analysts and organizations you can ask to approve this event now (geolocators only)."""
+    """Analysts you can ask to approve this event now (geolocators only)."""
     geo = resolve_live_event(db, event_id)
     return approval_requests.eligible_targets(db, geo=geo, requester=current_user, query=q)
 
@@ -58,14 +56,12 @@ def create_approval_request(
     current_user: CurrentUser,
     db: DB,
 ) -> ApprovalRequestRead:
-    """Ask an analyst or an organization to approve the live version of a published event you
-    geolocated."""
+    """Ask an analyst to approve the live version of a published event you geolocated."""
     row = approval_requests.request_approval(
         db,
         event_id=event_id,
         requester=current_user,
         username=body.username,
-        organization=body.organization,
     )
     return approval_requests.build_read(row)
 
@@ -81,6 +77,6 @@ def decline_approval_request(
     current_user: CurrentUser,
     db: DB,
 ) -> ApprovalRequestRead:
-    """Decline an approval request addressed to you, or to an organization you belong to."""
+    """Decline an approval request addressed to you."""
     row = approval_requests.decline(db, event_id=event_id, request_id=request_id, user=current_user)
     return approval_requests.build_read(row)

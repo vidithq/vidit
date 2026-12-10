@@ -228,7 +228,7 @@ def test_event_snapshot_and_points_are_typed_in_openapi() -> None:
     assert item_schema["maxItems"] == 6
     assert len(item_schema["prefixItems"]) == 6
 
-    for schema_name in ("UserRead", "UserProfile", "OrganizationRead"):
+    for schema_name in ("UserRead", "UserProfile"):
         links_prop = schemas[schema_name]["properties"]["external_links"]
         assert links_prop == {"$ref": "#/components/schemas/ExternalLinksRead"}, (
             f"{schema_name}.external_links is not typed as ExternalLinksRead: {links_prop}"

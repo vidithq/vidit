@@ -16,7 +16,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Approval
-         * @description Delete one approval, as themselves or for an organization, and write it to the admin log.
+         * @description Delete one approval and write it to the admin log.
          */
         delete: operations["delete_approval_api_v1_admin_approvals__approval_id__delete"];
         options?: never;
@@ -202,70 +202,6 @@ export interface paths {
          * @description Email every analyst holding unpublished detections.
          */
         post: operations["maintenance_send_completion_digests_api_v1_admin_maintenance_send_completion_digests_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/organizations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Organizations
-         * @description Every organization with live member and org manager counts, un-managed first.
-         */
-        get: operations["list_organizations_api_v1_admin_organizations_get"];
-        put?: never;
-        /**
-         * Create Organization
-         * @description Create an organization and name its first org manager, who joins without an invite.
-         */
-        post: operations["create_organization_api_v1_admin_organizations_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/organizations/{slug}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete Organization
-         * @description Delete an organization with its memberships, invites, approval requests and approvals.
-         */
-        delete: operations["delete_organization_api_v1_admin_organizations__slug__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/organizations/{slug}/managers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Appoint Organization Manager
-         * @description Make a live analyst an org manager of the organization, joining it if needed, with audit.
-         */
-        post: operations["appoint_organization_manager_api_v1_admin_organizations__slug__managers_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1161,7 +1097,7 @@ export interface paths {
         };
         /**
          * List Approval Request Targets
-         * @description Analysts and organizations you can ask to approve this event now (geolocators only).
+         * @description Analysts you can ask to approve this event now (geolocators only).
          */
         get: operations["list_approval_request_targets_api_v1_events__event_id__approval_request_targets_get"];
         put?: never;
@@ -1182,14 +1118,13 @@ export interface paths {
         /**
          * List Approval Requests
          * @description Open approval requests on this event: all of them for its geolocators, those addressed to
-         *     you or to an organization you manage otherwise.
+         *     you otherwise.
          */
         get: operations["list_approval_requests_api_v1_events__event_id__approval_requests_get"];
         put?: never;
         /**
          * Create Approval Request
-         * @description Ask an analyst or an organization to approve the live version of a published event you
-         *     geolocated.
+         * @description Ask an analyst to approve the live version of a published event you geolocated.
          */
         post: operations["create_approval_request_api_v1_events__event_id__approval_requests_post"];
         delete?: never;
@@ -1209,7 +1144,7 @@ export interface paths {
         put?: never;
         /**
          * Decline Approval Request
-         * @description Decline an approval request addressed to you, or to an organization you belong to.
+         * @description Decline an approval request addressed to you.
          */
         post: operations["decline_approval_request_api_v1_events__event_id__approval_requests__request_id__decline_post"];
         delete?: never;
@@ -1234,8 +1169,7 @@ export interface paths {
         put?: never;
         /**
          * Approve Event
-         * @description Approve the live version of a published geolocation you are not credited on, as
-         *     yourself or, as one of its members, for an organization.
+         * @description Approve the live version of a published geolocation you are not credited on.
          */
         post: operations["approve_event_api_v1_events__event_id__approvals_post"];
         delete?: never;
@@ -1661,244 +1595,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{slug}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Organization
-         * @description An organization's public profile, with the caller's role and pending invite.
-         */
-        get: operations["get_organization_api_v1_organizations__slug__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Update Organization
-         * @description Edit an organization's bio, links and approval request audience. Org managers and site
-         *     admins only.
-         */
-        patch: operations["update_organization_api_v1_organizations__slug__patch"];
-        trace?: never;
-    };
-    "/api/v1/organizations/{slug}/approval-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Organization Approval Requests
-         * @description Open approval requests addressed to the organization, oldest first. Members and site
-         *     admins only.
-         */
-        get: operations["list_organization_approval_requests_api_v1_organizations__slug__approval_requests_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{slug}/approvals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Organization Approvals
-         * @description The approvals placed in the organization's name, newest first, capped at 100 per page (``Link: rel="next"`` cursor).
-         */
-        get: operations["list_organization_approvals_api_v1_organizations__slug__approvals_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{slug}/avatar": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set Organization Avatar
-         * @description Replace an organization's picture, under the rules of ``PUT /users/me/avatar``.
-         */
-        put: operations["set_organization_avatar_api_v1_organizations__slug__avatar_put"];
-        post?: never;
-        /**
-         * Delete Organization Avatar
-         * @description Drop an organization's picture.
-         */
-        delete: operations["delete_organization_avatar_api_v1_organizations__slug__avatar_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{slug}/invite-candidates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Invite Candidates
-         * @description The analysts you may invite: in mutual follow with you, neither member nor invited.
-         */
-        get: operations["list_invite_candidates_api_v1_organizations__slug__invite_candidates_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{slug}/invites": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Organization Invites
-         * @description Pending invites, newest first. Org managers and site admins only.
-         */
-        get: operations["list_organization_invites_api_v1_organizations__slug__invites_get"];
-        put?: never;
-        /**
-         * Create Organization Invite
-         * @description Invite an analyst in mutual follow with you. Org managers only.
-         */
-        post: operations["create_organization_invite_api_v1_organizations__slug__invites_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{slug}/invites/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Accept Organization Invite
-         * @description Accept your pending invite and join as a member.
-         */
-        post: operations["accept_organization_invite_api_v1_organizations__slug__invites_accept_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{slug}/invites/decline": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Decline Organization Invite
-         * @description Decline your pending invite.
-         */
-        post: operations["decline_organization_invite_api_v1_organizations__slug__invites_decline_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{slug}/invites/{username}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Cancel Organization Invite
-         * @description Withdraw a pending invite. Org managers and site admins only.
-         */
-        delete: operations["cancel_organization_invite_api_v1_organizations__slug__invites__username__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{slug}/members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Organization Members
-         * @description An organization's members, org managers first, then by join date.
-         */
-        get: operations["list_organization_members_api_v1_organizations__slug__members_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{slug}/members/{username}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Remove Organization Member
-         * @description Remove a member, or leave with your own username. The last org manager cannot leave.
-         */
-        delete: operations["remove_organization_member_api_v1_organizations__slug__members__username__delete"];
-        options?: never;
-        head?: never;
-        /**
-         * Update Organization Member
-         * @description Change a member's role. Org managers and site admins only; the last org manager keeps the role.
-         */
-        patch: operations["update_organization_member_api_v1_organizations__slug__members__username__patch"];
-        trace?: never;
-    };
     "/api/v1/osa/import": {
         parameters: {
             query?: never;
@@ -1948,7 +1644,7 @@ export interface paths {
         };
         /**
          * Search
-         * @description One ranked list of events, sites, cases, analysts and organizations.
+         * @description One ranked list of events, sites, cases, sources and analysts.
          */
         get: operations["search_api_v1_search_get"];
         put?: never;
@@ -2977,26 +2673,6 @@ export interface components {
             digest_send_failures?: number | null;
         };
         /**
-         * AdminOrganizationRead
-         * @description One row of ``GET /admin/organizations``. ``manager_count`` 0 flags an
-         *     organization left without a live org manager.
-         */
-        AdminOrganizationRead: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Manager Count */
-            manager_count: number;
-            /** Member Count */
-            member_count: number;
-            /** Name */
-            name: string;
-            /** Slug */
-            slug: string;
-        };
-        /**
          * AdminPurgeDetectedResponse
          * @description Response for `DELETE /admin/users/{id}/detected-events`: the
          *     broken-archive repair. Every detection the user owns is hard-deleted (rows
@@ -3206,12 +2882,9 @@ export interface components {
         };
         /**
          * ApprovalCreate
-         * @description Body of ``POST /events/{id}/approvals``: the version you read, and the slug of the
-         *     organization you approve for as one of its members (your own approval without it).
+         * @description Body of ``POST /events/{id}/approvals``: the version you read.
          */
         ApprovalCreate: {
-            /** Organization */
-            organization?: string | null;
             /** Version No */
             version_no: number;
         };
@@ -3221,14 +2894,10 @@ export interface components {
          *
          *     ``viewer_can_approve`` is false for an anonymous caller, an event that is
          *     not published, and an analyst who holds or held credit on it.
-         *     ``eligible_organizations`` lists the viewer's active organizations that have
-         *     not approved the live version when the viewer may approve.
          *     ``viewer_can_request_approval`` is true for an active geolocator of a
          *     published event.
          */
         ApprovalList: {
-            /** Eligible Organizations */
-            eligible_organizations: components["schemas"]["OrganizationRef"][];
             /** Items */
             items: components["schemas"]["ApprovalRead"][];
             /** Viewer Can Approve */
@@ -3240,10 +2909,6 @@ export interface components {
          * ApprovalRead
          * @description One review of one version of an event.
          *
-         *     ``organization`` is the organization the review was placed for, with
-         *     ``reviewer`` the member who placed it; null for an analyst's own review.
-         *     ``reviewer`` is null on an organization's review once the account of the
-         *     member who placed it is erased: the review stays the organization's.
          *     ``current`` is true while the review covers the live version of a published
          *     event.
          */
@@ -3260,27 +2925,23 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            organization: components["schemas"]["OrganizationRef"] | null;
-            reviewer: components["schemas"]["AuthorRef"] | null;
+            reviewer: components["schemas"]["AuthorRef"];
             /** Version No */
             version_no: number;
         };
         /**
          * ApprovalRequestCreate
-         * @description Body of ``POST /events/{id}/approval-requests``: the analyst (``username``) or the
-         *     organization (``organization``, its slug) you ask to approve the event. Exactly one.
+         * @description Body of ``POST /events/{id}/approval-requests``: the analyst (``username``) you ask to
+         *     approve the event.
          */
         ApprovalRequestCreate: {
-            /** Organization */
-            organization?: string | null;
             /** Username */
-            username?: string | null;
+            username: string;
         };
         /**
          * ApprovalRequestRead
-         * @description One request that ``target`` (an analyst) or ``target_organization`` review an event;
-         *     exactly one of the two is set. ``version_no`` is the live version when it was sent;
-         *     approving any version resolves it.
+         * @description One request that ``target`` review an event. ``version_no`` is the live version when it
+         *     was sent; approving any version resolves it.
          */
         ApprovalRequestRead: {
             /**
@@ -3306,22 +2967,18 @@ export interface components {
              * @enum {string}
              */
             status: "open" | "approved" | "declined" | "withdrawn";
-            target: components["schemas"]["AuthorRef"] | null;
-            target_organization: components["schemas"]["OrganizationRef"] | null;
+            target: components["schemas"]["AuthorRef"];
             /** Version No */
             version_no: number;
         };
         /**
          * ApprovalRequestTargetList
-         * @description ``GET /events/{id}/approval-request-targets``: the analysts and the organizations you can
-         *     ask to approve the event now, and ``refusal``, why the account whose username or slug is
-         *     ``q`` is left out.
+         * @description ``GET /events/{id}/approval-request-targets``: the analysts you can ask to approve the
+         *     event now, and ``refusal``, why the analyst whose username is ``q`` is left out.
          */
         ApprovalRequestTargetList: {
             /** Analysts */
             analysts: components["schemas"]["AuthorRef"][];
-            /** Organizations */
-            organizations: components["schemas"]["OrganizationRef"][];
             /** Refusal */
             refusal: string | null;
         };
@@ -3726,11 +3383,6 @@ export interface components {
         };
         /** Body_set_my_avatar_api_v1_users_me_avatar_put */
         Body_set_my_avatar_api_v1_users_me_avatar_put: {
-            /** File */
-            file: string;
-        };
-        /** Body_set_organization_avatar_api_v1_organizations__slug__avatar_put */
-        Body_set_organization_avatar_api_v1_organizations__slug__avatar_put: {
             /** File */
             file: string;
         };
@@ -4218,7 +3870,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_member" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "assist_access_denied" | "assist_active_run_exists" | "assist_invalid_input" | "assist_not_configured" | "assist_provider_error" | "assist_quota_exceeded" | "assist_result_unavailable" | "assist_run_not_found" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "last_manager" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "member_not_found" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_mutual_follow" | "not_organization_manager" | "not_organization_member" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "organization_error" | "organization_not_found" | "osa_archive_too_large" | "osa_error" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "slug_taken" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_already_owned" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "sponsored_invite_error" | "standalone_source_not_found" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_invalid" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "assist_access_denied" | "assist_active_run_exists" | "assist_invalid_input" | "assist_not_configured" | "assist_provider_error" | "assist_quota_exceeded" | "assist_result_unavailable" | "assist_run_not_found" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_error" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_intake_error" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "osa_archive_too_large" | "osa_error" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "registration_error" | "report_already_resolved" | "report_error" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_already_owned" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "sponsored_invite_error" | "standalone_source_not_found" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseKeptSourceRead
          * @description One source kept on event close, with the visible reasons it stays.
@@ -4343,8 +3995,6 @@ export interface components {
             approved: boolean;
             /** Approved By */
             approved_by?: string | null;
-            /** Approved By Org */
-            approved_by_org?: string | null;
             /** Author */
             author?: string | null;
             /** Capture Device */
@@ -4960,16 +4610,14 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed" | "source_version_published";
+            kind: "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "source_version_published";
         };
         /**
          * NotificationRead
-         * @description One feed row. ``actor``, ``event`` and ``organization`` are null on a
-         *     kind that names none; ``read_at`` is null until the feed has shown the row.
+         * @description One feed row. ``actor`` and ``event`` are null on a kind that names none;
+         *     ``read_at`` is null until the feed has shown the row.
          *     ``approval_request_status`` is ``approved`` or ``declined`` on the newest
          *     ``approval_request_received`` row of a request that was answered.
-         *     ``organization_name`` names the deleted organization on an
-         *     ``organization_approval_removed`` row, and is null on every other kind.
          *     ``source`` names the source a ``source_version_published`` row is about,
          *     and is null on every other kind.
          */
@@ -4992,10 +4640,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "organization_invite" | "organization_invite_accepted" | "organization_manager_inherited" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "organization_approval_removed" | "source_version_published";
-            organization: components["schemas"]["OrganizationRef"] | null;
-            /** Organization Name */
-            organization_name?: string | null;
+            kind: "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "source_version_published";
             /** Read At */
             read_at: string | null;
             source?: components["schemas"]["NotificationSourceRef"] | null;
@@ -5025,197 +4670,6 @@ export interface components {
         NotificationUnreadCount: {
             /** Count */
             count: number;
-        };
-        /**
-         * OrganizationApprovalRead
-         * @description One approval a member placed in an organization's name, with the event it covers,
-         *     for ``GET /organizations/{slug}/approvals``.
-         */
-        OrganizationApprovalRead: {
-            approval: components["schemas"]["ApprovalRead"];
-            event: components["schemas"]["NotificationEventRef"];
-        };
-        /**
-         * OrganizationApprovalRequestRead
-         * @description One open request addressed to an organization, with the event it names, for
-         *     ``GET /organizations/{slug}/approval-requests``.
-         */
-        OrganizationApprovalRequestRead: {
-            event: components["schemas"]["NotificationEventRef"];
-            request: components["schemas"]["ApprovalRequestRead"];
-        };
-        /**
-         * OrganizationCreate
-         * @description Body for ``POST /admin/organizations``.
-         *
-         *     ``manager_username`` names the first org manager, who joins at once without an
-         *     invite.
-         */
-        OrganizationCreate: {
-            /** Approval Request Audience */
-            approval_request_audience?: ("following" | "everyone" | "nobody") | null;
-            /** Bio */
-            bio?: string | null;
-            external_links?: components["schemas"]["ExternalLinks"] | null;
-            /** Manager Username */
-            manager_username: string;
-            /** Name */
-            name: string;
-            /** Slug */
-            slug: string;
-            /** X Handle */
-            x_handle?: string | null;
-        };
-        /** OrganizationInviteCreate */
-        OrganizationInviteCreate: {
-            /** Username */
-            username: string;
-        };
-        /**
-         * OrganizationInviteRead
-         * @description One pending invite, for the org manager's list.
-         */
-        OrganizationInviteRead: {
-            /**
-             * Invited At
-             * Format: date-time
-             */
-            invited_at: string;
-            invited_by: components["schemas"]["AuthorRef"] | null;
-            user: components["schemas"]["AuthorRef"];
-        };
-        /**
-         * OrganizationManagerAppoint
-         * @description Body for ``POST /admin/organizations/{slug}/managers``: the analyst to make org manager.
-         */
-        OrganizationManagerAppoint: {
-            /** Username */
-            username: string;
-        };
-        /**
-         * OrganizationMemberRead
-         * @description One member on the organization page, org managers first.
-         */
-        OrganizationMemberRead: {
-            /** Can Demote */
-            can_demote: boolean;
-            /** Can Leave */
-            can_leave: boolean;
-            /**
-             * Joined At
-             * Format: date-time
-             */
-            joined_at: string;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "manager" | "member";
-            user: components["schemas"]["AuthorRef"];
-        };
-        /** OrganizationMemberUpdate */
-        OrganizationMemberUpdate: {
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "manager" | "member";
-        };
-        /**
-         * OrganizationMembershipRead
-         * @description One organization an analyst belongs to, in ``GET /users/{username}``.
-         */
-        OrganizationMembershipRead: {
-            /**
-             * Joined At
-             * Format: date-time
-             */
-            joined_at: string;
-            organization: components["schemas"]["OrganizationRef"];
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "manager" | "member";
-        };
-        /**
-         * OrganizationRead
-         * @description Public profile for ``GET /organizations/{slug}``.
-         *
-         *     ``viewer_role`` is the caller's role, null for a non-member or an anonymous
-         *     caller. ``viewer_invited`` is true while the caller holds a pending invite.
-         *     ``viewer_can_manage`` is true for an org manager only, a site admin included
-         *     only when they are one: it gates the profile edit and the member management
-         *     on the page.
-         *     ``approval_request_audience`` is who may send the organization an approval
-         *     request, set by its org managers: shown to them only, null for anyone else,
-         *     so the setting is not read off the page.
-         */
-        OrganizationRead: {
-            /** Approval Request Audience */
-            approval_request_audience: ("following" | "everyone" | "nobody") | null;
-            /** Avatar Url */
-            avatar_url: string | null;
-            /** Bio */
-            bio: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            external_links: components["schemas"]["ExternalLinksRead"];
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Member Count */
-            member_count: number;
-            /** Name */
-            name: string;
-            /** Slug */
-            slug: string;
-            /**
-             * Viewer Can Manage
-             * @default false
-             */
-            viewer_can_manage: boolean;
-            /**
-             * Viewer Invited
-             * @default false
-             */
-            viewer_invited: boolean;
-            /** Viewer Role */
-            viewer_role?: ("manager" | "member") | null;
-            /** X Handle */
-            x_handle: string | null;
-        };
-        /**
-         * OrganizationRef
-         * @description Compact organization handle embedded in an approval, an approval request, a notification
-         *     or a membership row.
-         */
-        OrganizationRef: {
-            /** Avatar Url */
-            avatar_url?: string | null;
-            /** Name */
-            name: string;
-            /** Slug */
-            slug: string;
-        };
-        /**
-         * OrganizationUpdate
-         * @description Body for ``PATCH /organizations/{slug}``: the fields an org manager edits,
-         *     under the rules of ``PATCH /users/me``, and who may send the organization an
-         *     approval request. ``name``, ``slug`` and ``x_handle`` stay with the site
-         *     admin.
-         */
-        OrganizationUpdate: {
-            /** Approval Request Audience */
-            approval_request_audience?: ("following" | "everyone" | "nobody") | null;
-            /** Bio */
-            bio?: string | null;
-            external_links?: components["schemas"]["ExternalLinks"] | null;
         };
         /**
          * OsaImportCounts
@@ -5548,37 +5002,6 @@ export interface components {
             q: string;
         };
         /**
-         * SearchOrganizationHit
-         * @description Public fields only, the organization page's header: no approval request
-         *     audience, no creator.
-         */
-        SearchOrganizationHit: {
-            /** Avatar Url */
-            avatar_url: string | null;
-            /** Bio */
-            bio: string | null;
-            /** Bio Highlight */
-            bio_highlight: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Member Count */
-            member_count: number;
-            /** Name */
-            name: string;
-            /** Name Highlight */
-            name_highlight: string;
-            /** Slug */
-            slug: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "organization";
-        };
-        /**
          * SearchResponse
          * @description One page of hits in rank order.
          */
@@ -5586,7 +5009,7 @@ export interface components {
             /** Cursor */
             cursor: string | null;
             /** Hits */
-            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"] | components["schemas"]["SearchOrganizationHit"])[];
+            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"])[];
             /** Query */
             query: string;
             /** Suggestion */
@@ -5603,14 +5026,14 @@ export interface components {
             /** Cursor */
             cursor: string | null;
             /** Hits */
-            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"] | components["schemas"]["SearchOrganizationHit"])[];
+            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"])[];
             /** Total */
             total: number;
             /**
              * Type
              * @enum {string}
              */
-            type: "event" | "site" | "case" | "source" | "user" | "organization";
+            type: "event" | "site" | "case" | "source" | "user";
         };
         /**
          * SearchSections
@@ -6961,7 +6384,7 @@ export interface components {
          * UserProfile
          * @description Public profile payload for ``GET /users/{username}``.
          *
-         *     Excludes ``email`` and ``is_admin``. ``organizations`` lists the analyst's memberships.
+         *     Excludes ``email`` and ``is_admin``.
          */
         UserProfile: {
             /** Avatar Url */
@@ -6988,8 +6411,6 @@ export interface components {
              * @default false
              */
             is_following: boolean;
-            /** Organizations */
-            organizations: components["schemas"]["OrganizationMembershipRead"][];
             /** Username */
             username: string;
         };
@@ -7478,140 +6899,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminMaintenanceResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_organizations_api_v1_admin_organizations_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminOrganizationRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_organization_api_v1_admin_organizations_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OrganizationCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_organization_api_v1_admin_organizations__slug__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    appoint_organization_manager_api_v1_admin_organizations__slug__managers_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OrganizationManagerAppoint"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationMemberRead"];
                 };
             };
             /** @description Validation Error */
@@ -8992,8 +8279,6 @@ export interface operations {
                 approved?: boolean;
                 /** @description Keep events this analyst approved on their live version (username) */
                 approved_by?: string | null;
-                /** @description Keep events this organization approved on their live version (slug) */
-                approved_by_org?: string | null;
             };
             header?: never;
             path?: never;
@@ -9249,8 +8534,6 @@ export interface operations {
                 approved?: boolean;
                 /** @description Keep events this analyst approved on their live version (username) */
                 approved_by?: string | null;
-                /** @description Keep events this organization approved on their live version (slug) */
-                approved_by_org?: string | null;
             };
             header?: never;
             path?: never;
@@ -9300,8 +8583,6 @@ export interface operations {
                 approved?: boolean;
                 /** @description Keep events this analyst approved on their live version (username) */
                 approved_by?: string | null;
-                /** @description Keep events this organization approved on their live version (slug) */
-                approved_by_org?: string | null;
             };
             header?: never;
             path?: never;
@@ -9408,7 +8689,7 @@ export interface operations {
     list_approval_request_targets_api_v1_events__event_id__approval_request_targets_get: {
         parameters: {
             query?: {
-                /** @description Narrows by a substring of the username or organization */
+                /** @description Narrows by a substring of the username */
                 q?: string;
             };
             header?: never;
@@ -10188,8 +9469,6 @@ export interface operations {
                 approved?: boolean;
                 /** @description Keep events this analyst approved on their live version (username) */
                 approved_by?: string | null;
-                /** @description Keep events this organization approved on their live version (slug) */
-                approved_by_org?: string | null;
             };
             header?: never;
             path?: never;
@@ -10239,8 +9518,6 @@ export interface operations {
                 approved?: boolean;
                 /** @description Keep events this analyst approved on their live version (username) */
                 approved_by?: string | null;
-                /** @description Keep events this organization approved on their live version (slug) */
-                approved_by_org?: string | null;
             };
             header?: never;
             path?: never;
@@ -10460,512 +9737,6 @@ export interface operations {
             };
         };
     };
-    get_organization_api_v1_organizations__slug__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_organization_api_v1_organizations__slug__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OrganizationUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_organization_approval_requests_api_v1_organizations__slug__approval_requests_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationApprovalRequestRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_organization_approvals_api_v1_organizations__slug__approvals_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-                /** @description Opaque cursor from a Link: rel=next header */
-                cursor?: string | null;
-            };
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationApprovalRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_organization_avatar_api_v1_organizations__slug__avatar_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_set_organization_avatar_api_v1_organizations__slug__avatar_put"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_organization_avatar_api_v1_organizations__slug__avatar_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_invite_candidates_api_v1_organizations__slug__invite_candidates_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuthorRef"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_organization_invites_api_v1_organizations__slug__invites_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationInviteRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_organization_invite_api_v1_organizations__slug__invites_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OrganizationInviteCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationInviteRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    accept_organization_invite_api_v1_organizations__slug__invites_accept_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    decline_organization_invite_api_v1_organizations__slug__invites_decline_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_organization_invite_api_v1_organizations__slug__invites__username__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-                username: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_organization_members_api_v1_organizations__slug__members_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationMemberRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_organization_member_api_v1_organizations__slug__members__username__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-                username: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_organization_member_api_v1_organizations__slug__members__username__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-                username: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OrganizationMemberUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationMemberRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     import_osa_api_v1_osa_import_post: {
         parameters: {
             query?: {
@@ -11044,7 +9815,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user'. Omitted, every type */
                 type?: string[] | null;
                 /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
                 source_status?: string[] | null;
@@ -11064,8 +9835,6 @@ export interface operations {
                 approved?: boolean;
                 /** @description Keep events this analyst approved on their live version (username) */
                 approved_by?: string | null;
-                /** @description Keep events this organization approved on their live version (slug) */
-                approved_by_org?: string | null;
             };
             header?: never;
             path?: never;
@@ -11130,7 +9899,7 @@ export interface operations {
             query?: {
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user'. Omitted, every type */
                 type?: string[] | null;
                 /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
                 source_status?: string[] | null;
@@ -11150,8 +9919,6 @@ export interface operations {
                 approved?: boolean;
                 /** @description Keep events this analyst approved on their live version (username) */
                 approved_by?: string | null;
-                /** @description Keep events this organization approved on their live version (slug) */
-                approved_by_org?: string | null;
             };
             header?: never;
             path?: never;
@@ -11186,7 +9953,7 @@ export interface operations {
                 limit?: number;
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user'. Omitted, every type */
                 type?: string[] | null;
                 /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
                 source_status?: string[] | null;
@@ -11206,8 +9973,6 @@ export interface operations {
                 approved?: boolean;
                 /** @description Keep events this analyst approved on their live version (username) */
                 approved_by?: string | null;
-                /** @description Keep events this organization approved on their live version (slug) */
-                approved_by_org?: string | null;
             };
             header?: never;
             path?: never;

@@ -71,7 +71,7 @@ def test_an_analyst_approves_and_the_owner_is_notified(db, author, second_user):
     assert body["version_no"] == 1
     assert body["reviewer"]["username"] == second_user.username
     assert body["current"] is True
-    assert set(body) == {"id", "version_no", "reviewer", "organization", "created_at", "current"}
+    assert set(body) == {"id", "version_no", "reviewer", "created_at", "current"}
 
     assert [a["id"] for a in _listed(geo)] == [body["id"]]
     assert notification_rows(db, author) == [("approval_received", second_user.id, geo.id)]

@@ -34,8 +34,6 @@ def _notification_email(kind: str, event_title: str = "Strike & smoke") -> email
         kind=kind,
         actor=SimpleNamespace(username="bo"),
         event=SimpleNamespace(id="e1", title=event_title),
-        organization=SimpleNamespace(name="Open Source Watch", slug="osw"),
-        organization_name="Open Source Watch",
         source=SimpleNamespace(id="s1", title="Drone clip"),
         source_version_no=2,
     )

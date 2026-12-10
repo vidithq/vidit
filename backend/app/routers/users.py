@@ -20,7 +20,6 @@ from app.schemas.profile import UserProfile
 from app.schemas.standalone_source import StandaloneSourceListItem
 from app.schemas.user import AuthorRef, UserRead, UserStatsRead, UserUpdate
 from app.services import cases as cases_service
-from app.services import organizations as organizations_service
 from app.services import preferences as preferences_service
 from app.services import social, sponsored_invites, user_stats
 from app.services import sources as sources_service
@@ -124,12 +123,7 @@ def get_user_profile(
     request: Request, username: str, db: DB, current_user: OptionalUser
 ) -> UserProfile:
     user = _get_live_user_or_404(db, username)
-    return social.build_profile(
-        db,
-        user,
-        viewer=current_user,
-        organizations=organizations_service.list_memberships(db, user),
-    )
+    return social.build_profile(db, user, viewer=current_user)
 
 
 @router.get("/{username}/stats", response_model=UserStatsRead)

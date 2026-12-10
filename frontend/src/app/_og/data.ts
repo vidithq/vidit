@@ -1,6 +1,5 @@
 import { API_URL } from "@/lib/api";
 import { allowedMediaHosts } from "@/lib/mediaUrls";
-import { organizationPath, type Organization } from "@/lib/organizations";
 import { userPath, type PublicProfile, type UserStats } from "@/lib/users";
 
 // Server-side reads behind the share cards and `generateMetadata`. Unlike the browser
@@ -70,10 +69,6 @@ export async function fetchProfileOgData(username: string): Promise<{
     ogFetch<UserStats>(`${userPath(username)}/stats`),
   ]);
   return { profileRead, statsRead };
-}
-
-export function fetchOrganizationOgData(slug: string): Promise<OgRead<Organization>> {
-  return ogFetch<Organization>(organizationPath(slug));
 }
 
 /** A capped body read's answer; `over` and `empty` are kept apart so the warning names the

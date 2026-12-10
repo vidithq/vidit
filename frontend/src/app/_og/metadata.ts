@@ -108,9 +108,8 @@ export function articleMetadata(
 }
 
 /**
- * Page tags for a public profile, an analyst's or an organization's: `<name> on Vidit`, the
- * counts line followed by the bio, and the large-image card the segment's `opengraph-image`
- * renders. `username` marks an analyst (`og:type` `profile`); an organization is a `website`.
+ * Page tags for an analyst's public profile: `<name> on Vidit`, the counts line followed by the
+ * bio, and the large-image card the segment's `opengraph-image` renders.
  */
 export function portfolioMetadata({
   name,
@@ -123,7 +122,7 @@ export function portfolioMetadata({
   summary: string;
   bio?: string | null;
   url: string;
-  username?: string;
+  username: string;
 }): Metadata {
   const title = `${ogTruncate(name, 40)} on Vidit`;
   const description = ogTruncate(bio ? `${summary} ${bio}` : summary, DESCRIPTION_MAX);
@@ -131,7 +130,8 @@ export function portfolioMetadata({
     title,
     description,
     openGraph: {
-      ...(username ? { type: "profile" as const, username } : { type: "website" as const }),
+      type: "profile" as const,
+      username,
       title,
       description,
       url,

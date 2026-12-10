@@ -2,16 +2,15 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import Row, Select, and_, or_, select
+from sqlalchemy import Row, and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Query as SAQuery
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
 from app.errors import CodedError
 from app.models.event import Event, feed_at
 from app.models.follow import Follow
 from app.models.user import User
-from app.schemas.organization import OrganizationMembershipRead
 from app.schemas.profile import UserProfile
 from app.schemas.user import ExternalLinksRead
 from app.services import notifications
@@ -62,25 +61,6 @@ def unfollow_user(db: Session, *, follower_id: uuid.UUID, followed_user: User) -
 
 def is_following(db: Session, *, follower_id: uuid.UUID, followed_id: uuid.UUID) -> bool:
     return db.get(Follow, (follower_id, followed_id)) is not None
-
-
-def is_mutual_follow(db: Session, *, a_id: uuid.UUID, b_id: uuid.UUID) -> bool:
-    return is_following(db, follower_id=a_id, followed_id=b_id) and is_following(
-        db, follower_id=b_id, followed_id=a_id
-    )
-
-
-def mutual_follow_ids(user_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
-    """The ids of every analyst ``user_id`` follows and who follows them back."""
-    back = aliased(Follow)
-    return (
-        select(Follow.followed_id)
-        .join(
-            back,
-            and_(back.follower_id == Follow.followed_id, back.followed_id == Follow.follower_id),
-        )
-        .where(Follow.follower_id == user_id)
-    )
 
 
 def _feed_rows(
@@ -177,7 +157,6 @@ def build_profile(
     user: User,
     *,
     viewer: User | None,
-    organizations: list[OrganizationMembershipRead],
 ) -> UserProfile:
     """The public profile of ``user`` as ``viewer`` reads it."""
     followers_count = (
@@ -204,7 +183,6 @@ def build_profile(
         avatar_url=user.avatar_url,
         external_links=ExternalLinksRead.model_validate(user.external_links or {}),
         created_at=user.created_at,
-        organizations=organizations,
         followers_count=followers_count,
         following_count=following_count,
         is_following=following,

@@ -8,7 +8,6 @@ import { useApiResource } from "@/hooks/useApiResource";
 import { apiFetch } from "@/lib/api";
 import { useMutation } from "@/hooks/useMutation";
 import { formatDate } from "@/lib/format";
-import { organizationByline, type OrganizationRef } from "@/lib/organizations";
 import {
   declineApprovalRequest,
   requestApproval,
@@ -32,13 +31,10 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { FORM_LABEL } from "@/components/ui/form-styles";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
-/** Who a request asks, as a byline: the analyst, or the organization with its picture and page. */
+/** Who a request asks, as a byline. */
 function TargetByline({ request }: { request: ApprovalRequest }) {
-  const target = request.target_organization
-    ? organizationByline(request.target_organization)
-    : request.target;
-  if (!target) return null;
-  return <AuthorByline author={target} prefix={false} avatar className="min-w-0" />;
+  if (!request.target) return null;
+  return <AuthorByline author={request.target} prefix={false} avatar className="min-w-0" />;
 }
 
 /** One open request: who is asked, by whom, and since when. */
@@ -56,26 +52,21 @@ function RequestRow({ request }: { request: ApprovalRequest }) {
 const TARGET_FIELD_ID = "approval-request-target";
 
 function targetOf(account: Account): ApprovalRequestTarget {
-  return account.kind === "analyst"
-    ? { username: account.username }
-    : { organization: account.slug };
+  return { username: account.username };
 }
 
 function searchTargets(eventId: string, query: string) {
   return apiFetch<ApprovalRequestTargets>(approvalRequestTargetsPath(eventId, query)).then(
     (targets) => ({
-      rows: [
-        ...targets.analysts.map(analystAccount),
-        ...targets.organizations.map((o): Account => ({ kind: "organization", ...o })),
-      ],
+      rows: targets.analysts.map(analystAccount),
       note: targets.refusal,
     }),
   );
 }
 
 /** The open approval requests on a published event, and `mine`: requests addressed to the
- *  reader or their organizations. The server filters `/events/{id}/approval-requests` down to the
- *  caller's own targets whenever the caller is not a geolocator (`viewerCanRequest === false`).
+ *  reader. The server filters `/events/{id}/approval-requests` down to the caller's own targets
+ *  whenever the caller is not a geolocator (`viewerCanRequest === false`).
  *  `refreshKey` changes when an approval may have resolved one. Reads nothing while `event` is null. */
 export function useApprovalRequests(
   event: EventDetail | null,
@@ -97,36 +88,17 @@ export function useApprovalRequests(
 
 type ApprovalRequests = ReturnType<typeof useApprovalRequests>;
 
-/** Who asked the reader for approval, one line for the reader and one per organization they
- *  belong to: each requester's picture and name, then "asked for your approval". */
+/** Who asked the reader for approval: each requester's picture and name, then
+ *  "asked for your approval". */
 export function IncomingRequests({ requests }: { requests: ApprovalRequest[] }) {
-  const personal = requests.filter((r) => !r.target_organization).map((r) => r.requester);
-  const organizations = new Map<string, { organization: OrganizationRef; requesters: ApprovalRequest["requester"][] }>();
-  for (const r of requests) {
-    if (!r.target_organization) continue;
-    const group = organizations.get(r.target_organization.slug) ?? {
-      organization: r.target_organization,
-      requesters: [],
-    };
-    group.requesters.push(r.requester);
-    organizations.set(r.target_organization.slug, group);
-  }
+  const requesters = requests.map((r) => r.requester);
+  if (requesters.length === 0) return null;
   return (
     <div className="space-y-1.5 text-sm text-neutral-300">
-      {personal.length > 0 && (
-        <p>
-          <AuthorByline author={personal[0]} coAuthors={personal.slice(1)} avatar prefix={false} />{" "}
-          asked for your approval
-        </p>
-      )}
-      {[...organizations.values()].map(({ organization, requesters }) => (
-        <p key={organization.slug}>
-          <AuthorByline author={requesters[0]} coAuthors={requesters.slice(1)} avatar prefix={false} />{" "}
-          asked{" "}
-          <AuthorByline author={organizationByline(organization)} avatar prefix={false} /> for
-          approval
-        </p>
-      ))}
+      <p>
+        <AuthorByline author={requesters[0]} coAuthors={requesters.slice(1)} avatar prefix={false} />{" "}
+        asked for your approval
+      </p>
     </div>
   );
 }
@@ -181,9 +153,9 @@ export function DeclineRequests({
 }
 
 /** The geolocator's in-place request panel: the open requests, then a picker over analysts who
- *  follow the reader, organizations an org manager of which follows them, and an exact username or
- *  slug, whose request may still be refused. An exact match the server leaves out shows its refusal
- *  as the list's muted row. A sent request rereads the open requests and calls `onDone`. */
+ *  follow the reader and an exact username, whose request may still be refused. An exact match the
+ *  server leaves out shows its refusal as the list's muted row. A sent request rereads the open
+ *  requests and calls `onDone`. */
 export function RequestApprovalPanel({
   eventId,
   requests: { requests, rows },
@@ -220,7 +192,7 @@ export function RequestApprovalPanel({
       </section>
       <div className="space-y-1.5">
         <label htmlFor={TARGET_FIELD_ID} className={FORM_LABEL}>
-          Ask an analyst or an organization to approve this version
+          Ask an analyst to approve this version
         </label>
         <ItemSearch
           id={TARGET_FIELD_ID}
@@ -235,8 +207,8 @@ export function RequestApprovalPanel({
             send.reset();
           }}
           onQueryChange={send.reset}
-          placeholder="Search analysts and organizations"
-          emptyText="No analyst or organization to suggest. Suggestions are analysts who follow you and organizations whose org managers follow you. Type an exact username or slug to ask someone else."
+          placeholder="Search analysts"
+          emptyText="No analyst to suggest. Suggestions are analysts who follow you. Type an exact username to ask someone else."
         />
       </div>
       {error && <ErrorNotice error={error} />}

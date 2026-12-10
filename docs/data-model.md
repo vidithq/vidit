@@ -57,8 +57,6 @@ flowchart LR
   open until approved, declined or withdrawn`")]:::store
   leave["`**DELETE /events/{id}/geolocators/{username}**
   the owner removes a co-geolocator, or one leaves: the row turns departed, and the analyst never approves the row`"]:::spec
-  orgs[("`**organizations**
-  an approval, or a request for one, may be placed in its name`")]:::store
   reports[("`**content_reports**
   any viewer, signed in or not; a row names an event, a case or a site`")]:::store
   shelve["`**PUT /cases/{id}/events/{event_id}**
@@ -79,8 +77,6 @@ flowchart LR
   geolocated --> invite --> credit
   credit --> leave
   leave --> approval_requests
-  approvals -.-> orgs
-  approval_requests -.-> orgs
   version --> versions
   geolocated --> approve --> approvals
   geolocated --> ask_review --> approval_requests
@@ -95,7 +91,7 @@ flowchart LR
 ```
 
 
-The two entries on the left show how a row is born: a direct publish (`POST /events`) enters through the [API](api.md), and a machine detection enters through the [ingest engine](ingestion.md). The three statuses and their invariants live on `events` ([`models/event.py`](../backend/app/models/event.py)). Two writes move or correct a row (`publish_version` and `close`), plus batch publish. A detection sits at version 0: `publish_version` publishes a detection (filing version 0) and files each superseded snapshot on later edits. `sources`, `source_links`, and `media` store the evidence the row rests on under the [evidence floor](api.md#evidence-floor). The tables on the right track collaboration and curation: `event_geolocators` records shared credit, `event_detections` stores machine-import provenance, `event_versions` holds superseded snapshots, `event_approvals` and `approval_requests` track analyst and organization peer review, `content_reports` holds viewer reports, and `cases` with `case_events` and `case_sources` hold curated dossiers.
+The two entries on the left show how a row is born: a direct publish (`POST /events`) enters through the [API](api.md), and a machine detection enters through the [ingest engine](ingestion.md). The three statuses and their invariants live on `events` ([`models/event.py`](../backend/app/models/event.py)). Two writes move or correct a row (`publish_version` and `close`), plus batch publish. A detection sits at version 0: `publish_version` publishes a detection (filing version 0) and files each superseded snapshot on later edits. `sources`, `source_links`, and `media` store the evidence the row rests on under the [evidence floor](api.md#evidence-floor). The tables on the right track collaboration and curation: `event_geolocators` records shared credit, `event_detections` stores machine-import provenance, `event_versions` holds superseded snapshots, `event_approvals` and `approval_requests` track analyst peer review, `content_reports` holds viewer reports, and `cases` with `case_events` and `case_sources` hold curated dossiers.
 
 
 ## Schema overview
@@ -243,8 +239,7 @@ erDiagram
         UUID id PK
         UUID event_id FK
         INT version_no "the version attested"
-        UUID reviewer_id FK "the analyst, or the acting member; nullable"
-        UUID organization_id FK "nullable, the organization approving"
+        UUID reviewer_id FK "the approving analyst"
         TIMESTAMPTZ created_at
     }
 
@@ -253,8 +248,7 @@ erDiagram
         UUID event_id FK
         INT version_no "live when sent"
         UUID requester_id FK
-        UUID target_user_id FK "nullable, the analyst asked"
-        UUID target_organization_id FK "nullable, the organization asked"
+        UUID target_user_id FK "the analyst asked"
         VARCHAR status "open, approved, declined, withdrawn"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ resolved_at "nullable"
@@ -443,36 +437,11 @@ erDiagram
         VARCHAR kind "one value of NOTIFICATION_KINDS"
         UUID actor_id FK "nullable, who acted"
         UUID event_id FK "nullable, what it concerns"
-        UUID organization_id FK "nullable, the organization it concerns"
-        VARCHAR organization_name "nullable, a deleted organization's name"
         UUID approval_id FK "nullable, the approval an approval_received row reports"
         UUID source_id FK "nullable, the head a source_version_published row is about"
         INT source_version_no "set with source_id, the version the row is about"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ read_at "nullable, NULL is unread"
-    }
-
-    organizations {
-        UUID id PK
-        VARCHAR slug UK "the URL key, fixed once set"
-        VARCHAR name
-        VARCHAR x_handle "nullable, UNIQUE, verified by a site admin"
-        TEXT bio "nullable"
-        TEXT avatar_url "nullable"
-        JSONB external_links "default {}"
-        VARCHAR approval_request_audience "following, everyone, nobody"
-        UUID created_by_id FK "nullable, the site admin"
-        TIMESTAMPTZ created_at
-    }
-
-    organization_members {
-        UUID organization_id PK "FK"
-        UUID user_id PK "FK"
-        UUID invited_by_id FK "nullable, the org manager who invited"
-        VARCHAR state "invited | active"
-        VARCHAR role "manager | member"
-        TIMESTAMPTZ invited_at "nullable, set while invited"
-        TIMESTAMPTZ joined_at "nullable, set while active"
     }
 
     notification_deliveries {
@@ -593,15 +562,8 @@ erDiagram
     events |o--o{ notifications : "event_id"
     notifications ||--o{ notification_deliveries : "notification_id"
     users ||--o| user_preferences : "user_id"
-    organizations |o--o{ notifications : "organization_id"
     event_approvals |o--o{ notifications : "approval_id"
     sources |o--o{ notifications : "source_id"
-    organizations ||--o{ organization_members : "organization_id"
-    users ||--o{ organization_members : "user_id"
-    organizations |o--o{ event_approvals : "organization_id"
-    organizations |o--o{ approval_requests : "target_organization_id"
-    users |o--o{ organization_members : "invited_by_id"
-    users |o--o{ organizations : "created_by_id"
     users ||--o{ archive_import_jobs : "owner_id"
 ```
 
@@ -619,14 +581,14 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 - **Event lifecycle CHECKs:** `events` enforces status and origin integrity at the database level: `ck_events_status_valid`, `ck_events_origin_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, `ck_events_version_published` (`version_no = 0` iff `COALESCE(before_closed_status, status) = 'draft'`), and `ck_events_before_closed_status`.
 - **Unique partial indexes:**
   - `uq_events_owner_osa_id` and `uq_cases_owner_osa_id` on `(owner_id, osa_id) WHERE osa_id IS NOT NULL` keep OSA identifiers unique per owner while allowing multiple analysts to import independent copies of the same OSA record.
-  - `uq_event_approvals_analyst` on `(event_id, version_no, reviewer_id) WHERE organization_id IS NULL` and `uq_event_approvals_organization` on `(event_id, version_no, organization_id) WHERE organization_id IS NOT NULL` allow one personal approval and one organization approval per version.
-  - `uq_approval_requests_open` and `uq_approval_requests_open_organization` enforce at most one `open` approval request per `(event_id, target, requester_id)` without blocking re-requests after resolution.
+  - `uq_event_approvals_analyst` on `(event_id, version_no, reviewer_id)` allows at most one approval per analyst and version.
+  - `uq_approval_requests_open` enforces at most one `open` approval request per `(event_id, target_user_id, requester_id)` without blocking re-requests after resolution.
   - `uq_site_contours_live_source` on `(source_id) WHERE superseded_at IS NULL` allows at most one live contour per site source while retaining superseded contours for version history.
   - `pending_registrations` uses plain `UNIQUE` constraints on `email` and `username` rather than partial indexes because `expires_at > now()` is `STABLE`, not `IMMUTABLE`, in PostgreSQL; registration clears expired rows inline before inserting.
 - **Expression and full-text indexes coupled to query code:**
   - `ix_events_timeline_at_id` (partial expression index on `(feed_at, id)` for visible non-closed events) must match `models/event.py::feed_at` verbatim so PostgreSQL uses the index for `GET /feed`.
   - `ix_content_reports_queue` on `((resolved_at IS NOT NULL), created_at DESC, id DESC)` must match the admin moderation queue `ORDER BY`.
-  - GIN full-text indexes on `users`, `cases`, `organizations`, `events`, and `sources` (`ix_sources_search_fts`) use `to_tsvector('simple_unaccent', ...)` expressions that must match [`services/search.py`](../backend/app/services/search.py) verbatim.
+  - GIN full-text indexes on `users`, `cases`, `events`, and `sources` (`ix_sources_search_fts`) use `to_tsvector('simple_unaccent', ...)` expressions that must match [`services/search.py`](../backend/app/services/search.py) verbatim.
 - **Single-owner sources, citations, orphan safety, and singletons:** Non-site `sources` rows have one `owner_id` and can be unlinked or linked by `event_sources` and `case_sources`. Every live, unhidden non-site head owned by a live account is publicly readable and attachable, whether at `version_no = 0` (draft) or `version_no >= 1`. Attaching a source to an event or a case cites that row, whoever owns it. Only the owner changes a source's content: an event write that changes another analyst's source answers `403 not_authorized` (`services/events/sources.py::_action_for`), and an OSA import writes only sources the importer owns, whoever else cites them (`services/osa/importing.py::_lock_reusable_sources`). Both X ingestion and OSA import reuse matching caller-owned live heads through `services/source_match.py::match_owner_source` ([same-owner source deduplication](ingestion.md#same-owner-source-deduplication)). A form that edits a source its event owner owns writes that row ([Source versioning](#source-versioning)). `POST /sources/{id}/duplicate` creates a `v1` row the caller owns from the content of one version of another analyst's source, with `duplicated_from_source_id` set to that source's head and `media` cloned onto the same `storage_url`. Detaching a source in an event form or deleting a case leaves the source intact unless the event form explicitly passes `replaces_draft_source_id` when swapping an unused `v0` draft source for a cited match. `services/events/sources.py::delete_orphan_sources` deletes unused owner heads during detection re-import (`draft_only=True`, deleting only replaced `version_no = 0` heads with no remaining event or case citations), during an event write that names `replaces_draft_source_id` (`draft_only=True`, deleting only the replaced unhidden `version_no = 0` head when nothing else cites it), during owner event close with `delete_source_ids` (`exclude_event_id=event.id`, deleting only named caller-owned non-site heads cited only by the closed event with no other event or case citations across any version, omitting withheld sources for non-admins), and during admin hard-delete of an event (`keep_sources=False`, deleting unused heads owned by the event owner after handing over other analysts' case citations). It never removes a superseded version without its head. `bot_catch_up_cursor` enforces a single-row table via `ck_bot_catch_up_cursor_single_row` (`id = 1`). `follows` enforces `ck_follows_no_self_follow` (`follower_id <> followed_id`).
 
 ---
@@ -650,7 +612,7 @@ Vidit separates five timestamps because each marks a distinct step:
 Soft-delete (`deleted_at`) and moderation takedown (`hidden_at`) are distinct reversible axes. Public reads filter on `deleted_at IS NULL AND hidden_at IS NULL` and a live owner (`users.deleted_at IS NULL`).
 
 - **Account liveness:** `User.is_live` requires `is_active` and `deleted_at IS NULL`. Soft-deleting a user blocks authentication immediately and hides their profile, cases, and sites while preserving rows for restoration. It hands the citations of the user's non-site sources to each other citing analyst, the heirs of handed-over events included, through `hand_over_citations`, and deletes no source and no file; `token_version` invalidates issued session JWTs on logout, password change, password reset, and soft-delete.
-- **Erasure handovers:** Hard-deleting a user hands live co-geolocated events to the earliest live co-geolocator (`hand_over_owned_events`), promotes the earliest live organization member when removing an organization's last live manager (`hand_over_manager_roles`), and deletes every non-site source the user owns once each other analyst who cites one holds their own duplicate (`services/sources.py::delete_heads`).
+- **Erasure handovers:** Hard-deleting a user hands live co-geolocated events to the earliest live co-geolocator (`hand_over_owned_events`), and deletes every non-site source the user owns once each other analyst who cites one holds their own duplicate (`services/sources.py::delete_heads`).
 - **Withheld sources:** A reader who is not an admin receives no content of a withheld source through any read that embeds it: the event detail and the event write responses, the detection queue, event version snapshots, card thumbnails and case cover tiles, case tags, and OSA exports leave it out (`services/events/sources.py::shown_event_sources`). Each snapshot entry names the head of its source in `source_id`, which no read returns, and a version read leaves out each entry whose head is withheld. An entry with no `source_id`, or whose head no longer exists, is left out when it shares a stored file or a link URL with a withheld source.
 - **Events that a withheld source holds up:** `services/moderation.py::move_takedown` withholds each `geolocated` event that a source it withholds leaves below the publish floor for readers (`check_publish_floor` over the sources that are not withheld), through the same takedown and audit row as a moderator's, with the source in the audit row's `target.source_id`. When the source is restored, each event whose latest `event_hidden` audit row names a source and that meets the floor again is restored. An event whose latest `event_hidden` row names no source, because a moderator withheld it before or after the source, stays withheld. Withholding a source creates no duplicate and no version.
 - **Deferred case erasure:** Deleting a case with an open content report sets `cases.deleted_at` until the last open report resolves, at which point `services/reports.py::resolve_report` completes erasure.

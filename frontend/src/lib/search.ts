@@ -16,7 +16,6 @@ import type { components } from "./api-types";
 import type {
   SearchHit,
   SearchHitType,
-  SearchOrganizationHit,
   SearchResponse,
   SearchSections,
   SearchUserHit,
@@ -104,9 +103,6 @@ const LIST_DIMENSIONS = Object.values(DIMENSIONS).flatMap(({ control, param }) =
     : [],
 );
 
-/** Approved by's parameter for an organization; `DIMENSIONS.approvedBy.param` carries an analyst. */
-const APPROVED_BY_ORG = "approved_by_org";
-
 /** The filter set under its wire names (`DIMENSIONS`), the one mapping the query string and a
  *  JSON body (`SearchMatch.filters`, `lib/cases.ts`) both read. A list is any-match within
  *  itself and AND across lists. Show sends its statuses alone, since the other kinds it picks
@@ -124,8 +120,7 @@ export function eventFilterFields(
   if (author && USERNAME_RE.test(author)) fields[DIMENSIONS.author.param] = author;
   if (f.approved) fields[DIMENSIONS.approved.param] = true;
   const by = f.approvedBy;
-  if (by?.kind === "analyst") fields[DIMENSIONS.approvedBy.param] = by.username;
-  else if (by) fields[APPROVED_BY_ORG] = by.slug;
+  if (by) fields[DIMENSIONS.approvedBy.param] = by.username;
   for (const key of DATE_KEYS) {
     const { from, to, params } = DATE_DIMENSIONS[key];
     if (f[from]) fields[params[0]] = f[from];
@@ -142,18 +137,16 @@ export function appendEventFilterParams(params: URLSearchParams, f: EventFilterP
 }
 
 /** The filter values a URL names, `show` holding its statuses. A name the `USERNAME_RE`
- *  gate refuses is dropped, so a crafted URL cannot 422 every fetch, and an organization read
- *  from a slug carries the slug as its name. */
+ *  gate refuses is dropped, so a crafted URL cannot 422 every fetch. */
 export function readEventFilterParams(params: {
   get(name: string): string | null;
   getAll(name: string): string[];
 }): Required<EventFilterParams> {
   const author = params.get(DIMENSIONS.author.param) ?? "";
   const username = params.get(DIMENSIONS.approvedBy.param) ?? "";
-  const slug = params.get(APPROVED_BY_ORG) ?? "";
-  let approvedBy: Account | null = null;
-  if (USERNAME_RE.test(username)) approvedBy = { kind: "analyst", username };
-  else if (USERNAME_RE.test(slug)) approvedBy = { kind: "organization", slug, name: slug };
+  const approvedBy: Account | null = USERNAME_RE.test(username)
+    ? { kind: "analyst", username }
+    : null;
   const date = (name: string) => params.get(name) ?? "";
   const lists = Object.fromEntries(
     LIST_DIMENSIONS.map(({ field, param }) => [field, params.getAll(param)]),
@@ -173,28 +166,16 @@ export function readEventFilterParams(params: {
 // Per group: the picker shows a short list, the rest is a longer query away.
 const APPROVER_SUGGESTIONS = 5;
 
-/** Analysts and organizations for the Approved by filter, through the `user` and `organization`
- *  types of `GET /search`, a short list of each. */
+/** Analysts for the Approved by filter, through the `user` type of `GET /search`. */
 export async function suggestApprovers(q: string): Promise<Account[]> {
   const trimmed = q.trim();
   if (!trimmed) return [];
-  const [users, organizations] = await Promise.all([
-    search({ q: trimmed, types: ["user"], limit: APPROVER_SUGGESTIONS }),
-    search({ q: trimmed, types: ["organization"], limit: APPROVER_SUGGESTIONS }),
-  ]);
-  return [
-    ...hitsOf(users.hits, "user").map((u): Account => ({
-      kind: "analyst",
-      username: u.username,
-      avatar_url: u.avatar_url,
-    })),
-    ...hitsOf(organizations.hits, "organization").map((o): Account => ({
-      kind: "organization",
-      slug: o.slug,
-      name: o.name,
-      avatar_url: o.avatar_url,
-    })),
-  ];
+  const users = await search({ q: trimmed, types: ["user"], limit: APPROVER_SUGGESTIONS });
+  return hitsOf(users.hits, "user").map((u): Account => ({
+    kind: "analyst",
+    username: u.username,
+    avatar_url: u.avatar_url,
+  }));
 }
 
 /** The hits of one type, typed as such. */
@@ -231,22 +212,14 @@ export async function suggestAuthors(q: string): Promise<Account[]> {
   return res.authors.map((username) => ({ kind: "analyst", username }));
 }
 
-/** The analyst or organization a query names exactly, among a response's hits: a username
- *  (case and a leading `@` ignored), or an organization's slug or name (case ignored). An analyst
- *  wins over an organization of the same name. */
+/** The analyst a query names exactly, among a response's hits: a username
+ *  (case and a leading `@` ignored). */
 export function exactProfile(
   q: string,
   hits: SearchHit[],
-):
-  | { kind: "analyst"; hit: SearchUserHit }
-  | { kind: "organization"; hit: SearchOrganizationHit }
-  | null {
+): { kind: "analyst"; hit: SearchUserHit } | null {
   const named = q.trim().replace(/^@/, "").toLowerCase();
   if (!named) return null;
   const analyst = hitsOf(hits, "user").find((u) => u.username.toLowerCase() === named);
-  if (analyst) return { kind: "analyst", hit: analyst };
-  const organization = hitsOf(hits, "organization").find(
-    (o) => o.slug === named || o.name.toLowerCase() === named,
-  );
-  return organization ? { kind: "organization", hit: organization } : null;
+  return analyst ? { kind: "analyst", hit: analyst } : null;
 }

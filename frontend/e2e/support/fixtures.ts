@@ -8,20 +8,12 @@
  * the suite through the same drift gate every other reader goes through.
  */
 import type { components } from "@/lib/api-types";
-import type { Approval, OrganizationApproval } from "@/lib/approvals";
+import type { Approval } from "@/lib/approvals";
 import type { Case } from "@/lib/cases";
 import type { Site, SiteContour, SiteSource, Zone } from "@/lib/sites";
 import type { Notification, NotificationKind, UnreadCount } from "@/lib/notifications";
-import type {
-  InviteCandidate,
-  Organization,
-  OrganizationInvite,
-  OrganizationMember,
-  OrganizationMembership,
-} from "@/lib/organizations";
 import type { UserPreferences } from "@/lib/preferences";
 import type { PublicProfile, UserStats } from "@/lib/users";
-import type { OrganizationApprovalRequest } from "@/lib/approvalRequests";
 import type { Upload } from "@/lib/sources";
 import type {
   Conflict,
@@ -334,14 +326,10 @@ const DEFAULT_NOTIFICATION_EMAIL: Record<NotificationKind, boolean> = {
   co_geolocator_invite: true,
   co_geolocator_removed: false,
   ownership_transferred: true,
-  organization_invite: true,
-  organization_invite_accepted: false,
-  organization_manager_inherited: true,
   re_approve_requested: false,
   approval_received: false,
   approval_request_received: true,
   approval_request_declined: false,
-  organization_approval_removed: false,
   source_version_published: false,
 };
 
@@ -357,63 +345,6 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   })),
   approval_request_audience: "following",
 };
-
-/** Slug of the organization the signed-in analyst manages. */
-export const ORGANIZATION_SLUG = "open-source-watch";
-
-export const ORGANIZATION: Organization = {
-  id: "88888888-8888-4888-8888-888888888881",
-  slug: ORGANIZATION_SLUG,
-  name: "Open Source Watch, a collective of strike footage geolocators",
-  x_handle: "osw",
-  bio: "We geolocate strike footage and publish the proof. https://example.org/a-long-path-that-must-wrap",
-  avatar_url: null,
-  external_links: { x: "osw", website: "https://example.org" },
-  created_at: "2025-03-01T09:00:00Z",
-  member_count: 2,
-  approval_request_audience: "following",
-  viewer_role: "manager",
-  viewer_invited: false,
-  viewer_can_manage: true,
-};
-
-export const ORGANIZATION_MEMBERS: OrganizationMember[] = [
-  {
-    user: { id: SIGNED_IN_USER.id, username: SIGNED_IN_USER.username, avatar_url: null },
-    role: "manager",
-    joined_at: "2025-03-01T09:00:00Z",
-    can_leave: false,
-    can_demote: false,
-  },
-  {
-    user: {
-      id: "99999999-9999-4999-8999-999999999991",
-      username: "a_member_with_a_rather_long_username",
-      avatar_url: null,
-    },
-    role: "member",
-    joined_at: "2025-04-01T09:00:00Z",
-    can_leave: true,
-    can_demote: false,
-  },
-];
-
-export const INVITE_CANDIDATES: InviteCandidate[] = [
-  { id: "99999999-9999-4999-8999-999999999992", username: "mutual", avatar_url: null },
-  {
-    id: "99999999-9999-4999-8999-999999999995",
-    username: "a_mutual_follow_with_a_username_long_enough_to_wr",
-    avatar_url: null,
-  },
-];
-
-export const ORGANIZATION_INVITES: OrganizationInvite[] = [
-  {
-    user: { id: "99999999-9999-4999-8999-999999999994", username: "invitee", avatar_url: null },
-    invited_by: { id: SIGNED_IN_USER.id, username: SIGNED_IN_USER.username, avatar_url: null },
-    invited_at: "2025-05-01T09:00:00Z",
-  },
-];
 
 /** A staged source file, as `POST /uploads` answers it. */
 export const UPLOAD: Upload = {
@@ -441,7 +372,6 @@ export const NOTIFICATION_FEED: Notification[] = [
     created_at: "2026-10-16T09:00:00Z",
     actor: { id: "4b0d6c1e-0000-4000-8000-0000000000a1", username: "maya", avatar_url: null },
     event: { id: EVENT_ID, title: LONG_EVENT_TITLE },
-    organization: null,
     read_at: "2026-10-16T10:00:00Z",
     approval_request_status: null,
   },
@@ -451,29 +381,9 @@ export const NOTIFICATION_FEED: Notification[] = [
     created_at: "2026-10-15T09:00:00Z",
     actor: { id: "4b0d6c1e-0000-4000-8000-0000000000a2", username: "jules", avatar_url: null },
     event: { id: EVENT_ID, title: LONG_EVENT_TITLE },
-    organization: null,
     read_at: "2026-10-15T10:00:00Z",
     approval_request_status: "declined",
   },
-];
-
-const ORGANIZATION_REF: components["schemas"]["OrganizationRef"] = {
-  slug: ORGANIZATION_SLUG,
-  name: ORGANIZATION.name,
-  avatar_url: null,
-};
-
-/** Org manager of one organization and member of five more: a row of logos long enough to wrap
- * the identity line at 320px. */
-export const ANALYST_ORGANIZATIONS: OrganizationMembership[] = [
-  { organization: ORGANIZATION_REF, role: "manager", joined_at: "2025-03-01T09:00:00Z" },
-  ...["sahel-desk", "black-sea-watch", "geo-confirmed", "eastern-front", "rail-monitor"].map(
-    (slug) => ({
-      organization: { slug, name: `Organization ${slug}`, avatar_url: null },
-      role: "member" as const,
-      joined_at: "2025-05-01T09:00:00Z",
-    }),
-  ),
 ];
 
 /** The signed-in analyst's profile as `GET /users/{username}` serves it. */
@@ -487,7 +397,6 @@ export const ANALYST_PROFILE: PublicProfile = {
   following_count: 318,
   created_at: SIGNED_IN_USER.created_at,
   is_following: false,
-  organizations: ANALYST_ORGANIZATIONS,
 };
 
 export const ANALYST_STATS: UserStats = {
@@ -512,9 +421,8 @@ const SECOND_REVIEWER: components["schemas"]["AuthorRef"] = {
   avatar_url: null,
 };
 
-/** The live version's approvals on the shared event: one by an analyst, one the organization's
- *  long name signs, and fourteen more, so the card's two
- *  rows of stamps fold into a `+N` bubble and the Approvals panel is measured at phone widths. */
+/** The live version's approvals on the shared event: sixteen analysts so the Approvals panel is
+ *  measured wrapping across phone widths. */
 export const EVENT_APPROVALS: Approval[] = [
   {
     id: "66666666-6666-4666-8666-666666666671",
@@ -522,17 +430,8 @@ export const EVENT_APPROVALS: Approval[] = [
     reviewer: SECOND_REVIEWER,
     created_at: "2025-01-05T08:30:00Z",
     current: true,
-    organization: null,
   },
-  {
-    id: "66666666-6666-4666-8666-666666666672",
-    version_no: 1,
-    reviewer: { id: SIGNED_IN_USER.id, username: SIGNED_IN_USER.username, avatar_url: null },
-    created_at: "2025-01-06T08:30:00Z",
-    current: true,
-    organization: ORGANIZATION_REF,
-  },
-  ...Array.from({ length: 14 }, (_, i) => i + 3).map(
+  ...Array.from({ length: 15 }, (_, i) => i + 2).map(
     (n): Approval => ({
       id: `66666666-6666-4666-8666-6666666666${String(n + 70).padStart(2, "0")}`,
       version_no: 1,
@@ -543,32 +442,8 @@ export const EVENT_APPROVALS: Approval[] = [
       },
       created_at: `2025-01-${String(n + 4).padStart(2, "0")}T08:30:00Z`,
       current: true,
-      organization: null,
     }),
   ),
-];
-
-/** The approvals placed in the organization's name, as its page lists them. */
-export const ORGANIZATION_APPROVALS: OrganizationApproval[] = [
-  { event: { id: EVENT_ID, title: EVENT.title }, approval: EVENT_APPROVALS[1] },
-];
-
-/** One open request to the organization, which its org manager can decline. */
-export const ORGANIZATION_APPROVAL_REQUESTS: OrganizationApprovalRequest[] = [
-  {
-    event: { id: EVENT_ID, title: EVENT.title },
-    request: {
-      id: "66666666-6666-4666-8666-666666666691",
-      event_id: EVENT_ID,
-      version_no: 1,
-      requester: SECOND_REVIEWER,
-      target: null,
-      target_organization: ORGANIZATION_REF,
-      status: "open",
-      created_at: "2025-01-07T08:30:00Z",
-      resolved_at: null,
-    },
-  },
 ];
 
 /** A 1x1 transparent PNG, so a media slot has real bytes to lay out around. */

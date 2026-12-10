@@ -6,21 +6,12 @@ import { CharCounter } from "@/components/ui/CharCounter";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { BIO_MAX_LEN, type ProfileEditState } from "./useProfileEdit";
 
-const PLACEHOLDER = {
-  analyst: "A short blurb about you, your focus area, what to expect from your submissions.",
-  organization: "A short blurb about the organization: who it is, what it covers, how it works.",
-} as const;
+const PLACEHOLDER =
+  "A short blurb about you, your focus area, what to expect from your submissions.";
 
 /** The bio as an editable field: textarea plus characters counter against `BIO_MAX_LEN`, nothing
- * in view mode (reading it is one line of the identity block, `ProfileIdentity`). `owner` words
- * the placeholder for an analyst or an organization. */
-export function BioField({
-  edit,
-  owner = "analyst",
-}: {
-  edit: ProfileEditState;
-  owner?: keyof typeof PLACEHOLDER;
-}) {
+ * in view mode (reading it is one line of the identity block, `ProfileIdentity`). */
+export function BioField({ edit }: { edit: ProfileEditState }) {
   if (!edit.editing) return null;
 
   return (
@@ -34,7 +25,7 @@ export function BioField({
         value={edit.draftBio}
         invalid={edit.bioOver}
         onChange={(e) => edit.setDraftBio(e.target.value)}
-        placeholder={PLACEHOLDER[owner]}
+        placeholder={PLACEHOLDER}
         className="min-h-[96px] resize-y"
       />
     </Card>

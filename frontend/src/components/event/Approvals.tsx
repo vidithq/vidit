@@ -1,8 +1,7 @@
 "use client";
 
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronDown, Stamp } from "lucide-react";
 
 import { useAdmin, useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
@@ -11,7 +10,7 @@ import { ApiError } from "@/lib/api";
 import {
   approvalsPath,
   approveEvent,
-  approveOptions,
+  canApproveLive,
   changesSince,
   deleteApproval,
   type Approval,
@@ -19,9 +18,7 @@ import {
 } from "@/lib/approvals";
 import { eventVersionHref, eventVersionPath } from "@/lib/events";
 import { formatDate } from "@/lib/format";
-import { organizationByline, type OrganizationRef } from "@/lib/organizations";
 import type { EventDetail, EventVersion } from "@/types";
-import { ActionMenu } from "@/components/ui/ActionMenu";
 import { AvatarStack, type AvatarStackItem } from "@/components/ui/AvatarStack";
 import { Button } from "@/components/ui/Button";
 import { FieldHelp } from "@/components/ui/FieldHelp";
@@ -32,7 +29,7 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
 /** Who an approval speaks for, for the delete control's name. */
 function approvalSigner(approval: Approval): string {
-  return approval.organization?.name ?? approval.reviewer?.username ?? "a deleted account";
+  return approval.reviewer?.username ?? "a deleted account";
 }
 
 function deleteErrorMessage(err: unknown): string | undefined {
@@ -76,29 +73,15 @@ export function YourOutdatedApproval({
   );
 }
 
-/** The stamp of an approval: the organization it speaks for, or the reviewer; null for an
- *  analyst's approval whose account was erased. Its label, the link's name and tooltip, reads
- *  *Bellingcat (maya) approved v2 on 15 Oct 2026*. */
+/** The stamp of an approval: the reviewer, or null if the account was erased. Its label, the
+ *  link's name and tooltip, reads *maya approved v2 on 15 Oct 2026*. */
 function approvalStamp(approval: Approval): AvatarStackItem | null {
-  const approved = `approved v${approval.version_no} on ${formatDate(approval.created_at)}`;
-  if (approval.organization) {
-    const org = organizationByline(approval.organization);
-    const member = approval.reviewer ? ` (${approval.reviewer.username})` : "";
-    return {
-      key: approval.id,
-      name: org.username,
-      avatarUrl: org.avatar_url,
-      variant: "organization",
-      label: `${org.username}${member} ${approved}`,
-      href: org.href,
-    };
-  }
   if (!approval.reviewer) return null;
+  const approved = `approved v${approval.version_no} on ${formatDate(approval.created_at)}`;
   return {
     key: approval.id,
     name: approval.reviewer.username,
     avatarUrl: approval.reviewer.avatar_url,
-    variant: "analyst",
     label: `${approval.reviewer.username} ${approved}`,
     href: profileHref(approval.reviewer.username),
   };
@@ -159,12 +142,9 @@ export function ApprovalStamps({
 }
 
 /**
- * The approve control of the live version, for the actions row. The reader may approve as
- * themselves (an analyst outside the event's geolocators who has not approved it) and as each
- * organization they are a member of that has not approved it. With one of these identities it is
- * one **Approve** (or **Approve as <organization>**) button; with several, one **Approve** opens
- * an **Approve as** menu listing them. An approval is final, so a pick opens a confirmation step
- * naming the version (and the organization) before anything is sent. A stale version offers
+ * The approve control of the live version, for the actions row. An analyst outside the event's
+ * geolocators who has not approved it gets an **Approve** button. An approval is final, so a click
+ * opens a confirmation step naming the version before anything is sent. A stale version offers
  * **Reload**.
  */
 export function ApproveButtons({
@@ -178,70 +158,41 @@ export function ApproveButtons({
 }) {
   const { user } = useAuth();
   const [stale, setStale] = useState(false);
-  // `undefined` while closed; `null` confirms the reader's own approval, a ref an organization's.
-  const [confirming, setConfirming] = useState<OrganizationRef | null | undefined>(undefined);
-  // The list an approval landed on: the buttons hold until the refetch replaces it, or a quick
+  const [confirming, setConfirming] = useState(false);
+  // The list an approval landed on: the button holds until the refetch replaces it, or a quick
   // second click would answer 409.
   const [approvedOn, setApprovedOn] = useState<ApprovalList | null>(null);
   const busy = approvedOn === approvals;
-  const approve = useMutation(
-    (organization: string | null) =>
-      approveEvent(event.id, event.version_no, organization ?? undefined),
-    {
-      fallback: "Failed to approve",
-      onError: (err) => {
-        setStale(err instanceof ApiError && err.code === "version_mismatch");
-        setConfirming(undefined);
-        return undefined;
-      },
-      onSuccess: () => {
-        setApprovedOn(approvals);
-        setConfirming(undefined);
-        onApproved();
-      },
+  const approve = useMutation(() => approveEvent(event.id, event.version_no), {
+    fallback: "Failed to approve",
+    onError: (err) => {
+      setStale(err instanceof ApiError && err.code === "version_mismatch");
+      setConfirming(false);
+      return undefined;
     },
-  );
+    onSuccess: () => {
+      setApprovedOn(approvals);
+      setConfirming(false);
+      onApproved();
+    },
+  });
 
-  const { eligible, organizations } = approveOptions(event, approvals, user?.id);
-  if (!eligible && organizations.length === 0 && !approve.error) return null;
+  const eligible = canApproveLive(event, approvals, user?.id);
+  if (!eligible && !approve.error) return null;
 
-  const open = (organization: OrganizationRef | null) => {
+  const open = () => {
     approve.reset();
-    setConfirming(organization);
+    setConfirming(true);
   };
 
-  const identities: (OrganizationRef | null)[] = [...(eligible ? [null] : []), ...organizations];
   const disabled = approve.loading || busy;
 
   return (
     <>
-      {identities.length > 1 ? (
-        <ActionMenu
-          label="Approve as…"
-          text="Approve"
-          action="approve"
-          icon={<ChevronDown size={14} />}
-          menuLabel="Approve as"
-          variant="primary"
-          disabled={disabled}
-          items={identities.map((identity) => ({
-            key: identity?.slug ?? "",
-            label: identity?.name ?? user?.username ?? "You",
-            icon: <Stamp size={14} />,
-            onSelect: () => open(identity),
-          }))}
-        />
-      ) : (
-        identities.map((identity) => (
-          <Button
-            key={identity?.slug ?? ""}
-            action="approve"
-            onClick={() => open(identity)}
-            disabled={disabled}
-          >
-            {identity ? `Approve as ${identity.name}` : "Approve"}
-          </Button>
-        ))
+      {eligible && (
+        <Button action="approve" onClick={open} disabled={disabled}>
+          Approve
+        </Button>
       )}
       {approve.error && (
         <ErrorNotice error={approve.error} className="basis-full" />
@@ -251,21 +202,17 @@ export function ApproveButtons({
           Reload
         </Button>
       )}
-      {confirming !== undefined && (
+      {confirming && (
         <ConfirmDialog
-          title={confirming ? `Approve as ${confirming.name}?` : "Approve this version?"}
+          title="Approve this version?"
           confirmLabel="Approve"
           confirmAction="approve"
           busyLabel="Approving…"
           busy={approve.loading}
-          onConfirm={() => void approve.run(confirming?.slug ?? null)}
-          onCancel={() => setConfirming(undefined)}
+          onConfirm={() => void approve.run()}
+          onCancel={() => setConfirming(false)}
         >
-          <p>
-            {confirming
-              ? `You approve version ${event.version_no} of this geolocation in the name of ${confirming.name}.`
-              : `You approve version ${event.version_no} of this geolocation.`}
-          </p>
+          <p>{`You approve version ${event.version_no} of this geolocation.`}</p>
           <p>An approval is final. A new version asks for a new approval.</p>
         </ConfirmDialog>
       )}

@@ -46,7 +46,6 @@ from app.models.event import (
     EventStatus,
 )
 from app.models.media import Media
-from app.models.organization import Organization
 from app.models.site import Site
 from app.models.source import CAPTURE_DEVICES, EventSource, Source, SourceRole
 from app.models.tag import Tag
@@ -372,39 +371,22 @@ def approval_predicates(
     *,
     approved: bool = False,
     approved_by: str | None = None,
-    approved_by_org: str | None = None,
 ) -> list[ColumnElement[bool]]:
-    """The ``approved``, ``approved_by`` and ``approved_by_org`` predicates, one per set value.
+    """The ``approved`` and ``approved_by`` predicates, one per set value.
 
-    ``approved`` keeps an event whose live version holds a standing approval, an analyst's or an
-    organization's; ``approved_by`` one the analyst the username names approved as themselves;
-    ``approved_by_org`` one the organization the slug names approved. Each leg pins
-    ``organization_id`` so the lookup stays on the partial unique index of its kind
-    (``uq_event_approvals_analyst``, ``uq_event_approvals_organization``). Callers gate the two
-    names through :data:`USERNAME_PATTERN`. :meth:`EventFilters.apply` reads them.
+    ``approved`` keeps an event whose live version holds a standing approval;
+    ``approved_by`` keeps one the analyst named by username approved. Callers gate
+    the username through :data:`USERNAME_PATTERN`. :meth:`EventFilters.apply` reads them.
     """
-    analyst = EventApproval.organization_id.is_(None)
-    organization = EventApproval.organization_id.is_not(None)
     predicates: list[ColumnElement[bool]] = []
     if approved:
-        predicates.append(or_(_standing_approval(analyst), _standing_approval(organization)))
+        predicates.append(_standing_approval())
     if approved_by:
         predicates.append(
             _standing_approval(
-                analyst,
                 EventApproval.reviewer_id.in_(
                     select(User.id).where(owner_username_matches(approved_by))
                 ),
-            )
-        )
-    if approved_by_org:
-        predicates.append(
-            _standing_approval(
-                EventApproval.organization_id.in_(
-                    select(Organization.id).where(
-                        func.lower(Organization.slug) == approved_by_org.lower()
-                    )
-                )
             )
         )
     return predicates
@@ -431,7 +413,6 @@ class EventFilters:
     media: list[str] | None = None
     approved: bool = False
     approved_by: str | None = None
-    approved_by_org: str | None = None
 
     def apply(self, query: SAQuery, *, catalog: bool = False) -> SAQuery:
         """Narrow ``query`` to visible events that pass every filter.
@@ -490,7 +471,6 @@ class EventFilters:
             *approval_predicates(
                 approved=self.approved,
                 approved_by=self.approved_by,
-                approved_by_org=self.approved_by_org,
             )
         )
         return query
@@ -514,7 +494,7 @@ class EventFilters:
         validate_status_filter(self.status)
         validate_source_status_filter(self.source_status)
         validate_source_filters(self.capture_device, self.role)
-        for field in ("author", "approved_by", "approved_by_org"):
+        for field in ("author", "approved_by"):
             value = getattr(self, field)
             if value is not None and not re.fullmatch(USERNAME_PATTERN, value):
                 raise InvalidFilterError(f"{field} must match {USERNAME_PATTERN}")

@@ -52,7 +52,6 @@ from app.models.event import (
 from app.models.invite_code import InviteCode
 from app.models.media import Media
 from app.models.notification import NotificationDelivery
-from app.models.organization import Organization
 from app.models.pending_registration import PendingRegistration
 from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
@@ -113,9 +112,9 @@ def reap_users(db, user_ids: Iterable[uuid.UUID]) -> None:
         db.query(Source).filter(Source.site_id.is_(None), ~Source.event_sources.any()).delete(
             synchronize_session=False
         )
-        db.query(EventApproval).filter(
-            EventApproval.reviewer_id.in_(ids), EventApproval.organization_id.is_(None)
-        ).delete(synchronize_session=False)
+        db.query(EventApproval).filter(EventApproval.reviewer_id.in_(ids)).delete(
+            synchronize_session=False
+        )
         db.query(AuditLog).filter(AuditLog.actor_id.in_(ids)).delete(synchronize_session=False)
         codes = db.query(InviteCode.id).filter(InviteCode.created_by_id.in_(ids))
         db.query(PendingRegistration).filter(PendingRegistration.invite_code_id.in_(codes)).delete(
@@ -124,9 +123,6 @@ def reap_users(db, user_ids: Iterable[uuid.UUID]) -> None:
         db.query(InviteCode).filter(
             (InviteCode.created_by_id.in_(ids)) | (InviteCode.used_by_id.in_(ids))
         ).delete(synchronize_session=False)
-        db.query(Organization).filter(Organization.created_by_id.in_(ids)).delete(
-            synchronize_session=False
-        )
         db.query(User).filter(User.id.in_(ids)).delete(synchronize_session=False)
     db.query(ContentReport).filter(
         ContentReport.event_id.is_(None),

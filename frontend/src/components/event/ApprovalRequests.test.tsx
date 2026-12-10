@@ -35,24 +35,19 @@ const request = (over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   version_no: 2,
   requester: ANA,
   target: BO,
-  target_organization: null,
   status: "open",
   created_at: "2026-10-15T09:00:00Z",
   resolved_at: null,
   ...over,
 });
 
-const BELLINGCAT = { slug: "bellingcat", name: "Bellingcat", avatar_url: null };
-
 function serve(
   rows: ApprovalRequest[],
   targets: {
     analysts: (typeof CY)[];
-    organizations: (typeof BELLINGCAT)[];
     refusal?: string | null;
   } = {
     analysts: [CY],
-    organizations: [BELLINGCAT],
   },
 ) {
   apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
@@ -113,7 +108,7 @@ describe("<RequestApprovalPanel>", () => {
     expect(screen.queryByText(/asked by ana/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Request approval" }));
     expect(await within(dialog()).findByText(/asked by ana/)).toBeInTheDocument();
-    fireEvent.focus(within(dialog()).getByLabelText(/Ask an analyst or an organization/));
+    fireEvent.focus(within(dialog()).getByLabelText(/Ask an analyst to approve/));
     fireEvent.click(await screen.findByRole("option", { name: /^cy/ }));
     fireEvent.click(within(dialog()).getByRole("button", { name: "Ask cy" }));
 
@@ -143,37 +138,15 @@ describe("<RequestApprovalPanel>", () => {
     expect(within(dialog()).getByRole("button", { name: "Ask for approval" })).toBeDisabled();
   });
 
-  it("lets a geolocator ask an organization", async () => {
+  it("says so when no analyst would accept a request", async () => {
     mocks.viewer = ANA;
-    serve([request({ target: null, target_organization: BELLINGCAT })]);
-    render(<Requests />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Request approval" }));
-    expect(await within(dialog()).findByRole("link", { name: "Bellingcat" })).toHaveAttribute(
-      "href",
-      "/organizations/bellingcat",
-    );
-    fireEvent.focus(within(dialog()).getByLabelText(/Ask an analyst or an organization/));
-    fireEvent.click(await screen.findByRole("option", { name: /Bellingcat/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Ask Bellingcat" }));
-
-    await waitFor(() =>
-      expect(apiFetch).toHaveBeenCalledWith("/events/e1/approval-requests", {
-        method: "POST",
-        body: JSON.stringify({ organization: "bellingcat" }),
-      }),
-    );
-  });
-
-  it("says so when no analyst or organization would accept a request", async () => {
-    mocks.viewer = ANA;
-    serve([], { analysts: [], organizations: [] });
+    serve([], { analysts: [] });
     render(<Requests />);
 
     fireEvent.click(screen.getByRole("button", { name: "Request approval" }));
     expect(await within(dialog()).findByText("No open requests.")).toBeInTheDocument();
-    fireEvent.focus(within(dialog()).getByLabelText(/Ask an analyst or an organization/));
-    expect(await screen.findByText(/No analyst or organization to suggest/)).toBeInTheDocument();
+    fireEvent.focus(within(dialog()).getByLabelText(/Ask an analyst to approve/));
+    expect(await screen.findByText(/No analyst to suggest/)).toBeInTheDocument();
     expect(within(dialog()).getByRole("button", { name: "Ask for approval" })).toBeDisabled();
   });
 
@@ -181,7 +154,6 @@ describe("<RequestApprovalPanel>", () => {
     mocks.viewer = ANA;
     serve([], {
       analysts: [CY],
-      organizations: [],
       refusal: "This analyst already reviewed the live version",
     });
     apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
@@ -189,8 +161,8 @@ describe("<RequestApprovalPanel>", () => {
       if (path.includes("approval-request-targets")) {
         return Promise.resolve(
           path.endsWith("q=bo")
-            ? { analysts: [], organizations: [], refusal: "This analyst already reviewed the live version" }
-            : { analysts: [CY], organizations: [], refusal: null },
+            ? { analysts: [], refusal: "This analyst already reviewed the live version" }
+            : { analysts: [CY], refusal: null },
         );
       }
       return Promise.resolve([]);
@@ -198,13 +170,13 @@ describe("<RequestApprovalPanel>", () => {
     render(<Requests />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Request approval" }));
-    fireEvent.focus(within(dialog()).getByLabelText(/Ask an analyst or an organization/));
+    fireEvent.focus(within(dialog()).getByLabelText(/Ask an analyst to approve/));
     fireEvent.click(await screen.findByRole("option", { name: /^cy/ }));
     fireEvent.click(screen.getByRole("button", { name: "Ask cy" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Failed to send the approval request");
 
     fireEvent.click(screen.getByRole("button", { name: "Remove cy" }));
-    const field = screen.getByLabelText(/Ask an analyst or an organization/);
+    const field = screen.getByLabelText(/Ask an analyst to approve/);
     fireEvent.change(field, { target: { value: "bo" } });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(
@@ -223,24 +195,6 @@ describe("<RequestApprovalPanel>", () => {
     expect(screen.queryByRole("button", { name: "Request approval" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Decline" }));
 
-    await waitFor(() =>
-      expect(apiFetch).toHaveBeenCalledWith("/events/e1/approval-requests/r1/decline", {
-        method: "POST",
-      }),
-    );
-  });
-
-  it("lets a member of the organization asked decline for it", async () => {
-    mocks.viewer = CY;
-    serve([request({ target: null, target_organization: BELLINGCAT })]);
-    render(<Requests />);
-
-    expect(await screen.findByRole("link", { name: "Bellingcat" })).toHaveAttribute(
-      "href",
-      "/organizations/bellingcat",
-    );
-    expect(screen.getByText(/for approval/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
     await waitFor(() =>
       expect(apiFetch).toHaveBeenCalledWith("/events/e1/approval-requests/r1/decline", {
         method: "POST",

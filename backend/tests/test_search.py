@@ -17,7 +17,6 @@ from shapely.geometry import Polygon
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.event import STATUS_DRAFT, STATUS_GEOLOCATED, Event
 from app.models.media import Media
-from app.models.organization import Organization, OrganizationMember
 from app.models.site import Site, SiteContour
 from app.models.source import EventSource, Source, SourceLink
 from app.services.search import HIGHLIGHT_START, HIGHLIGHT_STOP
@@ -42,7 +41,6 @@ def _grouped(body: dict) -> dict[str, list[dict]]:
         "located": of("event", STATUS_GEOLOCATED, STATUS_DRAFT),
         "cases": of("case"),
         "users": of("user"),
-        "organizations": of("organization"),
         "sites": of("site"),
     }
 
@@ -478,11 +476,10 @@ def test_fts_query_uses_the_gin_index(db, tsvector, index):
     assert index in plan, plan
 
 
-def test_search_type_all_returns_every_group(db, caller, make_user, seed_case, seed_org):
+def test_search_type_all_returns_every_group(db, caller, make_user, seed_case):
     token = _unique_token()
     geo = make_event(db, author=caller, title=f"Geo {token} unique-token row")
     user = make_user(username=token)
-    org_id = seed_org(name=f"Org {token}")
     case_id = seed_case(f"Shelf {token}", "One shelf.")
     response = client.get(f"/api/v1/search?q={token}")
     assert response.status_code == 200
@@ -491,8 +488,7 @@ def test_search_type_all_returns_every_group(db, caller, make_user, seed_case, s
     assert [h["id"] for h in body["located"]] == [str(geo.id)]
     assert [h["id"] for h in body["users"]] == [str(user.id)]
     assert [h["id"] for h in body["cases"]] == [str(case_id)]
-    assert [h["id"] for h in body["organizations"]] == [str(org_id)]
-    assert raw["total"] == 4
+    assert raw["total"] == 3
     assert raw["query"] == token
     # The analyst the query names exactly leads the list.
     assert raw["hits"][0]["id"] == str(user.id)
@@ -546,20 +542,19 @@ def test_cursor_walks_every_ranked_match_once(db, caller):
     assert walked == [str(i) for i in reversed(ids[:3])] + [str(i) for i in reversed(ids[3:])]
 
 
-def test_cursor_walks_one_order_across_types(db, caller, seed_case, seed_site, seed_org):
+def test_cursor_walks_one_order_across_types(db, caller, seed_case, seed_site):
     """Every type ranks on its own text with one ``ts_rank``, and ties fall to the newest, so a
     walk one hit at a time reads the same order as a single page."""
     token = _unique_token()
     geo = make_event(db, author=caller, title=f"{token} strike").id
     site = seed_site(f"{token} depot")
     case = seed_case(f"{token} shelf", "Plain words.")
-    org = seed_org(name=f"{token} watch")
     page = client.get(f"/api/v1/search?q={token}&limit=50").json()
     one_page = [h["id"] for h in page["hits"]]
-    assert sorted(one_page) == sorted(str(i) for i in (geo, site, case, org))
+    assert sorted(one_page) == sorted(str(i) for i in (geo, site, case))
     walked, totals = _walk(f"q={token}", limit=1)
     assert walked == one_page
-    assert totals == [4] * 4
+    assert totals == [3] * 3
 
 
 def test_cursor_walks_a_filtered_browse(db, caller):
@@ -890,139 +885,6 @@ def test_a_short_query_skips_source_urls(db, caller):
 
 
 @pytest.fixture
-def seed_org(db):
-    """Create an organization; ``members`` are live users joined as members."""
-    made: list[uuid.UUID] = []
-
-    def _make(*, name: str, slug: str | None = None, bio: str | None = None, members=()):
-        org = Organization(slug=slug or f"o{uuid.uuid4().hex[:12]}", name=name, bio=bio)
-        db.add(org)
-        db.flush()
-        for user in members:
-            db.add(
-                OrganizationMember(
-                    organization_id=org.id,
-                    user_id=user.id,
-                    state="active",
-                    role="member",
-                    joined_at=datetime.now(UTC),
-                )
-            )
-        db.commit()
-        made.append(org.id)
-        return org.id
-
-    yield _make
-    db.expire_all()
-    db.query(Organization).filter(Organization.id.in_(made)).delete(synchronize_session=False)
-    db.commit()
-
-
-def _org_hits(token: str, **params) -> dict:
-    response = client.get("/api/v1/search", params={"q": token, "type": "organization", **params})
-    assert response.status_code == 200
-    raw = response.json()
-    return {**_grouped(raw), "total": raw["total"]}
-
-
-def test_search_matches_organization_by_name(caller, soft_deleted_user, seed_org):
-    token = _unique_token()
-    org_id = seed_org(name=f"Open {token} Collective", members=[caller, soft_deleted_user])
-    body = _org_hits(token)
-    assert len(body["organizations"]) == 1
-    hit = body["organizations"][0]
-    assert hit["id"] == str(org_id)
-    assert f"{HIGHLIGHT_START}{token}{HIGHLIGHT_STOP}" in hit["name_highlight"]
-    assert hit["bio_highlight"] is None
-    # The soft-deleted member is not counted.
-    assert hit["member_count"] == 1
-    # The other groups stay empty on this scope.
-    assert body["users"] == [] and body["located"] == []
-
-
-def test_search_matches_organization_by_slug(seed_org):
-    token = _unique_token()
-    org_id = seed_org(name="Unrelated name", slug=token)
-    body = _org_hits(token)
-    assert [h["id"] for h in body["organizations"]] == [str(org_id)]
-    assert body["organizations"][0]["slug"] == token
-
-
-def test_search_matches_organization_by_bio_with_highlighted_snippet(seed_org):
-    token = _unique_token()
-    org_id = seed_org(
-        name="Some collective",
-        bio=f"A group that tracks {token} sightings across the region every week.",
-    )
-    hit = _org_hits(token)["organizations"][0]
-    assert hit["id"] == str(org_id)
-    assert f"{HIGHLIGHT_START}{token}{HIGHLIGHT_STOP}" in hit["bio_highlight"]
-
-
-def test_organization_hit_carries_public_fields_only(db, caller, seed_org):
-    token = _unique_token()
-    org_id = seed_org(name=f"Org {token}")
-    org = db.get(Organization, org_id)
-    org.x_handle = f"x{uuid.uuid4().hex[:8]}"
-    org.created_by_id = caller.id
-    org.approval_request_audience = "nobody"
-    db.commit()
-    hit = _org_hits(token)["organizations"][0]
-    assert set(hit) == {
-        "type",
-        "id",
-        "slug",
-        "name",
-        "name_highlight",
-        "bio",
-        "bio_highlight",
-        "avatar_url",
-        "member_count",
-    }
-
-
-def test_an_event_filter_leaves_the_organizations_out(seed_org):
-    token = _unique_token()
-    seed_org(name=f"Org {token}")
-    assert _org_hits(token, conflict="Yemen")["organizations"] == []
-    assert len(_org_hits(token, status="geolocated")["organizations"]) == 1
-
-
-def test_a_deleted_organization_leaves_search(db, caller, admin_user, seed_org):
-    token = _unique_token()
-    org_id = seed_org(name=f"Org {token}", members=[caller])
-    slug = db.get(Organization, org_id).slug
-    assert _org_hits(token)["total"] == 1
-    deleted = client.delete(
-        f"/api/v1/admin/organizations/{slug}", headers=login_as(client, admin_user)
-    )
-    assert deleted.status_code == 204
-    assert _org_hits(token)["organizations"] == []
-
-
-def test_organization_fts_query_uses_the_gin_index(db):
-    """The SQL tsvector must match the migration's GIN index expression, or it seq-scans."""
-    from sqlalchemy import text as satext
-
-    from app.services import search as search_service
-
-    db.execute(satext("SET enable_seqscan = off"))
-    try:
-        plan = "\n".join(
-            row[0]
-            for row in db.execute(
-                satext(
-                    "EXPLAIN SELECT id FROM organizations WHERE "
-                    f"{search_service._ORGANIZATION_TSVECTOR} @@ plainto_tsquery('simple', 'depot')"
-                )
-            )
-        )
-    finally:
-        db.execute(satext("RESET enable_seqscan"))
-    assert "ix_organizations_search_fts" in plan, plan
-
-
-@pytest.fixture
 def seed_site(db, caller):
     """Create a site with one live source carrying a contour, its file and a removed source on
     request; it goes with its owner."""
@@ -1115,7 +977,7 @@ def test_search_matches_a_site_by_name(caller, seed_site):
         f"http://localhost:8000/sites/{site_id}.jpg"
     ]
     assert f"{HIGHLIGHT_START}{token}{HIGHLIGHT_STOP}" in hit["name_highlight"]
-    assert body["located"] == [] and body["organizations"] == []
+    assert body["located"] == []
 
 
 def test_a_site_without_a_file_carries_no_image(seed_site):
@@ -1227,7 +1089,7 @@ def _sections(**params) -> dict:
 
 
 def test_sections_hold_the_top_hits_of_each_type_in_a_fixed_order(
-    db, caller, seed_case, seed_site, seed_org
+    db, caller, make_user, seed_case, seed_site
 ):
     """Each section is the first page ``GET /search`` returns for its type alone, cursor
     included, and the sections follow the type order whatever the ranks."""
@@ -1235,13 +1097,13 @@ def test_sections_hold_the_top_hits_of_each_type_in_a_fixed_order(
     geos = [make_event(db, author=caller, title=f"{token} strike {i}").id for i in range(4)]
     site = seed_site(f"{token} {token} depot")
     case = seed_case(f"{token} shelf", "Plain words.")
-    org = seed_org(name=f"{token} watch")
+    user = make_user(username=f"{token}user")
     body = _sections(q=token, limit=3)
     assert [s["type"] for s in body["sections"]] == [
         "event",
         "site",
         "case",
-        "organization",
+        "user",
     ]
     for section in body["sections"]:
         alone = client.get(
@@ -1262,7 +1124,7 @@ def test_sections_hold_the_top_hits_of_each_type_in_a_fixed_order(
     assert [s["hits"][0]["id"] for s in body["sections"][1:]] == [
         str(site),
         str(case),
-        str(org),
+        str(user.id),
     ]
     assert all(s["cursor"] is None for s in body["sections"][1:])
     assert body["query"] == token
@@ -1279,7 +1141,7 @@ def test_sections_keep_detections_with_the_events(db, caller):
 
 
 def test_sections_follow_the_types_and_the_filters_each_type_answers(
-    db, caller, other_author, seed_case, seed_site, seed_org
+    db, caller, other_author, make_user, seed_case, seed_site
 ):
     token = _unique_token()
     mine = make_event(db, author=caller, title=f"{token} strike").id
@@ -1287,12 +1149,12 @@ def test_sections_follow_the_types_and_the_filters_each_type_answers(
     my_site = seed_site(f"{token} depot")
     seed_site(f"{token} depot", owner=other_author)
     seed_case(f"{token} shelf", "Plain words.", owner=other_author)
-    seed_org(name=f"{token} watch")
-    picked = _sections(q=token, type=["site", "organization"])
-    assert [s["type"] for s in picked["sections"]] == ["site", "organization"]
+    make_user(username=f"{token}user")
+    picked = _sections(q=token, type=["site", "user"])
+    assert [s["type"] for s in picked["sections"]] == ["site", "user"]
 
     # ``author`` narrows the events and the sites, keeps the cases it owns (none
-    # here), and leaves the organizations out, so their sections go.
+    # here), and leaves the users out, so their section goes.
     authored = _sections(q=token, author=caller.username)
     assert [s["type"] for s in authored["sections"]] == ["event", "site"]
     assert [h["id"] for h in authored["sections"][0]["hits"]] == [str(mine)]
@@ -1300,7 +1162,7 @@ def test_sections_follow_the_types_and_the_filters_each_type_answers(
 
     # ``status`` narrows the events alone.
     detected = _sections(q=token, status="draft")
-    assert [s["type"] for s in detected["sections"]] == ["site", "case", "organization"]
+    assert [s["type"] for s in detected["sections"]] == ["site", "case", "user"]
 
     # Any other event filter leaves every other type out.
     conflict = _sections(q=token, conflict="Yemen")

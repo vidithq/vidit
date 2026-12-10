@@ -118,7 +118,6 @@ def _claim_next(db: Session, *, now: datetime) -> NotificationDelivery | None:
             joinedload(NotificationDelivery.notification).options(
                 joinedload(Notification.actor),
                 joinedload(Notification.event),
-                joinedload(Notification.organization),
                 joinedload(Notification.source),
             )
         )
@@ -140,24 +139,11 @@ class _Copy:
     setting: str
 
 
-def _event_path(n: Notification) -> str:
-    return f"/events/{n.event.id}"
-
-
-def _organization_name(n: Notification) -> str | None:
-    """The organization an approval or approval request row is about, when it names one."""
-    return n.organization.name if n.organization is not None else None
-
-
-# Read only when a template names them: a kind without an actor or an organization never
-# touches that relationship.
+# Read only when a template names them: a kind without an actor never touches that relationship.
 _FIELDS: dict[str, Callable[[Notification], object]] = {
     "actor": lambda n: n.actor.username,
     "title": lambda n: n.event.title,
     "event_id": lambda n: n.event.id,
-    "name": lambda n: n.organization.name,
-    "slug": lambda n: n.organization.slug,
-    "former": lambda n: n.organization_name or "An organization",
 }
 
 
@@ -176,9 +162,7 @@ def _fill(template: _Copy, n: Notification) -> _Copy:
 
 
 _EVENT = "/events/{event_id}"
-_ORGANIZATION = "/organizations/{slug}"
 
-# The kinds whose copy does not branch on an organization.
 _TEMPLATES: dict[NotificationKind, _Copy] = {
     "new_follower": _Copy(
         title="{actor} follows you on Vidit",
@@ -210,91 +194,37 @@ _TEMPLATES: dict[NotificationKind, _Copy] = {
         path=_EVENT,
         setting=NOTIFICATION_KIND_LABELS["ownership_transferred"],
     ),
-    "organization_invite": _Copy(
-        title="{actor} invites you to join {name}",
-        text="{actor}, an org manager of {name}, invites you to join the organization on Vidit. "
-        "Accept or decline on its page.",
-        action="View the invitation",
-        path=_ORGANIZATION,
-        setting=NOTIFICATION_KIND_LABELS["organization_invite"],
+    "re_approve_requested": _Copy(
+        title="{actor} saved a new version of a geolocation you approved",
+        text="{actor} saved a new version of “{title}”. Your approval covered the version "
+        "before it, so it no longer stands. See what changed and approve again.",
+        action="Review the new version",
+        path=_EVENT,
+        setting=NOTIFICATION_KIND_LABELS["re_approve_requested"],
     ),
-    "organization_invite_accepted": _Copy(
-        title="{actor} joined {name}",
-        text="{actor} accepted your invitation and is now a member of {name}.",
-        action="View the organization",
-        path=_ORGANIZATION,
-        setting=NOTIFICATION_KIND_LABELS["organization_invite_accepted"],
-    ),
-    "organization_manager_inherited": _Copy(
-        title="You are now an org manager of {name}",
-        text="The account of the last org manager of {name} was removed, and you were its "
-        "earliest member, so you are now its org manager. You can invite analysts, "
-        "change roles and edit its profile.",
-        action="View the organization",
-        path=_ORGANIZATION,
-        setting=NOTIFICATION_KIND_LABELS["organization_manager_inherited"],
-    ),
-    "organization_approval_removed": _Copy(
-        title="{former} was removed from Vidit",
-        text="{former} was removed from Vidit, and its approval of “{title}” "
-        "went with it. The event and its other approvals are unchanged.",
+    "approval_received": _Copy(
+        title="{actor} approved your geolocation",
+        text="{actor} approved the current version of “{title}”.",
         action="View the geolocation",
         path=_EVENT,
-        setting=NOTIFICATION_KIND_LABELS["organization_approval_removed"],
+        setting=NOTIFICATION_KIND_LABELS["approval_received"],
+    ),
+    "approval_request_received": _Copy(
+        title="{actor} asks you to approve a geolocation",
+        text="{actor} asks you to approve “{title}”. Approve its current "
+        "version, or decline the request, from the geolocation's page.",
+        action="Review the geolocation",
+        path=_EVENT,
+        setting=NOTIFICATION_KIND_LABELS["approval_request_received"],
+    ),
+    "approval_request_declined": _Copy(
+        title="{actor} declined to approve your geolocation",
+        text="{actor} declined your request to approve “{title}”.",
+        action="View the geolocation",
+        path=_EVENT,
+        setting=NOTIFICATION_KIND_LABELS["approval_request_declined"],
     ),
 }
-
-
-def _re_approve_requested(n: Notification) -> _Copy:
-    actor, title, org = n.actor.username, n.event.title, _organization_name(n)
-    whose = f"{org}'s approval" if org else "Your approval"
-    again = f"approve again as {org}" if org else "approve again"
-    return _Copy(
-        title=f"{actor} saved a new version of a geolocation {org or 'you'} approved",
-        text=f"{actor} saved a new version of “{title}”. {whose} covered the version "
-        f"before it, so it no longer stands. See what changed and {again}.",
-        action="Review the new version",
-        path=_event_path(n),
-        setting=NOTIFICATION_KIND_LABELS["re_approve_requested"],
-    )
-
-
-def _approval_received(n: Notification) -> _Copy:
-    actor, title, org = n.actor.username, n.event.title, _organization_name(n)
-    on_behalf = f" for {org}" if org else ""
-    return _Copy(
-        title=f"{actor} approved your geolocation{on_behalf}",
-        text=f"{actor} approved the current version of “{title}”{on_behalf}.",
-        action="View the geolocation",
-        path=_event_path(n),
-        setting=NOTIFICATION_KIND_LABELS["approval_received"],
-    )
-
-
-def _approval_request_received(n: Notification) -> _Copy:
-    actor, title, org = n.actor.username, n.event.title, _organization_name(n)
-    target = org or "you"
-    as_target = f" as {org}" if org else ""
-    return _Copy(
-        title=f"{actor} asks {target} to approve a geolocation",
-        text=f"{actor} asks {target} to approve “{title}”. Approve its current "
-        f"version{as_target}, or decline the request, from the geolocation's page.",
-        action="Review the geolocation",
-        path=_event_path(n),
-        setting=NOTIFICATION_KIND_LABELS["approval_request_received"],
-    )
-
-
-def _approval_request_declined(n: Notification) -> _Copy:
-    actor, title, org = n.actor.username, n.event.title, _organization_name(n)
-    on_behalf = f" for {org}" if org else ""
-    return _Copy(
-        title=f"{org or actor} declined to approve your geolocation",
-        text=f"{actor} declined{on_behalf} your request to approve “{title}”.",
-        action="View the geolocation",
-        path=_event_path(n),
-        setting=NOTIFICATION_KIND_LABELS["approval_request_declined"],
-    )
 
 
 def _source_version_published(n: Notification) -> _Copy:
@@ -314,10 +244,6 @@ def _source_version_published(n: Notification) -> _Copy:
 # One entry per kind; a kind missing here is skipped.
 _COPY: dict[NotificationKind, Callable[[Notification], _Copy]] = {
     **{kind: partial(_fill, template) for kind, template in _TEMPLATES.items()},
-    "re_approve_requested": _re_approve_requested,
-    "approval_received": _approval_received,
-    "approval_request_received": _approval_request_received,
-    "approval_request_declined": _approval_request_declined,
     "source_version_published": _source_version_published,
 }
 
