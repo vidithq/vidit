@@ -2244,7 +2244,7 @@ export interface paths {
         put?: never;
         /**
          * Probe Sources
-         * @description Non-blocking probe for the caller's own sources matching URLs or a staged upload hash.
+         * @description Non-blocking probe for public sources matching URLs or a media hash.
          */
         post: operations["probe_sources_api_v1_sources_probe_post"];
         delete?: never;
@@ -6353,6 +6353,8 @@ export interface components {
             media_id?: string | null;
             /** Publish Event Ids */
             publish_event_ids?: string[];
+            /** Replaces Draft Source Id */
+            replaces_draft_source_id?: string | null;
             /** Role */
             role?: ("direct" | "indirect" | "context") | null;
             /** Source Id */
@@ -6410,7 +6412,7 @@ export interface components {
         };
         /**
          * SourceMatchRead
-         * @description One of the caller's sources that shares a media hash or a normalized URL with the probe.
+         * @description One public source that shares a media hash or a normalized URL with the probe.
          */
         SourceMatchRead: {
             /** Capture Device */
@@ -6444,6 +6446,7 @@ export interface components {
             /** Match Reason */
             match_reason: string;
             media?: components["schemas"]["MediaRead"] | null;
+            owner: components["schemas"]["AuthorRef"];
             /** Title */
             title: string;
         };

@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { cn } from "@/lib/cn";
 import { Button, type ButtonAction } from "./Button";
 import { Dialog } from "./Dialog";
 import { ErrorNotice } from "./ErrorNotice";
@@ -27,6 +28,7 @@ export function ConfirmDialog({
   confirmDisabled = false,
   error = null,
   tone = "accent",
+  className,
   onConfirm,
   onCancel,
 }: {
@@ -42,6 +44,7 @@ export function ConfirmDialog({
   confirmDisabled?: boolean;
   error?: ReadableError | string | null;
   tone?: "accent" | "danger";
+  className?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -51,7 +54,7 @@ export function ConfirmDialog({
       onClose={busy ? () => {} : onCancel}
       tone={tone}
       showClose={false}
-      className="space-y-3"
+      className={cn("space-y-3", className)}
     >
       <div className="space-y-2 text-neutral-400">{children}</div>
       {error && <ErrorNotice error={error} />}

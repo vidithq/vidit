@@ -156,6 +156,7 @@ Warnings never block persistence. `Outcome.warnings` aggregates unique codes ove
 | `persist_detections` | `source_fetch_failed` | Empty source slot after a transient chase failure (mutually exclusive with `source_footage_missing`). |
 | `persist_detections` | `source_date_unknown` | Non-X chase returned no post date; provisional date anchors on analyst's post. |
 | `persist_detections` | `duplicate_media` | Stored media matches another event's `Media.sha256` outside this pass. |
+| `persist_detections` | `duplicate_source` | An evidence source's canonical URL matches another live public source with different media bytes (or without media on either side). |
 
 Copy lives in `resolve.WARNING_MESSAGES` and `resolve.REFUSAL_MESSAGES` (`test_engine_copy` enforces completeness); branch on codes, not text.
 
@@ -223,9 +224,9 @@ A `draft` row is **public immediately** on every read surface, badged as machine
 | Each context link in `secondary_sources` | One `context` source with [host](#context-hosts) kind, title, link, no file. |
 | Proof images | Inline `media` rows in proof HTML, never sources. |
 
-### One post, one source
+### Same-owner source deduplication
 
-The detections of one post cite the same `sources` row and the same stored object.
+X ingestion ([`detection._cite_sources`](../backend/app/services/detection.py)) and OSA import ([`osa/importing.py`](../backend/app/services/osa/importing.py)) share [`source_match.match_owner_source`](../backend/app/services/source_match.py) to reuse live, unhidden, non-site source heads owned by the same analyst across posts and imports.
 
 ```mermaid
 flowchart LR
@@ -236,44 +237,39 @@ flowchart LR
 
   subgraph legend [Legend]
     direction LR
-    l1["`one per event`"]:::spec
-    l2["`shared by siblings`"]:::shared
-    l3["`write step`"]:::core
+    l1["`ingested candidate`"]:::spec
+    l2["`shared source`"]:::shared
+    l3["`shared matcher`"]:::core
     l4[("`storage`")]:::store
     l1 ~~~ l2 ~~~ l3 ~~~ l4
   end
 
-  d1["`**Detection**
-  coordinate 1`"]:::spec
-  d2["`**Detection**
-  coordinate 2`"]:::spec
-  sib["`**_siblings**
-  owner's live events sharing a post id`"]:::core
-  cite["`**_cite_sources**
-  match device, title, links, file digest`"]:::core
-  e1["`**events** row 1`"]:::spec
-  e2["`**events** row 2`"]:::spec
-  src["`**sources** row
-  footage, links`"]:::shared
+  x["`**detection._cite_sources**
+  X bot, paste, archive`"]:::spec
+  osa["`**osa/importing.py**
+  fallback after osa_id / id`"]:::spec
+  match["`**match_owner_source**
+  media sha256 or canonical URL`"]:::core
+  head["`**sources** head
+  v1+ over v0, then oldest`"]:::shared
+  fresh["`new **v0** source
+  uploaded once`"]:::spec
   obj[("`**detected/uuid**
   one object`")]:::store
 
-  d1 --> sib
-  d2 --> sib
-  sib --> cite
-  cite --> e1
-  cite --> e2
-  e1 -- event_sources --> src
-  e2 -- event_sources --> src
-  src -- media --> obj
+  x --> match
+  osa --> match
+  match -->|same owner hit| head
+  match -->|no owner hit| fresh
+  fresh -->|media| obj
 ```
 
-- **Siblings:** [`detection._siblings`](../backend/app/services/detection.py) reads the sources and proof images of the owner's live events whose `event_detections` share a post id with the detection (the provenance leg of [re-import](#re-import)). It leaves out withheld sources. It reads them from the database on every write, so a sibling written earlier in the same pass counts and a rolled-back one does not.
-- **Match key:** [`detection._cite_sources`](../backend/app/services/detection.py) cites a sibling's source when its capture device, title, links and file `sha256` (or the absence of a file) equal what the detection declares. The links alone do not identify a source, because one post can carry several files. Only an unmatched source is created (at `version_no = 0`), and only its footage is uploaded.
-- **Proof images:** A proof image whose `sha256` matches a sibling's proof image gets its own `media` row on the same `storage_url`.
+- **Candidate scope:** `match_owner_source` considers live, unhidden, non-site heads owned by the same analyst (`head_id IS NULL`, `site_id IS NULL`, `deleted_at IS NULL`, `hidden_at IS NULL`). Superseded versions and withheld sources are excluded.
+- **Candidate with media:** Matches owner heads whose `Media.sha256` or `Media.original_sha256` matches the candidate digest, ranking `v1+` heads ahead of `v0` drafts and then oldest (`created_at ASC, id ASC`). Cites the matched head directly without creating a new `Source` row or uploading duplicate bytes. Never falls back to URL matching when media is present.
+- **Candidate without media:** Matches owner heads holding a `SourceLink` with the same normalized canonical URL (`source_archive._normalised_target`), ranking `v1+` ahead of `v0` and then oldest. If multiple owner heads share that URL with distinct media files (such as a multi-photo post), the match is treated as ambiguous and no source is auto-reused.
+- **Cross-analyst matches stay local:** When a matching source belongs only to another analyst, ingestion creates a local `v0` draft source so the owner can edit metadata during review. `duplicate_media` (identical `Media.sha256`) and `duplicate_source` (matching canonical URL with different bytes or link-only) flag the overlap, and `POST /sources/probe` surfaces public matches in the publish confirmation dialog for one-click citation.
+- **Sibling proof images:** [`detection._sibling_proof`](../backend/app/services/detection.py) reads proof images from the owner's live events sharing a post ID with the detection so sibling coordinates reuse the same stored proof image object (`storage_url`).
 - **Storage key:** Detected media is stored under `detected/<uuid>`, a key that names no event.
-- **Scope:** Another post with the same footage gets its own source. The `duplicate_media` warning reports it.
-- **Current version:** A detection cites only the current version of a source, never a [superseded version](data-model.md#source-versioning) a published sibling still cites.
 
 ### Re-import
 
@@ -295,11 +291,11 @@ flowchart LR
 
 Protected rows and no-op updates count as `skipped`. A failed media fetch preserves existing stored media while updating other fields. Media compares by `Media.sha256`, so an identical re-run uploads nothing.
 
-An update never edits a source in place. When the declared sources or the footage of the post change, the row drops its links and cites sources through [the sibling match](#one-post-one-source):
+An update never mutates a cited source in place. When detected sources or footage change, the row unlinks removed sources and cites sources through [`match_owner_source`](#same-owner-source-deduplication):
 
-- **New footage:** The first sibling re-imported uploads the new file onto a new source. Each later sibling in the pass cites that source.
-- **Moved links, same footage:** The row cites a new source that names the stored object again.
-- **Old source:** A replaced `v0` source keeps its row, links, and file while any other event or case cites it, and is deleted when unused. A validated `v1+` source is never deleted on re-import. A sibling the pass does not re-import keeps the old footage.
+- **New footage:** The first sibling re-imported uploads the new file onto a new `v0` source (unless an owner head already holds that digest). Each later sibling in the pass cites that head.
+- **Moved links, same footage:** If the event cited an unshared `v0` source, the re-import replaces it with a new `v0` source that names the stored object again. If the event cited a `v1+` or shared source holding that digest, that source stays cited and untouched.
+- **Old source:** A replaced `v0` source keeps its row, links, and file while any other event or case cites it, and is deleted when unused (`delete_orphan_sources(..., draft_only=True)`). A validated `v1+` or shared source is never mutated or deleted on re-import.
 - **Old object:** [`sweep_unreferenced`](data-model.md#media-derivatives-two-layer-uploads-and-sha-256-tracking) deletes it after the commit once no `media` row and no readable version names it.
 
 Deleting or hard-deleting one sibling keeps the shared source and its object while another event cites them.
@@ -356,7 +352,7 @@ An X "Download your data" `.zip` export provides full reply edges and local medi
 
 ## OSA 0.5.0 import
 
-`POST /osa/import` ([`services/osa/importing.py`](../backend/app/services/osa/importing.py)) ingests validated OSA 0.5.0 JSON documents and `.osa.zip` packages for the signed-in analyst. Caller-owned live non-site sources match by `osa_id`, by `id`, or by the `id` of one of their superseded versions for reuse without duplicating ([source versions in imports](api.md#osa-exchange)). New sources attached only to `draft` events start at `version_no = 0`; sources attached to a `geolocated` event or case, or not cited by any event or case in the document, start at `version_no = 1`. Events meeting the publish floor land as `geolocated` (`created_event_ids`); incomplete events land as `draft` (`draft_event_ids`); imported cases return in `created_case_ids`, and imported unreferenced sources return in `created_source_ids`.
+`POST /osa/import` ([`services/osa/importing.py`](../backend/app/services/osa/importing.py)) ingests validated OSA 0.5.0 JSON documents and `.osa.zip` packages for the signed-in analyst. Caller-owned live non-site sources match first by `osa_id`, by `id`, or by the `id` of one of their superseded versions ([source versions in imports](api.md#osa-exchange)). Unmatched source entries then fall back to [`source_match.match_owner_source`](#same-owner-source-deduplication) (matching by media digest when media is declared, or normalized canonical URL when no media is declared and the URL is unambiguous) and cite the matched head directly without overwriting its curated content or re-uploading duplicate media. New sources attached only to `draft` events start at `version_no = 0`; sources attached to a `geolocated` event or case, or not cited by any event or case in the document, start at `version_no = 1`. Events meeting the publish floor land as `geolocated` (`created_event_ids`); incomplete events land as `draft` (`draft_event_ids`); imported cases return in `created_case_ids`, and imported unreferenced sources return in `created_source_ids`.
 
 On `/submit?mode=osa`, [`lib/osaParser.ts`](../frontend/src/lib/osaParser.ts) unpacks `.osa.json` and `.osa.zip` files client-side with `fflate` and routes by package shape:
 

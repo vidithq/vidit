@@ -425,6 +425,303 @@ describe("the detection edit surface", () => {
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
   });
 
+  it("replaces a local v0 draft source via the click-time match dialog and sends replaces_draft_source_id on publish", async () => {
+    const bobSource = standaloneSourceItem({
+      id: "s-bob-pub",
+      title: "Bob verified footage",
+      owner: BOB,
+      capture_device: "drone",
+      links: [
+        {
+          url: "https://t.me/channel/12345",
+          posted_at: "2026-05-30T14:32:27Z",
+          posted_at_precision: "instant",
+          archived: null,
+        },
+      ],
+      media: mediaItem({ id: "m-bob", storage_url: "/local-storage/bob.jpg" }),
+    });
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/sources/probe") {
+        return Promise.resolve({
+          matches: [
+            {
+              id: bobSource.id,
+              title: bobSource.title,
+              owner: BOB,
+              links: bobSource.links,
+              capture_device: bobSource.capture_device,
+              is_graphic: false,
+              media: bobSource.media,
+              is_draft: false,
+              created_at: "2026-05-30T14:00:00Z",
+              match_reason: "Same source URL",
+              event_citation_count: 1,
+              case_citation_count: 0,
+            },
+          ],
+        });
+      }
+      if (path === `/sources/${bobSource.id}`) {
+        return Promise.resolve({
+          ...bobSource,
+          can_edit: false,
+          can_delete: false,
+          cited_events: [],
+          cited_cases: [],
+          versions: [],
+          next_version_no: 2,
+          citing_events: [],
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    row = detectionFixture({
+      sources: [source({ id: "s-draft", title: "Local draft", version_no: 0, is_draft: true, capture_device: null })],
+    });
+    render(<EditEventPage />);
+
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(
+        "/sources/probe",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    expect(
+      screen.queryAllByRole("status").filter((el) => !el.className.includes("sr-only")),
+    ).toEqual([]);
+    expect(screen.queryByText(/also publishes/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cite this source" })).toBeNull();
+
+    pickOption("Conflict", /Russian invasion of Ukraine/);
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "1 matching source from another analyst",
+    });
+    expect(saveVersionMock).not.toHaveBeenCalled();
+    expect(within(dialog).getByText("Other analysts")).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("link", { name: "Bob verified footage" }),
+    ).toHaveAttribute("href", "/sources/s-bob-pub");
+    expect(
+      within(dialog).getByText(/Publishing this event also publishes 1 draft source to version 1/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cite this source" }));
+
+    expect(await screen.findByText("Owned by bob (read-only)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+    expect(saveVersionMock.mock.calls[0][1].sources).toEqual([
+      expect.objectContaining({
+        id: null,
+        source_id: "s-bob-pub",
+        replaces_draft_source_id: "s-draft",
+        role: "direct",
+      }),
+    ]);
+  });
+
+  it("publishes anyway from the click-time match dialog without a second draft confirm", async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/sources/probe") {
+        return Promise.resolve({
+          matches: [
+            {
+              id: "s-bob-pub",
+              title: "Bob verified footage",
+              owner: BOB,
+              links: [],
+              capture_device: "drone",
+              is_graphic: false,
+              media: null,
+              is_draft: false,
+              created_at: "2026-05-30T14:00:00Z",
+              match_reason: "Same source URL",
+              event_citation_count: 1,
+              case_citation_count: 0,
+            },
+          ],
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    row = detectionFixture({
+      sources: [source({ id: "s-draft", title: "Local draft", version_no: 0, is_draft: true })],
+    });
+    render(<EditEventPage />);
+
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(
+        "/sources/probe",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    pickOption("Conflict", /Russian invasion of Ukraine/);
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "1 matching source from another analyst",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publish anyway" }));
+
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/profile/ana/drafts"));
+  });
+
+  it("keeps the match dialog open for remaining matched slots after citing one slot", async () => {
+    const bobFirst = standaloneSourceItem({
+      id: "s-bob-1",
+      title: "Bob first clip",
+      owner: BOB,
+      capture_device: "drone",
+      links: [
+        {
+          url: "https://t.me/channel/111",
+          posted_at: null,
+          posted_at_precision: "instant",
+          archived: null,
+        },
+      ],
+      media: mediaItem({ id: "m-bob-1", storage_url: "/local-storage/bob1.jpg" }),
+    });
+    apiFetch.mockImplementation((path: string, init?: { body?: string }) => {
+      if (path === "/sources/probe") {
+        const body = JSON.parse((init?.body as string) ?? "{}");
+        const urls: string[] = Array.isArray(body.urls) ? body.urls : [];
+        if (urls.some((u) => u === "https://t.me/channel/111")) {
+          return Promise.resolve({
+            matches: [
+              {
+                id: bobFirst.id,
+                title: bobFirst.title,
+                owner: BOB,
+                links: bobFirst.links,
+                capture_device: "drone",
+                is_graphic: false,
+                media: bobFirst.media,
+                is_draft: false,
+                created_at: "2026-05-30T14:00:00Z",
+                match_reason: "Same source URL",
+                event_citation_count: 1,
+                case_citation_count: 0,
+              },
+            ],
+          });
+        }
+        if (urls.some((u) => u === "https://t.me/channel/222")) {
+          return Promise.resolve({
+            matches: [
+              {
+                id: "s-own-2",
+                title: "My second clip",
+                owner: ANA,
+                links: [],
+                capture_device: "drone",
+                is_graphic: false,
+                media: null,
+                is_draft: false,
+                created_at: "2026-05-30T14:00:00Z",
+                match_reason: "Same source URL",
+                event_citation_count: 2,
+                case_citation_count: 0,
+              },
+            ],
+          });
+        }
+        return Promise.resolve({ matches: [] });
+      }
+      if (path === `/sources/${bobFirst.id}`) {
+        return Promise.resolve({
+          ...bobFirst,
+          can_edit: false,
+          can_delete: false,
+          cited_events: [],
+          cited_cases: [],
+          versions: [],
+          next_version_no: 2,
+          citing_events: [],
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    row = detectionFixture({
+      sources: [
+        source({
+          id: "s-draft-1",
+          title: "First draft",
+          version_no: 0,
+          is_draft: true,
+          links: [
+            {
+              url: "https://t.me/channel/111",
+              posted_at: null,
+              posted_at_precision: "instant",
+              archived: null,
+            },
+          ],
+        }),
+        source({
+          id: "s-draft-2",
+          title: "Second draft",
+          version_no: 0,
+          is_draft: true,
+          links: [
+            {
+              url: "https://t.me/channel/222",
+              posted_at: null,
+              posted_at_precision: "instant",
+              archived: null,
+            },
+          ],
+        }),
+      ],
+    });
+    render(<EditEventPage />);
+
+    await waitFor(() =>
+      expect(
+        apiFetch.mock.calls.filter(([path]) => path === "/sources/probe").length,
+      ).toBe(2),
+    );
+    pickOption("Conflict", /Russian invasion of Ukraine/);
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "2 matching sources on Vidit" });
+    const firstRegion = within(dialog).getByRole("region", { name: "Source 1: First draft" });
+    expect(
+      within(dialog).getByRole("region", { name: "Source 2: Second draft" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(firstRegion).getByRole("button", { name: "Cite this source" }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "You already have 1 matching source" }),
+      ).toBeInTheDocument(),
+    );
+    const updatedDialog = screen.getByRole("dialog", {
+      name: "You already have 1 matching source",
+    });
+    expect(within(updatedDialog).queryByText("Bob first clip")).toBeNull();
+    expect(within(updatedDialog).getByText("My second clip")).toBeInTheDocument();
+
+    fireEvent.click(within(updatedDialog).getByRole("button", { name: "Publish anyway" }));
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
+    expect(saveVersionMock.mock.calls[0][1].sources[0]).toMatchObject({
+      source_id: "s-bob-1",
+      replaces_draft_source_id: "s-draft-1",
+    });
+  });
+
 });
 
 describe("the publish gate", () => {
@@ -793,6 +1090,59 @@ describe("editing a published geolocation", () => {
 
     await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
     expect(saveVersionMock.mock.calls[0][1].sources[0]).not.toHaveProperty("publish_event_ids");
+  });
+
+  it("opens the click-time match dialog when editing a published event source link to match an existing source", async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/sources/probe") {
+        return Promise.resolve({
+          matches: [
+            {
+              id: "s-bob-pub",
+              title: "Bob matching clip",
+              owner: BOB,
+              links: [],
+              capture_device: "drone",
+              is_graphic: false,
+              media: null,
+              is_draft: false,
+              created_at: "2026-05-30T14:00:00Z",
+              match_reason: "Same source URL",
+              event_citation_count: 1,
+              case_citation_count: 0,
+            },
+          ],
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<EditEventPage />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Source 1 link 1" }), {
+      target: { value: "https://t.me/channel/777" },
+    });
+
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(
+        "/sources/probe",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    expect(screen.queryByRole("button", { name: "Cite this source" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "1 matching source from another analyst",
+    });
+    expect(saveVersionMock).not.toHaveBeenCalled();
+    expect(within(dialog).getByText("Other analysts")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Bob matching clip" })).toHaveAttribute(
+      "href",
+      "/sources/s-bob-pub",
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publish anyway" }));
+    await waitFor(() => expect(saveVersionMock).toHaveBeenCalledTimes(1));
   });
 
 });

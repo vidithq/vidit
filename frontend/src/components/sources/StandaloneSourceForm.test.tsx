@@ -13,6 +13,10 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 
+import { ANA, signedInAs } from "@/test/auth";
+import { useAuth } from "@/test/authStub";
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
+
 import { ApiError } from "@/lib/api";
 import type { StandaloneSourceDetail } from "@/lib/sources";
 import { BOB, source } from "@/test/eventDetail";
@@ -41,6 +45,7 @@ const visibleStatusBanners = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useAuth.mockReturnValue(signedInAs("ana", ANA));
   useApiResource.mockReturnValue({ data: [] });
   apiFetch.mockImplementation((path: string) => {
     if (path === "/tags") return Promise.resolve([]);
@@ -82,17 +87,16 @@ describe("StandaloneSourceForm", () => {
     expect(screen.getByText("1 missing: A link or file")).toBeInTheDocument();
   });
 
-  it("probes matching sources on URL entry and still allows publishing", async () => {
+  it("opens a click-time ConfirmDialog with grouped matches on publish without an inline banner", async () => {
     apiFetch.mockImplementation((path: string) => {
       if (path === "/tags") return Promise.resolve([]);
       if (path === "/sources/probe") {
         return Promise.resolve({
           matches: [
             {
-              id: "src-dup",
-              title: "Existing clip",
-              owner: { id: "u2", username: "bob", avatar_url: null },
-              host: "t.me",
+              id: "src-own",
+              title: "My existing clip",
+              owner: { id: "u1", username: "ana", avatar_url: null },
               links: [
                 {
                   url: "https://t.me/channel/99",
@@ -101,6 +105,25 @@ describe("StandaloneSourceForm", () => {
                   archived: null,
                 },
               ],
+              is_draft: false,
+              created_at: "2026-05-02T00:00:00Z",
+              match_reason: "Same source URL",
+              event_citation_count: 2,
+              case_citation_count: 0,
+            },
+            {
+              id: "src-dup",
+              title: "Bob existing clip",
+              owner: { id: "u2", username: "bob", avatar_url: null },
+              links: [
+                {
+                  url: "https://t.me/channel/99",
+                  posted_at: null,
+                  posted_at_precision: "instant",
+                  archived: null,
+                },
+              ],
+              is_draft: false,
               created_at: "2026-05-01T00:00:00Z",
               match_reason: "Same source URL",
               event_citation_count: 1,
@@ -119,15 +142,36 @@ describe("StandaloneSourceForm", () => {
       target: { value: "https://t.me/channel/99" },
     });
 
-    expect(await screen.findByText("You already have 1 matching source")).toBeInTheDocument();
-    const matchLink = screen.getByRole("link", { name: "Existing clip" });
-    expect(matchLink).toHaveAttribute("href", "/sources/src-dup");
-    expect(matchLink).toHaveAttribute("target", "_blank");
-    const warning = screen.getByText("You already have 1 matching source").closest("section")!;
-    const editor = screen.getByRole("region", { name: "Source" });
-    expect(warning.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(
+        "/sources/probe",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    expect(visibleStatusBanners()).toEqual([]);
+    expect(screen.queryByText("2 matching sources on Vidit")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
+    expect(apiFetch).not.toHaveBeenCalledWith("/sources", expect.anything());
+
+    const dialog = screen.getByRole("dialog", { name: "2 matching sources on Vidit" });
+    expect(within(dialog).getByText("Your sources")).toBeInTheDocument();
+    expect(within(dialog).getByText("Other analysts")).toBeInTheDocument();
+    expect(within(dialog).getByText(/bob/)).toBeInTheDocument();
+    const ownLink = within(dialog).getByRole("link", { name: "My existing clip" });
+    expect(ownLink).toHaveAttribute("href", "/sources/src-own");
+    expect(ownLink).toHaveAttribute("target", "_blank");
+    const foreignLink = within(dialog).getByRole("link", { name: "Bob existing clip" });
+    expect(foreignLink).toHaveAttribute("href", "/sources/src-dup");
+    expect(foreignLink).toHaveAttribute("target", "_blank");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalledWith("/sources", expect.anything());
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
+    const reopen = screen.getByRole("dialog", { name: "2 matching sources on Vidit" });
+    fireEvent.click(within(reopen).getByRole("button", { name: "Publish anyway" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
     expect(apiFetch).toHaveBeenCalledWith(
@@ -545,6 +589,65 @@ describe("StandaloneSourceForm", () => {
       ).toHaveAttribute("href", "/events/ev-draft");
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Publish source only" }));
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
+    });
+
+    it("combines v0 draft impact and probe matches in a single click-time dialog", async () => {
+      apiFetch.mockImplementation((path: string) => {
+        if (path === "/tags") return Promise.resolve([]);
+        if (path === "/sources/probe") {
+          return Promise.resolve({
+            matches: [
+              {
+                id: "src-bob",
+                title: "Bob verified harbor clip",
+                owner: BOB,
+                links: SAVED.links,
+                is_draft: false,
+                created_at: "2026-05-01T00:00:00Z",
+                match_reason: "Same source URL",
+                event_citation_count: 1,
+                case_citation_count: 0,
+              },
+            ],
+          });
+        }
+        return Promise.resolve(SAVED);
+      });
+      const draftSource: StandaloneSourceDetail = {
+        ...SAVED,
+        version_no: 0,
+        is_draft: true,
+        next_version_no: 1,
+        can_delete: false,
+        cited_events: [
+          citing("ev-draft", "Unverified harbor strike", { status: "draft", cited_version_no: 0 }),
+        ],
+      };
+
+      render(<StandaloneSourceForm mode="edit" initial={draftSource} />);
+
+      await waitFor(() =>
+        expect(apiFetch).toHaveBeenCalledWith(
+          "/sources/probe",
+          expect.objectContaining({ method: "POST" }),
+        ),
+      );
+      expect(visibleStatusBanners()).toEqual([]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
+      const dialog = screen.getByRole("dialog", { name: "Publish this draft source?" });
+      expect(
+        within(dialog).getByText(
+          "Publishing moves this draft source to version 1. Citing draft events stay in draft.",
+        ),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByText("Other analysts")).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole("link", { name: "Bob verified harbor clip" }),
+      ).toHaveAttribute("href", "/sources/src-bob");
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Publish anyway" }));
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
     });
 

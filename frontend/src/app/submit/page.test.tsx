@@ -46,7 +46,7 @@ vi.mock("@/lib/drafts", () => ({
 import { clearDraft, readDraft, writeDraft } from "@/lib/drafts";
 import { setSubmitHandoff } from "@/lib/osaHandoff";
 import { blankLink, newSourceDraft } from "@/lib/sources";
-import { standaloneSourceItem } from "@/test/eventDetail";
+import { BOB, standaloneSourceItem } from "@/test/eventDetail";
 import { mediaItem } from "@/test/media";
 import { pickOption } from "@/test/options";
 import { FORM_INVALID_FIELD } from "@/components/ui/form-styles";
@@ -365,5 +365,203 @@ describe("attaching and editing an own shared source", () => {
         }),
       ],
     });
+  });
+});
+
+describe("source probe click-time dialog on submit", () => {
+  const upload = {
+    id: "up-probe",
+    kind: "image",
+    purpose: "source",
+    sha256: "b".repeat(64),
+    original_filename: "clip.jpg",
+    storage_url: "https://cdn.test/uploads/up-probe.jpg",
+    expires_at: "2099-01-01T00:00:00Z",
+  } as const;
+
+  const seededDraft = {
+    form: {
+      title: "Strike on depot",
+      lat: "48.3112",
+      lng: "38.0421",
+      sources: [
+        {
+          ...newSourceDraft(),
+          captureDevice: "drone" as const,
+          links: [{ ...blankLink(), url: "https://t.me/channel/77" }],
+          file: { state: "staged" as const, upload },
+        },
+      ],
+      eventDate: "2026-10-20",
+      eventTime: "14:05",
+      proof: '<p>Matched road.</p><img src="https://cdn.test/p.jpg">',
+      tagIds: [],
+      conflictIds: ["c1"],
+      siteLinks: [],
+    },
+    geolocators: [],
+  };
+
+  it("renders no inline probe banner and opens a click-time dialog supporting Cite this source and Publish anyway", async () => {
+    const bobSource = standaloneSourceItem({
+      id: "src-bob",
+      title: "Bob depot clip",
+      owner: BOB,
+      capture_device: "drone",
+      links: [
+        {
+          url: "https://t.me/channel/77",
+          posted_at: null,
+          posted_at_precision: "instant",
+          archived: null,
+        },
+      ],
+      media: mediaItem({ id: "m-bob", storage_url: "/local-storage/bob.jpg" }),
+    });
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/sources/probe") {
+        return Promise.resolve({
+          matches: [
+            {
+              id: "src-own",
+              title: "My depot clip",
+              owner: ANA,
+              links: bobSource.links,
+              capture_device: "drone",
+              is_graphic: false,
+              media: null,
+              is_draft: false,
+              created_at: "2026-05-02T00:00:00Z",
+              match_reason: "Same source URL",
+              event_citation_count: 1,
+              case_citation_count: 0,
+            },
+            {
+              id: bobSource.id,
+              title: bobSource.title,
+              owner: BOB,
+              links: bobSource.links,
+              capture_device: "drone",
+              is_graphic: false,
+              media: bobSource.media,
+              is_draft: false,
+              created_at: "2026-05-01T00:00:00Z",
+              match_reason: "Same media file (SHA-256)",
+              event_citation_count: 2,
+              case_citation_count: 0,
+            },
+          ],
+        });
+      }
+      if (path === `/sources/${bobSource.id}`) {
+        return Promise.resolve({
+          ...bobSource,
+          can_edit: false,
+          can_delete: false,
+          cited_events: [],
+          cited_cases: [],
+          versions: [],
+          next_version_no: 2,
+          citing_events: [],
+        });
+      }
+      return Promise.resolve([]);
+    });
+    vi.mocked(createEvent).mockReset();
+    vi.mocked(createEvent).mockResolvedValue({ id: "ev-created" } as never);
+
+    storesDrafts = true;
+    storedDraft.value = seededDraft;
+    render(<SubmitPage />);
+
+    await screen.findByDisplayValue("Strike on depot");
+    await vi.waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(
+        "/sources/probe",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    expect(
+      screen.queryAllByRole("status").filter((el) => !el.className.includes("sr-only")),
+    ).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Cite this source" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    const dialog = screen.getByRole("dialog", { name: "2 matching sources on Vidit" });
+    expect(createEvent).not.toHaveBeenCalled();
+    expect(within(dialog).getByText("Your sources")).toBeInTheDocument();
+    expect(within(dialog).getByText("Other analysts")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "My depot clip" })).toHaveAttribute(
+      "target",
+      "_blank",
+    );
+    expect(within(dialog).getByRole("link", { name: "Bob depot clip" })).toHaveAttribute(
+      "target",
+      "_blank",
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(createEvent).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    const reopen = screen.getByRole("dialog", { name: "2 matching sources on Vidit" });
+    fireEvent.click(within(reopen).getAllByRole("button", { name: "Cite this source" })[1]);
+
+    expect(await screen.findByText("Owned by bob (read-only)")).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    await vi.waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createEvent).mock.calls[0][0].sources).toEqual([
+      expect.objectContaining({ id: null, source_id: "src-bob", role: "direct" }),
+    ]);
+  });
+
+  it("publishes directly when clicking Publish anyway inside the submit match dialog", async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/sources/probe") {
+        return Promise.resolve({
+          matches: [
+            {
+              id: "src-bob",
+              title: "Bob depot clip",
+              owner: BOB,
+              links: [],
+              capture_device: "drone",
+              is_graphic: false,
+              media: null,
+              is_draft: false,
+              created_at: "2026-05-01T00:00:00Z",
+              match_reason: "Same source URL",
+              event_citation_count: 1,
+              case_citation_count: 0,
+            },
+          ],
+        });
+      }
+      return Promise.resolve([]);
+    });
+    vi.mocked(createEvent).mockReset();
+    vi.mocked(createEvent).mockResolvedValue({ id: "ev-created" } as never);
+
+    storesDrafts = true;
+    storedDraft.value = seededDraft;
+    render(<SubmitPage />);
+
+    await screen.findByDisplayValue("Strike on depot");
+    await vi.waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(
+        "/sources/probe",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish geolocation" }));
+    const dialog = screen.getByRole("dialog", { name: "1 matching source from another analyst" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publish anyway" }));
+
+    await vi.waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1));
   });
 });

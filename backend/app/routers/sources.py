@@ -54,7 +54,7 @@ def check_source(request: Request, body: SourceCheck, current_user: CurrentUser)
 def probe_sources(
     request: Request, body: SourceProbeRequest, db: DB, current_user: CurrentUser
 ) -> SourceProbeRead:
-    """Non-blocking probe for the caller's own sources matching URLs or a staged upload hash."""
+    """Non-blocking probe for public sources matching URLs or a media hash."""
     return sources_service.probe_sources(db, body=body, user=current_user)
 
 

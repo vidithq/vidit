@@ -70,14 +70,20 @@ from app.services.evidence_intake import (
 from app.services.evidence_processing import EvidenceProcessingError
 from app.services.row_locks import lock_row
 from app.services.sanitize import html_text
+from app.services.source_match import match_owner_source
 from app.services.storage import (
     ALLOWED_IMAGE_TYPES,
     ALLOWED_VIDEO_TYPES,
+    PreparedMedia,
     UploadResult,
+    content_sha256,
+    prepare_media,
     safe_original_filename,
     sweep_keys,
+    upload_prepared_source,
     upload_proof_bytes,
     upload_source_bytes,
+    validate_bytes,
 )
 
 from .errors import OsaConflictNotFoundError, OsaImportConflictError
@@ -354,6 +360,43 @@ def _track_uploaded_keys(uploaded_keys: list[str], result: UploadResult) -> None
     uploaded_keys.extend(result.derivative_keys)
 
 
+def _prepare_package_source_media(
+    media_doc: Mapping[str, Any],
+    *,
+    package_files: Mapping[str, bytes],
+    warnings: list[str],
+    context_label: str,
+) -> tuple[PreparedMedia, str, str | None] | None:
+    """Validate and strip one bundled OSA source media file without uploading yet."""
+    sha256 = str(media_doc["sha256"]).lower()
+    raw = package_files.get(sha256)
+    if raw is None:
+        return None
+    mime = str(media_doc["mime"]).lower()
+    if mime in ALLOWED_IMAGE_TYPES:
+        kind = "image"
+    elif mime in ALLOWED_VIDEO_TYPES:
+        kind = "video"
+    else:
+        warnings.append(f"{context_label}: skipped unsupported source media type {mime}.")
+        return None
+    try:
+        validate_bytes(raw, mime)
+        prepared = prepare_media(raw, mime)
+    except (ValueError, EvidenceProcessingError) as exc:
+        warnings.append(f"{context_label}: could not store bundled file {sha256[:12]} ({exc}).")
+        return None
+    cleaned_sha = content_sha256(prepared.cleaned)
+    declared_original = media_doc.get("original_sha256")
+    if isinstance(declared_original, str) and declared_original:
+        original_sha256: str | None = declared_original.lower()
+    elif cleaned_sha != sha256:
+        original_sha256 = sha256
+    else:
+        original_sha256 = None
+    return prepared, kind, original_sha256
+
+
 def _store_package_media(
     media_doc: Mapping[str, Any],
     *,
@@ -625,11 +668,64 @@ def import_osa_payload(
                 src_id_str not in active_source_ids and src_id_str not in skipped_source_ids
             )
             before = None
+            prepared_new_media: tuple[PreparedMedia, str, str | None] | None = None
             if existing_src is not None:
                 source = existing_src
                 before = read_content(source)
                 sources_reused += 1
             else:
+                media_doc = src_doc.get("media")
+                has_media = isinstance(media_doc, Mapping)
+                candidate_hashes: list[str] = []
+                candidate_urls: list[str] = []
+                if has_media:
+                    candidate_hashes.append(str(media_doc["sha256"]).lower())
+                    declared_orig = media_doc.get("original_sha256")
+                    if isinstance(declared_orig, str) and declared_orig:
+                        candidate_hashes.append(declared_orig.lower())
+                else:
+                    candidate_urls = [
+                        url
+                        for link in src_doc.get("links", [])
+                        if isinstance(link, Mapping)
+                        and (url := str(link.get("url", "")).strip())
+                        and safe_link_href(url) is not None
+                    ]
+                fallback_src = match_owner_source(
+                    db,
+                    owner_id=current_user.id,
+                    sha256s=candidate_hashes,
+                    urls=candidate_urls,
+                    has_media=has_media,
+                    load_relations=SOURCE_RELATIONS,
+                )
+                if fallback_src is None and has_media:
+                    assert isinstance(media_doc, Mapping)
+                    prepared_new_media = _prepare_package_source_media(
+                        media_doc,
+                        package_files=package_files,
+                        warnings=warnings,
+                        context_label=f"Source {src_id_str}",
+                    )
+                    if prepared_new_media is not None:
+                        cleaned_sha = content_sha256(prepared_new_media[0].cleaned)
+                        if cleaned_sha not in candidate_hashes:
+                            fallback_src = match_owner_source(
+                                db,
+                                owner_id=current_user.id,
+                                sha256s=[cleaned_sha],
+                                has_media=True,
+                                load_relations=SOURCE_RELATIONS,
+                            )
+                if fallback_src is not None:
+                    sources_reused += 1
+                    source_map[src_id_str] = fallback_src
+                    if is_unreferenced:
+                        unreferenced_source_ids.add(fallback_src.id)
+                        created_source_ids.append(fallback_src.id)
+                        if fallback_src.version_no == 0:
+                            fallback_src.version_no = 1
+                    continue
                 source = Source(
                     osa_id=src_uuid,
                     owner_id=current_user.id,
@@ -665,17 +761,33 @@ def import_osa_payload(
                         source.media.original_filename = safe_original_filename(
                             media_doc.get("filename")
                         )
-                elif (
-                    stored := _store_package_media(
-                        media_doc,
-                        package_files=package_files,
-                        role="source",
-                        user_id=current_user.id,
-                        uploaded_keys=uploaded_keys,
-                        warnings=warnings,
-                        context_label=f"Source {src_id_str}",
+                elif prepared_new_media is not None:
+                    prepared, kind, original_sha256 = prepared_new_media
+                    result = upload_prepared_source(prepared)
+                    _track_uploaded_keys(uploaded_keys, result)
+                    source.media = Media(
+                        storage_url=result.url,
+                        kind=kind,
+                        sha256=result.sha256,
+                        original_sha256=original_sha256,
+                        mime=result.mime or str(media_doc["mime"]).lower(),
+                        original_filename=safe_original_filename(media_doc.get("filename")),
                     )
-                ) is not None:
+                elif (
+                    existing_src is not None
+                    and (
+                        stored := _store_package_media(
+                            media_doc,
+                            package_files=package_files,
+                            role="source",
+                            user_id=current_user.id,
+                            uploaded_keys=uploaded_keys,
+                            warnings=warnings,
+                            context_label=f"Source {src_id_str}",
+                        )
+                    )
+                    is not None
+                ):
                     result, kind, original_sha256 = stored
                     if source.media is not None:
                         dropped_objects.extend(media_objects([source.media]))

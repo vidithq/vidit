@@ -80,10 +80,11 @@ class StandaloneSourceUpdate(BaseModel):
 
 
 class SourceMatchRead(BaseModel):
-    """One of the caller's sources that shares a media hash or a normalized URL with the probe."""
+    """One public source that shares a media hash or a normalized URL with the probe."""
 
     id: uuid.UUID
     title: str
+    owner: AuthorRef
     links: list[SourceLinkRead]
     capture_device: CaptureDevice | None = None
     is_graphic: bool = False

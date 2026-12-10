@@ -11,6 +11,7 @@ const copyProof = vi.hoisted(() => vi.fn());
 const listSourcesMock = vi.hoisted(() => vi.fn());
 const getSourceMock = vi.hoisted(() => vi.fn());
 const duplicateMock = vi.hoisted(() => vi.fn());
+const probeMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/sources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sources")>()),
@@ -20,9 +21,10 @@ vi.mock("@/lib/sources", async (importOriginal) => ({
   listSources: listSourcesMock,
   getStandaloneSource: getSourceMock,
   duplicateSource: duplicateMock,
+  probeStandaloneSource: probeMock,
 }));
 
-import { blankLink, newSourceDraft, sourceDraftFrom } from "@/lib/sources";
+import { blankLink, newSourceDraft, sourceDraftFrom, type SourceMatch } from "@/lib/sources";
 import { BOB, OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
 import { tinyGif } from "@/test/gif";
 import { pickOption } from "@/test/options";
@@ -80,6 +82,7 @@ function inRow(el: HTMLElement): HTMLElement | null {
 
 describe("SourcesField", () => {
   beforeEach(() => {
+    probeMock.mockResolvedValue({ matches: [] });
     vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
       const row = inRow(this);
       return row ? Array.from(row.children).indexOf(this) * ITEM_LEFT : 0;
@@ -568,5 +571,73 @@ describe("SourcesField with another analyst's source", () => {
 
     expect(await within(block).findByRole("alert")).toHaveTextContent("Network down");
     expect(seen.current[0].id).toBe("s-bob");
+  });
+});
+
+describe("SourcesField renders no inline probe banner", () => {
+  const SHA = "a".repeat(64);
+  const makeMatch = (overrides: Partial<SourceMatch> = {}): SourceMatch => ({
+    id: "m-bob",
+    title: "Bob verified clip",
+    owner: BOB,
+    links: [
+      {
+        url: "https://t.me/channel/77",
+        posted_at: null,
+        posted_at_precision: "instant",
+        archived: null,
+      },
+    ],
+    capture_device: "drone",
+    is_graphic: false,
+    media: null,
+    is_draft: false,
+    created_at: "2026-05-01T00:00:00Z",
+    match_reason: "Same media file (SHA-256)",
+    event_citation_count: 2,
+    case_citation_count: 0,
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    probeMock.mockReset();
+    probeMock.mockResolvedValue({ matches: [makeMatch()] });
+  });
+
+  it("keeps source editors free of inline probe banners while editing", async () => {
+    const v0Draft = source({
+      id: "s-v0",
+      title: "",
+      role: "indirect",
+      version_no: 0,
+      is_draft: true,
+      owner: OWNER,
+      links: [
+        {
+          url: "https://t.me/channel/77",
+          posted_at: null,
+          posted_at_precision: "instant",
+          archived: null,
+        },
+      ],
+      media: {
+        id: "med-v0",
+        role: "source",
+        kind: "image",
+        sha256: SHA,
+        storage_url: "https://cdn/v0.jpg",
+      },
+    });
+
+    render(<Host initial={[sourceDraftFrom(v0Draft)]} currentUsername={OWNER.username} />);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+
+    expect(probeMock).not.toHaveBeenCalled();
+    expect(screen.queryByText(/matching source/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cite this source" })).toBeNull();
+    expect(screen.queryAllByRole("status")).toEqual([]);
   });
 });

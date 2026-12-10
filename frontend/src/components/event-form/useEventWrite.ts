@@ -19,6 +19,12 @@ export interface CitingPublishOverride {
   note: string;
 }
 
+interface EventWriteOverride {
+  citing?: CitingPublishOverride;
+  probeConfirmed?: boolean;
+  draftConfirmed?: boolean;
+}
+
 /** What a failed write prints when the server names no reason, one sentence per write kind. */
 export const WRITE_FALLBACK = {
   publish: "Couldn't publish.",
@@ -36,7 +42,7 @@ export interface EventWrite {
   /** What the write's floor still misses, live: the count on its button. */
   missing: MissingField[];
   reset: () => void;
-  commit: (citing?: CitingPublishOverride) => void;
+  commit: (override?: EventWriteOverride) => void;
 }
 
 /** The slice of `EventFormState` read by `useEventWrite`. */
@@ -75,9 +81,10 @@ export function useEventWrite<R>(
     confirm,
     ask,
     extraCheck,
+    beforeWrite,
   }: {
     post: (
-      citing?: CitingPublishOverride,
+      override?: EventWriteOverride,
     ) => Promise<R | typeof CITING_PAUSED | typeof CITING_ASK_NOTE>;
     /** One of `WRITE_FALLBACK`. */
     fallback: string;
@@ -90,13 +97,15 @@ export function useEventWrite<R>(
     ask?: boolean;
     /** The last gate: a message holds the write and prints in the banner. */
     extraCheck?: () => string | null;
+    /** Runs once validation passes; returning false opens a click-time dialog instead of starting the write. */
+    beforeWrite?: () => boolean;
   },
 ): EventWrite {
   const askState = useState(false);
   const mutation = useMutation<
     R | typeof CITING_PAUSED | typeof CITING_ASK_NOTE,
-    [citing?: CitingPublishOverride]
-  >((citing?: CitingPublishOverride) => post(citing), {
+    [override?: EventWriteOverride]
+  >((override?: EventWriteOverride) => post(override), {
     fallback,
     onError: (err) => onError?.(err) ?? sourceWriteError(err),
     onSuccess: (result) => {
@@ -137,7 +146,8 @@ export function useEventWrite<R>(
       }
       const blocked =
         sourcesBlockWrite(form.fields.sources) ?? extraCheck?.() ?? null;
-      return blocked === null || hold(blocked);
+      if (blocked !== null) return hold(blocked);
+      return beforeWrite ? beforeWrite() : true;
     },
     write: () => void mutation.run(),
     confirm,
@@ -151,6 +161,6 @@ export function useEventWrite<R>(
     error: mutation.error,
     missing,
     reset: mutation.reset,
-    commit: (citing?: CitingPublishOverride) => void mutation.run(citing),
+    commit: (override?: EventWriteOverride) => void mutation.run(override),
   };
 }

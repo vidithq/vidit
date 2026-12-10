@@ -113,8 +113,12 @@ export function captureDeviceLabel(source: {
 }
 
 /** One entry of an event write's `sources` JSON field. */
-export type SourceCreate = Omit<Required<components["schemas"]["SourceCreate"]>, "publish_event_ids"> & {
+export type SourceCreate = Omit<
+  Required<components["schemas"]["SourceCreate"]>,
+  "publish_event_ids" | "replaces_draft_source_id"
+> & {
   publish_event_ids?: string[];
+  replaces_draft_source_id?: string | null;
 };
 type StandaloneSourceCreate = components["schemas"]["StandaloneSourceCreate"];
 type StandaloneSourceUpdate = components["schemas"]["StandaloneSourceUpdate"];
@@ -198,6 +202,8 @@ export interface SourceDraft {
   id: string | null;
   /** Existing visible source id to attach on write (`source_id`). */
   sourceId?: string | null;
+  /** Owner-owned v0 draft source id on this event that this citation replaces on save. */
+  replacesDraftSourceId?: string | null;
   /** The source this one is a duplicate of, made in this form (`duplicatedDraft`). */
   duplicatedFromSourceId?: string | null;
   /** The owner of the source this one is a duplicate of, shown as a header pill. */
@@ -417,6 +423,7 @@ export function duplicatedDraft(draft: SourceDraft, duplicate: StandaloneSourceD
     key: draft.key,
     duplicatedFromSourceId: duplicate.duplicated_from_source_id,
     duplicatedFromUsername: draft.stored?.owner?.username ?? null,
+    ...(draft.replacesDraftSourceId ? { replacesDraftSourceId: draft.replacesDraftSourceId } : {}),
   };
 }
 
@@ -430,6 +437,29 @@ export function currentVersionDraft(
   return {
     ...sourceDraftFromExisting(current, draft.role, currentUsername),
     key: draft.key,
+    ...(draft.replacesDraftSourceId ? { replacesDraftSourceId: draft.replacesDraftSourceId } : {}),
+  };
+}
+
+/** An editable draft swapped for a matched public source, keeping its key and role. When replacing
+ *  an owner-owned v0 draft source on an event, records its id so saving removes the unused v0 row. */
+export function citedMatchDraft(
+  draft: SourceDraft,
+  detail: StandaloneSourceDetail,
+  currentUsername?: string | null,
+): SourceDraft {
+  const replacedDraftId =
+    draft.replacesDraftSourceId ??
+    (draft.id &&
+    draft.stored?.is_draft &&
+    draft.stored.head_id === null &&
+    !isForeignSource(draft.stored, currentUsername ?? null)
+      ? draft.id
+      : null);
+  return {
+    ...sourceDraftFromExisting(detail, draft.role, currentUsername),
+    key: draft.key,
+    ...(replacedDraftId ? { replacesDraftSourceId: replacedDraftId } : {}),
   };
 }
 
@@ -596,6 +626,9 @@ export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
   return {
     id: sourceId ? null : draft.id,
     source_id: sourceId,
+    ...(sourceId && draft.replacesDraftSourceId
+      ? { replaces_draft_source_id: draft.replacesDraftSourceId }
+      : {}),
     title: draft.title.trim(),
     role: draft.role,
     capture_device: draft.captureDevice,
@@ -889,6 +922,7 @@ export function standaloneCreatePayload(draft: SourceDraft): StandaloneSourceCre
     role: _role,
     media_id: _mediaId,
     publish_event_ids: _publishEventIds,
+    replaces_draft_source_id: _replacesDraftSourceId,
     ...rest
   } = sourceCreatePayload(draft);
   return rest;
@@ -904,6 +938,7 @@ export function standaloneUpdatePayload(
     role: _role,
     media_id: _mediaId,
     publish_event_ids: _publishEventIds,
+    replaces_draft_source_id: _replacesDraftSourceId,
     upload_id,
     ...rest
   } = sourceCreatePayload(draft);

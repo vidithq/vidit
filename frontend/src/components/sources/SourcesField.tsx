@@ -158,7 +158,9 @@ export function SourcesField({
   };
 
   const attachedIds = sources.flatMap((d) =>
-    [d.id, d.sourceId, d.duplicatedFromSourceId].filter((v): v is string => Boolean(v)),
+    [d.id, d.sourceId, d.duplicatedFromSourceId, d.replacesDraftSourceId].filter(
+      (v): v is string => Boolean(v),
+    ),
   );
 
   const remove = (index: number) => {
@@ -234,10 +236,10 @@ export function SourcesField({
             <RemoveSource index={index} onRemove={() => remove(index)} />
           </>
         );
+        const swap = (next: (d: SourceDraft) => SourceDraft) =>
+          setSources((prev) => prev.map((d) => (d.key === draft.key ? next(d) : d)));
         const readOnly = readOnlySource(draft, resolvedUsername);
         if (readOnly) {
-          const swap = (next: (d: SourceDraft) => SourceDraft) =>
-            setSources((prev) => prev.map((d) => (d.key === draft.key ? next(d) : d)));
           return (
             <ReadOnlySource
               key={draft.key}

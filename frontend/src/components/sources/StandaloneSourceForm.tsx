@@ -2,9 +2,8 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { TriangleAlert } from "lucide-react";
 
-import { caseItem, eventItem, sourceItem } from "@/components/items";
+import { caseItem, eventItem } from "@/components/items";
 import {
   PublishActions,
   PUBLISHING_LABEL,
@@ -14,6 +13,11 @@ import { TitleField } from "@/components/records/TitleField";
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
 import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
 import { SourceEditor } from "@/components/sources/SourceEditor";
+import {
+  SourceProbeMatches,
+  sourceProbeHeading,
+  useSourceProbe,
+} from "@/components/sources/SourceProbeMatches";
 import { sourcesBlockWrite, sourceDraftUpdaters } from "@/components/sources/SourcesField";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -23,20 +27,16 @@ import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer
 import { Item } from "@/components/ui/Item";
 import { PageShell } from "@/components/ui/PageShell";
 import { RemoveButton } from "@/components/ui/RemoveButton";
-import { WARNING_CALLOUT } from "@/components/ui/styles";
+import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
-import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
-import { cn } from "@/lib/cn";
 import { profileHref, sourceHref, submitHref } from "@/lib/routes";
 import {
   capturePositionInvalid,
   createStandaloneSource,
   deleteStandaloneSource,
-  draftUrls,
   newSourceDraft,
-  probeStandaloneSource,
   SOURCE_TITLE_MAX_LEN,
   sourceContentChanged,
   sourceDraftFromStandalone,
@@ -46,22 +46,9 @@ import {
   standaloneUpdatePayload,
   updateStandaloneSource,
   type SourceDraft,
-  type SourceMatch,
   type StandaloneSourceDetail,
 } from "@/lib/sources";
 import type { Tag } from "@/types";
-
-const PROBE_DEBOUNCE_MS = 450;
-
-
-function isProbeableUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.hostname);
-  } catch {
-    return false;
-  }
-}
 
 export function StandaloneSourceForm({
   mode,
@@ -72,6 +59,8 @@ export function StandaloneSourceForm({
 }) {
   const router = useRouter();
   const formId = useId();
+  const auth = useOptionalAuth();
+  const currentUsername = auth?.user?.username ?? initial?.owner.username ?? null;
 
   const [drafts, setDrafts] = useState<SourceDraft[]>(() => [
     initial ? sourceDraftFromStandalone(initial) : { ...newSourceDraft(), role: null },
@@ -100,50 +89,11 @@ export function StandaloneSourceForm({
   const [attempt, setAttempt] = useState(0);
   const missing = sourceFloor([draft]).missingLink ? [{ label: "A link or file" }] : [];
 
-  const probeUrls = useMemo(() => draftUrls(draft).filter(isProbeableUrl), [draft]);
-  const stagedUploadId = draft.file?.state === "staged" ? draft.file.upload.id : null;
-
-  const probeKey = useMemo(() => {
-    if (mode !== "create") return null;
-    if (probeUrls.length === 0 && !stagedUploadId) return null;
-    return JSON.stringify({
-      urls: probeUrls,
-      upload_id: stagedUploadId,
-    });
-  }, [mode, probeUrls, stagedUploadId]);
-
-  const [probeResult, setProbeResult] = useState<{
-    key: string | null;
-    matches: SourceMatch[];
-  }>({ key: null, matches: [] });
-
-  useDebouncedEffect(
-    () => {
-      if (!probeKey) return;
-      const controller = new AbortController();
-      probeStandaloneSource(
-        {
-          urls: probeUrls,
-          upload_id: stagedUploadId,
-        },
-        controller.signal,
-      )
-        .then((res) => {
-          if (controller.signal.aborted) return;
-          setProbeResult({ key: probeKey, matches: res.matches ?? [] });
-        })
-        .catch(() => {});
-      return () => controller.abort();
-    },
-    [probeKey],
-    PROBE_DEBOUNCE_MS,
-  );
-
-  const duplicateMatches =
-    mode === "create" && probeResult.key === probeKey ? probeResult.matches : [];
+  const isDraft = mode === "edit" && Boolean(initial?.is_draft);
+  const duplicateMatches = useSourceProbe({ enabled: mode === "create" || isDraft, draft });
 
   const [publishing, setPublishing] = useState(false);
-  const [confirmingDraftPublish, setConfirmingDraftPublish] = useState(false);
+  const [confirmingPublish, setConfirmingPublish] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [note, setNote] = useState("");
 
@@ -162,7 +112,7 @@ export function StandaloneSourceForm({
       fallback: mode === "edit" ? "Failed to publish the changes." : "Failed to publish the source.",
       onError: sourceWriteError,
       onSuccess: (saved) => {
-        setConfirmingDraftPublish(false);
+        setConfirmingPublish(false);
         router.push(sourceHref(saved.id));
       },
     },
@@ -177,7 +127,6 @@ export function StandaloneSourceForm({
   const changed = mode === "edit" && initial !== undefined && sourceContentChanged(initial, draft);
   const asksEvents = changed && initial!.citing_events.length > 0;
   const busy = save.loading || remove.loading;
-  const isDraft = mode === "edit" && Boolean(initial?.is_draft);
   const ownerId = initial?.owner.id ?? null;
   const ownerBlockingEvents = useMemo(
     () =>
@@ -269,9 +218,9 @@ export function StandaloneSourceForm({
       setPublishing(true);
       return false;
     }
-    if (showDraftImpact) {
+    if (showDraftImpact || duplicateMatches.length > 0) {
       save.reset();
-      setConfirmingDraftPublish(true);
+      setConfirmingPublish(true);
       return false;
     }
     return true;
@@ -370,7 +319,7 @@ export function StandaloneSourceForm({
 
   const pageTitle = mode === "edit" ? "Edit source" : "New source";
   const writeError =
-    (confirmingDraftPublish ? null : save.error) ?? (confirmingDelete ? null : remove.error);
+    (confirmingPublish ? null : save.error) ?? (confirmingDelete ? null : remove.error);
 
   return (
     <>
@@ -409,40 +358,6 @@ export function StandaloneSourceForm({
           {writeError && <ErrorNotice error={writeError} />}
           {validationError && <FieldError alert>{validationError}</FieldError>}
           <IncompleteFormAnnouncer attempt={attempt} missing={attempt > 0 ? missing.map((m) => m.label) : []} />
-
-          {duplicateMatches.length > 0 && (
-            <section
-              role="status"
-              aria-live="polite"
-              className={cn("space-y-3 rounded-md p-4 text-sm", WARNING_CALLOUT)}
-            >
-              <header className="flex items-start gap-2 text-amber-200">
-                <TriangleAlert size={16} className="mt-0.5 shrink-0" />
-                <div className="space-y-1">
-                  <h2 className="text-sm font-medium">
-                    {duplicateMatches.length === 1
-                      ? "You already have 1 matching source"
-                      : `You already have ${duplicateMatches.length} matching sources`}
-                  </h2>
-                  <p className="text-xs text-amber-200/80">
-                    Check before publishing. Publishing is not blocked.
-                  </p>
-                </div>
-              </header>
-              <ul className="space-y-1">
-                {duplicateMatches.map((match) => (
-                  <li key={match.id}>
-                    <Item
-                      variant="compact"
-                      {...sourceItem(match)}
-                      extra={[match.match_reason]}
-                      newTab
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
 
           <SourceEditor
             draft={draft}
@@ -506,35 +421,74 @@ export function StandaloneSourceForm({
                 )}
               </div>
             )}
+            {duplicateMatches.length > 0 && (
+              <div className="space-y-2 border-t border-neutral-800 pt-3">
+                <p className="text-xs font-medium text-neutral-300">
+                  {sourceProbeHeading(duplicateMatches, currentUsername)}
+                </p>
+                <SourceProbeMatches matches={duplicateMatches} currentUsername={currentUsername} />
+              </div>
+            )}
           </PublishCitingEventsDialog>
         )}
-        {confirmingDraftPublish && initial && (
+        {confirmingPublish && (showDraftImpact || duplicateMatches.length > 0) && (
           <ConfirmDialog
-            title="Publish this draft source?"
-            confirmLabel="Publish source"
+            title={
+              showDraftImpact
+                ? "Publish this draft source?"
+                : sourceProbeHeading(duplicateMatches, currentUsername)
+            }
+            confirmLabel={duplicateMatches.length > 0 ? "Publish anyway" : "Publish source"}
             confirmAction="publish"
             busyLabel={PUBLISHING_LABEL}
             busy={save.loading}
             error={save.error}
+            className={
+              duplicateMatches.length > 0 ? "w-[min(32rem,calc(100vw-3rem))]" : undefined
+            }
             onConfirm={() => void save.run()}
             onCancel={() => {
               save.reset();
-              setConfirmingDraftPublish(false);
+              setConfirmingPublish(false);
             }}
           >
-            <p>{draftImpactText}</p>
-            <ul className="space-y-1">
-              {draftImpactEvents.map((ev) => (
-                <li key={ev.id}>
-                  <Item variant="compact" {...eventItem(ev)} newTab />
-                </li>
+            {showDraftImpact && initial && (
+              <>
+                <p>{draftImpactText}</p>
+                <ul className="space-y-1">
+                  {draftImpactEvents.map((ev) => (
+                    <li key={ev.id}>
+                      <Item variant="compact" {...eventItem(ev)} newTab />
+                    </li>
+                  ))}
+                  {initial.cited_cases.map((c) => (
+                    <li key={c.id}>
+                      <Item variant="compact" {...caseItem(c)} newTab />
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {duplicateMatches.length > 0 &&
+              (showDraftImpact ? (
+                <div className="space-y-2 border-t border-neutral-800 pt-3">
+                  <p className="text-xs font-medium text-neutral-300">
+                    {sourceProbeHeading(duplicateMatches, currentUsername)}
+                  </p>
+                  <SourceProbeMatches
+                    matches={duplicateMatches}
+                    currentUsername={currentUsername}
+                  />
+                </div>
+              ) : (
+                <>
+                  <p>Review these matching sources before publishing.</p>
+                  <SourceProbeMatches
+                    matches={duplicateMatches}
+                    currentUsername={currentUsername}
+                  />
+                </>
               ))}
-              {initial.cited_cases.map((c) => (
-                <li key={c.id}>
-                  <Item variant="compact" {...caseItem(c)} newTab />
-                </li>
-              ))}
-            </ul>
           </ConfirmDialog>
         )}
         {confirmingDelete && initial && !initial.can_delete && (

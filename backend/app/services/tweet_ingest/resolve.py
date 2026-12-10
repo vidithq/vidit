@@ -42,7 +42,7 @@ COORDS_INVALID = "coords_invalid"
 POST_UNREADABLE: Final = "post_unreadable"
 THREAD_TRUNCATED = "thread_truncated"
 
-# The first three are raised by the engine, the last four by ``detection.persist_detections``.
+# The first three are raised by the engine, the last five by ``detection.persist_detections``.
 SOURCE_AMBIGUOUS = "source_ambiguous"
 SOURCE_MISSING = "source_missing"
 SEVERAL_COORDINATES = "several_coordinates"
@@ -50,6 +50,7 @@ SOURCE_FOOTAGE_MISSING = "source_footage_missing"
 SOURCE_FETCH_FAILED = "source_fetch_failed"
 SOURCE_DATE_UNKNOWN = "source_date_unknown"
 DUPLICATE_MEDIA = "duplicate_media"
+DUPLICATE_SOURCE = "duplicate_source"
 
 # The one sentence every surface shows per code; an unworded code fails ``test_engine_copy``.
 # Each sentence stays well under ``bot.REPLY_MAX_WEIGHTED_LEN`` so warnings fit beside the reply link.
@@ -61,6 +62,7 @@ WARNING_MESSAGES: dict[str, str] = {
     SOURCE_FETCH_FAILED: "Source unreachable, no footage stored. Add it at review",
     SOURCE_DATE_UNKNOWN: "The source's post date is missing. Add it at review",
     DUPLICATE_MEDIA: "This footage is already on Vidit. Possible duplicate",
+    DUPLICATE_SOURCE: "This source link is already on Vidit. Possible duplicate",
 }
 
 REFUSAL_MESSAGES: dict[str, str] = {

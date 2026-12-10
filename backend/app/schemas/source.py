@@ -109,11 +109,16 @@ class SourceCreate(BaseModel):
     # applied: each gets the current version and files an event version with the request's
     # ``note``, which is then required. Ignored unless this block edits an owned source.
     publish_event_ids: list[uuid.UUID] = Field(default_factory=list, max_length=LIST_PARSE_CEILING)
+    # Owner-owned ``v0`` draft source on this event that this citation replaces. Detached and
+    # deleted only when it stays at ``version_no == 0`` and nothing else cites it.
+    replaces_draft_source_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _one_file(self) -> "SourceCreate":
         if self.id is not None and self.source_id is not None:
             raise ValueError("Send id or source_id, not both")
+        if self.replaces_draft_source_id is not None and self.source_id is None:
+            raise ValueError("replaces_draft_source_id requires source_id")
         if self.upload_id is not None and self.media_id is not None:
             raise ValueError("A source carries one file: send upload_id or media_id, not both")
         return self
