@@ -124,7 +124,7 @@ function Section({ icon: Icon, title, dense, children }: SectionProps) {
   return (
     <Card as="section" dense={dense}>
       <div className="flex items-center gap-2.5">
-        <span className="size-7 rounded-md bg-neutral-800 border border-neutral-700 flex items-center justify-center text-orange-400 shrink-0">
+        <span className="size-7 rounded-md bg-neutral-800 border border-neutral-700 flex items-center justify-center text-neutral-400 shrink-0">
           <Icon size={14} />
         </span>
         <SectionEyebrow variant="heading" title={title} />

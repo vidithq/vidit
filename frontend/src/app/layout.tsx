@@ -1,14 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { Montserrat } from "next/font/google";
+import { IBM_Plex_Mono, Montserrat } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 import Sidebar from "@/components/Sidebar";
 import BetaBanner from "@/components/BetaBanner";
 import SessionEndedNotice from "@/components/SessionEndedNotice";
 
-const montserrat =Montserrat({
+const montserrat = Montserrat({
   subsets: ["latin", "cyrillic"],
   variable: "--font-montserrat",
+});
+
+const ibmPlexMono = IBM_Plex_Mono({
+  subsets: ["latin", "cyrillic"],
+  weight: ["400", "500"],
+  variable: "--font-ibm-plex-mono",
 });
 
 export const metadata: Metadata = {
@@ -47,7 +53,7 @@ export default function RootLayout({
         />
       </head>
       <body
-        className={`${montserrat.variable} font-sans bg-neutral-950 text-neutral-100 min-h-dvh`}
+        className={`${montserrat.variable} ${ibmPlexMono.variable} font-sans bg-neutral-950 text-neutral-100 min-h-dvh`}
       >
         <Providers>
           <Sidebar />

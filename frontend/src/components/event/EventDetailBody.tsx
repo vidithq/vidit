@@ -12,7 +12,11 @@ import { RECORD_SECTIONS, type RecordSlot } from "@/components/records/SectionHe
 import { eventHref } from "@/lib/routes";
 import { OriginBadge } from "@/components/event/OriginBadge";
 import { StatusBadge } from "@/components/event/StatusBadge";
-import { SourceBlocks, sourceVersionPills } from "@/components/sources/SourceBlock";
+import {
+  SourceBlocks,
+  sourceVersionPills,
+  type SourceBlockExtras,
+} from "@/components/sources/SourceBlock";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Card } from "@/components/ui/Card";
 import { DetailCard, DetailPills, DetailRow } from "@/components/ui/DetailRow";
@@ -23,7 +27,10 @@ import type { MapPanelContent } from "@/components/map/MapSidePanel";
 const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
 
 /** The Location slot of the event and version pages, or null when no coordinates are set. */
-export function eventLocation(geo: EventDetail): RecordSlot | null {
+export function eventLocation(
+  geo: EventDetail,
+  options?: { pinPreview?: boolean; zoom?: number },
+): RecordSlot | null {
   const coords = geo.coords;
   if (!coords) return null;
   return {
@@ -35,6 +42,8 @@ export function eventLocation(geo: EventDetail): RecordSlot | null {
             point={coords}
             id={geo.id}
             detected={geo.status === "draft"}
+            pinPreview={options?.pinPreview}
+            zoom={options?.zoom}
           />
         }
       />
@@ -62,13 +71,22 @@ export function eventPanelContent(geo: EventDetail): MapPanelContent {
  * then the Details card, in the side column. One home for the field set, so the panel and the
  * pages can't drift.
  */
-export function eventPageSlots(geo: EventDetail, location?: RecordSlot | null): EventLayoutSlots {
+export function eventPageSlots(
+  geo: EventDetail,
+  location?: RecordSlot | null,
+  options?: {
+    sourceExtras?: (source: EventDetail["sources"][number]) => SourceBlockExtras;
+  },
+): EventLayoutSlots {
   return {
     sources: (
       <SourceBlocks
         sources={geo.sources}
         alt={geo.title}
-        extras={(source) => ({ actions: sourceVersionPills(source) })}
+        extras={(source) => ({
+          actions: sourceVersionPills(source),
+          ...options?.sourceExtras?.(source),
+        })}
       />
     ),
     proof: { content: <ProofBlock geo={geo} compact={false} /> },

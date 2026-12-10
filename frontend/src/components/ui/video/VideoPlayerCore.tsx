@@ -28,6 +28,8 @@ export interface VideoPlayerProps {
   source: DownloadSource;
   /** Accessible name for the player. */
   title?: string;
+  /** Optional poster image URL shown before playback starts. */
+  poster?: string;
   /** Tighter type on the failure notice. */
   compact?: boolean;
   className?: string;
@@ -71,6 +73,7 @@ export default function VideoPlayerCore({
   src,
   source,
   title,
+  poster,
   compact = false,
   className,
   onExpand,
@@ -99,7 +102,8 @@ export default function VideoPlayerCore({
     >
       <video
         slot="media"
-        src={posterFrameUrl(src)}
+        src={poster ? src : posterFrameUrl(src)}
+        poster={poster}
         aria-label={title}
         playsInline
         preload="metadata"

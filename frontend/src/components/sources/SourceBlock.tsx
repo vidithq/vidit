@@ -61,6 +61,7 @@ export function SourceBlock({
   hideHeader = false,
   hideExport = false,
   linkToSource = true,
+  poster,
   roleControl,
   className,
   children,
@@ -86,6 +87,8 @@ export function SourceBlock({
   hideExport?: boolean;
   /** Links persisted sources to `/sources/[id]` unless disabled or overridden by `href`. */
   linkToSource?: boolean;
+  /** Optional poster image URL for video tiles. */
+  poster?: string;
   /** Sets the role in place of reading it, in a form that cites the source as it stands. */
   roleControl?: ReactNode;
   className?: string;
@@ -110,6 +113,7 @@ export function SourceBlock({
         compact={compact}
         isGraphic={source.is_graphic}
         grow={wide}
+        poster={poster}
       />
     );
   const file =
@@ -351,7 +355,7 @@ function CapturedRow({ source, compact }: { source: Source; compact: boolean }) 
 /** What a caller adds to one block of `SourceBlocks`: a site source's name, rows and map control. */
 export type SourceBlockExtras = Pick<
   Parameters<typeof SourceBlock>[0],
-  "name" | "href" | "linkToSource" | "actions" | "className" | "children"
+  "name" | "href" | "linkToSource" | "hideExport" | "poster" | "actions" | "className" | "children"
 >;
 
 /**

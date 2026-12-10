@@ -50,6 +50,7 @@ export function MediaGallery({
   compact = false,
   isGraphic = false,
   grow = false,
+  poster,
 }: {
   media: Media | null;
   /** Alt text for image media (the entity title). */
@@ -57,6 +58,8 @@ export function MediaGallery({
   compact?: boolean;
   isGraphic?: boolean;
   grow?: boolean;
+  /** Optional poster image URL for video tiles. */
+  poster?: string;
 }) {
   const itemHeight = compact ? "h-40" : grow ? "aspect-video" : "h-48";
   const [viewing, setViewing] = useState(false);
@@ -122,6 +125,7 @@ export function MediaGallery({
           src={m.storage_url}
           source={m}
           title={alt}
+          poster={poster}
           compact={compact}
           onExpand={() => setViewing(true)}
           onAspectRatio={grow && !compact ? setClip : undefined}

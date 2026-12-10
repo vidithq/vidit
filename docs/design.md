@@ -97,7 +97,7 @@ Orange is the default accent; Settings offers blue, emerald, violet, and rose by
 | Token | Usage |
 |------|-------|
 | `orange-400` | Interactive text: inline links, button labels, tappable-card hover, status pills |
-| `orange-500` | Tinted fills and borders (`bg-orange-500/10`, `/15`, `/20`) and solid map points or state dots |
+| `orange-500` | Tinted fills and borders (`bg-orange-500/10`, `/15`, `/20`), solid map points, and state dots |
 
 ### Map points
 
@@ -144,7 +144,7 @@ Carve-outs: navigation chrome stays neutral grey, destructive actions go red, `?
 
 ## Typography
 
-- **Font:** Montserrat (`--font-sans`), `system-ui` fallback.
+- **Fonts:** Montserrat (`--font-sans`, `system-ui` fallback) for interface copy and headings; IBM Plex Mono (`--font-mono`, monospace fallback) for coordinates, hashes, identifiers, and technical metadata.
 - **Sizes:** page `h1` `text-xl`; section titles up to `text-lg`; body `text-sm`; labels/meta `text-xs`; micro `text-[11px]`.
 - **Weights:** `font-medium` for titles, `font-normal` elsewhere.
 
@@ -273,6 +273,7 @@ Each UI job has one primitive. Use it everywhere; lint fails on raw HTML control
 | `<Avatar>` | User or organization picture | `Avatar.tsx` |
 | `<AvatarStack>` | Overlapping pictures | `AvatarStack.tsx` |
 | `<AuthorByline>` | Author line | `AuthorByline.tsx` |
+| `<BrandMark>` | Vidit brand mark (`accent` or `monochrome`) | `BrandMark.tsx` |
 | `XGlyph`, `GitHubGlyph`, `DiscordGlyph`, `AzimutGlyph` | Brand marks (X, GitHub, Discord, Azimut) | `BrandGlyphs.tsx` |
 | `<FileManager>` | Upload one file | `FileManager.tsx` |
 | `<MediaGallery>` | Media grid with lightbox | `MediaGallery.tsx` |
@@ -585,7 +586,7 @@ Every email uses [`email_layout.py`](../backend/app/services/email_layout.py) wi
 
 ### Buttons
 
-[`<Button>`](../frontend/src/components/ui/Button.tsx) uses accent paint for clickable controls, grey when disabled, and filled red only on the armed step of `<ConfirmButton>`.
+[`<Button>`](../frontend/src/components/ui/Button.tsx) uses tinted accent paint for clickable controls (`primary` filled tint, `secondary` outline, `ghost` text), grey when disabled, and filled red only on the armed step of `<ConfirmButton>`.
 
 #### Destructive actions
 

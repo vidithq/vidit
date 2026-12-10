@@ -76,10 +76,13 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_BUILD_VERSION: buildVersion,
   },
-  // The share cards read the Montserrat .ttf at module load through `process.cwd()`. This entry
-  // keeps the font in their function bundles, without which every dynamic card 500s with ENOENT.
+  // The share cards read the Montserrat .ttf files at module load through `process.cwd()`. This entry
+  // keeps the fonts in their function bundles, without which every dynamic card 500s with ENOENT.
   outputFileTracingIncludes: {
-    "**/{opengraph,twitter}-image*": ["./src/app/Montserrat-700.ttf"],
+    "**/{opengraph,twitter}-image*": [
+      "./src/app/Montserrat-700.ttf",
+      "./src/app/Montserrat-500.ttf",
+    ],
   },
   // `/icon/android-192` is the email header image (backend `email_layout._LOGO_PATH`), in
   // emails already sent too; change both.
