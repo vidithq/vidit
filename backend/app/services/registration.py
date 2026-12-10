@@ -38,7 +38,7 @@ from app.services.security import (
     maybe_promote_admin,
     mint_token,
 )
-from app.services.users import x_handle_holder
+from app.services.users import is_x_handle_taken
 
 logger = logging.getLogger(__name__)
 
@@ -318,7 +318,7 @@ def confirm_pending_registration(db: Session, raw_token: str) -> User:
         # Copy the invite's X handle (bot-attribution link). Fail-soft if the
         # handle was taken since mint: registration still succeeds and the
         # admin user PATCH repairs it.
-        if x_handle_holder(db, invite.x_handle) is not None:
+        if is_x_handle_taken(db, invite.x_handle):
             logger.warning(
                 "Invite %s bound x_handle %s but another account already carries it; "
                 "account %s created without the link",

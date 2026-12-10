@@ -101,7 +101,7 @@ const filtersSearch = (filters: FilterState): boolean =>
 
 /** The hits with the profile the query names exactly moved to the front, so it leads its kind. */
 function leadWithNamed(q: string, hits: SearchHit[]): SearchHit[] {
-  const named = exactProfile(q, hits)?.hit;
+  const named = exactProfile(q, hits);
   return named ? [named, ...hits.filter((hit) => hit !== named)] : hits;
 }
 

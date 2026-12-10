@@ -20,7 +20,7 @@ import { WithheldBanner } from "@/components/WithheldBanner";
 import { GeolocatorInviteCard } from "@/components/event/GeolocatorCredit";
 import type { EventShellActions } from "@/components/event/EventShell";
 import { useEventApprovals } from "@/components/event/EventApprovals";
-import { InviteAnswerButtons } from "@/components/records/InviteAnswerButtons";
+import { InviteAnswerButtons } from "./InviteAnswerButtons";
 import { VersionSelector } from "@/components/records/VersionSelector";
 import { useReportContent } from "@/components/report/useReportContent";
 import { useEventSites } from "@/components/sites/useEventSites";

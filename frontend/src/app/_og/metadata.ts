@@ -112,19 +112,17 @@ export function articleMetadata(
  * bio, and the large-image card the segment's `opengraph-image` renders.
  */
 export function portfolioMetadata({
-  name,
   summary,
   bio,
   url,
   username,
 }: {
-  name: string;
   summary: string;
   bio?: string | null;
   url: string;
   username: string;
 }): Metadata {
-  const title = `${ogTruncate(name, 40)} on Vidit`;
+  const title = `${ogTruncate(username, 40)} on Vidit`;
   const description = ogTruncate(bio ? `${summary} ${bio}` : summary, DESCRIPTION_MAX);
   return {
     title,

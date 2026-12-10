@@ -1,6 +1,5 @@
 import type { Conflict, EventStatus, Media, Tag } from "@/types";
 import type { ActiveFilter } from "./ActiveFilterPills";
-import { accountName } from "@/lib/accounts";
 import { SOURCE_STATUSES } from "@/lib/api-constants";
 import { EVENT_STATUS_META } from "@/lib/eventMeta";
 import { formatDate } from "@/lib/format";
@@ -117,14 +116,9 @@ export function dimensionPills(
       ? [{ key, label: name, onRemove: () => onPatch({ [control.field]: false }) }]
       : [];
   }
-  if (control.field === "author") {
-    const author = state.author.trim();
-    return author
-      ? [{ key, filter: name, label: author, onRemove: () => onPatch({ author: "" }) }]
-      : [];
-  }
-  return state.approvedBy
-    ? [{ key, filter: name, label: accountName(state.approvedBy), onRemove: () => onPatch({ approvedBy: null }) }]
+  const value = state[control.field].trim();
+  return value
+    ? [{ key, filter: name, label: value, onRemove: () => onPatch({ [control.field]: "" }) }]
     : [];
 }
 

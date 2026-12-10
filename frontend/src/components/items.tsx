@@ -10,7 +10,7 @@ import {
   formatAssistDuration,
   type AssistRunListItem,
 } from "@/lib/assist";
-import { accountName, type Account } from "@/lib/accounts";
+import type { AnalystRef } from "@/lib/search";
 import {
   caseHref,
   caseSpanLabel,
@@ -190,13 +190,12 @@ export function searchHitItem(hit: SearchHit): ItemData {
 }
 
 /** An analyst a picker offers: the picture and the username. */
-export function accountItem(account: Account): ItemData {
-  const name = accountName(account);
+export function analystItem(analyst: AnalystRef): ItemData {
   return {
-    kind: account.kind,
-    title: name,
+    kind: "analyst",
+    title: analyst.username,
     media: {
-      avatar: { src: account.avatar_url, name },
+      avatar: { src: analyst.avatar_url, name: analyst.username },
     },
     extra: [],
   };

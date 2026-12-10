@@ -29,7 +29,7 @@ describe("filter labels", () => {
       state({
         show: ["draft"],
         following: true,
-        approvedBy: { kind: "analyst", username: "bo" },
+        approvedBy: "bo",
         eventFrom: "2024-01-01",
       }),
       NO_VOCABULARY,

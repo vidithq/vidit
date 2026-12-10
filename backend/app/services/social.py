@@ -11,8 +11,7 @@ from app.errors import CodedError
 from app.models.event import Event, feed_at
 from app.models.follow import Follow
 from app.models.user import User
-from app.schemas.profile import UserProfile
-from app.schemas.user import ExternalLinksRead
+from app.schemas.user import ExternalLinksRead, UserProfile
 from app.services import notifications
 from app.services.event_filters import (
     EventFilters,

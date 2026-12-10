@@ -147,7 +147,7 @@ export function ApprovalStamps({
  * opens a confirmation step naming the version before anything is sent. A stale version offers
  * **Reload**.
  */
-export function ApproveButtons({
+export function ApproveButton({
   event,
   approvals,
   onApproved,

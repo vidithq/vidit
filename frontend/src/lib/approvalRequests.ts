@@ -20,15 +20,10 @@ const AUDIENCE_LABELS: Record<ApprovalRequestAudience, string> = {
   nobody: "Nobody",
 };
 
-function audienceOptions(labels: Record<ApprovalRequestAudience, string>) {
-  return (Object.keys(labels) as ApprovalRequestAudience[]).map((value) => ({
-    value,
-    label: labels[value],
-  }));
-}
-
 /** The Settings choices for who may send the reader an approval request. */
-export const APPROVAL_REQUEST_AUDIENCE_OPTIONS = audienceOptions(AUDIENCE_LABELS);
+export const APPROVAL_REQUEST_AUDIENCE_OPTIONS = (
+  Object.keys(AUDIENCE_LABELS) as ApprovalRequestAudience[]
+).map((value) => ({ value, label: AUDIENCE_LABELS[value] }));
 
 /** Open requests on an event: every one for its geolocators, the reader's own otherwise. */
 export function approvalRequestsPath(eventId: string): string {

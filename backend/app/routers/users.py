@@ -3,12 +3,12 @@ import uuid
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, CurrentUser, Cursor, OptionalUser
 from app.models.user import User
 from app.ratelimit import authenticated_read_quota, limiter
 from app.routers._pagination import paged
-from app.routers._uploads import read_avatar_bytes
 from app.schemas.case import CaseRead
 from app.schemas.invite_code import (
     SponsoredInviteCodeCreate,
@@ -16,9 +16,8 @@ from app.schemas.invite_code import (
     SponsoredInviteCodeRead,
 )
 from app.schemas.preferences import UserPreferencesRead, UserPreferencesUpdate
-from app.schemas.profile import UserProfile
 from app.schemas.source_api import SourceListItem
-from app.schemas.user import AuthorRef, UserRead, UserStatsRead, UserUpdate
+from app.schemas.user import AuthorRef, UserProfile, UserRead, UserStatsRead, UserUpdate
 from app.services import cases as cases_service
 from app.services import preferences as preferences_service
 from app.services import social, sponsored_invites, user_stats
@@ -58,8 +57,11 @@ def set_my_avatar(
     request: Request, db: DB, current_user: CurrentUser, file: UploadFile = File(...)
 ) -> User:
     """Replace your profile picture with an uploaded image."""
-    data, content_type = read_avatar_bytes(file)
-    return users_service.set_avatar(db, owner=current_user, data=data, content_type=content_type)
+    file.file.seek(0)
+    data = file.file.read(settings.max_image_size + 1)
+    return users_service.set_avatar(
+        db, owner=current_user, data=data, content_type=file.content_type
+    )
 
 
 @router.delete("/me/avatar", response_model=UserRead)

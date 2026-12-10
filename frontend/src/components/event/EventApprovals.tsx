@@ -14,7 +14,7 @@ import { Popover } from "@/components/ui/Popover";
 import { ACCENT_SURFACE } from "@/components/ui/styles";
 import {
   ApprovalStamps,
-  ApproveButtons,
+  ApproveButton,
   YourOutdatedApproval,
 } from "@/components/event/Approvals";
 import {
@@ -85,7 +85,7 @@ export function useEventApprovals(
 
   const answer = approvals.data && (mayApprove || incoming.mine.length > 0) && (
     <>
-      <ApproveButtons
+      <ApproveButton
         event={event}
         approvals={approvals.data}
         onApproved={() => {

@@ -62,15 +62,12 @@ function Avatar({ src, name }: { src: string | null; name: string }) {
 }
 
 export function PortfolioCard({
-  badge,
   caption,
   avatar,
   name,
   bio,
   stats,
 }: {
-  /** The kind in the corner: `Analyst`. */
-  badge: string;
   caption?: string;
   /** A data URI from `ogImageDataUri`, or null for the monogram. */
   avatar: string | null;
@@ -79,7 +76,7 @@ export function PortfolioCard({
   stats: PortfolioStat[];
 }) {
   return (
-    <OgCard badge={<OgBadge label={badge} />} caption={caption}>
+    <OgCard badge={<OgBadge label="Analyst" />} caption={caption}>
       <div
         style={{
           display: "flex",

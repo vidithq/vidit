@@ -2,13 +2,13 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SEARCH_DEBOUNCE_MS } from "@/components/ui/ItemSearch";
-import { accountKey, analystAccount, type Account } from "@/lib/accounts";
-import { accountItem } from "@/components/items";
+import type { AnalystRef } from "@/lib/search";
+import { analystItem } from "@/components/items";
 import { ItemSearch } from "./ItemSearch";
 
-const ANA: Account = { kind: "analyst", username: "ana" };
-const BO: Account = { kind: "analyst", username: "bo" };
-const CY: Account = { kind: "analyst", username: "cy" };
+const ANA: AnalystRef = { username: "ana" };
+const BO: AnalystRef = { username: "bo" };
+const CY: AnalystRef = { username: "cy" };
 
 const field = () => screen.getByRole("combobox");
 // The decorative avatar's initial leads each row's text.
@@ -16,7 +16,7 @@ const optionNames = () =>
   screen.queryAllByRole("option").map((o) => o.textContent?.replace(/^[A-Z]/, ""));
 const settle = () => act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
 
-const accounts = { toItem: accountItem, rowKey: accountKey, "aria-label": "Account" };
+const accounts = { toItem: analystItem, rowKey: (a: AnalystRef) => a.username, "aria-label": "Account" };
 
 beforeEach(() => vi.useFakeTimers());
 
@@ -54,10 +54,10 @@ describe("<ItemSearch>", () => {
   });
 
   it("drops the answer to a query the text has left", async () => {
-    let answer!: (rows: Account[]) => void;
+    let answer!: (rows: AnalystRef[]) => void;
     const search = vi
       .fn()
-      .mockImplementationOnce(() => new Promise<Account[]>((resolve) => (answer = resolve)))
+      .mockImplementationOnce(() => new Promise<AnalystRef[]>((resolve) => (answer = resolve)))
       .mockResolvedValue([BO]);
     render(<ItemSearch {...accounts} search={search} onPick={vi.fn()} emptyText="Nobody." />);
 
@@ -128,14 +128,14 @@ describe("<ItemSearch>", () => {
       <ItemSearch
         {...accounts}
         options={[]}
-        pasteId={(text) => (text.startsWith("@") ? analystAccount({ username: text.slice(1) }) : null)}
+        pasteId={(text) => (text.startsWith("@") ? { username: text.slice(1) } : null)}
         onPick={onPick}
         onSubmitText={onSubmitText}
         emptyText="Nobody."
       />,
     );
     fireEvent.change(field(), { target: { value: "@cy" } });
-    expect(onPick).toHaveBeenCalledWith(analystAccount({ username: "cy" }));
+    expect(onPick).toHaveBeenCalledWith({ username: "cy" });
     expect(field()).toHaveValue("");
 
     fireEvent.change(field(), { target: { value: "zed" } });

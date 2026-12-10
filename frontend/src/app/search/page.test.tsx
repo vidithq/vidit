@@ -662,7 +662,7 @@ describe("the approval filters on the search page", () => {
       expect(searchSections).toHaveBeenCalledWith(
         expect.objectContaining({
           approved: true,
-          approvedBy: { kind: "analyst", username: "kakhovka_watch" },
+          approvedBy: "kakhovka_watch",
         }),
       ),
     );

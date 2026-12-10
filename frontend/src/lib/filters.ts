@@ -1,5 +1,4 @@
 import type { DayCount, EventStatus, SearchHitType } from "@/types";
-import type { Account } from "./accounts";
 import { EVENT_STATUSES } from "./api-constants";
 import type { Concept } from "./fieldHelp";
 
@@ -33,7 +32,7 @@ export interface FilterState {
   following: boolean;
   author: string;
   approved: boolean;
-  approvedBy: Account | null;
+  approvedBy: string;
   eventFrom: string;
   eventTo: string;
   addedFrom: string;
@@ -51,7 +50,7 @@ export const EMPTY_FILTERS: FilterState = {
   following: false,
   author: "",
   approved: false,
-  approvedBy: null,
+  approvedBy: "",
   eventFrom: "",
   eventTo: "",
   addedFrom: "",
@@ -308,8 +307,7 @@ export function scopeState(surface: Surface, state: FilterState): FilterState {
     const { control } = DIMENSIONS[key];
     if (control.kind === "options") next[control.field] = [];
     else if (control.kind === "switch") next[control.field] = EMPTY_FILTERS[control.field];
-    else if (control.field === "author") next.author = "";
-    else next.approvedBy = null;
+    else next[control.field] = "";
   }
   if (!datesOffered(surface, state.show)) {
     Object.assign(next, { eventFrom: "", eventTo: "", addedFrom: "", addedTo: "" });
@@ -336,7 +334,7 @@ function dimensionActive(key: DimensionKey, state: FilterState): boolean {
   const { control } = DIMENSIONS[key];
   if (control.kind === "options") return state[control.field].length > 0;
   if (control.kind === "switch") return state[control.field];
-  return control.field === "author" ? state.author.trim() !== "" : state.approvedBy !== null;
+  return state[control.field].trim() !== "";
 }
 
 /** Whether a date window is closed at either edge. */
