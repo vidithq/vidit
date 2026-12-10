@@ -89,6 +89,7 @@ const SPECIMEN_EVENT: EventDetail = {
       owner: SPECIMEN_OWNER,
       tags: [],
       version_no: 1,
+      is_draft: false,
       head_id: null,
       current_version_no: null,
       warnings: [],
