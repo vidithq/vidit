@@ -306,7 +306,6 @@ describe("attaching and editing an own shared source", () => {
               occurred_date: "2026-06-01",
               is_graphic: false,
               status: "geolocated",
-              before_closed_status: null,
               owner: ANA,
               geolocators: [],
               media: null,

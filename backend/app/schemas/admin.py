@@ -48,7 +48,7 @@ class AdminInviteRedeemerRead(BaseModel):
 
     user_id: uuid.UUID
     username: str
-    email: str | None
+    email: str
     is_admin: bool
     x_handle: str | None
     is_invite_minting_enabled: bool
@@ -62,8 +62,7 @@ class AdminInviteRedeemerRead(BaseModel):
     draft_count: int
     # Live ``geolocated`` events they own.
     geolocated_count: int
-    # Most recent authenticated request (``users.last_seen_at``), falling back
-    # to the newest ``login`` audit row on rows predating it; NULL if neither.
+    # Most recent authenticated request (``users.last_seen_at``); NULL if never seen.
     last_seen_at: datetime | None
     # Set while the account is soft-deleted.
     deleted_at: datetime | None
@@ -97,14 +96,14 @@ class AdminInviteCodeRead(BaseModel):
 
 class AdminUserRead(BaseModel):
     """User shape returned by the admin search endpoint: the bot-attribution
-    `x_handle` plus `email` (NULL on legacy rows), which `UserProfile` omits.
+    `x_handle` plus `email`, which `UserProfile` omits.
     """
 
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     username: str
-    email: str | None
+    email: str
     is_admin: bool
     x_handle: str | None
     is_invite_minting_enabled: bool
@@ -282,7 +281,7 @@ class AdminDetectionStatsRead(BaseModel):
 
     Reject-rate: the fraction of machine detections dismissed before
     publication, either closed by an owner straight out of ``draft``
-    (``status = 'closed'``, ``before_closed_status = 'draft'``) or
+    (``status = 'closed'``, ``version_no = 0``) or
     soft-deleted by an admin while ``draft`` (``deleted_at IS NOT NULL``,
     ``status = 'draft'``). A vouched (``geolocated``) detection is not a
     reject even if soft-deleted later; one awaiting review is not a reject yet.

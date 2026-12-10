@@ -2462,7 +2462,7 @@ export interface components {
          *
          *     Reject-rate: the fraction of machine detections dismissed before
          *     publication, either closed by an owner straight out of ``draft``
-         *     (``status = 'closed'``, ``before_closed_status = 'draft'``) or
+         *     (``status = 'closed'``, ``version_no = 0``) or
          *     soft-deleted by an admin while ``draft`` (``deleted_at IS NOT NULL``,
          *     ``status = 'draft'``). A vouched (``geolocated``) detection is not a
          *     reject even if soft-deleted later; one awaiting review is not a reject yet.
@@ -2640,7 +2640,7 @@ export interface components {
             /** Draft Count */
             draft_count: number;
             /** Email */
-            email: string | null;
+            email: string;
             /** Geolocated Count */
             geolocated_count: number;
             /** Is Admin */
@@ -2777,7 +2777,7 @@ export interface components {
         /**
          * AdminUserRead
          * @description User shape returned by the admin search endpoint: the bot-attribution
-         *     `x_handle` plus `email` (NULL on legacy rows), which `UserProfile` omits.
+         *     `x_handle` plus `email`, which `UserProfile` omits.
          */
         AdminUserRead: {
             /**
@@ -2786,7 +2786,7 @@ export interface components {
              */
             created_at: string;
             /** Email */
-            email: string | null;
+            email: string;
             /**
              * Id
              * Format: uuid
@@ -3595,8 +3595,6 @@ export interface components {
          * @description An event that cites a version of the source.
          */
         CitedEventRead: {
-            /** Before Closed Status */
-            before_closed_status: ("draft" | "geolocated") | null;
             /** Cited Version No */
             cited_version_no: number;
             /** Conflicts */
@@ -3633,8 +3631,6 @@ export interface components {
         CitingEventRead: {
             /** Approval Count */
             approval_count: number;
-            /** Before Closed Status */
-            before_closed_status: ("draft" | "geolocated") | null;
             /** Cited Version No */
             cited_version_no: number;
             /** Conflicts */
@@ -4019,8 +4015,6 @@ export interface components {
         };
         /** EventList */
         EventList: {
-            /** Before Closed Status */
-            before_closed_status: ("draft" | "geolocated") | null;
             /** Conflicts */
             conflicts: components["schemas"]["ConflictRead"][];
             coords: components["schemas"]["CoordsRead"] | null;
@@ -4049,8 +4043,6 @@ export interface components {
         };
         /** EventRead */
         EventRead: {
-            /** Before Closed Status */
-            before_closed_status: ("draft" | "geolocated") | null;
             /** Close Reason */
             close_reason: string | null;
             /** Closed At */
@@ -4067,6 +4059,11 @@ export interface components {
             geolocated_at: string | null;
             /** Geolocators */
             geolocators: components["schemas"]["AuthorRef"][];
+            /**
+             * Has Version Zero
+             * @default false
+             */
+            has_version_zero: boolean;
             /** Hidden At */
             hidden_at: string | null;
             /**
@@ -4104,8 +4101,6 @@ export interface components {
             title: string;
             /** Version No */
             version_no: number;
-            /** Version Zero */
-            version_zero?: "draft" | null;
             /**
              * Viewer Invite Pending
              * @default false
@@ -4231,10 +4226,6 @@ export interface components {
         /**
          * EventSnapshotSourceRead
          * @description One snapshotted source (``services/versions.source_entry``).
-         *
-         *     Historical rows filed before the shared-source migration may store ``level``
-         *     and ``kind`` instead of ``role`` and ``capture_device``; the pre-validator
-         *     promotes valid values into the current fields.
          */
         EventSnapshotSourceRead: {
             /** Capture Device */
@@ -4378,8 +4369,6 @@ export interface components {
          *     (``services.social.get_feed``).
          */
         FeedItemRead: {
-            /** Before Closed Status */
-            before_closed_status: ("draft" | "geolocated") | null;
             /** Conflicts */
             conflicts: components["schemas"]["ConflictRead"][];
             coords: components["schemas"]["CoordsRead"] | null;

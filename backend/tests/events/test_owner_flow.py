@@ -335,7 +335,7 @@ def test_close_retracts_a_published_row(db, author):
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == STATUS_CLOSED
-    assert body["before_closed_status"] == STATUS_GEOLOCATED
+    assert body["version_no"] == 1
     assert body["close_reason"] == "Wrong village, corrected elsewhere"
     assert body["closed_at"] is not None
     assert body["id"] == str(geo_id)
@@ -343,7 +343,7 @@ def test_close_retracts_a_published_row(db, author):
 
     detail = client.get(f"/api/v1/events/{geo_id}")
     assert detail.status_code == 200
-    assert detail.json()["before_closed_status"] == STATUS_GEOLOCATED
+    assert detail.json()["version_no"] == 1
 
 
 def test_retraction_leaves_the_read_views_and_the_map(db, author):
@@ -411,7 +411,7 @@ def test_close_keeps_detected_row_visible(db, author):
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == STATUS_CLOSED
-    assert body["before_closed_status"] == "draft"
+    assert body["version_no"] == 0
     assert body["close_reason"] == "Bot misread the coordinates"
     assert body["closed_at"] is not None
 

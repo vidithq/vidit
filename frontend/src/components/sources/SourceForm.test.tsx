@@ -349,7 +349,6 @@ describe("SourceForm", () => {
       occurred_date: null,
       is_graphic: false,
       status: "geolocated",
-      before_closed_status: null,
       owner: { id: "u1", username: "ana", avatar_url: null },
       geolocators: [],
       media: null,

@@ -15,8 +15,6 @@ from app.models.audit_log import (
     ACTION_INVITE_CREATED,
     ACTION_INVITE_DELETED,
     ACTION_INVITE_REVOKED,
-    ACTION_LOGIN,
-    AuditLog,
 )
 from app.models.bot_mention import BotMention
 from app.models.event import STATUS_DRAFT, STATUS_GEOLOCATED, Event
@@ -129,13 +127,6 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
     by_status: dict[tuple[uuid.UUID, str], int] = {
         (owner_id, status_value): count for owner_id, status_value, count in event_rows
     }
-    logins: dict[uuid.UUID | None, datetime] = {
-        user_id: latest
-        for user_id, latest in db.query(AuditLog.actor_id, func.max(AuditLog.created_at))
-        .filter(AuditLog.actor_id.in_(ids), AuditLog.action == ACTION_LOGIN)
-        .group_by(AuditLog.actor_id)
-        .all()
-    }
 
     return {
         u.id: AdminInviteRedeemerRead(
@@ -149,7 +140,7 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
             bot_detection_count=bot_by_handle.get(u.x_handle.lower(), 0) if u.x_handle else 0,
             draft_count=by_status.get((u.id, STATUS_DRAFT), 0),
             geolocated_count=by_status.get((u.id, STATUS_GEOLOCATED), 0),
-            last_seen_at=u.last_seen_at or logins.get(u.id),
+            last_seen_at=u.last_seen_at,
             deleted_at=u.deleted_at,
         )
         for u in users

@@ -432,7 +432,7 @@ def test_publish_version_is_owner_only(db, author, second_user, conflict):
 
 def test_a_row_created_published_has_no_version_0(db, author, conflict):
     geo = _published(db, author, conflict)
-    assert client.get(f"/api/v1/events/{geo.id}").json()["version_zero"] is None
+    assert client.get(f"/api/v1/events/{geo.id}").json()["has_version_zero"] is False
 
 
 def test_publish_version_refuses_a_closed_row(db, author, conflict):
@@ -463,13 +463,13 @@ def _unpublished(db, author, conflict, status):
 def test_publishing_a_detection_files_it_as_version_0(db, author, conflict):
     """The publish is an edit: the detection's state is filed as version 0, the row is v1."""
     geo = _unpublished(db, author, conflict, STATUS_DRAFT)
-    assert client.get(f"/api/v1/events/{geo.id}").json()["version_zero"] == "draft"
+    assert client.get(f"/api/v1/events/{geo.id}").json()["has_version_zero"] is True
     response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo), version_no=0))
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == STATUS_GEOLOCATED
     assert body["version_no"] == 1
-    assert body["version_zero"] == "draft"
+    assert body["has_version_zero"] is True
     assert body["title"] == "Corrected title"
     assert [g["id"] for g in body["geolocators"]] == [str(author.id)]
 
@@ -1204,32 +1204,3 @@ def test_redact_404s_an_unknown_version_or_event(db, author, admin_user, conflic
     geo = _published(db, author, conflict)
     assert _redact(geo.id, 1, admin_user).status_code == 404
     assert _redact(uuid.uuid4(), 1, admin_user).status_code == 404
-
-
-def test_historical_snapshot_promotes_legacy_source_keys(db, author, conflict):
-    geo = _published(db, author, conflict)
-    db.add(
-        EventVersion(
-            event_id=geo.id,
-            version_no=1,
-            edited_by_id=author.id,
-            snapshot={
-                "title": "Legacy",
-                "sources": [
-                    {
-                        "title": "",
-                        "level": "direct",
-                        "kind": "drone",
-                        "links": [{"url": "https://t.me/chan/1"}],
-                    }
-                ],
-            },
-        )
-    )
-    db.commit()
-
-    response = client.get(f"/api/v1/events/{geo.id}/versions/1")
-    assert response.status_code == 200, response.text
-    [src] = response.json()["snapshot"]["sources"]
-    assert src["role"] == "direct"
-    assert src["capture_device"] == "drone"

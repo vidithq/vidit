@@ -291,7 +291,7 @@ describe("useEventApprovals", () => {
   });
 
   it("stamps a closed event's approvals that stood when it closed", async () => {
-    const closedEvent = { ...event, status: "closed" as const, before_closed_status: "geolocated" as const };
+    const closedEvent = { ...event, status: "closed" as const };
     serve([approval({ current: false })]);
     render(<Panel geo={closedEvent} />);
 

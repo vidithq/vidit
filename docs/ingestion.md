@@ -206,12 +206,12 @@ Pinned across all three entries with chasing enabled (fixtures in [`backend/test
 
 ## `draft`: a partial detection by definition
 
-Machine-produced events start as `status = 'draft'` (displayed as **Draft** in the UI) and may lack a source, source file, source URL, or title. Their [`events`](../backend/app/models/event.py) row records immutable `origin` (`x_bot` for bot and paste runs, `x_archive` for archive imports), and their `event_detections` row stores immutable `via` (`bot`, `paste`, `archive`) and `from_url` (exposed as `origin_url`).
+Machine-produced events start as `status = 'draft'` (displayed as **Draft** in the UI) and may lack a source, source file, source URL, or title. Their [`events`](../backend/app/models/event.py) row records immutable `origin` (`x_bot` for bot and paste runs, `x_archive` for archive imports), and their `event_detections` row stores immutable `from_url` (exposed as `origin_url`), `from_post_id`, `thread_post_ids`, and `post_at`.
 
 A `draft` row is **public immediately** on every read surface, badged as machine output and attributed to the owner. Review gates vouching, not visibility:
 
 - **Promote:** Owner completes missing fields and publishes to `geolocated` under the full [evidence floor](api.md#evidence-floor) (source kinds, URLs, and at least one `direct` or `indirect` file).
-- **Reject:** Owner closes the row (`status = 'closed'`, `before_closed_status = 'draft'`), hiding it from the map while preserving an audit row.
+- **Reject:** Owner closes the row (`status = 'closed'`, `version_no = 0`), hiding it from the map while preserving an audit row.
 
 ### What a detection writes
 

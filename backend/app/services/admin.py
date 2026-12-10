@@ -444,7 +444,7 @@ def detection_quality_stats(db: Session) -> AdminDetectionStatsRead:
     """Two grouped aggregates; :class:`AdminDetectionStatsRead` defines each count."""
     machine = Event.is_machine_detection
     rejected = or_(
-        and_(Event.status == STATUS_CLOSED, Event.before_closed_status == STATUS_DRAFT),
+        and_(Event.status == STATUS_CLOSED, Event.version_no == 0),
         and_(Event.deleted_at.isnot(None), Event.status == STATUS_DRAFT),
     )
     machine_total, machine_rejected = (

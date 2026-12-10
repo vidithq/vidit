@@ -34,7 +34,6 @@ import { COMPARED_VERSION_FIELDS } from "./api-constants";
 import {
   EVENT_FIELDS,
   FIELD_LABELS,
-  VERSION_ZERO_META,
   type MissingField,
   type MissingFieldKey,
 } from "./eventMeta";
@@ -141,30 +140,23 @@ function eventHistoryHref(id: string): string {
   return `${eventHref(id)}/history`;
 }
 
-/** Whether the row was ever published, retraction included. Asking this instead of
- *  `status === "geolocated"` keeps history reachable after a retraction. */
+/** Whether the row was ever published, retraction included: `version_no > 0` keeps approvals and
+ *  history reachable after a retraction. */
 export function hasPublishedRecord(
-  geo: Pick<EventDetail, "status" | "before_closed_status">
+  geo: Pick<EventDetail, "version_no">
 ): boolean {
-  return (
-    geo.status === "geolocated" ||
-    (geo.status === "closed" && geo.before_closed_status === "geolocated")
-  );
+  return geo.version_no > 0;
 }
 
-/** The oldest version the event's history holds: 0 when it has a version 0 (the detection it
+/** The oldest version the event's history holds: 0 when it has a version 0 (the draft it
  *  was published from), else 1. */
-export function firstVersion(geo: Pick<EventDetail, "version_zero">): number {
-  return geo.version_zero ? 0 : 1;
+export function firstVersion(geo: Pick<EventDetail, "has_version_zero">): number {
+  return geo.has_version_zero ? 0 : 1;
 }
 
-/** A version's short name: version 0 is the detection, any other `vN`. */
-export function versionLabel(
-  geo: Pick<EventDetail, "version_zero">,
-  number: number
-): string {
-  if (number === 0 && geo.version_zero) return VERSION_ZERO_META[geo.version_zero].label;
-  return `v${number}`;
+/** A version's short name: version 0 is Draft, any other `vN`. */
+export function versionLabel(number: number): string {
+  return number === 0 ? "Draft" : `v${number}`;
 }
 
 /** One label per versioned field, in changed-list order. Keyed by the fields
@@ -301,11 +293,10 @@ export function snapshotToEventView(
         }
     ),
     proof: snapshot.proof ?? null,
-    // Version 0 is the detection as it stood before the publish.
-    ...(version.version_no === 0 && current.version_zero
+    // Version 0 is the draft as it stood before publish.
+    ...(version.version_no === 0
       ? {
-          status: VERSION_ZERO_META[current.version_zero].status,
-          before_closed_status: null,
+          status: "draft" as const,
           closed_at: null,
           close_reason: null,
         }
@@ -440,7 +431,7 @@ function eventVersionReader(current: EventDetail): VersionReader<EventDetail, Ev
             editor: current.owner,
             createdAt: current.created_at,
           }
-        : number === 1 && !current.version_zero
+        : number === 1 && !current.has_version_zero
           ? { editor: current.owner, createdAt: current.geolocated_at }
           : { editor: null, createdAt: null },
     changedFields,
@@ -465,12 +456,12 @@ export function eventVersions(
 
 /** The event as the version selector, the history rows and the banner address it. */
 export function eventVersioned(
-  geo: Pick<EventDetail, "id" | "version_no" | "version_zero">
+  geo: Pick<EventDetail, "id" | "version_no" | "has_version_zero">
 ): VersionedRecord {
   return {
     latest: geo.version_no,
     first: firstVersion(geo),
-    label: (number) => versionLabel(geo, number),
+    label: versionLabel,
     href: (number) =>
       number === geo.version_no ? eventHref(geo.id) : eventVersionHref(geo.id, number),
     historyHref: eventHistoryHref(geo.id),

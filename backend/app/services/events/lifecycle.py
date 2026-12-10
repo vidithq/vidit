@@ -7,7 +7,6 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import cast
 
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
@@ -19,13 +18,9 @@ from app.errors import EventNotFoundError
 from app.models.case import Case, CaseSource
 from app.models.event import (
     ORIGIN_MANUAL,
-    ORIGIN_X_ARCHIVE,
-    ORIGIN_X_BOT,
     STATUS_CLOSED,
     STATUS_DRAFT,
     STATUS_GEOLOCATED,
-    BeforeClosedStatus,
-    DetectedVia,
     Event,
     EventDetection,
     EventGeolocator,
@@ -66,25 +61,19 @@ _WRITABLE = (STATUS_DRAFT, STATUS_GEOLOCATED)
 
 @dataclass(frozen=True)
 class ImportProvenance:
-    """Where a machine-written row came from: the post, its thread, the entry."""
+    """Where a machine-written row came from: the post, its thread, the origin."""
 
     tweet_id: int | None
     url: str
     thread_tweet_ids: list[int]
-    via: DetectedVia
+    origin: EventOrigin
     post_at: datetime | None
-
-
-def origin_for_via(via: DetectedVia) -> EventOrigin:
-    """Map an X ingest entry to its ``Event.origin`` value."""
-    return ORIGIN_X_ARCHIVE if via == "archive" else ORIGIN_X_BOT
 
 
 def stamp_provenance(row: Event, provenance: ImportProvenance) -> None:
     """Attach the ``event_detections`` row and origin to a machine-written ``row`` once at creation."""
-    row.origin = origin_for_via(provenance.via)
+    row.origin = provenance.origin
     row.detection = EventDetection(
-        via=provenance.via,
         from_url=provenance.url,
         from_post_id=provenance.tweet_id,
         thread_post_ids=provenance.thread_tweet_ids or None,
@@ -389,7 +378,6 @@ def close(
     ensure_owner(geo, current_user)
     if geo.status == STATUS_CLOSED:
         raise EventStateError("This event is already closed")
-    geo.before_closed_status = cast(BeforeClosedStatus, geo.status)
     geo.status = STATUS_CLOSED
     geo.closed_at = datetime.now(UTC)
     geo.close_reason = close_reason

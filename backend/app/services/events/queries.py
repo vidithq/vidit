@@ -55,7 +55,7 @@ from app.services.pagination import (
     keyset_after,
 )
 from app.services.thumbnails import thumbnail_loads, thumbnail_media
-from app.services.versions import point_shape, version_zero
+from app.services.versions import has_version_zero, point_shape
 
 from .readiness import DraftReadiness, draft_ready_predicate
 from .sources import (
@@ -139,7 +139,6 @@ def _card_fields(geo: Event) -> dict[str, Any]:
         "occurred_date": geo.occurred_date,
         "is_graphic": geo.is_graphic,
         "status": geo.status,
-        "before_closed_status": geo.before_closed_status,
         "owner": geo.owner,
         "geolocators": live_geolocators(geo),
         "tags": geo.tags,
@@ -254,7 +253,7 @@ def build_event_read(geo: Event, *, viewer: User | None) -> EventRead:
 
 def serialize_event(db: Session, geo: Event, *, viewer: User | None) -> EventRead:
     read = build_event_read(geo, viewer=viewer)
-    read.version_zero = version_zero(db, geo)
+    read.has_version_zero = has_version_zero(db, geo)
     return read
 
 

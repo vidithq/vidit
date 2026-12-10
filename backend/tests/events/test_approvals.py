@@ -138,7 +138,6 @@ def test_a_closed_event_takes_no_approval_and_keeps_its_own(db, author, second_u
     assert approve(geo, second_user).status_code == 201
     geo.status = STATUS_CLOSED
     geo.closed_at = datetime.now(UTC)
-    geo.before_closed_status = "geolocated"
     db.commit()
 
     response = approve(geo, make_user())

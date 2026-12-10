@@ -237,7 +237,7 @@ def test_detection_import_populates_and_preserves_original_sha256_and_mime(db, a
         db,
         owner=author,
         resolution=Resolution(detections=[detection], refusals={}),
-        via="archive",
+        origin="x_archive",
         fetch_media=fetch_media,
     )
     assert len(outcome.created) == 1
@@ -270,7 +270,7 @@ def test_detection_import_populates_and_preserves_original_sha256_and_mime(db, a
         db,
         owner=author,
         resolution=Resolution(detections=[updated_detection], refusals={}),
-        via="archive",
+        origin="x_archive",
         fetch_media=fetch_media,
     )
     assert reimport.updated == [geo.id]

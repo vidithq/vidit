@@ -12,10 +12,12 @@ import pytest
 from app.cache import points_cache
 from app.config import settings
 from app.models.event import (
+    ORIGIN_X_ARCHIVE,
+    ORIGIN_X_BOT,
     STATUS_DRAFT,
     STATUS_GEOLOCATED,
-    DetectedVia,
     Event,
+    EventOrigin,
     EventVersion,
 )
 from app.models.media import Media
@@ -84,14 +86,19 @@ def _missing_fetcher(_parsed: ParsedMedia) -> tuple[bytes, str] | None:
 
 
 def _persist(
-    db, *, owner: User, detections: list[Detection], fetch_media, via: DetectedVia = "archive"
+    db,
+    *,
+    owner: User,
+    detections: list[Detection],
+    fetch_media,
+    origin: EventOrigin = ORIGIN_X_ARCHIVE,
 ) -> Outcome:
     """Persist ``detections`` as one resolution."""
     return persist_detections(
         db,
         owner=owner,
         resolution=Resolution(detections=detections),
-        via=via,
+        origin=origin,
         fetch_media=fetch_media,
     )
 
@@ -374,10 +381,9 @@ def test_a_pass_that_wrote_nothing_leaves_the_points_cache_alone(db, owner):
         pytest.param({"deleted_at": datetime.now(UTC)}, id="soft-deleted"),
         # A takedown freezes the row: no overwrite, no second copy.
         pytest.param({"hidden_at": datetime.now(UTC)}, id="withheld"),
-        # An owner reject (``closed``, before_closed_status='draft') is respected.
+        # An owner reject (``closed``, version_no=0) is respected.
         pytest.param(
             {
-                "before_closed_status": STATUS_DRAFT,
                 "status": "closed",
                 "closed_at": datetime.now(UTC),
             },
@@ -412,7 +418,6 @@ def test_retracted_event_is_skipped(db, owner):
     _publish_the_default_pair(db, owner)
     geo = db.query(Event).filter(Event.owner_id == owner.id).one()
     geo_id, stored_title = geo.id, geo.title
-    geo.before_closed_status = STATUS_GEOLOCATED
     geo.status = "closed"
     geo.closed_at = datetime.now(UTC)
     geo.close_reason = "Wrong village"
@@ -589,7 +594,9 @@ def test_an_archive_thread_then_a_bot_tag_on_its_tail_is_one_detection(db, owner
         thread_tweet_ids=(101, 102, 103),
         title="From the export",
     )
-    _persist(db, owner=owner, detections=[archive], fetch_media=_missing_fetcher, via="archive")
+    _persist(
+        db, owner=owner, detections=[archive], fetch_media=_missing_fetcher, origin=ORIGIN_X_ARCHIVE
+    )
 
     tagged = _detection(
         url="https://x.com/own/status/102",
@@ -597,16 +604,16 @@ def test_an_archive_thread_then_a_bot_tag_on_its_tail_is_one_detection(db, owner
         title="From the tag",
     )
     outcome = _persist(
-        db, owner=owner, detections=[tagged], fetch_media=_missing_fetcher, via="bot"
+        db, owner=owner, detections=[tagged], fetch_media=_missing_fetcher, origin=ORIGIN_X_BOT
     )
 
     assert len(outcome.updated) == 1 and outcome.created == []
     row = db.query(Event).filter(Event.owner_id == owner.id).one()
     assert row.title == "From the tag"
-    # Provenance and entry stay those of the first read.
+    # Provenance and origin stay those of the first read.
     assert row.detection.from_url == "https://x.com/own/status/101"
     assert row.detection.thread_post_ids == [101, 102, 103]
-    assert row.detection.via == "archive"
+    assert row.origin == ORIGIN_X_ARCHIVE
 
 
 def test_a_bot_tag_then_the_archive_of_the_same_thread_is_one_detection(db, owner):
@@ -616,7 +623,9 @@ def test_a_bot_tag_then_the_archive_of_the_same_thread_is_one_detection(db, owne
         thread_tweet_ids=(102, 103),
         title="From the tag",
     )
-    _persist(db, owner=owner, detections=[tagged], fetch_media=_missing_fetcher, via="bot")
+    _persist(
+        db, owner=owner, detections=[tagged], fetch_media=_missing_fetcher, origin=ORIGIN_X_BOT
+    )
 
     archive = _detection(
         url="https://x.com/own/status/101",
@@ -624,14 +633,14 @@ def test_a_bot_tag_then_the_archive_of_the_same_thread_is_one_detection(db, owne
         title="From the export",
     )
     outcome = _persist(
-        db, owner=owner, detections=[archive], fetch_media=_missing_fetcher, via="archive"
+        db, owner=owner, detections=[archive], fetch_media=_missing_fetcher, origin=ORIGIN_X_ARCHIVE
     )
 
     assert len(outcome.updated) == 1 and outcome.created == []
     row = db.query(Event).filter(Event.owner_id == owner.id).one()
     assert row.title == "From the export"
     assert row.detection.from_url == "https://x.com/own/status/102"
-    assert row.detection.via == "bot"
+    assert row.origin == ORIGIN_X_BOT
 
 
 def test_two_threads_sharing_no_post_are_two_detections(db, owner):
@@ -646,23 +655,20 @@ def test_two_threads_sharing_no_post_are_two_detections(db, owner):
 
 
 @pytest.mark.parametrize(
-    ("via", "tweet_id", "expected_origin"),
-    [("bot", 401, "x_bot"), ("paste", 402, "x_bot"), ("archive", 403, "x_archive")],
+    ("origin", "tweet_id"),
+    [(ORIGIN_X_BOT, 401), (ORIGIN_X_ARCHIVE, 403)],
 )
-def test_the_entry_that_produced_a_detection_is_stamped_on_the_row(
-    db, owner, via, tweet_id, expected_origin
-):
+def test_the_entry_that_produced_a_detection_is_stamped_on_the_row(db, owner, origin, tweet_id):
     outcome = _persist(
         db,
         owner=owner,
         detections=[_detection(url=f"https://x.com/own/status/{tweet_id}")],
         fetch_media=_missing_fetcher,
-        via=via,
+        origin=origin,
     )
     [row_id] = outcome.created
     row = _row(db, row_id)
-    assert row.detection.via == via
-    assert row.origin == expected_origin
+    assert row.origin == origin
 
 
 def test_detected_detection_is_upserted_in_place(db, owner):

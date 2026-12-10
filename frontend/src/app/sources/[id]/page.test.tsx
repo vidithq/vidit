@@ -240,7 +240,6 @@ describe("SourcePage", () => {
       occurred_date: null,
       is_graphic: false,
       status: "geolocated" as const,
-      before_closed_status: null,
       owner: { id: "u2", username: "bob", avatar_url: null },
       geolocators: [],
       media: null,

@@ -1149,7 +1149,6 @@ def test_osa_reimport_skips_closed_withheld_and_soft_deleted_collisions(db, regu
     now = datetime.now(UTC)
     closed_ev = db.query(Event).filter(Event.osa_id == uuid.UUID(closed_uuid)).one()
     closed_ev.status = STATUS_CLOSED
-    closed_ev.before_closed_status = STATUS_DRAFT
     closed_ev.closed_at = now
     closed_ev.close_reason = "retracted"
 

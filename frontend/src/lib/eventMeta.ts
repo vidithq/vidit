@@ -129,12 +129,3 @@ export const EVENT_STATUS_META: Record<
   geolocated: { label: "Geolocated", tone: "neutral" },
   closed: { label: "Closed", tone: "neutral" },
 };
-
-/** What version 0 was: its name (the selector, the history, the banner), the status it reads
- *  with, the verb of its banner, and the field of the row that opened it, whom it credits. */
-export const VERSION_ZERO_META: Record<
-  NonNullable<EventDetail["version_zero"]>,
-  { label: string; status: EventStatus; verb: string; credit: "owner" }
-> = {
-  draft: { label: "Draft", status: "draft", verb: "imported", credit: "owner" },
-};

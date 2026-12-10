@@ -42,7 +42,6 @@ const SPECIMEN_EVENT: EventDetail = {
   id: "00000000-0000-0000-0000-000000000000",
   title: EVENT_TITLE,
   status: "geolocated",
-  before_closed_status: null,
   close_reason: null,
   closed_at: null,
   origin: "x_bot",
@@ -97,7 +96,7 @@ const SPECIMEN_EVENT: EventDetail = {
   thumbnail: SPECIMEN_SOURCE_MEDIA,
   proof: SPECIMEN_PROOF_HTML,
   version_no: 1,
-  version_zero: null,
+  has_version_zero: false,
   viewer_invite_pending: false,
 };
 

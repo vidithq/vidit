@@ -68,15 +68,14 @@ COMPLETION_DIGEST_LIMIT = 200
 
 def drafts_awaiting_completion(
     db: Session, *, limit: int = COMPLETION_DIGEST_LIMIT
-) -> list[tuple[User, str, int]]:
+) -> list[tuple[User, int]]:
     """Every analyst holding unpublished drafts, with the count.
 
-    Who is in: not soft-deleted, active, has an address. What counts: live
-    drafts only. Biggest backlog first, cut at ``limit``. The address is
-    returned because the ``IS NOT NULL`` filter makes it a ``str``.
+    Who is in: not soft-deleted, active. What counts: live drafts only.
+    Biggest backlog first, cut at ``limit``.
     """
     rows = (
-        db.query(User, User.email, func.count(Event.id))
+        db.query(User, func.count(Event.id))
         .join(Event, Event.owner_id == User.id)
         .filter(
             Event.status == STATUS_DRAFT,
@@ -90,7 +89,7 @@ def drafts_awaiting_completion(
         .limit(limit)
         .all()
     )
-    return [(user, email, count) for user, email, count in rows]
+    return [(user, count) for user, count in rows]
 
 
 def send_completion_digests(db: Session) -> dict[str, int]:
@@ -106,11 +105,11 @@ def send_completion_digests(db: Session) -> dict[str, int]:
             "digest_send_failures": 0,
         }
     with httpx.Client(timeout=10.0) as client:
-        for user, address, count in pending:
+        for user, count in pending:
             try:
                 email_service.send(
                     email_service.completion_digest_email(
-                        to=address,
+                        to=user.email,
                         count=count,
                         link=email_service.drafts_link(user.username),
                     ),

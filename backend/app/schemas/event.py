@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime, time
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
@@ -10,21 +10,17 @@ from pydantic import (
     StringConstraints,
     field_validator,
     model_serializer,
-    model_validator,
 )
 
 from app.core.constants import MAX_EVENT_GEOLOCATORS
 from app.models.archive_import_job import ArchiveImportJobStatus
 from app.models.event import (
     TITLE_MAX_LENGTH,
-    BeforeClosedStatus,
     EventOrigin,
     EventStatus,
-    VersionZero,
 )
 from app.models.media import MediaKind, MediaRole
 from app.models.source import (
-    CAPTURE_DEVICES,
     ArchiveProvider,
     CaptureDevice,
     PostedAtPrecision,
@@ -42,10 +38,8 @@ from app.schemas.user import AuthorRef
 EventListSort = Literal["newest", "oldest", "occurred"]
 
 # Compact map marker tuple returned by ``GET /events/points``:
-# ``[id, lat, lng, occurred_date, added_date, detected_flag]``.
+# ``[id, lat, lng, occurred_date, added_date, draft_flag]``.
 MapPointItem = tuple[uuid.UUID, float, float, date | None, date, Literal[0, 1]]
-
-_SOURCE_ROLES = frozenset(get_args(SourceRole))
 
 
 class PresignedUploadRead(BaseModel):
@@ -142,12 +136,7 @@ class EventSnapshotSourceLinkRead(BaseModel):
 
 
 class EventSnapshotSourceRead(BaseModel):
-    """One snapshotted source (``services/versions.source_entry``).
-
-    Historical rows filed before the shared-source migration may store ``level``
-    and ``kind`` instead of ``role`` and ``capture_device``; the pre-validator
-    promotes valid values into the current fields.
-    """
+    """One snapshotted source (``services/versions.source_entry``)."""
 
     title: str | None = None
     role: SourceRole | None = None
@@ -159,18 +148,6 @@ class EventSnapshotSourceRead(BaseModel):
     tags: list[TagRead] = Field(default_factory=list)
     media: EventSnapshotMediaRead | None = None
     osa_extensions: dict[str, Any] | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _promote_legacy_fields(cls, value: Any) -> Any:
-        if not isinstance(value, dict):
-            return value
-        data = dict(value)
-        if data.get("role") is None and data.get("level") in _SOURCE_ROLES:
-            data["role"] = data["level"]
-        if data.get("capture_device") is None and data.get("kind") in CAPTURE_DEVICES:
-            data["capture_device"] = data["kind"]
-        return data
 
 
 class EventSnapshotRead(BaseModel):
@@ -277,8 +254,6 @@ class EventRead(BaseModel):
     version_no: int
     # NULL while open.
     close_reason: str | None
-    # Drives the badge for closed rows. NULL while open.
-    before_closed_status: BeforeClosedStatus | None
     # How the event entered Vidit. Read-only, never moved after creation.
     origin: EventOrigin
     # The post a machine import was read from (not a source). NULL when none.
@@ -294,9 +269,9 @@ class EventRead(BaseModel):
     # True on ``GET /events/{id}`` when the signed-in reader holds a pending invitation to share
     # the credit; false for anyone else and on write responses, which only the owner reads.
     viewer_invite_pending: bool = False
-    # On ``GET /events/{id}`` and the write responses: what version 0 is, the detection the event
-    # was published from (or still is). NULL when the history has no version 0, and on list reads.
-    version_zero: VersionZero | None = None
+    # On ``GET /events/{id}`` and the write responses: true when version 0 exists in the history
+    # (published from a draft, or still a draft). False when created directly published, and on list reads.
+    has_version_zero: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -309,8 +284,6 @@ class EventList(BaseModel):
     occurred_date: date | None
     is_graphic: bool
     status: EventStatus
-    # Tells a rejected detection and a retracted geolocation apart.
-    before_closed_status: BeforeClosedStatus | None
     owner: AuthorRef
     geolocators: list[AuthorRef]
     # Card thumbnail (``services.thumbnails``), None when neither exists. One
