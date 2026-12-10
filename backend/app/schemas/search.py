@@ -23,7 +23,7 @@ from app.schemas.standalone_source import StandaloneSourceListItem
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
 
-SearchType = Literal["event", "site", "case", "source", "user", "organization"]
+SearchType = Literal["event", "site", "case", "source", "user"]
 
 
 class SearchEventHit(BaseModel):
@@ -92,29 +92,8 @@ class SearchUserHit(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class SearchOrganizationHit(BaseModel):
-    """Public fields only, the organization page's header: no approval request
-    audience, no creator."""
-
-    type: Literal["organization"] = "organization"
-    id: uuid.UUID
-    slug: str
-    name: str
-    name_highlight: str
-    bio: str | None
-    # Same rule as ``SearchUserHit.bio_highlight``.
-    bio_highlight: str | None
-    avatar_url: str | None
-    member_count: int
-
-
 SearchHit = Annotated[
-    SearchEventHit
-    | SearchSiteHit
-    | SearchCaseHit
-    | SearchSourceHit
-    | SearchUserHit
-    | SearchOrganizationHit,
+    SearchEventHit | SearchSiteHit | SearchCaseHit | SearchSourceHit | SearchUserHit,
     Field(discriminator="type"),
 ]
 

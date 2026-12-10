@@ -43,9 +43,6 @@ function CreditSeparator({ index, count }: { index: number; count: number }) {
  *
  * `link={false}` drops the anchor for a slot that is itself one click: a row
  * under a stretched link cannot hold a second link (a separate keyboard stop).
- *
- * A name with its own `href` links there instead of a profile: an organization
- * signs with its name, picture and page (`organizationByline`).
  */
 export function AuthorByline({
   author,
@@ -110,7 +107,6 @@ export function AuthorByline({
                 key: person.username,
                 name: person.username,
                 avatarUrl: person.avatar_url,
-                variant: "analyst",
                 label: person.username,
                 href: link ? href(person) : undefined,
               }))}

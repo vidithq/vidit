@@ -96,7 +96,7 @@ export function LinkedAccountsFields({ edit }: { edit: ProfileEditState }) {
 }
 
 /**
- * Where to reach the analyst or organization: one ghost icon button per linked platform, the brand
+ * Where to reach the analyst: one ghost icon button per linked platform, the brand
  * mark alone, in a compact left-aligned row under the metadata line. The account each mark reaches
  * is in its `title` and accessible name (`X / Twitter: @analyst_example`).
  *

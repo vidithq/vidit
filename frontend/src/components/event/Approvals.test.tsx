@@ -5,7 +5,6 @@ import { ANA } from "@/test/auth";
 import { useApiResource } from "@/hooks/useApiResource";
 import { ApiError } from "@/lib/api";
 import { allApprovalsPath, type Approval, type ApprovalList } from "@/lib/approvals";
-import type { OrganizationRef } from "@/lib/organizations";
 import type { EventDetail } from "@/types";
 import { eventDetail, filedVersion } from "@/test/eventDetail";
 
@@ -28,7 +27,6 @@ import { useEventApprovals } from "./EventApprovals";
 
 const BO = { id: "u2", username: "bo" };
 const CY = { id: "u3", username: "cy" };
-const BELLINGCAT = { slug: "bellingcat", name: "Bellingcat", avatar_url: null };
 const ALL = "/events/e1/approvals?all_versions=true";
 
 const event = { ...eventDetail("e1", "Bridge strike"), version_no: 2, geolocators: [ANA] };
@@ -39,33 +37,24 @@ const approval = (over: Partial<Approval> = {}): Approval => ({
   reviewer: BO,
   created_at: "2026-10-15T09:00:00Z",
   current: true,
-  organization: null,
   ...over,
 });
 
-const listOf = (
-  items: Approval[],
-  eligibleOrganizations: OrganizationRef[] = [],
-): ApprovalList => ({
+const listOf = (items: Approval[]): ApprovalList => ({
   items,
   viewer_can_approve:
     mocks.mayApprove ?? (mocks.viewer !== null && !event.geolocators.some((g) => g.id === mocks.viewer?.id)),
-  eligible_organizations: eligibleOrganizations,
   viewer_can_request_approval:
     mocks.viewer !== null &&
     event.status === "geolocated" &&
     event.geolocators.some((g) => g.id === mocks.viewer?.id),
 });
 
-function serve(
-  rows: Approval[],
-  extra: Record<string, unknown> = {},
-  eligibleOrganizations: OrganizationRef[] = [],
-) {
+function serve(rows: Approval[], extra: Record<string, unknown> = {}) {
   apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
     if (init?.method === "POST") return Promise.resolve(approval());
     if (path in extra) return Promise.resolve(extra[path]);
-    return Promise.resolve(path === ALL ? listOf(rows, eligibleOrganizations) : []);
+    return Promise.resolve(path === ALL ? listOf(rows) : []);
   });
 }
 
@@ -100,17 +89,12 @@ describe("<ApprovalStamps>", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("links each current approval to its signer's page, oldest first, organizations as squares", () => {
-    render(
-      <ApprovalStamps
-        approvals={[approval(), approval({ id: "a2", reviewer: CY, organization: BELLINGCAT })]}
-       
-      />,
-    );
+  it("links each current approval to its signer's page, oldest first", () => {
+    render(<ApprovalStamps approvals={[approval(), approval({ id: "a2", reviewer: CY })]} />);
     const stamps = within(screen.getByRole("list", { name: "Approved by" })).getAllByRole("link");
     expect(stamps.map((s) => [s.getAttribute("aria-label"), s.getAttribute("href")])).toEqual([
       ["bo approved v2 on 15 Oct 2026", "/profile/bo"],
-      ["Bellingcat (cy) approved v2 on 15 Oct 2026", "/organizations/bellingcat"],
+      ["cy approved v2 on 15 Oct 2026", "/profile/cy"],
     ]);
     expect(screen.queryByRole("button")).toBeNull();
   });
@@ -118,20 +102,6 @@ describe("<ApprovalStamps>", () => {
     render(<ApprovalStamps approvals={[approval()]} />);
     fireEvent.click(screen.getByRole("link", { name: /^bo approved/ }));
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
-  it("stamps an organization approval whose acting org manager was erased", () => {
-    render(
-      <ApprovalStamps
-        approvals={[approval({ organization: BELLINGCAT, reviewer: null })]}
-       
-      />,
-    );
-    expect(
-      screen.getByRole("link", { name: "Bellingcat approved v2 on 15 Oct 2026" }),
-    ).toHaveAttribute(
-      "href",
-      "/organizations/bellingcat",
-    );
   });
   it("shows every stamp with a check badge and no count", () => {
     const rows = Array.from({ length: 20 }, (_, i) =>
@@ -328,42 +298,6 @@ describe("useEventApprovals", () => {
     expect(await stampNames()).toEqual(["bo"]);
   });
 
-  it("lets a member approve as each organization they belong to, whatever their role, from one menu", async () => {
-    mocks.viewer = CY;
-    const OSINT = { slug: "osint-lab", name: "OSINT Lab", avatar_url: null };
-    serve([], {}, [BELLINGCAT, OSINT]);
-    render(<Panel />);
-
-    // Several identities: one Approve opens the menu of them, the reader first.
-    fireEvent.click(await screen.findByRole("button", { name: "Approve as…" }));
-    expect(
-      within(screen.getByRole("menu", { name: "Approve as" }))
-        .getAllByRole("menuitem")
-        .map((item) => item.textContent),
-    ).toEqual(["cy", "Bellingcat", "OSINT Lab"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Bellingcat" }));
-    expect(screen.getByRole("dialog", { name: "Approve as Bellingcat?" })).toHaveTextContent(
-      "in the name of Bellingcat",
-    );
-    confirmApproval();
-    await waitFor(() =>
-      expect(apiFetch).toHaveBeenCalledWith("/events/e1/approvals", {
-        method: "POST",
-        body: JSON.stringify({ version_no: 2, organization: "bellingcat" }),
-      }),
-    );
-  });
-
-  it("closes Approve as the organization once it approved the version", async () => {
-    mocks.viewer = CY;
-    serve([approval({ organization: BELLINGCAT }), approval({ id: "a2", reviewer: ANA })]);
-    render(<Panel />);
-
-    expect(await stampNames()).toEqual(["Bellingcat (bo)", "ana"]);
-    expect(await screen.findByRole("button", { name: "Approve" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Approve as Bellingcat" })).toBeNull();
-  });
-
   it("gives a geolocator Request approval inside the Approvals section even with zero stamps", async () => {
     mocks.viewer = ANA;
     serve([]);
@@ -387,7 +321,6 @@ describe("useEventApprovals", () => {
           version_no: 2,
           requester: ANA,
           target: BO,
-          target_organization: null,
           status: "open",
           created_at: "2026-10-15T09:00:00Z",
           resolved_at: null,
@@ -412,7 +345,6 @@ describe("<VersionApprovals>", () => {
         path === "/events/e1/approvals?version_no=1"
           ? {
               viewer_can_approve: false,
-              eligible_organizations: [],
               viewer_can_request_approval: false,
               items: [
                 approval({ version_no: 1, current: false }),
@@ -433,7 +365,6 @@ describe("<VersionApprovals>", () => {
     apiFetch.mockResolvedValue({
       items: [],
       viewer_can_approve: false,
-      eligible_organizations: [],
       viewer_can_request_approval: false,
     });
     const { container } = render(<VersionApprovals event={event} versionNo={1} />);

@@ -32,20 +32,12 @@ from app.schemas.admin import (
     AdminUserUpdate,
 )
 from app.schemas.event import EventVersionRead
-from app.schemas.organization import (
-    AdminOrganizationRead,
-    OrganizationCreate,
-    OrganizationManagerAppoint,
-    OrganizationMemberRead,
-    OrganizationRead,
-)
 from app.schemas.report import ContentReportList, ContentReportRead, ContentReportUpdate
 from app.services import admin as admin_service
 from app.services import approvals as approvals_service
 from app.services import invite_codes as invite_codes_service
 from app.services import maintenance as maintenance_service
 from app.services import moderation as moderation_service
-from app.services import organizations as organizations_service
 from app.services import reports as reports_service
 from app.services.events.queries import build_version_read
 from app.services.pagination import decode_cursor, encode_cursor, page_size
@@ -127,58 +119,14 @@ def delete_invite_code(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post(
-    "/organizations",
-    response_model=OrganizationRead,
-    status_code=status.HTTP_201_CREATED,
-)
-@limiter.limit("30/hour")
-def create_organization(
-    request: Request, body: OrganizationCreate, db: DB, current_user: AdminUser
-) -> OrganizationRead:
-    """Create an organization and name its first org manager, who joins without an invite."""
-    org = organizations_service.create_organization(db, actor=current_user, body=body)
-    return organizations_service.build_read(db, org, viewer=current_user)
-
-
-@router.post(
-    "/organizations/{slug}/managers",
-    response_model=OrganizationMemberRead,
-    status_code=status.HTTP_201_CREATED,
-)
-@limiter.limit("30/hour")
-def appoint_organization_manager(
-    request: Request, slug: str, body: OrganizationManagerAppoint, db: DB, current_user: AdminUser
-) -> OrganizationMemberRead:
-    """Make a live analyst an org manager of the organization, joining it if needed, with audit."""
-    org = organizations_service.get_by_slug(db, slug, lock=True)
-    return organizations_service.appoint_manager(
-        db, actor=current_user, org=org, username=body.username
-    )
-
-
-@router.delete("/organizations/{slug}", status_code=status.HTTP_204_NO_CONTENT)
-@limiter.limit("30/hour")
-def delete_organization(request: Request, slug: str, db: DB, current_user: AdminUser) -> Response:
-    """Delete an organization with its memberships, invites, approval requests and approvals."""
-    organizations_service.delete_organization(db, actor=current_user, slug=slug)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
 @router.delete("/approvals/{approval_id}", status_code=status.HTTP_204_NO_CONTENT)
 @limiter.limit("60/hour")
 def delete_approval(
     request: Request, approval_id: uuid.UUID, db: DB, current_user: AdminUser
 ) -> Response:
-    """Delete one approval, as themselves or for an organization, and write it to the admin log."""
+    """Delete one approval and write it to the admin log."""
     approvals_service.delete_as_admin(db, approval_id=approval_id, actor=current_user)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.get("/organizations", response_model=list[AdminOrganizationRead])
-def list_organizations(db: DB, current_user: AdminUser) -> list[AdminOrganizationRead]:
-    """Every organization with live member and org manager counts, un-managed first."""
-    return organizations_service.list_for_admin(db)
 
 
 @router.get("/users", response_model=list[AdminUserRead])

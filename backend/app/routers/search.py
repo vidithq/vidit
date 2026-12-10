@@ -1,4 +1,4 @@
-"""``GET /search``: one ranked list of events, sites, cases, analysts and organizations,
+"""``GET /search``: one ranked list of events, sites, cases, sources and analysts,
 ``GET /search/sections``: the top of that list for each type, and ``GET /search/dates``: its
 events per day.
 
@@ -43,10 +43,7 @@ def _search_request(
     q: str = Query("", description="Free-text query"),
     type: list[str] | None = Query(
         None,
-        description=(
-            "Repeatable: 'event', 'site', 'case', 'source', 'user', 'organization'."
-            " Omitted, every type"
-        ),
+        description=("Repeatable: 'event', 'site', 'case', 'source', 'user'. Omitted, every type"),
     ),
     source_status: list[str] | None = Query(
         None,
@@ -91,7 +88,7 @@ def search(
         ),
     ),
 ) -> SearchResponse:
-    """One ranked list of events, sites, cases, analysts and organizations."""
+    """One ranked list of events, sites, cases, sources and analysts."""
     after = decode_ranked_cursor(cursor)
     page = search_service.search(
         db,

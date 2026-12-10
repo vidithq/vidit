@@ -497,7 +497,6 @@ def _points_key(**filters) -> str:
         {"media": ["video"]},
         {"approved": True},
         {"approved_by": "x"},
-        {"approved_by_org": "x"},
     ],
     ids=lambda filters: next(iter(filters)),
 )
@@ -518,7 +517,7 @@ def test_points_cache_key_is_list_order_insensitive(bucket):
     assert _points_key(**{bucket: ["alpha", "beta"]}) == _points_key(**{bucket: ["beta", "alpha"]})
 
 
-@pytest.mark.parametrize("field", ["author", "approved_by", "approved_by_org"])
+@pytest.mark.parametrize("field", ["author", "approved_by"])
 def test_points_cache_key_ignores_approver_case(field):
     assert _points_key(**{field: "Alice"}) == _points_key(**{field: "alice"})
 

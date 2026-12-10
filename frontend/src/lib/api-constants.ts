@@ -82,14 +82,10 @@ export const NOTIFICATION_KIND_LABELS = {
   "co_geolocator_invite": "Geolocator invitation",
   "co_geolocator_removed": "Credit removed",
   "ownership_transferred": "Ownership transferred",
-  "organization_invite": "Organization invite",
-  "organization_invite_accepted": "Invite accepted",
-  "organization_manager_inherited": "Now org manager",
   "re_approve_requested": "New version to approve",
   "approval_received": "Approval received",
   "approval_request_received": "Approval request",
   "approval_request_declined": "Approval request declined",
-  "organization_approval_removed": "Organization approval removed",
   "source_version_published": "New source version"
 } as const;
 export const PASSWORD_MAX_BYTES = 72;

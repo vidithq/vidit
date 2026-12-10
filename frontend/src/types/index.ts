@@ -90,9 +90,6 @@ export type SearchCaseHit = components["schemas"]["SearchCaseHit"];
 /** An analyst hit; `bio_highlight` is set only when the bio matched. */
 export type SearchUserHit = components["schemas"]["SearchUserHit"];
 
-/** An organization hit: the public header fields, `bio_highlight` under the analyst rule. */
-export type SearchOrganizationHit = components["schemas"]["SearchOrganizationHit"];
-
 /** One page of `GET /search`: the hits in rank order, the whole match count and the next
  *  page's cursor. */
 export type SearchResponse = components["schemas"]["SearchResponse"];

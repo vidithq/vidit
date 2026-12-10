@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import {
   AtSign,
-  Building2,
   ClipboardCheck,
   Plus,
   Settings,
@@ -92,9 +91,8 @@ const DETECTION_STEPS = [
 ];
 
 const OTHERS = [
-  { icon: ClipboardCheck, title: "Request approval", note: "Ask an analyst or an organization to approve your geolocation." },
+  { icon: ClipboardCheck, title: "Request approval", note: "Ask another analyst to approve your geolocation." },
   { icon: Users, title: "Co-geolocators", note: "Once you accept an owner's invite, every byline credits you." },
-  { icon: Building2, title: "Organizations", note: "Members approve in the organization's name." },
 ];
 
 const SETTINGS = [
@@ -177,7 +175,7 @@ export default function GuidePage() {
         <Shot page="guide" id="approvals" />
         <h3 className={SUBHEADING}>Your Feed</h3>
         <Shot page="guide" id="feed" />
-        <div className={TILES}>
+        <div className={TILE_PAIRS}>
           {OTHERS.map(({ icon, title, note }) => (
             <IconTile key={title} icon={glyph(icon)} title={title} note={note} />
           ))}

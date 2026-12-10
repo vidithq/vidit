@@ -70,7 +70,6 @@ def test_allowlist_excludes_sensitive_prefixes_and_destructive_actions():
         "/api/v1/auth/tokens",
         "/api/v1/reports",
         "/api/v1/notifications",
-        "/api/v1/organizations",
         "/api/v1/sites",
         "/api/v1/webhooks",
         "/api/v1/feed",

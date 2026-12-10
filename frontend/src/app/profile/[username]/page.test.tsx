@@ -35,7 +35,6 @@ import { ApiError } from "@/lib/api";
 import type { AssistRunListItem } from "@/lib/assist";
 import { readResponse } from "@/lib/errors";
 import type { Case } from "@/lib/cases";
-import type { OrganizationMembership } from "@/lib/organizations";
 import type { PublicProfile, UserStats } from "@/lib/users";
 import { signedInAs, signedOut } from "@/test/auth";
 import { caseRow, eventRow } from "@/test/case";
@@ -53,7 +52,6 @@ const PROFILE: PublicProfile = {
   following_count: 2,
   created_at: "2026-01-05T09:00:00Z",
   is_following: false,
-  organizations: [],
 };
 
 const SUBMISSION = eventRow("e1", "Strike near Bakhmut", {
@@ -87,19 +85,6 @@ const CASES: Case[] = [
     last_date: "2026-06-02",
     created_at: "2026-06-03T09:00:00Z",
   }),
-];
-
-const MEMBERSHIPS: OrganizationMembership[] = [
-  {
-    organization: { slug: "osw", name: "Open Source Watch", avatar_url: null },
-    role: "manager",
-    joined_at: "2026-06-03T09:00:00Z",
-  },
-  {
-    organization: { slug: "sahel-desk", name: "Sahel Desk", avatar_url: null },
-    role: "member",
-    joined_at: "2026-07-01T09:00:00Z",
-  },
 ];
 
 /** The blocks a reader meets, each named by text only that block shows, pinned by document position. */
@@ -136,14 +121,12 @@ function mockReads({
   stats = STATS,
   submissions = [SUBMISSION],
   points = [POINT],
-  memberships = MEMBERSHIPS,
   cases = CASES,
   assistRuns = [],
 }: {
   profile?: PublicProfile;
   submissions?: EventListItem[];
   points?: MapPoint[];
-  memberships?: OrganizationMembership[];
   cases?: Case[];
   stats?: UserStats | null;
   assistRuns?: AssistRunListItem[];
@@ -159,7 +142,7 @@ function mockReads({
           ? cases
           : path?.startsWith("/assist/runs")
             ? assistRuns
-            : { ...profile, organizations: memberships },
+            : profile,
     error: null,
     loading: false,
     refetch: vi.fn(),
@@ -405,15 +388,11 @@ describe("public profile identity", () => {
     useAuth.mockReturnValue(signedOut());
   });
 
-  function withProfile(
-    overrides: Partial<PublicProfile>,
-    memberships: OrganizationMembership[] = MEMBERSHIPS,
-  ) {
+  function withProfile(overrides: Partial<PublicProfile>) {
     mockReads({
       profile: { ...PROFILE, ...overrides },
       submissions: [],
       points: [],
-      memberships,
       cases: [],
       stats: null,
     });
@@ -429,7 +408,7 @@ describe("public profile identity", () => {
   });
 
   it("leaves the metadata line under the handle when the analyst wrote no bio", () => {
-    withProfile({ bio: null }, []);
+    withProfile({ bio: null });
     const { container } = mountProfile();
 
     // No empty line or orphaned card: the identity line sits under the handle.
@@ -437,38 +416,6 @@ describe("public profile identity", () => {
       "4 followers·2 following·Member since 5 Jan 2026"
     );
     expect(screen.getByText("ana")).toBeInTheDocument();
-  });
-
-  it("shows the analyst's organizations as logos on the identity line, each linking to its page", () => {
-    withProfile({ bio: null });
-    const { container } = mountProfile();
-
-    const identity = container.querySelector<HTMLElement>("h1 + div")!;
-    const manager = within(identity).getByRole("link", {
-      name: "Org manager of Open Source Watch",
-    });
-    expect(manager).toHaveAttribute("href", "/organizations/osw");
-    expect(
-      within(identity).getByRole("link", { name: "Member of Sahel Desk" }),
-    ).toHaveAttribute("href", "/organizations/sahel-desk");
-
-    fireEvent.pointerEnter(manager, { pointerType: "mouse" });
-    expect(
-      [...document.body.querySelectorAll('[aria-hidden="true"]')].some(
-        (el) => el.textContent === "Org manager of Open Source Watch",
-      ),
-    ).toBe(true);
-
-    // The logos replace the card: no section titled Organizations.
-    expect(screen.queryByText("Organizations")).toBeNull();
-  });
-
-  it("shows no organization logos when the analyst belongs to none", () => {
-    withProfile({}, []);
-    mountProfile();
-
-    expect(screen.queryByRole("list", { name: "Organizations" })).toBeNull();
-    expect(screen.queryByRole("link", { name: /of / })).toBeNull();
   });
 
   it("copies the Discord username rather than linking it", () => {

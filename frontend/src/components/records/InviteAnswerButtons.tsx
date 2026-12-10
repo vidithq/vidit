@@ -5,7 +5,7 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { useMutation } from "@/hooks/useMutation";
 import type { InviteAnswer } from "@/lib/geolocatorCredit";
 
-/** Accept and Decline controls for event geolocator and organization invitations. */
+/** Accept and Decline controls for event geolocator invitations. */
 export function InviteAnswerButtons({
   answer: post,
   onAnswered,

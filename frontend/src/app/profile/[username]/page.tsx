@@ -89,10 +89,10 @@ export default function ProfilePage() {
       : 0;
   const shownProfile = { ...profile, followers_count: profile.followers_count + followersShift };
 
-  // Portfolio order: identity block (`ProfileIdentity`, organization logos and linked-account icons
-  // included) and header actions (`ProfileActions`, with Follow for visitors, Edit for the
-  // owner, Share for everyone, and Sign out for the owner), then the coverage map, Insights, cases,
-  // sources, and recent submissions.
+  // Portfolio order: identity block (`ProfileIdentity`, linked-account icons included) and header
+  // actions (`ProfileActions`, with Follow for visitors, Edit for the owner, Share for everyone,
+  // and Sign out for the owner), then the coverage map, Insights, cases, sources, and recent
+  // submissions.
   // The detections entry is the exception: pending work, so it stays above the fold on the owner's profile.
   // Editing collapses the page to the form alone, with Cancel and Save pinned in the sticky actions.
   // `wide` without a rail: the map, the charts and the lists fill the column the rail pages take.
@@ -101,7 +101,7 @@ export default function ProfilePage() {
       back
       column="wide"
       title={<ProfileTitle name={profile.username} edit={edit} />}
-      subtitle={edit.editing ? undefined : <ProfileIdentity profile={shownProfile} organizations={profile.organizations} />}
+      subtitle={edit.editing ? undefined : <ProfileIdentity profile={shownProfile} />}
       actions={
         !edit.editing && (
           <ProfileActions

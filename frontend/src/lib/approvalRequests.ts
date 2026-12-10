@@ -4,14 +4,13 @@ import { APPROVAL_REQUEST_AUDIENCE_DEFAULT } from "./api-constants";
 
 export type ApprovalRequest = components["schemas"]["ApprovalRequestRead"];
 export type ApprovalRequestTargets = components["schemas"]["ApprovalRequestTargetList"];
-export type OrganizationApprovalRequest = components["schemas"]["OrganizationApprovalRequestRead"];
 export type ApprovalRequestAudience =
   components["schemas"]["UserPreferencesRead"]["approval_request_audience"];
 
-/** Whom an approval request asks: an analyst by username, or an organization by slug. */
-export type ApprovalRequestTarget = { username: string } | { organization: string };
+/** Whom an approval request asks: an analyst by username. */
+export type ApprovalRequestTarget = { username: string };
 
-/** The audience of an analyst or organization that never chose one. */
+/** The audience of an analyst who never chose one. */
 export { APPROVAL_REQUEST_AUDIENCE_DEFAULT };
 
 // Keyed by the generated audience values, so a value the backend adds fails the type-check.
@@ -31,27 +30,15 @@ function audienceOptions(labels: Record<ApprovalRequestAudience, string>) {
 /** The Settings choices for who may send the reader an approval request. */
 export const APPROVAL_REQUEST_AUDIENCE_OPTIONS = audienceOptions(AUDIENCE_LABELS);
 
-/** The organization page's choices for who may send the organization an approval request.
- *  `following` admits an analyst any org manager follows. */
-export const ORGANIZATION_AUDIENCE_OPTIONS = audienceOptions({
-  ...AUDIENCE_LABELS,
-  following: "People our org managers follow",
-});
-
 /** Open requests on an event: every one for its geolocators, the reader's own otherwise. */
 export function approvalRequestsPath(eventId: string): string {
   return `/events/${eventId}/approval-requests`;
 }
 
-/** The analysts and organizations the reader can ask to approve the event now, narrowed by a
- *  substring of the username, or of the organization's name or slug. */
+/** The analysts the reader can ask to approve the event now, narrowed by a substring of the
+ *  username. */
 export function approvalRequestTargetsPath(eventId: string, query: string): string {
   return `/events/${eventId}/approval-request-targets?q=${encodeURIComponent(query)}`;
-}
-
-/** The open requests addressed to an organization (its org managers and site admins). */
-export function organizationApprovalRequestsPath(slug: string): string {
-  return `/organizations/${encodeURIComponent(slug)}/approval-requests`;
 }
 
 export function requestApproval(

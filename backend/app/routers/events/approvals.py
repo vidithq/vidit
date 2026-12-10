@@ -51,13 +51,11 @@ def approve_event(
     current_user: CurrentUser,
     db: DB,
 ) -> ApprovalRead:
-    """Approve the live version of a published geolocation you are not credited on, as
-    yourself or, as one of its members, for an organization."""
+    """Approve the live version of a published geolocation you are not credited on."""
     row = approvals.approve(
         db,
         event_id=event_id,
         reviewer=current_user,
         version_no=body.version_no,
-        organization_slug=body.organization,
     )
     return approvals.build_read(row)

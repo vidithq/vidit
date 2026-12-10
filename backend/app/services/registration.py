@@ -320,7 +320,7 @@ def confirm_pending_registration(db: Session, raw_token: str) -> User:
         # admin user PATCH repairs it.
         if x_handle_holder(db, invite.x_handle) is not None:
             logger.warning(
-                "Invite %s bound x_handle %s but a user or organization already carries it; "
+                "Invite %s bound x_handle %s but another account already carries it; "
                 "account %s created without the link",
                 invite.id,
                 invite.x_handle,

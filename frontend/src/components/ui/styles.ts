@@ -36,7 +36,7 @@ export const TAPPABLE_HOVER = "hover:border-orange-500/40 transition-colors";
 export const TEXT_LINK = "text-orange-400 hover:underline";
 
 // A card's muted meta line: small grey text with its glyphs inline (the feed
-// card's date and coordinates, a search hit's organization line).
+// card's date and coordinates, a search hit's metadata line).
 export const META_LINE = "text-[11px] text-neutral-500 inline-flex items-center gap-2";
 
 // Backdrop for an icon control floating over media (a tile's download, the

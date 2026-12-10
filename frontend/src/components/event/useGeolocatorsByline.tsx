@@ -59,7 +59,6 @@ function picture(
     key: person.username,
     name: person.username,
     avatarUrl: person.avatar_url,
-    variant: "analyst",
     label,
     href: link ? profileHref(person.username) : undefined,
     remove,

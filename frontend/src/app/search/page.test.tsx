@@ -65,7 +65,6 @@ import type {
   SearchCaseHit,
   SearchEventHit,
   SearchHit,
-  SearchOrganizationHit,
   SearchResponse,
   SearchSection,
   SearchSections,
@@ -134,18 +133,6 @@ const userHit = (): SearchUserHit => ({
   avatar_url: null,
 });
 
-const orgHit = (): SearchOrganizationHit => ({
-  type: "organization",
-  id: "o1",
-  slug: "kakhovka-watch",
-  name: "Kakhovka Watch",
-  name_highlight: "\u0002Kakhovka\u0003 Watch",
-  bio: "Tracks the reservoir.",
-  bio_highlight: null,
-  avatar_url: null,
-  member_count: 1,
-});
-
 const response = (over: Partial<SearchResponse> = {}): SearchResponse => ({
   hits: [],
   total: over.hits?.length ?? 0,
@@ -209,7 +196,6 @@ describe("the search page with no kind picked", () => {
         siteHit(),
         caseHit(),
         userHit(),
-        orgHit(),
       ]),
     );
 
@@ -223,7 +209,6 @@ describe("the search page with no kind picked", () => {
       "Sites",
       "Cases",
       "Analysts",
-      "Organizations",
     ]);
 
     const events = screen.getByRole("region", { name: "Events" });
@@ -236,7 +221,6 @@ describe("the search page with no kind picked", () => {
     expect(rowOf("/sites/s1").querySelector("mark")).toHaveTextContent("Kakhovka");
     expect(linkTo("/cases/c1")).toBeInTheDocument();
     expect(linkTo("/profile/kakhovka_watch")).toBeInTheDocument();
-    expect(rowOf("/organizations/kakhovka-watch")).toHaveTextContent("1 member");
 
     // The one count is the Filters controls', in the rail and on the phone bar.
     expect(screen.getAllByText(/result/)).toHaveLength(2);
@@ -365,7 +349,6 @@ describe("the Show field", () => {
       "Cases",
       "Sources",
       "Analysts",
-      "Organizations",
     ]);
   });
 
@@ -670,7 +653,7 @@ describe("the search page's filter panel", () => {
 
 describe("the approval filters on the search page", () => {
   it("reads them off the URL, sends them and shows their pills", async () => {
-    navState.search = "approved=true&approved_by_org=kakhovka-watch";
+    navState.search = "approved=true&approved_by=kakhovka_watch";
     searchSections.mockResolvedValue(sections([eventHit()], { query: "" }));
 
     render(<SearchPage />);
@@ -679,11 +662,11 @@ describe("the approval filters on the search page", () => {
       expect(searchSections).toHaveBeenCalledWith(
         expect.objectContaining({
           approved: true,
-          approvedBy: { kind: "organization", slug: "kakhovka-watch", name: "kakhovka-watch" },
+          approvedBy: { kind: "analyst", username: "kakhovka_watch" },
         }),
       ),
     );
-    expect(screen.getByTitle("Remove filter Approved by: kakhovka-watch")).toBeInTheDocument();
+    expect(screen.getByTitle("Remove filter Approved by: kakhovka_watch")).toBeInTheDocument();
     expect(screen.getByTitle("Remove filter Approved only")).toBeInTheDocument();
     expect(within(rail()).getByRole("switch", { name: "Approved only" })).toBeChecked();
   });
@@ -870,20 +853,6 @@ describe("the shortcut under the search field", () => {
     expect(rows).toHaveLength(1);
     const analysts = within(screen.getByRole("region", { name: "Analysts" })).getAllByRole("link");
     expect(analysts[0]).toHaveAttribute("href", "/profile/kakhovka_watch");
-  });
-
-  it("lists the organization a query names by its name once, first in its section", async () => {
-    navState.search = "q=kakhovka+watch";
-    const other = { ...orgHit(), id: "o2", slug: "watchers", name: "Watchers", name_highlight: "Watchers" };
-    searchSections.mockResolvedValue(sections([other, orgHit()], { query: "kakhovka watch" }));
-    render(<SearchPage />);
-
-    const rows = await screen.findAllByRole("link", { name: "Kakhovka Watch" });
-    expect(rows).toHaveLength(1);
-    const organizations = within(screen.getByRole("region", { name: "Organizations" })).getAllByRole(
-      "link",
-    );
-    expect(organizations[0]).toHaveAttribute("href", "/organizations/kakhovka-watch");
   });
 });
 

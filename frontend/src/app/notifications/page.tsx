@@ -4,13 +4,10 @@ import { useEffect, useRef } from "react";
 import {
   ArrowRightLeft,
   BadgeCheck,
-  Building2,
   ClipboardCheck,
   ClipboardX,
   Link2,
   RefreshCw,
-  ShieldCheck,
-  UserCheck,
   UserMinus,
   UserPlus,
   Users,
@@ -45,14 +42,10 @@ const KIND_ICON: Record<NotificationKind, LucideIcon> = {
   co_geolocator_invite: Users,
   co_geolocator_removed: UserMinus,
   ownership_transferred: ArrowRightLeft,
-  organization_invite: Building2,
-  organization_invite_accepted: UserCheck,
-  organization_manager_inherited: ShieldCheck,
   re_approve_requested: RefreshCw,
   approval_received: BadgeCheck,
   approval_request_received: ClipboardCheck,
   approval_request_declined: ClipboardX,
-  organization_approval_removed: Building2,
   source_version_published: Link2,
 };
 
@@ -70,12 +63,11 @@ function NotificationRow({ n, onChanged }: { n: Notification; onChanged: () => v
         icon={KIND_ICON[n.kind]}
         leading={
           avatar && (
-            // Decorative: the sentence beside it names the analyst or the organization.
+            // Decorative: the sentence beside it names the analyst.
             <Avatar
               src={avatar.avatarUrl}
               username={avatar.name}
               size="size-7"
-              shape={avatar.shape}
               decorative
             />
           )
@@ -159,8 +151,8 @@ export default function NotificationsPage() {
         <PageLoading variant="line" />
       ) : items.length === 0 ? (
         <EmptyState>
-          Nothing yet. A notification appears here when another analyst or an organization
-          acts on your work or your account.
+          Nothing yet. A notification appears here when another analyst acts on your work or your
+          account.
         </EmptyState>
       ) : (
         <>

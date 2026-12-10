@@ -7,16 +7,10 @@ import { useAuth } from "@/contexts/AuthContext";
 import { ARM_MS, useConfirmAction } from "@/hooks/useConfirmAction";
 import { countLabel, formatDate } from "@/lib/format";
 import { splitLinks } from "@/lib/outbound";
-import {
-  ROLE_LABEL,
-  organizationPath,
-  type OrganizationMembership,
-} from "@/lib/organizations";
 import type { FollowListKind, PublicProfile } from "@/lib/users";
 import type { ExternalLinks } from "@/types";
 import { ShareControl } from "@/components/share/ShareControl";
 import { Avatar } from "@/components/ui/Avatar";
-import { AvatarStack } from "@/components/ui/AvatarStack";
 import { Button } from "@/components/ui/Button";
 import { FileManager } from "@/components/ui/FileManager";
 import { FORM_LABEL } from "@/components/ui/form-styles";
@@ -28,11 +22,10 @@ import { LinkedAccountsLine } from "./LinkedAccounts";
 import type { ProfileEditState } from "./useProfileEdit";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
-/** The page title: avatar and name, the analyst's handle or the organization's name (H1;
- * `<PageShell>` owns the heading markup). The avatar is `edit.avatarPreview`, falling back to the
- * icon if it resolves to nothing, and `aria-hidden` (the name is the accessible name; otherwise
- * the heading reads the alt text first). Edit mode drops it: the picture picker shows the avatar
- * there, once. */
+/** The page title: avatar and analyst handle (H1; `<PageShell>` owns the heading markup). The
+ * avatar is `edit.avatarPreview`, falling back to the icon if it resolves to nothing, and
+ * `aria-hidden` (the name is the accessible name; otherwise the heading reads the alt text first).
+ * Edit mode drops it: the picture picker shows the avatar there, once. */
 export function ProfileTitle({ name, edit }: { name: string; edit: ProfileEditState }) {
   // A staged pick still being read has no url yet and renders the icon.
   const displayedAvatar =
@@ -68,16 +61,9 @@ export function ProfileTitle({ name, edit }: { name: string; edit: ProfileEditSt
  *
  * The metadata is the followers / following / member-since line, secondary text rather than tiles
  * (the work figures live in the Insights card). Zero values print. Each segment holds together so
- * the row wraps between segments at 375 px. The analyst's organizations close the line as logos,
- * and an analyst in none shows no segment for them.
+ * the row wraps between segments at 375 px.
  */
-export function ProfileIdentity({
-  profile,
-  organizations,
-}: {
-  profile: PublicProfile;
-  organizations: OrganizationMembership[] | null;
-}) {
+export function ProfileIdentity({ profile }: { profile: PublicProfile }) {
   const [followTab, setFollowTab] = useState<FollowListKind | null>(null);
   return (
     <>
@@ -102,22 +88,6 @@ export function ProfileIdentity({
             {`${profile.following_count} following`}
           </button>,
           `Member since ${formatDate(profile.created_at)}`,
-          ...(organizations?.length
-            ? [
-                <AvatarStack
-                  key="organizations"
-                  label="Organizations"
-                  items={organizations.map(({ organization, role }) => ({
-                    key: organization.slug,
-                    name: organization.name,
-                    avatarUrl: organization.avatar_url,
-                    variant: "organization",
-                    label: `${ROLE_LABEL[role]} of ${organization.name}`,
-                    href: organizationPath(organization.slug),
-                  }))}
-                />,
-              ]
-            : []),
         ]}
       />
       {followTab && (
@@ -132,7 +102,7 @@ export function ProfileIdentity({
 }
 
 /** The bio, the metadata segments joined by middots, and any linked accounts: the identity block
- * of an analyst's profile and of an organization's page. */
+ * of an analyst's profile. */
 export function IdentityLines({
   bio: rawBio,
   segments,
@@ -177,10 +147,10 @@ export function IdentityLines({
 }
 
 /** The header action cluster in unified record order: `children` (Follow on someone else's
- * profile, or an organization invite response), then the icon row (Edit when `canEdit`,
- * Share when `share` is set, and trailing `icons` such as Sign out). `gap-1.5` matches the event
- * page's action cluster; the cluster's `gap-2` separates the CTA from the icon row. Returns
- * `null` when empty. Edit mode renders `ProfileEditActions` in its place. */
+ * profile), then the icon row (Edit when `canEdit`, Share when `share` is set, and trailing
+ * `icons` such as Sign out). `gap-1.5` matches the event page's action cluster; the cluster's
+ * `gap-2` separates the CTA from the icon row. Returns `null` when empty. Edit mode renders
+ * `ProfileEditActions` in its place. */
 export function ProfileActions({
   canEdit,
   edit,

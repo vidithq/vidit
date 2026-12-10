@@ -270,7 +270,7 @@ Each UI job has one primitive. Use it everywhere; lint fails on raw HTML control
 | `<OutboundLink>`, `AppLink` | Leave the site | `OutboundLink.tsx` |
 | `<SourceLabel>` | Source URL as its host | `SourceLabel.tsx` |
 | `<LegalLinks>` | Legal notice and privacy links | `LegalLinks.tsx` |
-| `<Avatar>` | User or organization picture | `Avatar.tsx` |
+| `<Avatar>` | User picture | `Avatar.tsx` |
 | `<AvatarStack>` | Overlapping pictures | `AvatarStack.tsx` |
 | `<AuthorByline>` | Author line | `AuthorByline.tsx` |
 | `<BrandMark>` | Vidit brand mark (`accent` or `monochrome`) | `BrandMark.tsx` |
@@ -340,7 +340,7 @@ flowchart LR
   payloads --> adapters --> item --> variants
 ```
 
-`<Item>` is the single list presentation across records, analysts, and organizations, built via adapters in [`components/items.tsx`](../frontend/src/components/items.tsx) with whole-card link or button targets.
+`<Item>` is the single list presentation across records and analysts, built via adapters in [`components/items.tsx`](../frontend/src/components/items.tsx) with whole-card link or button targets.
 
 #### Controls
 
@@ -514,7 +514,7 @@ flowchart TB
 
 Every record read page follows one left-to-right header action order with no overflow menu: `[Version]` -> `[Record CTA]` -> `[Edit]` -> `[Share]` -> `[Report / Admin moderate / Sign out]`. [`useEventActions`](../frontend/src/components/event/useEventActions.tsx) applies this order on events, and the source page applies it with `VersionSelector`, **Duplicate to my sources** as its record call to action, `Edit`, `ShareControl`, admin `Withhold`/`Restore`, and `Report`. [`useTakedown`](../frontend/src/components/admin/useTakedown.tsx) gives the site and source pages their admin `Withhold`/`Restore` icon: `Withhold` is an icon `<ConfirmButton>` that confirms in place, and `Restore` is an icon `<Button>` that acts at once. The event order is `VersionSelector`, `Add to case` (`<Popover>`), workflow CTAs (`Accept`/`Decline`), `Edit`, `ShareControl`, and `Report`.
 
-- **Share and OSA export:** [`<ShareControl>`](../frontend/src/components/share/ShareControl.tsx) copies the link in one click (labelled **Copy link**) without `onExport` (sites, profiles, organizations, non-exportable events). When `onExport` is provided (exportable events, cases, sources), the same `Share` icon opens a `<Popover>` pairing **Copy link** (with caveat confirmation when set) with **Export OSA JSON** and **Export OSA package**. Exportable events require published visibility (or owner/admin), coordinates, and at least one source link or media file.
+- **Share and OSA export:** [`<ShareControl>`](../frontend/src/components/share/ShareControl.tsx) copies the link in one click (labelled **Copy link**) without `onExport` (sites, profiles, non-exportable events). When `onExport` is provided (exportable events, cases, sources), the same `Share` icon opens a `<Popover>` pairing **Copy link** (with caveat confirmation when set) with **Export OSA JSON** and **Export OSA package**. Exportable events require published visibility (or owner/admin), coordinates, and at least one source link or media file.
 - **Version selector:** renders on every published event (even single-version or retracted ones) so history is always reachable. It lists every version from the first to the latest and ends with **History**, unless the record supplies `stored` (the source page: the versions its detail lists) or no `historyHref`.
 - **Edit and destructive actions:** destructive owner actions live only on edit surfaces alongside the write button, never on read pages. An edit form leaves going back to the page's back arrow and carries no **Cancel**. Closing an event uses one terminal *Close* flow with a required public reason on `/events/{id}/edit`, where site linking also lives. [`CloseEventDialog`](../frontend/src/components/event/CloseEventDialog.tsx) loads `GET /events/{id}/close-preview`, lists unused owner sources with a per-source `<Switch>` (on by default for `draft` events and off for `geolocated` events), and lists sources that stay with their foreign owner or citing events and cases.
 - **Co-geolocator credit:** active co-geolocators open a compact `Geolocators` `<Popover>` inline beside `EventByline` to review credited analysts or **Leave**.
@@ -556,10 +556,6 @@ flowchart TB
 
 [`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, sources, recent submissions). Header actions follow the unified record order: `Follow` (visitors), `Edit` (owner), `<ShareControl>`, and `Sign out` (owner). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `draft` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
 
-### Organization page
-
-[`/organizations/{slug}`](../frontend/src/app/organizations/[slug]/page.tsx) reuses profile header/edit primitives (`OrganizationMembers`, `OrganizationApprovals`, `OrganizationApprovalRequests`, `OrganizationInvites`) with header actions in unified order (`InviteAnswerButtons` when invited, `Edit` for org managers, `<ShareControl>`). Non-member site admins view the public layout and manage deletions from Admin.
-
 ### Cases
 
 A case groups one analyst's `geolocated` and `draft` events ordered by date alongside collected sources. [`<CaseShell>`](../frontend/src/components/cases/CaseShell.tsx) composes `<RecordShell>` and `<PageColumns stickySide>`, and [`app/cases/[id]/page.tsx`](../frontend/src/app/cases/[id]/page.tsx) pins `Edit` (owner), [`<ShareControl>`](../frontend/src/components/share/ShareControl.tsx) with OSA export, and `Report` (non-owners). `CaseCoverage` frames all mappable events on one map, highlights the hovered or focused row from `CaseItems`, and opens the event on pin click; `CaseItems` links each row directly to its event page, and `CaseSources` renders collected sources read-only as list `<Item>` rows (hidden when empty). On `/cases/new` and `/cases/[id]/edit`, `EventPicker` manages held events with an **Add event** popover, `CaseSourcesField` manages existing sources with `<SourcePickerPopover>` (**Add source**, committed atomically via `source_ids`), `/cases/[id]/edit` holds `<ConfirmButton>` **Delete this case** beside **Publish changes** in `PublishActions`, and `AddToCasePanel` and `BulkAddToCasePanel` reuse `CasePicker`.
@@ -574,7 +570,7 @@ A case groups one analyst's `geolocated` and `draft` events ordered by date alon
 
 ### Search
 
-[`/search`](../frontend/src/app/search/page.tsx) replaces the page title with the query input, syncs `q`, `type`, `status`, `source_status`, and other filters in URL params, fetches `GET /search/sections` (top 5 per kind in fixed order without section counts) when multiple kinds or none are active, `GET /search` for single-kind cursor paging, and `GET /search/dates` for timeline histograms. Exact handle or slug matches rank first, deselected event filters clear automatically, and the **Source status** filter (`draft` or `published`, included by default with both when unset) appears in the `Source` group whenever sources are in scope.
+[`/search`](../frontend/src/app/search/page.tsx) replaces the page title with the query input, syncs `q`, `type`, `status`, `source_status`, and other filters in URL params, fetches `GET /search/sections` (top 5 per kind in fixed order without section counts) when multiple kinds or none are active, `GET /search` for single-kind cursor paging, and `GET /search/dates` for timeline histograms. Exact handle matches rank first, deselected event filters clear automatically, and the **Source status** filter (`draft` or `published`, included by default with both when unset) appears in the `Source` group whenever sources are in scope.
 
 ### Share cards
 
@@ -599,7 +595,7 @@ The action's impact picks the control rather than the surface:
 
 #### Action icons
 
-ESLint enforces `action` or `icon` on every text `<Button>` and `<ActionIcon>` on `buttonClasses` links. Non-obvious label mappings in `ACTION_ICONS`: `accept` (Done, Close contour), `add` (Create organization/token), `delete` (Revoke, Purge detected, Remove, Close event), `hide` (Withhold), `import` (Choose different file, Create the draft), `less`/`more` (Manage), `publish` (every button labelled Publish), `remove` (Clear, Start over, Decline, Withdraw), `review` (Drafts queue), `show` (Restore, Graphic cover, Open event), `unsubscribe` (Turn off).
+ESLint enforces `action` or `icon` on every text `<Button>` and `<ActionIcon>` on `buttonClasses` links. Non-obvious label mappings in `ACTION_ICONS`: `accept` (Done, Close contour), `add` (Create token), `delete` (Revoke, Purge detected, Remove, Close event), `hide` (Withhold), `import` (Choose different file, Create the draft), `less`/`more` (Manage), `publish` (every button labelled Publish), `remove` (Clear, Start over, Decline, Withdraw), `review` (Drafts queue), `show` (Restore, Graphic cover, Open event), `unsubscribe` (Turn off).
 
 ### Forms
 

@@ -1,7 +1,6 @@
 import { apiFetch } from "./api";
 import type { components } from "./api-types";
 import { formatDate } from "./format";
-import { organizationPath } from "./organizations";
 import { withCursor } from "./pagination";
 import { eventHref, profileHref, sourceHref } from "./routes";
 import { MAX_PAGE_SIZE, NOTIFICATION_KIND_LABELS } from "./api-constants";
@@ -56,37 +55,21 @@ export const NOTIFICATION_KIND_COPY: Record<
     label: NOTIFICATION_KIND_LABELS.ownership_transferred,
     setting: "A geolocation you share passes to you because its owner's account was removed.",
   },
-  organization_invite: {
-    label: NOTIFICATION_KIND_LABELS.organization_invite,
-    setting: "An org manager invites you to join an organization.",
-  },
-  organization_invite_accepted: {
-    label: NOTIFICATION_KIND_LABELS.organization_invite_accepted,
-    setting: "Someone accepts your invite to an organization.",
-  },
-  organization_manager_inherited: {
-    label: NOTIFICATION_KIND_LABELS.organization_manager_inherited,
-    setting: "You become an org manager because the last one left Vidit.",
-  },
   re_approve_requested: {
     label: NOTIFICATION_KIND_LABELS.re_approve_requested,
-    setting: "A geolocation you, or an organization you manage, approved gets a new version.",
+    setting: "A geolocation you approved gets a new version.",
   },
   approval_received: {
     label: NOTIFICATION_KIND_LABELS.approval_received,
-    setting: "Someone approves your geolocation, as themselves or for an organization.",
+    setting: "Someone approves your geolocation.",
   },
   approval_request_received: {
     label: NOTIFICATION_KIND_LABELS.approval_request_received,
-    setting: "Someone asks you, or an organization you manage, to approve their geolocation.",
+    setting: "Someone asks you to approve their geolocation.",
   },
   approval_request_declined: {
     label: NOTIFICATION_KIND_LABELS.approval_request_declined,
-    setting: "An analyst or an organization you asked declines to approve your geolocation.",
-  },
-  organization_approval_removed: {
-    label: NOTIFICATION_KIND_LABELS.organization_approval_removed,
-    setting: "An organization that approved your geolocation is removed from Vidit.",
+    setting: "An analyst you asked declines to approve your geolocation.",
   },
   source_version_published: {
     label: NOTIFICATION_KIND_LABELS.source_version_published,
@@ -107,23 +90,11 @@ export function notificationLabel(n: Notification): string {
   return parts.join(" · ");
 }
 
-/** The feed row's sentence and destination. */
-// The kinds where an organization, not the member on the row, is the one acting: its approval
-// landed, or it declined a request.
-const ORGANIZATION_ACTS: ReadonlySet<NotificationKind> = new Set([
-  "approval_received",
-  "approval_request_declined",
-]);
-
-/** The picture of who is behind a row: the organization's logo where the organization acts, else
- *  the actor's picture. Null when the row has no actor (a system kind, an erased account), so the
- *  feed falls back to the kind's icon. */
+/** The picture of who is behind a row. Null when the row has no actor (a system kind or an
+ *  erased account), so the feed falls back to the kind's icon. */
 export function notificationAvatar(
   n: Notification,
-): { name: string; avatarUrl: string | null; shape: "circle" | "square" } | null {
-  if (n.organization && ORGANIZATION_ACTS.has(n.kind)) {
-    return { name: n.organization.name, avatarUrl: n.organization.avatar_url ?? null, shape: "square" };
-  }
+): { name: string; avatarUrl: string | null; shape: "circle" } | null {
   if (n.actor) {
     return { name: n.actor.username, avatarUrl: n.actor.avatar_url ?? null, shape: "circle" };
   }
@@ -134,7 +105,6 @@ export function describeNotification(n: Notification): { text: string; href: str
   const actor = n.actor?.username ?? "Someone";
   const title = n.event?.title ?? "";
   const toEvent = n.event ? eventHref(n.event.id) : "/notifications";
-  const organization = n.organization?.name ?? "an organization";
   switch (n.kind) {
     case "new_follower":
       return {
@@ -156,45 +126,24 @@ export function describeNotification(n: Notification): { text: string; href: str
         text: `You now own: ${title}. Its previous owner's account was removed.`,
         href: toEvent,
       };
-    case "organization_invite":
-      return {
-        text: `${actor} invited you to join ${organization}`,
-        href: n.organization ? organizationPath(n.organization.slug) : "/notifications",
-      };
-    case "organization_invite_accepted":
-      return {
-        text: `${actor} joined ${organization}`,
-        href: n.organization ? organizationPath(n.organization.slug) : "/notifications",
-      };
-    case "organization_manager_inherited":
-      return {
-        text: `You are now an org manager of ${organization}`,
-        href: n.organization ? organizationPath(n.organization.slug) : "/notifications",
-      };
-    // The four kinds below name an organization when the approval or the request is one.
     case "re_approve_requested":
       return {
-        text: `${actor} published a new version of a geolocation ${n.organization ? organization : "you"} approved: ${title}`,
+        text: `${actor} published a new version of a geolocation you approved: ${title}`,
         href: toEvent,
       };
     case "approval_received":
       return {
-        text: `${actor} approved your geolocation${n.organization ? ` for ${organization}` : ""}: ${title}`,
+        text: `${actor} approved your geolocation: ${title}`,
         href: toEvent,
       };
     case "approval_request_received":
       return {
-        text: `${actor} asked ${n.organization ? organization : "you"} to approve: ${title}`,
+        text: `${actor} asked you to approve: ${title}`,
         href: toEvent,
       };
     case "approval_request_declined":
       return {
-        text: `${actor} declined${n.organization ? ` for ${organization}` : ""} to approve: ${title}`,
-        href: toEvent,
-      };
-    case "organization_approval_removed":
-      return {
-        text: `${n.organization_name ?? "An organization"} was removed from Vidit; its approval of ${title} is gone`,
+        text: `${actor} declined to approve: ${title}`,
         href: toEvent,
       };
     case "source_version_published":

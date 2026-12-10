@@ -8,7 +8,7 @@ import { ItemSearch } from "./ItemSearch";
 
 const ANA: Account = { kind: "analyst", username: "ana" };
 const BO: Account = { kind: "analyst", username: "bo" };
-const OSW: Account = { kind: "organization", slug: "osw", name: "Open Source Watch" };
+const CY: Account = { kind: "analyst", username: "cy" };
 
 const field = () => screen.getByRole("combobox");
 // The decorative avatar's initial leads each row's text.
@@ -23,10 +23,10 @@ beforeEach(() => vi.useFakeTimers());
 describe("<ItemSearch>", () => {
   it("lists a loaded list on focus, filters it by title and picks with the keyboard", () => {
     const onPick = vi.fn();
-    render(<ItemSearch {...accounts} options={[ANA, BO, OSW]} onPick={onPick} emptyText="Nobody." />);
+    render(<ItemSearch {...accounts} options={[ANA, BO, CY]} onPick={onPick} emptyText="Nobody." />);
 
     fireEvent.focus(field());
-    expect(optionNames()).toEqual(["anaAnalyst", "boAnalyst", "Open Source WatchOrganization · osw"]);
+    expect(optionNames()).toEqual(["anaAnalyst", "boAnalyst", "cyAnalyst"]);
 
     fireEvent.change(field(), { target: { value: "b" } });
     expect(optionNames()).toEqual(["boAnalyst"]);
@@ -87,7 +87,7 @@ describe("<ItemSearch>", () => {
 
   it("lists the browse rows in an empty field, at once", async () => {
     const search = vi.fn();
-    const browse = vi.fn().mockResolvedValue([ANA, OSW]);
+    const browse = vi.fn().mockResolvedValue([ANA, CY]);
     render(<ItemSearch {...accounts} search={search} browse={browse} onPick={vi.fn()} emptyText="Nobody." />);
 
     fireEvent.focus(field());
@@ -145,11 +145,11 @@ describe("<ItemSearch>", () => {
 
   it("shows the pick as an item that its remove button clears", () => {
     const onClear = vi.fn();
-    render(<ItemSearch {...accounts} options={[ANA]} selected={OSW} onPick={vi.fn()} onClear={onClear} emptyText="" />);
+    render(<ItemSearch {...accounts} options={[ANA]} selected={CY} onPick={vi.fn()} onClear={onClear} emptyText="" />);
 
     expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.getByText("Open Source Watch")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Remove Open Source Watch" }));
+    expect(screen.getByText("cy")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove cy" }));
     expect(onClear).toHaveBeenCalled();
   });
 });

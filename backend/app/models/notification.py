@@ -20,14 +20,10 @@ NotificationKind = Literal[
     "co_geolocator_invite",
     "co_geolocator_removed",
     "ownership_transferred",
-    "organization_invite",
-    "organization_invite_accepted",
-    "organization_manager_inherited",
     "re_approve_requested",
     "approval_received",
     "approval_request_received",
     "approval_request_declined",
-    "organization_approval_removed",
     "source_version_published",
 ]
 
@@ -36,14 +32,10 @@ NOTIFICATION_KINDS: dict[NotificationKind, bool] = {
     "co_geolocator_invite": True,
     "co_geolocator_removed": False,
     "ownership_transferred": True,
-    "organization_invite": True,
-    "organization_invite_accepted": False,
-    "organization_manager_inherited": True,
     "re_approve_requested": False,
     "approval_received": False,
     "approval_request_received": True,
     "approval_request_declined": False,
-    "organization_approval_removed": False,
     "source_version_published": False,
 }
 assert set(NOTIFICATION_KINDS) == set(get_args(NotificationKind))
@@ -53,14 +45,10 @@ NOTIFICATION_KIND_LABELS: dict[NotificationKind, str] = {
     "co_geolocator_invite": "Geolocator invitation",
     "co_geolocator_removed": "Credit removed",
     "ownership_transferred": "Ownership transferred",
-    "organization_invite": "Organization invite",
-    "organization_invite_accepted": "Invite accepted",
-    "organization_manager_inherited": "Now org manager",
     "re_approve_requested": "New version to approve",
     "approval_received": "Approval received",
     "approval_request_received": "Approval request",
     "approval_request_declined": "Approval request declined",
-    "organization_approval_removed": "Organization approval removed",
     "source_version_published": "New source version",
 }
 assert set(NOTIFICATION_KIND_LABELS) == set(get_args(NotificationKind))
@@ -74,10 +62,6 @@ class Notification(Base):
     kind: Mapped[NotificationKind] = mapped_column(String(40))
     actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
-    organization_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("organizations.id", ondelete="CASCADE")
-    )
-    organization_name: Mapped[str | None] = mapped_column(String(100))
     approval_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("event_approvals.id", ondelete="CASCADE")
     )
@@ -91,7 +75,6 @@ class Notification(Base):
 
     actor = relationship("User", foreign_keys=[actor_id])
     event = relationship("Event")
-    organization = relationship("Organization")
     approval = relationship("EventApproval")
     source = relationship("Source")
 
@@ -109,7 +92,6 @@ class Notification(Base):
         ),
         Index("ix_notifications_actor_id", "actor_id"),
         Index("ix_notifications_event_id", "event_id"),
-        Index("ix_notifications_organization_id", "organization_id"),
         Index(
             "ix_notifications_approval_id",
             "approval_id",

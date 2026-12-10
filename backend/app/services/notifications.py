@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Query, Session, aliased, contains_eager, joinedload
+from sqlalchemy.orm import Query, Session, aliased, contains_eager
 
 from app.config import settings
 from app.errors import CodedError
@@ -32,7 +32,6 @@ from app.models.notification import (
     NotificationDelivery,
     NotificationKind,
 )
-from app.models.organization import OrganizationMember
 from app.models.source import EventSource, Source
 from app.models.user import User
 from app.models.user_preferences import UserPreferences
@@ -42,9 +41,8 @@ from app.schemas.notification import (
     NotificationRead,
     NotificationSourceRef,
 )
-from app.schemas.organization import OrganizationRef
 from app.schemas.user import AuthorRef
-from app.services.event_filters import ever_credited_ids, published_events, visible_events
+from app.services.event_filters import published_events, visible_events
 from app.services.pagination import keyset_before
 from app.services.preferences import effective_email
 from app.services.row_locks import lock_row
@@ -61,7 +59,7 @@ REINVITE_QUIET_PERIOD = timedelta(days=7)
 # and limits. Fan-out an action sets off for everyone concerned (a new version's re-approval
 # requests, an approval's notices) is neither counted nor capped.
 ACTOR_CAPPED_KINDS: frozenset[NotificationKind] = frozenset(
-    {"co_geolocator_invite", "organization_invite", "approval_request_received"}
+    {"co_geolocator_invite", "approval_request_received"}
 )
 
 
@@ -69,7 +67,6 @@ ACTOR_CAPPED_KINDS: frozenset[NotificationKind] = frozenset(
 class NotificationTarget:
     recipient_id: uuid.UUID
     event_id: uuid.UUID | None = None
-    organization_id: uuid.UUID | None = None
     source_id: uuid.UUID | None = None
 
 
@@ -93,7 +90,6 @@ def emit_many(
     kind: NotificationKind,
     targets: Sequence[NotificationTarget],
     actor_id: uuid.UUID | None = None,
-    organization_name: str | None = None,
     approval: EventApproval | None = None,
     source_version_no: int | None = None,
 ) -> None:
@@ -112,10 +108,8 @@ def emit_many(
             kind=kind,
             actor_id=actor_id,
             event_id=target.event_id,
-            organization_id=target.organization_id,
             source_id=target.source_id,
             source_version_no=source_version_no,
-            organization_name=organization_name,
             approval=approval,
         )
         for target in live_targets
@@ -153,22 +147,13 @@ def emit(
     kind: NotificationKind,
     actor_id: uuid.UUID | None = None,
     event_id: uuid.UUID | None = None,
-    organization_id: uuid.UUID | None = None,
-    organization_name: str | None = None,
     approval: EventApproval | None = None,
 ) -> None:
     emit_many(
         db,
         kind=kind,
-        targets=[
-            NotificationTarget(
-                recipient_id=recipient_id,
-                event_id=event_id,
-                organization_id=organization_id,
-            )
-        ],
+        targets=[NotificationTarget(recipient_id=recipient_id, event_id=event_id)],
         actor_id=actor_id,
-        organization_name=organization_name,
         approval=approval,
     )
 
@@ -237,44 +222,6 @@ def notify_ownership_transferred(db: Session, *, event: Event, heir_id: uuid.UUI
     emit(db, recipient_id=heir_id, kind="ownership_transferred", event_id=event.id)
 
 
-def notify_organization_invite_accepted(
-    db: Session, *, invite: OrganizationMember, member_id: uuid.UUID
-) -> None:
-    """Tell the org manager who sent ``invite`` that it was accepted.
-
-    Silent when that org manager's account is gone. A decline notifies nobody.
-    """
-    if invite.invited_by_id is None:
-        return
-    emit(
-        db,
-        recipient_id=invite.invited_by_id,
-        kind="organization_invite_accepted",
-        actor_id=member_id,
-        organization_id=invite.organization_id,
-    )
-
-
-def notify_organization_approval_removed(
-    db: Session, *, organization_name: str, events: Collection[tuple[uuid.UUID, uuid.UUID]]
-) -> None:
-    """Tell the owner of each event in ``events`` (``(event_id, owner_id)`` pairs, one per
-    event) that the approval ``organization_name`` gave it went with the organization.
-
-    Names no actor: a site admin deleted the organization, and the row keeps its name, since
-    the organization row is gone.
-    """
-    emit_many(
-        db,
-        kind="organization_approval_removed",
-        targets=[
-            NotificationTarget(recipient_id=owner_id, event_id=event_id)
-            for event_id, owner_id in events
-        ],
-        organization_name=organization_name,
-    )
-
-
 def notify_approval_received(
     db: Session,
     *,
@@ -283,17 +230,13 @@ def notify_approval_received(
     requester_ids: Collection[uuid.UUID] = (),
 ) -> None:
     """Tell the owner of ``event``, and every geolocator whose approval request the approval
-    resolved (``requester_ids``), that ``approval``'s reviewer approved its live version, for its
-    organization when set. Each row points at ``approval`` and goes when it is deleted."""
+    resolved (``requester_ids``), that ``approval``'s reviewer approved its live version.
+    Each row points at ``approval`` and goes when it is deleted."""
     emit_many(
         db,
         kind="approval_received",
         targets=[
-            NotificationTarget(
-                recipient_id=recipient_id,
-                event_id=event.id,
-                organization_id=approval.organization_id,
-            )
+            NotificationTarget(recipient_id=recipient_id, event_id=event.id)
             for recipient_id in {event.owner_id, *requester_ids}
         ],
         actor_id=approval.reviewer_id,
@@ -306,26 +249,15 @@ def notify_approval_request_received(
     *,
     event: Event,
     requester_id: uuid.UUID,
-    recipient_ids: Collection[uuid.UUID],
-    organization_id: uuid.UUID | None = None,
+    recipient_id: uuid.UUID,
 ) -> None:
-    """Tell the target that ``requester_id`` asks them to approve ``event``: one analyst, or the
-    members of ``organization_id`` who never held credit on it."""
-    credited = (
-        set(db.scalars(ever_credited_ids(event.id))) if organization_id is not None else set()
-    )
-    emit_many(
+    """Tell ``recipient_id`` that ``requester_id`` asks them to approve ``event``."""
+    emit(
         db,
+        recipient_id=recipient_id,
         kind="approval_request_received",
-        targets=[
-            NotificationTarget(
-                recipient_id=recipient_id,
-                event_id=event.id,
-                organization_id=organization_id,
-            )
-            for recipient_id in set(recipient_ids) - credited
-        ],
         actor_id=requester_id,
+        event_id=event.id,
     )
 
 
@@ -335,69 +267,38 @@ def notify_approval_request_declined(
     event: Event,
     requester_id: uuid.UUID,
     target_id: uuid.UUID,
-    organization_id: uuid.UUID | None = None,
 ) -> None:
-    """Tell ``requester_id`` that ``target_id`` declined to approve ``event``, for
-    ``organization_id`` when set."""
+    """Tell ``requester_id`` that ``target_id`` declined to approve ``event``."""
     emit(
         db,
         recipient_id=requester_id,
         kind="approval_request_declined",
         actor_id=target_id,
         event_id=event.id,
-        organization_id=organization_id,
     )
 
 
 def notify_re_approve_requested(
     db: Session, *, event: Event, editor_id: uuid.UUID, superseded_version: int
 ) -> None:
-    """Ask every analyst whose own approval of ``superseded_version`` stood to review the new
-    one, and every live member outside the event's current and former geolocators of an
-    organization whose approval of it stood.
-    """
-    approvals = (
-        db.execute(
-            select(EventApproval.reviewer_id, EventApproval.organization_id).where(
-                EventApproval.event_id == event.id,
-                EventApproval.version_no == superseded_version,
-            )
+    """Ask every analyst whose approval of ``superseded_version`` stood to review the new one."""
+    reviewer_ids = db.scalars(
+        select(EventApproval.reviewer_id).where(
+            EventApproval.event_id == event.id,
+            EventApproval.version_no == superseded_version,
         )
-        .tuples()
-        .all()
-    )
-    if not approvals:
+    ).all()
+    if not reviewer_ids:
         return
-    org_ids = {org_id for _reviewer_id, org_id in approvals if org_id is not None}
-    members_by_org: dict[uuid.UUID, list[uuid.UUID]] = {}
-    if org_ids:
-        for member_id, org_id in db.execute(
-            select(OrganizationMember.user_id, OrganizationMember.organization_id)
-            .join(User, User.id == OrganizationMember.user_id)
-            .where(
-                OrganizationMember.organization_id.in_(org_ids),
-                OrganizationMember.state == "active",
-                User.is_live,
-            )
-        ).tuples():
-            members_by_org.setdefault(org_id, []).append(member_id)
-    credited = set(db.scalars(ever_credited_ids(event.id)))
-    targets: list[NotificationTarget] = []
-    for reviewer_id, organization_id in approvals:
-        if organization_id is None:
-            assert reviewer_id is not None  # ck_event_approvals_reviewer
-            targets.append(NotificationTarget(recipient_id=reviewer_id, event_id=event.id))
-        else:
-            for member_id in members_by_org.get(organization_id, ()):
-                if member_id not in credited:
-                    targets.append(
-                        NotificationTarget(
-                            recipient_id=member_id,
-                            event_id=event.id,
-                            organization_id=organization_id,
-                        )
-                    )
-    emit_many(db, kind="re_approve_requested", targets=targets, actor_id=editor_id)
+    emit_many(
+        db,
+        kind="re_approve_requested",
+        targets=[
+            NotificationTarget(recipient_id=reviewer_id, event_id=event.id)
+            for reviewer_id in reviewer_ids
+        ],
+        actor_id=editor_id,
+    )
 
 
 def notify_source_version_published(db: Session, *, head: Source, actor_id: uuid.UUID) -> None:
@@ -464,7 +365,6 @@ def list_feed(
         contains_eager(Notification.event),
         contains_eager(Notification.source),
         contains_eager(Notification.actor.of_type(_Actor)),
-        joinedload(Notification.organization),
     )
     if cursor is not None:
         query = query.filter(keyset_before((Notification.created_at, Notification.id), cursor))
@@ -498,10 +398,9 @@ def _newest_rows(
     )
 
 
-# An approval request's key in the feed: the event, the requester, and the organization it targets
-# (None for one addressed to the reader). There is one open request per requester, target and
-# event.
-RequestKey = tuple[uuid.UUID, uuid.UUID, uuid.UUID | None]
+# An approval request's key in the feed: the event and the requester. There is one open request
+# per requester, target and event.
+RequestKey = tuple[uuid.UUID, uuid.UUID]
 
 
 def answered_approval_requests(
@@ -513,37 +412,32 @@ def answered_approval_requests(
     received = [r for r in rows if r.kind == "approval_request_received" and r.event_id]
     if not received:
         return {}
-    org_ids = {r.organization_id for r in received if r.organization_id is not None}
     latest: dict[RequestKey, ApprovalRequestStatus] = {}
-    for event_id, requester_id, org_id, status in db.execute(
+    for event_id, requester_id, status in db.execute(
         select(
             ApprovalRequest.event_id,
             ApprovalRequest.requester_id,
-            ApprovalRequest.target_organization_id,
             ApprovalRequest.status,
         )
         .where(
-            or_(
-                ApprovalRequest.target_user_id == user.id,
-                ApprovalRequest.target_organization_id.in_(org_ids),
-            ),
+            ApprovalRequest.target_user_id == user.id,
             ApprovalRequest.event_id.in_({r.event_id for r in received}),
         )
         .order_by(ApprovalRequest.created_at, ApprovalRequest.id)
     ).tuples():
-        latest[(event_id, requester_id, org_id)] = status
+        latest[(event_id, requester_id)] = status
     newest = _newest_rows(
         db,
         user=user,
         kind="approval_request_received",
         rows=received,
-        by=(Notification.event_id, Notification.actor_id, Notification.organization_id),
+        by=(Notification.event_id, Notification.actor_id),
     )
     answered: dict[uuid.UUID, ApprovalRequestOutcome] = {}
     for r in received:
         if r.id not in newest or r.event_id is None or r.actor_id is None:
             continue
-        outcome = latest.get((r.event_id, r.actor_id, r.organization_id))
+        outcome = latest.get((r.event_id, r.actor_id))
         if outcome == "approved" or outcome == "declined":
             answered[r.id] = outcome
     return answered
@@ -565,12 +459,6 @@ def build_read(
             if row.source is not None and row.source_version_no is not None
             else None
         ),
-        organization=(
-            OrganizationRef.model_validate(row.organization)
-            if row.organization is not None
-            else None
-        ),
-        organization_name=row.organization_name,
         read_at=row.read_at,
         approval_request_status=answered.get(row.id),
     )

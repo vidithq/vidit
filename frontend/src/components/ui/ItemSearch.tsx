@@ -123,7 +123,7 @@ type ItemSearchProps<T> = Source<T> & {
 };
 
 /**
- * The one field that finds an item (an event, a site, a case, an analyst, an organization):
+ * The one field that finds an item (an event, a site, a case, an analyst):
  * a `Combobox` whose rows are compact `<Item>`s, fed by a debounced `search`, a `browse` for the
  * empty field, or a loaded `options` list.
  */

@@ -6,17 +6,13 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from app.config import settings
 from app.models.case import Case, CaseEvent
 from app.models.event import STATUS_CLOSED, Event, EventGeolocator
 from app.models.notification import Notification, NotificationDelivery
-from app.models.organization import Organization, OrganizationMember
 from app.models.user import User
 from app.models.user_preferences import UserPreferences
-from app.services import admin as admin_service
-from app.services import email, geolocator_credit, notification_delivery, organizations
+from app.services import email, geolocator_credit, notification_delivery
 from app.services import notifications as notifications_service
 from app.services.event_filters import published_credited_to
 from app.services.sanitize import html_from_text
@@ -617,81 +613,3 @@ def test_erasure_deletes_an_event_with_no_live_co_geolocator(db, admin_user, aut
     assert (body["cascaded_events"], body["transferred_events"]) == (2, 0)
     db.expire_all()
     assert db.query(Event).filter(Event.id.in_([alone, with_banned_id])).count() == 0
-
-
-@pytest.fixture
-def led_organization(db, author, make_user):
-    """An organization ``author`` is the only org manager of, with one member."""
-    org = Organization(slug=f"cg-{uuid.uuid4().hex[:8]}", name="Credit collective")
-    db.add(org)
-    db.flush()
-    member = make_user()
-    db.add_all(
-        [
-            OrganizationMember(
-                organization_id=org.id,
-                user_id=author.id,
-                state="active",
-                role="manager",
-                joined_at=datetime.now(UTC),
-            ),
-            OrganizationMember(
-                organization_id=org.id,
-                user_id=member.id,
-                state="active",
-                role="member",
-                joined_at=datetime.now(UTC),
-            ),
-        ]
-    )
-    db.commit()
-    yield org, member
-    db.query(Organization).filter(Organization.id == org.id).delete(synchronize_session=False)
-    db.commit()
-
-
-def _role(db, org: Organization, user: User) -> str | None:
-    db.expire_all()
-    row = db.get(OrganizationMember, (org.id, user.id))
-    return row.role if row is not None else None
-
-
-def test_erasure_hands_over_events_and_the_org_manager_role_together(
-    db, admin_user, author, second_user, led_organization
-):
-    org, member = led_organization
-    geo = published_geo(db, author)
-    _credit(db, geo, second_user)
-
-    _erase(admin_user, author)
-
-    db.expire_all()
-    assert db.get(Event, geo.id).owner_id == second_user.id
-    assert _role(db, org, member) == "manager"
-    assert notification_rows(db, second_user) == [("ownership_transferred", None, geo.id)]
-    inherited = db.query(Notification).filter(Notification.user_id == member.id).all()
-    assert [(n.kind, n.actor_id, n.organization_id) for n in inherited] == [
-        ("organization_manager_inherited", None, org.id)
-    ]
-
-
-def test_a_failed_org_hand_over_rolls_back_the_event_hand_over(
-    db, admin_user, author, second_user, led_organization, monkeypatch
-):
-    org, member = led_organization
-    geo = published_geo(db, author)
-    _credit(db, geo, second_user)
-
-    def _boom(*_a, **_kw):
-        raise RuntimeError("hand-over failed")
-
-    monkeypatch.setattr(organizations, "hand_over_manager_roles", _boom)
-    with pytest.raises(RuntimeError):
-        admin_service.hard_delete_user(db, actor_id=admin_user.id, user_id=author.id)
-    db.rollback()
-
-    db.expire_all()
-    assert db.get(User, author.id) is not None
-    assert db.get(Event, geo.id).owner_id == author.id
-    assert _role(db, org, member) == "member"
-    assert notification_rows(db, second_user) == []

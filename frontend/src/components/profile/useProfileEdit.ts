@@ -21,7 +21,7 @@ const LINK_ORDER = { x: null, discord: null, website: null, github: null } satis
 >;
 const LINK_KEYS = Object.keys(LINK_ORDER) as (keyof ExternalLinks)[];
 
-/** The fields the edit mode reads: an analyst's profile or an organization's. */
+/** The fields the edit mode reads from an analyst's profile. */
 interface EditableProfile {
   bio: string | null;
   avatar_url?: string | null;
@@ -45,8 +45,7 @@ interface UseProfileEditArgs {
   /** Route param: leaving for another profile exits edit mode. */
   username: string;
   profile: EditableProfile | null;
-  /** Refresh AuthContext so the sidebar and other surfaces pick up the new avatar and bio.
-   *  Omitted where the profile is not the reader's own account (an organization). */
+  /** Refresh AuthContext so the sidebar and other surfaces pick up the new avatar and bio. */
   refreshAuth?: () => Promise<void>;
   /** Re-fetch the profile so view mode reflects the saved values. */
   refetchProfile: () => void;
@@ -89,7 +88,7 @@ export interface ProfileEditState {
 }
 
 /**
- * Inline-edit state machine for the own-profile page and the organization page. Drafts are seeded from the live profile on
+ * Inline-edit state machine for the own-profile page. Drafts are seeded from the live profile on
  * entering edit mode and discarded on cancel; saving PATCHes through `calls` and re-fetches rather than
  * treating drafts as canonical. The picture saves through its own endpoint after the PATCH. A pick
  * beats a removal, so the two never both fire.

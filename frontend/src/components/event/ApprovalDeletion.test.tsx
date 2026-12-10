@@ -24,7 +24,6 @@ const approval: Approval = {
   reviewer: { id: "u2", username: "bo" },
   created_at: "2026-10-15T09:00:00Z",
   current: true,
-  organization: null,
 };
 
 function Panel() {
@@ -48,7 +47,6 @@ beforeEach(() => {
         ? {
             items: rows,
             viewer_can_approve: false,
-            eligible_organizations: [],
             viewer_can_request_approval: false,
           }
         : [],
@@ -88,7 +86,6 @@ describe("deleting an approval", () => {
           ? {
               items: rows,
               viewer_can_approve: false,
-              eligible_organizations: [],
               viewer_can_request_approval: false,
             }
           : [],
@@ -135,7 +132,6 @@ describe("deleting an approval", () => {
               ? {
                   items: rows,
                   viewer_can_approve: false,
-                  eligible_organizations: [],
                   viewer_can_request_approval: false,
                 }
               : [],

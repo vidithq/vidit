@@ -11,7 +11,6 @@ import { CaseModerationPanel } from "@/components/admin/CaseModerationPanel";
 import { MaintenancePanel } from "@/components/admin/MaintenancePanel";
 import { OnboardingPanel } from "@/components/admin/OnboardingPanel";
 import { ManageAnalystsPanel } from "@/components/admin/ManageAnalystsPanel";
-import { OrganizationsPanel } from "@/components/admin/OrganizationsPanel";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 
 export default function AdminPage() {
@@ -32,7 +31,6 @@ export default function AdminPage() {
       <OnboardingPanel />
       <DetectionStatsPanel />
       <ManageAnalystsPanel />
-      <OrganizationsPanel />
       <ReportsPanel />
       <EventActionsPanel />
       <CaseModerationPanel />

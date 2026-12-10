@@ -20,7 +20,7 @@ export interface PageUrl<T> {
 export type Surface = "map" | "search" | "feed";
 
 /** One surface's whole filter state. `show` holds the statuses and the other kinds the surface
- *  lists (`site`, `case`, `user`, `organization`); an empty `show` shows everything. An
+ *  lists (`site`, `case`, `source`, `user`); an empty `show` shows everything. An
  *  empty date edge is open. */
 export interface FilterState {
   show: string[];
@@ -237,7 +237,6 @@ export const KIND_DIMENSIONS: Record<
   case: ["tags", "author"],
   source: ["tags", "sourceStatus", "captureDevice", "media", "author"],
   user: [],
-  organization: [],
 };
 
 /** The kinds other than events a Show field can list. */

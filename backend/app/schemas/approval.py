@@ -3,36 +3,27 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.notification import NotificationEventRef
-from app.schemas.organization import OrganizationRef
 from app.schemas.user import AuthorRef
 
 
 class ApprovalCreate(BaseModel):
-    """Body of ``POST /events/{id}/approvals``: the version you read, and the slug of the
-    organization you approve for as one of its members (your own approval without it)."""
+    """Body of ``POST /events/{id}/approvals``: the version you read."""
 
     model_config = ConfigDict(extra="forbid")
 
     version_no: int = Field(ge=1)
-    organization: str | None = Field(default=None, min_length=1, max_length=50)
 
 
 class ApprovalRead(BaseModel):
     """One review of one version of an event.
 
-    ``organization`` is the organization the review was placed for, with
-    ``reviewer`` the member who placed it; null for an analyst's own review.
-    ``reviewer`` is null on an organization's review once the account of the
-    member who placed it is erased: the review stays the organization's.
     ``current`` is true while the review covers the live version of a published
     event.
     """
 
     id: uuid.UUID
     version_no: int
-    reviewer: AuthorRef | None
-    organization: OrganizationRef | None
+    reviewer: AuthorRef
     created_at: datetime
     current: bool
 
@@ -42,21 +33,10 @@ class ApprovalList(BaseModel):
 
     ``viewer_can_approve`` is false for an anonymous caller, an event that is
     not published, and an analyst who holds or held credit on it.
-    ``eligible_organizations`` lists the viewer's active organizations that have
-    not approved the live version when the viewer may approve.
     ``viewer_can_request_approval`` is true for an active geolocator of a
     published event.
     """
 
     items: list[ApprovalRead]
     viewer_can_approve: bool
-    eligible_organizations: list[OrganizationRef]
     viewer_can_request_approval: bool
-
-
-class OrganizationApprovalRead(BaseModel):
-    """One approval a member placed in an organization's name, with the event it covers,
-    for ``GET /organizations/{slug}/approvals``."""
-
-    event: NotificationEventRef
-    approval: ApprovalRead

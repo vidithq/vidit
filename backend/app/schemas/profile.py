@@ -3,14 +3,13 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from app.schemas.organization import OrganizationMembershipRead
 from app.schemas.user import ExternalLinksRead
 
 
 class UserProfile(BaseModel):
     """Public profile payload for ``GET /users/{username}``.
 
-    Excludes ``email`` and ``is_admin``. ``organizations`` lists the analyst's memberships.
+    Excludes ``email`` and ``is_admin``.
     """
 
     id: uuid.UUID
@@ -22,6 +21,5 @@ class UserProfile(BaseModel):
     followers_count: int
     following_count: int
     is_following: bool = False
-    organizations: list[OrganizationMembershipRead]
 
     model_config = ConfigDict(from_attributes=True)

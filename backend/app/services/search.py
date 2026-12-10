@@ -1,4 +1,4 @@
-"""Full-text search: one ranked list of events, sites, cases, analysts and organizations,
+"""Full-text search: one ranked list of events, sites, cases, sources and analysts,
 or the top of that list for each type.
 
 Postgres FTS: ``websearch_to_tsquery`` parses user input (quoted phrases, ``OR``
@@ -12,10 +12,10 @@ type (:func:`search_sections`), and only the served rows are read in full (:func
 event filters (``services/event_filters``). An event's document is its title and its
 sources' titles together, so ``-word`` excludes an event whichever of them holds the
 word. A site's document is its name and its live sources' titles and notes, the same way
-(:func:`_site_document`). The cases, users and organizations TSVECTOR expressions
+(:func:`_site_document`). The cases and users TSVECTOR expressions
 must stay expression-tree-equal to their GIN indexes (config name as a SQL literal, never
 a bound parameter) or Postgres falls back to a sequential scan: ``_case_tsvector``
-and the ``_USER_TSVECTOR`` and ``_ORGANIZATION_TSVECTOR`` constants.
+and the ``_USER_TSVECTOR`` constant.
 """
 
 from __future__ import annotations
@@ -58,13 +58,11 @@ from app.models.event import (
     Event,
 )
 from app.models.media import Media
-from app.models.organization import Organization
 from app.models.site import Site
 from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.search import SearchResponse, SearchSection, SearchType
-from app.services import organizations
 from app.services.case_reads import (
     build_case_reads,
     has_showable_item,
@@ -105,15 +103,11 @@ _HEADLINE_OPTS_FRAGMENT = (
 # The config name stays a SQL literal, never a bound parameter: a
 # ``$1::regconfig`` would not match the index expression tree. The events and
 # cases vectors use ORM ``func`` calls to compose with the shared
-# filters; the users and organizations ones are raw SQL (no event filters).
+# filters; the users one is raw SQL (no event filters).
 _TS_CONFIG_NAME = "'simple_unaccent'"
 _TS_CONFIG: ColumnClause[str] = literal_column(_TS_CONFIG_NAME)
 _USER_TSVECTOR = (
     f"to_tsvector({_TS_CONFIG_NAME}, coalesce(username, '') || ' ' || coalesce(bio, ''))"
-)
-_ORGANIZATION_TSVECTOR = (
-    f"to_tsvector({_TS_CONFIG_NAME}, "
-    "coalesce(name, '') || ' ' || coalesce(slug, '') || ' ' || coalesce(bio, ''))"
 )
 
 # A shorter last word would match most of the catalogue as a prefix.
@@ -325,7 +319,6 @@ _TYPE_FILTERS: dict[str, tuple[str, ...]] = {
     "case": ("status", "author", "tag"),
     "source": ("status", "source_status", "author", "tag", "capture_device", "media"),
     "user": ("status",),
-    "organization": ("status",),
 }
 
 # Added to the rank of an analyst a word of the query names exactly, so that analyst leads the
@@ -491,15 +484,6 @@ def _user_candidates(parsed: _Query, query: str) -> Select[Any]:
     )
 
 
-def _organization_candidates(parsed: _Query) -> Select[Any]:
-    tsvector: ColumnClause[Any] = literal_column(_ORGANIZATION_TSVECTOR)
-    return select(
-        *_candidate(
-            "organization", Organization.id, _rank(tsvector, parsed), Organization.created_at
-        )
-    ).where(tsvector.op("@@")(_tsquery(parsed.typed)))
-
-
 def _candidates(
     db: Session, *, query: str, types: frozenset[str], filters: EventFilters
 ) -> tuple[list[Select[Any]], _Query | None]:
@@ -523,8 +507,6 @@ def _candidates(
         selects.append(_source_candidates(parsed, query, filters))
     if parsed is not None and offered("user"):
         selects.append(_user_candidates(parsed, query))
-    if parsed is not None and offered("organization"):
-        selects.append(_organization_candidates(parsed))
     return selects, parsed
 
 
@@ -657,7 +639,6 @@ def _hydrate(
         "case": _case_hits,
         "source": _source_hits,
         "user": _user_hits,
-        "organization": _organization_hits,
     }
     for type_, type_ids in ids.items():
         for hit in readers[type_](db, type_ids, parsed):
@@ -770,35 +751,6 @@ def _user_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list
             "avatar_url": user.avatar_url,
         }
         for user, username_highlight, bio_highlight in rows
-    ]
-
-
-def _organization_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list[dict]:
-    live = organizations.live_member_counts(db)
-    rows = (
-        db.query(
-            Organization,
-            func.coalesce(live.c.members, 0),
-            _headline(Organization.name, parsed).label("name_highlight"),
-            _headline(Organization.bio, parsed, _HEADLINE_OPTS_FRAGMENT).label("bio_highlight"),
-        )
-        .outerjoin(live, live.c.org_id == Organization.id)
-        .filter(Organization.id.in_(ids))
-        .all()
-    )
-    return [
-        {
-            "type": "organization",
-            "id": org.id,
-            "slug": org.slug,
-            "name": org.name,
-            "name_highlight": name_highlight,
-            "bio": org.bio,
-            "bio_highlight": _bio_highlight(bio_highlight),
-            "avatar_url": org.avatar_url,
-            "member_count": members,
-        }
-        for org, members, name_highlight, bio_highlight in rows
     ]
 
 

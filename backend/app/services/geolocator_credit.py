@@ -246,7 +246,7 @@ def delete_approvals_on_join(db: Session, *, geo: Event, user: User) -> None:
     """Delete every approval ``user`` gave ``geo``: a geolocator cannot approve their own event.
 
     Every version, not only the live one, since the reviewer is no longer independent of the
-    work, and the approvals they placed for an organization too. The notifications that reported
+    work. The notifications that reported
     them go with them. Staged in the caller's transaction.
     """
     db.execute(

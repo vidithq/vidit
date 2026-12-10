@@ -6,7 +6,6 @@ import { AvatarStack, type AvatarStackItem } from "./AvatarStack";
 const item = (name: string): AvatarStackItem => ({
   key: name,
   name,
-  variant: "analyst",
   label: name,
   href: `/profile/${name}`,
 });
@@ -52,24 +51,5 @@ describe("<AvatarStack>", () => {
     expect(screen.getAllByRole("button")).toHaveLength(1);
     fireEvent.click(remove);
     expect(onClick).toHaveBeenCalledOnce();
-  });
-
-  it("squares an organization's logo", () => {
-    render(
-      <AvatarStack
-        label="Organizations"
-        items={[
-          {
-            key: "osw",
-            name: "Open Source Watch",
-            variant: "organization",
-            label: "Member of Open Source Watch",
-            href: "/organizations/osw",
-          },
-        ]}
-      />,
-    );
-    const logo = screen.getByRole("link", { name: "Member of Open Source Watch" });
-    expect(logo).toHaveAttribute("href", "/organizations/osw");
   });
 });

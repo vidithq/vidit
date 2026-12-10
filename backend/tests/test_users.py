@@ -61,7 +61,6 @@ def test_profile_returns_user_shape(live_user):
     assert body["avatar_url"] is None
     # Defaults to ``{}``, never NULL.
     assert body["external_links"] == {}
-    assert body["organizations"] == []
     # ``UserProfile`` is public: an email here would be a harvest endpoint.
     assert "email" not in body
 

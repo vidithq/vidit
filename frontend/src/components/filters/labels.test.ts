@@ -19,7 +19,6 @@ describe("filter labels", () => {
       "Cases",
       "Sources",
       "Analysts",
-      "Organizations",
     ]);
   });
 
@@ -30,7 +29,7 @@ describe("filter labels", () => {
       state({
         show: ["draft"],
         following: true,
-        approvedBy: { kind: "organization", slug: "osw", name: "Open Source Watch" },
+        approvedBy: { kind: "analyst", username: "bo" },
         eventFrom: "2024-01-01",
       }),
       NO_VOCABULARY,
@@ -40,7 +39,7 @@ describe("filter labels", () => {
       ["Show", "Draft"],
       ["Event date", "From 1 Jan 2024"],
       [undefined, "Following"],
-      ["Approved by", "Open Source Watch"],
+      ["Approved by", "bo"],
     ]);
     pills[0].onRemove();
     expect(onPatch).toHaveBeenLastCalledWith({ show: [] });

@@ -1,15 +1,10 @@
-"""Approval requests: a geolocator of a published event asks an analyst or an organization to
-review it.
+"""Approval requests: a geolocator of a published event asks an analyst to review it.
 
 The requester is one of the event's geolocators (its owner or an accepted co-geolocator). The
 target must be able to approve the event, so a current or former geolocator of it cannot be
-asked, and an organization needs a live member outside the event's current and former
-geolocators. The target's
-``approval_request_audience`` decides who may ask: analysts they follow (the default), everyone,
-or nobody. An organization's org managers set its audience, and ``following`` there admits an
-analyst whom any live org manager follows. A request is open until the target approves the event,
-any version (``approvals.approve`` resolves it), or declines it. Every live member hears of a
-request to an organization, and any member answers it.
+asked. The target's ``approval_request_audience`` decides who may ask: analysts they follow
+(the default), everyone, or nobody. A request is open until the target approves the event,
+any version (``approvals.approve`` resolves it), or declines it.
 
 There is one open request per requester, target and event, a declined request is not sent
 again for :data:`DECLINE_COOLDOWN`, and a requester sends at most
@@ -32,7 +27,6 @@ from app.models.approval import EventApproval
 from app.models.approval_request import ApprovalRequest
 from app.models.event import STATUS_GEOLOCATED, Event
 from app.models.follow import Follow
-from app.models.organization import Organization, OrganizationMember
 from app.models.user import User
 from app.models.user_preferences import (
     APPROVAL_REQUEST_AUDIENCE_DEFAULT,
@@ -41,15 +35,11 @@ from app.models.user_preferences import (
 from app.schemas.approval_request import (
     ApprovalRequestRead,
     ApprovalRequestTargetList,
-    OrganizationApprovalRequestRead,
 )
-from app.schemas.notification import NotificationEventRef
-from app.schemas.organization import OrganizationRef
 from app.schemas.user import AuthorRef
 from app.services import notifications
 from app.services.approvals import (
     AlreadyApprovedError,
-    approved_organization_ids,
     approved_reviewer_ids,
     ever_credited,
     is_geolocator,
@@ -57,16 +47,6 @@ from app.services.approvals import (
 from app.services.event_filters import (
     ever_credited_ids,
     owner_username_matches,
-    visible_events,
-)
-from app.services.organizations import (
-    OrganizationNotFoundError,
-    is_organization_member,
-    live_manager_ids,
-    live_member_ids,
-)
-from app.services.organizations import (
-    get_by_slug as get_organization_by_slug,
 )
 from app.services.row_locks import lock_live_event
 from app.services.users import UserNotFoundError
@@ -130,7 +110,7 @@ class AlreadyResolvedError(ApprovalRequestError):
 
 # One answer for every audience that refuses, so a refusal never tells the requester which rule
 # the target chose.
-REFUSAL_MESSAGE = "This analyst or organization does not take approval requests from you"
+REFUSAL_MESSAGE = "This analyst does not take approval requests from you"
 _DECLINED_MESSAGE = "They declined your request for this event less than 7 days ago"
 
 _Requester = aliased(User)
@@ -153,31 +133,10 @@ def _follows(requester_id: uuid.UUID) -> ColumnElement[bool]:
     return exists().where(Follow.follower_id == User.id, Follow.followed_id == requester_id)
 
 
-def _followed_by_an_admin(requester_id: uuid.UUID) -> ColumnElement[bool]:
-    """A live org manager of the organization in scope (``Organization``) follows
-    ``requester_id``."""
-    # Correlated by hand: two levels down, the manager subquery would otherwise list the managers of
-    # every organization.
-    return exists().where(
-        Follow.follower_id.in_(live_manager_ids(Organization.id).correlate(Organization)),
-        Follow.followed_id == requester_id,
-    )
-
-
 def accepts_requests_from(requester_id: uuid.UUID) -> ColumnElement[bool]:
     """The predicate for an analyst (``User``) whose audience admits ``requester_id``."""
     audience = _audience()
     return or_(audience == "everyone", and_(audience == "following", _follows(requester_id)))
-
-
-def organization_accepts_requests_from(requester_id: uuid.UUID) -> ColumnElement[bool]:
-    """The predicate for an organization (``Organization``) whose audience admits
-    ``requester_id``: ``following`` admits an analyst whom any live org manager follows."""
-    audience = Organization.approval_request_audience
-    return or_(
-        audience == "everyone",
-        and_(audience == "following", _followed_by_an_admin(requester_id)),
-    )
 
 
 def _suggested_analyst(requester_id: uuid.UUID, q: str) -> ColumnElement[bool]:
@@ -187,37 +146,6 @@ def _suggested_analyst(requester_id: uuid.UUID, q: str) -> ColumnElement[bool]:
     return or_(
         and_(_audience() != "nobody", _follows(requester_id)),
         func.lower(User.username) == q.lower(),
-    )
-
-
-def _suggested_organization(requester_id: uuid.UUID, q: str) -> ColumnElement[bool]:
-    """The organizations (``Organization``) the picker suggests, on the rule of
-    :func:`_suggested_analyst`: one an org manager of follows the requester, or whose slug is
-    ``q``."""
-    return or_(
-        and_(
-            Organization.approval_request_audience != "nobody",
-            _followed_by_an_admin(requester_id),
-        ),
-        func.lower(Organization.slug) == q.lower(),
-    )
-
-
-def _can_act_for(geo: Event) -> ColumnElement[bool]:
-    """The predicate for an organization (``Organization``) with a live member outside the
-    current and former geolocators of ``geo``, who can approve it in the organization's name."""
-    return (
-        live_member_ids(Organization.id)
-        .where(
-            OrganizationMember.user_id.not_in(ever_credited_ids(geo.id)),
-        )
-        .exists()
-    )
-
-
-def _member_of(user_id: uuid.UUID):
-    return select(OrganizationMember.organization_id).where(
-        OrganizationMember.user_id == user_id, OrganizationMember.state == "active"
     )
 
 
@@ -233,20 +161,19 @@ def build_read(row: ApprovalRequest) -> ApprovalRequestRead:
 
 
 def _open_query(db: Session):
-    """Open requests whose requester and analyst target are live."""
+    """Open requests whose requester and target are live."""
     return (
         db.query(ApprovalRequest)
         .join(_Requester, _Requester.id == ApprovalRequest.requester_id)
-        .outerjoin(_Target, _Target.id == ApprovalRequest.target_user_id)
+        .join(_Target, _Target.id == ApprovalRequest.target_user_id)
         .options(
             joinedload(ApprovalRequest.requester),
             joinedload(ApprovalRequest.target_user),
-            joinedload(ApprovalRequest.target_organization),
         )
         .filter(
             ApprovalRequest.status == "open",
             _Requester.deleted_at.is_(None),
-            or_(ApprovalRequest.target_user_id.is_(None), _Target.deleted_at.is_(None)),
+            _Target.deleted_at.is_(None),
         )
     )
 
@@ -254,37 +181,13 @@ def _open_query(db: Session):
 def list_open(db: Session, *, geo: Event, viewer: User) -> list[ApprovalRequest]:
     """The open requests on ``geo`` that ``viewer`` may see, oldest first.
 
-    A geolocator sees every one; anyone else sees those addressed to them or to an organization
-    they are a member of. A request whose requester or analyst target is soft-deleted is
-    left out.
+    A geolocator sees every one; anyone else sees those addressed to them. A request whose
+    requester or target is soft-deleted is left out.
     """
     query = _open_query(db).filter(ApprovalRequest.event_id == geo.id)
     if not is_geolocator(db, geo=geo, user_id=viewer.id):
-        query = query.filter(
-            or_(
-                ApprovalRequest.target_user_id == viewer.id,
-                ApprovalRequest.target_organization_id.in_(_member_of(viewer.id)),
-            )
-        )
+        query = query.filter(ApprovalRequest.target_user_id == viewer.id)
     return query.order_by(ApprovalRequest.created_at, ApprovalRequest.id).all()
-
-
-def list_open_for_organization(db: Session, *, org: Organization) -> list[ApprovalRequest]:
-    """The open requests addressed to ``org`` on events a public reader can see, oldest first."""
-    return (
-        _open_query(db)
-        .join(Event, and_(Event.id == ApprovalRequest.event_id, *visible_events()))
-        .options(joinedload(ApprovalRequest.event))
-        .filter(ApprovalRequest.target_organization_id == org.id)
-        .order_by(ApprovalRequest.created_at, ApprovalRequest.id)
-        .all()
-    )
-
-
-def build_organization_read(row: ApprovalRequest) -> OrganizationApprovalRequestRead:
-    return OrganizationApprovalRequestRead(
-        event=NotificationEventRef.model_validate(row.event), request=build_read(row)
-    )
 
 
 def _sent(
@@ -325,51 +228,23 @@ def _eligible_analysts(db: Session, *, geo: Event, requester: User, q: str) -> l
     return list(db.scalars(stmt.order_by(User.username).limit(MAX_TARGET_SUGGESTIONS)))
 
 
-def _eligible_organizations(
-    db: Session, *, geo: Event, requester: User, q: str
-) -> list[Organization]:
-    stmt = select(Organization).where(
-        _can_act_for(geo),
-        Organization.id.not_in(approved_organization_ids(geo)),
-        ~_sent(geo, requester, ApprovalRequest.target_organization_id == Organization.id),
-        ~_sent(
-            geo, requester, ApprovalRequest.target_organization_id == Organization.id, declined=True
-        ),
-        _suggested_organization(requester.id, q),
-    )
-    if q:
-        stmt = stmt.where(
-            or_(
-                Organization.name.icontains(q, autoescape=True),
-                Organization.slug.icontains(q, autoescape=True),
-            )
-        )
-    return list(db.scalars(stmt.order_by(Organization.name).limit(MAX_TARGET_SUGGESTIONS)))
-
-
 def eligible_targets(
     db: Session, *, geo: Event, requester: User, query: str
 ) -> ApprovalRequestTargetList:
-    """The analysts and organizations to suggest to ``requester`` for approval of ``geo``.
+    """The analysts to suggest to ``requester`` for approval of ``geo``.
 
-    Analysts: live, outside the event's current and former geolocators, who have not reviewed
-    the live version and hold no open request from ``requester`` on it, and who follow
-    ``requester`` and take requests, or whose username is ``query``. ``query`` narrows by a
-    case-insensitive substring of the username, prefix matches first. Organizations: with a
-    live member outside the current and former geolocators, without a standing approval of
-    the live version or an open request from ``requester``, and an org manager of which follows
-    ``requester`` while it takes requests, or whose slug is ``query``, by name; ``query``
-    narrows by a substring of the name or the slug. An exact match may still refuse the
+    Live, outside the event's current and former geolocators, who have not reviewed the live
+    version and hold no open request from ``requester`` on it, and who follow ``requester`` and
+    take requests, or whose username is ``query``. ``query`` narrows by a case-insensitive
+    substring of the username, prefix matches first. An exact match may still refuse the
     request, so the list never reveals an ``everyone`` audience.
     """
     _require_requester(db, geo=geo, requester=requester)
     exact = query.strip()
     analysts = _eligible_analysts(db, geo=geo, requester=requester, q=exact)
-    organizations = _eligible_organizations(db, geo=geo, requester=requester, q=exact)
-    listed = {u.username.lower() for u in analysts} | {o.slug.lower() for o in organizations}
+    listed = {u.username.lower() for u in analysts}
     return ApprovalRequestTargetList(
         analysts=[AuthorRef.model_validate(u) for u in analysts],
-        organizations=[OrganizationRef.model_validate(o) for o in organizations],
         refusal=(
             _exact_refusal(db, geo=geo, requester=requester, exact=exact)
             if exact and exact.lower() not in listed
@@ -379,26 +254,18 @@ def eligible_targets(
 
 
 def _exact_refusal(db: Session, *, geo: Event, requester: User, exact: str) -> str | None:
-    """Why the analyst whose username is ``exact``, or else the organization whose slug is, cannot
-    be asked. The audience is left out: an exact match is listed whatever its audience, so the
-    reason never reveals it."""
+    """Why the analyst whose username is ``exact`` cannot be asked. The audience is left out: an
+    exact match is listed whatever its audience, so the reason never reveals it."""
     username = db.scalar(
         select(User.username).where(
             func.lower(User.username) == exact.lower(),
             User.is_live,
         )
     )
-    slug = db.scalar(
-        select(Organization.slug).where(func.lower(Organization.slug) == exact.lower())
-    )
     try:
         if username is not None:
             _check_analyst_target(
                 db, geo=geo, requester=requester, username=username, check_audience=False
-            )
-        elif slug is not None:
-            _check_organization_target(
-                db, geo=geo, requester=requester, slug=slug, check_audience=False
             )
     except CodedError as exc:
         return str(exc)
@@ -433,18 +300,14 @@ def _check_standing(
     audience: Select[Any] | None,
     reviewed: Select[Any],
     to: ColumnElement[bool],
-    reviewed_message: str,
-    noun: str,
 ) -> None:
-    """The refusals an analyst and an organization target share, in order. ``audience`` selects
-    whether the target admits ``requester`` (``None`` skips it); ``reviewed`` its standing
-    approval of the live version."""
+    """Standing refusals in order: audience, already reviewed, open request, decline cooldown."""
     if audience is not None and not db.scalar(audience):
         raise RequestsNotAcceptedError(REFUSAL_MESSAGE)
     if db.scalar(select(exists(reviewed))):
-        raise AlreadyApprovedError(reviewed_message)
+        raise AlreadyApprovedError("This analyst already reviewed the live version")
     if db.scalar(select(_sent(geo, requester, to))):
-        raise AlreadyRequestedError(f"You already asked this {noun} to approve this event")
+        raise AlreadyRequestedError("You already asked this analyst to approve this event")
     if db.scalar(select(_sent(geo, requester, to, declined=True))):
         raise RecentlyDeclinedError(_DECLINED_MESSAGE)
 
@@ -472,43 +335,8 @@ def _check_analyst_target(
         ),
         reviewed=approved_reviewer_ids(geo).where(EventApproval.reviewer_id == target.id),
         to=ApprovalRequest.target_user_id == target.id,
-        reviewed_message="This analyst already reviewed the live version",
-        noun="analyst",
     )
     return target
-
-
-def _check_organization_target(
-    db: Session, *, geo: Event, requester: User, slug: str, check_audience: bool = True
-) -> Organization:
-    try:
-        org = get_organization_by_slug(db, slug)
-    except OrganizationNotFoundError as exc:
-        raise OrganizationNotFoundError("No organization with that slug") from exc
-    if not db.scalar(
-        select(_can_act_for(geo)).select_from(Organization).where(Organization.id == org.id)
-    ):
-        raise TargetIsGeolocatorError(
-            "No member of this organization outside the current and former geolocators of this "
-            "event can review it"
-        )
-    _check_standing(
-        db,
-        geo=geo,
-        requester=requester,
-        audience=(
-            select(organization_accepts_requests_from(requester.id))
-            .select_from(Organization)
-            .where(Organization.id == org.id)
-            if check_audience
-            else None
-        ),
-        reviewed=approved_organization_ids(geo).where(EventApproval.organization_id == org.id),
-        to=ApprovalRequest.target_organization_id == org.id,
-        reviewed_message="This organization already approved the live version",
-        noun="organization",
-    )
-    return org
 
 
 def _reload_request(db: Session, request_id: uuid.UUID) -> ApprovalRequest:
@@ -517,7 +345,6 @@ def _reload_request(db: Session, request_id: uuid.UUID) -> ApprovalRequest:
         .options(
             joinedload(ApprovalRequest.requester),
             joinedload(ApprovalRequest.target_user),
-            joinedload(ApprovalRequest.target_organization),
         )
         .filter(ApprovalRequest.id == request_id)
         .one()
@@ -529,37 +356,19 @@ def request_approval(
     *,
     event_id: uuid.UUID,
     requester: User,
-    username: str | None = None,
-    organization: str | None = None,
+    username: str,
 ) -> ApprovalRequest:
-    """Ask the analyst ``username``, or the organization with slug ``organization``, to approve
-    the live version of ``event_id``, and notify the analyst or every live member."""
+    """Ask the analyst ``username`` to approve the live version of ``event_id``, and notify them."""
     geo = lock_live_event(db, event_id)
     _require_requester(db, geo=geo, requester=requester)
-    target_user_id: uuid.UUID | None = None
-    organization_id: uuid.UUID | None = None
-    if organization is not None:
-        organization_id = _check_organization_target(
-            db, geo=geo, requester=requester, slug=organization
-        ).id
-    else:
-        assert username is not None
-        target_user_id = _check_analyst_target(
-            db, geo=geo, requester=requester, username=username
-        ).id
+    target_user_id = _check_analyst_target(db, geo=geo, requester=requester, username=username).id
     _check_daily_cap(db, requester=requester)
     row = ApprovalRequest(
         event_id=geo.id,
         version_no=geo.version_no,
         requester_id=requester.id,
         target_user_id=target_user_id,
-        target_organization_id=organization_id,
     )
-    if target_user_id is not None:
-        recipient_ids = [target_user_id]
-    else:
-        assert organization_id is not None
-        recipient_ids = list(db.scalars(live_member_ids(organization_id)))
     db.add(row)
     db.flush()
     request_id = row.id
@@ -567,8 +376,7 @@ def request_approval(
         db,
         event=geo,
         requester_id=requester.id,
-        recipient_ids=recipient_ids,
-        organization_id=organization_id,
+        recipient_id=target_user_id,
     )
     db.commit()
     return _reload_request(db, request_id)
@@ -577,22 +385,18 @@ def request_approval(
 def decline(
     db: Session, *, event_id: uuid.UUID, request_id: uuid.UUID, user: User
 ) -> ApprovalRequest:
-    """Decline a request addressed to ``user``, or to an organization ``user`` is a member of,
-    and tell the requester."""
+    """Decline a request addressed to ``user``, and tell the requester."""
     geo = lock_live_event(db, event_id)
     row = (
         db.query(ApprovalRequest)
-        .filter(ApprovalRequest.id == request_id, ApprovalRequest.event_id == geo.id)
+        .filter(
+            ApprovalRequest.id == request_id,
+            ApprovalRequest.event_id == geo.id,
+            ApprovalRequest.target_user_id == user.id,
+        )
         .first()
     )
-    answerable = row is not None and (
-        row.target_user_id == user.id
-        or (
-            row.target_organization_id is not None
-            and is_organization_member(db, org_id=row.target_organization_id, user_id=user.id)
-        )
-    )
-    if row is None or not answerable:
+    if row is None:
         raise ApprovalRequestNotFoundError("No such approval request for you on this event")
     if row.status != "open":
         raise AlreadyResolvedError("This approval request is already resolved")
@@ -603,7 +407,6 @@ def decline(
         event=geo,
         requester_id=row.requester_id,
         target_id=user.id,
-        organization_id=row.target_organization_id,
     )
     db.commit()
     return _reload_request(db, request_id)

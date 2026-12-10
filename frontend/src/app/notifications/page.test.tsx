@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Notification } from "@/lib/notifications";
-import { eventDetail, filedVersion } from "@/test/eventDetail";
 
 import { apiFetch, apiFetchPage } from "@/test/apiStub";
 
@@ -25,7 +24,6 @@ const approvedEvent: Notification = {
   created_at: "2026-10-12T09:00:00Z",
   actor: { id: "u2", username: "bo", avatar_url: null },
   event: { id: "e1", title: "Strike on the depot" },
-  organization: null,
   read_at: null,
 };
 const follower: Notification = {
@@ -34,17 +32,7 @@ const follower: Notification = {
   created_at: "2026-10-10T09:00:00Z",
   actor: { id: "u3", username: "cy", avatar_url: null },
   event: null,
-  organization: null,
   read_at: "2026-10-11T09:00:00Z",
-};
-const orgInvite: Notification = {
-  id: "n3",
-  kind: "organization_invite",
-  created_at: "2026-10-13T09:00:00Z",
-  actor: { id: "u2", username: "bo", avatar_url: null },
-  event: null,
-  organization: { slug: "osw", name: "Open Source Watch", avatar_url: null },
-  read_at: null,
 };
 
 function serve(items: Notification[]) {
@@ -72,15 +60,6 @@ describe("NotificationsPage", () => {
     const fresh = screen.getByRole("heading", { name: "New" }).parentElement!;
     expect(fresh).toContainElement(approvedRow);
     expect(screen.getByRole("heading", { name: "Earlier" })).toBeInTheDocument();
-  });
-
-  it("links an organization invite to the organization page", async () => {
-    serve([orgInvite]);
-    render(<NotificationsPage />);
-
-    expect(
-      await screen.findByRole("link", { name: /bo invited you to join Open Source Watch/ }),
-    ).toHaveAttribute("href", "/organizations/osw");
   });
 
   it("marks the unread rows it shows read, then refreshes the dot", async () => {
@@ -133,7 +112,7 @@ describe("NotificationsPage", () => {
       kind: "approval_request_received",
       event: { id: "e8", title: "Bridge strike" },
     };
-    serve([invite, asked, orgInvite]);
+    serve([invite, asked]);
     render(<NotificationsPage />);
 
     expect(
@@ -142,10 +121,6 @@ describe("NotificationsPage", () => {
     expect(screen.getByRole("link", { name: /cy asked you to approve: Bridge strike/ })).toHaveAttribute(
       "href",
       "/events/e8",
-    );
-    expect(screen.getByRole("link", { name: /bo invited you to join Open Source Watch/ })).toHaveAttribute(
-      "href",
-      "/organizations/osw",
     );
     expect(screen.queryByRole("button", { name: /Accept|Decline|Approve/ })).toBeNull();
   });
@@ -191,7 +166,6 @@ describe("NotificationsPage", () => {
   });
 
   it("offers no approval: re-approval and review rows link to the event page", async () => {
-    const organization = { slug: "osw", name: "Open Source Watch", avatar_url: null };
     const reapprove: Notification = {
       ...follower,
       id: "n5",
@@ -203,7 +177,6 @@ describe("NotificationsPage", () => {
       id: "n6",
       kind: "approval_request_received",
       event: { id: "e8", title: "Bridge strike" },
-      organization,
     };
     serve([reapprove, asked]);
     render(<NotificationsPage />);
@@ -214,7 +187,7 @@ describe("NotificationsPage", () => {
       }),
     ).toHaveAttribute("href", "/events/e7");
     expect(
-      screen.getByRole("link", { name: /cy asked Open Source Watch to approve: Bridge strike/ }),
+      screen.getByRole("link", { name: /cy asked you to approve: Bridge strike/ }),
     ).toHaveAttribute("href", "/events/e8");
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
   });
@@ -258,25 +231,15 @@ describe("NotificationsPage", () => {
     expect(screen.queryByRole("button", { name: "Decline" })).toBeNull();
   });
 
-  it("leads each row with who is behind it: a picture, a logo, or the kind's icon", async () => {
-    const approved: Notification = {
-      ...approvedEvent,
-      id: "n21",
-      kind: "approval_received",
-      actor: { id: "u2", username: "bo", avatar_url: "https://cdn.test/bo.png" },
-      organization: { slug: "osw", name: "Open Source Watch", avatar_url: "https://cdn.test/osw.png" },
-    };
+  it("leads each row with who is behind it: a picture or the kind's icon", async () => {
     const system: Notification = {
       ...approvedEvent,
       id: "n22",
-      kind: "organization_approval_removed",
+      kind: "ownership_transferred",
       actor: null,
-      organization: null,
-      organization_name: "Sahel Desk",
     };
     serve([
       { ...follower, actor: { id: "u3", username: "cy", avatar_url: "https://cdn.test/cy.png" } },
-      approved,
       system,
     ]);
     render(<NotificationsPage />);
@@ -284,12 +247,9 @@ describe("NotificationsPage", () => {
     const analyst = await screen.findByRole("link", { name: /cy followed you/ });
     expect(analyst.querySelector("img")).toHaveAttribute("src", "https://cdn.test/cy.png");
 
-    const organization = screen.getByRole("link", { name: /bo approved your geolocation for Open Source Watch/ });
-    expect(organization.querySelector("img")).toHaveAttribute("src", "https://cdn.test/osw.png");
-
-    const fallback = screen.getByRole("link", { name: /Sahel Desk was removed from Vidit/ });
+    const fallback = screen.getByRole("link", { name: /Strike on the depot/ });
     expect(fallback.querySelector("img")).toBeNull();
-    expect(fallback.querySelector("svg.lucide-building-2")).not.toBeNull();
+    expect(fallback.querySelector("svg.lucide-arrow-right-left")).not.toBeNull();
   });
 
   it("explains the empty feed", async () => {

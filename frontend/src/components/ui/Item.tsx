@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
-import { Building2, Users, type LucideIcon } from "lucide-react";
+import { Users, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { splitHighlights } from "@/lib/format";
@@ -17,8 +17,7 @@ export type ItemKind =
   | "site"
   | "case"
   | "source"
-  | "analyst"
-  | "organization";
+  | "analyst";
 
 export type ItemVariant = "compact" | "list" | "card";
 
@@ -31,7 +30,6 @@ export const ITEM_KINDS: Record<ItemKind, { label: string; plural: string; icon:
   case: { label: "Case", plural: "Cases", icon: ACTION_ICONS.collect },
   source: { label: "Source", plural: "Sources", icon: ACTION_ICONS.link },
   analyst: { label: "Analyst", plural: "Analysts", icon: Users },
-  organization: { label: "Organization", plural: "Organizations", icon: Building2 },
 };
 
 export interface CoverTile {
@@ -44,7 +42,7 @@ export interface CoverTile {
 export type ItemMediaSource =
   | { file: DisplayMedia | null | undefined; isGraphic?: boolean }
   | { cover: CoverTile[] }
-  | { avatar: { src: string | null | undefined; name: string; square?: boolean } };
+  | { avatar: { src: string | null | undefined; name: string } };
 
 type Author = { username: string; avatar_url?: string | null };
 
@@ -170,7 +168,6 @@ function ItemMedia({
           src={media.avatar.src ?? null}
           username={media.avatar.name}
           size={AVATAR_SIZE[variant]}
-          shape={media.avatar.square ? "square" : "circle"}
           decorative
         />
       </div>
@@ -270,7 +267,7 @@ function DetailLine({
 const SHELL = "relative flex gap-3 rounded-md border border-neutral-800 bg-neutral-900 p-3";
 
 /**
- * One event, site or case (or, on the search page, an analyst or an organization), in one of
+ * One event, site or case (or, on the search page, an analyst), in one of
  * three variants that share one anatomy: the media slot, the title, the detail line (the kind,
  * then the date, the analyst and the place), and the state badge.
  *

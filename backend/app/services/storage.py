@@ -806,12 +806,12 @@ def avatar_key_of(url: str | None) -> str | None:
 
 
 def avatar_key(owner_id: UUID) -> str:
-    """Storage key for the next profile picture of an analyst or an organization, always ``.jpg``."""
+    """Storage key for an analyst's next profile picture, always ``.jpg``."""
     return f"{AVATAR_KEY_PREFIX}{owner_id}/{uuid4()}.jpg"
 
 
 def upload_avatar_image(data: bytes, content_type: str | None, owner_id: UUID) -> UploadResult:
-    """Store one profile picture for an analyst or an organization. Images only (nothing would resize a video).
+    """Store one profile picture for an analyst. Images only (nothing would resize a video).
 
     Raises ``ValueError``; the service maps it to a 422.
     """

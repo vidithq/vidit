@@ -30,7 +30,6 @@ from app.routers import (
     conflicts,
     events,
     notifications,
-    organizations,
     osa,
     reports,
     search,
@@ -327,7 +326,6 @@ for _event_router in events.routers:
 app.include_router(cases.router, prefix="/api/v1/cases", tags=["cases"])
 app.include_router(conflicts.router, prefix="/api/v1/conflicts", tags=["conflicts"])
 app.include_router(notifications.router, prefix="/api/v1/notifications", tags=["notifications"])
-app.include_router(organizations.router, prefix="/api/v1/organizations", tags=["organizations"])
 app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
 app.include_router(search.router, prefix="/api/v1/search", tags=["search"])
 app.include_router(sites.router, prefix="/api/v1/sites", tags=["sites"])

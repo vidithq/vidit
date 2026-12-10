@@ -125,7 +125,6 @@ class EventFilterSchema(BaseModel):
     media: list[str] | None = None
     approved: bool = False
     approved_by: str | None = None
-    approved_by_org: str | None = None
 
 
 class SearchMatch(BaseModel):

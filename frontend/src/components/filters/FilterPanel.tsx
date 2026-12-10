@@ -167,7 +167,7 @@ function DimensionLine({
           onSubmitText={commit}
           placeholder="Search"
           aria-label={name}
-          emptyText={author ? "No analyst matches." : "No analyst or organization matches."}
+          emptyText="No analyst matches."
         />
       }
     />

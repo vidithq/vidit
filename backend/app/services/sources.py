@@ -37,7 +37,6 @@ from app.schemas.standalone_source import (
 )
 from app.schemas.user import AuthorRef
 from app.services import uploads
-from app.services.approvals import _reviewer_shown
 from app.services.case_reads import (
     build_case_reads,
     version_ids,
@@ -470,8 +469,8 @@ def _citing_events(db: Session, head: Source, *, owner: User) -> list[CitingEven
             Event,
             and_(Event.id == EventApproval.event_id, Event.version_no == EventApproval.version_no),
         )
-        .outerjoin(User, User.id == EventApproval.reviewer_id)
-        .filter(EventApproval.event_id.in_(event_ids), _reviewer_shown())
+        .join(User, User.id == EventApproval.reviewer_id)
+        .filter(EventApproval.event_id.in_(event_ids), User.deleted_at.is_(None))
         .group_by(EventApproval.event_id)
     }
     return [

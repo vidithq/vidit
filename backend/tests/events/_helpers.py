@@ -135,7 +135,7 @@ def published_geo(db, owner: User, **kw) -> Event:
 
 
 def approve(geo: Event, user: User, version_no: int = 1, **body):
-    """``POST /events/{id}/approvals`` as ``user``; ``body`` adds ``note`` or ``organization``."""
+    """``POST /events/{id}/approvals`` as ``user``."""
     return client.post(
         f"/api/v1/events/{geo.id}/approvals",
         json={"version_no": version_no, **body},
