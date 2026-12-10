@@ -19,10 +19,8 @@ interface DetailsFieldsProps {
   /** "HH:MM", UTC. */
   eventTime: string;
   setEventTime: (v: string) => void;
-  /** Where an imported row entered Vidit. Hidden for manual events without an origin URL. */
+  /** Where an imported row entered Vidit. Hidden for manual events. */
   origin?: EventOrigin | null;
-  /** The post or external URL an imported row came from. Shown read-only. */
-  originUrl?: string | null;
   /** The two catalogue fetches (`useTaxonomy`) the conflict and tag fields pick from. */
   taxonomy: TaxonomyState;
   selectedTagIds: string[];
@@ -42,7 +40,6 @@ export function DetailsFields({
   eventTime,
   setEventTime,
   origin,
-  originUrl,
   taxonomy,
   selectedTagIds,
   setSelectedTagIds,
@@ -51,7 +48,7 @@ export function DetailsFields({
   conflictInvalid = false,
 }: DetailsFieldsProps) {
   const effectiveOrigin = origin && origin !== "manual" ? origin : null;
-  const showOrigin = Boolean(effectiveOrigin || originUrl);
+  const showOrigin = Boolean(effectiveOrigin);
 
   return (
     <Card dense>
@@ -84,7 +81,7 @@ export function DetailsFields({
           align="center"
           className="px-0 py-0"
         >
-          <OriginBadge origin={effectiveOrigin} url={originUrl} className="text-sm" />
+          <OriginBadge origin={effectiveOrigin} />
         </DetailRow>
       )}
       {taxonomy.conflictsError && (

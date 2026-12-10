@@ -62,11 +62,11 @@ def test_s3_storage_puts_bytes_with_content_type(s3_setup):
     assert result.sha256 == hashlib.sha256(b"raw").hexdigest()
 
 
-def test_s3_storage_public_url_uses_cloudfront_when_set(s3_setup):
+def test_s3_storage_public_url_uses_media_public_host_when_set(s3_setup):
     backend = S3Storage(
         bucket=BUCKET,
         region=REGION,
-        cloudfront_domain="cdn.example.com",
+        media_public_host="cdn.example.com",
     )
 
     assert backend.public_url("uploads/x/y.jpg") == "https://cdn.example.com/uploads/x/y.jpg"
@@ -90,21 +90,21 @@ def test_s3_storage_rejects_empty_bucket_or_region(bucket, region):
         S3Storage(bucket=bucket, region=region)
 
 
-def test_s3_storage_key_from_url_inverts_public_url_with_cloudfront(s3_setup):
-    backend = S3Storage(bucket=BUCKET, region=REGION, cloudfront_domain="cdn.example.com")
+def test_s3_storage_key_from_url_inverts_public_url_with_media_public_host(s3_setup):
+    backend = S3Storage(bucket=BUCKET, region=REGION, media_public_host="cdn.example.com")
     key = "proof/u/abc.jpg"
     assert backend.key_from_url(backend.public_url(key)) == key
 
 
-def test_s3_storage_key_from_url_inverts_public_url_without_cloudfront(s3_setup):
+def test_s3_storage_key_from_url_inverts_public_url_without_media_public_host(s3_setup):
     backend = S3Storage(bucket=BUCKET, region=REGION)
     key = "proof/u/abc.jpg"
     assert backend.key_from_url(backend.public_url(key)) == key
 
 
-def test_s3_storage_key_from_url_accepts_either_prefix_when_cloudfront_set(s3_setup):
+def test_s3_storage_key_from_url_accepts_either_prefix_when_media_public_host_set(s3_setup):
     """Old proofs hold S3-direct URLs: accept them alongside the CDN host."""
-    backend = S3Storage(bucket=BUCKET, region=REGION, cloudfront_domain="cdn.example.com")
+    backend = S3Storage(bucket=BUCKET, region=REGION, media_public_host="cdn.example.com")
     s3_url = f"https://{BUCKET}.s3.{REGION}.amazonaws.com/proof/u/abc.jpg"
     assert backend.key_from_url(s3_url) == "proof/u/abc.jpg"
 
@@ -186,7 +186,6 @@ def test_s3_storage_media_public_host_and_legacy_hosts(s3_setup):
     backend = S3Storage(
         bucket=BUCKET,
         region=REGION,
-        cloudfront_domain="old-alias.example.com",
         media_public_host="media.example.com",
         media_legacy_hosts=("legacy-a.example.com", "legacy-b.example.com"),
         endpoint_url="https://s3.example.com",
@@ -198,8 +197,6 @@ def test_s3_storage_media_public_host_and_legacy_hosts(s3_setup):
     assert backend.key_from_url(f"https://legacy-a.example.com/{key}") == key
     assert backend.key_from_url(f"https://legacy-b.example.com/{key}") == key
     assert backend.key_from_url(f"https://s3.example.com/{BUCKET}/{key}") == key
-    # Overridden cloudfront_domain is not accepted unless also listed in media_legacy_hosts.
-    assert backend.key_from_url(f"https://old-alias.example.com/{key}") is None
     assert backend.key_from_url(f"https://attacker.example/{key}") is None
 
 

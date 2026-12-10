@@ -96,8 +96,7 @@ export function eventPageSlots(
 }
 
 function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
-  const sourceClass = compact ? "" : "text-sm";
-  const showOrigin = geo.origin !== "manual" || geo.origin_url !== null;
+  const showOrigin = geo.origin !== "manual";
 
   const rows = (
     <>
@@ -124,11 +123,7 @@ function DetailRows({ geo, compact }: { geo: EventDetail; compact: boolean }) {
           compact={compact}
           align="center"
         >
-          <OriginBadge
-            origin={geo.origin}
-            url={geo.origin === "manual" ? geo.origin_url : null}
-            className={sourceClass}
-          />
+          <OriginBadge origin={geo.origin} />
         </DetailRow>
       )}
       <DetailRow

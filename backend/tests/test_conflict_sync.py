@@ -143,7 +143,7 @@ def test_sync_updates_tier_but_never_clobbers_start_year(db):
         name=_NAMES[0],
         wikidata_id=_QID_BY_NAME[_NAMES[0]],
         is_ongoing=True,
-        origin="seed",
+        origin="manual",
         start_year=1998,
         tier="major",
     )

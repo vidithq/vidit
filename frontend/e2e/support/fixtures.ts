@@ -89,7 +89,6 @@ export const CONFLICTS: Conflict[] = [
     name: "Russian invasion of Ukraine",
     wikidata_id: "Q110999040",
     start_year: 2022,
-    end_year: null,
     tier: "major",
     is_ongoing: true,
   },

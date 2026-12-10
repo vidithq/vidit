@@ -12,11 +12,19 @@ from app.cache import points_cache
 from app.errors import CodedError, EventNotFoundError, VersionNotFoundError
 from app.models.audit_log import (
     ACTION_CASE_ERASED,
+    ACTION_CASE_HIDDEN,
+    ACTION_CASE_RESTORED,
+    ACTION_EVENT_HIDDEN,
     ACTION_EVENT_MARKED_GRAPHIC,
+    ACTION_EVENT_UNHIDDEN,
     ACTION_EVENT_UNMARKED_GRAPHIC,
     ACTION_EVENT_VERSION_REDACTED,
     ACTION_REPORT_RESOLVED,
+    ACTION_SITE_HIDDEN,
+    ACTION_SITE_RESTORED,
+    ACTION_SOURCE_HIDDEN,
     ACTION_SOURCE_MARKED_GRAPHIC,
+    ACTION_SOURCE_RESTORED,
     AuditLog,
 )
 from app.models.case import Case
@@ -53,8 +61,6 @@ from app.services.row_locks import lock_row
 from app.services.sites.errors import SiteNotFoundError
 from app.services.sources import StandaloneSourceNotFoundError
 
-_EVENT_HIDDEN = "event_hidden"
-
 
 def move_takedown(
     db: Session,
@@ -73,7 +79,7 @@ def move_takedown(
     if hidden == (row.hidden_at is not None):
         if hidden and source is None and isinstance(row, Event) and _source_withheld(db, row.id):
             log_admin_event(
-                db, actor_id=actor_id, action=_EVENT_HIDDEN, target={"event_id": str(row.id)}
+                db, actor_id=actor_id, action=ACTION_EVENT_HIDDEN, target={"event_id": str(row.id)}
             )
         return False
     row.hidden_at = datetime.now(UTC) if hidden else None
@@ -83,21 +89,23 @@ def move_takedown(
             keep_written_at(version)
     target: dict[str, str]
     if isinstance(row, Event):
-        noun, restored, target = "event", "unhidden", {"event_id": str(row.id)}
+        action = ACTION_EVENT_HIDDEN if hidden else ACTION_EVENT_UNHIDDEN
+        target = {"event_id": str(row.id)}
         if source is not None:
             target["source_id"] = str(source.id)
     elif isinstance(row, Case):
-        noun, restored = "case", "restored"
+        action = ACTION_CASE_HIDDEN if hidden else ACTION_CASE_RESTORED
         target = {"case_id": str(row.id), "title": row.title}
     elif isinstance(row, Source):
-        noun, restored = "source", "restored"
+        action = ACTION_SOURCE_HIDDEN if hidden else ACTION_SOURCE_RESTORED
         target = {"source_id": str(row.id), "title": row.title}
     else:
-        noun, restored, target = "site", "restored", {"site_id": str(row.id), "name": row.name}
+        action = ACTION_SITE_HIDDEN if hidden else ACTION_SITE_RESTORED
+        target = {"site_id": str(row.id), "name": row.name}
     log_admin_event(
         db,
         actor_id=actor_id,
-        action=f"{noun}_hidden" if hidden else f"{noun}_{restored}",
+        action=action,
         target=target,
     )
     if isinstance(row, Source):
@@ -110,7 +118,7 @@ def _withheld_by_source(db: Session, event_ids: list[uuid.UUID]) -> set[uuid.UUI
     event_id = AuditLog.target["event_id"].as_string()
     latest = (
         select(event_id.label("event_id"), AuditLog.target["source_id"].as_string().label("by"))
-        .where(AuditLog.action == _EVENT_HIDDEN, event_id.in_([str(i) for i in event_ids]))
+        .where(AuditLog.action == ACTION_EVENT_HIDDEN, event_id.in_([str(i) for i in event_ids]))
         .order_by(event_id, AuditLog.created_at.desc(), AuditLog.id.desc())
         .distinct(event_id)
         .subquery()

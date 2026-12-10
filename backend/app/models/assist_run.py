@@ -18,9 +18,7 @@ class AssistRun(Base):
     __tablename__ = "assist_runs"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True
-    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     mode: Mapped[AssistMode] = mapped_column(String(16))
     status: Mapped[AssistStatus] = mapped_column(
         String(16), default="queued", server_default=text("'queued'")

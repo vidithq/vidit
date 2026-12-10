@@ -57,7 +57,6 @@ class Case(Base):
 
     __table_args__ = (
         Index("ix_cases_owner_created_at", "owner_id", "created_at"),
-        Index("ix_cases_osa_id", "osa_id"),
         Index(
             "uq_cases_owner_osa_id",
             "owner_id",

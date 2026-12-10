@@ -35,12 +35,12 @@ def declared_codes(base: type[Exception]) -> set[str]:
 class EvidenceIntakeError(CodedError):
     """A service's own domain errors subclass it, so a caller catches one base."""
 
-    code: str = "evidence_intake_error"
+    code: str
     status_code = 400
 
 
 class EventError(EvidenceIntakeError):
-    code: str = "event_error"
+    code: str
 
 
 class EventNotFoundError(EventError):

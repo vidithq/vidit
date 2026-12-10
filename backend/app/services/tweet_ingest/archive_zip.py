@@ -25,7 +25,7 @@ from pathlib import Path
 class ArchiveIntakeError(Exception):
     """The uploaded archive cannot be safely turned into a backfill dir."""
 
-    code = "archive_invalid"
+    code: str
 
 
 class MalformedArchiveError(ArchiveIntakeError):

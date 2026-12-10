@@ -11,7 +11,6 @@ export const conflictRow = (overrides: Partial<Conflict> = {}): Conflict => ({
   name: "Russian invasion of Ukraine",
   wikidata_id: "Q110999040",
   start_year: 2022,
-  end_year: null,
   is_ongoing: true,
   tier: "major",
   ...overrides,

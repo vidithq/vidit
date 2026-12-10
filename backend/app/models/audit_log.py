@@ -1,7 +1,8 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Index, Text
+from sqlalchemy import ForeignKey, Index, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base, CreatedAt
@@ -36,6 +37,14 @@ ACTION_USER_RESTORED = "user_restored"
 ACTION_USER_HARD_DELETED = "user_hard_deleted"
 ACTION_DETECTED_EVENTS_PURGED = "detected_events_purged"
 ACTION_APPROVAL_DELETED = "approval_deleted"
+ACTION_EVENT_HIDDEN = "event_hidden"
+ACTION_EVENT_UNHIDDEN = "event_unhidden"
+ACTION_CASE_HIDDEN = "case_hidden"
+ACTION_CASE_RESTORED = "case_restored"
+ACTION_SOURCE_HIDDEN = "source_hidden"
+ACTION_SOURCE_RESTORED = "source_restored"
+ACTION_SITE_HIDDEN = "site_hidden"
+ACTION_SITE_RESTORED = "site_restored"
 ACTION_REPORT_RESOLVED = "report_resolved"
 ACTION_CASE_ERASED = "case_erased"
 ACTION_MAINTENANCE_COMPLETION_DIGESTS = "maintenance_send_completion_digests"
@@ -47,7 +56,7 @@ class AuditLog(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     action: Mapped[str] = mapped_column(Text)
-    target: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    target: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[CreatedAt]
 
     __table_args__ = (

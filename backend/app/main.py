@@ -309,8 +309,6 @@ app.add_middleware(
 async def add_hsts_header(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("Strict-Transport-Security", "max-age=15768000")
-    # Content-sniffing gate. ``setdefault`` so a route that sets its own value
-    # (the tweet media proxy) keeps it.
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     return response
 

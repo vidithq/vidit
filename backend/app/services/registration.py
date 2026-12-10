@@ -46,7 +46,7 @@ CONFIRMATION_TOKEN_MINUTES = 60 * 24
 
 
 class RegistrationError(CodedError):
-    code: str = "registration_error"
+    code: str
     status_code = 400
 
 

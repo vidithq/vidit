@@ -61,7 +61,6 @@ const SPECIMEN_EVENT: EventDetail = {
       id: "00000000-0000-0000-0000-000000000003",
       name: "Yemeni civil war",
       start_year: null,
-      end_year: null,
       is_ongoing: true,
       tier: "major",
       wikidata_id: null,

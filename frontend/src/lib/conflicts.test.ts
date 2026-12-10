@@ -7,7 +7,6 @@ function conflict(overrides: Partial<Conflict> & Pick<Conflict, "id" | "name">):
   return {
     wikidata_id: null,
     start_year: null,
-    end_year: null,
     is_ongoing: true,
     tier: null,
     ...overrides,
@@ -21,32 +20,17 @@ describe("conflictLabel", () => {
     ).toBe("Sudanese civil war (2023-present)");
   });
 
-  it("appends a single year to a one-year ended conflict", () => {
+  it("appends a single year to an ended conflict", () => {
     expect(
       conflictLabel(
         conflict({
           id: "1",
           name: "Falklands War",
           start_year: 1982,
-          end_year: 1982,
           is_ongoing: false,
         })
       )
     ).toBe("Falklands War (1982)");
-  });
-
-  it("appends a plain-hyphen range to a multi-year ended conflict", () => {
-    expect(
-      conflictLabel(
-        conflict({
-          id: "1",
-          name: "Gulf War",
-          start_year: 1990,
-          end_year: 1991,
-          is_ongoing: false,
-        })
-      )
-    ).toBe("Gulf War (1990-1991)");
   });
 
   it("skips the suffix when the start year is unknown", () => {
@@ -69,7 +53,6 @@ describe("conflictLabel", () => {
           id: "2",
           name: "Anglo-Turkish War (1918–1923)",
           start_year: 1918,
-          end_year: 1923,
           is_ongoing: false,
         })
       )

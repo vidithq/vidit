@@ -82,7 +82,6 @@ const CURRENT: EventDetail = {
       name: "Russian invasion of Ukraine",
       wikidata_id: null,
       start_year: 2022,
-      end_year: null,
       is_ongoing: true,
       tier: "major",
     },

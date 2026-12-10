@@ -4,34 +4,29 @@ import { describe, expect, it } from "vitest";
 import { OriginBadge, OriginInline } from "./OriginBadge";
 
 describe("OriginBadge", () => {
-  it("renders nothing for manual origin without a URL", () => {
-    const { container } = render(<OriginBadge origin="manual" url={null} />);
+  it("renders nothing for manual or null origin", () => {
+    const { container, rerender } = render(<OriginBadge origin="manual" />);
+    expect(container.firstChild).toBeNull();
+    rerender(<OriginBadge origin={null} />);
     expect(container.firstChild).toBeNull();
   });
 
-  it("renders a non-clickable neutral pill for x_bot even when a URL is passed, without X doubling", () => {
-    render(<OriginBadge origin="x_bot" url="https://x.com/analyst/status/123" />);
+  it("renders a non-clickable neutral pill for x_bot without X doubling", () => {
+    render(<OriginBadge origin="x_bot" />);
     const pill = screen.getByText("Bot");
     expect(pill).toHaveTextContent("X Bot");
     expect(pill.querySelector(".sr-only")).toHaveTextContent("X");
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("renders a neutral pill without a link for Azimut and OSA imports without a URL", () => {
-    const { rerender } = render(<OriginBadge origin="azimut" url={null} />);
+  it("renders a neutral pill without a link for Azimut and OSA imports", () => {
+    const { rerender } = render(<OriginBadge origin="azimut" />);
     expect(screen.getByText("Azimut")).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
 
-    rerender(<OriginBadge origin="osa" url={null} />);
+    rerender(<OriginBadge origin="osa" />);
     expect(screen.getByText("OSA file")).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
-  });
-
-  it("renders an outbound link with the hostname when manual origin carries a URL", () => {
-    render(<OriginBadge origin="manual" url="https://x.com/analyst/status/456" />);
-    const link = screen.getByRole("link", { name: "x.com" });
-    expect(link).toHaveAttribute("href", "https://x.com/analyst/status/456");
-    expect(link).toHaveAttribute("target", "_blank");
   });
 });
 

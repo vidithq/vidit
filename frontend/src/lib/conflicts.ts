@@ -4,17 +4,13 @@ import type { Conflict } from "@/types";
 export const CONFLICT_OTHER_NAME = CONFLICT_ESCAPE_NAME;
 
 /**
- * Display label: the name plus its years ("Name (2014-present)", "Name (1982)", "Name
- * (1990-1991)"). The suffix is skipped with no start year or when the name already carries a
- * 4-digit year (Wikipedia names). Years are rendered here, never stored in the name.
+ * Display label: the name plus its years ("Name (2014-present)", "Name (1982)"). The suffix is
+ * skipped with no start year or when the name already carries a 4-digit year (Wikipedia names).
+ * Years are rendered here, never stored in the name.
  */
 export function conflictLabel(c: Conflict): string {
   if (c.start_year === null || /\d{4}/.test(c.name)) return c.name;
-  const end = c.is_ongoing ? "present" : c.end_year;
-  const suffix =
-    end === null || end === c.start_year
-      ? `${c.start_year}`
-      : `${c.start_year}-${end}`;
+  const suffix = c.is_ongoing ? `${c.start_year}-present` : `${c.start_year}`;
   return `${c.name} (${suffix})`;
 }
 

@@ -38,7 +38,6 @@ _.handle_data  # app/services/sanitize.py
 # read vulture can see.
 processed_detection_count  # models/archive_import_job.py, worker-stamped, read by schemas/event.py
 detection_count  # models/archive_import_job.py, worker-stamped, read by schemas/event.py
-end_year  # models/conflict.py, read by schemas/conflict.py ConflictRead
 reporter_id  # models/content_report.py, read by schemas/report.py ContentReportRead
 viewer_invite_pending  # set on EventRead by GET /events/{id}, read on the wire
 

@@ -151,7 +151,7 @@ In addition to the shared startup variables, `api` uses the variables below. Obj
 | `AWS_REGION` | When `STORAGE_BACKEND=s3` | Empty | Bucket region passed to the S3 client. |
 | `S3_ENDPOINT_URL` | No | Empty | Custom S3-compatible endpoint URL (`http` or `https` with a hostname, for example `https://s3.example.com`). When empty, uses the standard AWS S3 endpoint for `AWS_REGION`. |
 | `S3_STAGING_BUCKET` | No | Empty | Optional separate bucket for temporary `archive-imports/` staging uploads so staging objects can live outside an Object-Locked media bucket. Defaults to `S3_BUCKET`. |
-| `MEDIA_PUBLIC_HOST` | No | Empty | Bare public media hostname (no scheme or path) for stored media URLs and proof image pinning. When empty, falls back to the bucket endpoint. (`CLOUDFRONT_DOMAIN` stays supported as a fallback alias when `MEDIA_PUBLIC_HOST` is unset.) |
+| `MEDIA_PUBLIC_HOST` | No | Empty | Bare public media hostname (no scheme or path) for stored media URLs and proof image pinning. When empty, falls back to the bucket endpoint. |
 | `MEDIA_LEGACY_HOSTS` | No | Empty | Optional comma-separated bare hostnames accepted alongside `MEDIA_PUBLIC_HOST` during a media-host migration. |
 | `AWS_ACCESS_KEY_ID` | Conditional | Empty | S3 access key ID (omit when using host identity or instance roles). |
 | `AWS_SECRET_ACCESS_KEY` | Conditional | Empty | S3 secret access key (omit when using host identity or instance roles). |

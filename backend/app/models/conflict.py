@@ -2,12 +2,12 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Table
+from sqlalchemy import Boolean, Column, ForeignKey, Index, Integer, String, Table
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, CreatedAt, literal_check
 
-ConflictOrigin = Literal["sync", "seed", "manual"]
+ConflictOrigin = Literal["sync", "manual"]
 
 ConflictTier = Literal["major", "minor", "conflict"]
 
@@ -32,6 +32,7 @@ event_conflicts = Table(
         ForeignKey("conflicts.id", ondelete="CASCADE"),
         primary_key=True,
     ),
+    Index("ix_event_conflicts_conflict_id", "conflict_id"),
 )
 
 
@@ -43,7 +44,6 @@ class Conflict(Base):
     wikidata_id: Mapped[str | None] = mapped_column(String(20), unique=True)
     start_year: Mapped[int | None] = mapped_column(Integer)
     tier: Mapped[ConflictTier | None] = mapped_column(String(10))
-    end_year: Mapped[int | None] = mapped_column(Integer)
     is_ongoing: Mapped[bool] = mapped_column(Boolean, default=False)
     last_seen_at: Mapped[datetime | None]
     origin: Mapped[ConflictOrigin] = mapped_column(String(20))

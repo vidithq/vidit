@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 
 from geoalchemy2 import Geometry
@@ -10,7 +10,6 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
-    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -100,18 +99,18 @@ class SiteContour(Base):
 class EventSiteLink(Base):
     __tablename__ = "event_site_links"
 
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
-    site_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sites.id", ondelete="CASCADE"))
-    effect: Mapped[LinkEffect] = mapped_column(String(20))
-    linked_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC), server_default=func.now()
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), primary_key=True
     )
+    site_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sites.id", ondelete="CASCADE"), primary_key=True
+    )
+    effect: Mapped[LinkEffect] = mapped_column(String(20))
+    linked_at: Mapped[CreatedAt]
 
     event = relationship("Event")
 
     __table_args__ = (
         literal_check("effect", LinkEffect, "ck_event_site_links_effect_valid"),
-        UniqueConstraint("event_id", "site_id", name="uq_event_site_links_event_site"),
         Index("ix_event_site_links_site_id", "site_id"),
     )

@@ -28,7 +28,7 @@ from app.services.sources import StandaloneSourceNotFoundError, reportable_sourc
 
 
 class ReportError(CodedError):
-    code: str = "report_error"
+    code: str
     status_code = 400
 
 

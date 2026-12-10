@@ -296,7 +296,6 @@ export function snapshotToEventView(
           name: stored.name,
           is_ongoing: false,
           start_year: null,
-          end_year: null,
           tier: null,
           wikidata_id: null,
         }

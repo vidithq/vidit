@@ -41,6 +41,7 @@ class ApprovalRequest(Base):
             unique=True,
             postgresql_where=text("status = 'open'"),
         ),
+        Index("ix_approval_requests_event_id", "event_id"),
         Index("ix_approval_requests_target_user_id", "target_user_id", "status"),
         Index("ix_approval_requests_requester_created_at", "requester_id", "created_at"),
     )

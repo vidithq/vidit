@@ -11,8 +11,7 @@ export { MAX_EVENT_GEOLOCATORS };
 export const GEOLOCATOR_CAP_MESSAGE = `An event credits at most ${MAX_EVENT_GEOLOCATORS} geolocators, you and pending invitations included.`;
 
 /** The analysts an event credits, owner first, then every other geolocator by credit time. The
- *  owner of a published row is a geolocator too; a request or a detection has none, so its
- *  owner stands alone. */
+ *  owner of a published row is a geolocator too; a draft has none, so its owner stands alone. */
 export function creditedAuthors(event: {
   owner: Author;
   geolocators: Author[];

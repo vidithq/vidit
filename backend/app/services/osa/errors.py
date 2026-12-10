@@ -8,7 +8,7 @@ from app.errors import CodedError
 
 
 class OsaError(CodedError):
-    code: str = "osa_error"
+    code: str
     status_code = 400
 
 

@@ -24,13 +24,11 @@ class Settings(BaseSettings):
     # Optional separate bucket for temporary archive-import staging objects
     # (``archive-imports/``). Empty defaults to ``s3_bucket``.
     s3_staging_bucket: str = ""
-    # Bare hostname serving media over HTTPS (no scheme, no path). Preferred
-    # over ``cloudfront_domain``, which remains as a fallback alias.
+    # Bare hostname serving media over HTTPS (no scheme, no path).
     media_public_host: str = ""
     # Optional comma-separated bare hostnames accepted alongside
     # ``media_public_host`` during a media-host transition.
     media_legacy_hosts: str = ""
-    cloudfront_domain: str = ""
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
     local_storage_dir: str = ".local-storage"
@@ -170,7 +168,7 @@ class Settings(BaseSettings):
 
     @property
     def effective_media_public_host(self) -> str:
-        return (self.media_public_host or self.cloudfront_domain).strip().lower()
+        return self.media_public_host.strip().lower()
 
     @property
     def media_legacy_hosts_tuple(self) -> tuple[str, ...]:
@@ -299,15 +297,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_storage_config(self) -> "Settings":
-        for env_name, raw_host in (
-            ("MEDIA_PUBLIC_HOST", self.media_public_host),
-            ("CLOUDFRONT_DOMAIN", self.cloudfront_domain),
-        ):
-            host = raw_host.strip()
-            if host and ("/" in host or "://" in host):
-                raise ValueError(
-                    f"{env_name} must be a bare hostname without scheme or path (got {raw_host!r})"
-                )
+        host = self.media_public_host.strip()
+        if host and ("/" in host or "://" in host):
+            raise ValueError(
+                "MEDIA_PUBLIC_HOST must be a bare hostname without scheme or path "
+                f"(got {self.media_public_host!r})"
+            )
         for raw_host in self.media_legacy_hosts.split(","):
             host = raw_host.strip()
             if host and ("/" in host or "://" in host):
