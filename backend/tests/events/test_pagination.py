@@ -16,7 +16,7 @@ from tests.conftest import login_as
 from tests.events._helpers import client
 
 _LIST = "/api/v1/events"
-_DETECTIONS = "/api/v1/events/detections"
+_DETECTIONS = "/api/v1/events/drafts"
 
 
 def _next_path(response) -> str | None:

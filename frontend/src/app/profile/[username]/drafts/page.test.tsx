@@ -29,7 +29,7 @@ let queueError: { title: string | null; message: string; fields: Record<string, 
 vi.mock("@/hooks/useApiResource", () => ({
   useApiResource: (path: string | null) => {
     if (path !== null) lastPaths.push(path);
-    const isQueue = path?.startsWith("/events/detections") ?? false;
+    const isQueue = path?.startsWith("/events/drafts") ?? false;
     return {
       data: path === null || (isQueue && queueError) ? null : resource(path),
       error: isQueue ? queueError : null,
@@ -81,7 +81,7 @@ let readyTotal = 0;
 let incompleteTotal = 0;
 
 function resource(path: string) {
-  if (path.startsWith("/events/detections")) {
+  if (path.startsWith("/events/drafts")) {
     return {
       items: queueItems,
       total: queueItems.length,
@@ -199,10 +199,10 @@ describe("DraftsPage review workspace", () => {
     expect(tooltip).toHaveTextContent("adds the conflict and publishes it");
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Ready" }));
-    expect(lastPaths).toContain("/events/detections?page=1&per_page=100&readiness=ready");
+    expect(lastPaths).toContain("/events/drafts?page=1&per_page=100&readiness=ready");
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Incomplete" }));
-    expect(lastPaths).toContain("/events/detections?page=1&per_page=100&readiness=incomplete");
+    expect(lastPaths).toContain("/events/drafts?page=1&per_page=100&readiness=incomplete");
   });
 
   it("advances to the next draft after publishing and refreshes the queue", async () => {

@@ -17,7 +17,7 @@ from app.models.source import EVIDENCE_ROLES, EventSource, Source
 _PROOF_IMAGE_PATTERN = r'<img(\s[a-z-]+="[^"]*")*\ssrc="'
 
 
-# Queue filter values of ``GET /events/detections``; ``all`` does not narrow.
+# Queue filter values of ``GET /events/drafts``; ``all`` does not narrow.
 DetectionReadiness = Literal["all", "ready", "incomplete"]
 
 

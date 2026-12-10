@@ -1,4 +1,4 @@
-"""Read-only event collection endpoints: map points, card lists, and detection queue."""
+"""Read-only event collection endpoints: map points, card lists, and draft queue."""
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
@@ -63,10 +63,10 @@ def list_events(
     return items
 
 
-@router.get("/detections", response_model=PaginatedEventDetails)
+@router.get("/drafts", response_model=PaginatedEventDetails)
 @authenticated_read_quota
 @limiter.limit("120/minute")
-def list_detections(
+def list_drafts(
     request: Request,
     current_user: CurrentUser,
     db: DB,
@@ -75,7 +75,7 @@ def list_detections(
     readiness: DetectionReadiness = Query("all"),
 ):
     """The caller's ``draft`` events awaiting a publish, newest first."""
-    return events_queries.list_detections(
+    return events_queries.list_drafts(
         db,
         owner_id=current_user.id,
         page=page,

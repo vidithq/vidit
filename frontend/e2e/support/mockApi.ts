@@ -65,7 +65,7 @@ const ROUTES: [RegExp, unknown][] = [
   [/^\/assist\/config$/, { enabled: false, modes: [], quota: null }],
   [/^\/assist\/runs$/, []],
   [/^\/admin\/organizations$/, []],
-  [/^\/events\/detections$/, EMPTY_DETECTIONS],
+  [/^\/events\/drafts$/, EMPTY_DETECTIONS],
   [/^\/users\/me\/preferences$/, DEFAULT_PREFERENCES],
   [
     /^\/users\/me\/invite-codes$/,

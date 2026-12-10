@@ -376,7 +376,7 @@ def list_events(
     return [build_event_list(geo) for geo in rows], next_cursor
 
 
-def list_detections(
+def list_drafts(
     db: Session,
     *,
     owner_id: uuid.UUID,

@@ -80,7 +80,7 @@ def detections_awaiting_completion(
         .join(Event, Event.owner_id == User.id)
         .filter(
             Event.status == STATUS_DRAFT,
-            # Same floor as `list_detections`: a taken-down detection cannot be published.
+            # Same floor as `list_drafts`: a taken-down detection cannot be published.
             *visible_events(),
             User.deleted_at.is_(None),
             User.is_active.is_(True),

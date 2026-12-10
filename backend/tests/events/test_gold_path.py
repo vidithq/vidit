@@ -165,7 +165,7 @@ def test_gold_path_register_import_geolocate_publish(db, sent_emails, invite_cod
         points = {p[0]: p for p in client.get(f"/api/v1/events/points?bbox={WORLD_BBOX}").json()}
         assert points[event_id][5] == 1  # the ``draft`` marker flag
 
-        queue = client.get("/api/v1/events/detections", headers=auth_headers)
+        queue = client.get("/api/v1/events/drafts", headers=auth_headers)
         assert event_id in {r["id"] for r in queue.json()["items"]}
 
         # ── 4. The owner publishes over the evidence floor ──────────────
