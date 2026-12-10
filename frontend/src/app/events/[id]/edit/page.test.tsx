@@ -595,7 +595,8 @@ describe("the detection edit surface", () => {
     apiFetch.mockImplementation((path: string, init?: { body?: string }) => {
       if (path === "/sources/probe") {
         const body = JSON.parse((init?.body as string) ?? "{}");
-        if (body.urls?.includes("https://t.me/channel/111")) {
+        const urls: string[] = Array.isArray(body.urls) ? body.urls : [];
+        if (urls.some((u) => u === "https://t.me/channel/111")) {
           return Promise.resolve({
             matches: [
               {
@@ -615,7 +616,7 @@ describe("the detection edit surface", () => {
             ],
           });
         }
-        if (body.urls?.includes("https://t.me/channel/222")) {
+        if (urls.some((u) => u === "https://t.me/channel/222")) {
           return Promise.resolve({
             matches: [
               {

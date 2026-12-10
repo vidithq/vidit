@@ -154,7 +154,7 @@ describe("useEventSourcesProbe and EventSourceMatchesDialog", () => {
     });
     probeMock.mockImplementation((body: { urls: string[] }) =>
       Promise.resolve({
-        matches: body.urls.includes("https://t.me/channel/77") ? [ownMatch, bobMatch] : [],
+        matches: body.urls.some((u) => u === "https://t.me/channel/77") ? [ownMatch, bobMatch] : [],
       }),
     );
     getSourceMock.mockResolvedValue(detailFor(bobMatch));
