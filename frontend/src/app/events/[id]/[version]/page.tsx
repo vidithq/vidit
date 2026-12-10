@@ -13,6 +13,8 @@ import { VersionApprovals } from "@/components/event/Approvals";
 import { eventLocation, eventPageSlots } from "@/components/event/EventDetailBody";
 import { EventByline } from "@/components/event/EventReadPage";
 import { EventShell } from "@/components/event/EventShell";
+import { StatusBadge } from "@/components/event/StatusBadge";
+import { RecordSubtitle } from "@/components/records/RecordBadges";
 import { VersionBanner } from "@/components/records/VersionBanner";
 import { VersionGate } from "@/components/records/VersionGate";
 import { VersionSelector } from "@/components/records/VersionSelector";
@@ -38,12 +40,20 @@ export default function EventVersionPage() {
         ? "published"
         : "edited";
 
+  const versionStatus = version.view?.status ?? (zero ? "draft" : geo.status);
+
   return (
     <EventShell
       title={version.view?.title ?? geo.title}
       byline={
-        <EventByline
-          event={zero && version.editor ? { owner: version.editor, geolocators: [] } : geo}
+        <RecordSubtitle
+          byline={
+            <EventByline
+              event={zero && version.editor ? { owner: version.editor, geolocators: [] } : geo}
+            />
+          }
+          kind="event"
+          badges={versionStatus !== "geolocated" ? <StatusBadge status={versionStatus} /> : null}
         />
       }
       actions={{

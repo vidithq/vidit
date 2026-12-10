@@ -21,9 +21,9 @@ const rowLabels = () =>
   );
 
 describe("SiteDetails", () => {
-  it("reads the owner, the kind, the last source, the latest effect and the creation", () => {
+  it("reads the kind, the last source, the latest effect and the creation", () => {
     render(<SiteDetails site={SITE} />);
-    expect(rowLabels()).toEqual(["Owner", "Kind", "Last source", "Latest effect", "Created"]);
+    expect(rowLabels()).toEqual(["Kind", "Last source", "Latest effect", "Created"]);
     expect(screen.getByText("7 Sept 2026, Copernicus Browser")).toBeInTheDocument();
   });
 
@@ -33,6 +33,6 @@ describe("SiteDetails", () => {
         site={{ ...SITE, latest_link_effect: null, hidden_at: "2026-10-02T08:00:00Z" }}
       />,
     );
-    expect(rowLabels()).toEqual(["Owner", "Kind", "Last source", "Created", "Withheld"]);
+    expect(rowLabels()).toEqual(["Kind", "Last source", "Created", "Withheld"]);
   });
 });

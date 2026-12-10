@@ -2,7 +2,10 @@
 
 import { useParams } from "next/navigation";
 
+import { RecordSubtitle } from "@/components/records/RecordBadges";
+import { AuthorByline } from "@/components/ui/AuthorByline";
 import { PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
+import { SiteKindPill } from "@/components/sites/SiteBadges";
 import { SiteBody } from "@/components/sites/SiteBody";
 import { LinkedEvents } from "@/components/sites/SiteEventLists";
 import { useSiteActions } from "@/components/sites/useSiteActions";
@@ -28,6 +31,13 @@ export default function SitePage() {
       back
       backFallback="/map"
       title={site.name}
+      subtitle={
+        <RecordSubtitle
+          byline={<AuthorByline author={site.owner} avatar />}
+          kind="site"
+          badges={<SiteKindPill kind={site.kind} />}
+        />
+      }
       stickyActions={actions.pinned}
       headerSide={null}
     >

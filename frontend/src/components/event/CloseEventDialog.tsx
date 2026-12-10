@@ -12,13 +12,17 @@ import { eventHref, sourceHref } from "@/lib/routes";
 import { useMutation } from "@/hooks/useMutation";
 import type { EventDetail, EventStatus } from "@/types";
 import { FIELD_HELP, type Concept } from "@/lib/fieldHelp";
+import { DraftPill } from "@/components/records/RecordBadges";
 import { CharCounter } from "@/components/ui/CharCounter";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { FieldHelp } from "@/components/ui/FieldHelp";
 import { Textarea } from "@/components/ui/Input";
 import { FieldError } from "@/components/ui/ErrorNotice";
+<<<<<<< HEAD
 import { Pill } from "@/components/ui/Pill";
 import { Switch } from "@/components/ui/Switch";
+=======
+>>>>>>> d2524f68 (refactor(ui): unify record detail header pills, DraftPill, and filter rail row sizing)
 import { FORM_LABEL } from "@/components/ui/form-styles";
 import { TEXT_LINK } from "@/components/ui/styles";
 
@@ -240,7 +244,7 @@ export function CloseEventDialog({
                     >
                       {title}
                     </Link>
-                    {src.is_draft && <Pill tone="accent">Draft</Pill>}
+                    {src.is_draft && <DraftPill />}
                   </span>
                   <Switch
                     on={isPicked}
@@ -271,7 +275,7 @@ export function CloseEventDialog({
                   </Link>
                   {src.is_draft && (
                     <span className="ml-1.5 inline-flex align-middle">
-                      <Pill tone="accent">Draft</Pill>
+                      <DraftPill />
                     </span>
                   )}
                   {reasons.length > 0 && (

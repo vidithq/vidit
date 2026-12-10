@@ -10,10 +10,13 @@ import {
   type Site,
   type SiteVersion,
 } from "@/lib/sites";
+import { RecordSubtitle } from "@/components/records/RecordBadges";
 import { VersionBanner } from "@/components/records/VersionBanner";
 import { VersionGate } from "@/components/records/VersionGate";
 import { VersionSelector } from "@/components/records/VersionSelector";
+import { SiteKindPill } from "@/components/sites/SiteBadges";
 import { SiteBody } from "@/components/sites/SiteBody";
+import { AuthorByline } from "@/components/ui/AuthorByline";
 import { PageShell } from "@/components/ui/PageShell";
 
 /**
@@ -38,6 +41,13 @@ export default function SiteVersionPage() {
       back
       backFallback={siteHref(site.id)}
       title={row.name}
+      subtitle={
+        <RecordSubtitle
+          byline={<AuthorByline author={site.owner} avatar />}
+          kind="site"
+          badges={<SiteKindPill kind={version.view?.kind ?? site.kind} />}
+        />
+      }
       stickyActions={<VersionSelector record={versioned} selected={number} />}
       headerSide={null}
     >

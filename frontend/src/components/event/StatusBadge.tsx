@@ -1,6 +1,7 @@
-import { FilePen, MapPin, X } from "lucide-react";
+import { MapPin, X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { EventStatus } from "@/types";
+import { DraftPill } from "@/components/records/RecordBadges";
 import { Pill } from "@/components/ui/Pill";
 import { EVENT_STATUS_META } from "@/lib/eventMeta";
 
@@ -9,7 +10,7 @@ import { EVENT_STATUS_META } from "@/lib/eventMeta";
  * `Pill` shape.
  *
  * - `draft` (accent, pen): an imported draft awaiting its owner's review before being vouched
- *   as Geolocated. Accent-tinted, so it follows the user's palette.
+ *   as Geolocated. Uses `DraftPill`, shared with v0 draft sources.
  * - `geolocated` (neutral, pin): a point on the map that a person vouched for (via the form, or by
  *   publishing a reviewed draft). It does not claim independent verification. Neutral keeps
  *   the accent states attention-drawing.
@@ -21,14 +22,13 @@ import { EVENT_STATUS_META } from "@/lib/eventMeta";
  * [`lib/fieldHelp.ts`](../../lib/fieldHelp.ts), read by the `?` on the Status row and the status
  * filter.
  */
-/** The glyph half, which the share card (text only) has no use for. */
-const STATUS_ICON: Record<EventStatus, ReactNode> = {
-  draft: <FilePen size={11} />,
+const STATUS_ICON: Record<Exclude<EventStatus, "draft">, ReactNode> = {
   geolocated: <MapPin size={11} />,
   closed: <X size={11} />,
 };
 
 export function StatusBadge({ status }: { status: EventStatus }) {
+  if (status === "draft") return <DraftPill />;
   const { label, tone } = EVENT_STATUS_META[status];
   return (
     <Pill tone={tone} icon={STATUS_ICON[status]}>

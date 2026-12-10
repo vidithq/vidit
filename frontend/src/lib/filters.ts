@@ -123,14 +123,14 @@ export const DIMENSIONS: Record<DimensionKey, DimensionSpec> = {
   },
   sourceStatus: {
     name: "Source status",
-    control: { kind: "options", field: "sourceStatuses", placeholder: "Search source status" },
+    control: { kind: "options", field: "sourceStatuses", placeholder: "Search status" },
     param: "source_status",
     surfaces: ["search"],
   },
   captureDevice: {
     name: "Capture device",
     concept: "capture_device",
-    control: { kind: "options", field: "captureDevices", placeholder: "Search capture devices" },
+    control: { kind: "options", field: "captureDevices", placeholder: "Search devices" },
     param: "capture_device",
     surfaces: ALL,
   },
