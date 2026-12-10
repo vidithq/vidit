@@ -15,7 +15,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import Polygon
 
 from app.models.case import Case, CaseEvent, CaseSource
-from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, Event
+from app.models.event import STATUS_DRAFT, STATUS_GEOLOCATED, Event
 from app.models.media import Media
 from app.models.organization import Organization, OrganizationMember
 from app.models.site import Site, SiteContour
@@ -39,7 +39,7 @@ def _grouped(body: dict) -> dict[str, list[dict]]:
         return [h for h in hits if h["type"] == type_ and (not statuses or h["status"] in statuses)]
 
     return {
-        "located": of("event", STATUS_GEOLOCATED, STATUS_DETECTED),
+        "located": of("event", STATUS_GEOLOCATED, STATUS_DRAFT),
         "cases": of("case"),
         "users": of("user"),
         "organizations": of("organization"),
@@ -181,7 +181,7 @@ def test_search_matches_a_request_by_source_title_and_url(db, caller):
         db,
         author=caller,
         title="Plain title with no match",
-        status=STATUS_DETECTED,
+        status=STATUS_DRAFT,
         sources=[source(f"https://t.me/{token}/1", title=f"Night {token} footage"), context],
     ).id
     for q in (f"night {token}", f"t.me/{token}"):
@@ -233,7 +233,7 @@ def test_a_source_match_still_obeys_the_filters(db, caller, other_author, free_t
         assert hits(q=q, capture_device="smartphone") == [str(ids[1])], q
 
 
-@pytest.mark.parametrize("status", [STATUS_GEOLOCATED, STATUS_DETECTED])
+@pytest.mark.parametrize("status", [STATUS_GEOLOCATED, STATUS_DRAFT])
 def test_search_excludes_soft_deleted_events(db, caller, status):
     token = _unique_token()
     make_event(db, author=caller, title=f"Soft-deleted {token}", status=status, deleted=True)
@@ -703,14 +703,14 @@ def test_status_filter_scopes_search(db, caller):
     detected = make_event(db, author=caller, title=f"Detected {token}").id
     db.query(Event).filter(Event.id == detected).update(
         {
-            "status": STATUS_DETECTED,
+            "status": STATUS_DRAFT,
             "version_no": 0,
             "detected_at": datetime.now(UTC),
             "geolocated_at": None,
         }
     )
     db.commit()
-    response = client.get(f"/api/v1/search?q={token}&status=detected")
+    response = client.get(f"/api/v1/search?q={token}&status=draft")
     assert response.status_code == 200
     body = _grouped(response.json())
     assert [h["id"] for h in body["located"]] == [str(detected)]
@@ -1271,11 +1271,11 @@ def test_sections_hold_the_top_hits_of_each_type_in_a_fixed_order(
 
 def test_sections_keep_detections_with_the_events(db, caller):
     token = _unique_token()
-    make_event(db, author=caller, title=f"Detected {token}", status=STATUS_DETECTED)
+    make_event(db, author=caller, title=f"Detected {token}", status=STATUS_DRAFT)
     make_event(db, author=caller, title=f"Geo {token}")
     (events,) = _sections(q=token)["sections"]
     assert events["type"] == "event"
-    assert sorted(h["status"] for h in events["hits"]) == [STATUS_DETECTED, STATUS_GEOLOCATED]
+    assert sorted(h["status"] for h in events["hits"]) == [STATUS_DRAFT, STATUS_GEOLOCATED]
 
 
 def test_sections_follow_the_types_and_the_filters_each_type_answers(
@@ -1299,7 +1299,7 @@ def test_sections_follow_the_types_and_the_filters_each_type_answers(
     assert [h["id"] for h in authored["sections"][1]["hits"]] == [str(my_site)]
 
     # ``status`` narrows the events alone.
-    detected = _sections(q=token, status="detected")
+    detected = _sections(q=token, status="draft")
     assert [s["type"] for s in detected["sections"]] == ["site", "case", "organization"]
 
     # Any other event filter leaves every other type out.
@@ -1328,7 +1328,7 @@ def test_sections_suggest_a_spelling_when_no_section_holds_a_hit(db, caller):
     assert _sections(q=typo)["suggestion"] == f"{place[0]}{place[1:].lower()}"
     # The Show field's status narrows the respelling's check, and keeps the suggestion.
     assert _sections(q=typo, status="geolocated")["suggestion"] is not None
-    assert _sections(q=typo, status="detected")["suggestion"] is None
+    assert _sections(q=typo, status="draft")["suggestion"] is None
     assert _sections(q=place)["suggestion"] is None
 
 
@@ -1356,7 +1356,7 @@ def dated_events(db, caller):
             db,
             author=caller,
             title=f"Detected {token}",
-            status=STATUS_DETECTED,
+            status=STATUS_DRAFT,
         ).id,
         "other": make_event(db, author=caller, title=f"Strike {other}").id,
     }
@@ -1388,7 +1388,7 @@ def test_search_dates_count_the_listed_events_per_day(dated_events):
         "submitted": days(("2024-01-11", 1)),
         "total": 1,
     }
-    assert _dates(q=token, status="detected") == {
+    assert _dates(q=token, status="draft") == {
         "occurred_date": days(("2024-03-05", 1)),
         "submitted": days(("2024-03-06", 1)),
         "total": 1,

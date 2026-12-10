@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from app.models.approval import EventApproval
 from app.models.case import CaseSource
 from app.models.content_report import ContentReport
-from app.models.event import STATUS_DETECTED, Event, EventVersion
+from app.models.event import STATUS_DRAFT, Event, EventVersion
 from app.models.media import Media
 from app.models.source import EventSource, Source, SourceLink
 from app.models.upload import Upload
@@ -103,7 +103,7 @@ def test_identical_rows_merge_onto_the_oldest(db, make_user):
     second = _row(owner, sha=sha, minutes=1, is_graphic=True, is_standalone=True)
     one = _cite(db, owner, first)
     other_row = Source(owner_id=owner.id, title="Map", links=[SourceLink(url="https://m.ap/1")])
-    two = _cite(db, owner, other_row, second, role="indirect", status=STATUS_DETECTED)
+    two = _cite(db, owner, other_row, second, role="indirect", status=STATUS_DRAFT)
 
     result = merge_owner_sources(db, owner.id, apply=True)
 

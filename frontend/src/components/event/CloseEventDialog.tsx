@@ -21,13 +21,13 @@ import { FORM_LABEL } from "@/components/ui/form-styles";
  * the generic noun covers it rather than a third entry.
  */
 const CLOSE_NOUN: Partial<Record<EventStatus, string>> = {
-  detected: "draft",
+  draft: "draft",
   geolocated: "geolocation",
 };
 
 /** What closing does, per row, as the dialog's opening sentence. */
 const CLOSE_HELP: Partial<Record<EventStatus, Concept>> = {
-  detected: "close_detection",
+  draft: "close_detection",
   geolocated: "close_geolocated",
 };
 

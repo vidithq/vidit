@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.models.conflict import Conflict
-from app.models.event import STATUS_DETECTED
+from app.models.event import STATUS_DRAFT
 from app.models.tag import Tag
 from app.services.event_filters import EventFilters, parse_bbox
 from tests._fixtures import fake_sha256, make_detection, make_event
@@ -178,15 +178,15 @@ def test_list_filters_by_event_date_range(db, author):
 def test_list_filters_by_status(db, author):
     """`?status=` narrows within the view; repeatable, any-match."""
     located = make_event(db, author=author)
-    detected = make_event(db, author=author, status=STATUS_DETECTED)
+    detected = make_event(db, author=author, status=STATUS_DRAFT)
 
-    response = client.get("/api/v1/events?status=detected")
+    response = client.get("/api/v1/events?status=draft")
     assert response.status_code == 200
     ids = {row["id"] for row in response.json()}
     assert str(detected.id) in ids
     assert str(located.id) not in ids
 
-    response = client.get("/api/v1/events?status=detected&status=geolocated")
+    response = client.get("/api/v1/events?status=draft&status=geolocated")
     assert response.status_code == 200
     ids = {row["id"] for row in response.json()}
     assert str(detected.id) in ids
@@ -425,14 +425,14 @@ def test_detected_row_renders_marked_across_surfaces(db, author):
 
     # Detail: status + the distinct origin and origin_url provenance link.
     detail = client.get(f"/api/v1/events/{geo.id}").json()
-    assert detail["status"] == "detected"
+    assert detail["status"] == "draft"
     assert detail["origin"] == "x_bot"
     assert detail["origin_url"] == "https://x.com/a/status/1"
 
     # List card: carries status too.
     listing = client.get("/api/v1/events").json()
     item = next(i for i in listing if i["id"] == str(geo.id))
-    assert item["status"] == "detected"
+    assert item["status"] == "draft"
 
 
 def test_points_cache_keys_on_filter_combination(db, author, free_tag):

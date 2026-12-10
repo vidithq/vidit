@@ -6,7 +6,7 @@ The event's flag is derived from its sources, and both read payloads carry it.
 
 from __future__ import annotations
 
-from app.models.event import STATUS_DETECTED, Event
+from app.models.event import STATUS_DRAFT, Event
 from app.models.source import Source
 from tests._fixtures import make_event
 from tests.conftest import login_as
@@ -35,7 +35,7 @@ def _graphic_detection(db, author) -> Event:
     return make_event(
         db,
         author=author,
-        status=STATUS_DETECTED,
+        status=STATUS_DRAFT,
         with_media=True,
         is_graphic=True,
         detected_from_url="https://x/1",
@@ -96,7 +96,7 @@ def test_create_records_the_declared_flag(db, author, conflict):
 
 def test_geolocate_sets_the_flag_on_a_stored_source(db, author, conflict):
     geo = make_event(
-        db, author=author, status=STATUS_DETECTED, with_media=True, detected_from_url="https://x/2"
+        db, author=author, status=STATUS_DRAFT, with_media=True, detected_from_url="https://x/2"
     )
     response = _geolocate(
         geo, author, conflict, sources_field(_kept(geo.sources[0], is_graphic=True))

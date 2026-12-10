@@ -42,7 +42,7 @@ from app.models.event import (
     ORIGIN_MANUAL,
     ORIGIN_X_BOT,
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
     EventDetection,
@@ -160,7 +160,7 @@ def make_event(
     # The lifecycle stamp of ``status``; now by default.
     at: datetime | None = None,
     # Bare literal: the column is typed ``BeforeClosedStatus``, the constant ``EventStatus``.
-    before_closed_status: str = "detected",
+    before_closed_status: str = "draft",
     detected_from_url: str | None = None,
     origin: EventOrigin | None = None,
     # The URL of the one ``direct`` source; ``None`` (and no media) models a source-less row.
@@ -257,7 +257,7 @@ def make_event(
         stamp = at or now
         if status == STATUS_GEOLOCATED:
             geo.geolocated_at = stamp
-        elif status == STATUS_DETECTED:
+        elif status == STATUS_DRAFT:
             geo.detected_at = stamp
         elif status == STATUS_CLOSED:
             geo.closed_at = stamp
@@ -286,7 +286,7 @@ def make_detection(db, author: User, **kw: Any) -> Event:
     kw.setdefault("source_url", DETECTION_URL)
     kw.setdefault("capture_device", None)
     kw.setdefault("detected_from_url", DETECTION_URL)
-    return make_event(db, author=author, status=STATUS_DETECTED, **kw)
+    return make_event(db, author=author, status=STATUS_DRAFT, **kw)
 
 
 def source(

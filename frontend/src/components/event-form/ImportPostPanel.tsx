@@ -51,7 +51,7 @@ function existingRowLink(
   label: string;
   action: ButtonAction;
 } {
-  if (row.status === "detected") {
+  if (row.status === "draft") {
     return {
       href: draftsHref(username, row.id),
       label: "Review the draft",
@@ -127,7 +127,7 @@ export function ImportPostPanel({
   );
   const next =
     detectionId !== undefined
-      ? existingRowLink({ id: detectionId, status: "detected" }, username)
+      ? existingRowLink({ id: detectionId, status: "draft" }, username)
       : existing !== null && existing.id === existingId
         ? existingRowLink(existing, username)
         : null;

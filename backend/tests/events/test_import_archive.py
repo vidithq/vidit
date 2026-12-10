@@ -1,7 +1,7 @@
 """Endpoint + worker tests for the ``import-archive`` job pipeline.
 
 Tests drain the queue inline with ``run_once``. The happy-path tweet carries a
-coordinate but no media, so a ``detected`` row lands with zero S3 work.
+coordinate but no media, so a ``draft`` row lands with zero S3 work.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import pytest
 
 from app.main import app
 from app.models.archive_import_job import ArchiveImportJob
-from app.models.event import STATUS_CLOSED, STATUS_DETECTED, Event
+from app.models.event import STATUS_CLOSED, STATUS_DRAFT, Event
 from app.services import archive_jobs
 from app.services.storage import get_storage
 from app.services.tweet_ingest import archive_zip
@@ -217,7 +217,7 @@ def test_import_creates_detected_rows_owned_by_caller(db, author, sent_emails):
 
     rows = db.query(Event).filter(Event.owner_id == author.id).all()
     assert len(rows) == 1
-    assert rows[0].status == "detected"
+    assert rows[0].status == "draft"
     assert rows[0].detection.from_url  # provenance link set
 
     assert [e.subject for e in sent_emails] == ["Your X archive import is done"]
@@ -241,7 +241,7 @@ def test_reimport_respects_a_detection_the_analyst_rejected(db, author, sent_ema
     assert _counts(first) == {"created": 1, "updated": 0, "skipped": 0, "failed": 0}
 
     detected = db.query(Event).filter(Event.owner_id == author.id).one()
-    assert detected.status == STATUS_DETECTED
+    assert detected.status == STATUS_DRAFT
 
     close_response = client.post(
         f"/api/v1/events/{detected.id}/close",
@@ -249,7 +249,7 @@ def test_reimport_respects_a_detection_the_analyst_rejected(db, author, sent_ema
         json={"close_reason": "Bot misread the coordinates"},
     )
     assert close_response.status_code == 200, close_response.text
-    assert close_response.json()["before_closed_status"] == STATUS_DETECTED
+    assert close_response.json()["before_closed_status"] == STATUS_DRAFT
 
     second = _import(author, db, archive)
     assert _counts(second) == {"created": 0, "updated": 0, "skipped": 1, "failed": 0}
@@ -259,7 +259,7 @@ def test_reimport_respects_a_detection_the_analyst_rejected(db, author, sent_ema
     assert len(rows) == 1
     assert rows[0].id == detected.id
     assert rows[0].status == STATUS_CLOSED
-    assert rows[0].before_closed_status == STATUS_DETECTED
+    assert rows[0].before_closed_status == STATUS_DRAFT
 
 
 def test_malformed_staged_zip_fails_in_the_worker(db, author, sent_emails):

@@ -104,7 +104,7 @@ Orange is the default accent; Settings offers blue, emerald, violet, and rose by
 | Role | Color | Usage |
 |------|-------|-------|
 | Point default | accent `500` | Submitted points |
-| Point detected | accent `300` | Draft points (`detected`, distinguished by lightness) |
+| Point detected | accent `300` | Draft points (`draft`, distinguished by lightness) |
 | Point selected | accent `500` and halo | Selected point |
 
 ### Semantic
@@ -521,7 +521,7 @@ Every record read page follows one left-to-right header action order with no ove
 
 #### The owner edit form
 
-[`EventEditForm`](../frontend/src/components/event-form/edit/EventEditForm.tsx) adapts `/events/{id}/edit` to row status (`detected` publishes to v1; `geolocated` publishes **Publish version N** via [`PublishActions`](../frontend/src/components/records/PublishActions.tsx) with version note popover). Writes post the loaded `version_no` to reject stale concurrent edits. On published events, byline changes act immediately without creating a version; on unpublished rows, picked invitees join the publish transaction. When the owner edits the content of a shared owned source on `/events/{id}/edit` or `/submit` and `GET /sources/{id}` returns other published `citing_events`, [`<PublishCitingEventsDialog>`](../frontend/src/components/sources/PublishCitingEventsDialog.tsx) opens before the write.
+[`EventEditForm`](../frontend/src/components/event-form/edit/EventEditForm.tsx) adapts `/events/{id}/edit` to row status (`draft` publishes to v1; `geolocated` publishes **Publish version N** via [`PublishActions`](../frontend/src/components/records/PublishActions.tsx) with version note popover). Writes post the loaded `version_no` to reject stale concurrent edits. On published events, byline changes act immediately without creating a version; on unpublished rows, picked invitees join the publish transaction. When the owner edits the content of a shared owned source on `/events/{id}/edit` or `/submit` and `GET /sources/{id}` returns other published `citing_events`, [`<PublishCitingEventsDialog>`](../frontend/src/components/sources/PublishCitingEventsDialog.tsx) opens before the write.
 
 #### Version history and single versions
 
@@ -553,7 +553,7 @@ flowchart TB
 
 ### Public profile
 
-[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, sources, recent submissions). Header actions follow the unified record order: `Follow` (visitors), `Edit` (owner), `<ShareControl>`, and `Sign out` (owner). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `detected` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
+[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, sources, recent submissions). Header actions follow the unified record order: `Follow` (visitors), `Edit` (owner), `<ShareControl>`, and `Sign out` (owner). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `draft` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
 
 ### Organization page
 
@@ -561,7 +561,7 @@ flowchart TB
 
 ### Cases
 
-A case groups one analyst's `geolocated` and `detected` events ordered by date alongside collected sources. [`<CaseShell>`](../frontend/src/components/cases/CaseShell.tsx) composes `<RecordShell>` and `<PageColumns stickySide>`, and [`app/cases/[id]/page.tsx`](../frontend/src/app/cases/[id]/page.tsx) pins `Edit` (owner), [`<ShareControl>`](../frontend/src/components/share/ShareControl.tsx) with OSA export, and `Report` (non-owners). `CaseCoverage` frames all mappable events on one map, highlights the hovered or focused row from `CaseItems`, and opens the event on pin click; `CaseItems` links each row directly to its event page, and `CaseSources` renders collected sources read-only as list `<Item>` rows (hidden when empty). On `/cases/new` and `/cases/[id]/edit`, `EventPicker` manages held events with an **Add event** popover, `CaseSourcesField` manages existing sources with `<SourcePickerPopover>` (**Add source**, committed atomically via `source_ids`), `/cases/[id]/edit` holds `<ConfirmButton>` **Delete this case** beside **Publish changes** in `PublishActions`, and `AddToCasePanel` and `BulkAddToCasePanel` reuse `CasePicker`.
+A case groups one analyst's `geolocated` and `draft` events ordered by date alongside collected sources. [`<CaseShell>`](../frontend/src/components/cases/CaseShell.tsx) composes `<RecordShell>` and `<PageColumns stickySide>`, and [`app/cases/[id]/page.tsx`](../frontend/src/app/cases/[id]/page.tsx) pins `Edit` (owner), [`<ShareControl>`](../frontend/src/components/share/ShareControl.tsx) with OSA export, and `Report` (non-owners). `CaseCoverage` frames all mappable events on one map, highlights the hovered or focused row from `CaseItems`, and opens the event on pin click; `CaseItems` links each row directly to its event page, and `CaseSources` renders collected sources read-only as list `<Item>` rows (hidden when empty). On `/cases/new` and `/cases/[id]/edit`, `EventPicker` manages held events with an **Add event** popover, `CaseSourcesField` manages existing sources with `<SourcePickerPopover>` (**Add source**, committed atomically via `source_ids`), `/cases/[id]/edit` holds `<ConfirmButton>` **Delete this case** beside **Publish changes** in `PublishActions`, and `AddToCasePanel` and `BulkAddToCasePanel` reuse `CasePicker`.
 
 ### Sites
 

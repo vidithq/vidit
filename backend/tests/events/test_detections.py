@@ -47,7 +47,7 @@ def test_detections_empty_for_user_without_detections(author):
 
 
 def test_detections_returns_only_callers_livemake_detection(db, author, second_user):
-    """Only the caller's live ``detected`` rows, not geolocated, deleted, or another's."""
+    """Only the caller's live ``draft`` rows, not geolocated, deleted, or another's."""
     mine = make_detection(db, author)
     make_event(db, author=author, status=STATUS_GEOLOCATED)  # geolocated, excluded
     make_detection(db, author, deleted=True)  # soft-deleted, excluded
@@ -58,7 +58,7 @@ def test_detections_returns_only_callers_livemake_detection(db, author, second_u
     body = response.json()
     assert body["total"] == 1
     assert [item["id"] for item in body["items"]] == [str(mine.id)]
-    assert body["items"][0]["status"] == "detected"
+    assert body["items"][0]["status"] == "draft"
 
 
 def test_detections_includes_sources_tags_and_conflicts(db, author, conflict, free_tag):

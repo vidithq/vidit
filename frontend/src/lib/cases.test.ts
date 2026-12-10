@@ -218,7 +218,7 @@ describe("casePoints", () => {
   it("reads the pins off the rows the list already holds", () => {
     const points = casePoints([
       item({ id: "e1" }),
-      item({ id: "e2", status: "detected" }),
+      item({ id: "e2", status: "draft" }),
     ]);
 
     // [id, lat, lng, occurred_date, added_date, detected]
@@ -239,10 +239,10 @@ describe("the event picker's two sources", () => {
   it("browses the analyst's own collectable events, newest first", () => {
     // Owner-scoped, the two collectable statuses, and the block's row limit.
     expect(pickerBrowsePath("ana", null)).toBe(
-      "/events?status=geolocated&status=detected&author=ana&limit=5",
+      "/events?status=geolocated&status=draft&author=ana&limit=5",
     );
     expect(pickerBrowsePath("ana", "c2")).toBe(
-      "/events?status=geolocated&status=detected&author=ana&limit=5&cursor=c2",
+      "/events?status=geolocated&status=draft&author=ana&limit=5&cursor=c2",
     );
   });
 
@@ -256,7 +256,7 @@ describe("the event picker's two sources", () => {
     expect(query.get("q")).toBe("kakhovka");
     expect(query.get("type")).toBe("event");
     expect(query.get("author")).toBe("ana");
-    expect(query.getAll("status")).toEqual(["geolocated", "detected"]);
+    expect(query.getAll("status")).toEqual(["geolocated", "draft"]);
     expect(query.get("limit")).toBe(String(PICKER_ROW_LIMIT));
   });
 
@@ -272,7 +272,7 @@ describe("the event picker's two sources", () => {
           lng: 33.37,
           occurred_date: "2026-03-14",
           is_graphic: false,
-          status: "detected",
+          status: "draft",
           owner: { id: "u1", username: "ana", avatar_url: null },
           media: [],
           tags: [],
@@ -290,7 +290,7 @@ describe("the event picker's two sources", () => {
       {
         id: "e1",
         title: "Kakhovka dam",
-        status: "detected",
+        status: "draft",
         media: null,
         is_graphic: false,
         occurred_date: "2026-03-14",
@@ -371,7 +371,7 @@ describe("pickableFromDetail", () => {
     const detail = {
       id: "e2",
       title: "Sourceless detection",
-      status: "detected",
+      status: "draft",
       media: [],
       thumbnail: null,
       is_graphic: false,

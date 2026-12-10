@@ -34,7 +34,7 @@ export function eventLocation(geo: EventDetail): RecordSlot | null {
           <PointMap
             point={coords}
             id={geo.id}
-            detected={geo.status === "detected"}
+            detected={geo.status === "draft"}
           />
         }
       />

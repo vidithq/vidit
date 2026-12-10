@@ -21,7 +21,7 @@ export type Tag = components["schemas"]["TagRead"];
 /** One row of the conflicts referential (`GET /conflicts`). */
 export type Conflict = components["schemas"]["ConflictRead"];
 
-/** The 3-value event lifecycle: `detected` (imported draft awaiting owner review) →
+/** The 3-value event lifecycle: `draft` (imported draft awaiting owner review) →
  *  `geolocated` (a person vouched for it, then corrected as new versions) → `closed` (taken back
  *  by its owner from either status). */
 export type EventStatus = components["schemas"]["EventRead"]["status"];
@@ -48,7 +48,7 @@ export const POINT_DETECTED_FLAG = 5;
 export type TweetImportOutcome = components["schemas"]["TweetImportRead"];
 
 /** One candidate from the submit-form duplicate probe (`GET /events/possible-duplicates`): a
- * soft warning. `source_urls` is empty on a sourceless `detected` candidate. */
+ * soft warning. `source_urls` is empty on a sourceless `draft` candidate. */
 export type PossibleDuplicate = components["schemas"]["PossibleDuplicateRead"];
 
 /** A stored media row: a source's file or a proof image. */
@@ -56,7 +56,7 @@ export type Media = components["schemas"]["MediaRead"];
 
 /** Full event detail (`GET /events/{id}`, `GET /events/detections`): the compact `EventList`
  *  card plus the sources, proof body, and provenance. Covers every lifecycle state; `sources` is
- *  empty on a `detected` row with no declared source. */
+ *  empty on a `draft` row with no declared source. */
 /** `viewer_invite_pending` is per reader: only `GET /events/{id}` computes it, so a row from
  *  any other source may lack it. */
 export type EventDetail = Omit<components["schemas"]["EventRead"], "viewer_invite_pending"> & {

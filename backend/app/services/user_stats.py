@@ -15,14 +15,14 @@ from sqlalchemy.orm import Session
 
 from app.core.urls import platform_host
 from app.models.conflict import Conflict, event_conflicts
-from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, Event
+from app.models.event import STATUS_DRAFT, STATUS_GEOLOCATED, Event
 from app.models.media import Media
 from app.models.source import EventSource, Source, SourceLink
 from app.schemas.user import ActivityBucket, TagCount, UserStatsRead
 from app.services.event_filters import credited_to, visible_events
 
 # Work the profile vouches for. ``closed`` (duplicate, rejection, retraction) is not documented work.
-COUNTED_STATUSES = (STATUS_GEOLOCATED, STATUS_DETECTED)
+COUNTED_STATUSES = (STATUS_GEOLOCATED, STATUS_DRAFT)
 
 # One grid row per calendar year. Ten rows fit the card at 375 px (about 21 px
 # per cell). Older years drop out of the grid but still count elsewhere.
@@ -62,7 +62,7 @@ def get_user_stats(db: Session, *, user_id: uuid.UUID) -> UserStatsRead:
     )
     by_status: dict[str, int] = {status_value: count for status_value, count in status_rows}
     geolocated = by_status.get(STATUS_GEOLOCATED, 0)
-    detected = by_status.get(STATUS_DETECTED, 0)
+    detected = by_status.get(STATUS_DRAFT, 0)
 
     # Proof images and sources' files alike.
     media_count = (

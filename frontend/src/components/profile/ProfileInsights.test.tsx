@@ -42,7 +42,7 @@ describe("ProfileInsights", () => {
     );
     expect(screen.getByRole("link", { name: /Draft/ })).toHaveAttribute(
       "href",
-      "/search?type=event&status=detected&author=ana"
+      "/search?type=event&status=draft&author=ana"
     );
     expect(screen.getByRole("link", { name: /Top conflict/ })).toHaveAttribute(
       "href",

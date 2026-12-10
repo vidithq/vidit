@@ -19,7 +19,7 @@ from app.config import settings
 from app.main import app
 from app.models.event import (
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
     EventGeolocator,
@@ -455,7 +455,7 @@ def _unpublished(db, author, conflict, status):
 
 def test_publishing_a_detection_files_it_as_version_0(db, author, conflict):
     """The publish is an edit: the detection's state is filed as version 0, the row is v1."""
-    geo = _unpublished(db, author, conflict, STATUS_DETECTED)
+    geo = _unpublished(db, author, conflict, STATUS_DRAFT)
     assert client.get(f"/api/v1/events/{geo.id}").json()["version_zero"] == "detection"
     response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo), version_no=0))
     assert response.status_code == 200, response.text
@@ -478,7 +478,7 @@ def test_publishing_a_detection_files_it_as_version_0(db, author, conflict):
 
 def test_a_publish_that_changes_no_field_still_publishes(db, author, conflict):
     """The status moves, so an untouched detection is not ``nothing_changed``."""
-    geo = _unpublished(db, author, conflict, STATUS_DETECTED)
+    geo = _unpublished(db, author, conflict, STATUS_DRAFT)
     response = _publish_version(
         geo.id,
         author,
@@ -497,7 +497,7 @@ def test_a_publish_that_changes_no_field_still_publishes(db, author, conflict):
 
 
 def test_publishing_someone_elses_detection_is_refused(db, author, second_user, conflict):
-    geo = _unpublished(db, author, conflict, STATUS_DETECTED)
+    geo = _unpublished(db, author, conflict, STATUS_DRAFT)
     response = _publish_version(geo.id, second_user, data=_form(conflict, _kept(geo)))
     assert response.status_code == 403
     db.expire_all()
@@ -565,7 +565,7 @@ def test_a_refused_invitation_creates_no_event(db, author, conflict):
 
 
 def test_publishing_a_detection_invites_co_geolocators(db, author, second_user, conflict):
-    geo = _unpublished(db, author, conflict, STATUS_DETECTED)
+    geo = _unpublished(db, author, conflict, STATUS_DRAFT)
     response = _publish_version(
         geo.id,
         author,
@@ -582,7 +582,7 @@ def test_publishing_a_detection_invites_co_geolocators(db, author, second_user, 
     [(["self"], "already_geolocator"), (["other", "other"], "already_invited")],
 )
 def test_a_refused_invitation_publishes_nothing(db, author, second_user, conflict, names, code):
-    geo = _unpublished(db, author, conflict, STATUS_DETECTED)
+    geo = _unpublished(db, author, conflict, STATUS_DRAFT)
     usernames = {"self": author.username, "other": second_user.username}
     response = _publish_version(
         geo.id,
@@ -594,7 +594,7 @@ def test_a_refused_invitation_publishes_nothing(db, author, second_user, conflic
     assert (response.status_code, response.json()["detail"]["code"]) == (409, code)
     db.expire_all()
     row = db.get(Event, geo.id)
-    assert (row.status, row.version_no) == (STATUS_DETECTED, 0)
+    assert (row.status, row.version_no) == (STATUS_DRAFT, 0)
     assert db.query(EventVersion).filter(EventVersion.event_id == geo.id).count() == 0
     assert _pending_invitees(db, geo.id) == set()
     assert _invite_notices(db, geo.id) == []
@@ -612,7 +612,7 @@ def test_a_published_edit_takes_no_invitations(db, author, second_user, conflict
 
 
 def test_the_invitation_list_is_validated(db, author, conflict):
-    geo = _unpublished(db, author, conflict, STATUS_DETECTED)
+    geo = _unpublished(db, author, conflict, STATUS_DRAFT)
     response = _publish_version(
         geo.id,
         author,
@@ -624,7 +624,7 @@ def test_the_invitation_list_is_validated(db, author, conflict):
 
 def test_version_0_keeps_the_proof_image_a_publish_drops(db, author, conflict):
     """The detection's proof image survives a publish that replaces it: version 0 shows it."""
-    geo = _unpublished(db, author, conflict, STATUS_DETECTED)
+    geo = _unpublished(db, author, conflict, STATUS_DRAFT)
     response = _publish_version(
         geo.id,
         author,

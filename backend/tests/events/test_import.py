@@ -12,7 +12,7 @@ import uuid
 import httpx
 import pytest
 
-from app.models.event import STATUS_DETECTED, Event
+from app.models.event import STATUS_DRAFT, Event
 from app.services.tweet_ingest import REFUSAL_MESSAGES, WARNING_MESSAGES
 from app.services.tweet_ingest.syndication import _cache_clear
 from tests._fixtures import mock_http_client_factory
@@ -146,7 +146,7 @@ def test_your_own_post_creates_a_detection(db, linked_author):
 
     [detection] = _detections(db, linked_author)
     assert str(detection.id) == body["created"][0]
-    assert detection.status == STATUS_DETECTED
+    assert detection.status == STATUS_DRAFT
     assert detection.detection.from_url == _url(COORD_ID)
     assert detection.title == "Strike on the depot"
 

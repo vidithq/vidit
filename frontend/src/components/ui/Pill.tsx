@@ -8,7 +8,7 @@ import { ACCENT_SURFACE, WARNING_CALLOUT } from "./styles";
 // colour picked by `tone`. A static `<span>` by default; with `onClick` it is an
 // interactive chip (a `<button>`) for filter / selection toggles. The tones
 // mirror the button tones:
-//   accent     active / open / detected / selected (filled accent)
+//   accent     active / open / draft / selected (filled accent)
 //   secondary  accent outline, no fill: a softer marked state
 //   neutral    default / tag / closed / inactive
 //   danger     a revoked / error state

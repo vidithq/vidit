@@ -50,9 +50,9 @@ export function DetectionStatsPanel() {
           <span className="text-neutral-300">reject-rate</span> is the share of
           machine drafts dismissed before publication, whichever door
           they left through: an owner closed straight out of{" "}
-          <code className="text-neutral-400">detected</code>, or an admin
+          <code className="text-neutral-400">draft</code>, or an admin
           soft-deleted while still{" "}
-          <code className="text-neutral-400">detected</code>. A draft
+          <code className="text-neutral-400">draft</code>. A draft
           vouched into{" "}
           <code className="text-neutral-400">geolocated</code>, or still
           awaiting review, is not a reject. The pending counts profile the live
@@ -82,7 +82,7 @@ export function DetectionStatsPanel() {
             <Stat value={String(stats.machine_total)} label="Machine drafts" />
             <Stat
               value={String(stats.machine_rejected)}
-              label="Rejected (closed from detected)"
+              label="Rejected (closed from draft)"
             />
           </div>
 
@@ -90,7 +90,7 @@ export function DetectionStatsPanel() {
             <p className="text-xs text-neutral-500 mb-2">
               Pending machine drafts (
               <span className="text-neutral-300">{stats.pending}</span> live{" "}
-              <code className="text-neutral-400">detected</code> rows) missing a
+              <code className="text-neutral-400">draft</code> rows) missing a
               required piece:
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">

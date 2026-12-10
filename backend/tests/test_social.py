@@ -19,7 +19,7 @@ from app.core.constants import MAX_PAGE_SIZE
 from app.database import engine
 from app.models.event import (
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
     EventGeolocator,
@@ -222,7 +222,7 @@ def test_feed_following_carries_events_and_detections_credited(db, make_user):
     assert [item["title"] for item in items] == ["Det", "Geo"]
     by_title = {item["title"]: item for item in items}
 
-    assert by_title["Det"]["status"] == STATUS_DETECTED
+    assert by_title["Det"]["status"] == STATUS_DRAFT
     assert by_title["Det"]["owner"]["username"] == analyst.username
     assert by_title["Det"]["feed_at"].startswith("2026-05-20T10:00:00")
 
@@ -268,7 +268,7 @@ def test_feed_excludes_unpublished_closed_deleted_and_hidden_rows(db, make_user)
     detection = make_detection(db, author, source_url=None, title="Detection")
     rejected = make_detection(db, author, source_url=None, title="Rejected detection")
     rejected.status = STATUS_CLOSED
-    rejected.before_closed_status = STATUS_DETECTED
+    rejected.before_closed_status = STATUS_DRAFT
     rejected.closed_at = datetime.now(UTC)
     rejected.close_reason = "Not the place."
     deleted_detection = make_detection(db, author, source_url=None, title="Deleted detection")
@@ -346,7 +346,7 @@ def test_feed_cursor_walks_mixed_kinds_without_gaps_or_repeats(db, make_user):
     assert keys == sorted(keys, reverse=True)
     assert {item["status"] for item in walked} == {
         STATUS_GEOLOCATED,
-        STATUS_DETECTED,
+        STATUS_DRAFT,
     }
 
 
@@ -375,18 +375,18 @@ def test_feed_carries_detections_by_default_and_status_narrows_them(db, make_use
         return {item["title"] for item in _walk(headers, f"/api/v1/feed?limit=2&{query}")}
 
     assert titles("") == {"Geo", "Detection"}
-    assert titles("status=detected") == {"Detection"}
+    assert titles("status=draft") == {"Detection"}
     assert titles("status=geolocated") == {"Geo"}
-    assert titles("status=geolocated&status=detected") == {"Geo", "Detection"}
+    assert titles("status=geolocated&status=draft") == {"Geo", "Detection"}
 
-    first = client.get("/api/v1/feed?status=detected", headers=headers).json()
-    assert first[0]["status"] == STATUS_DETECTED
+    first = client.get("/api/v1/feed?status=draft", headers=headers).json()
+    assert first[0]["status"] == STATUS_DRAFT
     assert first[0]["owner"]["username"] == analyst.username
     assert first[0]["feed_at"].startswith("2997-01-01T00:00:01")
 
     above_band = encode_cursor(datetime(2997, 1, 1, 0, 1, tzinfo=UTC), uuid.UUID(int=2**128 - 1))
     page = client.get(
-        f"/api/v1/feed?scope=all&status=detected&limit=2&cursor={above_band}", headers=headers
+        f"/api/v1/feed?scope=all&status=draft&limit=2&cursor={above_band}", headers=headers
     ).json()
     assert [item["title"] for item in page] == ["Stranger detection", "Detection"]
 
@@ -487,8 +487,8 @@ def test_feed_filters_by_status_conflict_capture_device_role_and_tag(db, conflic
         return {item["title"] for item in _walk(headers, f"/api/v1/feed?limit=1&{query}")}
 
     assert titles("status=geolocated") == {"Tagged geo", "Plain geo"}
-    assert titles("status=detected") == {"Tagged det", "Plain det"}
-    assert titles("status=geolocated&status=detected") == {
+    assert titles("status=draft") == {"Tagged det", "Plain det"}
+    assert titles("status=geolocated&status=draft") == {
         "Tagged geo",
         "Plain geo",
         "Tagged det",
@@ -499,10 +499,10 @@ def test_feed_filters_by_status_conflict_capture_device_role_and_tag(db, conflic
     assert titles("capture_device=drone&capture_device=smartphone") == {"Tagged geo", "Plain geo"}
     assert titles("role=indirect") == {"Tagged det"}
     assert titles(f"tag={source_tag.name}") == {"Tagged geo"}
-    assert titles(f"tag={free.name}&status=detected") == {"Tagged det"}
+    assert titles(f"tag={free.name}&status=draft") == {"Tagged det"}
 
     all_scope = client.get(
-        f"/api/v1/feed?scope=all&limit=100&status=detected&conflict={conflict.name}",
+        f"/api/v1/feed?scope=all&limit=100&status=draft&conflict={conflict.name}",
         headers=headers,
     )
     assert [item["title"] for item in all_scope.json()] == ["Tagged det"]
@@ -616,7 +616,7 @@ def test_feed_dates_count_the_walked_rows_per_day(db, make_user):
         "submitted": days(("2024-01-11", 1)),
         "total": 1,
     }
-    assert _feed_dates(headers, status="detected") == {
+    assert _feed_dates(headers, status="draft") == {
         "occurred_date": days(("2024-03-05", 1)),
         "submitted": days(("2024-03-06", 1)),
         "total": 1,

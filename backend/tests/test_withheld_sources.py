@@ -8,7 +8,7 @@ import uuid
 
 from app.models.audit_log import AuditLog
 from app.models.case import CaseSource
-from app.models.event import STATUS_DETECTED, Event, EventVersion
+from app.models.event import STATUS_DRAFT, Event, EventVersion
 from app.models.source import EventSource, Source
 from app.services import moderation
 from app.services.osa.extensions import VERSION_NO_FIELD
@@ -275,8 +275,8 @@ def test_an_admin_removes_the_citation_of_a_withheld_source(db, make_user, confl
 
 
 def _draft(db, user, sources: list[tuple[dict, str]]) -> str:
-    """A ``detected`` event owned by ``user`` citing ``sources`` (each ``(source_dict, role)``)."""
-    event = make_event(db, author=user, status=STATUS_DETECTED, source_url=None)
+    """A ``draft`` event owned by ``user`` citing ``sources`` (each ``(source_dict, role)``)."""
+    event = make_event(db, author=user, status=STATUS_DRAFT, source_url=None)
     for pos, (src, role) in enumerate(sources):
         db.add(
             EventSource(event_id=event.id, source_id=uuid.UUID(src["id"]), role=role, position=pos)

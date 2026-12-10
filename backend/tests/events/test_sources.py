@@ -218,11 +218,11 @@ def test_a_media_only_source_publishes_and_an_empty_source_is_refused(author, co
 
 def test_a_machine_detection_is_exempt_until_published(db, author):
     """A detection may hold a file-less source (or none); its sources are ``direct``."""
-    row = make_event(db, author=author, status="detected", capture_device=None)
+    row = make_event(db, author=author, status="draft", capture_device=None)
     assert [
         (link.role, link.source.capture_device, link.source.media) for link in row.event_sources
     ] == [("direct", None, None)]
-    bare = make_event(db, author=author, status="detected", source_url=None)
+    bare = make_event(db, author=author, status="draft", source_url=None)
     assert bare.sources == []
 
 

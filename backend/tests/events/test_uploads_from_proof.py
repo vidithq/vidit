@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from app.models.event import STATUS_DETECTED, Event
+from app.models.event import STATUS_DRAFT, Event
 from app.models.media import Media
 from app.services import uploads as uploads_service
 from app.services.storage import content_sha256, get_storage
@@ -43,7 +43,7 @@ def _with_proof_image(db, geo: Event, key: str = "proof/u/footage.jpg") -> str:
 def _detection(db, author, **kw) -> tuple[Event, str]:
     """A detection whose source is a link with no file, beside a proof image: the two halves
     of ``source_footage_missing`` the promote answers."""
-    geo = make_event(db, author=author, status=STATUS_DETECTED, source_url=SOURCE_URL, **kw)
+    geo = make_event(db, author=author, status=STATUS_DRAFT, source_url=SOURCE_URL, **kw)
     return geo, _with_proof_image(db, geo)
 
 
@@ -123,9 +123,9 @@ def test_an_image_that_is_not_your_events_proof_image_is_refused(db, author, sec
     elif case == "unknown_event":
         event_id = uuid.uuid4()
     elif case == "another_event":
-        event_id = make_event(db, author=author, status=STATUS_DETECTED).id
+        event_id = make_event(db, author=author, status=STATUS_DRAFT).id
     elif case == "source_file":
-        sourced = make_event(db, author=author, status=STATUS_DETECTED, with_media=True)
+        sourced = make_event(db, author=author, status=STATUS_DRAFT, with_media=True)
         event_id, url = sourced.id, sourced.sources[0].media.storage_url
     before = stored_keys()
 

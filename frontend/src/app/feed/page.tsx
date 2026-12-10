@@ -32,7 +32,7 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
 type FeedItem = components["schemas"]["FeedItemRead"];
 
 const ENTERED_LABEL: Partial<Record<FeedItem["status"], string>> = {
-  detected: "Draft",
+  draft: "Draft",
 };
 
 /** The date the row entered the feed, named by how it entered. */

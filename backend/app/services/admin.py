@@ -28,7 +28,7 @@ from app.models.audit_log import (
 from app.models.case import CaseSource
 from app.models.event import (
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     Event,
 )
 from app.models.media import Media
@@ -435,7 +435,7 @@ def purge_detected_events(
         raise UserNotFoundError("User not found")
 
     detections = (
-        lock_row(db, Event, Event.owner_id == user.id, Event.status == STATUS_DETECTED)
+        lock_row(db, Event, Event.owner_id == user.id, Event.status == STATUS_DRAFT)
         .options(*_EVENT_CLEANUP_LOADS)
         .order_by(Event.id)
         .all()
@@ -466,8 +466,8 @@ def detection_quality_stats(db: Session) -> AdminDetectionStatsRead:
     """Two grouped aggregates; :class:`AdminDetectionStatsRead` defines each count."""
     machine = Event.is_machine_detection
     rejected = or_(
-        and_(Event.status == STATUS_CLOSED, Event.before_closed_status == STATUS_DETECTED),
-        and_(Event.deleted_at.isnot(None), Event.status == STATUS_DETECTED),
+        and_(Event.status == STATUS_CLOSED, Event.before_closed_status == STATUS_DRAFT),
+        and_(Event.deleted_at.isnot(None), Event.status == STATUS_DRAFT),
     )
     machine_total, machine_rejected = (
         db.query(
@@ -478,7 +478,7 @@ def detection_quality_stats(db: Session) -> AdminDetectionStatsRead:
         .one()
     )
 
-    pending = and_(Event.status == STATUS_DETECTED, Event.deleted_at.is_(None), machine)
+    pending = and_(Event.status == STATUS_DRAFT, Event.deleted_at.is_(None), machine)
     has_source = Event.event_sources.any(
         and_(EventSource.role.in_(EVIDENCE_ROLES), EventSource.source.has(Source.media.has()))
     )

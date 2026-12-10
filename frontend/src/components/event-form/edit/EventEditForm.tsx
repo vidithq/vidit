@@ -54,7 +54,7 @@ const EDIT_FORM_ID = "event-edit-form";
 /**
  * The one edit form of an event, in two shapes, each a write of `POST /events/{id}/versions`.
  *
- * **Publish geolocation** (a `detected` row, version 0): the whole event is editable and
+ * **Publish geolocation** (a `draft` row, version 0): the whole event is editable and
  * **Publish geolocation** applies the form and makes the row a geolocation at version 1, in one
  * request. The row as it stood stays readable as version 0. **Publish geolocation** counts the
  * publish requirements still missing, and the write takes a confirm, since publishing makes the
@@ -191,7 +191,7 @@ export function EventEditForm({
         : undefined,
     onSuccess: () => {
       if (!editingPublished) {
-        // The badge counts `detected` rows, which a publish removes.
+        // The badge counts `draft` rows, which a publish removes.
         refreshDetectionCount();
       }
       finish();
@@ -265,7 +265,7 @@ export function EventEditForm({
               disabled={submit.busy}
               onCancel={() => setClosing(false)}
               onClosed={() => {
-                if (geo.status === "detected") refreshDetectionCount();
+                if (geo.status === "draft") refreshDetectionCount();
                 finish();
               }}
             />

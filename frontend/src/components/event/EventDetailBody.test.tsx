@@ -273,7 +273,7 @@ describe("eventPanelContent", () => {
     render(
       <PageBody
         geo={geoFixture({
-          status: "detected",
+          status: "draft",
           origin: "x_bot",
           origin_url: "https://x.com/ana/status/123",
         })}
@@ -311,7 +311,7 @@ describe("eventPanelContent", () => {
       <PageBody
         geo={geoFixture({
           status: "closed",
-          before_closed_status: "detected",
+          before_closed_status: "draft",
           close_reason: "Duplicate of an existing draft.",
           closed_at: "2026-06-05T12:00:00Z",
           coords: null,
@@ -356,7 +356,7 @@ describe("eventPanelContent", () => {
       <PageBody
         geo={geoFixture({
           status: "closed",
-          before_closed_status: "detected",
+          before_closed_status: "draft",
           close_reason: null,
         })}
       />

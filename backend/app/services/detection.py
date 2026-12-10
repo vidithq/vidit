@@ -1,6 +1,6 @@
 """Persist machine detections: the one write path every entry shares.
 
-A ``Resolution``'s detections become ``detected`` rows (:func:`persist_detections`). The
+A ``Resolution``'s detections become ``draft`` rows (:func:`persist_detections`). The
 ``Detection`` never reaches the ORM, which keeps the engine pure.
 """
 
@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.cache import points_cache
 from app.errors import CodedError
 from app.models.event import (
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     DetectedVia,
     Event,
     EventDetection,
@@ -144,7 +144,7 @@ def _row_disposition(row: Event) -> Verdict:
         return "skip"
     if row.version_no > 0:
         return "skip"
-    if row.status == STATUS_DETECTED:
+    if row.status == STATUS_DRAFT:
         return "upsert"
     return "skip"
 
@@ -210,7 +210,7 @@ def _disposition(db: Session, owner: User, detection: Detection) -> tuple[Verdic
     )
     open_row: Event | None = None
     for row in rows:
-        # A ``detected`` row may have no coordinate; skip it rather than let
+        # A ``draft`` row may have no coordinate; skip it rather than let
         # ``to_shape(None)`` abort the whole re-import.
         if row.coords is None:
             continue
@@ -536,7 +536,7 @@ def _persist_one(
             coords=from_shape(Point(detection.coordinate.lng, detection.coordinate.lat), srid=4326),
             proof=html_from_text(detection.proof_text),
             occurred_date=detection.occurred_date,
-            status=STATUS_DETECTED,
+            status=STATUS_DRAFT,
             detected_at=datetime.now(UTC),
         )
         # Written once (see :func:`_apply_import_fields`).
@@ -839,7 +839,7 @@ def persist_detections(
     fetch_media: MediaFetcher,
     on_progress: Callable[[int, int], None] | None = None,
 ) -> Outcome:
-    """Persist each of the resolution's detections as a ``detected`` ``Event`` owned by ``owner``.
+    """Persist each of the resolution's detections as a ``draft`` ``Event`` owned by ``owner``.
 
     Each detection commits in its own transaction, so one failure neither loses the others nor
     strands S3 objects. ``on_progress(done, total)`` fires after every handled detection, between
@@ -904,7 +904,7 @@ def persist_detections(
         for code, count in counts.items():
             outcome.warnings[code] = outcome.warnings.get(code, 0) + count
     if outcome.created or outcome.updated:
-        # A ``detected`` row is public on landing, so drop the ``/points`` cache, once per pass.
+        # A ``draft`` row is public on landing, so drop the ``/points`` cache, once per pass.
         points_cache.invalidate()
     return outcome
 

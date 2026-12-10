@@ -135,11 +135,11 @@ export function useEventActions({ event, onChanged }: EventActionsOptions): Even
         icon={<SquarePen size={14} />}
       />
     ),
-    // A `detected` row is still editable by its owner, so a shared link's content may change.
+    // A `draft` row is still editable by its owner, so a shared link's content may change.
     <ShareControl
       key={`share-${event.id}`}
       path={eventHref(event.id)}
-      caveat={event.status === "detected" ? "Draft and may still change." : undefined}
+      caveat={event.status === "draft" ? "Draft and may still change." : undefined}
       onExport={canExport ? (format) => downloadEventOsa(event.id, format) : undefined}
     />,
     canReport && <Fragment key="report">{report.trigger}</Fragment>,

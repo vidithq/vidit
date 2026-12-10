@@ -39,7 +39,7 @@ from app.models.event import (
     LNG_MAX,
     LNG_MIN,
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
     EventGeolocator,
@@ -78,7 +78,7 @@ def visible_sites() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
     return Site.hidden_at.is_(None), Site.owner.has(User.deleted_at.is_(None))
 
 
-COLLECTABLE_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED, STATUS_DETECTED)
+COLLECTABLE_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED, STATUS_DRAFT)
 SITE_LINKABLE_STATUS: EventStatus = STATUS_GEOLOCATED
 
 
@@ -89,8 +89,8 @@ def published_events() -> ColumnElement[bool]:
 
 
 def located_events() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
-    """Live ``geolocated`` or ``detected`` events carrying a coordinate."""
-    return Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)), Event.coords.isnot(None)
+    """Live ``geolocated`` or ``draft`` events carrying a coordinate."""
+    return Event.status.in_((STATUS_GEOLOCATED, STATUS_DRAFT)), Event.coords.isnot(None)
 
 
 def credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElement[bool]:
@@ -99,7 +99,7 @@ def credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElement[bool]:
     The one home of authorship on the read side. The profile count and feed, the profile stats,
     the follow feed, the ``?author=`` filter and the case add verb all match through it, so
     an analyst who accepted a credit finds the event wherever their own work is listed. The
-    owner leg carries the state without geolocator rows (``detected``); on a
+    owner leg carries the state without geolocator rows (``draft``); on a
     ``geolocated`` row the owner is a geolocator too.
     """
     return or_(
@@ -127,7 +127,7 @@ def published_credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElemen
     :func:`credited_to` ORs the owner leg with a correlated EXISTS, which keeps the planner off
     both indexes. Here each leg is its own indexed lookup (``ix_events_owner_id`` and
     ``ix_event_geolocators_user_id_joined_at``) and the event ids meet in one IN. Reads that count
-    only published work use it; :func:`credited_to` stays for the reads that count detected
+    only published work use it; :func:`credited_to` stays for the reads that count draft
     rows too.
     """
     owned = aliased(Event)
@@ -141,8 +141,8 @@ def published_credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElemen
 
 
 def live_detections() -> ColumnElement[bool]:
-    """A machine detection awaiting its owner: ``detected``."""
-    return Event.status == STATUS_DETECTED
+    """A draft event awaiting its owner: ``draft``."""
+    return Event.status == STATUS_DRAFT
 
 
 def collectable_events() -> ColumnElement[bool]:
@@ -152,7 +152,7 @@ def collectable_events() -> ColumnElement[bool]:
     verb's eligibility check), so a row that closes, is taken down or is soft-deleted drops out
     of all of them without a write to ``case_events``.
 
-    It is :func:`visible_events` plus ``geolocated`` and ``detected``. ``closed`` is out
+    It is :func:`visible_events` plus ``geolocated`` and ``draft``. ``closed`` is out
     because a rejected detection or a retracted geolocation is a decision the owner took
     against the row.
     """
@@ -202,7 +202,7 @@ CAPTURE_DEVICE_VALUES = frozenset(CAPTURE_DEVICES)
 ROLE_VALUES = frozenset(get_args(SourceRole))
 
 # Accepted ``status`` filter values (the ``Event.status`` domain); a typo returns 422.
-STATUSES = frozenset({STATUS_DETECTED, STATUS_GEOLOCATED, STATUS_CLOSED})
+STATUSES = frozenset({STATUS_DRAFT, STATUS_GEOLOCATED, STATUS_CLOSED})
 
 
 def owner_username_matches(author: str) -> ColumnElement[bool]:
@@ -225,10 +225,10 @@ def catalog_events() -> ColumnElement[bool]:
     readable at its URL for anyone who cited it.
     """
     return or_(
-        Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)),
+        Event.status.in_((STATUS_GEOLOCATED, STATUS_DRAFT)),
         and_(
             Event.status == STATUS_CLOSED,
-            Event.before_closed_status == STATUS_DETECTED,
+            Event.before_closed_status == STATUS_DRAFT,
         ),
     )
 

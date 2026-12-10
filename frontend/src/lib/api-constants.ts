@@ -20,7 +20,7 @@ export const CASE_DESCRIPTION_MAX_LEN = 500;
 export const CLOSE_REASON_MAX_LEN = 2000;
 export const COLLECTABLE_STATUSES = [
   "geolocated",
-  "detected"
+  "draft"
 ] as const;
 export const COMPARED_VERSION_FIELDS = [
   "title",
@@ -41,7 +41,7 @@ export const DISPLAY_DEFAULTS = {
   "help_tooltips": true
 } as const;
 export const EVENT_STATUSES = [
-  "detected",
+  "draft",
   "geolocated",
   "closed"
 ] as const;

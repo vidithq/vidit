@@ -12,7 +12,7 @@ from shapely.geometry import Polygon
 
 from app.cache import points_cache
 from app.models.case import Case, CaseSource
-from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, EventVersion
+from app.models.event import STATUS_DRAFT, STATUS_GEOLOCATED, EventVersion
 from app.models.site import Site, SiteContour
 from app.models.source import EventSource, Source, SourceLink
 from app.services.events.sources import delete_orphan_sources
@@ -425,7 +425,7 @@ def test_search_sources_by_title_url_and_filters(db, make_user, make_tag):
         db,
         author=alice,
         title="Private detection",
-        status=STATUS_DETECTED,
+        status=STATUS_DRAFT,
         source_url=f"https://t.me/{token}/private",
     )
     det_src = det.event_sources[0].source
@@ -847,7 +847,7 @@ def test_event_source_reuse_rejections_and_visibility(db, make_user, conflict):
         db,
         author=alice,
         title="Private draft",
-        status=STATUS_DETECTED,
+        status=STATUS_DRAFT,
         source_url="https://t.me/rej/private",
     )
     private_src_id = det.event_sources[0].source_id

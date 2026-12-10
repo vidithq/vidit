@@ -48,7 +48,7 @@ describe("the filter model", () => {
     expect(offeredDimensions("search", ["user"])).toEqual(["show"]);
     expect(offeredDimensions("search", ["geolocated", "user"])).toContain("role");
     expect(datesOffered("search", ["case"])).toBe(false);
-    expect(datesOffered("search", ["detected"])).toBe(true);
+    expect(datesOffered("search", ["draft"])).toBe(true);
     expect(datesOffered("map", ["site"])).toBe(true);
   });
 
@@ -64,7 +64,7 @@ describe("the filter model", () => {
     expect(showScope([])).toEqual({ events: true, others: true });
     expect(showScope(["geolocated"])).toEqual({ events: true, others: false });
     expect(showScope(["site"])).toEqual({ events: false, others: true });
-    expect(showScope(["site", "detected"])).toEqual({ events: true, others: true });
+    expect(showScope(["site", "draft"])).toEqual({ events: true, others: true });
   });
 
   it("counts only what a surface offers as active", () => {

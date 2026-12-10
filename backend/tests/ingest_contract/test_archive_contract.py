@@ -2,7 +2,7 @@
 
 Assembles every typology this entry runs into one X export, runs ``read_tweets``,
 ``stitch``, ``resolve_threads``, ``persist_detections`` against the test database, and
-asserts per typology the ``detected`` status, no source where the contract declares none,
+asserts per typology the ``draft`` status, no source where the contract declares none,
 the sources' links and files, the proof media rows, and the proof images injected into the
 proof JSON.
 
@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from app.models.event import STATUS_DETECTED, Event, EventDetection
+from app.models.event import STATUS_DRAFT, Event, EventDetection
 from app.models.media import Media
 from app.models.source import EventSource, Source
 from app.models.user import User
@@ -86,7 +86,7 @@ def test_consolidated_backfill_matches_contract(db, owner, tmp_path):
 
     rows = db.query(Event).filter(Event.owner_id == owner.id).all()
     assert len(rows) == 13
-    assert all(r.status == STATUS_DETECTED for r in rows)
+    assert all(r.status == STATUS_DRAFT for r in rows)
     assert all(r.proof for r in rows)
 
     assert _rows_for(db, owner, "no_coord") == []
@@ -370,7 +370,7 @@ def test_reimport_fills_a_detection_an_earlier_run_left_bare(db, owner, tmp_path
     [row] = db.query(Event).filter(Event.owner_id == owner.id).all()
     assert row.id == stale_id  # the same row, not a second one beside it
     assert row.created_at == stale_created_at
-    assert row.status == STATUS_DETECTED
+    assert row.status == STATUS_DRAFT
     assert row.detection.from_url == permalink
     assert _source_links(row) == [[(TELEGRAM_POST_URL, _TG_POSTED_AT)]]
     assert [(es.role, es.source.capture_device) for es in row.event_sources] == [("direct", None)]

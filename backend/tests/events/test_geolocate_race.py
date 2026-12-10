@@ -23,7 +23,7 @@ from sqlalchemy import event, text
 from app.database import LOCK_TIMEOUT_MS, engine
 from app.main import app
 from app.models.event import (
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
     EventGeolocator,
@@ -258,4 +258,4 @@ def test_a_lock_wait_past_the_timeout_answers_409(db, author, conflict):
     assert response.json()["detail"]["code"] == "lock_timeout"
     assert waited >= LOCK_TIMEOUT_MS / 1000
     db.expire_all()
-    assert db.query(Event).filter(Event.id == event_id).one().status == STATUS_DETECTED
+    assert db.query(Event).filter(Event.id == event_id).one().status == STATUS_DRAFT

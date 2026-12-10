@@ -19,7 +19,7 @@ from app.models.audit_log import (
     AuditLog,
 )
 from app.models.bot_mention import BotMention
-from app.models.event import STATUS_DETECTED, STATUS_GEOLOCATED, Event
+from app.models.event import STATUS_DRAFT, STATUS_GEOLOCATED, Event
 from app.models.invite_code import InviteCode
 from app.models.user import User
 from app.schemas.admin import AdminInviteCodeRead, AdminInviteRedeemerRead, InviteCodeStatus
@@ -121,7 +121,7 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
         .filter(
             Event.owner_id.in_(ids),
             Event.deleted_at.is_(None),
-            Event.status.in_((STATUS_DETECTED, STATUS_GEOLOCATED)),
+            Event.status.in_((STATUS_DRAFT, STATUS_GEOLOCATED)),
         )
         .group_by(Event.owner_id, Event.status)
         .all()
@@ -147,7 +147,7 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
             is_invite_minting_enabled=u.is_invite_minting_enabled,
             archives_imported=archives.get(u.id, 0),
             bot_detection_count=bot_by_handle.get(u.x_handle.lower(), 0) if u.x_handle else 0,
-            detected_count=by_status.get((u.id, STATUS_DETECTED), 0),
+            detected_count=by_status.get((u.id, STATUS_DRAFT), 0),
             geolocated_count=by_status.get((u.id, STATUS_GEOLOCATED), 0),
             last_seen_at=u.last_seen_at or logins.get(u.id),
             deleted_at=u.deleted_at,

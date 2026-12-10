@@ -29,13 +29,13 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base, CreatedAt, UpdatedAt, literal_check, literal_in
 from app.models.source import EventSource, Source, event_source_order
 
-EventStatus = Literal["detected", "geolocated", "closed"]
-STATUS_DETECTED: EventStatus = "detected"
+EventStatus = Literal["draft", "geolocated", "closed"]
+STATUS_DRAFT: EventStatus = "draft"
 STATUS_GEOLOCATED: EventStatus = "geolocated"
 STATUS_CLOSED: EventStatus = "closed"
 PUBLIC_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED,)
 
-BeforeClosedStatus = Literal["detected", "geolocated"]
+BeforeClosedStatus = Literal["draft", "geolocated"]
 
 # What version 0 of an event is: the detection it was published from, or the
 # open row itself (``services/versions.version_zero``).
@@ -54,7 +54,7 @@ ORIGIN_OSA: EventOrigin = "osa"
 def _initial_version(context: DefaultExecutionContext) -> int:
     params = context.get_current_parameters()
     state = params.get("before_closed_status") or params.get("status")
-    return 0 if state == STATUS_DETECTED else 1
+    return 0 if state == STATUS_DRAFT else 1
 
 
 # Generated into the frontend's ``lib/api-constants.ts``.
@@ -265,7 +265,7 @@ class Event(Base):
             name="ck_events_before_closed_status",
         ),
         CheckConstraint(
-            "(version_no = 0) = (COALESCE(before_closed_status, status) = 'detected')",
+            "(version_no = 0) = (COALESCE(before_closed_status, status) = 'draft')",
             name="ck_events_version_published",
         ),
         literal_check("status", EventStatus, "ck_events_status_valid"),
@@ -296,7 +296,7 @@ def feed_at() -> ColumnElement[datetime]:
     """
     return func.coalesce(
         case(
-            (Event.status == STATUS_DETECTED, Event.detected_at),
+            (Event.status == STATUS_DRAFT, Event.detected_at),
             else_=Event.geolocated_at,
         ),
         Event.created_at,
@@ -307,7 +307,7 @@ def feed_at() -> ColumnElement[datetime]:
 # included, and SQLAlchemy compiles feed_at() with other parentheses.
 _FEED_AT_INDEXED = (
     "COALESCE(\nCASE\n"
-    "    WHEN status::text = 'detected'::text THEN detected_at\n"
+    "    WHEN status::text = 'draft'::text THEN detected_at\n"
     "    ELSE geolocated_at\nEND, created_at)"
 )
 
@@ -318,6 +318,6 @@ Index(
     postgresql_where=and_(
         Event.deleted_at.is_(None),
         Event.hidden_at.is_(None),
-        Event.status.in_((STATUS_GEOLOCATED, STATUS_DETECTED)),
+        Event.status.in_((STATUS_GEOLOCATED, STATUS_DRAFT)),
     ),
 )

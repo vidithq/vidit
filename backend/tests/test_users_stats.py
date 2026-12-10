@@ -12,7 +12,7 @@ The profile insights aggregation:
 * The activity row spans the analyst's earliest to latest event date, one
   zero-filled bucket per month, cut to the ``MAX_ACTIVITY_YEARS`` latest years,
   both ends clamped to today (a mistyped future year cannot push real events out).
-* Every aggregate covers visible ``geolocated`` and ``detected`` events only;
+* Every aggregate covers visible ``geolocated`` and ``draft`` events only;
   soft-deleted and ``closed`` rows take no part.
 * Unknown and soft-deleted usernames 404 like the profile.
 """
@@ -26,7 +26,7 @@ import pytest
 
 from app.models.event import (
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
 )
 from app.models.source import EventSource, Source, SourceLink
@@ -73,7 +73,7 @@ def test_stats_mixed_profile(db, live_user, conflict, free_tag):
         occurred_date=today,
     )
     _make_geo(db, author=live_user, conflicts=[conflict], with_media=True, occurred_date=today)
-    _make_geo(db, author=live_user, status=STATUS_DETECTED, occurred_date=today)
+    _make_geo(db, author=live_user, status=STATUS_DRAFT, occurred_date=today)
 
     response = client.get(f"/api/v1/users/{live_user.username}/stats")
     assert response.status_code == 200
@@ -205,7 +205,7 @@ def test_stats_excludes_soft_deleted_events(db, live_user, conflict):
     ("before_closed_status", "source_url"),
     [
         # A detection closed as a duplicate or rejected, with no source.
-        (STATUS_DETECTED, None),
+        (STATUS_DRAFT, None),
         (STATUS_GEOLOCATED, "https://retracted.example/post"),
     ],
 )
@@ -238,11 +238,11 @@ def test_stats_excludes_closed_rows(db, live_user, conflict, before_closed_statu
 
 
 def test_stats_counts_an_open_detection(db, live_user, conflict):
-    """An open ``detected`` row stays in every aggregate, source-less included."""
+    """An open ``draft`` row stays in every aggregate, source-less included."""
     _make_geo(
         db,
         author=live_user,
-        status=STATUS_DETECTED,
+        status=STATUS_DRAFT,
         conflicts=[conflict],
         capture_device="drone",
         with_media=True,
@@ -348,8 +348,8 @@ def test_stats_source_hosts_keep_five_and_tip_the_tail_into_other(db, live_user)
 def test_stats_source_hosts_count_a_source_less_detection(db, live_user):
     """A source-less detection and an unparseable stored value land in
     ``no_source_count``, so the breakdown adds up to ``total_events``."""
-    _make_geo(db, author=live_user, status=STATUS_DETECTED, source_url=None)
-    _make_geo(db, author=live_user, status=STATUS_DETECTED, source_url="not a url")
+    _make_geo(db, author=live_user, status=STATUS_DRAFT, source_url=None)
+    _make_geo(db, author=live_user, status=STATUS_DRAFT, source_url="not a url")
     _make_geo(db, author=live_user, source_url="https://x.com/a/status/1")
 
     body = client.get(f"/api/v1/users/{live_user.username}/stats").json()

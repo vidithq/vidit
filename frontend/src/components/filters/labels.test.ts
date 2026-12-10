@@ -28,7 +28,7 @@ describe("filter labels", () => {
     const pills = activePills(
       "feed",
       state({
-        show: ["detected"],
+        show: ["draft"],
         following: true,
         approvedBy: { kind: "organization", slug: "osw", name: "Open Source Watch" },
         eventFrom: "2024-01-01",

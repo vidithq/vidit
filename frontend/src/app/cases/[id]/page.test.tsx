@@ -70,7 +70,7 @@ import { pickOption } from "@/test/options";
 const ITEMS = [
   eventRow("e1", "Strike on the rail junction"),
   eventRow("e2", "Damaged locomotive shed", {
-    status: "detected",
+    status: "draft",
     occurred_date: "2026-03-15",
     coords: { lat: 49.613, lng: 37.492 },
   }),

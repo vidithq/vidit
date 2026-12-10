@@ -125,7 +125,7 @@ export const EVENT_STATUS_META: Record<
   EventStatus,
   { label: string; tone: "accent" | "neutral" }
 > = {
-  detected: { label: "Draft", tone: "accent" },
+  draft: { label: "Draft", tone: "accent" },
   geolocated: { label: "Geolocated", tone: "neutral" },
   closed: { label: "Closed", tone: "neutral" },
 };
@@ -136,5 +136,5 @@ export const VERSION_ZERO_META: Record<
   NonNullable<EventDetail["version_zero"]>,
   { label: string; status: EventStatus; verb: string; credit: "owner" }
 > = {
-  detection: { label: "Draft", status: "detected", verb: "imported", credit: "owner" },
+  detection: { label: "Draft", status: "draft", verb: "imported", credit: "owner" },
 };

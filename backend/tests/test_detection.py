@@ -12,7 +12,7 @@ import pytest
 from app.cache import points_cache
 from app.config import settings
 from app.models.event import (
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     DetectedVia,
     Event,
@@ -230,7 +230,7 @@ def test_assemble_persists_detected_row(db, owner):
     assert len(outcome.skipped) == 0 and len(outcome.updated) == 0
 
     geo = db.query(Event).filter(Event.owner_id == owner.id).one()
-    assert geo.status == STATUS_DETECTED
+    assert geo.status == STATUS_DRAFT
     assert geo.detection.from_url == "https://x.com/own/status/1"
     assert geo.occurred_date == date(2025, 11, 12)
     assert geo.proof.startswith("<p>")
@@ -351,7 +351,7 @@ def test_media_less_detection_persists(db, owner):
 
 
 def test_a_pass_that_wrote_a_row_drops_the_points_cache(db, owner):
-    """A ``detected`` row is public on landing, so the map cache must drop."""
+    """A ``draft`` row is public on landing, so the map cache must drop."""
     points_cache.set("points:whatever", b"[]")
     _persist(db, owner=owner, detections=[_detection()], fetch_media=_missing_fetcher)
     assert points_cache.get("points:whatever") is None
@@ -373,10 +373,10 @@ def test_a_pass_that_wrote_nothing_leaves_the_points_cache_alone(db, owner):
         pytest.param({"deleted_at": datetime.now(UTC)}, id="soft-deleted"),
         # A takedown freezes the row: no overwrite, no second copy.
         pytest.param({"hidden_at": datetime.now(UTC)}, id="withheld"),
-        # An owner reject (``closed``, before_closed_status='detected') is respected.
+        # An owner reject (``closed``, before_closed_status='draft') is respected.
         pytest.param(
             {
-                "before_closed_status": STATUS_DETECTED,
+                "before_closed_status": STATUS_DRAFT,
                 "status": "closed",
                 "closed_at": datetime.now(UTC),
             },
@@ -407,7 +407,7 @@ def test_a_taken_down_pair_is_skipped(db, owner, takedown):
 
 
 def test_retracted_event_is_skipped(db, owner):
-    """Closing a published row does not let a re-import reopen it as a fresh ``detected`` row."""
+    """Closing a published row does not let a re-import reopen it as a fresh ``draft`` row."""
     _publish_the_default_pair(db, owner)
     geo = db.query(Event).filter(Event.owner_id == owner.id).one()
     geo_id, stored_title = geo.id, geo.title
@@ -469,8 +469,8 @@ def test_a_published_detection_is_never_re_imported(db, owner):
 def test_the_import_writes_only_onto_version_0():
     """The rule reads the version, not only the status: a detection a person saved a version
     of is skipped too."""
-    assert _row_disposition(Event(status=STATUS_DETECTED, version_no=0)) == "upsert"
-    assert _row_disposition(Event(status=STATUS_DETECTED, version_no=1)) == "skip"
+    assert _row_disposition(Event(status=STATUS_DRAFT, version_no=0)) == "upsert"
+    assert _row_disposition(Event(status=STATUS_DRAFT, version_no=1)) == "skip"
 
 
 def test_same_source_and_coordinate_skips_across_provenance_urls(db, owner):
@@ -692,7 +692,7 @@ def test_detected_detection_is_upserted_in_place(db, owner):
     row = db.query(Event).filter(Event.owner_id == owner.id).one()
     assert {k: getattr(row, k) for k in before} == before
     assert row.detection.from_url == provenance
-    assert row.status == STATUS_DETECTED
+    assert row.status == STATUS_DRAFT
     # Import-owned fields are overwritten.
     assert row.title == "Depot hit, Shebekino"
     assert _sources(row) == [

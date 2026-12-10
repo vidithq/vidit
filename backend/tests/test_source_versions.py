@@ -22,7 +22,7 @@ from app.database import engine
 from app.models.case import CaseSource
 from app.models.event import (
     STATUS_CLOSED,
-    STATUS_DETECTED,
+    STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
     EventGeolocator,
@@ -195,7 +195,7 @@ def test_a_patch_pins_the_published_event_and_moves_the_detection_and_the_case(
     assert (src["version_no"], src["head_id"]) == (1, None)
 
     published = _publish(alice, conflict, [_attach(src)])
-    detection = make_event(db, author=alice, status=STATUS_DETECTED, source_url=None)
+    detection = make_event(db, author=alice, status=STATUS_DRAFT, source_url=None)
     db.add(
         EventSource(
             event_id=detection.id, source_id=uuid.UUID(src["id"]), role="direct", position=0
@@ -479,7 +479,7 @@ def test_three_edits_store_versions_one_to_three_and_the_detail_lists_them(db, m
 def test_an_uncited_version_reads_as_its_head_reads(db, make_user, conflict):
     alice = make_user("veralice")
     bob = make_user("verbob")
-    draft = make_event(db, author=alice, status=STATUS_DETECTED, with_media=True)
+    draft = make_event(db, author=alice, status=STATUS_DRAFT, with_media=True)
     [source_id] = [str(es.source_id) for es in draft.event_sources]
     published = _publish(alice, conflict, [{"source_id": source_id, "role": "direct"}])
     assert _patch(source_id, alice, title="Clip, v2").status_code == 200
@@ -503,7 +503,7 @@ def test_a_source_only_a_draft_cites_stays_at_version_one_through_its_publish(
     db, make_user, conflict
 ):
     alice = make_user("veralice")
-    draft = make_event(db, author=alice, status=STATUS_DETECTED, with_media=True)
+    draft = make_event(db, author=alice, status=STATUS_DRAFT, with_media=True)
     [source_id] = [str(es.source_id) for es in draft.event_sources]
     assert _source(source_id, alice).json()["next_version_no"] == 1
 
@@ -1297,7 +1297,7 @@ def test_a_publish_the_rules_refuse_writes_nothing(db, make_user, conflict):
     unrelated = _publish(alice, conflict, [_attach(other)], title="Unrelated event")
     bobs_source = _create_source(bob, title="Bob", links=[{"url": "https://t.me/versions/bob"}])
     bobs = _publish(bob, conflict, [_attach(bobs_source)])
-    detection = make_event(db, author=alice, status=STATUS_DETECTED, source_url=None)
+    detection = make_event(db, author=alice, status=STATUS_DRAFT, source_url=None)
     db.add(
         EventSource(
             event_id=detection.id, source_id=uuid.UUID(src["id"]), role="direct", position=0
@@ -1463,7 +1463,7 @@ def test_an_owner_reads_their_source_that_only_another_analysts_draft_cites(db, 
     bob = make_user("verbob")
     source = Source(owner_id=alice.id, title="Alice lead", links=[SourceLink(url="https://a.b/1")])
     make_event(
-        db, author=bob, status=STATUS_DETECTED, sources=[EventSource(role="direct", source=source)]
+        db, author=bob, status=STATUS_DRAFT, sources=[EventSource(role="direct", source=source)]
     )
     source_id = str(source.id)
 
@@ -1732,7 +1732,7 @@ def test_a_new_version_tells_each_other_citing_analyst_once(db, make_user, confl
     _publish(bob, conflict, [_attach(src)], title="Bob's first event")
     _publish(bob, conflict, [_attach(src)], title="Bob's second event")
     _publish(carol, conflict, [_attach(src)], title="Carol's event")
-    daves_draft = make_event(db, author=dave, status=STATUS_DETECTED, source_url=None)
+    daves_draft = make_event(db, author=dave, status=STATUS_DRAFT, source_url=None)
     db.add(
         EventSource(
             event_id=daves_draft.id, source_id=uuid.UUID(src["id"]), role="direct", position=0
