@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 
 import { CSRF_COOKIE } from "@/lib/api-constants";
-import { proxy } from "./proxy";
+import { config, proxy } from "./proxy";
 
 function req(path: string, signedIn = false): NextRequest {
   const headers = new Headers({ host: "localhost:3000" });
@@ -77,5 +77,21 @@ describe("proxy assist route access", () => {
 
   it("allows signed-in visits to /assist", () => {
     expect(proxy(req("/assist", true)).headers.get("location")).toBeNull();
+  });
+});
+
+describe("proxy static asset matcher", () => {
+  const matcherRe = new RegExp(`^${config.matcher[0]}$`);
+
+  it("bypasses public landing specimen assets", () => {
+    expect(matcherRe.test("/landing/example-source.mp4")).toBe(false);
+    expect(matcherRe.test("/landing/example-proof.webp")).toBe(false);
+    expect(matcherRe.test("/landing/example-author.webp")).toBe(false);
+    expect(matcherRe.test("/landing/example-source-poster.webp")).toBe(false);
+  });
+
+  it("still intercepts protected application routes", () => {
+    expect(matcherRe.test("/submit")).toBe(true);
+    expect(matcherRe.test("/landing-extra")).toBe(true);
   });
 });
