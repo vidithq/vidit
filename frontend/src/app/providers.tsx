@@ -3,7 +3,7 @@
 import { AuthProvider } from "@/contexts/AuthContext";
 import { AssistConfigProvider } from "@/contexts/AssistConfigContext";
 import { MapStateProvider } from "@/contexts/MapStateContext";
-import { DetectionsProvider } from "@/contexts/DetectionsContext";
+import { DraftsProvider } from "@/contexts/DraftsContext";
 import { NotificationsProvider } from "@/contexts/NotificationsContext";
 import PathTracker from "@/components/PathTracker";
 import PreferencesSync from "@/components/PreferencesSync";
@@ -12,7 +12,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <AuthProvider>
       <AssistConfigProvider>
-        <DetectionsProvider>
+        <DraftsProvider>
           <NotificationsProvider>
             <MapStateProvider>
               <PathTracker />
@@ -20,7 +20,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               {children}
             </MapStateProvider>
           </NotificationsProvider>
-        </DetectionsProvider>
+        </DraftsProvider>
       </AssistConfigProvider>
     </AuthProvider>
   );

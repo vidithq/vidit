@@ -62,7 +62,7 @@ def get_user_stats(db: Session, *, user_id: uuid.UUID) -> UserStatsRead:
     )
     by_status: dict[str, int] = {status_value: count for status_value, count in status_rows}
     geolocated = by_status.get(STATUS_GEOLOCATED, 0)
-    detected = by_status.get(STATUS_DRAFT, 0)
+    drafts = by_status.get(STATUS_DRAFT, 0)
 
     # Proof images and sources' files alike.
     media_count = (
@@ -157,8 +157,8 @@ def get_user_stats(db: Session, *, user_id: uuid.UUID) -> UserStatsRead:
 
     return UserStatsRead(
         geolocated_count=geolocated,
-        detected_count=detected,
-        total_events=geolocated + detected,
+        draft_count=drafts,
+        total_events=geolocated + drafts,
         media_count=media_count,
         top_conflicts=[TagCount(name=name, count=count) for name, count in conflict_rows],
         capture_devices=[TagCount(name=device, count=count) for device, count in device_rows],

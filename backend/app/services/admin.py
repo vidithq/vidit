@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.cache import points_cache
 from app.errors import EventNotFoundError
 from app.models.audit_log import (
-    ACTION_DETECTED_EVENTS_PURGED,
+    ACTION_DRAFT_EVENTS_PURGED,
     ACTION_EVENT_HARD_DELETED,
     ACTION_EVENT_SOFT_DELETED,
     ACTION_INVITE_MINTING_DISABLED,
@@ -37,7 +37,7 @@ from app.schemas.admin import (
     AdminDetectionStatsRead,
     AdminEventDeleteResponse,
     AdminEventDeleteSourceRead,
-    AdminPurgeDetectedResponse,
+    AdminPurgeDraftsResponse,
     AdminUserDeleteResponse,
     AdminUserRestoreResponse,
     AdminUserUpdate,
@@ -401,42 +401,42 @@ def hard_delete_user(
     return result
 
 
-def purge_detected_events(
+def purge_draft_events(
     db: Session,
     *,
     actor_id: uuid.UUID,
     user_id: uuid.UUID,
-) -> AdminPurgeDetectedResponse:
-    """Hard-delete live or soft-deleted detections owned by ``user_id``; closed rows stay."""
+) -> AdminPurgeDraftsResponse:
+    """Hard-delete live or soft-deleted drafts owned by ``user_id``; closed rows stay."""
     user = lock_row(db, User, User.id == user_id).first()
     if user is None:
         raise UserNotFoundError("User not found")
 
-    detections = (
+    drafts = (
         lock_row(db, Event, Event.owner_id == user.id, Event.status == STATUS_DRAFT)
         .options(*_EVENT_CLEANUP_LOADS)
         .order_by(Event.id)
         .all()
     )
     username = user.username
-    objects = _purge_events(db, detections)
+    objects = _purge_events(db, drafts)
 
-    result = AdminPurgeDetectedResponse(
+    result = AdminPurgeDraftsResponse(
         user_id=user.id,
         username=username,
-        deleted_events=len(detections),
+        deleted_events=len(drafts),
         media_count=len(objects),
     )
     log_admin_event(
         db,
         actor_id=actor_id,
-        action=ACTION_DETECTED_EVENTS_PURGED,
+        action=ACTION_DRAFT_EVENTS_PURGED,
         target=result.model_dump(mode="json"),
     )
     db.commit()
     points_cache.invalidate()
 
-    sweep_unreferenced(db, objects, context=f"user {user_id} detected purge")
+    sweep_unreferenced(db, objects, context=f"user {user_id} draft purge")
     return result
 
 

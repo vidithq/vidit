@@ -5,14 +5,14 @@ import { ANA } from "@/test/auth";
 import { useApiResource } from "@/test/apiResourceStub";
 import { navState } from "@/test/navigationStub";
 import { source } from "@/test/eventDetail";
-import type { StandaloneSourceDetail } from "@/lib/sources";
+import type { SourceDetail } from "@/lib/sources";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 
 import SourceHistoryPage from "./page";
 
-function detail(overrides: Partial<StandaloneSourceDetail> = {}): StandaloneSourceDetail {
+function detail(overrides: Partial<SourceDetail> = {}): SourceDetail {
   return {
     ...source({
       id: "src-head",

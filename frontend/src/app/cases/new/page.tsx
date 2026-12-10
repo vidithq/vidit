@@ -13,8 +13,8 @@ import { errorMessage } from "@/lib/api";
 import {
   addEventsToCase,
   clearSelectionHandoff,
-  collectableEventsBody,
-  collectableEventsPath,
+  eligibleEventsBody,
+  eligibleEventsPath,
   caseHref,
   createCase,
   NEW_CASE_EVENT_PARAM,
@@ -36,7 +36,7 @@ import { eventHref, profileHref } from "@/lib/routes";
  * (`newCaseFromSelectionHref`). Checked rows arrive as rows in the
  * handoff and seed the held card, removable like any pick, and ride the
  * create; the page reads no event for them. A search match fills the held card
- * a page at a time (`POST /cases/collectable-events`, the set the bulk add
+ * a page at a time (`POST /cases/eligible-events`, the set the bulk add
  * shelves) behind **Show more**; a removed match joins `exclude_event_ids`, and
  * the match is added once the case exists (`POST /cases/{id}/events`),
  * the server applying the cap and the ownership rule. A missing or stale token
@@ -66,10 +66,10 @@ function NewCasePageBody() {
   // Matches the reader took off the card: shown no more, and excluded from the add.
   const [excluded, setExcluded] = useState<string[]>([]);
   const matchPath = useCallback(
-    (cursor: string | null) => (match ? collectableEventsPath(cursor) : null),
+    (cursor: string | null) => (match ? eligibleEventsPath(cursor) : null),
     [match],
   );
-  const matchBody = useMemo(() => (match ? collectableEventsBody(match) : undefined), [match]);
+  const matchBody = useMemo(() => (match ? eligibleEventsBody(match) : undefined), [match]);
   const matchWalk = useCursorList<EventListItem>(matchPath, undefined, undefined, matchBody);
   // What the save holds: the picks, plus the match less what was taken off it.
   const total = heldCount + (match && handoff ? handoff.count - excluded.length : 0);

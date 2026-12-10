@@ -137,9 +137,8 @@ class SearchMatch(BaseModel):
     filters: EventFilterSchema = Field(default_factory=EventFilterSchema)
 
 
-class CollectableCount(BaseModel):
-    """How many of the caller's events a :class:`SearchMatch` lists in the search
-    Geolocations group that a case can hold."""
+class CaseEligibleCount(BaseModel):
+    """How many of the caller's events a :class:`SearchMatch` lists that a case can hold."""
 
     total: int
 
@@ -175,7 +174,7 @@ class CaseBulkAddSkipped(BaseModel):
     """Events a bulk add left out, by reason. Neither is an error."""
 
     already_in_case: int
-    not_collectable: int
+    not_eligible: int
 
 
 class CaseBulkAddResult(BaseModel):

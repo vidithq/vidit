@@ -24,7 +24,7 @@ flowchart LR
   the ingest engine: bot, paste or archive`"]:::shared
 
   draft["`**draft**
-  detected_at; sources optional, public from the moment it lands`"]:::core
+  drafted_at; sources optional, public from the moment it lands`"]:::core
   geolocated["`**geolocated**
   geolocated_at; ck_events_coords_status makes the coordinate NOT NULL here`"]:::core
   closed["`**closed**
@@ -176,7 +176,7 @@ erDiagram
         TIME occurred_time "nullable, optional UTC hour"
         UUID osa_id "nullable, external OSA UUID"
         JSONB osa_extensions "default {}, passive OSA fields and extensions"
-        TIMESTAMPTZ detected_at "nullable, entered draft"
+        TIMESTAMPTZ drafted_at "nullable, entered draft"
         TIMESTAMPTZ geolocated_at "nullable, entered geolocated"
         TIMESTAMPTZ closed_at "nullable, entered closed"
         VARCHAR status "draft | geolocated | closed"

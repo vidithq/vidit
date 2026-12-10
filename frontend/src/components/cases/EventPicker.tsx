@@ -38,7 +38,7 @@ function chronological(events: PickableEvent[]): PickableEvent[] {
  * them. Both the create and the edit page use it, mirroring `CaseItems` on `/cases/[id]`.
  *
  * Clicking **Add event** opens a `PopoverPanel` holding `<ItemSearch>`. With nothing
- * typed, it browses the analyst's collectable events through `GET /events`; a typed query
+ * typed, it browses the analyst's eligible events through `GET /events`; a typed query
  * searches through `GET /search` (`type=event`, `author=`). Picking adds to the held list
  * and keeps the popover open for further picks; Escape or an outside click closes it.
  * Neither the popover nor remove writes anything; the page's submit does.

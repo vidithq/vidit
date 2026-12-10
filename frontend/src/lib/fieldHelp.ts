@@ -112,7 +112,7 @@ export const FIELD_HELP = {
     text: "Your annotated cross-reference between the source media and satellite imagery, showing how the location was matched so others can audit it.",
     label: "What goes in Proof?",
   },
-  detection_queue_filter: {
+  draft_queue_filter: {
     text: "Ready: the import left the draft with every piece of evidence a publish needs, so a review adds the conflict and publishes it. Incomplete: the import left a required piece missing (coordinates, a source file, a URL or file on a source, or a proof image), so it needs a manual pass on the form before it can be published.",
     label: "What does this filter select?",
   },
@@ -132,7 +132,7 @@ export const FIELD_HELP = {
     text: "Closing takes this geolocation back. It stays readable, with your reason beside it.",
     label: "What does closing do?",
   },
-  close_detection: {
+  close_draft: {
     text: "Closing takes this draft back. It stays readable, with your reason beside it.",
     label: "What does closing do?",
   },

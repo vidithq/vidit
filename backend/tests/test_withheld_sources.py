@@ -436,7 +436,7 @@ def test_an_admin_withholds_and_restores_a_source_with_the_events_it_holds_up(
     refused = _moderate_source(source["id"], bob, hidden=True)
     assert refused.status_code == 403, refused.text
     unknown = _moderate_source(str(uuid.uuid4()), admin, hidden=True)
-    assert (unknown.status_code, error_code(unknown)) == (404, "standalone_source_not_found")
+    assert (unknown.status_code, error_code(unknown)) == (404, "source_not_found")
 
     withheld = _moderate_source(source["id"], admin, hidden=True)
     assert withheld.status_code == 200, withheld.text

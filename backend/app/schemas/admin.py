@@ -57,9 +57,9 @@ class AdminInviteRedeemerRead(BaseModel):
     # Sum of ``bot_mentions.created_event_count`` for the account's X handle.
     # Historical: a later-deleted detection still counted.
     bot_detection_count: int
-    # Live detections they own. The purge endpoint also sweeps soft-deleted
+    # Live drafts they own. The purge endpoint also sweeps soft-deleted
     # ones, so it may remove more.
-    detected_count: int
+    draft_count: int
     # Live ``geolocated`` events they own.
     geolocated_count: int
     # Most recent authenticated request (``users.last_seen_at``), falling back
@@ -227,9 +227,9 @@ class AdminEventModerationRead(BaseModel):
     hidden_at: datetime | None
 
 
-class AdminPurgeDetectedResponse(BaseModel):
-    """Response for `DELETE /admin/users/{id}/detected-events`: the
-    broken-archive repair. Every detection the user owns is hard-deleted (rows
+class AdminPurgeDraftsResponse(BaseModel):
+    """Response for `DELETE /admin/users/{id}/draft-events`: the
+    broken-archive repair. Every draft the user owns is hard-deleted (rows
     + S3 media); the account is untouched."""
 
     user_id: uuid.UUID
@@ -269,9 +269,9 @@ class AdminMaintenanceResponse(BaseModel):
     """Single shape for every Maintenance-panel action; keys are optional and
     the UI renders those present."""
 
-    # Completion digest: analysts written to, detections covered, sends rejected.
+    # Completion digest: analysts written to, drafts covered, sends rejected.
     analysts_notified: int | None = None
-    detections_pending: int | None = None
+    drafts_pending: int | None = None
     digest_send_failures: int | None = None
 
 

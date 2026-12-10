@@ -36,7 +36,7 @@ import {
   sourceDisplayTitle,
   sourceVersion,
   sourceVersioned,
-  type StandaloneSourceDetail,
+  type SourceDetail,
 } from "@/lib/sources";
 
 const CITED_PREVIEW_LIMIT = 5;
@@ -45,7 +45,7 @@ export default function SourcePage() {
   const params = useParams();
   const id = typeof params.id === "string" ? params.id : "";
 
-  const { data: source, error, refetch } = useApiResource<StandaloneSourceDetail>(
+  const { data: source, error, refetch } = useApiResource<SourceDetail>(
     id ? `/sources/${encodeURIComponent(id)}` : null,
   );
 

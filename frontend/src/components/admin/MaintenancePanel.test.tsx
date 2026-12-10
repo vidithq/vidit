@@ -10,7 +10,7 @@ describe("<MaintenancePanel>", () => {
   it("sends the completion digests only on the second click of its in-place confirm", async () => {
     apiFetch.mockResolvedValue({
       analysts_notified: 4,
-      detections_pending: 137,
+      drafts_pending: 137,
       digest_send_failures: 0,
     });
     render(<MaintenancePanel />);

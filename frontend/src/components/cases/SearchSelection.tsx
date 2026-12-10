@@ -11,8 +11,8 @@ import { cn } from "@/lib/cn";
 import { downloadEventsOsa } from "@/lib/osa";
 import {
   BULK_ADD_MAX_EVENTS,
-  COLLECTABLE_STATUSES,
-  countCollectableMatches,
+  CASE_EVENT_STATUSES,
+  countEligibleMatches,
   pickableFromHit,
   type BulkTarget,
   type SearchMatchParams,
@@ -20,7 +20,7 @@ import {
 import { creditedAuthors } from "@/lib/geolocatorCredit";
 import type { SearchEventHit, SearchHit } from "@/types";
 
-/** Explicit rows, or every collectable event the search matches, resolved by the server. */
+/** Explicit rows, or every eligible event the search matches, resolved by the server. */
 type Picked = { kind: "ids"; ids: ReadonlySet<string> } | { kind: "all" };
 
 const NONE: Picked = { kind: "ids", ids: new Set() };
@@ -31,11 +31,11 @@ export type SearchSelection = ReturnType<typeof useSearchSelection>;
  * The search page's selection of events, for a bulk add to one case.
  *
  * A row is selectable when the signed-in reader is credited on it and its status is one a
- * case holds: the add verb's own rule (`services/cases.ensure_collectable`), as on the
+ * case holds: the add verb's own rule (`services/cases.ensure_case_eligible`), as on the
  * event page's Add to case. The selection belongs to one `match`: a new query or filter set
  * starts empty. **Select all** hands the server the match rather than ids, so it covers every
  * matching event, loaded or not; `matchTotal` is that set's size
- * (`POST /cases/collectable-count`), read as soon as a loaded row is selectable, since
+ * (`POST /cases/eligible-count`), read as soon as a loaded row is selectable, since
  * the head row's label depends on it.
  */
 export function useSearchSelection(match: SearchMatchParams, hits: SearchEventHit[]) {
@@ -48,7 +48,7 @@ export function useSearchSelection(match: SearchMatchParams, hits: SearchEventHi
   const canSelect = (hit: SearchHit): hit is SearchEventHit =>
     !!user &&
     hit.type === "event" &&
-    COLLECTABLE_STATUSES.includes(hit.status) &&
+    CASE_EVENT_STATUSES.includes(hit.status) &&
     creditedAuthors(hit).some((a) => a.id === user.id);
   const isSelected = (id: string) => picked.kind === "all" || picked.ids.has(id);
 
@@ -57,7 +57,7 @@ export function useSearchSelection(match: SearchMatchParams, hits: SearchEventHi
   useEffect(() => {
     if (!gutter) return;
     const controller = new AbortController();
-    countCollectableMatches(JSON.parse(key) as SearchMatchParams, controller.signal)
+    countEligibleMatches(JSON.parse(key) as SearchMatchParams, controller.signal)
       .then((total) => setCounted({ key, total }))
       // No count, no Select all: the rows stay pickable one by one.
       .catch(() => {});

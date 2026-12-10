@@ -1,4 +1,4 @@
-"""Standalone sources: publish, browse, inspect, edit, delete, duplicate, and probe."""
+"""Sources: publish, browse, inspect, edit, delete, duplicate, and probe."""
 
 from __future__ import annotations
 
@@ -21,19 +21,19 @@ from app.models.tag import Tag
 from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.source import SourceCreate
-from app.schemas.standalone_source import (
+from app.schemas.source_api import (
     CitedEventRead,
     CitingEventRead,
+    SourceCreateRequest,
+    SourceDetail,
+    SourceListItem,
+    SourceListResponse,
     SourceMatchRead,
     SourceProbeRead,
     SourceProbeRequest,
+    SourceUpdateRequest,
     SourceVersionField,
     SourceVersionRead,
-    StandaloneSourceCreate,
-    StandaloneSourceDetail,
-    StandaloneSourceListItem,
-    StandaloneSourceListResponse,
-    StandaloneSourceUpdate,
 )
 from app.schemas.user import AuthorRef
 from app.services import uploads
@@ -43,7 +43,7 @@ from app.services.case_reads import (
     visible_cases,
 )
 from app.services.event_filters import (
-    COLLECTABLE_STATUSES,
+    CASE_EVENT_STATUSES,
     credited_to,
     owner_username_matches,
     visible_events,
@@ -66,7 +66,7 @@ from app.services.events.sources import (
     _clean_links,
     _link_rows,
     build_source_read,
-    create_standalone_source,
+    create_source_record,
     duplicate_row,
     hand_over_citations,
     keep_cited_version,
@@ -107,8 +107,8 @@ def _changed_source_fields(
     ]
 
 
-class StandaloneSourceNotFoundError(CodedError):
-    code = "standalone_source_not_found"
+class SourceNotFoundError(CodedError):
+    code = "source_not_found"
     status_code = 404
 
 
@@ -153,7 +153,7 @@ def reportable_sources() -> tuple[ColumnElement[bool], ...]:
 def _visible_event_filter(viewer: User | None) -> ColumnElement[bool]:
     if viewer is not None and viewer.is_admin:
         return Event.deleted_at.is_(None)
-    public_status = Event.status.in_(COLLECTABLE_STATUSES)
+    public_status = Event.status.in_(CASE_EVENT_STATUSES)
     if viewer is not None:
         return and_(*visible_events(), or_(public_status, credited_to([viewer.id])))
     return and_(*visible_events(), public_status)
@@ -203,16 +203,16 @@ def build_source_list_items(
     sources: Sequence[Source],
     *,
     viewer: User | None = None,
-) -> list[StandaloneSourceListItem]:
+) -> list[SourceListItem]:
     """Serialize loaded non-site sources with batch citation counts."""
     event_counts, case_counts = citation_counts_for(db, [src.id for src in sources], viewer=viewer)
-    items: list[StandaloneSourceListItem] = []
+    items: list[SourceListItem] = []
     for src in sources:
         if src.owner is None:
             continue
         read = build_source_read(src, role=None)
         items.append(
-            StandaloneSourceListItem(
+            SourceListItem(
                 **read.model_dump(exclude={"owner"}),
                 owner=AuthorRef.model_validate(src.owner),
                 duplicated_from_source_id=src.duplicated_from_source_id,
@@ -361,7 +361,7 @@ def build_source_detail(
     source: Source,
     *,
     viewer: User | None,
-) -> StandaloneSourceDetail:
+) -> SourceDetail:
     """Assemble the full ``/sources/{id}`` payload with citations and versions."""
     item = build_source_list_items(db, [source], viewer=viewer)[0]
     citing_event_ids = select(EventSource.event_id).where(
@@ -403,8 +403,8 @@ def build_source_detail(
     head = next((row for row in rows if row.id == head_id), None)
     if head is None:
         # Its owner deleted it after the caller read it.
-        raise StandaloneSourceNotFoundError("Source not found")
-    return StandaloneSourceDetail(
+        raise SourceNotFoundError("Source not found")
+    return SourceDetail(
         **item.model_dump(),
         can_edit=can_edit,
         can_delete=can_delete,
@@ -483,10 +483,8 @@ def _citing_events(db: Session, head: Source, *, owner: User) -> list[CitingEven
     ]
 
 
-def create_source(
-    db: Session, *, body: StandaloneSourceCreate, owner: User
-) -> StandaloneSourceDetail:
-    """Publish a new standalone source owned by ``owner``."""
+def create_source(db: Session, *, body: SourceCreateRequest, owner: User) -> SourceDetail:
+    """Publish a new source owned by ``owner``."""
     spec = SourceCreate(
         title=body.title,
         role=None,
@@ -498,7 +496,7 @@ def create_source(
         tag_ids=body.tag_ids,
         upload_id=body.upload_id,
     )
-    source = create_standalone_source(db, spec=spec, uploader=owner)
+    source = create_source_record(db, spec=spec, uploader=owner)
     source_id = source.id
     db.commit()
     return build_source_detail(db, _reload_source(db, source_id), viewer=owner)
@@ -517,19 +515,17 @@ def _readable_source(db: Session, *, source_id: uuid.UUID, viewer: User | None) 
         .first()
     )
     if source is None:
-        raise StandaloneSourceNotFoundError("Source not found")
+        raise SourceNotFoundError("Source not found")
     return source
 
 
-def get_source_detail(
-    db: Session, *, source_id: uuid.UUID, viewer: User | None
-) -> StandaloneSourceDetail:
+def get_source_detail(db: Session, *, source_id: uuid.UUID, viewer: User | None) -> SourceDetail:
     """Read one non-site source if visible to ``viewer``, else raise 404."""
     source = _readable_source(db, source_id=source_id, viewer=viewer)
     return build_source_detail(db, source, viewer=viewer)
 
 
-def duplicate_source(db: Session, *, source_id: uuid.UUID, user: User) -> StandaloneSourceDetail:
+def duplicate_source(db: Session, *, source_id: uuid.UUID, user: User) -> SourceDetail:
     """Create a source ``user`` owns holding the content of the version ``source_id`` names, its
     file a new row on the same stored object. ``duplicated_from_source_id`` names the head of the
     original.
@@ -540,10 +536,10 @@ def duplicate_source(db: Session, *, source_id: uuid.UUID, user: User) -> Standa
         db.scalar(select(Source.id).where(Source.id == source_id).with_for_update(read=True))
         is None
     ):
-        raise StandaloneSourceNotFoundError("Source not found")
+        raise SourceNotFoundError("Source not found")
     source = _readable_source(db, source_id=source_id, viewer=user)
     if source.hidden_at is not None:
-        raise StandaloneSourceNotFoundError("Source not found")
+        raise SourceNotFoundError("Source not found")
     if source.owner_id == user.id:
         raise SourceAlreadyOwnedError("This source is already yours.")
     duplicate = duplicate_row(db, source, owner_id=user.id)
@@ -564,7 +560,7 @@ def list_sources(
     is_draft: bool | None = None,
     limit: int,
     offset: int,
-) -> StandaloneSourceListResponse:
+) -> SourceListResponse:
     """List non-site sources by scope with search and filters."""
     if scope == "mine":
         if viewer is None:
@@ -600,7 +596,7 @@ def list_sources(
 
     total = int(db.query(func.count(Source.id)).filter(*criteria).scalar() or 0)
     if total == 0:
-        return StandaloneSourceListResponse(items=[], total=0)
+        return SourceListResponse(items=[], total=0)
 
     order_by: list[Any] = []
     if scope == "public" and viewer is not None:
@@ -616,7 +612,7 @@ def list_sources(
         .limit(limit)
         .all()
     )
-    return StandaloneSourceListResponse(
+    return SourceListResponse(
         items=build_source_list_items(db, rows, viewer=viewer),
         total=total,
     )
@@ -654,7 +650,7 @@ def _lock_owned_source(
     query = lock_row(db, Source, *criteria) if lock else db.query(Source).filter(*criteria)
     source = query.first()
     if source is None:
-        raise StandaloneSourceNotFoundError("Source not found")
+        raise SourceNotFoundError("Source not found")
     ensure_owner(source, user)
     if source.head_id is not None:
         raise SourceVersionSupersededError(
@@ -667,9 +663,9 @@ def update_source(
     db: Session,
     *,
     source_id: uuid.UUID,
-    body: StandaloneSourceUpdate,
+    body: SourceUpdateRequest,
     user: User,
-) -> StandaloneSourceDetail:
+) -> SourceDetail:
     """Update fields, links, tags, or media on a non-site source owned by ``user``. Published
     events that cite it keep the content they cite (``keep_cited_version``), except those
     ``publish_event_ids`` names, which get a new version with the current one."""

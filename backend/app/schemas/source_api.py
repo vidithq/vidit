@@ -28,8 +28,8 @@ from app.schemas.source import (
 from app.schemas.user import AuthorRef
 
 
-class StandaloneSourceCreate(BaseModel):
-    """Body for ``POST /sources``: publish a standalone source with at least one link or upload."""
+class SourceCreateRequest(BaseModel):
+    """Body for ``POST /sources``: publish a source with at least one link or upload."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -45,7 +45,7 @@ class StandaloneSourceCreate(BaseModel):
     upload_id: uuid.UUID | None = None
 
 
-class StandaloneSourceUpdate(BaseModel):
+class SourceUpdateRequest(BaseModel):
     """Body for ``PATCH /sources/{source_id}``: update a source you own."""
 
     model_config = ConfigDict(extra="forbid")
@@ -73,7 +73,7 @@ class StandaloneSourceUpdate(BaseModel):
     _blank_note_is_none = field_validator("version_note")(blank_is_none)
 
     @model_validator(mode="after")
-    def _media_mutation_exclusive(self) -> "StandaloneSourceUpdate":
+    def _media_mutation_exclusive(self) -> "SourceUpdateRequest":
         if self.upload_id is not None and self.remove_media:
             raise ValueError("Send upload_id or remove_media, not both")
         return self
@@ -96,7 +96,7 @@ class SourceMatchRead(BaseModel):
     case_citation_count: int
 
 
-class StandaloneSourceListItem(SourceRead):
+class SourceListItem(SourceRead):
     """One non-site source in a catalogue, profile, or search listing."""
 
     owner: AuthorRef
@@ -108,10 +108,10 @@ class StandaloneSourceListItem(SourceRead):
     hidden_at: datetime | None = None
 
 
-class StandaloneSourceListResponse(BaseModel):
+class SourceListResponse(BaseModel):
     """One page of ``GET /sources`` with the total matching count."""
 
-    items: list[StandaloneSourceListItem]
+    items: list[SourceListItem]
     total: int
 
 
@@ -149,13 +149,13 @@ class CitedEventRead(EventList):
 
 class CitingEventRead(CitedEventRead):
     """A published event of the source's owner that cites the source, which a source edit can
-    publish a new version of (``StandaloneSourceUpdate.publish_event_ids``)."""
+    publish a new version of (``SourceUpdateRequest.publish_event_ids``)."""
 
     # Approvals of the event's live version.
     approval_count: int
 
 
-class StandaloneSourceDetail(StandaloneSourceListItem):
+class SourceDetail(SourceListItem):
     """Full source page payload for ``GET /sources/{source_id}``."""
 
     can_edit: bool

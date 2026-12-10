@@ -63,13 +63,13 @@ export function missingSummary(missing: readonly { label: string }[]): string {
 }
 
 /** Below the backend default (`per_page=20`, max 100) so row previews load faster. */
-const DETECTIONS_PER_PAGE = 10;
+const DRAFTS_PER_PAGE = 10;
 
-/** Detections loaded per review session, stepped through locally so a published row
+/** Drafts loaded per review session, stepped through locally so a published row
  *  leaving the queue can't shift the position. The backend caps lists at 100 rows. */
-const DETECTIONS_REVIEW_QUEUE = 100;
+const DRAFTS_REVIEW_QUEUE = 100;
 
-export type DetectionReadiness = NonNullable<
+export type DraftReadiness = NonNullable<
   NonNullable<
     operations["list_drafts_api_v1_events_drafts_get"]["parameters"]["query"]
   >["readiness"]
@@ -82,16 +82,16 @@ export type PaginatedEventDetails = Omit<
   "items"
 > & { items: EventDetail[] };
 
-export function detectionsPath(
+export function draftsPath(
   page = 1,
-  perPage = DETECTIONS_PER_PAGE,
-  readiness: DetectionReadiness = "all",
+  perPage = DRAFTS_PER_PAGE,
+  readiness: DraftReadiness = "all",
 ): string {
   return `/events/drafts?page=${page}&per_page=${perPage}&readiness=${readiness}`;
 }
 
-export function detectionsReviewPath(readiness: DetectionReadiness = "all"): string {
-  return detectionsPath(1, DETECTIONS_REVIEW_QUEUE, readiness);
+export function draftsReviewPath(readiness: DraftReadiness = "all"): string {
+  return draftsPath(1, DRAFTS_REVIEW_QUEUE, readiness);
 }
 
 /** The filter set of `GET /events`, plus its order and page. */
@@ -136,5 +136,5 @@ export const VERSION_ZERO_META: Record<
   NonNullable<EventDetail["version_zero"]>,
   { label: string; status: EventStatus; verb: string; credit: "owner" }
 > = {
-  detection: { label: "Draft", status: "draft", verb: "imported", credit: "owner" },
+  draft: { label: "Draft", status: "draft", verb: "imported", credit: "owner" },
 };

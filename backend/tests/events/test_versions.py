@@ -463,13 +463,13 @@ def _unpublished(db, author, conflict, status):
 def test_publishing_a_detection_files_it_as_version_0(db, author, conflict):
     """The publish is an edit: the detection's state is filed as version 0, the row is v1."""
     geo = _unpublished(db, author, conflict, STATUS_DRAFT)
-    assert client.get(f"/api/v1/events/{geo.id}").json()["version_zero"] == "detection"
+    assert client.get(f"/api/v1/events/{geo.id}").json()["version_zero"] == "draft"
     response = _publish_version(geo.id, author, data=_form(conflict, _kept(geo), version_no=0))
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == STATUS_GEOLOCATED
     assert body["version_no"] == 1
-    assert body["version_zero"] == "detection"
+    assert body["version_zero"] == "draft"
     assert body["title"] == "Corrected title"
     assert [g["id"] for g in body["geolocators"]] == [str(author.id)]
 

@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Item } from "@/components/ui/Item";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { sourceDisplayTitle, type StandaloneSourceListItem } from "@/lib/sources";
+import { sourceDisplayTitle, type SourceListItem } from "@/lib/sources";
 
 /**
  * The collected sources a case is being written to hold, and the popover search that adds
@@ -19,7 +19,7 @@ export function CaseSourcesField({
   onRemove,
 }: {
   sources: ItemSource[];
-  onAdd: (source: StandaloneSourceListItem) => void;
+  onAdd: (source: SourceListItem) => void;
   onRemove: (sourceId: string) => void;
 }) {
   return (

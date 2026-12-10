@@ -20,7 +20,7 @@ import {
   TAGS,
   UPLOAD,
   DEFAULT_PREFERENCES,
-  EMPTY_DETECTIONS,
+  EMPTY_DRAFTS,
   EMPTY_SEARCH,
   EVENT,
   EVENT_APPROVALS,
@@ -57,7 +57,7 @@ const ROUTES: [RegExp, unknown][] = [
   [/^\/auth\/tokens$/, { items: [] }],
   [/^\/assist\/config$/, { enabled: false, modes: [], quota: null }],
   [/^\/assist\/runs$/, []],
-  [/^\/events\/drafts$/, EMPTY_DETECTIONS],
+  [/^\/events\/drafts$/, EMPTY_DRAFTS],
   [/^\/users\/me\/preferences$/, DEFAULT_PREFERENCES],
   [
     /^\/users\/me\/invite-codes$/,

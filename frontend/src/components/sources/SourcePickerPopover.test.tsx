@@ -8,7 +8,7 @@ vi.mock("@/lib/sources", async (importOriginal) => ({
   listSources: listSourcesMock,
 }));
 
-import { BOB, OWNER, standaloneSourceItem } from "@/test/eventDetail";
+import { BOB, OWNER, sourceListItem } from "@/test/eventDetail";
 import { SourcePickerPopover } from "./SourcePickerPopover";
 
 describe("SourcePickerPopover", () => {
@@ -17,9 +17,9 @@ describe("SourcePickerPopover", () => {
   });
 
   it("browses own sources on open, searches public sources on input, and filters attached ids", async () => {
-    const mine = standaloneSourceItem({ id: "s1", title: "Drone feed", owner: OWNER });
-    const already = standaloneSourceItem({ id: "s2", title: "Already attached", owner: OWNER });
-    const other = standaloneSourceItem({ id: "s3", title: "Public clip", owner: BOB });
+    const mine = sourceListItem({ id: "s1", title: "Drone feed", owner: OWNER });
+    const already = sourceListItem({ id: "s2", title: "Already attached", owner: OWNER });
+    const other = sourceListItem({ id: "s3", title: "Public clip", owner: BOB });
 
     listSourcesMock
       .mockResolvedValueOnce({ items: [mine, already], total: 2 })
@@ -53,7 +53,7 @@ describe("SourcePickerPopover", () => {
   });
 
   it("stays open after pick when keepOpen is true", async () => {
-    const mine = standaloneSourceItem({ id: "s1", title: "First clip", owner: OWNER });
+    const mine = sourceListItem({ id: "s1", title: "First clip", owner: OWNER });
     listSourcesMock.mockResolvedValue({ items: [mine], total: 1 });
     const onSelect = vi.fn();
 

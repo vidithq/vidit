@@ -77,7 +77,7 @@ def visible_sites() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
     return Site.hidden_at.is_(None), Site.owner.has(User.deleted_at.is_(None))
 
 
-COLLECTABLE_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED, STATUS_DRAFT)
+CASE_EVENT_STATUSES: tuple[EventStatus, ...] = (STATUS_GEOLOCATED, STATUS_DRAFT)
 SITE_LINKABLE_STATUS: EventStatus = STATUS_GEOLOCATED
 
 
@@ -139,12 +139,12 @@ def published_credited_to(user_ids: Iterable[Any] | Select[Any]) -> ColumnElemen
     return and_(published_events(), Event.id.in_(credited))
 
 
-def live_detections() -> ColumnElement[bool]:
+def live_drafts() -> ColumnElement[bool]:
     """A draft event awaiting its owner: ``draft``."""
     return Event.status == STATUS_DRAFT
 
 
-def collectable_events() -> ColumnElement[bool]:
+def case_eligible_events() -> ColumnElement[bool]:
     """The predicate for an event a case may hold: visible, and worked.
 
     Every case read goes through it (item page, count, date range, card mosaic, the add
@@ -152,12 +152,12 @@ def collectable_events() -> ColumnElement[bool]:
     of all of them without a write to ``case_events``.
 
     It is :func:`visible_events` plus ``geolocated`` and ``draft``. ``closed`` is out
-    because a rejected detection or a retracted geolocation is a decision the owner took
+    because a discarded draft or a retracted geolocation is a decision the owner took
     against the row.
     """
     return and_(
         *visible_events(),
-        Event.status.in_(COLLECTABLE_STATUSES),
+        Event.status.in_(CASE_EVENT_STATUSES),
     )
 
 

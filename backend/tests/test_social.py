@@ -300,8 +300,8 @@ def test_feed_excludes_unpublished_closed_deleted_and_hidden_rows(db, make_user)
         stamp = datetime(2998, 1, 1, 0, 0, second, tzinfo=UTC)
         if row.geolocated_at is not None:
             row.geolocated_at = stamp
-        if row.detected_at is not None:
-            row.detected_at = stamp
+        if row.drafted_at is not None:
+            row.drafted_at = stamp
     db.add(Follow(follower_id=viewer.id, followed_id=author.id))
     db.commit()
 
@@ -352,14 +352,14 @@ def test_feed_cursor_walks_mixed_kinds_without_gaps_or_repeats(db, make_user):
 
 def test_feed_carries_detections_by_default_and_status_narrows_them(db, make_user):
     """A detection is in the feed unless ``status`` leaves it out. ``following`` keeps the
-    detections a followed analyst owns, ``all`` every live one, each keyed on ``detected_at``."""
+    drafts a followed analyst owns, ``all`` every live one, each keyed on ``drafted_at``."""
     viewer = make_user("viewer")
     analyst = make_user("analyst")
     stranger = make_user("stranger")
 
     make_event(db, author=analyst, title="Geo")
-    detected_at = datetime(2997, 1, 1, 0, 0, 1, tzinfo=UTC)
-    make_detection(db, analyst, source_url=None, title="Detection", at=detected_at)
+    drafted_at = datetime(2997, 1, 1, 0, 0, 1, tzinfo=UTC)
+    make_detection(db, analyst, source_url=None, title="Detection", at=drafted_at)
     make_detection(
         db,
         stranger,

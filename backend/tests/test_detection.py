@@ -673,7 +673,7 @@ def test_detected_detection_is_upserted_in_place(db, owner):
         "id": stored.id,
         "owner_id": stored.owner_id,
         "created_at": stored.created_at,
-        "detected_at": stored.detected_at,
+        "drafted_at": stored.drafted_at,
     }
     provenance = stored.detection.from_url
     assert stored.sources == []
@@ -853,7 +853,7 @@ def test_every_erasure_path_leaves_no_stored_object(db, owner, admin_user, erasu
     elif erasure == "user":
         admin.hard_delete_user(db, actor_id=admin_user.id, user_id=owner.id)
     else:
-        admin.purge_detected_events(db, actor_id=admin_user.id, user_id=owner.id)
+        admin.purge_draft_events(db, actor_id=admin_user.id, user_id=owner.id)
 
     assert stored_keys() == set()
 

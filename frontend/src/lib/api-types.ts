@@ -78,8 +78,8 @@ export interface paths {
          * Delete Event Admin
          * @description Remove an event: soft by default, `?hard=true` for GDPR erasure.
          *
-         *     `keep_sources=true` keeps the sources of a hard-deleted event that nothing else cites as
-         *     standalone sources of their owner; a soft delete ignores it.
+         *     `keep_sources=true` keeps the sources of a hard-deleted event that nothing else cites under
+         *     their owner; a soft delete ignores it.
          */
         delete: operations["delete_event_admin_api_v1_admin_events__event_id__delete"];
         options?: never;
@@ -199,7 +199,7 @@ export interface paths {
         put?: never;
         /**
          * Maintenance Send Completion Digests
-         * @description Email every analyst holding unpublished detections.
+         * @description Email every analyst holding unpublished drafts.
          */
         post: operations["maintenance_send_completion_digests_api_v1_admin_maintenance_send_completion_digests_post"];
         delete?: never;
@@ -332,7 +332,7 @@ export interface paths {
         patch: operations["update_user_admin_api_v1_admin_users__user_id__patch"];
         trace?: never;
     };
-    "/api/v1/admin/users/{user_id}/detected-events": {
+    "/api/v1/admin/users/{user_id}/draft-events": {
         parameters: {
             query?: never;
             header?: never;
@@ -343,10 +343,10 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Purge Detected Events Admin
-         * @description Hard-delete every detection the user owns, keeping the account and everything else.
+         * Purge Draft Events Admin
+         * @description Hard-delete every draft the user owns, keeping the account and everything else.
          */
-        delete: operations["purge_detected_events_admin_api_v1_admin_users__user_id__detected_events_delete"];
+        delete: operations["purge_draft_events_admin_api_v1_admin_users__user_id__draft_events_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -692,7 +692,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/cases/collectable-count": {
+    "/api/v1/cases/eligible-count": {
         parameters: {
             query?: never;
             header?: never;
@@ -702,17 +702,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Count Collectable Matches
-         * @description Count your events a search lists in its Geolocations group that a case can hold.
+         * Count Eligible Matches
+         * @description Count your events a search lists that a case can hold.
          */
-        post: operations["count_collectable_matches_api_v1_cases_collectable_count_post"];
+        post: operations["count_eligible_matches_api_v1_cases_eligible_count_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/cases/collectable-events": {
+    "/api/v1/cases/eligible-events": {
         parameters: {
             query?: never;
             header?: never;
@@ -722,10 +722,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * List Collectable Matches
-         * @description Page through the events ``POST /cases/collectable-count`` counts, newest first.
+         * List Eligible Matches
+         * @description Page through the events ``POST /cases/eligible-count`` counts, newest first.
          */
-        post: operations["list_collectable_matches_api_v1_cases_collectable_events_post"];
+        post: operations["list_eligible_matches_api_v1_cases_eligible_events_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1037,7 +1037,7 @@ export interface paths {
         /**
          * List Points
          * @description Return the map's events inside ``bbox`` as a compact array:
-         *     ``[[id, lat, lng, occurred_date, added_date, detected], ...]``.
+         *     ``[[id, lat, lng, occurred_date, added_date, is_draft], ...]``.
          */
         get: operations["list_points_api_v1_events_points_get"];
         put?: never;
@@ -1900,7 +1900,7 @@ export interface paths {
         put?: never;
         /**
          * Create Source
-         * @description Publish a new standalone source.
+         * @description Publish a new source.
          */
         post: operations["create_source_api_v1_sources_post"];
         delete?: never;
@@ -2637,8 +2637,8 @@ export interface components {
             bot_detection_count: number;
             /** Deleted At */
             deleted_at: string | null;
-            /** Detected Count */
-            detected_count: number;
+            /** Draft Count */
+            draft_count: number;
             /** Email */
             email: string | null;
             /** Geolocated Count */
@@ -2667,18 +2667,18 @@ export interface components {
         AdminMaintenanceResponse: {
             /** Analysts Notified */
             analysts_notified?: number | null;
-            /** Detections Pending */
-            detections_pending?: number | null;
             /** Digest Send Failures */
             digest_send_failures?: number | null;
+            /** Drafts Pending */
+            drafts_pending?: number | null;
         };
         /**
-         * AdminPurgeDetectedResponse
-         * @description Response for `DELETE /admin/users/{id}/detected-events`: the
-         *     broken-archive repair. Every detection the user owns is hard-deleted (rows
+         * AdminPurgeDraftsResponse
+         * @description Response for `DELETE /admin/users/{id}/draft-events`: the
+         *     broken-archive repair. Every draft the user owns is hard-deleted (rows
          *     + S3 media); the account is untouched.
          */
-        AdminPurgeDetectedResponse: {
+        AdminPurgeDraftsResponse: {
             /**
              * Deleted Events
              * @default 0
@@ -3416,8 +3416,8 @@ export interface components {
         CaseBulkAddSkipped: {
             /** Already In Case */
             already_in_case: number;
-            /** Not Collectable */
-            not_collectable: number;
+            /** Not Eligible */
+            not_eligible: number;
         };
         /**
          * CaseCoverTile
@@ -3495,6 +3495,14 @@ export interface components {
             title: string;
             /** Updated At */
             updated_at?: string | null;
+        };
+        /**
+         * CaseEligibleCount
+         * @description How many of the caller's events a :class:`SearchMatch` lists that a case can hold.
+         */
+        CaseEligibleCount: {
+            /** Total */
+            total: number;
         };
         /**
          * CaseMembershipRead
@@ -3620,7 +3628,7 @@ export interface components {
         /**
          * CitingEventRead
          * @description A published event of the source's owner that cites the source, which a source edit can
-         *     publish a new version of (``StandaloneSourceUpdate.publish_event_ids``).
+         *     publish a new version of (``SourceUpdateRequest.publish_event_ids``).
          */
         CitingEventRead: {
             /** Approval Count */
@@ -3668,15 +3676,6 @@ export interface components {
         /** CodedErrorResponse */
         CodedErrorResponse: {
             detail: components["schemas"]["CodedErrorDetail"];
-        };
-        /**
-         * CollectableCount
-         * @description How many of the caller's events a :class:`SearchMatch` lists in the search
-         *     Geolocations group that a case can hold.
-         */
-        CollectableCount: {
-            /** Total */
-            total: number;
         };
         /**
          * ConfirmRegistrationRequest
@@ -3868,7 +3867,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "assist_access_denied" | "assist_active_run_exists" | "assist_invalid_input" | "assist_not_configured" | "assist_provider_error" | "assist_quota_exceeded" | "assist_result_unavailable" | "assist_run_not_found" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_not_collectable" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "osa_archive_too_large" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "report_already_resolved" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_already_owned" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "standalone_source_not_found" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
+        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "assist_access_denied" | "assist_active_run_exists" | "assist_invalid_input" | "assist_not_configured" | "assist_provider_error" | "assist_quota_exceeded" | "assist_result_unavailable" | "assist_run_not_found" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_not_eligible" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "osa_archive_too_large" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "report_already_resolved" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_already_owned" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseKeptSourceRead
          * @description One source kept on event close, with the visible reasons it stays.
@@ -4106,7 +4105,7 @@ export interface components {
             /** Version No */
             version_no: number;
             /** Version Zero */
-            version_zero?: "detection" | null;
+            version_zero?: "draft" | null;
             /**
              * Viewer Invite Pending
              * @default false
@@ -5790,6 +5789,103 @@ export interface components {
             /** Upload Id */
             upload_id?: string | null;
         };
+        /**
+         * SourceCreateRequest
+         * @description Body for ``POST /sources``: publish a source with at least one link or upload.
+         */
+        SourceCreateRequest: {
+            /** Capture Device */
+            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position?: components["schemas"]["CoordsCreate"] | null;
+            /** Captured At */
+            captured_at?: string | null;
+            /**
+             * Is Graphic
+             * @default false
+             */
+            is_graphic: boolean;
+            /** Links */
+            links?: components["schemas"]["SourceLinkCreate"][];
+            /** Tag Ids */
+            tag_ids?: string[];
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Upload Id */
+            upload_id?: string | null;
+        };
+        /**
+         * SourceDetail
+         * @description Full source page payload for ``GET /sources/{source_id}``.
+         */
+        SourceDetail: {
+            /** Can Delete */
+            can_delete: boolean;
+            /** Can Edit */
+            can_edit: boolean;
+            /** Capture Device */
+            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
+            /** Captured At */
+            captured_at: string | null;
+            /** Case Citation Count */
+            case_citation_count: number;
+            /** Cited Cases */
+            cited_cases: components["schemas"]["CaseRead"][];
+            /** Cited Events */
+            cited_events: components["schemas"]["CitedEventRead"][];
+            /** Citing Events */
+            citing_events: components["schemas"]["CitingEventRead"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
+            /** Event Citation Count */
+            event_citation_count: number;
+            /** Head Id */
+            head_id: string | null;
+            /** Hidden At */
+            hidden_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            /** Next Version No */
+            next_version_no: number;
+            owner: components["schemas"]["AuthorRef"];
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version No */
+            version_no: number;
+            /** Versions */
+            versions: components["schemas"]["SourceVersionRead"][];
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
+        };
         /** SourceLinkCheckRead */
         SourceLinkCheckRead: {
             provider: components["schemas"]["ImageryProviderRead"] | null;
@@ -5830,6 +5926,72 @@ export interface components {
             posted_at_precision: "instant" | "day";
             /** Url */
             url: string;
+        };
+        /**
+         * SourceListItem
+         * @description One non-site source in a catalogue, profile, or search listing.
+         */
+        SourceListItem: {
+            /** Capture Device */
+            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
+            /** Captured At */
+            captured_at: string | null;
+            /** Case Citation Count */
+            case_citation_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
+            /** Event Citation Count */
+            event_citation_count: number;
+            /** Head Id */
+            head_id: string | null;
+            /** Hidden At */
+            hidden_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version No */
+            version_no: number;
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
+        };
+        /**
+         * SourceListResponse
+         * @description One page of ``GET /sources`` with the total matching count.
+         */
+        SourceListResponse: {
+            /** Items */
+            items: components["schemas"]["SourceListItem"][];
+            /** Total */
+            total: number;
         };
         /**
          * SourceMatchRead
@@ -5932,6 +6094,36 @@ export interface components {
             warnings: components["schemas"]["SourceWarning"][];
         };
         /**
+         * SourceUpdateRequest
+         * @description Body for ``PATCH /sources/{source_id}``: update a source you own.
+         */
+        SourceUpdateRequest: {
+            /** Capture Device */
+            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position?: components["schemas"]["CoordsCreate"] | null;
+            /** Captured At */
+            captured_at?: string | null;
+            /** Is Graphic */
+            is_graphic?: boolean | null;
+            /** Links */
+            links?: components["schemas"]["SourceLinkCreate"][] | null;
+            /** Publish Event Ids */
+            publish_event_ids?: string[];
+            /**
+             * Remove Media
+             * @default false
+             */
+            remove_media: boolean;
+            /** Tag Ids */
+            tag_ids?: string[] | null;
+            /** Title */
+            title?: string | null;
+            /** Upload Id */
+            upload_id?: string | null;
+            /** Version Note */
+            version_note?: string | null;
+        };
+        /**
          * SourceVersionRead
          * @description One version of a source: its head or an earlier version.
          */
@@ -6029,199 +6221,6 @@ export interface components {
             used_at: string | null;
             /** X Handle */
             x_handle: string;
-        };
-        /**
-         * StandaloneSourceCreate
-         * @description Body for ``POST /sources``: publish a standalone source with at least one link or upload.
-         */
-        StandaloneSourceCreate: {
-            /** Capture Device */
-            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
-            capture_position?: components["schemas"]["CoordsCreate"] | null;
-            /** Captured At */
-            captured_at?: string | null;
-            /**
-             * Is Graphic
-             * @default false
-             */
-            is_graphic: boolean;
-            /** Links */
-            links?: components["schemas"]["SourceLinkCreate"][];
-            /** Tag Ids */
-            tag_ids?: string[];
-            /**
-             * Title
-             * @default
-             */
-            title: string;
-            /** Upload Id */
-            upload_id?: string | null;
-        };
-        /**
-         * StandaloneSourceDetail
-         * @description Full source page payload for ``GET /sources/{source_id}``.
-         */
-        StandaloneSourceDetail: {
-            /** Can Delete */
-            can_delete: boolean;
-            /** Can Edit */
-            can_edit: boolean;
-            /** Capture Device */
-            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
-            capture_position: components["schemas"]["CoordsRead"] | null;
-            /** Captured At */
-            captured_at: string | null;
-            /** Case Citation Count */
-            case_citation_count: number;
-            /** Cited Cases */
-            cited_cases: components["schemas"]["CaseRead"][];
-            /** Cited Events */
-            cited_events: components["schemas"]["CitedEventRead"][];
-            /** Citing Events */
-            citing_events: components["schemas"]["CitingEventRead"][];
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Current Version No */
-            current_version_no: number | null;
-            /** Duplicated From Source Id */
-            duplicated_from_source_id: string | null;
-            /** Event Citation Count */
-            event_citation_count: number;
-            /** Head Id */
-            head_id: string | null;
-            /** Hidden At */
-            hidden_at?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Is Draft */
-            is_draft: boolean;
-            /** Is Graphic */
-            is_graphic: boolean;
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            media: components["schemas"]["MediaRead"] | null;
-            /** Next Version No */
-            next_version_no: number;
-            owner: components["schemas"]["AuthorRef"];
-            /** Role */
-            role: ("direct" | "indirect" | "context") | null;
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            /** Title */
-            title: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** Version No */
-            version_no: number;
-            /** Versions */
-            versions: components["schemas"]["SourceVersionRead"][];
-            /** Warnings */
-            warnings: components["schemas"]["SourceWarning"][];
-        };
-        /**
-         * StandaloneSourceListItem
-         * @description One non-site source in a catalogue, profile, or search listing.
-         */
-        StandaloneSourceListItem: {
-            /** Capture Device */
-            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
-            capture_position: components["schemas"]["CoordsRead"] | null;
-            /** Captured At */
-            captured_at: string | null;
-            /** Case Citation Count */
-            case_citation_count: number;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Current Version No */
-            current_version_no: number | null;
-            /** Duplicated From Source Id */
-            duplicated_from_source_id: string | null;
-            /** Event Citation Count */
-            event_citation_count: number;
-            /** Head Id */
-            head_id: string | null;
-            /** Hidden At */
-            hidden_at?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Is Draft */
-            is_draft: boolean;
-            /** Is Graphic */
-            is_graphic: boolean;
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            media: components["schemas"]["MediaRead"] | null;
-            owner: components["schemas"]["AuthorRef"];
-            /** Role */
-            role: ("direct" | "indirect" | "context") | null;
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            /** Title */
-            title: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** Version No */
-            version_no: number;
-            /** Warnings */
-            warnings: components["schemas"]["SourceWarning"][];
-        };
-        /**
-         * StandaloneSourceListResponse
-         * @description One page of ``GET /sources`` with the total matching count.
-         */
-        StandaloneSourceListResponse: {
-            /** Items */
-            items: components["schemas"]["StandaloneSourceListItem"][];
-            /** Total */
-            total: number;
-        };
-        /**
-         * StandaloneSourceUpdate
-         * @description Body for ``PATCH /sources/{source_id}``: update a source you own.
-         */
-        StandaloneSourceUpdate: {
-            /** Capture Device */
-            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
-            capture_position?: components["schemas"]["CoordsCreate"] | null;
-            /** Captured At */
-            captured_at?: string | null;
-            /** Is Graphic */
-            is_graphic?: boolean | null;
-            /** Links */
-            links?: components["schemas"]["SourceLinkCreate"][] | null;
-            /** Publish Event Ids */
-            publish_event_ids?: string[];
-            /**
-             * Remove Media
-             * @default false
-             */
-            remove_media: boolean;
-            /** Tag Ids */
-            tag_ids?: string[] | null;
-            /** Title */
-            title?: string | null;
-            /** Upload Id */
-            upload_id?: string | null;
-            /** Version Note */
-            version_note?: string | null;
         };
         /**
          * TagCount
@@ -6467,8 +6466,8 @@ export interface components {
             activity: components["schemas"]["ActivityBucket"][];
             /** Capture Devices */
             capture_devices: components["schemas"]["TagCount"][];
-            /** Detected Count */
-            detected_count: number;
+            /** Draft Count */
+            draft_count: number;
             /** Geolocated Count */
             geolocated_count: number;
             /** Media Count */
@@ -7160,7 +7159,7 @@ export interface operations {
             };
         };
     };
-    purge_detected_events_admin_api_v1_admin_users__user_id__detected_events_delete: {
+    purge_draft_events_admin_api_v1_admin_users__user_id__draft_events_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -7179,7 +7178,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminPurgeDetectedResponse"];
+                    "application/json": components["schemas"]["AdminPurgeDraftsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7841,7 +7840,7 @@ export interface operations {
             };
         };
     };
-    count_collectable_matches_api_v1_cases_collectable_count_post: {
+    count_eligible_matches_api_v1_cases_eligible_count_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -7862,7 +7861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CollectableCount"];
+                    "application/json": components["schemas"]["CaseEligibleCount"];
                 };
             };
             /** @description Validation Error */
@@ -7876,7 +7875,7 @@ export interface operations {
             };
         };
     };
-    list_collectable_matches_api_v1_cases_collectable_events_post: {
+    list_eligible_matches_api_v1_cases_eligible_events_post: {
         parameters: {
             query?: {
                 limit?: number;
@@ -10374,7 +10373,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StandaloneSourceListResponse"];
+                    "application/json": components["schemas"]["SourceListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10399,7 +10398,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StandaloneSourceCreate"];
+                "application/json": components["schemas"]["SourceCreateRequest"];
             };
         };
         responses: {
@@ -10409,7 +10408,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StandaloneSourceDetail"];
+                    "application/json": components["schemas"]["SourceDetail"];
                 };
             };
             /** @description Validation Error */
@@ -10512,7 +10511,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StandaloneSourceDetail"];
+                    "application/json": components["schemas"]["SourceDetail"];
                 };
             };
             /** @description Validation Error */
@@ -10570,7 +10569,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StandaloneSourceUpdate"];
+                "application/json": components["schemas"]["SourceUpdateRequest"];
             };
         };
         responses: {
@@ -10580,7 +10579,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StandaloneSourceDetail"];
+                    "application/json": components["schemas"]["SourceDetail"];
                 };
             };
             /** @description Validation Error */
@@ -10613,7 +10612,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StandaloneSourceDetail"];
+                    "application/json": components["schemas"]["SourceDetail"];
                 };
             };
             /** @description Validation Error */
@@ -11344,7 +11343,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StandaloneSourceListItem"][];
+                    "application/json": components["schemas"]["SourceListItem"][];
                 };
             };
             /** @description Validation Error */

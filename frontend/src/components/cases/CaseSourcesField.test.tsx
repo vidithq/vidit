@@ -8,12 +8,12 @@ vi.mock("@/lib/sources", async (importOriginal) => ({
   listSources: listSourcesMock,
 }));
 
-import { OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
+import { OWNER, source, sourceListItem } from "@/test/eventDetail";
 import { CaseSourcesField } from "./CaseSourcesField";
 
 describe("CaseSourcesField", () => {
   it("shows empty state and adds an existing source through the picker", async () => {
-    const picked = standaloneSourceItem({ id: "s2", title: "New clip", owner: OWNER });
+    const picked = sourceListItem({ id: "s2", title: "New clip", owner: OWNER });
     listSourcesMock.mockResolvedValue({ items: [picked], total: 1 });
     const onAdd = vi.fn();
     const onRemove = vi.fn();

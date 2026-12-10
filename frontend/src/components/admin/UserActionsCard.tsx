@@ -5,7 +5,7 @@ import { AtSign, Ellipsis, RotateCcw } from "lucide-react";
 
 import {
   deleteUser,
-  purgeDetectedEvents,
+  purgeDraftEvents,
   restoreUser,
   updateUser,
   type AdminUser,
@@ -32,23 +32,23 @@ type DangerMode = "soft" | "hard" | "purge" | "restore";
 const DANGER_LABELS: Record<DangerMode, string> = {
   soft: "Soft delete",
   hard: "Hard delete",
-  purge: "Purge detected",
+  purge: "Purge drafts",
   restore: "Restore",
 };
 
-/** One user's admin actions: X-handle link, invite minting switch, soft/hard delete, detections
+/** One user's admin actions: X-handle link, invite minting switch, soft/hard delete, drafts
  * purge. The link and the destructive actions sit in the card's action menu, and each destructive
  * one opens a `ConfirmDialog`. A soft-deleted account says so and offers only Restore and Hard
  * delete. Shared by Manage-analysts search and the onboarding table. */
 export function UserActionsCard({
   user,
-  detectedCount,
+  draftCount,
   onUpdated,
   onOutcome,
 }: {
   user: ActionableUser;
-  /** Live detections, shown on the purge item when known. */
-  detectedCount?: number;
+  /** Live drafts, shown on the purge item when known. */
+  draftCount?: number;
   onUpdated: (u: AdminUser) => void;
   onOutcome: (outcome: UserOutcome) => void;
 }) {
@@ -93,8 +93,8 @@ export function UserActionsCard({
     },
   );
 
-  const purgeMutation = useMutation(() => purgeDetectedEvents(user.id), {
-    fallback: "Failed to purge detections",
+  const purgeMutation = useMutation(() => purgeDraftEvents(user.id), {
+    fallback: "Failed to purge drafts",
     onSuccess: (data) => finish({ kind: "purge", data }),
   });
 
@@ -211,7 +211,7 @@ export function UserActionsCard({
                   },
                   {
                     key: "purge",
-                    label: `${DANGER_LABELS.purge}${detectedCount !== undefined ? ` (${detectedCount})` : ""}`,
+                    label: `${DANGER_LABELS.purge}${draftCount !== undefined ? ` (${draftCount})` : ""}`,
                     icon: <ActionIcon action="delete" />,
                     onSelect: () => openDanger("purge"),
                   },
@@ -299,7 +299,7 @@ export function UserActionsCard({
         <ConfirmDialog
           title={
             dangerMode === "purge"
-              ? `Purge the detections of ${user.username}?`
+              ? `Purge the drafts of ${user.username}?`
               : `${DANGER_LABELS[dangerMode]} ${user.username}?`
           }
           confirmLabel={DANGER_LABELS[dangerMode]}
@@ -331,8 +331,8 @@ export function UserActionsCard({
             </p>
           ) : (
             <p>
-              Purging drops every <strong>detection</strong>{" "}
-              {user.username} owns (rows + media, dismissed detections included, so
+              Purging drops every <strong>draft</strong>{" "}
+              {user.username} owns (rows + media, closed drafts included, so
               the sweep can exceed the counter), and keeps the account and its
               geolocations. The broken-archive repair.
             </p>

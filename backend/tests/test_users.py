@@ -137,7 +137,7 @@ def test_profile_count_and_stats_report_different_numbers(db, live_user):
 
     stats = client.get(f"/api/v1/users/{live_user.username}/stats").json()
     assert stats["geolocated_count"] == 1
-    assert stats["detected_count"] == 1
+    assert stats["draft_count"] == 1
     assert stats["total_events"] == 2
 
 

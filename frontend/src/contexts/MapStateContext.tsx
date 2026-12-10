@@ -36,7 +36,7 @@ interface MapState {
 
   /** The filter panel's state. Server side: OR within a list, AND across. The Show pick and the
    *  two date windows filter in memory with no refetch: the points payload flags each row
-   *  (`POINT_DETECTED_FLAG`) and carries its event date (`POINT_OCCURRED_DATE`) and added date
+   *  (`POINT_DRAFT_FLAG`) and carries its event date (`POINT_OCCURRED_DATE`) and added date
    *  (`POINT_ADDED_DATE`). `site` in `show` is the Show field's Sites chip. */
   filters: FilterState;
   setFilters: Dispatch<SetStateAction<FilterState>>;

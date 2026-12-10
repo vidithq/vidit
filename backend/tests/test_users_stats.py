@@ -49,7 +49,7 @@ def test_stats_empty_profile_all_zeros(live_user):
     assert response.status_code == 200
     body = response.json()
     assert body["geolocated_count"] == 0
-    assert body["detected_count"] == 0
+    assert body["draft_count"] == 0
     assert body["total_events"] == 0
     assert body["media_count"] == 0
     assert body["top_conflicts"] == []
@@ -79,7 +79,7 @@ def test_stats_mixed_profile(db, live_user, conflict, free_tag):
     assert response.status_code == 200
     body = response.json()
     assert body["geolocated_count"] == 2
-    assert body["detected_count"] == 1
+    assert body["draft_count"] == 1
     assert body["total_events"] == 3
     assert body["media_count"] == 2
     assert body["top_conflicts"] == [{"name": conflict.name, "count": 2}]
@@ -226,7 +226,7 @@ def test_stats_excludes_closed_rows(db, live_user, conflict, before_closed_statu
 
     body = client.get(f"/api/v1/users/{live_user.username}/stats").json()
     assert body["geolocated_count"] == 1
-    assert body["detected_count"] == 0
+    assert body["draft_count"] == 0
     assert body["total_events"] == 1
     assert body["media_count"] == 0
     assert body["top_conflicts"] == []
@@ -251,7 +251,7 @@ def test_stats_counts_an_open_detection(db, live_user, conflict):
     )
 
     body = client.get(f"/api/v1/users/{live_user.username}/stats").json()
-    assert body["detected_count"] == 1
+    assert body["draft_count"] == 1
     assert body["total_events"] == 1
     assert body["media_count"] == 1
     assert body["top_conflicts"] == [{"name": conflict.name, "count": 1}]

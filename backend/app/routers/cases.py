@@ -18,8 +18,8 @@ from app.schemas.case import (
     CaseBulkAddSkipped,
     CaseCreate,
     CaseDetail,
+    CaseEligibleCount,
     CaseUpdate,
-    CollectableCount,
     SearchMatch,
 )
 from app.schemas.event import EventList
@@ -54,19 +54,19 @@ def create_case(
 
 
 # Ahead of the ``/{case_id}`` reads (see ``routers/events/item.py``).
-@router.post("/collectable-count", response_model=CollectableCount)
+@router.post("/eligible-count", response_model=CaseEligibleCount)
 @limiter.limit("60/minute")
-def count_collectable_matches(
+def count_eligible_matches(
     request: Request, body: SearchMatch, db: DB, current_user: CurrentUser
-) -> CollectableCount:
-    """Count your events a search lists in its Geolocations group that a case can hold."""
-    return CollectableCount(total=cases_service.count_matches(db, match=body, user=current_user))
+) -> CaseEligibleCount:
+    """Count your events a search lists that a case can hold."""
+    return CaseEligibleCount(total=cases_service.count_matches(db, match=body, user=current_user))
 
 
-@router.post("/collectable-events", response_model=list[EventList])
+@router.post("/eligible-events", response_model=list[EventList])
 @authenticated_read_quota
 @limiter.limit("60/minute")
-def list_collectable_matches(
+def list_eligible_matches(
     request: Request,
     response: Response,
     body: SearchMatch,
@@ -75,7 +75,7 @@ def list_collectable_matches(
     limit: int = Query(20, ge=1),
     cursor: Cursor = None,
 ) -> list[EventList]:
-    """Page through the events ``POST /cases/collectable-count`` counts, newest first."""
+    """Page through the events ``POST /cases/eligible-count`` counts, newest first."""
     size = page_size(limit)
     window = cases_service.list_matches(
         db,
@@ -181,7 +181,7 @@ def add_events_to_case(
         added=outcome.added,
         skipped=CaseBulkAddSkipped(
             already_in_case=outcome.already_in_case,
-            not_collectable=outcome.not_collectable,
+            not_eligible=outcome.not_eligible,
         ),
     )
 

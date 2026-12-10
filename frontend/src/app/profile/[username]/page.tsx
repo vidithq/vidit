@@ -25,12 +25,12 @@ import {
 import { ProfileInsights } from "@/components/profile/ProfileInsights";
 import { ProfileMap } from "@/components/profile/ProfileMap";
 import { RecentSubmissions } from "@/components/profile/RecentSubmissions";
-import { DetectionsEntry } from "@/components/profile/DetectionsEntry";
+import { DraftsEntry } from "@/components/profile/DraftsEntry";
 import FollowButton from "@/components/profile/FollowButton";
 import { AssistRuns } from "@/components/profile/AssistRuns";
 import { useProfileEdit } from "@/components/profile/useProfileEdit";
 import { PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
-import { useDetectionsCount } from "@/contexts/DetectionsContext";
+import { useDraftsCount } from "@/contexts/DraftsContext";
 
 export default function ProfilePage() {
   const params = useParams();
@@ -56,7 +56,7 @@ export default function ProfilePage() {
     assistEnabled && username ? assistRunsPath({ author: username, limit: 5 }) : null,
   );
   // Shared with the sidebar dot; owner-scoped server-side, so it is the signed-in user's count (gated to the own-profile render).
-  const { count: detectionCount } = useDetectionsCount();
+  const { count: draftCount } = useDraftsCount();
 
   // The reader's own Follow or Unfollow click, applied to the count before the answer lands. Tagged with its
   // profile so another analyst's page doesn't read it; the count adds the gap between this and the loaded state.
@@ -124,8 +124,8 @@ export default function ProfilePage() {
     >
       <ProfileHeaderEditFields name={profile.username} edit={edit} />
 
-      {!edit.editing && isOwn && detectionCount > 0 && (
-        <DetectionsEntry username={profile.username} count={detectionCount} />
+      {!edit.editing && isOwn && draftCount > 0 && (
+        <DraftsEntry username={profile.username} count={draftCount} />
       )}
 
       <BioField edit={edit} />

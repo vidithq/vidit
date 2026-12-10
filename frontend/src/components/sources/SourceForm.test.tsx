@@ -18,11 +18,11 @@ import { useAuth } from "@/test/authStub";
 vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import { ApiError } from "@/lib/api";
-import type { StandaloneSourceDetail } from "@/lib/sources";
+import type { SourceDetail } from "@/lib/sources";
 import { BOB, source } from "@/test/eventDetail";
-import { StandaloneSourceForm } from "./StandaloneSourceForm";
+import { SourceForm } from "./SourceForm";
 
-const SAVED: StandaloneSourceDetail = {
+const SAVED: SourceDetail = {
   ...source({ id: "src-new", title: "Harbor clip" }),
   owner: { id: "u1", username: "ana", avatar_url: null },
   duplicated_from_source_id: null,
@@ -54,9 +54,9 @@ beforeEach(() => {
   });
 });
 
-describe("StandaloneSourceForm", () => {
+describe("SourceForm", () => {
   it("requires at least one link or file before publishing", async () => {
-    render(<StandaloneSourceForm mode="create" />);
+    render(<SourceForm mode="create" />);
 
     fireEvent.click(screen.getByRole("button", { name: "Publish source" }));
 
@@ -65,7 +65,7 @@ describe("StandaloneSourceForm", () => {
   });
 
   it("counts the missing link or file on the publish button until one is added", () => {
-    render(<StandaloneSourceForm mode="create" />);
+    render(<SourceForm mode="create" />);
     expect(screen.getByText("1 missing: A link or file")).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Source link 1"), {
@@ -75,14 +75,14 @@ describe("StandaloneSourceForm", () => {
   });
 
   it("leaves going back to the back arrow, with no Cancel in edit mode", () => {
-    render(<StandaloneSourceForm mode="edit" initial={SAVED} />);
+    render(<SourceForm mode="edit" initial={SAVED} />);
 
     expect(screen.queryByRole("link", { name: "Cancel" })).toBeNull();
     expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
   });
 
   it("counts the missing link or file in edit mode too", () => {
-    render(<StandaloneSourceForm mode="edit" initial={{ ...SAVED, links: [], media: null }} />);
+    render(<SourceForm mode="edit" initial={{ ...SAVED, links: [], media: null }} />);
 
     expect(screen.getByText("1 missing: A link or file")).toBeInTheDocument();
   });
@@ -135,7 +135,7 @@ describe("StandaloneSourceForm", () => {
       return Promise.resolve(SAVED);
     });
 
-    render(<StandaloneSourceForm mode="create" />);
+    render(<SourceForm mode="create" />);
 
     fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Harbor clip" } });
     fireEvent.change(screen.getByLabelText("Source link 1"), {
@@ -181,7 +181,7 @@ describe("StandaloneSourceForm", () => {
   });
 
   it("saves edits via PATCH /sources/{id} without running the duplicate probe", async () => {
-    render(<StandaloneSourceForm mode="edit" initial={SAVED} />);
+    render(<SourceForm mode="edit" initial={SAVED} />);
 
     fireEvent.change(screen.getByLabelText("Source title"), {
       target: { value: "Updated harbor clip" },
@@ -200,8 +200,8 @@ describe("StandaloneSourceForm", () => {
   });
 
   it("sends posted_at at midnight UTC with day precision when only a posted date is entered, and flags a content change on edit", async () => {
-    const PUBLIC: StandaloneSourceDetail = { ...SAVED, role: null, next_version_no: 2 };
-    const { unmount } = render(<StandaloneSourceForm mode="create" />);
+    const PUBLIC: SourceDetail = { ...SAVED, role: null, next_version_no: 2 };
+    const { unmount } = render(<SourceForm mode="create" />);
 
     fireEvent.change(screen.getByLabelText("Source link 1"), {
       target: { value: "https://t.me/channel/99" },
@@ -230,7 +230,7 @@ describe("StandaloneSourceForm", () => {
       if (path === "/tags") return Promise.resolve([]);
       return Promise.resolve(SAVED);
     });
-    render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+    render(<SourceForm mode="edit" initial={PUBLIC} />);
     fireEvent.change(screen.getByLabelText("Posted date, source 1, t.me"), {
       target: { value: "2026-05-08" },
     });
@@ -240,7 +240,7 @@ describe("StandaloneSourceForm", () => {
   });
 
   it("deletes the source in edit mode after a confirming second click and navigates to the profile", async () => {
-    render(<StandaloneSourceForm mode="edit" initial={SAVED} />);
+    render(<SourceForm mode="edit" initial={SAVED} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Delete this source" }));
     expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", { method: "DELETE" });
@@ -254,7 +254,7 @@ describe("StandaloneSourceForm", () => {
 
   it("opens a blocked dialog when can_delete is false and surfaces 409 errors on delete", async () => {
     const { rerender } = render(
-      <StandaloneSourceForm mode="edit" initial={{ ...SAVED, can_delete: false }} />,
+      <SourceForm mode="edit" initial={{ ...SAVED, can_delete: false }} />,
     );
     expect(visibleStatusBanners()).toEqual([]);
     const deleteButton = screen.getByRole("button", { name: "Delete this source" });
@@ -279,7 +279,7 @@ describe("StandaloneSourceForm", () => {
       return Promise.resolve(SAVED);
     });
 
-    rerender(<StandaloneSourceForm mode="edit" initial={{ ...SAVED, can_delete: true }} />);
+    rerender(<SourceForm mode="edit" initial={{ ...SAVED, can_delete: true }} />);
     fireEvent.click(screen.getByRole("button", { name: "Delete this source" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm delete this source" }));
 
@@ -290,14 +290,14 @@ describe("StandaloneSourceForm", () => {
   });
 
   describe("on a version no published event of the owner cites", () => {
-    const PUBLIC: StandaloneSourceDetail = { ...SAVED, role: null, next_version_no: 2 };
+    const PUBLIC: SourceDetail = { ...SAVED, role: null, next_version_no: 2 };
     const patchBody = () => {
       const call = apiFetch.mock.calls.find(([, init]) => init?.method === "PATCH");
       return JSON.parse(call![1].body as string);
     };
 
     it("asks for the optional version note on the first click, as an event version does", async () => {
-      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+      render(<SourceForm mode="edit" initial={PUBLIC} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
       fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
 
@@ -313,7 +313,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("publishes without a note when the owner leaves it blank", async () => {
-      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+      render(<SourceForm mode="edit" initial={PUBLIC} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
       fireEvent.click(screen.getByRole("button", { name: "Publish version 2" }));
       fireEvent.click(
@@ -327,7 +327,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("asks for no note on a write that creates no version", async () => {
-      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+      render(<SourceForm mode="edit" initial={PUBLIC} />);
       fireEvent.click(screen.getByRole("button", { name: "Capture details" }));
       fireEvent.click(screen.getByRole("switch", { name: /graphic content/ }));
       fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
@@ -341,8 +341,8 @@ describe("StandaloneSourceForm", () => {
     const citing = (
       id: string,
       title: string,
-      overrides: Partial<StandaloneSourceDetail["citing_events"][number]> = {},
-    ): StandaloneSourceDetail["citing_events"][number] => ({
+      overrides: Partial<SourceDetail["citing_events"][number]> = {},
+    ): SourceDetail["citing_events"][number] => ({
       id,
       title,
       coords: null,
@@ -360,7 +360,7 @@ describe("StandaloneSourceForm", () => {
       ...overrides,
     });
 
-    const CITED: StandaloneSourceDetail = {
+    const CITED: SourceDetail = {
       ...SAVED,
       role: null,
       version_no: 2,
@@ -381,7 +381,7 @@ describe("StandaloneSourceForm", () => {
     };
 
     it("asks which events to publish to before an edit that creates a version", async () => {
-      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      render(<SourceForm mode="edit" initial={CITED} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
       fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
 
@@ -414,7 +414,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("toggles an event from its whole row", () => {
-      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      render(<SourceForm mode="edit" initial={CITED} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
       fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
 
@@ -424,7 +424,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("publishes the source only, and drops the events button once none is picked", async () => {
-      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      render(<SourceForm mode="edit" initial={CITED} />);
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Corrected" } });
       fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
 
@@ -444,7 +444,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("names the next version from the start, and Publish changes for a graphic flag alone", () => {
-      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      render(<SourceForm mode="edit" initial={CITED} />);
       expect(screen.getByRole("button", { name: "Publish version 3" })).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Capture details" }));
       fireEvent.click(screen.getByRole("switch", { name: /graphic content/ }));
@@ -454,7 +454,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("publishes at once when the content stays the same", async () => {
-      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      render(<SourceForm mode="edit" initial={CITED} />);
       fireEvent.click(screen.getByRole("button", { name: "Publish version 3" }));
 
       await waitFor(() => expect(push).toHaveBeenCalledWith("/sources/src-new"));
@@ -462,7 +462,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("publishes a v0 draft source with a single button and no version note prompt", async () => {
-      const draft: StandaloneSourceDetail = {
+      const draft: SourceDetail = {
         ...SAVED,
         version_no: 0,
         is_draft: true,
@@ -477,7 +477,7 @@ describe("StandaloneSourceForm", () => {
           },
         ],
       };
-      render(<StandaloneSourceForm mode="edit" initial={draft} />);
+      render(<SourceForm mode="edit" initial={draft} />);
 
       const button = screen.getByRole("button", { name: "Publish source" });
       expect(button).not.toBeDisabled();
@@ -489,7 +489,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("publishes a v0 draft source directly without a confirmation dialog when no warnings apply", async () => {
-      const draftCase: StandaloneSourceDetail["cited_cases"][number] = {
+      const draftCase: SourceDetail["cited_cases"][number] = {
         id: "case-1",
         owner: SAVED.owner,
         title: "Harbor dossier",
@@ -505,7 +505,7 @@ describe("StandaloneSourceForm", () => {
         updated_at: "2026-05-09T08:00:00Z",
         hidden_at: null,
       };
-      const draftSource: StandaloneSourceDetail = {
+      const draftSource: SourceDetail = {
         ...SAVED,
         version_no: 0,
         is_draft: true,
@@ -517,7 +517,7 @@ describe("StandaloneSourceForm", () => {
         cited_cases: [draftCase],
       };
 
-      render(<StandaloneSourceForm mode="edit" initial={draftSource} />);
+      render(<SourceForm mode="edit" initial={draftSource} />);
 
       expect(visibleStatusBanners()).toEqual([]);
 
@@ -532,7 +532,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("opens PublishCitingEventsDialog without passive v0 text when edited draft source also affects published citing events", async () => {
-      const draftWithPublished: StandaloneSourceDetail = {
+      const draftWithPublished: SourceDetail = {
         ...SAVED,
         role: null,
         version_no: 0,
@@ -546,7 +546,7 @@ describe("StandaloneSourceForm", () => {
         ],
       };
 
-      render(<StandaloneSourceForm mode="edit" initial={draftWithPublished} />);
+      render(<SourceForm mode="edit" initial={draftWithPublished} />);
       expect(visibleStatusBanners()).toEqual([]);
 
       fireEvent.change(screen.getByLabelText("Source title"), { target: { value: "Updated draft" } });
@@ -584,7 +584,7 @@ describe("StandaloneSourceForm", () => {
         }
         return Promise.resolve(SAVED);
       });
-      const draftSource: StandaloneSourceDetail = {
+      const draftSource: SourceDetail = {
         ...SAVED,
         version_no: 0,
         is_draft: true,
@@ -595,7 +595,7 @@ describe("StandaloneSourceForm", () => {
         ],
       };
 
-      render(<StandaloneSourceForm mode="edit" initial={draftSource} />);
+      render(<SourceForm mode="edit" initial={draftSource} />);
 
       await waitFor(() =>
         expect(apiFetch).toHaveBeenCalledWith(
@@ -621,7 +621,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("opens a click-time dialog with blocking owner events when can_delete is false", () => {
-      const blocked: StandaloneSourceDetail = {
+      const blocked: SourceDetail = {
         ...SAVED,
         can_delete: false,
         cited_events: [
@@ -630,7 +630,7 @@ describe("StandaloneSourceForm", () => {
         ],
       };
 
-      render(<StandaloneSourceForm mode="edit" initial={blocked} />);
+      render(<SourceForm mode="edit" initial={blocked} />);
 
       expect(visibleStatusBanners()).toEqual([]);
       expect(screen.queryByRole("link", { name: "Owner depot strike" })).toBeNull();
@@ -655,7 +655,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("opens a delete impact ConfirmDialog when cited by owner cases or other analysts", async () => {
-      const ownerCase: StandaloneSourceDetail["cited_cases"][number] = {
+      const ownerCase: SourceDetail["cited_cases"][number] = {
         id: "case-own",
         owner: SAVED.owner,
         title: "My port dossier",
@@ -671,20 +671,20 @@ describe("StandaloneSourceForm", () => {
         updated_at: "2026-05-09T08:00:00Z",
         hidden_at: null,
       };
-      const bobCase: StandaloneSourceDetail["cited_cases"][number] = {
+      const bobCase: SourceDetail["cited_cases"][number] = {
         ...ownerCase,
         id: "case-bob",
         owner: BOB,
         title: "Bob dossier",
       };
-      const citedForDelete: StandaloneSourceDetail = {
+      const citedForDelete: SourceDetail = {
         ...SAVED,
         can_delete: true,
         cited_events: [citing("ev-bob", "Bob convoy", { owner: BOB })],
         cited_cases: [ownerCase, bobCase],
       };
 
-      render(<StandaloneSourceForm mode="edit" initial={citedForDelete} />);
+      render(<SourceForm mode="edit" initial={citedForDelete} />);
 
       fireEvent.click(screen.getByRole("button", { name: "Delete this source" }));
       expect(apiFetch).not.toHaveBeenCalledWith("/sources/src-new", { method: "DELETE" });
@@ -715,7 +715,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("confirms a mismatched archived snapshot on create without an inline banner", async () => {
-      render(<StandaloneSourceForm mode="create" />);
+      render(<SourceForm mode="create" />);
 
       fireEvent.change(screen.getByLabelText("Source link 1"), {
         target: { value: "https://t.me/channel/99" },
@@ -745,8 +745,8 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("combines mismatched archived snapshot with Version note on a v1+ source edit without double dialogs", async () => {
-      const PUBLIC: StandaloneSourceDetail = { ...SAVED, role: null, next_version_no: 2 };
-      render(<StandaloneSourceForm mode="edit" initial={PUBLIC} />);
+      const PUBLIC: SourceDetail = { ...SAVED, role: null, next_version_no: 2 };
+      render(<SourceForm mode="edit" initial={PUBLIC} />);
 
       fireEvent.click(screen.getByRole("button", { name: "Archive source 1, t.me" }));
       fireEvent.change(screen.getByLabelText("Archived copy of source 1, t.me"), {
@@ -769,7 +769,7 @@ describe("StandaloneSourceForm", () => {
     });
 
     it("folds mismatched archived snapshot into PublishCitingEventsDialog when published events cite the source", async () => {
-      render(<StandaloneSourceForm mode="edit" initial={CITED} />);
+      render(<SourceForm mode="edit" initial={CITED} />);
 
       fireEvent.click(screen.getByRole("button", { name: "Archive source 1, t.me" }));
       fireEvent.change(screen.getByLabelText("Archived copy of source 1, t.me"), {

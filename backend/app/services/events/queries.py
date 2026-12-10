@@ -57,7 +57,7 @@ from app.services.pagination import (
 from app.services.thumbnails import thumbnail_loads, thumbnail_media
 from app.services.versions import point_shape, version_zero
 
-from .readiness import DetectionReadiness, detection_ready_predicate
+from .readiness import DraftReadiness, draft_ready_predicate
 from .sources import (
     SOURCE_RELATIONS as SOURCE_RELATIONS,
 )
@@ -382,7 +382,7 @@ def list_drafts(
     owner_id: uuid.UUID,
     page: int,
     per_page: int,
-    readiness: DetectionReadiness,
+    readiness: DraftReadiness,
 ) -> PaginatedEventDetails:
     """The caller's ``draft`` events awaiting a publish, newest first."""
     drafts = (
@@ -390,7 +390,7 @@ def list_drafts(
         Event.status == STATUS_DRAFT,
         *visible_events(),
     )
-    ready = detection_ready_predicate()
+    ready = draft_ready_predicate()
 
     ready_total, incomplete_total = (
         db.query(

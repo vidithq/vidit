@@ -209,7 +209,7 @@ class UserStatsRead(BaseModel):
     """
 
     geolocated_count: int
-    detected_count: int
+    draft_count: int
     total_events: int
     media_count: int
     top_conflicts: list[TagCount]

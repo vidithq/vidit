@@ -103,7 +103,7 @@ function geolocatorInvites(usernames?: string[]) {
     : {};
 }
 
-/** `POST /events/{id}/versions`: publishes a detection (version 0 becomes version 1) or corrects
+/** `POST /events/{id}/versions`: publishes a draft (version 0 becomes version 1) or corrects
  *  a published event, filing the superseded state as a version. `note` is the editor's words
  *  about the edit, stored on it. `version_no` is the version the form was loaded at: a row that
  *  moved past it answers 409 `version_mismatch`. `geolocator_invites` rides on a publish only. */

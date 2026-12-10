@@ -24,8 +24,8 @@ import { StatGrid, StatTile } from "./StatTile";
  * Every tile links into `/search` scoped to this analyst via `profileSearchHref`, so a reader can
  * check a figure on the events it was summed off. A tile with no value (`None`) carries no link.
  *
- * One population feeds every block: the live `geolocated` and `draft` events, detections
- * included. Charts on published work beside tiles counting detections would print two answers
+ * One population feeds every block: the live `geolocated` and `draft` events, drafts
+ * included. Charts on published work beside tiles counting drafts would print two answers
  * with nothing to explain the gap. No block carries a helper line: a heading's `?` holds its
  * definition.
  */
@@ -52,11 +52,11 @@ export function ProfileInsights({ username }: { username: string }) {
           value={stats.geolocated_count}
           href={profileSearchHref(username, { show: ["geolocated"] })}
         />
-        {/* FilePen, the one draft marker across the app (StatusBadge, DetectionsEntry). */}
+        {/* FilePen, the one draft marker across the app (StatusBadge, DraftsEntry). */}
         <StatTile
           icon={FilePen}
           label="Draft"
-          value={stats.detected_count}
+          value={stats.draft_count}
           href={profileSearchHref(username, { show: ["draft"] })}
         />
         {/* `small`: a conflict name is a title ("Russo-Ukrainian War"), and the tile must hold it at 375 px. */}

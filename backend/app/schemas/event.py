@@ -441,7 +441,7 @@ class FeedItemRead(EventList):
     (``services.social.get_feed``).
     """
 
-    # ``detected_at`` for a detection, ``geolocated_at`` for a geolocation: the sort key.
+    # ``drafted_at`` for a draft, ``geolocated_at`` for a geolocation: the sort key.
     feed_at: datetime
 
 

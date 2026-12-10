@@ -18,8 +18,8 @@ vi.mock("@/hooks/useRequireAuth", () => import("@/test/requireAuthStub"));
 vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 const refreshCount = vi.fn();
-vi.mock("@/contexts/DetectionsContext", () => ({
-  useDetectionsCount: () => ({ count: 3, refresh: refreshCount }),
+vi.mock("@/contexts/DraftsContext", () => ({
+  useDraftsCount: () => ({ count: 3, refresh: refreshCount }),
 }));
 
 const refetchQueue = vi.fn();
@@ -192,7 +192,7 @@ describe("DraftsPage review workspace", () => {
     const dialog = openQueueDialog();
 
     const help = within(dialog).getByRole("button", {
-      name: FIELD_HELP.detection_queue_filter.label,
+      name: FIELD_HELP.draft_queue_filter.label,
     });
     fireEvent.focus(help);
     const tooltip = screen.getByRole("tooltip");

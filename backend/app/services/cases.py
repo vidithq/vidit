@@ -1,8 +1,8 @@
 """Personal cases: create, curate, and read (``docs/api.md#cases``).
 
-What a case shows is one predicate, :func:`services.event_filters.collectable_events`.
+What a case shows is one predicate, :func:`services.event_filters.case_eligible_events`.
 An event joins only the cases of an analyst credited on it, and no SQL constraint spans
-the tables, so :func:`ensure_collectable` enforces it.
+the tables, so :func:`ensure_case_eligible` enforces it.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ from app.services.case_reads import (
 )
 from app.services.event_filters import (
     EventFilters,
-    collectable_events,
+    case_eligible_events,
     credited_to,
     located_events,
 )
@@ -74,8 +74,8 @@ class CaseNotFoundError(CodedError):
     status_code = 404
 
 
-class EventNotCollectableError(CodedError):
-    code = "event_not_collectable"
+class EventNotCaseEligibleError(CodedError):
+    code = "event_not_eligible"
     status_code = 409
 
 
@@ -161,37 +161,37 @@ def ensure_credited(db: Session, *, event_id: uuid.UUID, user: User) -> None:
     _refuse_uncredited(bool(credited))
 
 
-def ensure_collectable(db: Session, *, event_ids: Sequence[uuid.UUID], user: User) -> None:
+def ensure_case_eligible(db: Session, *, event_ids: Sequence[uuid.UUID], user: User) -> None:
     """Per id, in arrival order: an unknown event is a 404, an uncredited one a 403, and a state a
     case does not show a 409."""
     rows = _eligibility(db, event_ids=event_ids, user=user)
     for event_id in event_ids:
         row = _known(rows, event_id)
-        if not row.collectable:
-            raise EventNotCollectableError("This event is not one a case can hold")
+        if not row.eligible:
+            raise EventNotCaseEligibleError("This event is not one a case can hold")
 
 
-def split_collectable(
+def split_case_eligible(
     db: Session, *, event_ids: Sequence[uuid.UUID], user: User
 ) -> tuple[list[uuid.UUID], int]:
     """The ids a case of ``user``'s can hold, in arrival order, and how many it cannot:
-    :func:`ensure_collectable` with a state a case does not show counted, not refused."""
+    :func:`ensure_case_eligible` with a state a case does not show counted, not refused."""
     rows = _eligibility(db, event_ids=event_ids, user=user)
-    collectable = [event_id for event_id in event_ids if _known(rows, event_id).collectable]
-    return collectable, len(event_ids) - len(collectable)
+    eligible = [event_id for event_id in event_ids if _known(rows, event_id).eligible]
+    return eligible, len(event_ids) - len(eligible)
 
 
-def filter_collectable_existing(
+def filter_case_eligible_existing(
     db: Session, *, event_ids: Sequence[uuid.UUID], user: User
 ) -> tuple[list[uuid.UUID], int]:
-    """Lock ``event_ids`` and keep those still collectable by ``user``, counting dropped rows."""
+    """Lock ``event_ids`` and keep those still eligible for ``user``, counting dropped rows."""
     rows = _eligibility(db, event_ids=event_ids, user=user)
-    collectable = [
+    eligible = [
         event_id
         for event_id in event_ids
-        if (row := rows.get(event_id)) is not None and row.credited and row.collectable
+        if (row := rows.get(event_id)) is not None and row.credited and row.eligible
     ]
-    return collectable, len(event_ids) - len(collectable)
+    return eligible, len(event_ids) - len(eligible)
 
 
 def _eligibility(
@@ -205,7 +205,7 @@ def _eligibility(
         .with_entities(
             Event.id,
             credited_to([user.id]).label("credited"),
-            collectable_events().label("collectable"),
+            case_eligible_events().label("eligible"),
         )
         .order_by(Event.id)
     }
@@ -356,7 +356,7 @@ def create_case(
     )
     db.add(case)
     db.flush()
-    ensure_collectable(db, event_ids=event_ids, user=owner)
+    ensure_case_eligible(db, event_ids=event_ids, user=owner)
     db.add_all(CaseEvent(case_id=case.id, event_id=event_id) for event_id in event_ids)
     if source_ids:
         attached_ids = _checked_case_source_ids(db, source_ids=source_ids, user=owner)
@@ -440,7 +440,7 @@ def erase_if_released(db: Session, *, case: Case) -> bool:
 def add_event(db: Session, *, case_id: uuid.UUID, event_id: uuid.UUID, user: User) -> None:
     """Idempotent. Locks the case and event rows before checking collectability and inserting."""
     case = lock_owned_live_case(db, case_id=case_id, user=user)
-    ensure_collectable(db, event_ids=[event_id], user=user)
+    ensure_case_eligible(db, event_ids=[event_id], user=user)
     insert_memberships(db, case_id=case.id, event_ids=[event_id])
     db.commit()
 
@@ -499,7 +499,7 @@ def list_items(
         .select_from(CaseEvent)
         .join(Event, Event.id == CaseEvent.event_id)
         .options(*CARD_LOADS)
-        .filter(CaseEvent.case_id == case_id, collectable_events())
+        .filter(CaseEvent.case_id == case_id, case_eligible_events())
     )
     if cursor is not None:
         query = query.filter(keyset_after(key, cursor))
@@ -562,7 +562,7 @@ def list_memberships(db: Session, *, owner: User, event_id: uuid.UUID) -> list[C
 class BulkAddOutcome(NamedTuple):
     added: int
     already_in_case: int
-    not_collectable: int
+    not_eligible: int
 
 
 def _to_event_filters(schema: EventFilterSchema) -> EventFilters:
@@ -571,14 +571,14 @@ def _to_event_filters(schema: EventFilterSchema) -> EventFilters:
     return filters
 
 
-def collectable_matches(
+def case_eligible_matches(
     db: Session, *columns: Any, query: str, filters: EventFilters, user: User
 ) -> SAQuery:
-    """``columns`` (``Event.id`` when none) of ``user``'s located collectable matches."""
+    """``columns`` (``Event.id`` when none) of ``user``'s located case-eligible matches."""
     return search_service.matching_events(
         db,
         *columns,
-        criteria=(*located_events(), credited_to([user.id]), collectable_events()),
+        criteria=(*located_events(), credited_to([user.id]), case_eligible_events()),
         query=query,
         catalog=True,
         filters=filters,
@@ -587,7 +587,7 @@ def collectable_matches(
 
 def count_matches(db: Session, *, match: SearchMatch, user: User) -> int:
     filters = _to_event_filters(match.filters)
-    return collectable_matches(db, query=match.q, filters=filters, user=user).count()
+    return case_eligible_matches(db, query=match.q, filters=filters, user=user).count()
 
 
 def list_matches(
@@ -601,7 +601,7 @@ def list_matches(
     """One window of the events :func:`count_matches` counts, newest first, over-fetched by one
     row for ``pagination.paged``."""
     filters = _to_event_filters(match.filters)
-    query = collectable_matches(
+    query = case_eligible_matches(
         db,
         Event,
         query=match.q,
@@ -634,23 +634,23 @@ def add_events(
         filters = _to_event_filters(match.filters)
         if len(exclude_event_ids) > MAX_CREATE_EVENTS:
             raise _too_many()
-        resolved = collectable_matches(db, query=match.q, filters=filters, user=user)
+        resolved = case_eligible_matches(db, query=match.q, filters=filters, user=user)
         if exclude_event_ids:
             resolved = resolved.filter(Event.id.notin_(exclude_event_ids))
         matched_ids = [event_id for (event_id,) in resolved.limit(MAX_CREATE_EVENTS + 1)]
         if len(matched_ids) > MAX_CREATE_EVENTS:
             raise _too_many()
-        ids, not_collectable = filter_collectable_existing(db, event_ids=matched_ids, user=user)
+        ids, not_eligible = filter_case_eligible_existing(db, event_ids=matched_ids, user=user)
     else:
         requested = list(event_ids or ())
         if len(requested) > MAX_CREATE_EVENTS:
             raise _too_many()
-        ids, not_collectable = split_collectable(db, event_ids=requested, user=user)
+        ids, not_eligible = split_case_eligible(db, event_ids=requested, user=user)
 
     added = insert_memberships(db, case_id=case.id, event_ids=ids)
     db.commit()
     return BulkAddOutcome(
         added=added,
         already_in_case=len(ids) - added,
-        not_collectable=not_collectable,
+        not_eligible=not_eligible,
     )

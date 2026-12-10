@@ -261,7 +261,7 @@ def version_zero(db: Session, geo: Event) -> VersionZero | None:
     """What the event's version 0 is, or ``None`` when its history has none.
 
     An unpublished row is version 0 itself. A published row has one when it was published
-    from a detection; a row created published, or published before the publish filed
+    from a draft; a row created published, or published before the publish filed
     version 0, starts at version 1.
     """
     if (
@@ -271,7 +271,7 @@ def version_zero(db: Session, geo: Event) -> VersionZero | None:
         ).scalar()
     ):
         return None
-    return "detection"
+    return "draft"
 
 
 def _parent_column(model: type[EventVersion | SiteVersion]) -> Any:

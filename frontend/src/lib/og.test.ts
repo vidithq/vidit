@@ -70,9 +70,9 @@ describe("ogCount", () => {
 
 describe("ogProfileCounts", () => {
   const profile = { followers_count: 7 } as PublicProfile;
-  const stats = { geolocated_count: 15, detected_count: 2400 } as UserStats;
+  const stats = { geolocated_count: 15, draft_count: 2400 } as UserStats;
 
-  it("counts geolocated and detected off the profile stats, then followers", () => {
+  it("counts geolocated and draft off the profile stats, then followers", () => {
     expect(ogProfileCounts(profile, stats)).toEqual([
       { label: "Geolocated", value: 15 },
       { label: "Draft", value: 2400 },
@@ -80,7 +80,7 @@ describe("ogProfileCounts", () => {
     ]);
   });
 
-  it("drops geolocated and detected when the stats read failed", () => {
+  it("drops geolocated and draft when the stats read failed", () => {
     expect(ogProfileCounts(profile, null)).toEqual([{ label: "Followers", value: 7 }]);
   });
 

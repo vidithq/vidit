@@ -7,8 +7,8 @@ const probeMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/sources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sources")>()),
-  getStandaloneSource: getSourceMock,
-  probeStandaloneSource: probeMock,
+  getSourceDetail: getSourceMock,
+  probeSources: probeMock,
 }));
 
 import {
@@ -19,9 +19,9 @@ import {
   sourceDraftFrom,
   type SourceDraft,
   type SourceMatch,
-  type StandaloneSourceDetail,
+  type SourceDetail,
 } from "@/lib/sources";
-import { BOB, OWNER, source, standaloneSourceItem } from "@/test/eventDetail";
+import { BOB, OWNER, source, sourceListItem } from "@/test/eventDetail";
 import { EventSourceMatchesDialog, useEventSourcesProbe } from "./SourceProbeMatches";
 
 const SHA = "a".repeat(64);
@@ -49,8 +49,8 @@ const makeMatch = (overrides: Partial<SourceMatch> = {}): SourceMatch => ({
   ...overrides,
 });
 
-const detailFor = (match: SourceMatch): StandaloneSourceDetail => ({
-  ...standaloneSourceItem({
+const detailFor = (match: SourceMatch): SourceDetail => ({
+  ...sourceListItem({
     id: match.id,
     title: match.title,
     owner: match.owner,

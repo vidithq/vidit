@@ -22,7 +22,7 @@ import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { FORM_LABEL, FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
 import { META_LINE, TEXT_LINK } from "@/components/ui/styles";
-import { useDetectionsCount } from "@/contexts/DetectionsContext";
+import { useDraftsCount } from "@/contexts/DraftsContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useConflicts } from "@/hooks/useTaxonomy";
 import { caseHref } from "@/lib/cases";
@@ -150,7 +150,7 @@ function PreviewSourceItem({ source }: { source: ParsedOsaSource }) {
 
 export function OsaImportCard({ username, shell }: { username: string; shell?: ImportShell }) {
   const router = useRouter();
-  const { refresh: refreshDetections } = useDetectionsCount();
+  const { refresh: refreshDetections } = useDraftsCount();
   const conflictFieldId = useId();
 
   const [file, setFile] = useState<File | null>(null);

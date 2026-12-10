@@ -9,7 +9,7 @@ import { draftsHref } from "@/lib/routes";
 /** Own-profile entry into the drafts list: the count of `draft` events to
  * review, linking to `/profile/{username}/drafts`. The parent renders it only when
  * `count > 0`. Accent-tinted like `StatusBadge`, the same pending draft signal. */
-export function DetectionsEntry({
+export function DraftsEntry({
   username,
   count,
 }: {

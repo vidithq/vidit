@@ -24,7 +24,7 @@ from app.services.cases import CaseNotFoundError
 from app.services.event_filters import visible_events
 from app.services.sites.errors import SiteNotFoundError
 from app.services.sites.reads import visible_sites
-from app.services.sources import StandaloneSourceNotFoundError, reportable_sources
+from app.services.sources import SourceNotFoundError, reportable_sources
 
 
 class ReportError(CodedError):
@@ -75,7 +75,7 @@ TARGETS: dict[str, _Target] = {
         Source,
         Source.title,
         reportable_sources,
-        StandaloneSourceNotFoundError,
+        SourceNotFoundError,
         "Source not found",
     ),
 }

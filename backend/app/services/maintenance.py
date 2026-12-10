@@ -66,13 +66,13 @@ def reap_password_reset_tokens(db: Session, *, commit: bool = True) -> dict[str,
 COMPLETION_DIGEST_LIMIT = 200
 
 
-def detections_awaiting_completion(
+def drafts_awaiting_completion(
     db: Session, *, limit: int = COMPLETION_DIGEST_LIMIT
 ) -> list[tuple[User, str, int]]:
-    """Every analyst holding unpublished detections, with the count.
+    """Every analyst holding unpublished drafts, with the count.
 
     Who is in: not soft-deleted, active, has an address. What counts: live
-    detections only. Biggest backlog first, cut at ``limit``. The address is
+    drafts only. Biggest backlog first, cut at ``limit``. The address is
     returned because the ``IS NOT NULL`` filter makes it a ``str``.
     """
     rows = (
@@ -80,7 +80,7 @@ def detections_awaiting_completion(
         .join(Event, Event.owner_id == User.id)
         .filter(
             Event.status == STATUS_DRAFT,
-            # Same floor as `list_drafts`: a taken-down detection cannot be published.
+            # Same floor as `list_drafts`: a taken-down draft cannot be published.
             *visible_events(),
             User.deleted_at.is_(None),
             User.is_active.is_(True),
@@ -96,13 +96,13 @@ def detections_awaiting_completion(
 def send_completion_digests(db: Session) -> dict[str, int]:
     """A provider failure is logged and counted, never raised, so the rest still send."""
     notified = 0
-    detections = 0
+    drafts = 0
     failures = 0
-    pending = detections_awaiting_completion(db)
+    pending = drafts_awaiting_completion(db)
     if not pending:
         return {
             "analysts_notified": 0,
-            "detections_pending": 0,
+            "drafts_pending": 0,
             "digest_send_failures": 0,
         }
     with httpx.Client(timeout=10.0) as client:
@@ -121,10 +121,10 @@ def send_completion_digests(db: Session) -> dict[str, int]:
                 logger.warning("completion digest send failed for user %s", user.id, exc_info=True)
                 continue
             notified += 1
-            # Counted after the send: only delivered digests cover detections.
-            detections += count
+            # Counted after the send: only delivered digests cover drafts.
+            drafts += count
     return {
         "analysts_notified": notified,
-        "detections_pending": detections,
+        "drafts_pending": drafts,
         "digest_send_failures": failures,
     }

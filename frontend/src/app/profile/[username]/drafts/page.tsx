@@ -3,11 +3,11 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
-import { DETECTION_EMPTY } from "@/components/detections/detectionItem";
+import { DRAFT_EMPTY } from "@/components/drafts/draftItem";
 import {
   ReviewQueueBar,
   type ReviewQueueProps,
-} from "@/components/detections/ReviewQueueRail";
+} from "@/components/drafts/ReviewQueueRail";
 import { useTaxonomy } from "@/hooks/useTaxonomy";
 import { EventEditForm } from "@/components/event-form/edit/EventEditForm";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -16,8 +16,8 @@ import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import {
-  detectionsReviewPath,
-  type DetectionReadiness,
+  draftsReviewPath,
+  type DraftReadiness,
   type PaginatedEventDetails,
 } from "@/lib/eventMeta";
 import { batchCompletionBlockers } from "@/lib/events";
@@ -45,7 +45,7 @@ function DraftsReviewWorkspace() {
   const isOwn = !!user && user.username === username;
   const backHref = profileHref(username);
 
-  const [readiness, setReadiness] = useState<DetectionReadiness>("all");
+  const [readiness, setReadiness] = useState<DraftReadiness>("all");
   const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
   const urlId = searchParams.get("id");
   const [selectedId, setSelectedId] = useState<string | null>(urlId);
@@ -61,7 +61,7 @@ function DraftsReviewWorkspace() {
   }, [user, isOwn, username, router]);
 
   const taxonomy = useTaxonomy(isOwn);
-  const queuePath = isOwn ? detectionsReviewPath(readiness) : null;
+  const queuePath = isOwn ? draftsReviewPath(readiness) : null;
   const {
     data: queueData,
     error: queueError,
@@ -143,7 +143,7 @@ function DraftsReviewWorkspace() {
   if (readyTotal + incompleteTotal === 0) {
     return (
       <PageShell back backFallback={backHref} title="Drafts">
-        <EmptyState variant="boxed">{DETECTION_EMPTY.all}</EmptyState>
+        <EmptyState variant="boxed">{DRAFT_EMPTY.all}</EmptyState>
       </PageShell>
     );
   }
@@ -181,7 +181,7 @@ function DraftsReviewWorkspace() {
     return (
       <PageShell back backFallback={backHref} title="Drafts">
         {queueBar}
-        <EmptyState variant="boxed">{DETECTION_EMPTY[readiness]}</EmptyState>
+        <EmptyState variant="boxed">{DRAFT_EMPTY[readiness]}</EmptyState>
       </PageShell>
     );
   }

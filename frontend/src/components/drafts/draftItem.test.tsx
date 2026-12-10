@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { ANA } from "@/test/auth";
 import { Item } from "@/components/ui/Item";
-import { detectionItem } from "./detectionItem";
+import { draftItem } from "./draftItem";
 import { source } from "@/test/eventDetail";
 import type { EventDetail } from "@/types";
 
@@ -47,10 +47,10 @@ function detectionFixture(overrides: Partial<EventDetail> = {}): EventDetail {
 }
 
 function QueueRow({ detection }: { detection: EventDetail }) {
-  return <Item variant="list" {...detectionItem(detection)} />;
+  return <Item variant="list" {...draftItem(detection)} />;
 }
 
-describe("detectionItem", () => {
+describe("draftItem", () => {
   it("badges a detection carrying the whole evidence floor as ready to review", () => {
     render(<QueueRow detection={detectionFixture()} />);
     // "Ready to review", never a bare "Ready": the detection still needs the conflict.

@@ -40,7 +40,7 @@ describe("paletteMapColors", () => {
       base: "#3b82f6",
       rampMid: "#2563eb",
       rampHigh: "#1d4ed8",
-      detected: "#93c5fd",
+      draft: "#93c5fd",
     });
   });
 
@@ -50,7 +50,7 @@ describe("paletteMapColors", () => {
       expect(p.map.base).toMatch(/^#[0-9a-f]{6}$/);
       expect(p.map.rampMid).toMatch(/^#[0-9a-f]{6}$/);
       expect(p.map.rampHigh).toMatch(/^#[0-9a-f]{6}$/);
-      expect(p.map.detected).toMatch(/^#[0-9a-f]{6}$/);
+      expect(p.map.draft).toMatch(/^#[0-9a-f]{6}$/);
     }
   });
 });

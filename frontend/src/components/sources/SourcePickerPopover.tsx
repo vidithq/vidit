@@ -6,7 +6,7 @@ import { sourceItem } from "@/components/items";
 import { Button, type ButtonAction } from "@/components/ui/Button";
 import { ItemSearch, type Found } from "@/components/ui/ItemSearch";
 import { PopoverPanel } from "@/components/ui/Popover";
-import { listSources, type StandaloneSourceListItem } from "@/lib/sources";
+import { listSources, type SourceListItem } from "@/lib/sources";
 
 const FETCH_LIMIT = 12;
 
@@ -19,7 +19,7 @@ export function SourcePickerPopover({
   action = "link",
   keepOpen = false,
 }: {
-  onSelect: (source: StandaloneSourceListItem) => void;
+  onSelect: (source: SourceListItem) => void;
   attachedIds?: string[];
   disabled?: boolean;
   align?: "start" | "end";
@@ -41,7 +41,7 @@ export function SourcePickerPopover({
     if (restoreFocus) anchorRef.current?.focus();
   };
 
-  const browse = async (signal: AbortSignal): Promise<Found<StandaloneSourceListItem>> => {
+  const browse = async (signal: AbortSignal): Promise<Found<SourceListItem>> => {
     const res = await listSources({ scope: "mine", limit: FETCH_LIMIT }, signal);
     const rows = res.items ?? [];
     return {
@@ -56,7 +56,7 @@ export function SourcePickerPopover({
   const search = async (
     q: string,
     signal: AbortSignal,
-  ): Promise<Found<StandaloneSourceListItem>> => {
+  ): Promise<Found<SourceListItem>> => {
     const res = await listSources({ q, scope: "public", limit: FETCH_LIMIT }, signal);
     const rows = res.items ?? [];
     return {

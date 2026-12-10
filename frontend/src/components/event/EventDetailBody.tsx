@@ -41,7 +41,7 @@ export function eventLocation(
           <PointMap
             point={coords}
             id={geo.id}
-            detected={geo.status === "draft"}
+            draft={geo.status === "draft"}
             pinPreview={options?.pinPreview}
             zoom={options?.zoom}
           />

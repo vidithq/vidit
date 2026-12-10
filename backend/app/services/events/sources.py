@@ -78,12 +78,12 @@ from app.services.source_archive import provider_of as snapshot_provider
 
 from .coordinates import _optional_point
 from .errors import (
+    EventSourceNotFoundError,
     EventStateError,
     InvalidSourceUrlError,
     SourceFileRequiredError,
     SourceLinkRequiredError,
     SourceMediaNotFoundError,
-    SourceNotFoundError,
     SourceRequiredError,
     SourceVersionNotCitedError,
     SourceVersionSupersededError,
@@ -131,7 +131,7 @@ class SourceContent:
     exactly when no write changed its content between them.
 
     The graphic flag and the takedown are absent: both apply to every version of a source.
-    Mirrored by frontend ``StandaloneSourceForm.tsx::changesContent``; change both."""
+    Mirrored by frontend ``SourceForm.tsx::changesContent``; change both."""
 
     title: str
     capture_device: CaptureDevice | None
@@ -202,7 +202,7 @@ def cited_sources_still_exist() -> Iterator[None]:
         yield
     except IntegrityError as exc:
         if integrity_error_constraint(exc, _CITATION_SOURCE_KEYS) in _CITATION_SOURCE_KEYS:
-            raise SourceNotFoundError("A source this write cites was deleted") from exc
+            raise EventSourceNotFoundError("A source this write cites was deleted") from exc
         raise
 
 
@@ -230,7 +230,7 @@ def resolve_attachable_sources(
     by_id = {row.id: row for row in rows}
     for source_id in unique_ids:
         if source_id not in by_id:
-            raise SourceNotFoundError(f"Source {source_id} not found")
+            raise EventSourceNotFoundError(f"Source {source_id} not found")
     return by_id
 
 
@@ -687,11 +687,11 @@ def plan_sources(
     for spec in specs:
         if spec.id is not None:
             if spec.id not in stored_by_id or spec.id in seen_ids:
-                raise SourceNotFoundError(f"No source {spec.id} on this event")
+                raise EventSourceNotFoundError(f"No source {spec.id} on this event")
             seen_ids.add(spec.id)
         elif spec.source_id is not None:
             if spec.source_id in seen_ids:
-                raise SourceNotFoundError(f"Duplicate source {spec.source_id} on this event")
+                raise EventSourceNotFoundError(f"Duplicate source {spec.source_id} on this event")
             seen_ids.add(spec.source_id)
             attach_ids.append(spec.source_id)
 
@@ -1363,11 +1363,11 @@ def file_source(
     return source
 
 
-def create_standalone_source(db: Session, *, spec: SourceCreate, uploader: User) -> Source:
+def create_source_record(db: Session, *, spec: SourceCreate, uploader: User) -> Source:
     """Create a source outside an event write (such as ``POST /sources``).
     Staged and flushed; the caller links it to its parent (if any) and commits."""
     if spec.source_id is not None:
-        raise SourceNotFoundError("source_id is only supported on event writes")
+        raise EventSourceNotFoundError("source_id is only supported on event writes")
     if spec.media_id is not None:
         raise SourceMediaNotFoundError("media_id is only supported on event writes")
     cleaned_links = _clean_links(spec.links, require_link=False)

@@ -17,7 +17,7 @@ import {
 import { ProgressSteps } from "@/components/ui/ProgressSteps";
 import { useLeaveGuard } from "@/hooks/useLeaveGuard";
 import { useMutation } from "@/hooks/useMutation";
-import { useDetectionsCount } from "@/contexts/DetectionsContext";
+import { useDraftsCount } from "@/contexts/DraftsContext";
 import { ApiError } from "@/lib/api";
 import { NOT_A_ZIP_MESSAGE, isZipFile, stripArchive } from "@/lib/archive";
 import { ARCHIVE_EXPORT_STEPS, MAX_UPLOAD_LABEL, X_ARCHIVE_HELP } from "@/lib/archiveExport";
@@ -107,7 +107,7 @@ const IMPORT_PHASE_INDEX: Record<ImportPhase, number> = {
  */
 export function ImportArchivePanel({ username, shell }: { username: string; shell: ImportShell }) {
   const formId = useId();
-  const { refresh: refreshDetectionCount } = useDetectionsCount();
+  const { refresh: refreshDetectionCount } = useDraftsCount();
   const [file, setFile] = useState<File | null>(null);
   // A picked or dropped file that is not a zip: refused on the spot, never staged.
   const [refused, setRefused] = useState(false);

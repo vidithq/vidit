@@ -35,8 +35,8 @@ function summary({ added, skipped }: BulkAddResult): string {
   if (skipped.already_in_case > 0) {
     parts.push(`${skipped.already_in_case} already in this case`);
   }
-  if (skipped.not_collectable > 0) {
-    parts.push(`${skipped.not_collectable} not collectable`);
+  if (skipped.not_eligible > 0) {
+    parts.push(`${skipped.not_eligible} not eligible`);
   }
   return parts.join(", ");
 }

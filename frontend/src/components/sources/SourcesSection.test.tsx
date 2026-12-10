@@ -4,11 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 
-import type { StandaloneSourceListItem } from "@/lib/sources";
+import type { SourceListItem } from "@/lib/sources";
 import { source } from "@/test/eventDetail";
 import { SourcesSection } from "./SourcesSection";
 
-function sourceRow(overrides: Partial<StandaloneSourceListItem> = {}): StandaloneSourceListItem {
+function sourceRow(overrides: Partial<SourceListItem> = {}): SourceListItem {
   return {
     ...source({ id: "s1", title: "Drone footage over depot" }),
     owner: { id: "u1", username: "ana", avatar_url: null },

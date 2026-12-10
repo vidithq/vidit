@@ -17,7 +17,7 @@ from app.services import notifications
 from app.services.event_filters import (
     EventFilters,
     date_histogram,
-    live_detections,
+    live_drafts,
     published_credited_to,
     published_events,
 )
@@ -76,10 +76,10 @@ def _feed_rows(
         followed = select(Follow.followed_id).where(Follow.follower_id == user_id)
         legs = or_(
             published_credited_to(followed),
-            and_(live_detections(), Event.owner_id.in_(followed)),
+            and_(live_drafts(), Event.owner_id.in_(followed)),
         )
     else:
-        legs = or_(published_events(), live_detections())
+        legs = or_(published_events(), live_drafts())
     return filters.apply(db.query(*columns).filter(legs), catalog=False)
 
 
