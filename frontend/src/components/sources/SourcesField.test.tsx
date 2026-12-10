@@ -300,8 +300,8 @@ describe("SourcesField", () => {
     );
   });
 
-  it("imports a link's file, then re-imports the file picked from the post", async () => {
-    const staged = (id: string) => ({
+  it("imports a link's file, fills its empty UTC posted time, and re-imports the file picked from the post", async () => {
+    const staged = (id: string, posted_at: string | null = "2026-03-04T13:20:00Z") => ({
       id,
       kind: "image",
       purpose: "source",
@@ -310,6 +310,7 @@ describe("SourcesField", () => {
       storage_url: `https://cdn/uploads/${id}`,
       expires_at: "2099-01-01T00:00:00Z",
       post_media: ["image", "video"],
+      posted_at,
     });
     importFile.mockResolvedValueOnce(staged("u1")).mockResolvedValueOnce(staged("u2"));
     const url = "https://x.com/someone/status/1";
@@ -320,6 +321,10 @@ describe("SourcesField", () => {
     expect(seen.current[0].file?.state).toBe("importing");
     expect(sourcesBlockWrite(seen.current)).toBe("Wait for the source files to finish uploading.");
     await waitFor(() => expect(seen.current[0].file?.state).toBe("staged"));
+    expect(seen.current[0].links[0]).toMatchObject({
+      postedDate: "2026-03-04",
+      postedTime: "13:20",
+    });
 
     fireEvent.change(screen.getByRole("combobox", { name: "Source 1 file from the post" }), {
       target: { value: "1" },
@@ -328,6 +333,31 @@ describe("SourcesField", () => {
     await waitFor(() => {
       const file = seen.current[0].file;
       expect(file?.state === "staged" && file.upload.id).toBe("u2");
+    });
+  });
+
+  it("keeps an existing posted date when importing a link's file", async () => {
+    importFile.mockResolvedValueOnce({
+      id: "u1",
+      kind: "video",
+      purpose: "source",
+      sha256: "0",
+      original_filename: null,
+      storage_url: "https://cdn/uploads/u1",
+      expires_at: "2099-01-01T00:00:00Z",
+      post_media: ["video"],
+      posted_at: "2026-03-04T13:20:00Z",
+    });
+    const draft = withUrl("https://t.me/channel/12345");
+    draft.links[0].postedDate = "2026-03-01";
+    draft.links[0].postedTime = "09:15";
+    render(<Host initial={[draft]} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Import the file of source 1/ }));
+
+    await waitFor(() => expect(seen.current[0].file?.state).toBe("staged"));
+    expect(seen.current[0].links[0]).toMatchObject({
+      postedDate: "2026-03-01",
+      postedTime: "09:15",
     });
   });
 

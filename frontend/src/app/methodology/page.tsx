@@ -26,7 +26,7 @@ export const metadata: Metadata = staticPageMetadata({
 const PROOF_STEPS: NumberedStep[] = [
   {
     title: "Verify and archive the source",
-    body: "Link the original post first, then each mirror of the same file, each with its post time (UTC) when known, never your own geolocation post. Reverse-image-search the file to rule out recycled footage, then archive each link: Archive beside a link opens the Wayback Machine with the link filled in and takes back its snapshot, or an archive.today (any mirror) or Ghostarchive copy.",
+    body: "Link the original post and each mirror of the same file, each with its post time (UTC) when known, never your own geolocation post. Links sort automatically by posted time, earliest first. Reverse-image-search the file to rule out recycled footage, then archive each link: Archive beside a link opens the Wayback Machine with the link filled in and takes back its snapshot, or an archive.today (any mirror) or Ghostarchive copy.",
   },
   {
     title: "Pin the visual anchors",
