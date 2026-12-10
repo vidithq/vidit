@@ -9,6 +9,7 @@ import { createEvent } from "@/lib/events";
 import { countLabel } from "@/lib/format";
 import { consumeSubmitHandoff } from "@/lib/osaHandoff";
 import {
+  citedMatchDraft,
   draftUrls,
   fetchCitingEventsForDrafts,
   modifiedOwnedSourceIds,
@@ -36,6 +37,10 @@ import {
   useEventWrite,
 } from "@/components/event-form/useEventWrite";
 import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
+import {
+  EventSourceMatchesDialog,
+  useEventSourcesProbe,
+} from "@/components/sources/SourceProbeMatches";
 import { useDraftGeolocatorsByline } from "@/components/event/useGeolocatorsByline";
 import { DuplicateProbe } from "@/components/event-form/fields/DuplicateProbe";
 import { eventHref, submitHref, type SubmitMode } from "@/lib/routes";
@@ -111,11 +116,22 @@ function SubmitForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, stored.ready]);
 
+  const [confirmingProbe, setConfirmingProbe] = useState(false);
   const [citingPrompt, setCitingPrompt] = useState<{
     events: CitingEvent[];
     sourceIdsByEvent: Record<string, string[]>;
   } | null>(null);
   const [citingNote, setCitingNote] = useState("");
+
+  const slotMatches = useEventSourcesProbe({
+    enabled: mode === "single",
+    sources: form.fields.sources,
+    currentUsername: user?.username ?? null,
+  });
+  const hasProbeMatches = mode === "single" && slotMatches.length > 0;
+  if (confirmingProbe && !hasProbeMatches) {
+    setConfirmingProbe(false);
+  }
 
   const checkCiting = async () => {
     if (!user || modifiedOwnedSourceIds(form.fields.sources, [], user.username).length === 0) {
@@ -133,9 +149,17 @@ function SubmitForm() {
 
   // Publishing is public, so the button arms on a first click and writes on the second.
   const publication = useEventWrite(form, {
-    post: async (citing) => {
-      if (!citing && (await checkCiting())) return CITING_PAUSED;
+    post: async (override) => {
+      if (!override?.probeConfirmed && hasProbeMatches) {
+        setConfirmingProbe(true);
+        return CITING_PAUSED;
+      }
+      if (!override?.citing && (await checkCiting())) {
+        setConfirmingProbe(false);
+        return CITING_PAUSED;
+      }
       const base = form.publishInput(geolocators.invitees);
+      const citing = override?.citing;
       const sources = citing
         ? withSourcePublishEventIds(base.sources, citing.pickedEventIds, citing.sourceIdsByEvent)
         : base.sources;
@@ -152,10 +176,18 @@ function SubmitForm() {
     },
     fallback: WRITE_FALLBACK.publish,
     onSuccess: (result) => {
+      setConfirmingProbe(false);
       stored.clear();
       router.push(eventHref(result.id));
     },
-    confirm: PUBLISH_CONFIRM,
+    confirm: hasProbeMatches ? undefined : PUBLISH_CONFIRM,
+    beforeWrite: () => {
+      if (hasProbeMatches) {
+        setConfirmingProbe(true);
+        return false;
+      }
+      return true;
+    },
   });
 
   if (authLoading || !user || !stored.ready) {
@@ -167,7 +199,7 @@ function SubmitForm() {
   const actions = (
     <PublishActions
       disabled={publication.busy}
-      error={publication.error}
+      error={confirmingProbe ? null : publication.error}
       help="action_submit"
       buttons={[publishEventButton(publication, "Publish geolocation")]}
     />
@@ -224,6 +256,27 @@ function SubmitForm() {
             </>
           }
         />
+        {confirmingProbe && hasProbeMatches && (
+          <EventSourceMatchesDialog
+            slotMatches={slotMatches}
+            totalSources={form.fields.sources.length}
+            currentUsername={user.username}
+            busy={publication.busy}
+            error={publication.error}
+            onCiteSlot={(draftKey, detail) => {
+              form.set("sources")((prev) =>
+                prev.map((d) =>
+                  d.key === draftKey ? citedMatchDraft(d, detail, user.username) : d,
+                ),
+              );
+            }}
+            onConfirm={() => publication.commit({ probeConfirmed: true })}
+            onCancel={() => {
+              publication.reset();
+              setConfirmingProbe(false);
+            }}
+          />
+        )}
         {citingPrompt && (
           <PublishCitingEventsDialog
             events={citingPrompt.events}
@@ -238,18 +291,24 @@ function SubmitForm() {
               const active = citingPrompt;
               setCitingPrompt(null);
               publication.commit({
-                pickedEventIds: [],
-                sourceIdsByEvent: active.sourceIdsByEvent,
-                note: "",
+                probeConfirmed: true,
+                citing: {
+                  pickedEventIds: [],
+                  sourceIdsByEvent: active.sourceIdsByEvent,
+                  note: "",
+                },
               });
             }}
             onPublishWithEvents={(pickedEventIds) => {
               const active = citingPrompt;
               setCitingPrompt(null);
               publication.commit({
-                pickedEventIds,
-                sourceIdsByEvent: active.sourceIdsByEvent,
-                note: citingNote,
+                probeConfirmed: true,
+                citing: {
+                  pickedEventIds,
+                  sourceIdsByEvent: active.sourceIdsByEvent,
+                  note: citingNote,
+                },
               });
             }}
           />

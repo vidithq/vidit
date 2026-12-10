@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import Link from "next/link";
 import { Lock, MoveLeft, MoveRight } from "lucide-react";
 
@@ -11,7 +11,6 @@ import {
   type SourceEditorInvalid,
 } from "@/components/sources/SourceEditor";
 import { SourcePickerPopover } from "@/components/sources/SourcePickerPopover";
-import { SourceProbeMatches, useSourceProbe } from "@/components/sources/SourceProbeMatches";
 import { SourcesRow } from "@/components/sources/SourcesRow";
 import { Button } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
@@ -22,7 +21,6 @@ import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useMutation } from "@/hooks/useMutation";
 import type { MissingFieldKey } from "@/lib/eventMeta";
 import {
-  citedMatchDraft,
   currentVersionDraft,
   draftUrls,
   duplicatedDraft,
@@ -49,7 +47,6 @@ import {
   type Source,
   type SourceDraft,
   type SourceFile,
-  type SourceMatch,
   type SourceRole,
   type StandaloneSourceDetail,
   type StandaloneSourceListItem,
@@ -259,12 +256,10 @@ export function SourcesField({
           );
         }
         return (
-          <EditableSourceCard
+          <SourceEditor
             key={draft.key}
             draft={draft}
             index={index}
-            attachedIds={attachedIds}
-            currentUsername={resolvedUsername}
             update={update(draft.key)}
             onPickFile={(file) => void pickFile(draft.key)(file)}
             onImportLink={(post) => void importLink(draft.key)(post)}
@@ -272,7 +267,6 @@ export function SourcesField({
             onCopyProofImage={(url) =>
               proofImages && void copyProofImage(draft.key, proofImages.eventId)(url)
             }
-            onCite={(detail) => swap((d) => citedMatchDraft(d, detail, resolvedUsername))}
             tags={tags}
             setTags={setTags}
             suggestedTags={suggestedTags}
@@ -400,95 +394,6 @@ function moveDraft(drafts: SourceDraft[], key: string, step: Step): SourceDraft[
   const next = [...drafts];
   [next[from], next[to]] = [next[to], next[from]];
   return next;
-}
-
-/** One editable source card in an event form, with live public-source probing and one-click
- *  citation swap. */
-function EditableSourceCard({
-  draft,
-  index,
-  attachedIds,
-  currentUsername,
-  update,
-  onPickFile,
-  onImportLink,
-  proofImages,
-  onCopyProofImage,
-  onCite,
-  tags,
-  setTags,
-  suggestedTags,
-  invalid,
-  actions,
-  wide,
-}: {
-  draft: SourceDraft;
-  index: number;
-  attachedIds: string[];
-  currentUsername: string | null;
-  update: (patch: Partial<SourceDraft>) => void;
-  onPickFile: (file: File) => void;
-  onImportLink: (post: LinkPost) => void;
-  proofImages: string[];
-  onCopyProofImage: (url: string) => void;
-  onCite: (detail: StandaloneSourceDetail) => void;
-  tags: Tag[];
-  setTags: Dispatch<SetStateAction<Tag[]>>;
-  suggestedTags?: Tag[];
-  invalid: SourceEditorInvalid;
-  actions: ReactNode;
-  wide: boolean;
-}) {
-  const excludeIds = useMemo(() => new Set(attachedIds), [attachedIds]);
-  const matches = useSourceProbe({ enabled: true, draft, excludeIds });
-  const [citingId, setCitingId] = useState<string | null>(null);
-  const cite = useMutation(
-    (match: SourceMatch) => {
-      setCitingId(match.id);
-      return getStandaloneSource(match.id);
-    },
-    {
-      fallback: "Failed to load the source.",
-      onSuccess: (detail) => {
-        setCitingId(null);
-        onCite(detail);
-      },
-      onError: () => {
-        setCitingId(null);
-        return undefined;
-      },
-    },
-  );
-
-  const banner =
-    matches.length > 0 ? (
-      <SourceProbeMatches
-        matches={matches}
-        currentUsername={currentUsername}
-        onCite={(match) => void cite.run(match)}
-        citingId={cite.loading ? citingId : null}
-        citeError={cite.error}
-      />
-    ) : undefined;
-
-  return (
-    <SourceEditor
-      draft={draft}
-      index={index}
-      update={update}
-      onPickFile={onPickFile}
-      onImportLink={onImportLink}
-      proofImages={proofImages}
-      onCopyProofImage={onCopyProofImage}
-      tags={tags}
-      setTags={setTags}
-      suggestedTags={suggestedTags}
-      invalid={invalid}
-      actions={actions}
-      wide={wide}
-      banner={banner}
-    />
-  );
 }
 
 /** An editor's move control: a ghost icon button that swaps the source with its neighbour. */

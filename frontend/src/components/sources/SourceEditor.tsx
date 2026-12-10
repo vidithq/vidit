@@ -143,7 +143,6 @@ export function SourceEditor({
   variant = "event",
   name = sourceName(index),
   hideTitleField = false,
-  banner,
   extra,
 }: {
   draft: SourceDraft;
@@ -168,8 +167,6 @@ export function SourceEditor({
   name?: string;
   /** Omits the header title input (e.g. when `PageShell`'s `titleField` edits the title). */
   hideTitleField?: boolean;
-  /** Optional non-blocking notice rendered above the fields inside the card (e.g. probe matches). */
-  banner?: ReactNode;
   /** What a site source adds after its links: the note. */
   extra?: ReactNode;
 }) {
@@ -554,7 +551,6 @@ export function SourceEditor({
       {(titleInput || headerActions) && (
         <SourceHeader titleField={titleInput} actions={headerActions} />
       )}
-      {banner}
       {/* A wide site source sets the file left of the required capture time (3:2, `DetailCard
           leadBeside`) once the card is 42rem wide, with links and note spanning both columns
           below; event and standalone sources stack the file, the top fields row, and the rest

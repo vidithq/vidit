@@ -17,6 +17,10 @@ import {
 import { VersionNotePanel } from "@/components/records/VersionNotePanel";
 import { PublishCitingEventsDialog } from "@/components/sources/PublishCitingEventsDialog";
 import {
+  EventSourceMatchesDialog,
+  useEventSourcesProbe,
+} from "@/components/sources/SourceProbeMatches";
+import {
   CITING_ASK_NOTE,
   CITING_PAUSED,
   WRITE_FALLBACK,
@@ -44,6 +48,7 @@ import { countLabel } from "@/lib/format";
 import { sourceHref } from "@/lib/routes";
 import { nothingChangedMessage } from "@/lib/versions";
 import {
+  citedMatchDraft,
   fetchCitingEventsForDrafts,
   isForeignSource,
   modifiedOwnedSourceIds,
@@ -118,6 +123,7 @@ export function EventEditForm({
   // Edit only: a publish files version 0, which keeps no note of its own.
   const [editNote, setEditNote] = useState("");
   const [closing, setClosing] = useState(false);
+  const [confirmingProbe, setConfirmingProbe] = useState(false);
   const [confirmingDraftSources, setConfirmingDraftSources] = useState(false);
   const [lastGeoId, setLastGeoId] = useState(geo.id);
   const [citingPrompt, setCitingPrompt] = useState<{
@@ -134,6 +140,16 @@ export function EventEditForm({
   const versionChanged = editingPublished && hasVersionChanges(geo, versionState());
   const linksOnly = editingPublished && !versionChanged && form.siteLinks.changed;
   const ownerUsername = currentUsername ?? geo.owner.username;
+  const slotMatches = useEventSourcesProbe({
+    enabled: true,
+    sources: form.fields.sources,
+    currentUsername: ownerUsername,
+    scopeKey: geo.id,
+  });
+  const hasProbeMatches = (!editingPublished || versionChanged) && slotMatches.length > 0;
+  if (confirmingProbe && !hasProbeMatches) {
+    setConfirmingProbe(false);
+  }
   const draftSourcesToPublish = useMemo(() => {
     if (editingPublished) return [];
     const seen = new Set<string>();
@@ -201,23 +217,35 @@ export function EventEditForm({
   // idempotent and a retry after a refused version rewrites them; a publish writes them once the
   // row is published, and a refused link never holds it.
   const submit = useEventWrite(form, {
-    post: async (citing) => {
-      if (!citing && needsCitingCheck && (!editingPublished || versionChanged)) {
-        if (await checkCiting()) return CITING_PAUSED;
-        if (editingPublished) {
+    post: async (override) => {
+      if (!override?.probeConfirmed && hasProbeMatches) {
+        setConfirmingProbe(true);
+        return CITING_PAUSED;
+      }
+      if (!override?.citing && needsCitingCheck && (!editingPublished || versionChanged)) {
+        if (await checkCiting()) {
+          setConfirmingProbe(false);
+          return CITING_PAUSED;
+        }
+        if (editingPublished && !override?.probeConfirmed) {
           setCheckedSources(form.fields.sources);
           return CITING_ASK_NOTE;
         }
       }
-      if (!citing && !editingPublished && draftSourcesToPublish.length > 0) {
+      if (
+        !override?.draftConfirmed &&
+        !override?.citing &&
+        !editingPublished &&
+        draftSourcesToPublish.length > 0
+      ) {
         setConfirmingDraftSources(true);
         return CITING_PAUSED;
       }
       if (editingPublished) {
         await form.siteLinks.save(geo.id);
-        return versionChanged ? save(citing) : null;
+        return versionChanged ? save(override?.citing) : null;
       }
-      const published = await save(citing);
+      const published = await save(override?.citing);
       await form.siteLinks.save(geo.id).catch(() => undefined);
       return published;
     },
@@ -230,6 +258,7 @@ export function EventEditForm({
         ? err.message || nothingChangedMessage(geo.version_no)
         : undefined,
     onSuccess: () => {
+      setConfirmingProbe(false);
       setConfirmingDraftSources(false);
       if (!editingPublished) {
         // The badge counts `draft` rows, which a publish removes.
@@ -237,19 +266,34 @@ export function EventEditForm({
       }
       finish();
     },
-    confirm: editingPublished || draftSourcesToPublish.length > 0 ? undefined : PUBLISH_CONFIRM,
-    ask: versionChanged && !needsCitingCheck,
+    confirm:
+      editingPublished || draftSourcesToPublish.length > 0 || hasProbeMatches
+        ? undefined
+        : PUBLISH_CONFIRM,
+    ask: versionChanged && !needsCitingCheck && !hasProbeMatches,
     // The server refuses the same edit with the same words.
     extraCheck: () =>
       editingPublished && !versionChanged && !form.siteLinks.changed
         ? nothingChangedMessage(geo.version_no)
         : null,
+    beforeWrite: () => {
+      if (hasProbeMatches) {
+        setConfirmingProbe(true);
+        return false;
+      }
+      if (!needsCitingCheck && !editingPublished && draftSourcesToPublish.length > 0) {
+        setConfirmingDraftSources(true);
+        return false;
+      }
+      return true;
+    },
   });
 
   if (geo.id !== lastGeoId) {
     setLastGeoId(geo.id);
     setEditNote("");
     setClosing(false);
+    setConfirmingProbe(false);
     setConfirmingDraftSources(false);
     setCitingPrompt(null);
     setCheckedSources(null);
@@ -265,7 +309,7 @@ export function EventEditForm({
   const actions = (
     <PublishActions
       disabled={submit.busy}
-      error={confirmingDraftSources ? null : submit.error}
+      error={confirmingDraftSources || confirmingProbe ? null : submit.error}
       help={editingPublished ? undefined : "action_publish"}
       buttons={[
         editingPublished
@@ -365,6 +409,31 @@ export function EventEditForm({
         onSubmit={submit.action.attempt}
         fields={{ row: geo }}
       />
+      {confirmingProbe && hasProbeMatches && (
+        <EventSourceMatchesDialog
+          slotMatches={slotMatches}
+          totalSources={form.fields.sources.length}
+          currentUsername={ownerUsername}
+          busy={submit.busy}
+          error={submit.error}
+          onCiteSlot={(draftKey, detail) => {
+            form.set("sources")((prev) =>
+              prev.map((d) =>
+                d.key === draftKey ? citedMatchDraft(d, detail, ownerUsername) : d,
+              ),
+            );
+          }}
+          onConfirm={() => submit.commit({ probeConfirmed: true, draftConfirmed: true })}
+          onCancel={() => {
+            submit.reset();
+            setConfirmingProbe(false);
+          }}
+        >
+          {!editingPublished && draftSourcesList && (
+            <div className="border-t border-neutral-800 pt-3">{draftSourcesList}</div>
+          )}
+        </EventSourceMatchesDialog>
+      )}
       {confirmingDraftSources && draftSourcesList && (
         <ConfirmDialog
           title="Publish geolocation?"
@@ -373,9 +442,7 @@ export function EventEditForm({
           busyLabel={PUBLISHING_LABEL}
           busy={submit.busy}
           error={submit.error}
-          onConfirm={() =>
-            submit.commit({ pickedEventIds: [], sourceIdsByEvent: {}, note: "" })
-          }
+          onConfirm={() => submit.commit({ probeConfirmed: true, draftConfirmed: true })}
           onCancel={() => {
             submit.reset();
             setConfirmingDraftSources(false);
@@ -399,18 +466,26 @@ export function EventEditForm({
             const active = citingPrompt;
             setCitingPrompt(null);
             submit.commit({
-              pickedEventIds: [],
-              sourceIdsByEvent: active.sourceIdsByEvent,
-              note: editingPublished ? editNote : "",
+              probeConfirmed: true,
+              draftConfirmed: true,
+              citing: {
+                pickedEventIds: [],
+                sourceIdsByEvent: active.sourceIdsByEvent,
+                note: editingPublished ? editNote : "",
+              },
             });
           }}
           onPublishWithEvents={(pickedEventIds) => {
             const active = citingPrompt;
             setCitingPrompt(null);
             submit.commit({
-              pickedEventIds,
-              sourceIdsByEvent: active.sourceIdsByEvent,
-              note: editNote,
+              probeConfirmed: true,
+              draftConfirmed: true,
+              citing: {
+                pickedEventIds,
+                sourceIdsByEvent: active.sourceIdsByEvent,
+                note: editNote,
+              },
             });
           }}
         >
