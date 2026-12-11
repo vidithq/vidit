@@ -98,7 +98,7 @@ Configure reverse-proxy trust to match your topology:
 Configure your S3-compatible bucket and media delivery host to meet these requirements before starting the backend:
 
 1. Enable bucket versioning and Object Lock to protect archived evidence against accidental deletion.
-2. Serve bucket objects over HTTPS from a dedicated media hostname (CDN or bucket endpoint). Pass that bare hostname as `MEDIA_PUBLIC_HOST` to the backend and as `NEXT_PUBLIC_MEDIA_HOST` when building the frontend image.
+2. Serve bucket objects over HTTPS from a dedicated media hostname (CDN or bucket endpoint). Pass that bare hostname as `MEDIA_PUBLIC_HOST` to the backend and as `NEXT_PUBLIC_MEDIA_HOST` in the frontend runtime environment.
 3. Configure bucket CORS to allow `GET`, `HEAD`, and browser presigned `POST` requests from `FRONTEND_URL`, allowing the `Content-Type` request header and exposing the `ETag` response header.
 4. Add lifecycle rules that abort incomplete multipart uploads after 7 days bucket-wide and expire current objects and noncurrent versions under `archive-imports/` after 7 days. To keep temporary staging objects out of an Object-Locked media bucket, set `S3_STAGING_BUCKET` to a separate bucket with the 7-day `archive-imports/` expiry rule.
 5. Issue credentials scoped to object permissions across five prefixes: `uploads/`, `proof/`, `archive-imports/`, `detected/`, and `avatars/`. For example, attach an IAM or bucket policy restricted to those five prefixes in the target bucket.
@@ -108,10 +108,10 @@ Configure your S3-compatible bucket and media delivery host to meet these requir
 
 To move an existing instance from one media host to another without breaking stored proof images, thumbnails, or share cards:
 
-1. Set `MEDIA_LEGACY_HOSTS` on the backend to the previous bare hostname and rebuild the frontend with `NEXT_PUBLIC_MEDIA_HOST` set to the new bare hostname and `NEXT_PUBLIC_LEGACY_MEDIA_HOST` set to the previous bare hostname.
+1. Set `MEDIA_LEGACY_HOSTS` on the backend to the previous bare hostname and restart the frontend with `NEXT_PUBLIC_MEDIA_HOST` set to the new bare hostname and `NEXT_PUBLIC_LEGACY_MEDIA_HOST` set to the previous bare hostname.
 2. Deploy the rebuilt frontend so `next/image`, proof image sanitization (`frontend/src/lib/proofHtml.ts`), and share-card image fetches (`frontend/src/app/_og/data.ts`) accept both hosts.
 3. Switch the backend to the new storage host (`MEDIA_PUBLIC_HOST`, plus `S3_ENDPOINT_URL` if moving S3 providers) and backfill stored media URLs.
-4. Remove `MEDIA_LEGACY_HOSTS` from the backend, remove `NEXT_PUBLIC_LEGACY_MEDIA_HOST` from the frontend build, and rebuild the frontend once no stored records reference the previous host.
+4. Remove `MEDIA_LEGACY_HOSTS` from the backend, remove `NEXT_PUBLIC_LEGACY_MEDIA_HOST` from the frontend environment, and restart the frontend once no stored records reference the previous host.
 
 ## Environment variables by role
 
@@ -206,17 +206,22 @@ Both roles read only the [shared backend startup variables](#shared-backend-star
 - `migrate` runs `alembic upgrade head` and exits. Run it once before rolling out a release that adds migrations.
 - `sync-conflicts` waits for Alembic head via `wait_for_schema_head`, runs one ongoing-conflicts sync pass ([`conflicts.md`](conflicts.md)), and exits. Run it once daily from your scheduler.
 
-### `frontend` build arguments and runtime
+### `frontend` runtime and build arguments
 
-[`frontend/Dockerfile`](../frontend/Dockerfile) embeds `NEXT_PUBLIC_*` values at image build time. Pass them as Docker `--build-arg` values when building the frontend image.
+Prebuilt container images are published on GitHub Container Registry for every tagged release:
+
+- `ghcr.io/vidithq/vidit-backend:<tag>`
+- `ghcr.io/vidithq/vidit-frontend:<tag>`
+
+The frontend reads instance configuration from its runtime environment and injects it into the rendered HTML on each request, so one container image works for any deployment. Only `NEXT_PUBLIC_BUILD_VERSION` is passed at image build time.
 
 | Variable | Stage | Required | Default | Description |
 |---|---|---|---|---|
-| `NEXT_PUBLIC_API_URL` | Build | Yes | None (build fails if unset) | Public API base URL including `/api/v1` (must match backend `API_URL`). |
-| `NEXT_PUBLIC_MEDIA_HOST` | Build | Yes (production) | Empty | Bare public media hostname (no scheme or path) matching backend `MEDIA_PUBLIC_HOST` or bucket endpoint. Pins `next/image`, proof rendering, and share-card image fetches. |
-| `NEXT_PUBLIC_LEGACY_MEDIA_HOST` | Build | No | Empty | Optional second bare media hostname accepted alongside `NEXT_PUBLIC_MEDIA_HOST` during a media host migration. |
-| `NEXT_PUBLIC_DEMO_VIDEO_URL` | Build | No | Empty | Landing-page demo video URL (embed URL or direct video file). When unset, the landing page shows a static placeholder. |
-| `NEXT_PUBLIC_LEGAL_HOSTS` | Build | No | Empty | Optional JSON array of hosting providers displayed on `/legal` (`[{ name, role, address, site? }]`). When unset or invalid JSON, `/legal` displays a generic operator-configured notice. Valid `http` or `https` `site` URLs open in one click via `OutboundLink`. |
+| `NEXT_PUBLIC_API_URL` | Runtime | Yes | None | Public API base URL including `/api/v1` (must match backend `API_URL`). |
+| `NEXT_PUBLIC_MEDIA_HOST` | Runtime | Yes (production) | Empty | Bare public media hostname (no scheme or path) matching backend `MEDIA_PUBLIC_HOST` or bucket endpoint. Pins proof rendering and share-card image fetches. |
+| `NEXT_PUBLIC_LEGACY_MEDIA_HOST` | Runtime | No | Empty | Optional second bare media hostname accepted alongside `NEXT_PUBLIC_MEDIA_HOST` during a media host migration. |
+| `NEXT_PUBLIC_DEMO_VIDEO_URL` | Runtime | No | Empty | Landing-page demo video URL (embed URL or direct video file). When unset, the landing page shows a static placeholder. |
+| `NEXT_PUBLIC_LEGAL_HOSTS` | Runtime | No | Empty | Optional JSON array of hosting providers displayed on `/legal` (`[{ name, role, address, site? }]`). When unset or invalid JSON, `/legal` displays a generic operator-configured notice. Valid `http` or `https` `site` URLs open in one click via `OutboundLink`. |
 | `NEXT_PUBLIC_BUILD_VERSION` | Build | No | `git describe` or `dev` | Version string shown in the application version badge. |
 | `PORT` | Runtime | No | `3000` | Listen port for the standalone Node.js server (`server.js`). |
 | `HOSTNAME` | Runtime | No | `0.0.0.0` | Bind address for the standalone Node.js server. |

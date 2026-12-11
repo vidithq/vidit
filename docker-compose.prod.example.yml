@@ -126,17 +126,18 @@ services:
         condition: service_healthy
 
   frontend:
-    image: ${VIDIT_FRONTEND_IMAGE:-vidit-frontend:local}
+    image: ${VIDIT_FRONTEND_IMAGE:-ghcr.io/vidithq/vidit-frontend:latest}
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
-        NEXT_PUBLIC_MEDIA_HOST: ${NEXT_PUBLIC_MEDIA_HOST:-}
-        NEXT_PUBLIC_LEGACY_MEDIA_HOST: ${NEXT_PUBLIC_LEGACY_MEDIA_HOST:-}
-        NEXT_PUBLIC_DEMO_VIDEO_URL: ${NEXT_PUBLIC_DEMO_VIDEO_URL:-}
-        NEXT_PUBLIC_LEGAL_HOSTS: ${NEXT_PUBLIC_LEGAL_HOSTS:-}
         NEXT_PUBLIC_BUILD_VERSION: ${NEXT_PUBLIC_BUILD_VERSION:-}
     restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL is required}
+      NEXT_PUBLIC_MEDIA_HOST: ${NEXT_PUBLIC_MEDIA_HOST:-}
+      NEXT_PUBLIC_LEGACY_MEDIA_HOST: ${NEXT_PUBLIC_LEGACY_MEDIA_HOST:-}
+      NEXT_PUBLIC_DEMO_VIDEO_URL: ${NEXT_PUBLIC_DEMO_VIDEO_URL:-}
+      NEXT_PUBLIC_LEGAL_HOSTS: ${NEXT_PUBLIC_LEGAL_HOSTS:-}
     depends_on:
       backend:
         condition: service_healthy

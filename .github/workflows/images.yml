@@ -1,0 +1,107 @@
+name: images
+
+# Builds and publishes generic backend and frontend container images to
+# GitHub Container Registry (GHCR) on tagged releases and manual dispatches.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional image tag override (defaults to git describe)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish GHCR images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Resolve image tags
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="sha-${GITHUB_SHA::7}"
+          fi
+          if ! [[ "${TAG}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Error: invalid image tag '${TAG}'." >&2
+            exit 1
+          fi
+          BUILD_VERSION="$(git describe --tags --always --dirty)"
+          BACKEND_TAGS="ghcr.io/vidithq/vidit-backend:${TAG}"
+          FRONTEND_TAGS="ghcr.io/vidithq/vidit-frontend:${TAG}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]] && [[ "${TAG}" != *-* ]]; then
+            BACKEND_TAGS="${BACKEND_TAGS},ghcr.io/vidithq/vidit-backend:latest"
+            FRONTEND_TAGS="${FRONTEND_TAGS},ghcr.io/vidithq/vidit-frontend:latest"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "build_version=${BUILD_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "backend_tags=${BACKEND_TAGS}" >> "$GITHUB_OUTPUT"
+          echo "frontend_tags=${FRONTEND_TAGS}" >> "$GITHUB_OUTPUT"
+          echo "Resolved tag=${TAG}, build_version=${BUILD_VERSION}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push vidit-backend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          file: backend/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.backend_tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/vidithq/vidit
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.build_version }}
+          cache-from: type=gha,scope=ghcr-vidit-backend
+          cache-to: type=gha,mode=max,scope=ghcr-vidit-backend
+
+      - name: Build and push vidit-frontend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.frontend_tags }}
+          build-args: |
+            NEXT_PUBLIC_BUILD_VERSION=${{ steps.meta.outputs.build_version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/vidithq/vidit
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.build_version }}
+          cache-from: type=gha,scope=ghcr-vidit-frontend
+          cache-to: type=gha,mode=max,scope=ghcr-vidit-frontend

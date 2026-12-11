@@ -37,39 +37,6 @@ const buildVersion = resolveBuildVersion();
 // maplibre-gl.
 copyMaplibreWorker();
 
-/**
- * True when the backend this build talks to is local, i.e. when the
- * `localhost:8000` remotePattern below is the live media host. Next loads the
- * `.env*` files before evaluating this config, so NEXT_PUBLIC_API_URL is
- * already set here.
- */
-function apiIsLocal() {
-  try {
-    const host = new URL(process.env.NEXT_PUBLIC_API_URL ?? "").hostname;
-    return host === "localhost" || host === "127.0.0.1";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Hostnames a deployment serves media from, read the same way as
- * NEXT_PUBLIC_API_URL above (Next loads the `.env*` files before evaluating
- * this config). Bare hostnames, no scheme or path: they feed the
- * `remotePatterns` entries below. Set NEXT_PUBLIC_MEDIA_HOST to the primary
- * CDN or object-storage host, and optionally set NEXT_PUBLIC_LEGACY_MEDIA_HOST
- * during a migration between media hosts so existing and new URLs both work.
- * When both are unset, `next/image` allows only the local dev media host
- * (`localhost:8000`).
- */
-const mediaHosts = [
-  ...new Set(
-    [process.env.NEXT_PUBLIC_MEDIA_HOST, process.env.NEXT_PUBLIC_LEGACY_MEDIA_HOST]
-      .map((host) => host?.trim().toLowerCase())
-      .filter(Boolean),
-  ),
-];
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
@@ -108,28 +75,12 @@ const nextConfig = {
       },
     ];
   },
-  // Tightly-scoped allowlist for `next/image`. Only the hosts we actually
-  // serve media from belong here — third-party hosts (picsum, unpkg, user
-  // avatar URLs from arbitrary domains, etc.) must stay outside the
-  // optimizer and render as plain `<img>` instead.
-  //
-  // Deployed media lives behind the hosts listed in `mediaHosts` (see above),
-  // when set. Local dev media is served by the FastAPI
-  // backend's `/local-storage/...` route (see
-  // `backend/app/services/storage.py::LocalStorage`).
+  // Serve backend-generated image derivatives (`_thumb.jpg`, `_hero.jpg`)
+  // directly from the configured media host or CDN. Disabling the Next.js
+  // image proxy removes build-time host baking and avoids an SSRF proxy
+  // surface in the frontend container.
   images: {
-    remotePatterns: [
-      ...mediaHosts.map((hostname) => ({ protocol: "https", hostname })),
-      { protocol: "http", hostname: "localhost", port: "8000" },
-    ],
-    // Next 16's optimizer resolves each upstream host and refuses to fetch when
-    // it lands on a private / loopback IP (an SSRF guard), which returns 400 for
-    // the `localhost:8000` dev-media host above even though it matches a
-    // remotePattern. Re-allow local IPs exactly when the backend is local
-    // (keyed off the API host, not NODE_ENV, so a local `next start` still gets
-    // its images); against a deployed backend media is the public CDN host
-    // and the guard stays on where it matters.
-    dangerouslyAllowLocalIP: apiIsLocal(),
+    unoptimized: true,
   },
   // Security response headers, applied to every route (the authenticated
   // /submit, /settings, /admin pages included). Defense-in-depth: these don't

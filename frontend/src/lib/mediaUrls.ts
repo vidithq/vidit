@@ -1,4 +1,5 @@
 import type { Media } from "@/types";
+import { getRuntimeConfig } from "./runtimeConfig";
 
 /**
  * Resolve display-derivative URLs from a Media row's original `storage_url`.
@@ -78,13 +79,12 @@ export function displayUrlsFor(media: DisplayMedia): MediaUrlBundle {
 }
 
 /** Configured bare media hostnames (lowercase, deduplicated) allowlisted by
- *  `NEXT_PUBLIC_MEDIA_HOST` and optional `NEXT_PUBLIC_LEGACY_MEDIA_HOST`.
- *  Uses static `process.env.NEXT_PUBLIC_*` reads so Next.js inlines them into
- *  client and server bundles at build time. */
+ *  `NEXT_PUBLIC_MEDIA_HOST` and optional `NEXT_PUBLIC_LEGACY_MEDIA_HOST`. */
 export function allowedMediaHosts(): string[] {
   const hosts = new Set<string>();
-  const primary = process.env.NEXT_PUBLIC_MEDIA_HOST?.trim().toLowerCase();
-  const legacy = process.env.NEXT_PUBLIC_LEGACY_MEDIA_HOST?.trim().toLowerCase();
+  const config = getRuntimeConfig();
+  const primary = config.mediaHost.toLowerCase();
+  const legacy = config.legacyMediaHost.toLowerCase();
   if (primary) hosts.add(primary);
   if (legacy) hosts.add(legacy);
   return [...hosts];

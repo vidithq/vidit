@@ -5,6 +5,9 @@ import { Providers } from "./providers";
 import Sidebar from "@/components/Sidebar";
 import BetaBanner from "@/components/BetaBanner";
 import SessionEndedNotice from "@/components/SessionEndedNotice";
+import { readServerRuntimeConfig, serializeRuntimeConfig } from "@/lib/runtimeConfig";
+
+export const dynamic = "force-dynamic";
 
 const montserrat = Montserrat({
   subsets: ["latin", "cyrillic"],
@@ -40,10 +43,13 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const runtimeConfigScript = `window.__VIDIT_CONFIG__=${serializeRuntimeConfig(readServerRuntimeConfig())};`;
   return (
     // The inline script below sets `data-palette` and `data-theme` before hydration; suppress the attribute-mismatch warning on this element.
     <html lang="en" suppressHydrationWarning>
       <head>
+        {/* Injects server runtime configuration before hydration so one container image serves any instance. */}
+        <script dangerouslySetInnerHTML={{ __html: runtimeConfigScript }} />
         {/* Applies the saved palette and theme before first paint to avoid a flash; sets only attributes, so a bad stored value is inert. */}
         <script
           dangerouslySetInnerHTML={{
