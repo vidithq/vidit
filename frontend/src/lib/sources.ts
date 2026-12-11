@@ -801,6 +801,8 @@ export async function uploadProofImage(file: File): Promise<Upload[]> {
 
 const X_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.x_host, "i");
 const X_STATUS_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.x_status_path, "i");
+const BLUESKY_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.bluesky_host, "i");
+const BLUESKY_POST_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.bluesky_post_path);
 const TELEGRAM_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.telegram_host, "i");
 const TELEGRAM_POST_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.telegram_post_path);
 const TIKTOK_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.tiktok_host, "i");
@@ -823,6 +825,7 @@ export function isImportableLink(url: string): boolean {
   if (X_HOST_RE.test(host)) return X_STATUS_PATH_RE.test(path);
   const plain = !parsed.username && !parsed.password && !parsed.port;
   if (!plain) return false;
+  if (BLUESKY_HOST_RE.test(host)) return BLUESKY_POST_PATH_RE.test(path);
   if (TELEGRAM_HOST_RE.test(host)) return TELEGRAM_POST_PATH_RE.test(path);
   if (TIKTOK_SHORT_HOST_RE.test(host)) return TIKTOK_SHORT_PATH_RE.test(path);
   if (TIKTOK_HOST_RE.test(host)) return TIKTOK_POST_PATH_RE.test(path) || TIKTOK_T_PATH_RE.test(path);

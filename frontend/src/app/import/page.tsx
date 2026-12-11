@@ -232,7 +232,7 @@ export default function ImportGuidePage() {
           <Link href="/submit" className={TEXT_LINK}>
             Submit
           </Link>
-          , pick <span className="text-neutral-100">From an X post</span> and
+          , pick <span className="text-neutral-100">From a social post</span> and
           paste the link to one of your own posts. The draft is created
           while you wait; the review opens on it when nothing needs your
           attention, otherwise the page tells you what does. For a third

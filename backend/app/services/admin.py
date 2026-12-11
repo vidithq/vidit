@@ -11,8 +11,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.cache import points_cache
+from app.database import integrity_error_constraint
 from app.errors import EventNotFoundError
 from app.models.audit_log import (
+    ACTION_BLUESKY_HANDLE_CLEARED,
+    ACTION_BLUESKY_HANDLE_LINKED,
     ACTION_DRAFT_EVENTS_PURGED,
     ACTION_EVENT_HARD_DELETED,
     ACTION_EVENT_SOFT_DELETED,
@@ -45,6 +48,7 @@ from app.schemas.admin import (
 )
 from app.services import api_tokens, geolocator_credit
 from app.services.audit import log_admin_event
+from app.services.bluesky_api import resolve_handle_best_effort
 from app.services.events.sources import cited_head_ids, delete_orphan_sources, hand_over_citations
 from app.services.evidence_intake import (
     StoredObject,
@@ -58,7 +62,14 @@ from app.services.sites.reads import owned_site_objects
 from app.services.sources import delete_heads
 from app.services.storage import avatar_key_of, sweep_keys
 from app.services.uploads import upload_object
-from app.services.users import UserNotFoundError, XHandleConflictError, assert_x_handle_free
+from app.services.users import (
+    BlueskyHandleConflictError,
+    UserNotFoundError,
+    XHandleConflictError,
+    assert_bluesky_did_free,
+    assert_bluesky_handle_free,
+    assert_x_handle_free,
+)
 
 _EVENT_CLEANUP_LOADS = (
     selectinload(Event.media),
@@ -152,6 +163,45 @@ def update_user(
         user.x_handle = x_handle
         log_admin_event(db, actor_id=actor_id, action=action, target=target)
 
+    if "bluesky_handle" in body.model_fields_set or "bluesky_did" in body.model_fields_set:
+        bsky_handle = (
+            body.bluesky_handle
+            if "bluesky_handle" in body.model_fields_set
+            else user.bluesky_handle
+        )
+        if bsky_handle is None:
+            user.bluesky_handle = None
+            user.bluesky_did = None
+            log_admin_event(
+                db,
+                actor_id=actor_id,
+                action=ACTION_BLUESKY_HANDLE_CLEARED,
+                target={"user_id": str(user.id)},
+            )
+        else:
+            assert_bluesky_handle_free(db, bsky_handle, exclude_user_id=user_id)
+            bsky_did = (
+                body.bluesky_did
+                if "bluesky_did" in body.model_fields_set
+                else resolve_handle_best_effort(bsky_handle)
+            )
+            if bsky_did is not None:
+                assert_bluesky_did_free(db, bsky_did, exclude_user_id=user_id)
+            user.bluesky_handle = bsky_handle
+            user.bluesky_did = bsky_did
+            bsky_target: dict[str, object] = {
+                "user_id": str(user.id),
+                "bluesky_handle": bsky_handle,
+            }
+            if bsky_did is not None:
+                bsky_target["bluesky_did"] = bsky_did
+            log_admin_event(
+                db,
+                actor_id=actor_id,
+                action=ACTION_BLUESKY_HANDLE_LINKED,
+                target=bsky_target,
+            )
+
     enabled = body.invite_minting
     if enabled is not None and user.is_invite_minting_enabled != enabled:
         user.is_invite_minting_enabled = enabled
@@ -166,6 +216,13 @@ def update_user(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
+        constraint = integrity_error_constraint(
+            exc, ("users_bluesky_handle_key", "users_bluesky_did_key", "users_x_handle_key")
+        )
+        if constraint in ("users_bluesky_handle_key", "users_bluesky_did_key"):
+            raise BlueskyHandleConflictError(
+                "Bluesky account already linked to another user"
+            ) from exc
         raise XHandleConflictError("X handle already linked to another user") from exc
     db.refresh(user)
     return user
@@ -288,6 +345,10 @@ def soft_delete_user(
     api_tokens.revoke_all(db, user_id=user.id)
     freed_x_handle = user.x_handle
     user.x_handle = None
+    freed_bluesky_handle = user.bluesky_handle
+    freed_bluesky_did = user.bluesky_did
+    user.bluesky_handle = None
+    user.bluesky_did = None
 
     cascaded_events = (
         db.query(Event)
@@ -308,6 +369,8 @@ def soft_delete_user(
             "cascaded_events": cascaded_events,
             "transferred_events": len(handed_over),
             "freed_x_handle": freed_x_handle,
+            "freed_bluesky_handle": freed_bluesky_handle,
+            "freed_bluesky_did": freed_bluesky_did,
         },
     )
     db.commit()

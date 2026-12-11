@@ -59,7 +59,9 @@ function renderPanel() {
 }
 
 function paste() {
-  fireEvent.change(screen.getByPlaceholderText("https://x.com/handle/status/…"), {
+  fireEvent.change(screen.getByPlaceholderText(
+    "https://x.com/handle/status/… or https://bsky.app/profile/handle/post/…"
+  ), {
     target: { value: POST_URL },
   });
   fireEvent.click(screen.getByRole("button", { name: "Create the draft" }));
@@ -80,7 +82,9 @@ describe("ImportPostPanel", () => {
     );
     expect(create.closest("form")).toBeNull();
     expect(create).toBeDisabled();
-    fireEvent.change(screen.getByPlaceholderText("https://x.com/handle/status/…"), {
+    fireEvent.change(screen.getByPlaceholderText(
+    "https://x.com/handle/status/… or https://bsky.app/profile/handle/post/…"
+  ), {
       target: { value: POST_URL },
     });
     expect(create).toBeEnabled();
@@ -90,7 +94,9 @@ describe("ImportPostPanel", () => {
     vi.mocked(importFromPost).mockResolvedValue(outcome({ created: ["d1"] }));
     renderPanel();
 
-    const field = screen.getByPlaceholderText("https://x.com/handle/status/…");
+    const field = screen.getByPlaceholderText(
+    "https://x.com/handle/status/… or https://bsky.app/profile/handle/post/…"
+  );
     fireEvent.change(field, { target: { value: POST_URL } });
     fireEvent.submit(field.closest("form")!);
 

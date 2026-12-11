@@ -103,7 +103,7 @@ describe("useProfileEdit", () => {
     });
     expect(updateMyProfile).toHaveBeenCalledWith({
       bio: "new bio",
-      external_links: { x: "@new", discord: null, website: null, github: null },
+      external_links: { x: "@new", bluesky: null, discord: null, website: null, github: null },
     });
     // Untouched picture: neither avatar call fires.
     expect(uploadMyAvatar).not.toHaveBeenCalled();

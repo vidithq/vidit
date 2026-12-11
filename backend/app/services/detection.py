@@ -26,6 +26,7 @@ from app.cache import points_cache
 from app.errors import CodedError
 from app.models.case import CaseSource
 from app.models.event import (
+    ORIGIN_BLUESKY_BOT,
     ORIGIN_X_ARCHIVE,
     ORIGIN_X_BOT,
     STATUS_DRAFT,
@@ -75,10 +76,13 @@ from app.services.tweet_ingest import (
     Detection,
     ParsedMedia,
     Resolution,
+    acquire_from_bluesky_post,
     acquire_from_post,
     archive_media_fetcher,
     chase_thread,
     fetch_cdn_media,
+    is_bluesky_post_url,
+    read_pasted_bluesky_post,
     read_pasted_post,
     read_tweets,
     resolve_threads,
@@ -156,7 +160,11 @@ def _row_disposition(row: Event) -> Verdict:
 
 
 def _match_legs(
-    *, tweet_id: int | None, thread_tweet_ids: Sequence[int], source_url: str | None
+    *,
+    tweet_id: int | None,
+    thread_tweet_ids: Sequence[int],
+    thread_post_uris: Sequence[str] = (),
+    source_url: str | None,
 ) -> list[ColumnElement[bool]]:
     """The OR legs a row is recognised by (provenance, then source).
 
@@ -174,6 +182,14 @@ def _match_legs(
             Event.id.in_(
                 select(EventDetection.event_id).where(
                     EventDetection.thread_post_ids.overlap(list(thread_tweet_ids))
+                )
+            )
+        )
+    if thread_post_uris:
+        legs.append(
+            Event.id.in_(
+                select(EventDetection.event_id).where(
+                    EventDetection.thread_post_uris.overlap(list(thread_post_uris))
                 )
             )
         )
@@ -199,6 +215,7 @@ def _disposition(db: Session, owner: User, detection: Detection) -> tuple[Verdic
     legs = _match_legs(
         tweet_id=detection.detected_from_post_id,
         thread_tweet_ids=detection.thread_tweet_ids,
+        thread_post_uris=detection.thread_post_uris,
         source_url=detection.source_url,
     )
     if not legs:
@@ -334,6 +351,7 @@ def _sibling_proof(db: Session, owner_id: uuid.UUID, work: Detection) -> dict[st
     legs = _match_legs(
         tweet_id=work.detected_from_post_id,
         thread_tweet_ids=work.thread_tweet_ids,
+        thread_post_uris=work.thread_post_uris,
         source_url=None,
     )
     if not legs:
@@ -542,6 +560,7 @@ def _provenance(work: Detection, origin: EventOrigin) -> ImportProvenance:
         tweet_id=work.detected_from_post_id,
         url=work.detected_from_url,
         thread_tweet_ids=list(work.thread_tweet_ids),
+        thread_post_uris=list(work.thread_post_uris),
         origin=origin,
         post_at=work.detected_post_at,
     )
@@ -1060,11 +1079,89 @@ def linked_owner(db: Session, handle: str) -> User | None:
     )
 
 
+def linked_bluesky_owner(
+    db: Session, *, did: str | None = None, handle: str | None = None
+) -> User | None:
+    """The live Vidit account linked to Bluesky ``did`` or ``handle``, or ``None``.
+
+    Matches on immutable ``bluesky_did`` first, falling back to lowercase ``bluesky_handle``
+    when the DID was not yet stored. When matched by handle with a known DID, opportunistically
+    backfills ``bluesky_did`` if unclaimed.
+    """
+    if did:
+        by_did = (
+            db.query(User)
+            .filter(
+                User.bluesky_did == did,
+                User.deleted_at.is_(None),
+                User.is_active.is_(True),
+            )
+            .first()
+        )
+        if by_did is not None:
+            return by_did
+    if handle:
+        normalised = handle.strip().removeprefix("@").lower()
+        by_handle = (
+            db.query(User)
+            .filter(
+                User.bluesky_handle == normalised,
+                User.deleted_at.is_(None),
+                User.is_active.is_(True),
+            )
+            .first()
+        )
+        if by_handle is not None:
+            if did and by_handle.bluesky_did is None:
+                taken = db.query(User.id).filter(User.bluesky_did == did).first()
+                if taken is None:
+                    by_handle.bluesky_did = did
+                    db.flush()
+            return by_handle
+    return None
+
+
 class NotYourPost(CodedError):
     """The pasted post is not the caller's own."""
 
     code = "not_your_post"
     status_code = 400
+
+
+def _import_pasted_bluesky_post(
+    db: Session,
+    *,
+    owner: User,
+    url: str,
+    client: httpx.Client | None = None,
+) -> Outcome:
+    if owner.bluesky_handle is None and owner.bluesky_did is None:
+        raise NotYourPost(
+            "Link your Bluesky account to your Vidit profile first: the import only reads "
+            "posts from the Bluesky account linked to your profile."
+        )
+    scope = (
+        nullcontext(client)
+        if client is not None
+        else httpx.Client(timeout=20.0, follow_redirects=False)
+    )
+    with scope as active_client:
+        post = read_pasted_bluesky_post(url, client=active_client)
+        matched = linked_bluesky_owner(db, did=post.author_did, handle=post.handle)
+        if matched is None or matched.id != owner.id:
+            linked_display = owner.bluesky_handle or owner.bluesky_did
+            raise NotYourPost(
+                f"That post is by @{post.handle}. The import only reads posts from "
+                f"@{linked_display}, the Bluesky account linked to your Vidit profile."
+            )
+        acquired = acquire_from_bluesky_post(post, client=active_client)
+        return persist_detections(
+            db,
+            owner=owner,
+            resolution=acquired.resolve(),
+            origin=ORIGIN_BLUESKY_BOT,
+            fetch_media=lambda parsed: fetch_cdn_media(parsed, client=active_client),
+        )
 
 
 def import_pasted_post(
@@ -1074,17 +1171,15 @@ def import_pasted_post(
     url: str,
     client: httpx.Client | None = None,
 ) -> Outcome:
-    """Acquire the post at ``url``, then resolve and persist (the paste entry).
+    """Acquire the X or Bluesky post at ``url``, then resolve and persist (the paste entry).
 
-    Own posts only: the author must resolve to ``owner`` through :func:`linked_owner`, else
-    :class:`NotYourPost`. The post is read alone and its author checked before the rest of the
-    acquisition (parents leg, chase), so a linked account pasting a stranger's post cannot drive
-    syndication reads of third-party posts on the shared budget. An unlinked caller is refused
-    before any fetch.
-
-    Raises what the acquisition raises (``InvalidTweetUrl``, ``TweetNotAccessible``,
-    ``TweetFetchFailed``, ``TweetUpstreamBusy``). ``client`` is for tests.
+    Own posts only: the author must resolve to ``owner`` through :func:`linked_owner` or
+    :func:`linked_bluesky_owner`, else :class:`NotYourPost`. The post is read alone and its
+    author checked before the rest of the acquisition (parents leg, chase), so a linked account
+    pasting a stranger's post cannot drive upstream reads of third-party posts.
     """
+    if is_bluesky_post_url(url):
+        return _import_pasted_bluesky_post(db, owner=owner, url=url, client=client)
     linked = owner.x_handle
     if linked is None:
         raise NotYourPost(

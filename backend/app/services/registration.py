@@ -38,7 +38,7 @@ from app.services.security import (
     maybe_promote_admin,
     mint_token,
 )
-from app.services.users import is_x_handle_taken
+from app.services.users import is_bluesky_did_taken, is_bluesky_handle_taken, is_x_handle_taken
 
 logger = logging.getLogger(__name__)
 
@@ -341,6 +341,38 @@ def confirm_pending_registration(db: Session, raw_token: str) -> User:
                     user.id,
                 )
                 user.x_handle = None
+
+    if invite.bluesky_handle is not None or invite.bluesky_did is not None:
+        taken_handle = invite.bluesky_handle is not None and is_bluesky_handle_taken(
+            db, invite.bluesky_handle
+        )
+        taken_did = invite.bluesky_did is not None and is_bluesky_did_taken(db, invite.bluesky_did)
+        if taken_handle or taken_did:
+            logger.warning(
+                "Invite %s bound bluesky %s/%s but another account already carries it; "
+                "account %s created without the link",
+                invite.id,
+                invite.bluesky_handle,
+                invite.bluesky_did,
+                user.id,
+            )
+        else:
+            user.bluesky_handle = invite.bluesky_handle
+            user.bluesky_did = invite.bluesky_did
+            try:
+                with db.begin_nested():
+                    db.flush()
+            except IntegrityError:
+                logger.warning(
+                    "Invite %s bound bluesky %s/%s but linking raced a concurrent "
+                    "holder; account %s created without the link",
+                    invite.id,
+                    invite.bluesky_handle,
+                    invite.bluesky_did,
+                    user.id,
+                )
+                user.bluesky_handle = None
+                user.bluesky_did = None
 
     if not consume_invite_code(db, invite, user.id):
         # A concurrent confirm won the race. Roll back the flushed user; the

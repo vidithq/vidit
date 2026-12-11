@@ -104,6 +104,8 @@ erDiagram
         VARCHAR email
         VARCHAR password_hash
         VARCHAR x_handle "nullable, UNIQUE, admin-linked bot-attribution handle"
+        VARCHAR bluesky_handle "nullable, UNIQUE, admin-linked Bluesky handle"
+        VARCHAR bluesky_did "nullable, UNIQUE, immutable Bluesky DID"
         BOOLEAN is_active
         BOOLEAN is_admin
         TIMESTAMPTZ last_seen_at "nullable, throttled activity stamp"
@@ -151,6 +153,8 @@ erDiagram
         TIMESTAMPTZ expires_at "nullable"
         TIMESTAMPTZ revoked_at "nullable"
         VARCHAR x_handle "nullable, bound handle copied at redemption"
+        VARCHAR bluesky_handle "nullable, bound Bluesky handle copied at redemption"
+        VARCHAR bluesky_did "nullable, bound Bluesky DID copied at redemption"
         UUID created_by_id FK "nullable, the sponsor"
         TIMESTAMPTZ created_at
     }
@@ -220,8 +224,9 @@ erDiagram
         UUID event_id PK, FK
         TEXT from_url "the post the row was imported from"
         BIGINT from_post_id "nullable, the re-import match anchor"
-        BIGINT_ARRAY thread_post_ids "nullable, the thread's post ids"
-        TIMESTAMPTZ post_at "nullable, analyst's X post time"
+        BIGINT_ARRAY thread_post_ids "nullable, the thread's X post ids"
+        TEXT_ARRAY thread_post_uris "nullable, the thread's AT Protocol post URIs"
+        TIMESTAMPTZ post_at "nullable, analyst's post time"
     }
 
     event_geolocators {
@@ -476,6 +481,27 @@ erDiagram
         SMALLINT id PK "always 1"
         BIGINT newest_post_id "nullable, the next pull's since_id"
         TIMESTAMPTZ pulled_at
+    }
+
+    bluesky_bot_mentions {
+        UUID id PK
+        TEXT mention_uri "UNIQUE, AT Protocol post URI"
+        VARCHAR author_did
+        VARCHAR author_handle
+        JSONB payload "nullable, cleared once done"
+        VARCHAR status "queued | running | done | failed"
+        INTEGER attempt_count
+        VARCHAR outcome "nullable, set when done"
+        INTEGER created_event_count
+        TEXT reply_uri "nullable"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ processed_at "nullable"
+    }
+
+    bluesky_bot_cursor {
+        SMALLINT id PK "always 1"
+        TIMESTAMPTZ newest_indexed_at "nullable, watermark of last polled notification"
+        TIMESTAMPTZ polled_at
     }
 
     archive_import_jobs {

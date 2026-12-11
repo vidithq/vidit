@@ -163,7 +163,11 @@ def is_retweet(text: str) -> bool:
     return _RETWEET_PREFIX_RE.match(text) is not None
 
 
-_MENTION_RE = re.compile(rf"@({_HANDLE})")
+_DOMAIN_HANDLE = (
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+"
+)
+_MENTION_RE = re.compile(rf"@({_DOMAIN_HANDLE}|{_HANDLE})")
 
 
 def is_mentions_only(text: str) -> bool:

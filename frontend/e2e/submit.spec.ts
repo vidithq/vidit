@@ -258,12 +258,12 @@ test.describe("submit", () => {
     ).toBeDisabled();
   });
 
-  test("reads an X post on a narrow column", async ({ page }) => {
+  test("reads a social post on a narrow column", async ({ page }) => {
     await page.goto("/submit");
 
     await page
       .getByRole("group", { name: "Submission mode" })
-      .getByRole("link", { name: /^From an X post/ })
+      .getByRole("link", { name: /^From a social post/ })
       .click();
     await expect(page).toHaveURL(/\/submit\?mode=xpost$/);
 

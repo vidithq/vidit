@@ -45,6 +45,9 @@ def _settings(monkeypatch, env: dict[str, str | None]) -> Settings:
         "SMTP_USE_SSL",
         "TRUSTED_PROXY_HOPS",
         "CLIENT_IP_HEADER",
+        "BLUESKY_BOT_HANDLE",
+        "BLUESKY_BOT_APP_PASSWORD",
+        "BLUESKY_PDS_URL",
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("API_URL", "https://api.vidit.example/api/v1")
@@ -241,6 +244,21 @@ def test_settings_accept(monkeypatch, env, field, value):
             {"TRUSTED_PROXY_HOPS": "-1"},
             "TRUSTED_PROXY_HOPS must be 0 or greater",
             id="negative-proxy-hops",
+        ),
+        pytest.param(
+            {"BLUESKY_BOT_HANDLE": "bot.example.com"},
+            "BLUESKY_BOT_HANDLE and BLUESKY_BOT_APP_PASSWORD must be set together",
+            id="bluesky-handle-without-password",
+        ),
+        pytest.param(
+            {"BLUESKY_BOT_APP_PASSWORD": "app-password"},
+            "BLUESKY_BOT_HANDLE and BLUESKY_BOT_APP_PASSWORD must be set together",
+            id="bluesky-password-without-handle",
+        ),
+        pytest.param(
+            {"BLUESKY_PDS_URL": "not-a-url"},
+            "BLUESKY_PDS_URL must be an http or https URL",
+            id="bluesky-invalid-pds-url",
         ),
         pytest.param(
             {"JWT_SECRET": None, "DATABASE_URL": _REMOTE_DB},

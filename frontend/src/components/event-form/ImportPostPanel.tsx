@@ -146,18 +146,18 @@ export function ImportPostPanel({
     >
       <div className="space-y-1.5">
         <p className="text-sm text-neutral-200">
-          Paste one of your own X posts. Its coordinates, source and media become a draft
-          you review. <FieldHelp concept="section_import" />{" "}
+          Paste one of your own X or Bluesky posts. Its coordinates, source and media become a
+          draft you review. <FieldHelp concept="section_import" />{" "}
           <Link href="/import#paste" className={TEXT_LINK}>
             Import guide
           </Link>
         </p>
         <Input
           type="url"
-          aria-label="X post URL"
+          aria-label="X or Bluesky post URL"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://x.com/handle/status/…"
+          placeholder="https://x.com/handle/status/… or https://bsky.app/profile/handle/post/…"
           disabled={loading}
         />
       </div>

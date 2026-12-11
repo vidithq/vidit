@@ -1,6 +1,6 @@
 # Ingestion: a post becomes an event
 
-One detection engine serves all three entry points: the X bot, pasted-tweet import, and X archive backfill. All three resolve through [`tweet_ingest/`](../backend/app/services/tweet_ingest) and write through [`detection.persist_detections`](../backend/app/services/detection.py).
+One detection engine serves all ingestion entry points: the X bot, the Bluesky bot, pasted-post import (X and Bluesky), and X archive backfill. All of them resolve through [`tweet_ingest/`](../backend/app/services/tweet_ingest) and write through [`detection.persist_detections`](../backend/app/services/detection.py).
 
 ```mermaid
 flowchart LR
@@ -67,7 +67,7 @@ flowchart LR
 
 `Detection` carries one geolocation from [`resolve_threads`](../backend/app/services/tweet_ingest/resolve.py) to [`detection.persist_detections`](../backend/app/services/detection.py). The public analyst guide lives at [`/import`](../frontend/src/app/import/page.tsx) (`#bot`, `#paste`, `#archive`; `/bot` and `/archive` redirect there).
 
-**Module layout.** [`tweet_ingest/`](../backend/app/services/tweet_ingest) separates pure modules (`records`, `extract`, `stitch`, `resolve`, `urls`) from I/O modules (`syndication`, `chase/`, `acquire`, `archive`, `archive_zip`, `retry`). [`test_ingest_boundaries.py`](../backend/tests/test_ingest_boundaries.py) ensures no pure module imports `syndication` and only `acquire` imports `chase/`.
+**Module layout.** [`tweet_ingest/`](../backend/app/services/tweet_ingest) separates pure modules (`records`, `extract`, `stitch`, `resolve`, `urls`) from I/O modules (`syndication`, `bluesky`, `chase/`, `acquire`, `archive`, `archive_zip`, `retry`). AT Protocol HTTP calls live in [`services/bluesky_api.py`](../backend/app/services/bluesky_api.py) next to [`services/x_api.py`](../backend/app/services/x_api.py). [`test_ingest_boundaries.py`](../backend/tests/test_ingest_boundaries.py) ensures no pure module imports `syndication` or `bluesky` and only `acquire` imports `chase/`.
 
 ## The contract
 
@@ -101,7 +101,7 @@ Every derived field is accurate or empty. A field fills only from an explicit si
 **Coordinate formats:** decimal pair (`48.012345, 37.802411`), decimal with hemisphere (`33.1°N 35.5°E`, `N48.0123 E37.8024`), DMS (`48°00'45"N 37°48'08"E`), and Google Maps `@lat,lng` (`google.com/maps/@48.0123,37.8024,15z`).
 
 - **Retweets:** `extract.is_retweet` matches leading `RT @<handle>:`; archive parsing drops retweets before stitching.
-- **Attribution:** Ownership resolves via [`detection.linked_owner`](../backend/app/services/detection.py) from an admin-linked `x_handle` (invite code or `PATCH /admin/users/{id}`). No entry creates accounts.
+- **Attribution:** Ownership resolves via [`detection.linked_owner`](../backend/app/services/detection.py) from an admin-linked `x_handle` (invite code or `PATCH /admin/users/{id}`) for X, and via [`detection.linked_bluesky_owner`](../backend/app/services/detection.py) from an admin-linked `bluesky_did` (with `bluesky_handle` fallback) for Bluesky. No entry creates accounts.
 - **Text-only coverage:** Coordinates inside images are out of scope and noted in the import UI.
 
 ### What acquisition reads
@@ -120,6 +120,7 @@ Live entries share [`acquire.py`](../backend/app/services/tweet_ingest/acquire.p
 | Target | Chaser | Fills |
 |---|---|---|
 | X status | [`syndication.py`](../backend/app/services/tweet_ingest/syndication.py) | Author, post date, media |
+| Bluesky post (`bsky.app/profile/<actor>/post/<rkey>`) | [`chase/bluesky.py`](../backend/app/services/tweet_ingest/chase/bluesky.py) | Author, post date, images (`cdn.bsky.app`) and allowlisted PDS video blobs |
 | Public `t.me/<channel>/<id>` | [`chase/telegram.py`](../backend/app/services/tweet_ingest/chase/telegram.py) | Post date and media (sensitive posts return date only) |
 | TikTok post (`/video/<id>`, `/photo/<id>`) or short link (`vm.tiktok.com`, `vt.tiktok.com`, `tiktok.com/t/`) | [`chase/tiktok.py`](../backend/app/services/tweet_ingest/chase/tiktok.py) (reads redirect without following non-post targets) | Post date plus video or photo images (never audio) |
 | Other hosts | None | `source_url` (link-only) |
@@ -206,7 +207,7 @@ Pinned across all three entries with chasing enabled (fixtures in [`backend/test
 
 ## `draft`: a partial detection by definition
 
-Machine-produced events start as `status = 'draft'` (displayed as **Draft** in the UI) and may lack a source, source file, source URL, or title. Their [`events`](../backend/app/models/event.py) row records immutable `origin` (`x_bot` for bot and paste runs, `x_archive` for archive imports), and their `event_detections` row stores immutable `from_url` (exposed as `origin_url`), `from_post_id`, `thread_post_ids`, and `post_at`.
+Machine-produced events start as `status = 'draft'` (displayed as **Draft** in the UI) and may lack a source, source file, source URL, or title. Their [`events`](../backend/app/models/event.py) row records immutable `origin` (`x_bot` for X bot and paste runs, `bluesky_bot` for Bluesky bot and paste runs, `x_archive` for archive imports), and their `event_detections` row stores immutable `from_url` (exposed as `origin_url`), `from_post_id`, `thread_post_ids`, `thread_post_uris`, and `post_at`.
 
 A `draft` row is **public immediately** on every read surface, badged as machine output and attributed to the owner. Review gates vouching, not visibility:
 
@@ -275,7 +276,7 @@ flowchart LR
 
 `persist_detections` matches existing rows owned by the analyst at the same 6-decimal coordinate via two legs:
 
-1. **Provenance leg:** Incoming post IDs intersect stored `event_detections.thread_post_ids` (or anchor `from_post_id`), avoiding URL-spelling drift and archive-vs-live anchor differences.
+1. **Provenance leg:** Incoming X post IDs intersect stored `event_detections.thread_post_ids` (or anchor `from_post_id`), and incoming Bluesky AT URIs intersect stored `event_detections.thread_post_uris`, avoiding URL-spelling drift, handle renames, and archive-vs-live anchor differences.
 2. **Source URL leg:** Any live source link or non-redacted version snapshot link matches `detection.source_url`, collapsing delete-and-repost duplicates.
 
 [`detection._row_disposition`](../backend/app/services/detection.py) decides the write action:
@@ -316,11 +317,19 @@ The bot layers mention delivery and capped replies onto the shared engine. Manag
 | Refusal or write failure | `❌` with one `⚠` line (refusal code or admin contact) | Linked author and not a reply to the bot |
 | `inherited`, `skipped`, `no_account` | None | Silent |
 
-## The pasted-tweet import
+## The Bluesky bot
 
-`POST /events/import-from-tweet` accepts one X post URL, runs [acquisition](#what-acquisition-reads), [chasing](#the-chase), and the engine, and returns `TweetImportRead` (created, updated, and skipped IDs plus warnings).
+[`services/bluesky_bot.py`](../backend/app/services/bluesky_bot.py) layers AT Protocol mention polling and capped replies onto the shared engine, using [`services/bluesky_api.py`](../backend/app/services/bluesky_api.py).
 
-- **Own posts only:** Author must match the caller's linked `x_handle` before parent hops or chases run (`not_your_post` on mismatch; `post_unreadable` if X serves no body).
+- **Configuration:** Set `BLUESKY_BOT_HANDLE` and `BLUESKY_BOT_APP_PASSWORD` (optional `BLUESKY_PDS_URL`, default `https://bsky.social`). Leave both empty to keep the Bluesky bot off.
+- **Polling and queue:** The worker polls `app.bsky.notification.listNotifications` every 30 seconds, inserts new mentions into `bluesky_bot_mentions` (`ON CONFLICT (mention_uri) DO NOTHING`), and advances `bluesky_bot_cursor`. Sessions stay cached in memory and refresh automatically on token expiry.
+- **Attribution and replies:** Mentions resolve the owner by immutable `bluesky_did` (falling back to `bluesky_handle`), acquire the post and same-author parents through `app.bsky.feed.getPostThread`, persist `draft` events with `origin = 'bluesky_bot'`, and reply via `com.atproto.repo.createRecord` with UTF-8 link facets under the same hourly reply caps (`BOT_MAX_REPLIES_PER_HOUR`, `BOT_MAX_REPLIES_PER_AUTHOR_PER_HOUR`).
+
+## The pasted-post import
+
+`POST /events/import-from-tweet` accepts one X or Bluesky post URL, runs [acquisition](#what-acquisition-reads), [chasing](#the-chase), and the engine, and returns `TweetImportRead` (created, updated, and skipped IDs plus warnings).
+
+- **Own posts only:** Author must match the caller's linked `x_handle` (for X) or `bluesky_did` / `bluesky_handle` (for Bluesky) before parent hops or chases run (`not_your_post` on mismatch; `post_unreadable` if the upstream serves no body).
 - **Client handling:** Clean runs open the first created detection; runs with warnings display them inline; skip-only runs link to the existing row ([`design.md`](design.md#forms)).
 
 ## Archive formats

@@ -38,26 +38,30 @@ def normalise_url(value: str | None) -> str | None:
     return cleaned
 
 
-# The platform rules, generated into the frontend's ``lib/api-constants.ts`` for ``x`` and
-# ``github``. Canonical host first: a stored handle expands to it when linked.
+# The platform rules, generated into the frontend's ``lib/api-constants.ts`` for ``x``,
+# ``bluesky``, and ``github``. Canonical host first: a stored handle expands to it when linked.
 SOCIAL_PROFILE_HOSTS: dict[str, tuple[str, ...]] = {
-    field: PLATFORM_HOSTS[field] for field in ("x", "github")
+    field: PLATFORM_HOSTS[field] for field in ("x", "bluesky", "github")
 }
 
 # Each platform's account-name rule. ``discord`` has no profile URL, so it is
 # absent from the host map.
 SOCIAL_HANDLE_PATTERNS: dict[str, re.Pattern[str]] = {
     "x": re.compile(r"^[A-Za-z0-9_]{1,15}$"),
+    "bluesky": re.compile(
+        r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+        r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+    ),
     "github": re.compile(r"^[A-Za-z0-9-]{1,39}$"),
     # Trailing group: the legacy discriminator (``ana#1234``).
     "discord": re.compile(r"^[A-Za-z0-9_.]{2,32}(#[0-9]{4})?$"),
 }
 
 
-def _url_path_handle(value: str, hosts: tuple[str, ...]) -> str | None:
-    """The one path segment of a profile URL on ``hosts``, or ``None``.
+def _url_path_handle(value: str, hosts: tuple[str, ...], *, field: str = "") -> str | None:
+    """The handle segment of a profile URL on ``hosts``, or ``None``.
 
-    Rejects queries, fragments and multi-segment paths, so a status URL or
+    Rejects queries, fragments and post paths, so a status URL or
     product path never passes as an account name.
     """
     parts = urlsplit(value)
@@ -69,6 +73,10 @@ def _url_path_handle(value: str, hosts: tuple[str, ...]) -> str | None:
     if host.removeprefix("www.") not in hosts:
         return None
     segments = [segment for segment in parts.path.split("/") if segment]
+    if field == "bluesky":
+        if len(segments) == 2 and segments[0].lower() == "profile":
+            return segments[1].removeprefix("@")
+        return None
     if len(segments) != 1:
         return None
     return segments[0].removeprefix("@")
@@ -77,7 +85,7 @@ def _url_path_handle(value: str, hosts: tuple[str, ...]) -> str | None:
 def _normalise_handle(value: str | None, *, field: str) -> str | None:
     """Validate one account name and store the bare handle.
 
-    ``x`` and ``github`` take a handle (``ana``, ``@ana``) or a profile URL on
+    ``x``, ``bluesky``, and ``github`` take a handle (``ana``, ``@ana``) or a profile URL on
     the platform's hosts; ``discord`` takes a username only (no profile URL).
     """
     cleaned = _normalise_optional(value, max_len=HANDLE_MAX_LEN)
@@ -90,7 +98,7 @@ def _normalise_handle(value: str | None, *, field: str) -> str | None:
             raise ValueError("A username, not a link")
         handle = cleaned.removeprefix("@")
     elif cleaned.lower().startswith(("http://", "https://")):
-        from_url = _url_path_handle(cleaned, hosts)
+        from_url = _url_path_handle(cleaned, hosts, field=field)
         if from_url is None:
             raise ValueError(f"A handle or a profile link on {hosts[0]}")
         handle = from_url
@@ -101,11 +109,12 @@ def _normalise_handle(value: str | None, *, field: str) -> str | None:
         if hosts is None:
             raise ValueError("Not a Discord username")
         raise ValueError(f"A handle or a profile link on {hosts[0]}")
-    return handle
+    return handle.lower() if field == "bluesky" else handle
 
 
 class _ExternalLinksFields(BaseModel):
     x: str | None = None
+    bluesky: str | None = None
     discord: str | None = None
     website: str | None = None
     github: str | None = None
@@ -134,7 +143,7 @@ class ExternalLinks(_ExternalLinksFields):
 
     model_config = ConfigDict(extra="forbid")
 
-    @field_validator("x", "discord", "github")
+    @field_validator("x", "bluesky", "discord", "github")
     @classmethod
     def _handle(cls, v: str | None, info) -> str | None:
         return _normalise_handle(v, field=info.field_name)
@@ -170,6 +179,8 @@ class UserRead(BaseModel):
     created_at: datetime
     is_admin: bool
     x_handle: str | None
+    bluesky_handle: str | None = None
+    bluesky_did: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

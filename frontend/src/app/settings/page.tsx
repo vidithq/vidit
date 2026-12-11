@@ -214,11 +214,19 @@ export default function SettingsPage() {
               </p>
             </div>
           </div>
-          <div className="space-y-3 border-t border-neutral-800 pt-4 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-neutral-800 pt-4 text-sm">
             <div>
               <FieldLabel label="X handle" concept="x_handle" />
               <p className={`mt-0.5 ${user.x_handle ? "text-neutral-100" : "text-neutral-500"}`}>
                 {user.x_handle ? `@${user.x_handle}` : "No X handle linked"}
+              </p>
+            </div>
+            <div>
+              <FieldLabel label="Bluesky handle" concept="bluesky_handle" />
+              <p
+                className={`mt-0.5 ${user.bluesky_handle ? "text-neutral-100" : "text-neutral-500"}`}
+              >
+                {user.bluesky_handle ? `@${user.bluesky_handle}` : "No Bluesky handle linked"}
               </p>
             </div>
           </div>

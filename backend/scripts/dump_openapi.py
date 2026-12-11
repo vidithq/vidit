@@ -73,6 +73,8 @@ from app.services.source_archive import (
 from app.services.storage import LOCAL_STORAGE_URL_PREFIX
 from app.services.tweet_ingest.archive_zip import MAX_UPLOAD_BYTES
 from app.services.tweet_ingest.urls import (
+    BLUESKY_HOST_RE,
+    BLUESKY_POST_PATH_RE,
     TELEGRAM_HOST_RE,
     TELEGRAM_POST_PATH_RE,
     TIKTOK_HOST_RE,
@@ -115,6 +117,8 @@ def frontend_constants() -> dict[str, object]:
         "EVIDENCE_ROLES": list(EVIDENCE_ROLES),
         "GIF_CONTENT_TYPE": GIF_CONTENT_TYPE,
         "IMPORTABLE_LINK_PATTERNS": {
+            "bluesky_host": BLUESKY_HOST_RE.pattern,
+            "bluesky_post_path": BLUESKY_POST_PATH_RE.pattern,
             "telegram_host": TELEGRAM_HOST_RE.pattern,
             "telegram_post_path": TELEGRAM_POST_PATH_RE.pattern,
             "tiktok_host": TIKTOK_HOST_RE.pattern,

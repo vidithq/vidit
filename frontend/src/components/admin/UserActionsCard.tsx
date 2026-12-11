@@ -54,6 +54,8 @@ export function UserActionsCard({
 }) {
   const [xHandle, setXHandle] = useState(user.x_handle ?? "");
   const [showXHandleForm, setShowXHandleForm] = useState(false);
+  const [blueskyHandle, setBlueskyHandle] = useState(user.bluesky_handle ?? "");
+  const [showBlueskyForm, setShowBlueskyForm] = useState(false);
   const [dangerMode, setDangerMode] = useState<DangerMode | null>(null);
   const [mintingEnabled, setMintingEnabled] = useState(user.is_invite_minting_enabled);
 
@@ -65,6 +67,18 @@ export function UserActionsCard({
         onUpdated(updated);
         setXHandle(updated.x_handle ?? "");
         setShowXHandleForm(false);
+      },
+    },
+  );
+
+  const blueskyMutation = useMutation(
+    (value: string | null) => updateUser(user.id, { bluesky_handle: value }),
+    {
+      fallback: "Failed to update the Bluesky handle",
+      onSuccess: (updated) => {
+        onUpdated(updated);
+        setBlueskyHandle(updated.bluesky_handle ?? "");
+        setShowBlueskyForm(false);
       },
     },
   );
@@ -104,15 +118,16 @@ export function UserActionsCard({
   });
 
   const deleted = Boolean(user.deleted_at);
-  const linking = xHandleMutation.loading;
+  const linking = xHandleMutation.loading || blueskyMutation.loading;
   const acting = deleteMutation.loading || purgeMutation.loading || restoreMutation.loading;
   // The card's error slot serves the inline actions; a destructive action's refusal shows in its
   // dialog.
-  const error = xHandleMutation.error ?? mintingMutation.error;
+  const error = xHandleMutation.error ?? blueskyMutation.error ?? mintingMutation.error;
   const dangerError = deleteMutation.error ?? purgeMutation.error ?? restoreMutation.error;
 
   const resetAll = () => {
     xHandleMutation.reset();
+    blueskyMutation.reset();
     mintingMutation.reset();
     deleteMutation.reset();
     purgeMutation.reset();
@@ -133,6 +148,22 @@ export function UserActionsCard({
   const submitXHandleClear = () => {
     resetAll();
     void xHandleMutation.run(null);
+  };
+
+  const submitBlueskyHandle = () => {
+    resetAll();
+    if (!blueskyHandle.trim()) {
+      blueskyMutation.setError(
+        "A Bluesky handle is required (use Clear to unlink).",
+      );
+      return;
+    }
+    void blueskyMutation.run(blueskyHandle.trim());
+  };
+
+  const submitBlueskyClear = () => {
+    resetAll();
+    void blueskyMutation.run(null);
   };
 
   const submitDanger = () => {
@@ -175,9 +206,10 @@ export function UserActionsCard({
               {user.email}
             </div>
           )}
-          {user.x_handle && (
-            <div className="mt-1">
-              <Pill>X: @{user.x_handle}</Pill>
+          {(user.x_handle || user.bluesky_handle) && (
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {user.x_handle && <Pill>X: @{user.x_handle}</Pill>}
+              {user.bluesky_handle && <Pill>Bluesky: @{user.bluesky_handle}</Pill>}
             </div>
           )}
           {user.sponsor && (
@@ -207,6 +239,17 @@ export function UserActionsCard({
                     onSelect: () => {
                       resetAll();
                       setShowXHandleForm(true);
+                    },
+                  },
+                  {
+                    key: "bluesky-handle",
+                    label: user.bluesky_handle
+                      ? "Edit Bluesky handle"
+                      : "Link Bluesky handle",
+                    icon: <AtSign size={14} aria-hidden />,
+                    onSelect: () => {
+                      resetAll();
+                      setShowBlueskyForm(true);
                     },
                   },
                   {
@@ -285,6 +328,53 @@ export function UserActionsCard({
                 setShowXHandleForm(false);
                 setXHandle(user.x_handle ?? "");
                 xHandleMutation.reset();
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {showBlueskyForm && (
+        <div className="space-y-2">
+          <label className={FORM_LABEL} htmlFor={`bluesky-handle-${user.id}`}>
+            Bluesky handle (the bot attributes mentions from this account and resolves its DID)
+          </label>
+          <Input
+            variant="compact"
+            id={`bluesky-handle-${user.id}`}
+            type="text"
+            value={blueskyHandle}
+            onChange={(e) => setBlueskyHandle(e.target.value)}
+            placeholder="e.g. analyst.bsky.social"
+          />
+          <div className="flex gap-2">
+            <Button
+              action="link"
+              variant="primary"
+              onClick={submitBlueskyHandle}
+              disabled={linking}
+            >
+              {linking ? "Saving…" : "Confirm link"}
+            </Button>
+            {user.bluesky_handle && (
+              <Button
+                action="remove"
+                variant="danger"
+                onClick={submitBlueskyClear}
+                disabled={linking}
+              >
+                Clear link
+              </Button>
+            )}
+            <Button
+              action="cancel"
+              variant="ghost"
+              onClick={() => {
+                setShowBlueskyForm(false);
+                setBlueskyHandle(user.bluesky_handle ?? "");
+                blueskyMutation.reset();
               }}
             >
               Cancel

@@ -79,6 +79,7 @@ class SourcePost:
     media: list[ParsedMedia] = field(default_factory=list)
     status_id: str | None = None
     author: str | None = None
+    author_did: str | None = None
     text: str = ""
     # Read only by the request branch's coordinate scan (raw text holds opaque
     # ``t.co`` wrappers). Never a source candidate (:func:`resolve.thread_candidates`).
@@ -116,6 +117,10 @@ class TweetRecord:
     # Why the chase found no footage, stamped by ``chase.chase_thread``: carries a swallowed
     # failure to the pure resolution, which tells "not readable now" from "no footage".
     chase_outcome: ChaseOutcome | None = None
+    # Non-X post provenance (Bluesky): explicit web permalink, immutable AT URI, and author DID.
+    permalink: str | None = None
+    post_uri: str | None = None
+    author_did: str | None = None
 
 
 ChaseOutcome = Literal["chased", "not_accessible", "transient_failure", "no_target"]

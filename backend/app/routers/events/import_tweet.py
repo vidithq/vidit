@@ -53,11 +53,10 @@ def _refuse(status_code: int, code: TweetImportRefusalCode, message: str) -> NoR
 def import_from_tweet(
     request: Request, body: TweetImportRequest, current_user: CurrentUser, db: DB
 ):
-    """Import the caller's own X post as detections.
+    """Import the caller's own X or Bluesky post as detections.
 
     One detection per coordinate, owned by the caller; a repeat paste overwrites the open
-    detection. Own posts only: the author must be the handle linked to the caller. Per-IP
-    30/minute bounds the shared syndication budget.
+    detection. Own posts only: the author must be the handle linked to the caller.
     """
     try:
         outcome = import_pasted_post(db, owner=current_user, url=body.url)
@@ -74,7 +73,7 @@ def import_from_tweet(
         _refuse(
             503,
             "upstream_busy",
-            "X is not serving posts right now, retry in a minute.",
+            "The upstream platform is not serving posts right now, retry in a minute.",
         )
     except TweetFetchFailed as exc:
         # Log the detail; hide it from the client.

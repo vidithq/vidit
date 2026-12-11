@@ -137,6 +137,12 @@ class Settings(BaseSettings):
     bot_max_replies_per_hour: int = 40
     bot_max_replies_per_author_per_hour: int = 10
 
+    # Bluesky bot (docs/ingestion.md). Polling mentions and posting replies require
+    # both the bot handle and an App Password; leaving both empty disables the bot.
+    bluesky_bot_handle: str = ""
+    bluesky_bot_app_password: str = ""
+    bluesky_pds_url: str = "https://bsky.social"
+
     # Optional external geolocation assist provider. Both URL and secret must be
     # set together; empty leaves the integration disabled. When
     # geolocation_assist_allowed_usernames is non-empty, only site admins and
@@ -262,6 +268,25 @@ class Settings(BaseSettings):
                 "X_API_CONSUMER_SECRET, X_BOT_ACCESS_TOKEN, "
                 "X_BOT_ACCESS_TOKEN_SECRET) must be set together; refusing a "
                 "half-configured reply writer."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_bluesky_bot_config(self) -> "Settings":
+        bluesky_pair = (
+            self.bluesky_bot_handle.strip(),
+            self.bluesky_bot_app_password.strip(),
+        )
+        if any(bluesky_pair) and not all(bluesky_pair):
+            raise ValueError(
+                "BLUESKY_BOT_HANDLE and BLUESKY_BOT_APP_PASSWORD must be set together; "
+                "refusing a half-configured Bluesky bot."
+            )
+        pds = self.bluesky_pds_url.strip()
+        parsed = urlparse(pds)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            raise ValueError(
+                f"BLUESKY_PDS_URL must be an http or https URL with a hostname (got {pds!r})"
             )
         return self
 

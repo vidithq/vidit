@@ -201,7 +201,7 @@ describe("the submit chooser", () => {
     expect(tiles.map((tile) => [tile.querySelector("h3")?.textContent, tile.getAttribute("href")])).toEqual([
       ["OSA file", submitHref("osa")],
       ["Bulk import", submitHref("bulk")],
-      ["From an X post", submitHref("xpost")],
+      ["From a social post", submitHref("xpost")],
       ["Geolocation", submitHref("single")],
       ["Source", NEW_SOURCE_HREF],
       ["Site", NEW_SITE_HREF],

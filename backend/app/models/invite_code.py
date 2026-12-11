@@ -23,6 +23,8 @@ class InviteCode(Base):
     expires_at: Mapped[datetime | None]
     revoked_at: Mapped[datetime | None]
     x_handle: Mapped[str | None] = mapped_column(String(50))
+    bluesky_handle: Mapped[str | None] = mapped_column(String(255))
+    bluesky_did: Mapped[str | None] = mapped_column(String(255))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

@@ -172,6 +172,10 @@ export const FIELD_HELP = {
     text: "The Vidit bot and the archive import credit posts from this handle to your account. An admin links it.",
     label: "What is the X handle for?",
   },
+  bluesky_handle: {
+    text: "The Bluesky bot and pasted Bluesky post imports credit posts from this handle and its DID to your account. An admin links it.",
+    label: "What is the Bluesky handle for?",
+  },
   invite_analysts: {
     text: "Each invite code is single use and bound to the invitee's X handle, which their new account links on sign-up. Share the link with the analyst you invite.",
     label: "How do invite codes work?",

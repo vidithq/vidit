@@ -34,10 +34,11 @@ STATUS_DRAFT: EventStatus = "draft"
 STATUS_GEOLOCATED: EventStatus = "geolocated"
 STATUS_CLOSED: EventStatus = "closed"
 
-EventOrigin = Literal["manual", "x_bot", "x_archive", "azimut", "osa"]
+EventOrigin = Literal["manual", "x_bot", "x_archive", "bluesky_bot", "azimut", "osa"]
 ORIGIN_MANUAL: EventOrigin = "manual"
 ORIGIN_X_BOT: EventOrigin = "x_bot"
 ORIGIN_X_ARCHIVE: EventOrigin = "x_archive"
+ORIGIN_BLUESKY_BOT: EventOrigin = "bluesky_bot"
 ORIGIN_AZIMUT: EventOrigin = "azimut"
 ORIGIN_OSA: EventOrigin = "osa"
 
@@ -128,6 +129,7 @@ class EventDetection(Base):
     from_url: Mapped[str] = mapped_column(Text)
     from_post_id: Mapped[int | None] = mapped_column(BigInteger)
     thread_post_ids: Mapped[list[int] | None] = mapped_column(ARRAY(BigInteger))
+    thread_post_uris: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     post_at: Mapped[datetime | None]
 
     event = relationship("Event", back_populates="detection")
@@ -143,6 +145,12 @@ class EventDetection(Base):
             "thread_post_ids",
             postgresql_using="gin",
             postgresql_where=text("thread_post_ids IS NOT NULL"),
+        ),
+        Index(
+            "ix_event_detections_thread_post_uris",
+            "thread_post_uris",
+            postgresql_using="gin",
+            postgresql_where=text("thread_post_uris IS NOT NULL"),
         ),
     )
 

@@ -15,10 +15,13 @@ import { BIO_MAX_LEN } from "@/lib/api-constants";
 
 export { BIO_MAX_LEN };
 
-const LINK_ORDER = { x: null, discord: null, website: null, github: null } satisfies Record<
-  keyof ExternalLinks,
-  null
->;
+const LINK_ORDER = {
+  x: null,
+  bluesky: null,
+  discord: null,
+  website: null,
+  github: null,
+} satisfies Record<keyof ExternalLinks, null>;
 const LINK_KEYS = Object.keys(LINK_ORDER) as (keyof ExternalLinks)[];
 
 /** The fields the edit mode reads from an analyst's profile. */
