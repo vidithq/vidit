@@ -1,4 +1,5 @@
 import { parseHttp } from "./format";
+import { getRuntimeConfig } from "./runtimeConfig";
 
 export interface LegalHost {
   name: string;
@@ -43,8 +44,7 @@ export function parseLegalHosts(raw: string | undefined): LegalHost[] {
   return hosts;
 }
 
-/** Hosting providers configured via `NEXT_PUBLIC_LEGAL_HOSTS`. Static env read
- *  so Next.js inlines the value into client and server bundles at build time. */
+/** Hosting providers configured via `NEXT_PUBLIC_LEGAL_HOSTS`. */
 export function getLegalHosts(): LegalHost[] {
-  return parseLegalHosts(process.env.NEXT_PUBLIC_LEGAL_HOSTS);
+  return parseLegalHosts(getRuntimeConfig().legalHosts);
 }

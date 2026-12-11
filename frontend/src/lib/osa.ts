@@ -1,4 +1,4 @@
-import { API_URL, ApiError, apiSend, type ParsedApiFailure } from "./api";
+import { ApiError, apiSend, getApiUrl, type ParsedApiFailure } from "./api";
 import { MAX_OSA_JSON_BYTES, MAX_OSA_ZIP_BYTES } from "./api-constants";
 import type { components } from "./api-types";
 import {
@@ -211,7 +211,7 @@ export async function downloadOsa(path: string, fallbackFilename: string): Promi
     parseContentDispositionFilename(res.headers.get("Content-Disposition")) ?? fallbackFilename;
   if (res.headers.get("Content-Type")?.startsWith("application/zip")) {
     check.abort();
-    triggerDownload(`${API_URL}${path}`, filename);
+    triggerDownload(`${getApiUrl()}${path}`, filename);
   } else {
     triggerBlobDownload(await res.blob(), filename);
   }

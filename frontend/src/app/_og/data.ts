@@ -1,4 +1,4 @@
-import { API_URL } from "@/lib/api";
+import { getApiUrl } from "@/lib/api";
 import { allowedMediaHosts } from "@/lib/mediaUrls";
 import { userPath, type PublicProfile, type UserStats } from "@/lib/users";
 
@@ -46,7 +46,7 @@ type OgRead<T> = { status: "ok"; data: T } | { status: "missing" } | { status: "
 /** GET a public API payload as a read result. Never throws. */
 export async function ogFetch<T>(path: string): Promise<OgRead<T>> {
   try {
-    const res = await fetch(`${API_URL}${path}`, {
+    const res = await fetch(`${getApiUrl()}${path}`, {
       signal: AbortSignal.timeout(API_TIMEOUT_MS),
       next: { revalidate: REVALIDATE_SECONDS },
     });
@@ -126,7 +126,7 @@ function isMediaUrl(value: string | null | undefined): value is string {
   if (!value) return false;
   try {
     const url = new URL(value);
-    if (url.origin === new URL(API_URL).origin) return true;
+    if (url.origin === new URL(getApiUrl()).origin) return true;
     const mediaHosts = allowedMediaHosts();
     return mediaHosts.length > 0 && url.protocol === "https:" && mediaHosts.includes(url.host);
   } catch {

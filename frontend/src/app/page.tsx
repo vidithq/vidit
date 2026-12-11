@@ -7,6 +7,7 @@ import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { BrandWordmark } from "@/components/ui/BrandMark";
 import DemoVideo from "@/components/landing/DemoVideo";
 import GeolocationSpecimen from "@/components/landing/GeolocationSpecimen";
+import { getRuntimeConfig } from "@/lib/runtimeConfig";
 import { staticPageMetadata } from "./_og/metadata";
 
 // Public landing page, reachable without an account (see `PUBLIC_EXACT` in
@@ -19,10 +20,6 @@ export const metadata: Metadata = staticPageMetadata({
   description:
     "Vidit is the open source platform where OSINT and GEOINT analysts publish, archive, and share geolocated events from armed conflicts.",
 });
-
-const DEMO_VIDEO_URL = process.env.NEXT_PUBLIC_DEMO_VIDEO_URL;
-const DEMO_VIDEO_IS_FILE =
-  !!DEMO_VIDEO_URL && /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(DEMO_VIDEO_URL);
 
 const WORKFLOW_COLUMNS: {
   heading: string;
@@ -67,6 +64,10 @@ const WORKFLOW_COLUMNS: {
 const GITHUB_URL = "https://github.com/vidithq/vidit";
 
 export default function LandingPage() {
+  const demoVideoUrl = getRuntimeConfig().demoVideoUrl;
+  const demoVideoIsFile =
+    !!demoVideoUrl && /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(demoVideoUrl);
+
   return (
     <main className="bg-neutral-950 text-neutral-100">
       <PageFrame className="max-w-6xl pb-24">
@@ -91,7 +92,7 @@ export default function LandingPage() {
               <ActionIcon action="guide" />
               Read methodology
             </Link>
-            {DEMO_VIDEO_URL && (
+            {demoVideoUrl && (
               <Link href="#demo" className={buttonClasses("ghost")}>
                 <ActionIcon action="play" />
                 Watch demo
@@ -104,17 +105,17 @@ export default function LandingPage() {
           <GeolocationSpecimen />
         </section>
 
-        {DEMO_VIDEO_URL && (
+        {demoVideoUrl && (
           <section id="demo" className="pb-16 scroll-mt-10">
             <p className="mb-3 font-mono text-[11px] uppercase tracking-wider text-neutral-500">
               Product walkthrough
             </p>
             <div className="aspect-video w-full overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900">
-              {DEMO_VIDEO_IS_FILE ? (
-                <DemoVideo src={DEMO_VIDEO_URL} />
+              {demoVideoIsFile ? (
+                <DemoVideo src={demoVideoUrl} />
               ) : (
                 <iframe
-                  src={DEMO_VIDEO_URL}
+                  src={demoVideoUrl}
                   title="Vidit product demo"
                   className="h-full w-full"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"

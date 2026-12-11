@@ -10,20 +10,21 @@ import {
   type ReadableError,
 } from "./errors";
 import { nextCursor } from "./pagination";
+import { getRuntimeConfig } from "./runtimeConfig";
 import { reportSessionRejected } from "./session";
 
-const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL;
-if (!configuredApiUrl) {
-  throw new Error(
-    "NEXT_PUBLIC_API_URL must be set at build time. " +
-      "Set it in the build environment of your frontend host, " +
-      ".env.local (local dev), or as a CI build env."
-  );
+/** Backend base URL including `/api/v1`; read at runtime so a single container
+ *  image serves any deployment. */
+export function getApiUrl(): string {
+  const configuredApiUrl = getRuntimeConfig().apiUrl;
+  if (!configuredApiUrl) {
+    throw new Error(
+      "NEXT_PUBLIC_API_URL must be set in the frontend runtime environment " +
+        "(or .env.local for local dev).",
+    );
+  }
+  return configuredApiUrl;
 }
-
-/** Backend base URL including `/api/v1`; shared with the server-side readers (share cards)
- * so the env guard lives once. */
-export const API_URL: string = configuredApiUrl;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -102,7 +103,7 @@ export async function apiSend(
 
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, {
+    res = await fetch(`${getApiUrl()}${path}`, {
       ...options,
       credentials: "include",
       ...(Object.keys(headers).length > 0 ? { headers } : {}),
