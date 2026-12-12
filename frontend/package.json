@@ -14,8 +14,8 @@
     "knip": "knip"
   },
   "dependencies": {
-    "@blocknote/core": "^0.57.0",
-    "@blocknote/mantine": "^0.57.0",
+    "@blocknote/core": "^0.57.1",
+    "@blocknote/mantine": "^0.57.1",
     "@blocknote/react": "^0.57.0",
     "@mapbox/vector-tile": "^3.0.0",
     "fflate": "^0.8.3",
