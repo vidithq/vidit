@@ -24,6 +24,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/assist-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assist Stats
+         * @description Geolocation assist operational counts, monthly spend, and recent runs (admin-only).
+         */
+        get: operations["assist_stats_api_v1_admin_assist_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/cases/{case_id}/moderation": {
         parameters: {
             query?: never;
@@ -435,6 +455,26 @@ export interface paths {
          * @description Cancel a queued or running geolocation assist run owned by the caller or an admin.
          */
         delete: operations["cancel_assist_run_api_v1_assist_runs__run_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assist/runs/{run_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Assist Run Draft
+         * @description Create or return the private draft event for a succeeded place assist run.
+         */
+        post: operations["create_assist_run_draft_api_v1_assist_runs__run_id__draft_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2436,6 +2476,92 @@ export interface components {
             period: string;
         };
         /**
+         * AdminAssistRunSummaryRead
+         * @description One recent geolocation assist run in the admin monitoring panel (includes spend).
+         */
+        AdminAssistRunSummaryRead: {
+            /** Author Username */
+            author_username: string;
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration S */
+            duration_s?: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "geolocate" | "prove";
+            /** Outcome */
+            outcome?: ("place" | "area" | "none") | null;
+            /** Published Event Id */
+            published_event_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /** Title */
+            title?: string | null;
+        };
+        /**
+         * AdminAssistStatsRead
+         * @description Operational telemetry and spend monitoring for geolocation assist (admin-only).
+         */
+        AdminAssistStatsRead: {
+            /** Active Runs */
+            active_runs: number;
+            /** Allowed Usernames */
+            allowed_usernames: string[];
+            /** Budget Exhausted */
+            budget_exhausted: boolean;
+            /** Daily Geolocate Limit */
+            daily_geolocate_limit: number;
+            /** Daily Prove Limit */
+            daily_prove_limit: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Month Area Runs */
+            month_area_runs: number;
+            /** Month Avg Cost Usd */
+            month_avg_cost_usd?: number | null;
+            /** Month Cancelled Runs */
+            month_cancelled_runs: number;
+            /** Month Failed Runs */
+            month_failed_runs: number;
+            /** Month Geolocate Runs */
+            month_geolocate_runs: number;
+            /** Month None Runs */
+            month_none_runs: number;
+            /** Month Place Runs */
+            month_place_runs: number;
+            /** Month Prove Runs */
+            month_prove_runs: number;
+            /** Month Spend Usd */
+            month_spend_usd: number;
+            /** Month Total Runs */
+            month_total_runs: number;
+            /** Monthly Budget Usd */
+            monthly_budget_usd: number;
+            /** Recent Runs */
+            recent_runs: components["schemas"]["AdminAssistRunSummaryRead"][];
+            /** Today Geolocate Runs */
+            today_geolocate_runs: number;
+            /** Today Prove Runs */
+            today_prove_runs: number;
+            /** Today Spend Usd */
+            today_spend_usd: number;
+        };
+        /**
          * AdminCaseHideResponse
          * @description Response for ``PATCH /admin/cases/{id}/moderation``.
          *
@@ -3118,6 +3244,14 @@ export interface components {
             modes: ("geolocate" | "prove")[];
             quota?: components["schemas"]["AssistQuotaRead"] | null;
         };
+        /** AssistDraftCreateRead */
+        AssistDraftCreateRead: {
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+        };
         /** AssistLocationRead */
         AssistLocationRead: {
             /** Confidence */
@@ -3128,6 +3262,21 @@ export interface components {
             lng: number;
             /** Radius M */
             radius_m?: number | null;
+        };
+        /** AssistMetricsRead */
+        AssistMetricsRead: {
+            /** Accuracy M */
+            accuracy_m?: number | null;
+            /** Camera Heading Deg */
+            camera_heading_deg?: number | null;
+            /** Engine Version */
+            engine_version?: string | null;
+            /** Imagery Layers */
+            imagery_layers?: string[];
+            /** Landmarks Matched */
+            landmarks_matched?: number | null;
+            /** Tool Calls */
+            tool_calls?: number | null;
         };
         /** AssistPointRead */
         AssistPointRead: {
@@ -3152,6 +3301,11 @@ export interface components {
         };
         /** AssistQuotaRead */
         AssistQuotaRead: {
+            /**
+             * Budget Exhausted
+             * @default false
+             */
+            budget_exhausted: boolean;
             /** Geolocate Limit */
             geolocate_limit: number;
             /** Geolocate Used */
@@ -3202,6 +3356,11 @@ export interface components {
              */
             mode: "geolocate" | "prove";
             /**
+             * Retry From Run Id
+             * @default null
+             */
+            retry_from_run_id: string | null;
+            /**
              * Search Area
              * @default null
              */
@@ -3215,7 +3374,12 @@ export interface components {
              * Source Kind
              * @enum {string}
              */
-            source_kind: "link" | "osa" | "source";
+            source_kind: "link" | "upload" | "osa" | "source";
+            /**
+             * Source Posted At
+             * @default null
+             */
+            source_posted_at: string | null;
             /**
              * Source Url
              * @default null
@@ -3264,7 +3428,7 @@ export interface components {
              * Source Kind
              * @enum {string}
              */
-            source_kind: "link" | "osa" | "source";
+            source_kind: "link" | "upload" | "osa" | "source";
             /** Source Url */
             source_url?: string | null;
             /**
@@ -3308,6 +3472,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            metrics?: components["schemas"]["AssistMetricsRead"] | null;
             /**
              * Mode
              * @enum {string}
@@ -3330,7 +3495,9 @@ export interface components {
              * Source Kind
              * @enum {string}
              */
-            source_kind: "link" | "osa" | "source";
+            source_kind: "link" | "upload" | "osa" | "source";
+            /** Source Posted At */
+            source_posted_at?: string | null;
             /** Source Url */
             source_url?: string | null;
             /** Stage */
@@ -3344,6 +3511,8 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /** Steps */
+            steps?: components["schemas"]["AssistStepRead"][];
             /** Target Lat */
             target_lat?: number | null;
             /** Target Lng */
@@ -3352,6 +3521,29 @@ export interface components {
             thumbnail_url?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /** AssistStepRead */
+        AssistStepRead: {
+            /** Detail */
+            detail?: string | null;
+            /** Duration S */
+            duration_s?: number | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Metrics */
+            metrics?: {
+                [key: string]: unknown;
+            };
+            /** Stage */
+            stage?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Status */
+            status: string;
         };
         /** AssistTarget */
         AssistTarget: {
@@ -4546,6 +4738,8 @@ export interface components {
             original_sha256?: string | null;
             /** Post Media */
             post_media: ("image" | "video")[];
+            /** Post Text */
+            post_text?: string | null;
             /** Posted At */
             posted_at: string | null;
             /**
@@ -6585,6 +6779,37 @@ export interface operations {
             };
         };
     };
+    assist_stats_api_v1_admin_assist_stats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAssistStatsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_case_moderation_api_v1_admin_cases__case_id__moderation_patch: {
         parameters: {
             query?: never;
@@ -7404,6 +7629,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_assist_run_draft_api_v1_assist_runs__run_id__draft_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistDraftCreateRead"];
                 };
             };
             /** @description Validation Error */

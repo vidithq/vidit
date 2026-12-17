@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { FileArchive, FileJson, Film } from "lucide-react";
+import { useEffect, useId, useRef } from "react";
 
 import { sourceItem } from "@/components/items";
 import { Button } from "@/components/ui/Button";
@@ -20,55 +19,74 @@ import { apiFetch } from "@/lib/api";
 import {
   ASSIST_SOURCE_KIND_LABELS,
   parseViditSourceId,
-  type AssistSourceKind,
 } from "@/lib/assist";
-import { formatFileSize, safeHostname } from "@/lib/format";
-import { isOsaImportFile, osaFileSizeRefusal } from "@/lib/osa";
+import { parseHttp, safeHostname } from "@/lib/format";
 import {
   importSourceFile,
   isImportableLink,
+  uploadSourceFile,
   type SourceDetail,
   type Upload,
 } from "@/lib/sources";
 
-const SOURCE_OPTIONS: SegmentedControlOption<AssistSourceKind>[] = [
+export type AssistUiSourceKind = "link" | "upload" | "source";
+
+const SOURCE_OPTIONS: SegmentedControlOption<AssistUiSourceKind>[] = [
   { value: "link", label: ASSIST_SOURCE_KIND_LABELS.link },
-  { value: "osa", label: ASSIST_SOURCE_KIND_LABELS.osa },
+  { value: "upload", label: ASSIST_SOURCE_KIND_LABELS.upload },
   { value: "source", label: ASSIST_SOURCE_KIND_LABELS.source },
 ];
 
 export interface AssistLinkState {
   url: string;
   upload: Upload | null;
+  postedAt: string | null;
+  postText: string | null;
   mediaIndex: number;
   mediaCount: number;
 }
 
+export interface AssistUploadState {
+  upload: Upload | null;
+  sourceUrl: string;
+}
+
+export interface AssistReusedRunMedia {
+  runId: string;
+  label: string;
+  thumbnailUrl: string | null;
+}
+
 export interface AssistSourceValue {
-  kind: AssistSourceKind;
+  kind: AssistUiSourceKind;
   link: AssistLinkState;
-  osaFile: File | null;
+  directUpload: AssistUploadState;
+  reusedRun: AssistReusedRunMedia | null;
   sourceInput: string;
   matchedSource: SourceDetail | null;
 }
 
 /**
- * Source input card for `/assist`, switching between a staged social link upload, an uploaded OSA
- * file (`.osa.zip` / `.osa.json`), or an existing public Vidit source.
+ * Source input section for `/assist`, switching between a staged social link upload, a direct
+ * photo or video upload (with a required original source link), or an existing Vidit source.
+ * All staged media previews use the shared `Item` list component.
  */
 export function AssistSourceCard({
   value,
   onChange,
   autoLookupSourceId,
+  onPostTextExtracted,
 }: {
   value: AssistSourceValue;
   onChange: (next: AssistSourceValue) => void;
   /** Optional source UUID prefilled from query params to resolve automatically once on mount. */
   autoLookupSourceId?: string | null;
+  /** Called when fetching a social link returns post text so empty context can be prefilled. */
+  onPostTextExtracted?: (postText: string) => void;
 }) {
   const linkInputId = useId();
+  const uploadUrlInputId = useId();
   const sourceInputId = useId();
-  const [osaError, setOsaError] = useState<string | null>(null);
   const autoLookedUpRef = useRef<string | null>(null);
   const valueRef = useRef(value);
   useEffect(() => {
@@ -84,14 +102,43 @@ export function AssistSourceCard({
     {
       fallback: "Could not import media from that link.",
       onSuccess: (result, url, index) => {
-        const { post_media, ...upload } = result;
+        const { post_media, posted_at, post_text, ...upload } = result;
         onChange({
-          ...value,
+          ...valueRef.current,
+          reusedRun: null,
           link: {
             url,
             upload,
+            postedAt: posted_at ?? null,
+            postText: post_text ?? null,
             mediaIndex: index,
             mediaCount: post_media.length,
+          },
+        });
+        if (post_text && post_text.trim()) {
+          onPostTextExtracted?.(post_text.trim());
+        }
+      },
+    },
+  );
+
+  const directUploadMutation = useMutation(
+    async (file: File) => {
+      const uploads = await uploadSourceFile(file);
+      if (!uploads[0]) {
+        throw new Error("Upload did not return a staged file.");
+      }
+      return uploads[0];
+    },
+    {
+      fallback: "Could not stage that media file.",
+      onSuccess: (staged) => {
+        onChange({
+          ...valueRef.current,
+          reusedRun: null,
+          directUpload: {
+            ...valueRef.current.directUpload,
+            upload: staged,
           },
         });
       },
@@ -108,25 +155,31 @@ export function AssistSourceCard({
           lookupSourceMutation.setError(
             "This source has no media or link and cannot be used for an assist run.",
           );
-          onChange({ ...value, matchedSource: null });
+          onChange({ ...valueRef.current, matchedSource: null });
           return;
         }
-        onChange({ ...value, matchedSource: detail });
+        onChange({ ...valueRef.current, reusedRun: null, matchedSource: detail });
       },
     },
   );
 
   useEffect(() => {
     if (!autoLookupSourceId || autoLookedUpRef.current === autoLookupSourceId) return;
-    autoLookedUpRef.current = autoLookupSourceId;
     const controller = new AbortController();
     apiFetch<SourceDetail>(`/sources/${encodeURIComponent(autoLookupSourceId)}`, {
       signal: controller.signal,
     })
       .then((detail) => {
         if (controller.signal.aborted) return;
+        autoLookedUpRef.current = autoLookupSourceId;
         if (detail.media !== null || detail.links.length > 0) {
-          onChangeRef.current({ ...valueRef.current, matchedSource: detail });
+          onChangeRef.current({
+            ...valueRef.current,
+            kind: "source",
+            sourceInput: autoLookupSourceId,
+            reusedRun: null,
+            matchedSource: detail,
+          });
         }
       })
       .catch(() => {
@@ -135,33 +188,17 @@ export function AssistSourceCard({
     return () => controller.abort();
   }, [autoLookupSourceId]);
 
-  const handleStageLink = (index = 0) => {
-    const trimmed = value.link.url.trim();
+  const handleStageLink = (index = 0, explicitUrl?: string) => {
+    const trimmed = (explicitUrl ?? value.link.url).trim();
     if (!trimmed) {
       stageLinkMutation.setError("Paste a link to stage its media.");
       return;
     }
     if (!isImportableLink(trimmed)) {
-      stageLinkMutation.setError("Paste a direct X, Telegram, or TikTok post URL.");
+      stageLinkMutation.setError("Paste a direct X, Bluesky, Telegram, or TikTok post URL.");
       return;
     }
     void stageLinkMutation.run(trimmed, index);
-  };
-
-  const handlePickOsaFile = (picked: File) => {
-    if (!isOsaImportFile(picked)) {
-      setOsaError("Pick an OSA JSON (.osa.json) or package (.osa.zip) file.");
-      onChange({ ...value, osaFile: null });
-      return;
-    }
-    const tooLarge = osaFileSizeRefusal(picked);
-    if (tooLarge) {
-      setOsaError(tooLarge);
-      onChange({ ...value, osaFile: null });
-      return;
-    }
-    setOsaError(null);
-    onChange({ ...value, osaFile: picked });
   };
 
   const handleLookupSource = () => {
@@ -174,221 +211,325 @@ export function AssistSourceCard({
     void lookupSourceMutation.run(id);
   };
 
-  const stagedUpload = value.link.upload;
-  const osaFile = value.osaFile;
+  const stagedLinkUpload = value.link.upload;
+  const stagedDirectUpload = value.directUpload.upload;
+  const reusedRun = value.reusedRun;
+  const trimmedUploadUrl = value.directUpload.sourceUrl.trim();
+  const uploadUrlError =
+    trimmedUploadUrl.length > 0 && parseHttp(trimmedUploadUrl) === null
+      ? "Enter a valid http:// or https:// URL where this footage was posted."
+      : null;
+
+  const reusedItem = reusedRun && (
+    <Item
+      variant="list"
+      kind="assist"
+      title={reusedRun.label}
+      media={
+        reusedRun.thumbnailUrl
+          ? { file: { storage_url: reusedRun.thumbnailUrl, kind: "image", role: "proof" } }
+          : undefined
+      }
+      extra={["Reusing media from previous run"]}
+      badge={<Pill tone="accent">Ready</Pill>}
+      actions={
+        <RemoveButton
+          label="Use different media"
+          onClick={() => onChange({ ...value, reusedRun: null })}
+        />
+      }
+    />
+  );
 
   return (
-    <Card as="section" aria-label="Source">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <SectionEyebrow title="Source" margin="none" />
-        <SegmentedControl<AssistSourceKind>
+        <SegmentedControl<AssistUiSourceKind>
           aria-label="Source type"
           options={SOURCE_OPTIONS}
           value={value.kind}
           onChange={(kind) => {
             stageLinkMutation.reset();
+            directUploadMutation.reset();
             lookupSourceMutation.reset();
-            setOsaError(null);
-            onChange({ ...value, kind });
+            onChange({ ...value, kind, reusedRun: kind === value.kind ? value.reusedRun : null });
           }}
         />
       </div>
 
-      {value.kind === "link" && (
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <FieldLabel label="Post link" htmlFor={linkInputId} />
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                id={linkInputId}
-                type="url"
-                value={value.link.url}
-                onChange={(e) => {
-                  stageLinkMutation.reset();
-                  onChange({
-                    ...value,
-                    link: {
-                      url: e.target.value,
-                      upload: null,
-                      mediaIndex: 0,
-                      mediaCount: 0,
-                    },
-                  });
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleStageLink(0);
-                  }
-                }}
-                placeholder="https://x.com/user/status/..., https://t.me/..., or https://tiktok.com/..."
-                invalid={!!stageLinkMutation.error}
-              />
-              <Button
-                action="import"
-                variant="secondary"
-                disabled={stageLinkMutation.loading || !value.link.url.trim()}
-                onClick={() => handleStageLink(0)}
-                className="shrink-0 whitespace-nowrap"
-              >
-                {stageLinkMutation.loading ? "Fetching…" : "Fetch media"}
-              </Button>
-            </div>
-            <FieldError alert>{stageLinkMutation.error}</FieldError>
-          </div>
-
-          {stagedUpload && (
-            <div className="flex items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950 p-3">
-              <div className="relative flex aspect-video w-20 shrink-0 items-center justify-center overflow-hidden rounded border border-neutral-800 bg-neutral-900 text-neutral-500">
-                {stagedUpload.kind === "image" ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={stagedUpload.storage_url}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <Film size={18} aria-hidden />
-                )}
-              </div>
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="truncate text-sm text-neutral-100">
-                  {stagedUpload.original_filename || safeHostname(value.link.url)}
-                </p>
-                <p className="text-xs text-neutral-500">
-                  {stagedUpload.kind === "video" ? "Video" : "Image"}
-                  {value.link.mediaCount > 1
-                    ? ` · Item ${value.link.mediaIndex + 1} of ${value.link.mediaCount}`
-                    : ""}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {value.link.mediaCount > 1 && (
-                  <Button
-                    action="next"
-                    variant="ghost"
-                    disabled={stageLinkMutation.loading}
-                    onClick={() =>
-                      handleStageLink((value.link.mediaIndex + 1) % value.link.mediaCount)
-                    }
-                  >
-                    Next
-                  </Button>
-                )}
-                <Pill tone="accent">Ready</Pill>
-                <RemoveButton
-                  label="Remove staged media"
-                  onClick={() =>
+      <Card dense>
+        {value.kind === "link" && (
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <FieldLabel label="Post link" htmlFor={linkInputId} />
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id={linkInputId}
+                  type="url"
+                  value={value.link.url}
+                  onChange={(e) => {
+                    stageLinkMutation.reset();
                     onChange({
                       ...value,
-                      link: { ...value.link, upload: null, mediaIndex: 0, mediaCount: 0 },
-                    })
-                  }
+                      reusedRun: null,
+                      link: {
+                        url: e.target.value,
+                        upload: null,
+                        postedAt: null,
+                        postText: null,
+                        mediaIndex: 0,
+                        mediaCount: 0,
+                      },
+                    });
+                  }}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData("text").trim();
+                    if (pasted && isImportableLink(pasted)) {
+                      e.preventDefault();
+                      stageLinkMutation.reset();
+                      onChange({
+                        ...value,
+                        reusedRun: null,
+                        link: {
+                          url: pasted,
+                          upload: null,
+                          postedAt: null,
+                          postText: null,
+                          mediaIndex: 0,
+                          mediaCount: 0,
+                        },
+                      });
+                      handleStageLink(0, pasted);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleStageLink(0);
+                    }
+                  }}
+                  placeholder="https://x.com/user/status/..., https://t.me/..., or https://bsky.app/..."
+                  invalid={!!stageLinkMutation.error}
                 />
+                <Button
+                  action="import"
+                  variant="secondary"
+                  disabled={stageLinkMutation.loading || !value.link.url.trim()}
+                  onClick={() => handleStageLink(0)}
+                  className="shrink-0 whitespace-nowrap"
+                >
+                  {stageLinkMutation.loading ? "Fetching…" : "Fetch media"}
+                </Button>
               </div>
+              <FieldError alert>{stageLinkMutation.error}</FieldError>
+              {!stageLinkMutation.error &&
+                !stageLinkMutation.loading &&
+                !stagedLinkUpload &&
+                !reusedRun &&
+                value.link.url.trim().length > 0 && (
+                  <p className="text-xs text-neutral-500">
+                    Press Enter or click Fetch media to stage the footage.
+                  </p>
+                )}
             </div>
-          )}
-        </div>
-      )}
 
-      {value.kind === "osa" && (
-        <div className="space-y-2">
-          <FileManager
-            layout="stack"
-            accept=".osa.json,.json,.osa.zip,.zip,application/json,application/zip"
-            addLabel="Choose an OSA file (.osa.json or .osa.zip)"
-            addHint="or drag it onto this box"
-            onAddFile={handlePickOsaFile}
-            item={
-              osaFile
-                ? {
-                    key: `${osaFile.name}-${osaFile.size}`,
-                    onRemove: () => {
-                      setOsaError(null);
-                      onChange({ ...value, osaFile: null });
-                    },
-                    removeLabel: "Remove OSA file",
-                    content: (
-                      <div className="flex items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950 py-3 pl-3 pr-10">
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded bg-neutral-900 text-neutral-400">
-                          {osaFile.name.toLowerCase().endsWith(".zip") ? (
-                            <FileArchive size={16} aria-hidden />
-                          ) : (
-                            <FileJson size={16} aria-hidden />
-                          )}
-                        </span>
-                        <div className="min-w-0 space-y-0.5">
-                          <p className="truncate text-sm text-neutral-100">{osaFile.name}</p>
-                          <div className="flex items-center gap-2 text-xs text-neutral-500">
-                            <span>{formatFileSize(osaFile.size)}</span>
-                            <Pill tone="accent">Ready</Pill>
-                          </div>
-                        </div>
-                      </div>
-                    ),
+            {reusedItem}
+
+            {stagedLinkUpload && (
+              <Item
+                variant="list"
+                kind="source"
+                title={stagedLinkUpload.original_filename || safeHostname(value.link.url)}
+                media={{
+                  file: {
+                    storage_url: stagedLinkUpload.storage_url,
+                    kind: stagedLinkUpload.kind,
+                    role: "proof",
+                  },
+                }}
+                extra={[
+                  stagedLinkUpload.kind === "video" ? "Video" : "Image",
+                  ...(value.link.mediaCount > 1
+                    ? [`Item ${value.link.mediaIndex + 1} of ${value.link.mediaCount}`]
+                    : []),
+                ]}
+                badge={<Pill tone="accent">Ready</Pill>}
+                actions={
+                  <div className="flex items-center gap-1">
+                    {value.link.mediaCount > 1 && (
+                      <Button
+                        action="next"
+                        variant="ghost"
+                        disabled={stageLinkMutation.loading}
+                        onClick={() =>
+                          handleStageLink((value.link.mediaIndex + 1) % value.link.mediaCount)
+                        }
+                      >
+                        Next
+                      </Button>
+                    )}
+                    <RemoveButton
+                      label="Remove staged media"
+                      onClick={() =>
+                        onChange({
+                          ...value,
+                          link: {
+                            ...value.link,
+                            upload: null,
+                            postedAt: null,
+                            postText: null,
+                            mediaIndex: 0,
+                            mediaCount: 0,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                }
+              />
+            )}
+          </div>
+        )}
+
+        {value.kind === "upload" && (
+          <div className="space-y-3">
+            {reusedRun ? (
+              reusedItem
+            ) : stagedDirectUpload ? (
+              <Item
+                variant="list"
+                kind="source"
+                title={stagedDirectUpload.original_filename || "Uploaded media"}
+                media={{
+                  file: {
+                    storage_url: stagedDirectUpload.storage_url,
+                    kind: stagedDirectUpload.kind,
+                    role: "proof",
+                  },
+                }}
+                extra={[stagedDirectUpload.kind === "video" ? "Video" : "Image"]}
+                badge={<Pill tone="accent">Ready</Pill>}
+                actions={
+                  <RemoveButton
+                    label="Remove uploaded media"
+                    onClick={() => {
+                      directUploadMutation.reset();
+                      onChange({
+                        ...value,
+                        directUpload: { ...value.directUpload, upload: null },
+                      });
+                    }}
+                  />
+                }
+              />
+            ) : (
+              <>
+                <FileManager
+                  layout="stack"
+                  accept="image/*,video/*"
+                  addLabel={
+                    directUploadMutation.loading
+                      ? "Uploading media…"
+                      : "Choose a photo or video"
                   }
-                : null
-            }
-          />
-          <FieldError alert>{osaError}</FieldError>
-        </div>
-      )}
+                  addHint="or drag it onto this box"
+                  onAddFile={(picked) => {
+                    directUploadMutation.reset();
+                    void directUploadMutation.run(picked);
+                  }}
+                  item={null}
+                />
+                <FieldError alert>{directUploadMutation.error}</FieldError>
+              </>
+            )}
 
-      {value.kind === "source" && (
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <FieldLabel label="Vidit source URL or ID" htmlFor={sourceInputId} />
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="space-y-1.5">
+              <FieldLabel
+                label={
+                  <span>
+                    Source link <span className="text-neutral-500">(required)</span>
+                  </span>
+                }
+                htmlFor={uploadUrlInputId}
+                invalid={!!uploadUrlError}
+              />
               <Input
-                id={sourceInputId}
-                type="text"
-                value={value.sourceInput}
-                onChange={(e) => {
-                  lookupSourceMutation.reset();
+                id={uploadUrlInputId}
+                type="url"
+                required
+                value={value.directUpload.sourceUrl}
+                onChange={(e) =>
                   onChange({
                     ...value,
-                    sourceInput: e.target.value,
-                    matchedSource: null,
-                  });
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleLookupSource();
-                  }
-                }}
-                placeholder="https://example.org/sources/... or source UUID"
-                invalid={!!lookupSourceMutation.error}
+                    directUpload: { ...value.directUpload, sourceUrl: e.target.value },
+                  })
+                }
+                placeholder="https://... (original post where the footage appeared)"
+                invalid={!!uploadUrlError}
               />
-              <Button
-                action="search"
-                variant="secondary"
-                disabled={lookupSourceMutation.loading || !value.sourceInput.trim()}
-                onClick={handleLookupSource}
-                className="shrink-0 whitespace-nowrap"
-              >
-                {lookupSourceMutation.loading ? "Looking up…" : "Look up"}
-              </Button>
+              <FieldError alert>{uploadUrlError}</FieldError>
             </div>
-            <FieldError alert>{lookupSourceMutation.error}</FieldError>
           </div>
+        )}
 
-          {value.matchedSource && (
-            <Item
-              variant="list"
-              newTab
-              {...sourceItem(value.matchedSource)}
-              badge={<Pill tone="accent">Ready</Pill>}
-              actions={
-                <RemoveButton
-                  label="Clear matched source"
-                  onClick={() => onChange({ ...value, matchedSource: null })}
+        {value.kind === "source" && (
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <FieldLabel label="Vidit source URL or ID" htmlFor={sourceInputId} />
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id={sourceInputId}
+                  type="text"
+                  value={value.sourceInput}
+                  onChange={(e) => {
+                    lookupSourceMutation.reset();
+                    onChange({
+                      ...value,
+                      reusedRun: null,
+                      sourceInput: e.target.value,
+                      matchedSource: null,
+                    });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleLookupSource();
+                    }
+                  }}
+                  placeholder="https://example.org/sources/... or source UUID"
+                  invalid={!!lookupSourceMutation.error}
                 />
-              }
-            />
-          )}
-        </div>
-      )}
-    </Card>
+                <Button
+                  action="search"
+                  variant="secondary"
+                  disabled={lookupSourceMutation.loading || !value.sourceInput.trim()}
+                  onClick={handleLookupSource}
+                  className="shrink-0 whitespace-nowrap"
+                >
+                  {lookupSourceMutation.loading ? "Looking up…" : "Look up"}
+                </Button>
+              </div>
+              <FieldError alert>{lookupSourceMutation.error}</FieldError>
+            </div>
+
+            {value.matchedSource && (
+              <Item
+                variant="list"
+                newTab
+                {...sourceItem(value.matchedSource)}
+                badge={<Pill tone="accent">Ready</Pill>}
+                actions={
+                  <RemoveButton
+                    label="Clear matched source"
+                    onClick={() => onChange({ ...value, matchedSource: null })}
+                  />
+                }
+              />
+            )}
+          </div>
+        )}
+      </Card>
+    </section>
   );
 }

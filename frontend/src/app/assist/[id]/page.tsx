@@ -4,12 +4,15 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Maximize2 } from "lucide-react";
 
+import { AssistProofViewer } from "@/components/assist/AssistProofViewer";
+import { AssistStepsLog } from "@/components/assist/AssistStepsLog";
 import { AssistSubmittedInputCard } from "@/components/assist/AssistSubmittedInputCard";
 import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { LocationCard } from "@/components/records/LocationCard";
+import { DraftPill, RecordSubtitle } from "@/components/records/RecordBadges";
 import { ShareControl } from "@/components/share/ShareControl";
+import { AuthorByline } from "@/components/ui/AuthorByline";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
@@ -18,30 +21,31 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { MediaLightbox } from "@/components/ui/MediaLightbox";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
-import { ProgressSteps } from "@/components/ui/ProgressSteps";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { FLOATING_CONTROL, TEXT_LINK } from "@/components/ui/styles";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import {
-  ASSIST_MODE_LABELS,
-  ASSIST_PROGRESS_STEPS,
-  assistActiveStepIndex,
   assistErrorMessage,
   assistRunDisplayTitle,
   assistRunPath,
   assistStatusBadge,
   cancelAssistRun,
+  createAssistRunDraft,
   downloadAssistRunOsa,
   formatAssistDuration,
   handoffAssistRunToSubmit,
   isAssistRunActive,
   type AssistRunRead,
 } from "@/lib/assist";
-import { formatDate, formatDistance } from "@/lib/format";
-import { assistHref, assistRunHref, profileHref, submitHref } from "@/lib/routes";
+import { formatDistance } from "@/lib/format";
+import {
+  assistHref,
+  assistRunHref,
+  eventEditHref,
+  submitHref,
+} from "@/lib/routes";
 import type { Conflict, Tag } from "@/types";
 
 const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
@@ -94,6 +98,15 @@ export default function AssistRunPage() {
     fallback: "Could not download the OSA archive.",
   });
 
+  const createDraftMutation = useMutation(() => createAssistRunDraft(runId), {
+    onError: assistErrorMessage,
+    fallback: "Could not create a draft event from this run.",
+    onSuccess: ({ event_id }) => {
+      refetch();
+      router.push(eventEditHref(event_id));
+    },
+  });
+
   const openSubmitMutation = useMutation(
     async () => {
       const [conflicts, tags] = await Promise.all([
@@ -129,25 +142,18 @@ export default function AssistRunPage() {
   const durationLabel = formatAssistDuration(run.duration_s ?? liveElapsedS);
 
   const summary = run.result_summary ?? null;
-  const location = summary?.location ?? null;
-  const camera = summary?.camera ?? null;
-  const landmarks = summary?.landmarks ?? [];
   const area = summary?.area ?? null;
   const candidates = summary?.candidates ?? [];
+  const isOwnerOrAdmin =
+    user !== null && (user.username === run.author.username || user.is_admin === true);
 
-  const circleSearch = run.search_area?.kind === "circle" ? run.search_area : null;
-  const retryHref = assistHref({
-    mode: run.mode,
-    lat: area?.lat ?? circleSearch?.lat ?? run.target_lat ?? undefined,
-    lng: area?.lng ?? circleSearch?.lng ?? run.target_lng ?? undefined,
-    radiusM: area?.radius_m ?? circleSearch?.radius_m ?? undefined,
-    sourceKind: run.source_kind,
-    sourceUrl: run.source_url,
-    sourceId: run.source_id,
-  });
+  const retryHref = assistHref({ fromRun: run.id });
 
   const actionError =
-    cancelMutation.error ?? downloadMutation.error ?? openSubmitMutation.error;
+    cancelMutation.error ??
+    downloadMutation.error ??
+    createDraftMutation.error ??
+    openSubmitMutation.error;
 
   const stickyActions = (
     <div className="flex flex-wrap items-center justify-end gap-2">
@@ -167,20 +173,36 @@ export default function AssistRunPage() {
           <Button
             action="export"
             variant="secondary"
-            disabled={downloadMutation.loading || openSubmitMutation.loading}
+            disabled={downloadMutation.loading || createDraftMutation.loading || openSubmitMutation.loading}
             onClick={() => void downloadMutation.run()}
           >
             {downloadMutation.loading ? "Downloading…" : "Download .osa.zip"}
           </Button>
-          {user && (
+          {run.published_event_id ? (
+            <Link href={eventEditHref(run.published_event_id)} className={buttonClasses("primary")}>
+              <ActionIcon action="continue" />
+              Review draft
+            </Link>
+          ) : isOwnerOrAdmin ? (
             <Button
-              action="continue"
+              action="publish"
               variant="primary"
-              disabled={openSubmitMutation.loading || downloadMutation.loading}
-              onClick={() => void openSubmitMutation.run()}
+              disabled={createDraftMutation.loading || downloadMutation.loading}
+              onClick={() => void createDraftMutation.run()}
             >
-              {openSubmitMutation.loading ? "Preparing…" : "Open in Submit"}
+              {createDraftMutation.loading ? "Creating…" : "Create draft"}
             </Button>
+          ) : (
+            user && (
+              <Button
+                action="continue"
+                variant="primary"
+                disabled={openSubmitMutation.loading || downloadMutation.loading}
+                onClick={() => void openSubmitMutation.run()}
+              >
+                {openSubmitMutation.loading ? "Preparing…" : "Open in Submit"}
+              </Button>
+            )
           )}
         </>
       )}
@@ -201,48 +223,25 @@ export default function AssistRunPage() {
     </div>
   );
 
-  const activeStep = assistActiveStepIndex(run.stage, run.status, run.progress);
-  const progressSteps = ASSIST_PROGRESS_STEPS.map((label, idx) => ({
-    label,
-    spinner: active && idx === activeStep,
-    detail: active && idx === activeStep ? (run.stage_detail ?? undefined) : undefined,
-  }));
-
-  const subtitle = (
-    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-      <span>Public</span>
-      <span aria-hidden>·</span>
-      <span>
-        Run by{" "}
-        <Link href={profileHref(run.author.username)} className={TEXT_LINK}>
-          {run.author.username}
-        </Link>
-      </span>
-      <span aria-hidden>·</span>
-      <span>{ASSIST_MODE_LABELS[run.mode]}</span>
-      <span aria-hidden>·</span>
-      <span>{formatDate(run.created_at)}</span>
-      {durationLabel && (
-        <>
-          <span aria-hidden>·</span>
-          <span>{durationLabel}</span>
-        </>
-      )}
-    </span>
-  );
-
   return (
     <PageShell
       back
       backFallback="/assist"
       column="wide"
-      title={
-        <span className="inline-flex flex-wrap items-center gap-2">
-          <span>{title}</span>
-          <Pill tone={badge.tone}>{badge.label}</Pill>
-        </span>
+      headerSide={null}
+      title={title}
+      subtitle={
+        <RecordSubtitle
+          byline={<AuthorByline author={run.author} avatar />}
+          kind="assist"
+          badges={
+            <>
+              <Pill tone={badge.tone}>{badge.label}</Pill>
+              {run.published_event_id && <DraftPill />}
+            </>
+          }
+        />
       }
-      subtitle={subtitle}
       stickyActions={stickyActions}
     >
       <ErrorNotice error={actionError} />
@@ -250,114 +249,16 @@ export default function AssistRunPage() {
       {active && (
         <PageColumns
           stickySide
-          main={
-            <Card as="section" aria-label="Progress">
-              <SectionEyebrow title="Progress" margin="none" />
-              <ProgressSteps steps={progressSteps} active={activeStep} />
-              <p className="text-xs text-neutral-500">
-                {run.status === "queued"
-                  ? "Queued for analysis. This page updates automatically."
-                  : durationLabel
-                    ? `Elapsed: ${durationLabel}. This page updates automatically.`
-                    : "Analysis in progress. This page updates automatically."}
-              </p>
-            </Card>
-          }
-          side={<AssistSubmittedInputCard run={run} />}
+          main={<AssistStepsLog run={run} />}
+          side={<AssistSubmittedInputCard run={run} durationLabel={durationLabel} />}
         />
       )}
 
       {run.status === "succeeded" && run.outcome === "place" && (
-        <PageColumns
-          stickySide
-          main={
-            <>
-              {run.proof_image_url && (
-                <section>
-                  <SectionEyebrow title="Proof figure" />
-                  <DetailCard label="Proof figure">
-                    <div className="group relative overflow-hidden bg-neutral-950 p-3">
-                      <button
-                        type="button"
-                        onClick={() => setProofLightboxOpen(true)}
-                        aria-label="Open proof figure full size"
-                        className="block w-full cursor-zoom-in overflow-hidden rounded"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={run.proof_image_url}
-                          alt="Geolocation proof figure"
-                          className="max-h-[34rem] w-full object-contain"
-                        />
-                      </button>
-                      <Button
-                        icon
-                        variant="ghost"
-                        aria-label="Expand proof figure"
-                        onClick={() => setProofLightboxOpen(true)}
-                        className={`absolute top-5 right-5 ${FLOATING_CONTROL}`}
-                      >
-                        <Maximize2 size={16} />
-                      </Button>
-                    </div>
-                  </DetailCard>
-                </section>
-              )}
-
-              {(summary?.proof_text || summary?.text) && (
-                <Card as="section" aria-label="Proof summary">
-                  <SectionEyebrow title="Proof summary" margin="none" />
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
-                    {summary.proof_text ?? summary.text}
-                  </p>
-                </Card>
-              )}
-            </>
-          }
-          side={
-            <>
-              {location && (
-                <section>
-                  <SectionEyebrow title="Location" />
-                  <DetailCard label="Location">
-                    <DetailRow label="Coordinates" align="center" wrapLabel>
-                      <CoordinateValue lat={location.lat} lng={location.lng} />
-                    </DetailRow>
-                    {location.radius_m !== null && location.radius_m !== undefined && (
-                      <DetailRow label="Radius" value={formatDistance(location.radius_m)} />
-                    )}
-                    {location.confidence && (
-                      <DetailRow label="Confidence" value={location.confidence} />
-                    )}
-                    {camera && (
-                      <DetailRow label="Camera" align="center" wrapLabel>
-                        <CoordinateValue lat={camera.lat} lng={camera.lng} compact />
-                      </DetailRow>
-                    )}
-                    {durationLabel && <DetailRow label="Duration" value={durationLabel} />}
-                  </DetailCard>
-                </section>
-              )}
-
-              {landmarks.length > 0 && (
-                <section>
-                  <SectionEyebrow title="Landmarks" />
-                  <DetailCard label="Landmarks">
-                    {landmarks.map((landmark, index) => (
-                      <DetailRow
-                        key={`${landmark.lat}-${landmark.lng}-${index}`}
-                        label={landmark.label || `Landmark ${index + 1}`}
-                        align="center"
-                        wrapLabel
-                      >
-                        <CoordinateValue lat={landmark.lat} lng={landmark.lng} compact />
-                      </DetailRow>
-                    ))}
-                  </DetailCard>
-                </section>
-              )}
-            </>
-          }
+        <AssistProofViewer
+          run={run}
+          durationLabel={durationLabel}
+          onOpenLightbox={() => setProofLightboxOpen(true)}
         />
       )}
 
@@ -366,41 +267,47 @@ export default function AssistRunPage() {
           stickySide
           main={
             <>
-              <Card as="section" aria-label="Search notes">
-                <SectionEyebrow title="Search notes" margin="none" />
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
-                  {summary?.text ||
-                    (run.outcome === "area"
-                      ? "Analysis narrowed the footage to a candidate area without confirming a single point."
-                      : "Analysis could not confirm a match in the searched area.")}
-                </p>
-              </Card>
-
               {area && (
-                <LocationCard
-                  label="Narrowed area preview"
-                  map={<PointMap point={{ lat: area.lat, lng: area.lng }} />}
-                  coords={{ lat: area.lat, lng: area.lng }}
-                  rows={<DetailRow label="Radius" value={formatDistance(area.radius_m)} />}
-                />
+                <section>
+                  <SectionEyebrow title="Narrowed area" />
+                  <LocationCard
+                    label="Narrowed area"
+                    mapClassName="h-72"
+                    map={
+                      <PointMap
+                        point={{ lat: area.lat, lng: area.lng }}
+                        radiusM={area.radius_m}
+                        pinPreview={false}
+                      />
+                    }
+                    coords={{ lat: area.lat, lng: area.lng }}
+                    rows={<DetailRow label="Radius" value={formatDistance(area.radius_m)} />}
+                  />
+                </section>
               )}
+
+              <section>
+                <SectionEyebrow title="Search notes" />
+                <Card dense>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
+                    {summary?.text ||
+                      (run.outcome === "area"
+                        ? "Analysis narrowed the footage to a candidate area without confirming a single point."
+                        : "Analysis could not confirm a match in the searched area.")}
+                  </p>
+                </Card>
+              </section>
+
+              {candidates.length > 0 && (
+                <AssistSubmittedInputCard run={run} durationLabel={durationLabel} wide />
+              )}
+
+              <AssistStepsLog run={run} collapsible defaultOpen={false} />
             </>
           }
           side={
             <>
-              {area && (
-                <section>
-                  <SectionEyebrow title="Narrowed area" />
-                  <DetailCard label="Narrowed area">
-                    <DetailRow label="Center" align="center" wrapLabel>
-                      <CoordinateValue lat={area.lat} lng={area.lng} compact />
-                    </DetailRow>
-                    <DetailRow label="Radius" value={formatDistance(area.radius_m)} />
-                  </DetailCard>
-                </section>
-              )}
-
-              {candidates.length > 0 && (
+              {candidates.length > 0 ? (
                 <section>
                   <SectionEyebrow title="Candidates considered" />
                   <DetailCard label="Candidates considered">
@@ -416,9 +323,9 @@ export default function AssistRunPage() {
                     ))}
                   </DetailCard>
                 </section>
+              ) : (
+                <AssistSubmittedInputCard run={run} durationLabel={durationLabel} />
               )}
-
-              <AssistSubmittedInputCard run={run} />
             </>
           }
         />
@@ -428,20 +335,25 @@ export default function AssistRunPage() {
         <PageColumns
           stickySide
           main={
-            run.status === "failed" ? (
-              <ErrorNotice
-                error={run.error_message || "This geolocation assist run failed before completion."}
-              />
-            ) : (
-              <Card as="section" aria-label="Run cancelled">
-                <SectionEyebrow title="Run cancelled" margin="none" />
-                <p className="text-sm text-neutral-400">
-                  This run was cancelled before it finished.
-                </p>
-              </Card>
-            )
+            <>
+              {run.status === "failed" ? (
+                <ErrorNotice
+                  error={run.error_message || "This geolocation assist run failed before completion."}
+                />
+              ) : (
+                <section>
+                  <SectionEyebrow title="Run cancelled" />
+                  <Card dense>
+                    <p className="text-sm text-neutral-400">
+                      This run was cancelled before it finished.
+                    </p>
+                  </Card>
+                </section>
+              )}
+              <AssistStepsLog run={run} collapsible defaultOpen />
+            </>
           }
-          side={<AssistSubmittedInputCard run={run} />}
+          side={<AssistSubmittedInputCard run={run} durationLabel={durationLabel} />}
         />
       )}
 
@@ -450,7 +362,7 @@ export default function AssistRunPage() {
           source={{
             src: run.proof_image_url,
             kind: "image",
-            filename: `assist-${run.id}-proof.jpg`,
+            filename: `assist-${run.id}-proof.png`,
           }}
           alt="Geolocation proof figure"
           onClose={() => setProofLightboxOpen(false)}

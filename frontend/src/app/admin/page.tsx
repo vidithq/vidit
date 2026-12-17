@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useAdmin } from "@/contexts/AuthContext";
+import { AssistStatsPanel } from "@/components/admin/AssistStatsPanel";
 import { DetectionStatsPanel } from "@/components/admin/DetectionStatsPanel";
 import { ReportsPanel } from "@/components/admin/ReportsPanel";
 import { EventActionsPanel } from "@/components/admin/EventActionsPanel";
@@ -29,6 +30,7 @@ export default function AdminPage() {
   return (
     <PageShell title="Admin">
       <OnboardingPanel />
+      <AssistStatsPanel />
       <DetectionStatsPanel />
       <ManageAnalystsPanel />
       <ReportsPanel />

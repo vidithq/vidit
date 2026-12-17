@@ -16,6 +16,9 @@ declare global {
 }
 
 function readEnv(name: string): string {
+  if (typeof process === "undefined" || !process.env) {
+    return "";
+  }
   // Dynamic bracket access keeps Next.js from inlining build-time `undefined`
   // into server bundles when an image is built without instance variables.
   const env = process.env as Record<string, string | undefined>;

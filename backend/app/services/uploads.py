@@ -11,6 +11,7 @@ derivatives, and are named by their ``storage_url`` inside the proof HTML
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
@@ -225,9 +226,31 @@ def stage_upload(
     )
 
 
+def stage_source_bytes(
+    db: Session,
+    *,
+    uploader: User,
+    data: bytes,
+    content_type: str,
+    name: str | None = None,
+) -> Upload:
+    """Stage raw image or video bytes as a temporary private source upload."""
+    now = datetime.now(UTC)
+    _ensure_room(db, uploader, now, 1)
+    return _stage_bytes(
+        db,
+        uploader=uploader,
+        data=data,
+        content_type=content_type,
+        now=now,
+        store=upload_source_bytes,
+        name=name,
+    )
+
+
 def stage_from_link(
     db: Session, *, uploader: User, url: str, index: int = 0
-) -> tuple[Upload, list[MediaKind], datetime | None]:
+) -> tuple[Upload, list[MediaKind], datetime | None, str | None]:
     """Stage file ``index`` of the post ``url`` names, with its media kinds and UTC post time.
 
     Only a link a chaser reads is fetched (``tweet_ingest.chase_post``), and only a trusted CDN
@@ -267,7 +290,14 @@ def stage_from_link(
         store=upload_source_bytes,
     )
     posted_at = source_posted_at(url, chased.post.posted_at)
-    return upload, [item.kind for item in media], posted_at
+    raw_text = chased.post.text.replace("\r\n", "\n").replace("\r", "\n")
+    raw_text = re.sub(
+        r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c\ufeff]",
+        "",
+        raw_text,
+    )
+    post_text = raw_text.strip()[:1000] or None
+    return upload, [item.kind for item in media], posted_at, post_text
 
 
 def stage_from_proof(db: Session, *, uploader: User, event_id: uuid.UUID, url: str) -> Upload:

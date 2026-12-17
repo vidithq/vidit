@@ -18,6 +18,7 @@ export type AssistQuotaRead = components["schemas"]["AssistQuotaRead"];
 export type AssistRunCreate = components["schemas"]["AssistRunCreate"];
 export type AssistRunRead = components["schemas"]["AssistRunRead"];
 export type AssistRunListItem = components["schemas"]["AssistRunListItem"];
+export type AssistDraftCreateRead = components["schemas"]["AssistDraftCreateRead"];
 type AssistCircleArea = components["schemas"]["AssistCircleArea"];
 type AssistPolygonArea = components["schemas"]["AssistPolygonArea"];
 export type AssistSearchArea = AssistCircleArea | AssistPolygonArea;
@@ -29,7 +30,7 @@ export type AssistOutcome = NonNullable<AssistRunRead["outcome"]>;
 
 type AssistBadgeTone = "accent" | "secondary" | "neutral" | "danger" | "warning";
 
-export const ASSIST_CONTEXT_MAX_LEN = 4000;
+export const ASSIST_CONTEXT_MAX_LEN = 1000;
 export const ASSIST_RADIUS_MIN_M = 250;
 export const ASSIST_RADIUS_MAX_M = 25_000;
 export const ASSIST_RADIUS_DEFAULT_M = 2_500;
@@ -42,8 +43,9 @@ export const ASSIST_MODE_LABELS: Record<AssistMode, string> = {
 
 export const ASSIST_SOURCE_KIND_LABELS: Record<AssistSourceKind, string> = {
   link: "Link",
-  osa: "OSA file",
+  upload: "Upload",
   source: "Vidit source",
+  osa: "OSA file",
 };
 
 export const ASSIST_PROGRESS_STEPS = [
@@ -79,6 +81,10 @@ export function assistRunOsaPath(id: string): string {
   return `${assistRunPath(id)}/osa`;
 }
 
+export function assistRunDraftPath(id: string): string {
+  return `${assistRunPath(id)}/draft`;
+}
+
 export function isAssistRunActive(status: AssistStatus): boolean {
   return status === "queued" || status === "running";
 }
@@ -89,7 +95,7 @@ export function assistStatusBadge(
 ): { label: string; tone: AssistBadgeTone } {
   if (status === "succeeded") {
     if (outcome === "place") return { label: "Place found", tone: "accent" };
-    if (outcome === "area") return { label: "Area only", tone: "warning" };
+    if (outcome === "area") return { label: "Area only", tone: "neutral" };
     return { label: "Not found", tone: "neutral" };
   }
   if (status === "running") return { label: "Running", tone: "secondary" };
@@ -196,7 +202,14 @@ const ASSIST_ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = {
 };
 
 export function assistErrorMessage(err: unknown): string | undefined {
-  return err instanceof ApiError && err.code ? ASSIST_ERROR_MESSAGES[err.code] : undefined;
+  if (!(err instanceof ApiError) || !err.code) return undefined;
+  if (
+    (err.code === "assist_quota_exceeded" || err.code === "assist_invalid_input") &&
+    err.message.trim()
+  ) {
+    return err.message.trim();
+  }
+  return ASSIST_ERROR_MESSAGES[err.code];
 }
 
 export function createAssistRun(
@@ -222,6 +235,10 @@ export function createAssistRun(
 
 export function cancelAssistRun(id: string): Promise<AssistRunRead> {
   return apiFetch<AssistRunRead>(assistRunPath(id), { method: "DELETE" });
+}
+
+export function createAssistRunDraft(id: string): Promise<AssistDraftCreateRead> {
+  return apiFetch<AssistDraftCreateRead>(assistRunDraftPath(id), { method: "POST" });
 }
 
 export async function fetchAssistRunOsaFile(id: string): Promise<File> {

@@ -1,5 +1,6 @@
 import type { Zone } from "./sites";
 import { MAX_ZONE_AREA_KM2 } from "./api-constants";
+import type { CoordinatePair } from "./coordinates";
 import { formatNumber } from "./format";
 
 /** A `[lng, lat]` position, the GeoJSON order a zone carries. */
@@ -24,6 +25,39 @@ export function zoneFromVertices(vertices: Position[]): Zone {
 export const MIN_ZONE_VERTICES = 3;
 
 export { MAX_ZONE_AREA_KM2 };
+
+/** Area in square kilometres of a circle with radius `radiusM` metres. */
+export function circleAreaKm2(radiusM: number): number {
+  const km = radiusM / 1000;
+  return Math.PI * km * km;
+}
+
+/** Closed `[lng, lat]` ring approximating a geodesic circle on the sphere. */
+export function circlePolygonRing(
+  center: CoordinatePair,
+  radiusM: number,
+  steps = 64,
+): Position[] {
+  const latRad = (center.lat * Math.PI) / 180;
+  const lngRad = (center.lng * Math.PI) / 180;
+  const angular = radiusM / EARTH_RADIUS_M;
+  const ring: Position[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const bearing = (2 * Math.PI * i) / steps;
+    const sinLat =
+      Math.sin(latRad) * Math.cos(angular) +
+      Math.cos(latRad) * Math.sin(angular) * Math.cos(bearing);
+    const lat = Math.asin(Math.max(-1, Math.min(1, sinLat)));
+    const lng =
+      lngRad +
+      Math.atan2(
+        Math.sin(bearing) * Math.sin(angular) * Math.cos(latRad),
+        Math.cos(angular) - Math.sin(latRad) * Math.sin(lat),
+      );
+    ring.push([(lng * 180) / Math.PI, (lat * 180) / Math.PI]);
+  }
+  return ring;
+}
 
 /** An area in square kilometres, thousands grouped: `230,643.89 km²`. */
 export function formatAreaKm2(km2: number, decimals = 2): string {
@@ -157,20 +191,35 @@ export function drawFromZone(zone: Zone): DrawState {
   return { vertices: zoneVertices(zone), closed: true, selected: null };
 }
 
+export interface ZoneLimitOptions {
+  /** Noun in the over-area message, e.g. `"site"` or `"search area"`. */
+  subject?: string;
+  /** Maximum allowed area in square kilometres. */
+  maxAreaKm2?: number;
+}
+
 /** Why the API would refuse the ring drawn so far: two edges of the closed ring cross or touch,
- *  or the corners enclose more than `MAX_ZONE_AREA_KM2`, checked before the ring closes. Null
- *  otherwise. */
-export function drawRefusal({ vertices, closed }: DrawState): string | null {
+ *  or the corners enclose more than `maxAreaKm2`, checked before the ring closes. Null otherwise. */
+export function drawRefusal(
+  { vertices, closed }: DrawState,
+  options?: ZoneLimitOptions,
+): string | null {
+  const subject = options?.subject ?? "site";
+  const maxAreaKm2 = options?.maxAreaKm2 ?? MAX_ZONE_AREA_KM2;
   if (closed && zoneSelfIntersects(vertices)) return "Two edges cross or touch. Move a corner.";
-  if (zoneAreaKm2(vertices) > MAX_ZONE_AREA_KM2) {
-    return `A site covers at most ${formatAreaKm2(MAX_ZONE_AREA_KM2, 0)}. Move the corners closer.`;
+  if (zoneAreaKm2(vertices) > maxAreaKm2) {
+    return `A ${subject} covers at most ${formatAreaKm2(maxAreaKm2, 0)}. Move the corners closer.`;
   }
   return null;
 }
 
 /** True when the drawn ring is closed and `drawRefusal` finds nothing: the zone the API takes. */
-export function drawReady(state: DrawState): boolean {
-  return state.closed && state.vertices.length >= MIN_ZONE_VERTICES && drawRefusal(state) === null;
+export function drawReady(state: DrawState, options?: ZoneLimitOptions): boolean {
+  return (
+    state.closed &&
+    state.vertices.length >= MIN_ZONE_VERTICES &&
+    drawRefusal(state, options) === null
+  );
 }
 
 /** The middle of each edge of the closed ring, where a drag inserts a corner. */

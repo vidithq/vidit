@@ -18,6 +18,8 @@ interface ProgressStep {
   spinner?: boolean;
   /** Keep the detail visible after the step completes. */
   keepDetail?: boolean;
+  /** Optional short right-aligned metadata (such as elapsed duration). */
+  meta?: string;
 }
 
 const clampPct = (fraction: number) => Math.min(100, Math.max(0, Math.round(fraction * 100)));
@@ -99,7 +101,7 @@ export function ProgressSteps({
                         : "text-neutral-500"
                 }`}
               >
-                {step.label}
+                <span className="min-w-0">{step.label}</span>
                 <span className="sr-only">
                   {state === "done"
                     ? ", completed"
@@ -116,6 +118,11 @@ export function ProgressSteps({
                     className="shrink-0 animate-spin text-orange-400"
                     aria-hidden
                   />
+                )}
+                {step.meta && (
+                  <span className="ml-auto shrink-0 font-mono text-xs text-neutral-500">
+                    {step.meta}
+                  </span>
                 )}
               </p>
               {state === "active" && step.progress !== undefined && (

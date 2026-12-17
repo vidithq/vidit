@@ -6,14 +6,29 @@ import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 
 import type { CoordinatePair } from "@/lib/coordinates";
-import { paletteMapColors, usePalette } from "@/lib/palette";
+import { SITE_MAP_COLORS, paletteMapColors, usePalette } from "@/lib/palette";
+import { circlePolygonRing } from "@/lib/siteZone";
+import type { MapBounds } from "@/lib/viewport";
 import type { MapPoint } from "@/types";
-import { EMPTY_GEOJSON, POINT_LAYER, POINT_LAYERS, POINT_RADIUS, presentLayers } from "./layers";
+import { useBasemapBrightness } from "./basemapSettings";
+import {
+  EMPTY_GEOJSON,
+  POINT_LAYER,
+  POINT_LAYERS,
+  POINT_RADIUS,
+  presentLayers,
+  useUnderEventPins,
+} from "./layers";
 import Map from "./Map";
 import { useLayerDrag } from "./useLayerDrag";
 
 /** The camera a point opens at: a town and its roads. */
 const POINT_ZOOM = 12;
+/** Ceiling when auto-framing a radius circle, matching `SiteMap` and `ZoneDrawMap`. */
+const RADIUS_FIT_MAX_ZOOM = 15;
+const RADIUS_FILL_LAYER = "point-radius-fill";
+const RADIUS_LINE_LAYER = "point-radius-line";
+const RADIUS_LAYERS = [RADIUS_FILL_LAYER, RADIUS_LINE_LAYER];
 
 function pairOf(e: MapMouseEvent | MapTouchEvent): CoordinatePair {
   const { lat, lng } = e.lngLat.wrap();
@@ -90,10 +105,46 @@ function PickPinLayer({
   );
 }
 
+function RadiusCircleLayer({ ring }: { ring: [number, number][] | null }) {
+  const color = SITE_MAP_COLORS[useBasemapBrightness()].zone;
+  useUnderEventPins(RADIUS_LAYERS);
+  const data = useMemo<FeatureCollection>(
+    () =>
+      ring
+        ? {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {},
+                geometry: { type: "Polygon", coordinates: [ring] },
+              },
+            ],
+          }
+        : EMPTY_GEOJSON,
+    [ring],
+  );
+  return (
+    <Source id="point-radius" type="geojson" data={data}>
+      <Layer
+        id={RADIUS_FILL_LAYER}
+        type="fill"
+        paint={{ "fill-color": color, "fill-opacity": 0.12 }}
+      />
+      <Layer
+        id={RADIUS_LINE_LAYER}
+        type="line"
+        paint={{ "line-color": color, "line-width": 2 }}
+      />
+    </Source>
+  );
+}
+
 /**
  * The small map of one point, with its pin: the event page's Location block, and the event
  * forms' under the coordinates. With `onPick`, a click on the map moves the pin there and the pin
- * drags; the pin is then no stored event, so a hover opens no card. No `point` shows the map
+ * drags; the pin is then no stored event, so a hover opens no card. With `radiusM`, draws a
+ * geodesic circle around the point and frames the camera to fit it. No `point` shows the map
  * without a pin. The camera opens on the point and follows `goTo`.
  */
 export default function PointMap({
@@ -104,6 +155,7 @@ export default function PointMap({
   goTo = null,
   pinPreview,
   zoom,
+  radiusM,
 }: {
   point: CoordinatePair | null;
   /** The pin's id: the event's on its page, so a hover opens its card. */
@@ -116,6 +168,8 @@ export default function PointMap({
   pinPreview?: boolean;
   /** Initial zoom level when `point` is set (defaults to `POINT_ZOOM`). */
   zoom?: number;
+  /** Optional geodesic radius in metres drawn around `point` and framed automatically. */
+  radiusM?: number | null;
 }) {
   const lat = point?.lat ?? null;
   const lng = point?.lng ?? null;
@@ -124,15 +178,39 @@ export default function PointMap({
     () => (onPick || lat === null || lng === null ? [] : [[id, lat, lng, "", "", draft ? 1 : 0]]),
     [onPick, id, lat, lng, draft],
   );
+  const circleRing = useMemo(
+    () =>
+      lat !== null && lng !== null && radiusM && radiusM > 0
+        ? circlePolygonRing({ lat, lng }, radiusM)
+        : null,
+    [lat, lng, radiusM],
+  );
+  const circleBounds = useMemo<MapBounds | undefined>(() => {
+    if (!circleRing || circleRing.length === 0) return undefined;
+    let west = Infinity;
+    let east = -Infinity;
+    let south = Infinity;
+    let north = -Infinity;
+    for (const [pLng, pLat] of circleRing) {
+      if (pLng < west) west = pLng;
+      if (pLng > east) east = pLng;
+      if (pLat < south) south = pLat;
+      if (pLat > north) north = pLat;
+    }
+    return { south, west, north, east };
+  }, [circleRing]);
   return (
     <Map
       points={points}
-      center={point ?? undefined}
-      zoom={point ? (zoom ?? POINT_ZOOM) : undefined}
+      center={circleBounds ? undefined : (point ?? undefined)}
+      zoom={circleBounds ? undefined : point ? (zoom ?? POINT_ZOOM) : undefined}
+      fitBounds={circleBounds}
+      fitMaxZoom={circleBounds ? RADIUS_FIT_MAX_ZOOM : undefined}
       goTo={goTo}
       pinPreview={pinPreview ?? !onPick}
       embedded
     >
+      {circleRing && <RadiusCircleLayer ring={circleRing} />}
       {onPick && (
         <>
           <PickPinLayer point={point} draft={draft} />

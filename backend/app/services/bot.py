@@ -26,6 +26,11 @@ from app.config import settings
 from app.models.bot_mention import BotCatchUpCursor, BotMention, BotMentionOutcome
 from app.models.event import ORIGIN_X_BOT
 from app.models.user import User
+from app.services.bot_assist import (
+    AssistCommandMode,
+    handle_assist_mention,
+    parse_assist_command,
+)
 from app.services.detection import Outcome, linked_owner, persist_detections
 from app.services.email_layout import app_url
 from app.services.row_locks import claim_retryable_job
@@ -306,6 +311,18 @@ def compose_reply(
     )
 
 
+def compose_assist_reply(run_id: str, *, mode: AssistCommandMode) -> str:
+    """Single in-thread reply when an assist run starts from an X mention."""
+    label = "Geolocation run started" if mode == "geolocate" else "Proof run started"
+    return _within_reply_cap(f"{label}\n{app_url(f'/assist/{run_id}')}")
+
+
+def compose_assist_failure_reply(detail: str, *, mention_id: str) -> str:
+    """In-thread reply when a linked author's assist command cannot start."""
+    ref = f" (m{mention_id[-5:]})"
+    return _within_reply_cap("\n".join(["Assist run not started", detail, f"Guide in bio{ref}"]))
+
+
 # Where to go when there is nothing to diagnose.
 _ADMIN_CONTACT = "@vidithq"
 
@@ -379,6 +396,37 @@ def _process_mention(
     x_write_client: httpx.Client | None,
     reply_allowed: bool,
 ) -> tuple[BotMentionOutcome, int, str | None, str | None]:
+    assist_cmd = parse_assist_command(mention.text, settings.x_bot_handle)
+    if assist_cmd is not None:
+        if owner is None:
+            return "no_account", 0, None, None
+        run_id, refusal = handle_assist_mention(
+            db,
+            mention=mention,
+            command=assist_cmd,
+            owner=owner,
+            syndication_client=syndication_client,
+        )
+        if run_id is not None:
+            reply_id = _reply_within_budget(
+                mention,
+                compose_assist_reply(run_id, mode=assist_cmd.mode),
+                allowed=reply_allowed,
+                written="assist run started",
+                client=x_write_client,
+            )
+            return "created", 0, reply_id, None
+        if refusal is not None:
+            reply_id = _reply_within_budget(
+                mention,
+                compose_assist_failure_reply(refusal, mention_id=mention.tweet_id),
+                allowed=reply_allowed,
+                written="assist run refused",
+                client=x_write_client,
+            )
+            return "skipped", 0, reply_id, None
+        return "no_account", 0, None, None
+
     try:
         acquired = acquire_thread(
             mention.tweet_id,

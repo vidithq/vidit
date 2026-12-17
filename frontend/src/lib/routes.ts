@@ -45,9 +45,10 @@ export interface AssistPrefillParams {
   lat?: number;
   lng?: number;
   radiusM?: number;
-  sourceKind?: "link" | "osa" | "source";
+  sourceKind?: "link" | "upload" | "osa" | "source";
   sourceUrl?: string | null;
   sourceId?: string | null;
+  fromRun?: string | null;
 }
 
 /** The geolocation assist creation workspace, with optional query params to prefill a retry. */
@@ -63,6 +64,7 @@ export function assistHref(params?: AssistPrefillParams): string {
   if (params.sourceKind) qs.set("source_kind", params.sourceKind);
   if (params.sourceUrl) qs.set("source_url", params.sourceUrl);
   if (params.sourceId) qs.set("source_id", params.sourceId);
+  if (params.fromRun) qs.set("from_run", params.fromRun);
   const query = qs.toString();
   return query ? `/assist?${query}` : "/assist";
 }

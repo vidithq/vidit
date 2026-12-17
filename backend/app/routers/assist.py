@@ -17,6 +17,7 @@ from app.ratelimit import authenticated_read_quota, limiter
 from app.schemas import USERNAME_PATTERN
 from app.schemas.assist import (
     AssistConfigRead,
+    AssistDraftCreateRead,
     AssistRunCreate,
     AssistRunListItem,
     AssistRunRead,
@@ -130,8 +131,10 @@ def _parse_create_payload(raw: _RawAssistRunInput) -> AssistRunCreate:
                 "mode",
                 "source_kind",
                 "source_url",
+                "source_posted_at",
                 "upload_id",
                 "source_id",
+                "retry_from_run_id",
                 "title",
                 "context",
             ):
@@ -246,6 +249,18 @@ def download_assist_run_osa(
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.post("/runs/{run_id}/draft", response_model=AssistDraftCreateRead)
+@limiter.limit("30/minute")
+def create_assist_run_draft(
+    request: Request,
+    run_id: uuid.UUID,
+    db: DB,
+    current_user: CurrentUser,
+) -> AssistDraftCreateRead:
+    """Create or return the private draft event for a succeeded place assist run."""
+    return assist_service.create_draft_from_run(db, user=current_user, run_id=run_id)
 
 
 @router.delete("/runs/{run_id}", response_model=AssistRunRead)

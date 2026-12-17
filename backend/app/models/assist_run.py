@@ -11,7 +11,7 @@ from app.database import Base, CreatedAt, literal_check
 AssistMode = Literal["geolocate", "prove"]
 AssistStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 AssistOutcome = Literal["place", "area", "none"]
-AssistSourceKind = Literal["link", "osa", "source"]
+AssistSourceKind = Literal["link", "upload", "osa", "source"]
 
 
 class AssistRun(Base):
@@ -30,6 +30,7 @@ class AssistRun(Base):
     provider_job_id: Mapped[str | None] = mapped_column(String(128))
     source_kind: Mapped[AssistSourceKind] = mapped_column(String(16))
     source_url: Mapped[str | None] = mapped_column(Text)
+    source_posted_at: Mapped[datetime | None]
     source_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sources.id", ondelete="SET NULL")
     )
@@ -39,6 +40,9 @@ class AssistRun(Base):
     target_lat: Mapped[float | None] = mapped_column(Float)
     target_lng: Mapped[float | None] = mapped_column(Float)
     result_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    steps: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    metrics: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    cost_usd: Mapped[float | None] = mapped_column(Float)
     result_osa_key: Mapped[str | None] = mapped_column(Text)
     proof_image_key: Mapped[str | None] = mapped_column(Text)
     thumbnail_key: Mapped[str | None] = mapped_column(Text)

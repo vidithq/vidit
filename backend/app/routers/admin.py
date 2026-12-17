@@ -11,6 +11,7 @@ from app.models.user import User
 from app.ratelimit import limiter
 from app.routers._pagination import paged
 from app.schemas.admin import (
+    AdminAssistStatsRead,
     AdminCaseHideResponse,
     AdminDetectionStatsRead,
     AdminEventDeleteResponse,
@@ -32,6 +33,7 @@ from app.schemas.event import EventVersionRead
 from app.schemas.report import ContentReportList, ContentReportRead, ContentReportUpdate
 from app.services import admin as admin_service
 from app.services import approvals as approvals_service
+from app.services import assist as assist_service
 from app.services import invite_codes as invite_codes_service
 from app.services import maintenance as maintenance_service
 from app.services import moderation as moderation_service
@@ -46,6 +48,12 @@ router = APIRouter()
 def detection_stats(db: DB, current_user: AdminUser) -> AdminDetectionStatsRead:
     """Machine-extraction quality: reject-rate and missing-piece counts on the pending queue."""
     return admin_service.detection_quality_stats(db)
+
+
+@router.get("/assist-stats", response_model=AdminAssistStatsRead)
+def assist_stats(db: DB, current_user: AdminUser) -> AdminAssistStatsRead:
+    """Geolocation assist operational counts, monthly spend, and recent runs (admin-only)."""
+    return assist_service.admin_assist_stats(db)
 
 
 @router.post(

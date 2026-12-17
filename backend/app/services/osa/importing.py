@@ -514,6 +514,8 @@ def import_osa_payload(
     parsed: ParsedOsaInput,
     current_user: User,
     conflict_id: uuid.UUID | None = None,
+    force_draft: bool = False,
+    reuse_source_id: uuid.UUID | None = None,
 ) -> OsaImportResult:
     """Import a validated OSA 0.5.0 document (and optional package media) for ``current_user``."""
     document = parsed.document
@@ -650,11 +652,37 @@ def import_osa_payload(
     event_map: dict[str, Event] = {}
     dropped_objects: list[StoredObject] = []
 
+    reused_source: Source | None = None
+    if reuse_source_id is not None:
+        candidate = (
+            db.query(Source)
+            .options(*SOURCE_RELATIONS)
+            .filter(
+                Source.id == reuse_source_id,
+                Source.head_id.is_(None),
+                Source.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if candidate is not None and (
+            candidate.hidden_at is None
+            or candidate.owner_id == current_user.id
+            or current_user.is_admin
+        ):
+            reused_source = candidate
+
     try:
         # 1. Sources
         for src_doc in raw_sources:
             src_id_str = src_doc["id"]
             src_uuid = uuid.UUID(src_id_str)
+            if reused_source is not None and (
+                src_uuid == reused_source.id
+                or (reused_source.osa_id is not None and src_uuid == reused_source.osa_id)
+            ):
+                sources_reused += 1
+                source_map[src_id_str] = reused_source
+                continue
             existing_src = existing_sources.get(src_uuid)
             if src_id_str in skipped_only_source_ids or (
                 existing_src is not None and writers[existing_src.id] != src_id_str
@@ -976,7 +1004,7 @@ def import_osa_payload(
                 event_counts.updated += 1
             else:
                 origin = _osa_event_origin(document, ev_doc)
-                if not missing_publish:
+                if not force_draft and not missing_publish:
                     geo = Event(
                         owner_id=current_user.id,
                         status=STATUS_GEOLOCATED,
@@ -993,10 +1021,11 @@ def import_osa_payload(
                         version_no=0,
                         drafted_at=now,
                     )
-                    warnings.append(
-                        f"Event {ev_id_str} imported as {STATUS_DRAFT} "
-                        f"(missing {', '.join(missing_publish)})."
-                    )
+                    if missing_publish:
+                        warnings.append(
+                            f"Event {ev_id_str} imported as {STATUS_DRAFT} "
+                            f"(missing {', '.join(missing_publish)})."
+                        )
                 db.add(geo)
                 event_counts.created += 1
 

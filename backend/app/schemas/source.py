@@ -225,6 +225,8 @@ class LinkUploadRead(UploadRead):
     post_media: list[MediaKind]
     # UTC publication timestamp read from the post, when available.
     posted_at: datetime | None
+    # Text body read from the post, when available.
+    post_text: str | None = None
 
 
 class SourceCheckLink(BaseModel):

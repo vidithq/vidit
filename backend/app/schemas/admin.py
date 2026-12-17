@@ -331,3 +331,44 @@ class AdminDetectionStatsRead(BaseModel):
     pending_missing_source_media: int
     pending_missing_proof_image: int
     pending_missing_source_url: int
+
+
+class AdminAssistRunSummaryRead(BaseModel):
+    """One recent geolocation assist run in the admin monitoring panel (includes spend)."""
+
+    id: uuid.UUID
+    mode: Literal["geolocate", "prove"]
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    outcome: Literal["place", "area", "none"] | None = None
+    title: str | None = None
+    author_username: str
+    cost_usd: float | None = None
+    duration_s: float | None = None
+    published_event_id: uuid.UUID | None = None
+    created_at: datetime
+
+
+class AdminAssistStatsRead(BaseModel):
+    """Operational telemetry and spend monitoring for geolocation assist (admin-only)."""
+
+    enabled: bool
+    allowed_usernames: list[str]
+    daily_geolocate_limit: int
+    daily_prove_limit: int
+    monthly_budget_usd: float
+    budget_exhausted: bool
+    active_runs: int
+    today_geolocate_runs: int
+    today_prove_runs: int
+    today_spend_usd: float
+    month_total_runs: int
+    month_geolocate_runs: int
+    month_prove_runs: int
+    month_place_runs: int
+    month_area_runs: int
+    month_none_runs: int
+    month_failed_runs: int
+    month_cancelled_runs: int
+    month_spend_usd: float
+    month_avg_cost_usd: float | None = None
+    recent_runs: list[AdminAssistRunSummaryRead]
