@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { sourceItem } from "@/components/items";
-import { Button } from "@/components/ui/Button";
+import { ActionIcon, Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FieldError } from "@/components/ui/ErrorNotice";
 import { FieldLabel } from "@/components/ui/FieldLabel";
@@ -18,8 +18,12 @@ import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import {
   ASSIST_SOURCE_KIND_LABELS,
+  detectAssistShots,
+  formatShotRangeLabel,
   parseViditSourceId,
+  type AssistShotRead,
 } from "@/lib/assist";
+import { cn } from "@/lib/cn";
 import { parseHttp, safeHostname } from "@/lib/format";
 import {
   importSourceFile,
@@ -57,6 +61,12 @@ export interface AssistReusedRunMedia {
   thumbnailUrl: string | null;
 }
 
+export interface AssistShotSelection {
+  mediaKey: string;
+  shots: AssistShotRead[];
+  selectedIndices: number[];
+}
+
 export interface AssistSourceValue {
   kind: AssistUiSourceKind;
   link: AssistLinkState;
@@ -64,6 +74,7 @@ export interface AssistSourceValue {
   reusedRun: AssistReusedRunMedia | null;
   sourceInput: string;
   matchedSource: SourceDetail | null;
+  shotSelection: AssistShotSelection | null;
 }
 
 /**
@@ -97,6 +108,52 @@ export function AssistSourceCard({
     onChangeRef.current = onChange;
   }, [onChange]);
 
+  const [shotOutcome, setShotOutcome] = useState<{ mediaKey: string; failed: boolean } | null>(null);
+  const [minWarnKey, setMinWarnKey] = useState<string | null>(null);
+
+  const activeUploadId = value.reusedRun
+    ? null
+    : value.kind === "link" && value.link.upload?.kind === "video"
+      ? value.link.upload.id
+      : value.kind === "upload" && value.directUpload.upload?.kind === "video"
+        ? value.directUpload.upload.id
+        : null;
+  const activeSourceId =
+    !value.reusedRun && value.kind === "source" && value.matchedSource?.media?.kind === "video"
+      ? value.matchedSource.id
+      : null;
+  const activeMediaKey = activeUploadId
+    ? `upload:${activeUploadId}`
+    : activeSourceId
+      ? `source:${activeSourceId}`
+      : null;
+
+  useEffect(() => {
+    if (!activeMediaKey) return;
+    if (valueRef.current.shotSelection?.mediaKey === activeMediaKey) return;
+    const req = activeUploadId ? { upload_id: activeUploadId } : { source_id: activeSourceId };
+    const controller = new AbortController();
+    detectAssistShots(req, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const shots = res.shots ?? [];
+        setShotOutcome({ mediaKey: activeMediaKey, failed: false });
+        onChangeRef.current({
+          ...valueRef.current,
+          shotSelection: {
+            mediaKey: activeMediaKey,
+            shots,
+            selectedIndices: shots.map((shot) => shot.index),
+          },
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setShotOutcome({ mediaKey: activeMediaKey, failed: true });
+      });
+    return () => controller.abort();
+  }, [activeMediaKey, activeUploadId, activeSourceId]);
+
   const stageLinkMutation = useMutation(
     async (url: string, index: number) => importSourceFile(url, index),
     {
@@ -106,6 +163,7 @@ export function AssistSourceCard({
         onChange({
           ...valueRef.current,
           reusedRun: null,
+          shotSelection: null,
           link: {
             url,
             upload,
@@ -136,6 +194,7 @@ export function AssistSourceCard({
         onChange({
           ...valueRef.current,
           reusedRun: null,
+          shotSelection: null,
           directUpload: {
             ...valueRef.current.directUpload,
             upload: staged,
@@ -155,10 +214,10 @@ export function AssistSourceCard({
           lookupSourceMutation.setError(
             "This source has no media or link and cannot be used for an assist run.",
           );
-          onChange({ ...valueRef.current, matchedSource: null });
+          onChange({ ...valueRef.current, matchedSource: null, shotSelection: null });
           return;
         }
-        onChange({ ...valueRef.current, reusedRun: null, matchedSource: detail });
+        onChange({ ...valueRef.current, reusedRun: null, matchedSource: detail, shotSelection: null });
       },
     },
   );
@@ -179,6 +238,7 @@ export function AssistSourceCard({
             sourceInput: autoLookupSourceId,
             reusedRun: null,
             matchedSource: detail,
+            shotSelection: null,
           });
         }
       })
@@ -205,7 +265,7 @@ export function AssistSourceCard({
     const id = parseViditSourceId(value.sourceInput);
     if (!id) {
       lookupSourceMutation.setError("Paste a Vidit source URL or UUID.");
-      onChange({ ...value, matchedSource: null });
+      onChange({ ...value, matchedSource: null, shotSelection: null });
       return;
     }
     void lookupSourceMutation.run(id);
@@ -235,7 +295,7 @@ export function AssistSourceCard({
       actions={
         <RemoveButton
           label="Use different media"
-          onClick={() => onChange({ ...value, reusedRun: null })}
+          onClick={() => onChange({ ...value, reusedRun: null, shotSelection: null })}
         />
       }
     />
@@ -253,7 +313,12 @@ export function AssistSourceCard({
             stageLinkMutation.reset();
             directUploadMutation.reset();
             lookupSourceMutation.reset();
-            onChange({ ...value, kind, reusedRun: kind === value.kind ? value.reusedRun : null });
+            onChange({
+              ...value,
+              kind,
+              reusedRun: kind === value.kind ? value.reusedRun : null,
+              shotSelection: kind === value.kind ? value.shotSelection : null,
+            });
           }}
         />
       </div>
@@ -273,6 +338,7 @@ export function AssistSourceCard({
                     onChange({
                       ...value,
                       reusedRun: null,
+                      shotSelection: null,
                       link: {
                         url: e.target.value,
                         upload: null,
@@ -291,6 +357,7 @@ export function AssistSourceCard({
                       onChange({
                         ...value,
                         reusedRun: null,
+                        shotSelection: null,
                         link: {
                           url: pasted,
                           upload: null,
@@ -374,6 +441,7 @@ export function AssistSourceCard({
                       onClick={() =>
                         onChange({
                           ...value,
+                          shotSelection: null,
                           link: {
                             ...value.link,
                             upload: null,
@@ -417,6 +485,7 @@ export function AssistSourceCard({
                       directUploadMutation.reset();
                       onChange({
                         ...value,
+                        shotSelection: null,
                         directUpload: { ...value.directUpload, upload: null },
                       });
                     }}
@@ -489,6 +558,7 @@ export function AssistSourceCard({
                       reusedRun: null,
                       sourceInput: e.target.value,
                       matchedSource: null,
+                      shotSelection: null,
                     });
                   }}
                   onKeyDown={(e) => {
@@ -522,14 +592,196 @@ export function AssistSourceCard({
                 actions={
                   <RemoveButton
                     label="Clear matched source"
-                    onClick={() => onChange({ ...value, matchedSource: null })}
+                    onClick={() => onChange({ ...value, matchedSource: null, shotSelection: null })}
                   />
                 }
               />
             )}
           </div>
         )}
+
+        {activeMediaKey !== null && (
+          <ShotSelectionPanel
+            mediaKey={activeMediaKey}
+            selection={
+              value.shotSelection?.mediaKey === activeMediaKey ? value.shotSelection : null
+            }
+            loading={
+              value.shotSelection?.mediaKey !== activeMediaKey &&
+              shotOutcome?.mediaKey !== activeMediaKey
+            }
+            failed={
+              value.shotSelection?.mediaKey !== activeMediaKey &&
+              shotOutcome?.mediaKey === activeMediaKey &&
+              shotOutcome.failed
+            }
+            minGuardVisible={minWarnKey === activeMediaKey}
+            onToggle={(shotIndex) => {
+              const current = value.shotSelection;
+              if (!current || current.mediaKey !== activeMediaKey) return;
+              const selectedSet = new Set(current.selectedIndices);
+              if (selectedSet.has(shotIndex)) {
+                if (selectedSet.size <= 1) {
+                  setMinWarnKey(activeMediaKey);
+                  return;
+                }
+                selectedSet.delete(shotIndex);
+              } else {
+                selectedSet.add(shotIndex);
+              }
+              setMinWarnKey(null);
+              const nextIndices = current.shots
+                .map((s) => s.index)
+                .filter((idx) => selectedSet.has(idx));
+              onChange({
+                ...value,
+                shotSelection: {
+                  ...current,
+                  selectedIndices: nextIndices,
+                },
+              });
+            }}
+            onSelectAll={() => {
+              const current = value.shotSelection;
+              if (!current || current.mediaKey !== activeMediaKey) return;
+              setMinWarnKey(null);
+              onChange({
+                ...value,
+                shotSelection: {
+                  ...current,
+                  selectedIndices: current.shots.map((s) => s.index),
+                },
+              });
+            }}
+          />
+        )}
       </Card>
     </section>
+  );
+}
+
+function ShotSelectionPanel({
+  mediaKey,
+  selection,
+  loading,
+  failed,
+  minGuardVisible,
+  onToggle,
+  onSelectAll,
+}: {
+  mediaKey: string;
+  selection: AssistShotSelection | null;
+  loading: boolean;
+  failed: boolean;
+  minGuardVisible: boolean;
+  onToggle: (shotIndex: number) => void;
+  onSelectAll: () => void;
+}) {
+  if (loading) {
+    return (
+      <div className="mt-3 border-t border-neutral-800 pt-3">
+        <p role="status" className="text-xs text-neutral-400">
+          Detecting video shots…
+        </p>
+      </div>
+    );
+  }
+  if (failed) {
+    return (
+      <div className="mt-3 border-t border-neutral-800 pt-3">
+        <p role="status" className="text-xs text-neutral-500">
+          Shot detection unavailable; the full video will be analyzed.
+        </p>
+      </div>
+    );
+  }
+  if (!selection || selection.shots.length < 2) {
+    return null;
+  }
+
+  const selectedSet = new Set(selection.selectedIndices);
+  const selectedCount = selection.shots.filter((shot) => selectedSet.has(shot.index)).length;
+  const allSelected = selectedCount === selection.shots.length;
+
+  return (
+    <div key={mediaKey} className="mt-3 space-y-2.5 border-t border-neutral-800 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium text-neutral-200">Shots</span>
+          <span className="font-mono text-xs text-neutral-400">
+            {selectedCount}/{selection.shots.length}
+          </span>
+        </div>
+        <Button
+          action="accept"
+          variant="ghost"
+          disabled={allSelected}
+          onClick={onSelectAll}
+        >
+          All
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+        {selection.shots.map((shot) => {
+          const isSelected = selectedSet.has(shot.index);
+          const rangeLabel = formatShotRangeLabel(shot);
+          return (
+            <button
+              key={shot.index}
+              type="button"
+              aria-pressed={isSelected}
+              aria-label={`Shot ${shot.index}, ${rangeLabel}`}
+              onClick={() => onToggle(shot.index)}
+              className={cn(
+                "group min-w-0 cursor-pointer overflow-hidden rounded-md border text-left transition-colors",
+                isSelected
+                  ? "border-orange-500/50 bg-orange-500/10 hover:border-orange-500/70"
+                  : "border-neutral-700 bg-neutral-950/60 opacity-65 hover:border-orange-500/40 hover:opacity-100",
+              )}
+            >
+              <div className="relative aspect-video w-full overflow-hidden bg-neutral-950">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={shot.thumbnail_url}
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
+                <span className="absolute top-1 left-1 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-neutral-200">
+                  {shot.index}
+                </span>
+                <span
+                  aria-hidden
+                  className={cn(
+                    "absolute top-1 right-1 flex size-5 items-center justify-center rounded border transition-colors",
+                    isSelected
+                      ? "border-orange-500 bg-orange-500 text-neutral-950"
+                      : "border-neutral-500 bg-neutral-950/75 text-transparent",
+                  )}
+                >
+                  {isSelected && <ActionIcon action="accept" />}
+                </span>
+              </div>
+              <div className="px-2 py-1.5">
+                <span
+                  className={cn(
+                    "block truncate font-mono text-[11px] leading-tight",
+                    isSelected ? "text-neutral-200" : "text-neutral-400",
+                  )}
+                >
+                  {rangeLabel}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {minGuardVisible && (
+        <p role="status" className="text-xs text-amber-300">
+          Keep at least one shot selected.
+        </p>
+      )}
+    </div>
   );
 }

@@ -500,6 +500,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assist/shots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Detect Assist Shots
+         * @description Detect shots in a staged video upload or Vidit source via the assist provider.
+         */
+        post: operations["detect_assist_shots_api_v1_assist_shots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/change-password": {
         parameters: {
             query?: never;
@@ -3236,6 +3256,13 @@ export interface components {
             /** Radius M */
             radius_m: number;
         };
+        /** AssistClipRange */
+        AssistClipRange: {
+            /** End S */
+            end_s: number;
+            /** Start S */
+            start_s: number;
+        };
         /** AssistConfigRead */
         AssistConfigRead: {
             /** Enabled */
@@ -3345,6 +3372,11 @@ export interface components {
         };
         /** AssistRunCreate */
         AssistRunCreate: {
+            /**
+             * Clip Ranges
+             * @default null
+             */
+            clip_ranges: components["schemas"]["AssistClipRange"][] | null;
             /**
              * Context
              * @default null
@@ -3521,6 +3553,33 @@ export interface components {
             thumbnail_url?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /** AssistShotRead */
+        AssistShotRead: {
+            /** Duration S */
+            duration_s: number;
+            /** End S */
+            end_s: number;
+            /** Index */
+            index: number;
+            /** Start S */
+            start_s: number;
+            /** Thumbnail Url */
+            thumbnail_url: string;
+        };
+        /** AssistShotsRead */
+        AssistShotsRead: {
+            /** Duration S */
+            duration_s: number;
+            /** Shots */
+            shots?: components["schemas"]["AssistShotRead"][];
+        };
+        /** AssistShotsRequest */
+        AssistShotsRequest: {
+            /** Source Id */
+            source_id?: string | null;
+            /** Upload Id */
+            upload_id?: string | null;
         };
         /** AssistStepRead */
         AssistStepRead: {
@@ -7695,6 +7754,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    detect_assist_shots_api_v1_assist_shots_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistShotsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistShotsRead"];
                 };
             };
             /** @description Validation Error */

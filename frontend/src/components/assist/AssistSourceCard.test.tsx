@@ -1,0 +1,289 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { AssistShotsRead } from "@/lib/assist";
+import type { SourceDetail } from "@/lib/sources";
+import { AssistSourceCard, type AssistSourceValue } from "./AssistSourceCard";
+
+const apiMocks = vi.hoisted(() => ({
+  apiFetch: vi.fn(),
+  importSourceFile: vi.fn(),
+  uploadSourceFile: vi.fn(),
+  detectAssistShots: vi.fn(),
+}));
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return { ...actual, apiFetch: apiMocks.apiFetch };
+});
+
+vi.mock("@/lib/sources", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/sources")>();
+  return {
+    ...actual,
+    importSourceFile: apiMocks.importSourceFile,
+    uploadSourceFile: apiMocks.uploadSourceFile,
+  };
+});
+
+vi.mock("@/lib/assist", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/assist")>();
+  return {
+    ...actual,
+    detectAssistShots: apiMocks.detectAssistShots,
+  };
+});
+
+function initialSourceValue(overrides?: Partial<AssistSourceValue>): AssistSourceValue {
+  return {
+    kind: "link",
+    link: {
+      url: "",
+      upload: null,
+      postedAt: null,
+      postText: null,
+      mediaIndex: 0,
+      mediaCount: 0,
+    },
+    directUpload: {
+      upload: null,
+      sourceUrl: "",
+    },
+    reusedRun: null,
+    sourceInput: "",
+    matchedSource: null,
+    shotSelection: null,
+    ...overrides,
+  };
+}
+
+function Harness({
+  initial,
+  onValue,
+}: {
+  initial?: AssistSourceValue;
+  onValue?: (next: AssistSourceValue) => void;
+}) {
+  const [value, setValue] = useState<AssistSourceValue>(() => initial ?? initialSourceValue());
+  return (
+    <AssistSourceCard
+      value={value}
+      onChange={(next) => {
+        setValue(next);
+        onValue?.(next);
+      }}
+    />
+  );
+}
+
+const THREE_SHOTS: AssistShotsRead = {
+  duration_s: 14,
+  shots: [
+    {
+      index: 1,
+      start_s: 0,
+      end_s: 4,
+      duration_s: 4,
+      thumbnail_url: "data:image/jpeg;base64,/9j/4AAQ",
+    },
+    {
+      index: 2,
+      start_s: 4,
+      end_s: 9,
+      duration_s: 5,
+      thumbnail_url: "data:image/jpeg;base64,/9j/4AAQ",
+    },
+    {
+      index: 3,
+      start_s: 9,
+      end_s: 14,
+      duration_s: 5,
+      thumbnail_url: "data:image/jpeg;base64,/9j/4AAQ",
+    },
+  ],
+};
+
+beforeEach(() => {
+  apiMocks.apiFetch.mockReset();
+  apiMocks.importSourceFile.mockReset();
+  apiMocks.uploadSourceFile.mockReset();
+  apiMocks.detectAssistShots.mockReset();
+});
+
+describe("AssistSourceCard shot selection", () => {
+  it("detects shots on video import, toggles selection with min-1 guard, and supports All", async () => {
+    apiMocks.importSourceFile.mockResolvedValue({
+      id: "upload-vid-1",
+      kind: "video",
+      purpose: "source",
+      sha256: "a".repeat(64),
+      original_sha256: null,
+      mime: "video/mp4",
+      original_filename: "clip.mp4",
+      storage_url: "https://media.example/clip.mp4",
+      expires_at: "2026-12-30T00:00:00Z",
+      post_media: ["video"],
+      posted_at: "2026-12-01T10:00:00Z",
+      post_text: null,
+    });
+    apiMocks.detectAssistShots.mockResolvedValue(THREE_SHOTS);
+
+    const latest: { current: AssistSourceValue | null } = { current: null };
+    render(
+      <Harness
+        onValue={(v) => {
+          latest.current = v;
+        }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Post link"), {
+      target: { value: "https://x.com/user/status/123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
+
+    await waitFor(() => {
+      expect(apiMocks.detectAssistShots).toHaveBeenCalledWith(
+        { upload_id: "upload-vid-1" },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    const shot1 = await screen.findByRole("button", { name: "Shot 1, 0:00 -> 0:04" });
+    const shot2 = screen.getByRole("button", { name: "Shot 2, 0:04 -> 0:09" });
+    const shot3 = screen.getByRole("button", { name: "Shot 3, 0:09 -> 0:14" });
+    expect(shot1).toHaveAttribute("aria-pressed", "true");
+    expect(shot2).toHaveAttribute("aria-pressed", "true");
+    expect(shot3).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("3/3")).toBeInTheDocument();
+
+    const allButton = screen.getByRole("button", { name: "All" });
+    expect(allButton).toBeDisabled();
+
+    // Deselect shot 2 and shot 3.
+    fireEvent.click(shot2);
+    expect(shot2).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("2/3")).toBeInTheDocument();
+    expect(allButton).toBeEnabled();
+
+    fireEvent.click(shot3);
+    expect(shot3).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("1/3")).toBeInTheDocument();
+
+    // Attempting to deselect the sole remaining shot keeps it checked and surfaces a guard message.
+    fireEvent.click(shot1);
+    expect(shot1).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Keep at least one shot selected.")).toBeInTheDocument();
+    expect(latest.current?.shotSelection?.selectedIndices).toEqual([1]);
+
+    // Clicking All restores all shots cleanly.
+    fireEvent.click(allButton);
+    expect(shot2).toHaveAttribute("aria-pressed", "true");
+    expect(shot3).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("3/3")).toBeInTheDocument();
+    expect(latest.current?.shotSelection?.selectedIndices).toEqual([1, 2, 3]);
+  });
+
+  it("hides the shot selector when only one shot is detected or when media is an image", async () => {
+    apiMocks.detectAssistShots.mockResolvedValueOnce({
+      duration_s: 5,
+      shots: [THREE_SHOTS.shots![0]],
+    });
+    apiMocks.importSourceFile.mockResolvedValueOnce({
+      id: "upload-single-1",
+      kind: "video",
+      purpose: "source",
+      sha256: "b".repeat(64),
+      original_sha256: null,
+      mime: "video/mp4",
+      original_filename: "single.mp4",
+      storage_url: "https://media.example/single.mp4",
+      expires_at: "2026-12-30T00:00:00Z",
+      post_media: ["video"],
+      posted_at: null,
+      post_text: null,
+    });
+
+    const { rerender } = render(<Harness key="vid" />);
+    fireEvent.change(screen.getByLabelText("Post link"), {
+      target: { value: "https://x.com/user/status/999" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
+
+    await waitFor(() => expect(apiMocks.detectAssistShots).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Shots")).not.toBeInTheDocument();
+
+    apiMocks.detectAssistShots.mockClear();
+    apiMocks.importSourceFile.mockResolvedValueOnce({
+      id: "upload-img-1",
+      kind: "image",
+      purpose: "source",
+      sha256: "c".repeat(64),
+      original_sha256: null,
+      mime: "image/jpeg",
+      original_filename: "still.jpg",
+      storage_url: "https://media.example/still.jpg",
+      expires_at: "2026-12-30T00:00:00Z",
+      post_media: ["image"],
+      posted_at: null,
+      post_text: null,
+    });
+
+    rerender(<Harness key="img" />);
+    fireEvent.change(screen.getByLabelText("Post link"), {
+      target: { value: "https://x.com/user/status/888" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
+
+    await waitFor(() => expect(apiMocks.importSourceFile).toHaveBeenCalledTimes(2));
+    expect(apiMocks.detectAssistShots).not.toHaveBeenCalled();
+  });
+
+  it("detects shots when looking up an existing Vidit video source", async () => {
+    const srcId = "550e8400-e29b-41d4-a716-446655440000";
+    const sourceDetail = {
+      id: srcId,
+      title: "Bridge drone footage",
+      links: [{ url: "https://x.com/user/status/777", posted_at: null, posted_at_precision: "instant", archived: null }],
+      media: {
+        id: "m1",
+        role: "source",
+        kind: "video",
+        storage_url: "https://media.example/src.mp4",
+        original_filename: "src.mp4",
+        sha256: "d".repeat(64),
+      },
+      tags: [],
+      role: null,
+      capture_device: "drone",
+      captured_at: null,
+      capture_position: null,
+      is_graphic: false,
+      warnings: [],
+      version_no: 1,
+      is_draft: false,
+      head_id: null,
+      current_version_no: null,
+      owner: { id: "u1", username: "analyst", avatar_url: null },
+      citing_events: [],
+    } as unknown as SourceDetail;
+
+    apiMocks.apiFetch.mockResolvedValue(sourceDetail);
+    apiMocks.detectAssistShots.mockResolvedValue(THREE_SHOTS);
+
+    render(<Harness initial={initialSourceValue({ kind: "source" })} />);
+    fireEvent.change(screen.getByLabelText("Vidit source URL or ID"), {
+      target: { value: srcId },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Look up" }));
+
+    await waitFor(() => {
+      expect(apiMocks.detectAssistShots).toHaveBeenCalledWith(
+        { source_id: srcId },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+    expect(await screen.findByRole("button", { name: "Shot 2, 0:04 -> 0:09" })).toBeInTheDocument();
+  });
+});

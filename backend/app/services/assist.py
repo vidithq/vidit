@@ -8,11 +8,13 @@ import json
 import logging
 import math
 import re
+import tempfile
 import uuid
 import zipfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -59,10 +61,14 @@ from app.schemas.assist import (
     AssistRunListItem,
     AssistRunRead,
     AssistSearchArea,
+    AssistShotRead,
+    AssistShotsRead,
+    AssistShotsRequest,
     AssistStepRead,
 )
 from app.schemas.osa import OSA_MIME_PATTERN, OSA_SHA256_PATTERN, OSA_URL_PATTERN
 from app.services import assist_client
+from app.services import cases as cases_service
 from app.services import osa as osa_service
 from app.services.event_filters import owner_username_matches
 from app.services.evidence_processing import (
@@ -137,6 +143,7 @@ class _PreparedAssistInput:
     source_id: uuid.UUID | None
     title: str | None
     thumbnail_bytes: bytes | None
+    is_video: bool = False
 
 
 def is_configured() -> bool:
@@ -563,6 +570,13 @@ def _prepare_retry_input(
         except (FileNotFoundError, OSError, ValueError, ClientError):
             thumb_bytes = None
 
+    is_video = False
+    try:
+        parsed_prev = osa_service.read_osa_zip_bytes(osa_zip_bytes)
+        is_video = _osa_document_has_video(parsed_prev.document, parsed_prev.files)
+    except (InvalidOsaDocumentError, InvalidOsaArchiveError, OsaArchiveTooLargeError):
+        is_video = False
+
     return _PreparedAssistInput(
         osa_zip_bytes=osa_zip_bytes,
         source_url=source_url,
@@ -570,6 +584,7 @@ def _prepare_retry_input(
         source_id=None,
         title=title,
         thumbnail_bytes=thumb_bytes,
+        is_video=is_video,
     )
 
 
@@ -655,7 +670,27 @@ def _prepare_upload_input(
         source_id=None,
         title=cleaned_title,
         thumbnail_bytes=thumb_bytes,
+        is_video=(upload.kind == "video"),
     )
+
+
+def _osa_document_has_video(document: Mapping[str, Any], files: Mapping[str, bytes]) -> bool:
+    for src in document.get("sources") or ():
+        if not isinstance(src, Mapping):
+            continue
+        media = src.get("media")
+        if not isinstance(media, Mapping):
+            continue
+        sha = media.get("sha256")
+        mime = media.get("mime")
+        if (
+            isinstance(sha, str)
+            and sha in files
+            and isinstance(mime, str)
+            and mime.lower().startswith("video/")
+        ):
+            return True
+    return False
 
 
 def _extract_osa_thumbnail(document: Mapping[str, Any], files: Mapping[str, bytes]) -> bytes | None:
@@ -757,6 +792,7 @@ def _prepare_osa_input(
         source_id=None,
         title=title,
         thumbnail_bytes=thumb_bytes,
+        is_video=_osa_document_has_video(parsed.document, parsed.files),
     )
 
 
@@ -816,6 +852,9 @@ def _prepare_source_input(
         source_id=payload.source_id,
         title=title,
         thumbnail_bytes=thumb_bytes,
+        is_video=bool(
+            source is not None and source.media is not None and source.media.kind == "video"
+        ),
     )
 
 
@@ -1149,6 +1188,9 @@ def create_run(
     else:
         prepared = _prepare_source_input(db, user=user, payload=payload)
 
+    if payload.clip_ranges is not None and not prepared.is_video:
+        raise AssistInvalidInputError("clip_ranges is only supported for video media.")
+
     cleaned_context = _clean_context_text(payload.context)
 
     # Lock the user row to prevent concurrent submits from bypassing the active-run or daily caps.
@@ -1201,6 +1243,10 @@ def create_run(
         provider_request["search_area"] = payload.search_area.model_dump(mode="json")
     if payload.target is not None:
         provider_request["target"] = payload.target.model_dump(mode="json")
+    if payload.clip_ranges is not None:
+        provider_request["clip_ranges"] = [
+            {"start_s": r.start_s, "end_s": r.end_s} for r in payload.clip_ranges
+        ]
 
     try:
         receipt = assist_client.submit_job(provider_request, prepared.osa_zip_bytes)
@@ -1223,6 +1269,92 @@ def create_run(
     db.refresh(run)
     run.user = user
     return _to_run_read(run, viewer=user)
+
+
+def detect_shots(
+    db: Session,
+    *,
+    user: User,
+    payload: AssistShotsRequest,
+) -> AssistShotsRead:
+    """Detect shots in a staged video upload or Vidit source via the assist provider."""
+    if not is_configured():
+        raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
+    if not _user_can_use_assist(user):
+        raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
+
+    now = datetime.now(UTC)
+    storage = get_storage()
+    if payload.upload_id is not None:
+        upload = (
+            db.query(Upload)
+            .filter(
+                Upload.id == payload.upload_id,
+                Upload.uploader_id == user.id,
+                Upload.purpose == "source",
+            )
+            .first()
+        )
+        if upload is None:
+            raise AssistInvalidInputError("Staged upload not found.")
+        if upload.expires_at <= now:
+            raise AssistInvalidInputError("Staged upload has expired; upload the file again.")
+        if upload.kind != "video":
+            raise AssistInvalidInputError("Shot detection requires a video file.")
+        storage_key = upload.storage_key
+        mime = upload.mime or content_type_of_key(storage_key) or "video/mp4"
+    else:
+        assert payload.source_id is not None
+        source = (
+            db.query(Source)
+            .options(joinedload(Source.media))
+            .filter(Source.id == payload.source_id)
+            .first()
+        )
+        if source is None or not cases_service.source_visible_to(
+            db, source, user, allow_removed_for_owner=True
+        ):
+            raise AssistInvalidInputError("Source not found or not accessible.")
+        if source.media is None or source.media.kind != "video":
+            raise AssistInvalidInputError("Shot detection requires a video source.")
+        resolved_key = storage.key_from_url(source.media.storage_url)
+        if resolved_key is None:
+            raise AssistInvalidInputError("Source video file is missing from storage.")
+        storage_key = resolved_key
+        mime = source.media.mime or content_type_of_key(storage_key) or "video/mp4"
+
+    size = storage.head_size(storage_key)
+    if size is None:
+        raise AssistInvalidInputError("Video file is missing from storage.")
+    if size > settings.max_video_size:
+        raise AssistInvalidInputError("Video exceeds maximum allowed size.")
+
+    filename = _neutral_media_filename(mime, "video")
+    with tempfile.TemporaryDirectory() as tmp:
+        video_path = Path(tmp) / filename
+        try:
+            storage.get_to_path(storage_key, video_path)
+        except (FileNotFoundError, OSError, ValueError, ClientError) as exc:
+            raise AssistInvalidInputError("Video file is missing from storage.") from exc
+        with video_path.open("rb") as fh:
+            try:
+                res = assist_client.detect_shots(fh, filename=filename, content_type=mime)
+            except assist_client.AssistProviderBadRequestError as exc:
+                raise AssistInvalidInputError(str(exc)) from exc
+
+    return AssistShotsRead(
+        duration_s=res.duration_s,
+        shots=[
+            AssistShotRead(
+                index=shot.index,
+                start_s=shot.start_s,
+                end_s=shot.end_s,
+                duration_s=shot.duration_s,
+                thumbnail_url=shot.thumbnail_url,
+            )
+            for shot in res.shots
+        ],
+    )
 
 
 def _parse_place_result(

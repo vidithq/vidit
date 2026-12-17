@@ -40,6 +40,7 @@ import {
   assistRunDisplayTitle,
   assistRunPath,
   assistRunsPath,
+  buildSelectedClipRanges,
   createAssistRun,
   parseViditSourceId,
   type AssistMode,
@@ -122,6 +123,7 @@ function AssistWorkspace() {
     reusedRun: null,
     sourceInput: prefillSourceId ?? "",
     matchedSource: null,
+    shotSelection: null,
   });
   const [autoLookupSourceId, setAutoLookupSourceId] = useState<string | null>(
     initialSourceKind === "source" ? prefillSourceId : null,
@@ -169,6 +171,7 @@ function AssistWorkspace() {
             reusedRun: null,
             sourceInput: prev.source_id ?? "",
             matchedSource: null,
+            shotSelection: null,
           }));
           setAutoLookupSourceId(prev.source_id);
         } else if (prev.source_kind === "upload") {
@@ -176,6 +179,7 @@ function AssistWorkspace() {
             ...cur,
             kind: "upload",
             reusedRun: reusedMedia,
+            shotSelection: null,
             directUpload: {
               upload: null,
               sourceUrl: prev.source_url ?? "",
@@ -186,6 +190,7 @@ function AssistWorkspace() {
             ...cur,
             kind: "link",
             reusedRun: reusedMedia,
+            shotSelection: null,
             link: {
               url: prev.source_url ?? "",
               upload: null,
@@ -343,6 +348,10 @@ function AssistWorkspace() {
           : null;
     const retryFromRunId =
       uploadId === null && source.kind !== "source" ? (source.reusedRun?.runId ?? null) : null;
+    const clipRanges =
+      source.shotSelection !== null
+        ? buildSelectedClipRanges(source.shotSelection.shots, source.shotSelection.selectedIndices)
+        : null;
 
     return {
       mode,
@@ -356,6 +365,7 @@ function AssistWorkspace() {
       context: context.trim() || null,
       search_area: searchArea,
       target,
+      clip_ranges: clipRanges,
     };
   }
 

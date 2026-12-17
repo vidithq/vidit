@@ -57,6 +57,7 @@ const ROUTES: [RegExp, unknown][] = [
   [/^\/auth\/tokens$/, { items: [] }],
   [/^\/assist\/config$/, { enabled: false, modes: [], quota: null }],
   [/^\/assist\/runs$/, []],
+  [/^\/assist\/shots$/, { duration_s: 0, shots: [] }],
   [
     /^\/admin\/assist-stats$/,
     {

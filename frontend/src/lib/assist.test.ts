@@ -9,10 +9,15 @@ import {
   assistRunOsaPath,
   assistRunPath,
   assistRunsPath,
+  assistShotsPath,
   assistStatusBadge,
+  buildSelectedClipRanges,
   createAssistRun,
+  detectAssistShots,
   formatAssistDuration,
   formatQuotaResetUtc,
+  formatShotRangeLabel,
+  formatShotTimecode,
   handoffAssistRunToSubmit,
   parseViditSourceId,
   type AssistRunCreate,
@@ -61,6 +66,7 @@ describe("assist paths and routes", () => {
     expect(assistRunsPath({ author: "ana", limit: 5, offset: 10 })).toBe(
       "/assist/runs?author=ana&limit=5&offset=10",
     );
+    expect(assistShotsPath()).toBe("/assist/shots");
     expect(assistRunPath("run-1")).toBe("/assist/runs/run-1");
     expect(assistRunOsaPath("run-1")).toBe("/assist/runs/run-1/osa");
     expect(assistRunDraftPath("run-1")).toBe("/assist/runs/run-1/draft");
@@ -185,6 +191,7 @@ describe("assist API calls and Submit handoff", () => {
       context: "Near river",
       search_area: null,
       target: null,
+      clip_ranges: null,
     };
 
     await createAssistRun(linkPayload);
@@ -241,6 +248,36 @@ describe("assist API calls and Submit handoff", () => {
     expect(handoffMocks.setSubmitHandoff).toHaveBeenCalledWith(fakeHandoff);
     expect(revoke).toHaveBeenCalledOnce();
     expect(result).toBe(fakeHandoff);
+  });
+
+  it("formats shot timecodes, posts /assist/shots, and builds clip_ranges only for subsets", async () => {
+    expect(formatShotTimecode(0)).toBe("0:00");
+    expect(formatShotTimecode(4.2)).toBe("0:04");
+    expect(formatShotTimecode(75)).toBe("1:15");
+    expect(formatShotTimecode(3665)).toBe("1:01:05");
+    expect(formatShotRangeLabel({ start_s: 0, end_s: 4.1 })).toBe("0:00 -> 0:04");
+    expect(formatShotRangeLabel({ start_s: 0.1, end_s: 0.4 })).toBe("0.1s -> 0.4s");
+
+    const shots = [
+      { index: 1, start_s: 0, end_s: 4, duration_s: 4, thumbnail_url: "data:image/jpeg;base64,AA==" },
+      { index: 2, start_s: 4, end_s: 9, duration_s: 5, thumbnail_url: "data:image/jpeg;base64,AA==" },
+      { index: 3, start_s: 9, end_s: 14, duration_s: 5, thumbnail_url: "data:image/jpeg;base64,AA==" },
+    ];
+    expect(buildSelectedClipRanges([shots[0]], [1])).toBeNull();
+    expect(buildSelectedClipRanges(shots, [1, 2, 3])).toBeNull();
+    expect(buildSelectedClipRanges(shots, [3, 1])).toEqual([
+      { start_s: 0, end_s: 4 },
+      { start_s: 9, end_s: 14 },
+    ]);
+
+    apiMocks.apiFetch.mockResolvedValue({ duration_s: 14, shots });
+    const res = await detectAssistShots({ upload_id: "u1" });
+    expect(res.shots).toHaveLength(3);
+    expect(apiMocks.apiFetch).toHaveBeenCalledWith("/assist/shots", {
+      method: "POST",
+      body: JSON.stringify({ upload_id: "u1" }),
+      signal: undefined,
+    });
   });
 
   it("preserves backend quota detail for monthly budget exhaustion", async () => {
