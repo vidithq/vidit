@@ -100,9 +100,9 @@ Configure your S3-compatible bucket and media delivery host to meet these requir
 1. Enable bucket versioning and Object Lock to protect archived evidence against accidental deletion.
 2. Serve bucket objects over HTTPS from a dedicated media hostname (CDN or bucket endpoint). Pass that bare hostname as `MEDIA_PUBLIC_HOST` to the backend and as `NEXT_PUBLIC_MEDIA_HOST` in the frontend runtime environment.
 3. Configure bucket CORS to allow `GET`, `HEAD`, and browser presigned `POST` requests from `FRONTEND_URL`, allowing the `Content-Type` request header and exposing the `ETag` response header.
-4. Add lifecycle rules that abort incomplete multipart uploads after 7 days bucket-wide and expire current objects and noncurrent versions under `archive-imports/` after 7 days. To keep temporary staging objects out of an Object-Locked media bucket, set `S3_STAGING_BUCKET` to a separate bucket with the 7-day `archive-imports/` expiry rule.
-5. Issue credentials scoped to object permissions across five prefixes: `uploads/`, `proof/`, `archive-imports/`, `detected/`, and `avatars/`. For example, attach an IAM or bucket policy restricted to those five prefixes in the target bucket.
-6. Replicate `uploads/`, `proof/`, `detected/`, and `avatars/` to a replica bucket in another region with delete-marker replication turned off. Exclude `archive-imports/` from replication.
+4. Add lifecycle rules that abort incomplete multipart uploads after 7 days bucket-wide and expire current objects and noncurrent versions under `archive-imports/` after 7 days (temporary assist input packages are also stored under `archive-imports/assist/`). To keep temporary staging objects out of an Object-Locked media bucket, set `S3_STAGING_BUCKET` to a separate bucket with the 7-day `archive-imports/` expiry rule.
+5. Issue credentials scoped to object permissions across six prefixes: `uploads/`, `proof/`, `archive-imports/`, `detected/`, `avatars/`, and `assist/`. For example, attach an IAM or bucket policy restricted to those prefixes in the target bucket.
+6. Replicate `uploads/`, `proof/`, `detected/`, `avatars/`, and `assist/` to a replica bucket in another region with delete-marker replication turned off. Exclude `archive-imports/` from replication.
 
 ### Migrating between media hosts
 

@@ -242,4 +242,17 @@ describe("assist API calls and Submit handoff", () => {
     expect(revoke).toHaveBeenCalledOnce();
     expect(result).toBe(fakeHandoff);
   });
+
+  it("preserves backend quota detail for monthly budget exhaustion", async () => {
+    const { ApiError } = await import("./api");
+    const { assistErrorMessage } = await import("./assist");
+    const monthlyErr = new ApiError(
+      "Monthly geolocation assist capacity has been reached. Try again next month.",
+      429,
+      "assist_quota_exceeded",
+    );
+    expect(assistErrorMessage(monthlyErr)).toBe(
+      "Monthly geolocation assist capacity has been reached. Try again next month.",
+    );
+  });
 });

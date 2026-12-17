@@ -202,7 +202,14 @@ const ASSIST_ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = {
 };
 
 export function assistErrorMessage(err: unknown): string | undefined {
-  return err instanceof ApiError && err.code ? ASSIST_ERROR_MESSAGES[err.code] : undefined;
+  if (!(err instanceof ApiError) || !err.code) return undefined;
+  if (
+    (err.code === "assist_quota_exceeded" || err.code === "assist_invalid_input") &&
+    err.message.trim()
+  ) {
+    return err.message.trim();
+  }
+  return ASSIST_ERROR_MESSAGES[err.code];
 }
 
 export function createAssistRun(

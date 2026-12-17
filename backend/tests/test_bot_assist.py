@@ -180,6 +180,8 @@ def test_x_bot_geolocate_stages_upload_without_publishing_public_source(
     assert run.context is not None
     assert "Smoke rising from rail yard east of Pokrovsk." in run.context
     assert "eastern industrial siding" in run.context
+    # Raw post timestamp stays in source_posted_at, never injected into context prose.
+    assert "2024-12-14" not in run.context
     assert f"/assist/{run.id}" in replies[0][1]
 
 

@@ -57,10 +57,19 @@ class ProviderJobResult:
     json_body: dict[str, Any] | None = None
 
 
+class AssistProviderJobNotFoundError(AssistProviderError):
+    """Raised when the provider reports HTTP 404 for a previously submitted job."""
+
+
+class AssistProviderBadRequestError(AssistProviderError):
+    """Raised when the provider rejects a job submission with HTTP 400."""
+
+
 @dataclass(frozen=True)
 class ProviderCancelResponse:
     job_id: str
     status: str
+    cost_usd: float | None = None
 
 
 def _base_url_and_headers() -> tuple[str, dict[str, str]]:
@@ -94,10 +103,31 @@ def _parse_optional_str(value: Any) -> str | None:
     return cleaned or None
 
 
+def _extract_error_detail(resp: httpx.Response) -> str | None:
+    try:
+        data = resp.json()
+    except ValueError:
+        return None
+    if isinstance(data, dict):
+        detail = data.get("detail") or data.get("error")
+        if isinstance(detail, str) and detail.strip():
+            return detail.strip()[:240]
+    return None
+
+
 def _raise_for_provider_status(resp: httpx.Response, *, action: str) -> None:
     if 200 <= resp.status_code < 300:
         return
     logger.warning("Geolocation assist provider %s returned HTTP %s", action, resp.status_code)
+    if resp.status_code == 404:
+        raise AssistProviderJobNotFoundError(
+            f"Geolocation assist provider returned HTTP 404 during {action}."
+        )
+    if resp.status_code == 400 and action == "job submission":
+        detail = _extract_error_detail(resp)
+        raise AssistProviderBadRequestError(
+            detail or "Geolocation assist provider rejected the input."
+        )
     raise AssistProviderError(
         f"Geolocation assist provider returned HTTP {resp.status_code} during {action}."
     )
@@ -283,7 +313,11 @@ def cancel_job(job_id: str) -> ProviderCancelResponse:
 
     _raise_for_provider_status(resp, action="cancellation")
     data = _decode_json_object(resp, action="cancellation")
+    cost_usd = _parse_optional_float(data.get("cost_usd"))
+    if cost_usd is None and isinstance(data.get("trace"), dict):
+        cost_usd = _parse_optional_float(data["trace"].get("cost_usd"))
     return ProviderCancelResponse(
         job_id=_parse_optional_str(data.get("job_id")) or job_id,
         status=_parse_optional_str(data.get("status")) or "cancelled",
+        cost_usd=cost_usd,
     )

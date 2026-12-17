@@ -559,6 +559,7 @@ def test_create_geolocate_polygon_from_osa_archive_and_json(client, regular_user
     row.outcome = "none"
     db.commit()
 
+    # Media-less raw .osa.json without bundled files is rejected upfront.
     json_doc, _ = _make_osa_document(with_event=False, media_bytes=None)
     resp2 = client.post(
         "/api/v1/assist/runs",
@@ -572,9 +573,9 @@ def test_create_geolocate_polygon_from_osa_archive_and_json(client, regular_user
         },
         headers=headers,
     )
-    assert resp2.status_code == 201, resp2.text
-    parsed_wrapped = read_osa_zip_bytes(submitted[1][1])
-    assert len(parsed_wrapped.document["sources"]) == 1
+    assert resp2.status_code == 422, resp2.text
+    assert error_code(resp2) == "assist_invalid_input"
+    assert len(submitted) == 1
 
 
 def test_create_prove_from_existing_vidit_source(client, regular_user, db, monkeypatch):
@@ -1764,3 +1765,241 @@ def test_private_step_metrics_stripped_and_admin_assist_stats(
     assert stats["month_avg_cost_usd"] == pytest.approx(0.63, rel=1e-4)
     assert len(stats["recent_runs"]) == 2
     assert {r["cost_usd"] for r in stats["recent_runs"]} == {1.14, 0.12}
+
+
+def test_b10_b11_b12_sync_worker_trace_strip_404_reaper_and_staging(
+    client, db, regular_user, monkeypatch
+):
+    from app.services import assist as assist_service
+    from app.services.storage import STAGING_KEY_PREFIX
+
+    _enable_assist(monkeypatch, geolocate_limit=5, prove_limit=10, global_cap=0)
+    monkeypatch.setattr(settings, "geolocation_assist_monthly_budget_usd", 5.0)
+    headers = login_as(client, regular_user)
+
+    # 1. Upfront validation rejects |lat| > 85 and media-less OSA JSON.
+    upload_id = _stage_image_upload(client, regular_user)
+    bad_lat = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "prove",
+            "source_kind": "link",
+            "upload_id": upload_id,
+            "target": {"lat": 87.5, "lng": 10.0},
+        },
+        headers=headers,
+    )
+    assert bad_lat.status_code == 422
+    assert error_code(bad_lat) == "assist_invalid_input"
+
+    # 2. Provider 400 maps to 422 assist_invalid_input (not 502).
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda *_a, **_kw: (_ for _ in ()).throw(
+            assist_client.AssistProviderBadRequestError("Video too long")
+        ),
+    )
+    bad_prov = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "source_kind": "link", "upload_id": upload_id},
+        headers=headers,
+    )
+    assert bad_prov.status_code == 422
+    assert error_code(bad_prov) == "assist_invalid_input"
+    assert "Video too long" in bad_prov.json()["detail"]["message"]
+
+    # 3. Create a real run and verify input.osa.zip is stored under STAGING_KEY_PREFIX.
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, _zip, **_kw: assist_client.ProviderSubmitResponse(
+            job_id="prov-b10-1", mode=req["mode"], status="queued", created_at=None
+        ),
+    )
+    created = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "source_kind": "link", "upload_id": upload_id},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    run_id = uuid.UUID(created.json()["id"])
+    assert f"{STAGING_KEY_PREFIX}assist/{run_id}/input.osa.zip" in stored_keys()
+
+    # 4. B10: sync_active_runs returns 0 while run stays active (no worker spin loop),
+    #    and B11: nested proof_agent.cost_usd / error / budget_exceeded are stripped,
+    #    and name fallback works when label is omitted.
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _jid: assist_client.ProviderJobStatus(
+            job_id="prov-b10-1",
+            mode="geolocate",
+            status="running",
+            stage="verify",
+            stage_detail="Searching",
+            progress=0.5,
+            outcome=None,
+            created_at=datetime.now(UTC),
+            started_at=datetime.now(UTC),
+            finished_at=None,
+            duration_s=15.0,
+            error=None,
+            steps=[
+                {
+                    "name": "geolocate",
+                    "stage": "verify",
+                    "status": "running",
+                    "metrics": {
+                        "frames_kept": 4,
+                        "proof_agent": {"cost_usd": 0.05, "model": "secret"},
+                        "error": "internal trace",
+                        "budget_exceeded": True,
+                        "_t0": 12345.0,
+                    },
+                }
+            ],
+        ),
+    )
+    assert assist_service.sync_active_runs(db) == 0
+    row = db.get(AssistRun, run_id)
+    assert row is not None and row.steps is not None
+    assert row.steps[0]["label"] == "geolocate"
+    assert row.steps[0]["metrics"] == {"frames_kept": 4}
+
+    # 5. B11: result.osa.zip stored on S3 and served via /osa has *:trace stripped,
+    #    while internal cost_usd is still extracted and saved to DB.
+    doc_with_trace, trace_files = _make_osa_document(
+        with_event=True,
+        media_bytes=TINY_JPEG,
+        proof_image_bytes=TINY_JPEG,
+        title="Sanitized archive check",
+    )
+    doc_with_trace["events"][0]["provider:trace"] = {
+        "cost_usd": 1.23,
+        "model": "internal-model",
+        "turns": 7,
+    }
+    raw_place_zip = _build_osa_zip(doc_with_trace, trace_files)
+
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _jid: assist_client.ProviderJobStatus(
+            job_id="prov-b10-1",
+            mode="geolocate",
+            status="succeeded",
+            stage="prove",
+            stage_detail=None,
+            progress=1.0,
+            outcome="place",
+            created_at=datetime.now(UTC),
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+            duration_s=50.0,
+            error=None,
+        ),
+    )
+    monkeypatch.setattr(
+        assist_client,
+        "get_job_result",
+        lambda _jid: assist_client.ProviderJobResult(outcome="place", raw_bytes=raw_place_zip),
+    )
+    assert assist_service.sync_active_runs(db) == 1
+    db.refresh(row)
+    assert row.status == "succeeded", row.error_message
+    assert row.cost_usd == pytest.approx(1.23, rel=1e-4)
+
+    osa_dl = client.get(f"/api/v1/assist/runs/{run_id}/osa")
+    assert osa_dl.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(osa_dl.content)) as zf:
+        served_doc = json.loads(zf.read("document.osa.json"))
+    assert "provider:trace" not in served_doc["events"][0]
+    assert "internal-model" not in json.dumps(served_doc)
+
+    # 6. B12: HTTP 404 from provider marks active run failed immediately.
+    lost_run = AssistRun(
+        user_id=regular_user.id,
+        mode="geolocate",
+        status="running",
+        provider_job_id="prov-404-gone",
+        source_kind="link",
+    )
+    db.add(lost_run)
+    db.commit()
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _jid: (_ for _ in ()).throw(
+            assist_client.AssistProviderJobNotFoundError("404 not found")
+        ),
+    )
+    assert assist_service.sync_active_runs(db) == 1
+    db.refresh(lost_run)
+    assert lost_run.status == "failed"
+
+    # 7. B12: stale active run >= 45 min is reaped to failed.
+    stale_run = AssistRun(
+        user_id=regular_user.id,
+        mode="geolocate",
+        status="running",
+        provider_job_id="prov-stale-1",
+        source_kind="link",
+        created_at=datetime.now(UTC) - timedelta(minutes=60),
+        started_at=datetime.now(UTC) - timedelta(minutes=50),
+    )
+    db.add(stale_run)
+    db.commit()
+    assert assist_service.reap_stale_runs(db) == 1
+    db.refresh(stale_run)
+    assert stale_run.status == "failed"
+
+    # 8. Cancel records final cost_usd from provider response.
+    cancel_me = AssistRun(
+        user_id=regular_user.id,
+        mode="geolocate",
+        status="running",
+        provider_job_id="prov-cancel-cost",
+        source_kind="link",
+    )
+    db.add(cancel_me)
+    db.commit()
+    monkeypatch.setattr(
+        assist_client,
+        "cancel_job",
+        lambda jid: assist_client.ProviderCancelResponse(
+            job_id=jid, status="cancelled", cost_usd=0.88
+        ),
+    )
+    cancel_resp = client.delete(f"/api/v1/assist/runs/{cancel_me.id}", headers=headers)
+    assert cancel_resp.status_code == 200
+    db.refresh(cancel_me)
+    assert cancel_me.cost_usd == pytest.approx(0.88, rel=1e-4)
+
+    # 9. Monthly budget check reserves estimated spend of active uncosted runs.
+    #    Currently spent = 1.23 + 0.88 = 2.11; budget = 5.0; adding two active geolocate runs
+    #    reserves 2 * 2.50 = 5.0 -> total 7.11 >= 5.0 -> budget_exhausted True.
+    db.add_all(
+        [
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="running",
+                source_kind="link",
+                cost_usd=None,
+                created_at=datetime.now(UTC),
+            ),
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="queued",
+                source_kind="link",
+                cost_usd=None,
+                created_at=datetime.now(UTC),
+            ),
+        ]
+    )
+    db.commit()
+    cfg = client.get("/api/v1/assist/config", headers=headers)
+    assert cfg.status_code == 200
+    assert cfg.json()["quota"]["budget_exhausted"] is True

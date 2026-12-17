@@ -91,6 +91,7 @@ from app.services.osa.package import (
 )
 from app.services.row_locks import lock_row
 from app.services.storage import (
+    STAGING_KEY_PREFIX,
     content_type_of_key,
     derivative_key,
     get_storage,
@@ -109,9 +110,23 @@ _ENABLED_MODES: list[AssistMode] = ["geolocate", "prove"]
 _VALID_STATUSES: frozenset[str] = frozenset(
     {"queued", "running", "succeeded", "failed", "cancelled"}
 )
-_PRIVATE_METRIC_KEYS: frozenset[str] = frozenset(
-    {"cost_usd", "turns", "tool_calls", "usage", "proxy_stats"}
+# Strict allowlist for public step.metrics keys; everything else (cost_usd, turns,
+# tool_calls, usage, proxy_stats, proof_agent, error, budget_exceeded, etc.) is dropped.
+_ALLOWED_STEP_METRIC_KEYS: frozenset[str] = frozenset(
+    {
+        "frames_kept",
+        "shots",
+        "candidates",
+        "landmarks_matched",
+        "media_kind",
+        "modality",
+        "sensor",
+        "zones_resolved",
+    }
 )
+_ACTIVE_RUN_COST_RESERVE_USD: dict[str, float] = {"geolocate": 2.50, "prove": 0.50}
+_MAX_MERCATOR_LAT = 85.0
+_STALE_RUN_TIMEOUT = timedelta(minutes=45)
 
 
 @dataclass(frozen=True)
@@ -165,7 +180,22 @@ def _monthly_budget_exhausted(db: Session, now: datetime) -> bool:
         .scalar()
         or 0.0
     )
-    return float(spent) >= cap
+    # Reserve estimated upper-bound spend for active runs whose final cost is not recorded yet.
+    active_uncosted = (
+        db.query(AssistRun.mode, func.count(AssistRun.id))
+        .filter(
+            AssistRun.created_at >= month_start,
+            AssistRun.status.in_(_ACTIVE_STATUSES),
+            AssistRun.cost_usd.is_(None),
+        )
+        .group_by(AssistRun.mode)
+        .all()
+    )
+    reserved = sum(
+        int(count) * _ACTIVE_RUN_COST_RESERVE_USD.get(str(mode), 2.50)
+        for mode, count in active_uncosted
+    )
+    return (float(spent) + reserved) >= cap
 
 
 def _user_quota(db: Session, user: User, now: datetime) -> AssistQuotaRead:
@@ -337,6 +367,34 @@ def _neutral_media_filename(mime: str | None, fallback_kind: str = "image") -> s
     return f"media{ext}"
 
 
+def _strip_trace_from_result_zip(raw_zip: bytes) -> bytes:
+    """Remove all ``*:trace`` extensions from ``document.osa.json`` before storing a public result zip."""
+    buf_in = io.BytesIO(raw_zip)
+    with zipfile.ZipFile(buf_in, "r") as zin:
+        if "document.osa.json" not in zin.namelist():
+            return raw_zip
+        doc = json.loads(zin.read("document.osa.json").decode("utf-8"))
+        changed = False
+        if isinstance(doc, dict):
+            for ev in doc.get("events") or ():
+                if isinstance(ev, dict):
+                    for key in [k for k in ev if isinstance(k, str) and k.endswith(":trace")]:
+                        ev.pop(key, None)
+                        changed = True
+        if not changed:
+            return raw_zip
+        buf_out = io.BytesIO()
+        with zipfile.ZipFile(buf_out, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+            for info in zin.infolist():
+                data = (
+                    json.dumps(doc, ensure_ascii=False).encode("utf-8")
+                    if info.filename == "document.osa.json"
+                    else zin.read(info.filename)
+                )
+                zout.writestr(info, data)
+    return buf_out.getvalue()
+
+
 def _neutralize_osa_zip_for_provider(raw_zip: bytes) -> bytes:
     """Replace user-chosen filenames and sanitize titles inside an input .osa.zip before sending."""
     buf_in = io.BytesIO(raw_zip)
@@ -475,7 +533,11 @@ def _prepare_retry_input(
         )
 
     osa_zip_bytes: bytes | None = None
-    for key in (f"assist/{prev.id}/input.osa.zip", prev.result_osa_key):
+    for key in (
+        f"{STAGING_KEY_PREFIX}assist/{prev.id}/input.osa.zip",
+        f"assist/{prev.id}/input.osa.zip",
+        prev.result_osa_key,
+    ):
         if not key:
             continue
         try:
@@ -641,6 +703,22 @@ def _prepare_osa_input(
     if not sources:
         raise AssistInvalidInputError("OSA document must contain at least one source.")
 
+    has_bundled_media = False
+    for src in sources:
+        if not isinstance(src, Mapping):
+            continue
+        media = src.get("media")
+        if not isinstance(media, Mapping):
+            continue
+        sha = media.get("sha256")
+        if isinstance(sha, str) and sha in parsed.files:
+            has_bundled_media = True
+            break
+    if not has_bundled_media:
+        raise AssistInvalidInputError(
+            "OSA archive must include at least one bundled source photo or video."
+        )
+
     osa_zip_bytes = _neutralize_osa_zip_for_provider(
         osa_raw_bytes if is_zip else _build_zip_bytes(parsed.document, {})
     )
@@ -745,10 +823,26 @@ def _validate_mode_inputs(payload: AssistRunCreate) -> None:
     if payload.mode == "prove":
         if payload.target is None:
             raise AssistInvalidInputError("target coordinates are required in prove mode.")
+        if abs(payload.target.lat) > _MAX_MERCATOR_LAT:
+            raise AssistInvalidInputError("target latitude must be between -85 and 85 degrees.")
         if payload.search_area is not None:
             raise AssistInvalidInputError("search_area is only allowed in geolocate mode.")
     elif payload.target is not None:
         raise AssistInvalidInputError("target is only allowed in prove mode.")
+
+    if payload.search_area is not None:
+        if payload.search_area.kind == "circle":
+            if abs(payload.search_area.lat) > _MAX_MERCATOR_LAT:
+                raise AssistInvalidInputError(
+                    "search_area latitude must be between -85 and 85 degrees."
+                )
+        else:
+            for ring in payload.search_area.coordinates:
+                for pos in ring:
+                    if abs(pos[1]) > _MAX_MERCATOR_LAT:
+                        raise AssistInvalidInputError(
+                            "search_area polygon latitudes must be between -85 and 85 degrees."
+                        )
 
 
 def _finite_float(value: Any) -> float | None:
@@ -768,6 +862,36 @@ def _parse_iso_optional(value: Any) -> str | None:
     return format_instant(_normalize_utc(dt) or dt)
 
 
+def _sanitize_step_metric_value(value: Any) -> Any:
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        return _clean_provider_output_text(value, max_len=120)
+    return None
+
+
+def _sanitize_step_metrics(raw_metrics: Any) -> dict[str, Any]:
+    """Recursively keep only strictly allowlisted public scalar metrics on step entries."""
+    if not isinstance(raw_metrics, Mapping):
+        return {}
+    cleaned: dict[str, Any] = {}
+    for k, v in raw_metrics.items():
+        ks = str(k)
+        if ks.startswith("_") or ks not in _ALLOWED_STEP_METRIC_KEYS:
+            continue
+        if isinstance(v, Mapping):
+            nested = _sanitize_step_metrics(v)
+            if nested:
+                cleaned[ks] = nested
+        else:
+            safe_val = _sanitize_step_metric_value(v)
+            if safe_val is not None:
+                cleaned[ks] = safe_val
+    return cleaned
+
+
 def _sanitize_steps(raw_steps: Any) -> list[dict[str, Any]] | None:
     if not isinstance(raw_steps, list):
         return None
@@ -775,11 +899,11 @@ def _sanitize_steps(raw_steps: Any) -> list[dict[str, Any]] | None:
     for idx, entry in enumerate(raw_steps):
         if not isinstance(entry, Mapping):
             continue
-        raw_id = entry.get("id")
+        raw_id = entry.get("id") or entry.get("name")
         step_id = (
             _clean_optional_text(str(raw_id), max_len=64) if raw_id else None
         ) or f"step-{idx + 1}"
-        raw_label = entry.get("label")
+        raw_label = entry.get("label") or entry.get("name")
         label = (
             _clean_provider_output_text(str(raw_label), max_len=160) if raw_label else None
         ) or step_id
@@ -799,14 +923,7 @@ def _sanitize_steps(raw_steps: Any) -> list[dict[str, Any]] | None:
         )
         if detail_str and _INTERNAL_TELEMETRY_RE.fullmatch(detail_str):
             detail_str = None
-        raw_metrics = entry.get("metrics")
-        step_metrics: dict[str, Any] = {}
-        if isinstance(raw_metrics, Mapping):
-            for k, v in raw_metrics.items():
-                ks = str(k)
-                if ks.startswith("_") or ks in _PRIVATE_METRIC_KEYS:
-                    continue
-                step_metrics[ks] = v
+        step_metrics = _sanitize_step_metrics(entry.get("metrics"))
         cleaned.append(
             {
                 "id": step_id,
@@ -1042,7 +1159,8 @@ def create_run(
     uploaded_keys: list[str] = []
     thumbnail_key: str | None = None
     storage = get_storage()
-    input_osa_key = f"assist/{run_id}/input.osa.zip"
+    # Route transitory input packages to S3_STAGING_BUCKET (7-day expiry, outside Object Lock).
+    input_osa_key = f"{STAGING_KEY_PREFIX}assist/{run_id}/input.osa.zip"
     store(storage, prepared.osa_zip_bytes, input_osa_key, "application/zip")
     uploaded_keys.append(input_osa_key)
     if prepared.thumbnail_bytes is not None:
@@ -1086,6 +1204,11 @@ def create_run(
 
     try:
         receipt = assist_client.submit_job(provider_request, prepared.osa_zip_bytes)
+    except assist_client.AssistProviderBadRequestError as exc:
+        db.delete(run)
+        db.commit()
+        sweep_keys(uploaded_keys, context=f"assist run {run_id} submit bad request")
+        raise AssistInvalidInputError(str(exc)) from exc
     except Exception:
         # Release the reserved slot and quota if provider submission itself failed before queueing.
         db.delete(run)
@@ -1185,7 +1308,8 @@ def _parse_place_result(
     storage = get_storage()
     stored_keys: list[str] = []
     osa_key = f"assist/{run.id}/result.osa.zip"
-    store(storage, raw_zip, osa_key, "application/zip")
+    cleaned_zip = _strip_trace_from_result_zip(raw_zip)
+    store(storage, cleaned_zip, osa_key, "application/zip")
     stored_keys.append(osa_key)
 
     proof_image_key: str | None = None
@@ -1378,18 +1502,25 @@ def _ensure_draft_for_run(db: Session, run_id: uuid.UUID) -> uuid.UUID:
     return event_id
 
 
-def _sync_active_run(db: Session, run: AssistRun) -> None:
+def _sync_active_run(db: Session, run: AssistRun) -> bool:
+    """Poll provider state for one active run. Returns True iff the run became terminal."""
     if run.status not in _ACTIVE_STATUSES or not run.provider_job_id or not is_configured():
-        return
+        return False
     try:
         provider_status = assist_client.get_job(run.provider_job_id)
+    except assist_client.AssistProviderJobNotFoundError:
+        run.status = "failed"
+        run.error_message = "Geolocation assist job expired or was not found on the provider."
+        run.finished_at = datetime.now(UTC)
+        db.commit()
+        return True
     except AssistProviderError as exc:
         logger.warning(
             "Unable to sync assist run %s from provider: %s",
             run.id,
             scrub_log(str(exc)),
         )
-        return
+        return False
 
     run.stage = _clean_optional_text(provider_status.stage, max_len=24)
     cleaned_stage_detail = _clean_provider_output_text(provider_status.stage_detail, max_len=240)
@@ -1415,40 +1546,46 @@ def _sync_active_run(db: Session, run: AssistRun) -> None:
     if provider_status.status == "queued":
         run.status = "queued"
         db.commit()
-        return
+        return False
 
     if provider_status.status == "running":
         run.status = "running"
         db.commit()
-        return
+        return False
 
     if provider_status.status == "failed":
         run.status = "failed"
         run.error_message = _clean_optional_text(provider_status.error, max_len=1000)
         run.finished_at = provider_status.finished_at or datetime.now(UTC)
         db.commit()
-        return
+        return True
 
     if provider_status.status == "cancelled":
         run.status = "cancelled"
         run.error_message = _clean_optional_text(provider_status.error, max_len=1000)
         run.finished_at = provider_status.finished_at or datetime.now(UTC)
         db.commit()
-        return
+        return True
 
     if provider_status.status != "succeeded":
         db.commit()
-        return
+        return False
 
     try:
         result = assist_client.get_job_result(run.provider_job_id)
+    except assist_client.AssistProviderJobNotFoundError:
+        run.status = "failed"
+        run.error_message = "Geolocation assist result expired before it could be fetched."
+        run.finished_at = provider_status.finished_at or datetime.now(UTC)
+        db.commit()
+        return True
     except AssistProviderError as exc:
         logger.warning(
             "Unable to fetch assist result for run %s: %s",
             run.id,
             scrub_log(str(exc)),
         )
-        return
+        return False
 
     stored_keys: list[str] = []
     fallback_trace: Mapping[str, Any] | None = None
@@ -1479,14 +1616,14 @@ def _sync_active_run(db: Session, run: AssistRun) -> None:
             run.error_message = "Provider returned an invalid result payload."
             run.finished_at = provider_status.finished_at or datetime.now(UTC)
             db.commit()
-            return
+            return True
     except (InvalidOsaDocumentError, InvalidOsaArchiveError, OsaArchiveTooLargeError) as exc:
         sweep_keys(stored_keys, context=f"assist run {run.id} invalid place result")
         run.status = "failed"
         run.error_message = f"Provider returned an invalid OSA archive: {exc}"
         run.finished_at = provider_status.finished_at or datetime.now(UTC)
         db.commit()
-        return
+        return True
 
     if fallback_trace is None and run.steps is None and run.provider_job_id:
         fallback_trace = assist_client.get_job_trace(run.provider_job_id)
@@ -1521,12 +1658,44 @@ def _sync_active_run(db: Session, run: AssistRun) -> None:
                 run.id,
                 scrub_log(str(exc)),
             )
+    return True
+
+
+def reap_stale_runs(db: Session, *, max_age: timedelta = _STALE_RUN_TIMEOUT) -> int:
+    """Fail active assist runs stuck past ``max_age`` so users are never locked out."""
+    cutoff = datetime.now(UTC) - max_age
+    stale_ids = (
+        db.query(AssistRun.id)
+        .filter(
+            AssistRun.status.in_(_ACTIVE_STATUSES),
+            func.coalesce(AssistRun.started_at, AssistRun.created_at) <= cutoff,
+        )
+        .all()
+    )
+    reaped = 0
+    now = datetime.now(UTC)
+    for (run_id,) in stale_ids:
+        locked = (
+            db.query(AssistRun)
+            .filter(AssistRun.id == run_id, AssistRun.status.in_(_ACTIVE_STATUSES))
+            .with_for_update(skip_locked=True)
+            .first()
+        )
+        if locked is None:
+            continue
+        locked.status = "failed"
+        locked.error_message = "Run timed out before completing."
+        locked.finished_at = now
+        db.commit()
+        reaped += 1
+    return reaped
 
 
 def sync_active_runs(db: Session, *, limit: int = 20) -> int:
-    """Sync active assist runs from the background worker so drafts land even without open tabs."""
+    """Sync active assist runs from the worker; returns only terminal transition count."""
     if not is_configured():
         return 0
+    transitions = reap_stale_runs(db)
     rows = (
         db.query(AssistRun.id)
         .filter(
@@ -1537,7 +1706,6 @@ def sync_active_runs(db: Session, *, limit: int = 20) -> int:
         .limit(limit)
         .all()
     )
-    synced = 0
     for (run_id,) in rows:
         locked = (
             db.query(AssistRun)
@@ -1547,9 +1715,9 @@ def sync_active_runs(db: Session, *, limit: int = 20) -> int:
         )
         if locked is None:
             continue
-        _sync_active_run(db, locked)
-        synced += 1
-    return synced
+        if _sync_active_run(db, locked):
+            transitions += 1
+    return transitions
 
 
 def create_draft_from_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistDraftCreateRead:
@@ -1576,7 +1744,16 @@ def get_run(db: Session, *, run_id: uuid.UUID, viewer: User | None) -> AssistRun
     )
     if run is None:
         raise AssistRunNotFoundError("Assist run not found.")
-    _sync_active_run(db, run)
+    if run.status in _ACTIVE_STATUSES and run.provider_job_id and is_configured():
+        locked = (
+            db.query(AssistRun)
+            .filter(AssistRun.id == run_id, AssistRun.status.in_(_ACTIVE_STATUSES))
+            .with_for_update(skip_locked=True)
+            .first()
+        )
+        if locked is not None:
+            _sync_active_run(db, locked)
+            db.refresh(run)
     return _to_run_read(run, viewer=viewer)
 
 
@@ -1620,7 +1797,18 @@ def cancel_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
 
     if run.provider_job_id and is_configured():
         try:
-            assist_client.cancel_job(run.provider_job_id)
+            cancel_resp = assist_client.cancel_job(run.provider_job_id)
+            if cancel_resp.cost_usd is not None and cancel_resp.cost_usd >= 0:
+                run.cost_usd = round(cancel_resp.cost_usd, 6)
+            elif run.cost_usd is None:
+                try:
+                    final_status = assist_client.get_job(run.provider_job_id)
+                    if final_status.cost_usd is not None and final_status.cost_usd >= 0:
+                        run.cost_usd = round(final_status.cost_usd, 6)
+                except AssistProviderError:
+                    pass
+        except assist_client.AssistProviderJobNotFoundError:
+            pass
         except AssistProviderError as exc:
             logger.warning(
                 "Provider cancel failed for assist run %s; marking cancelled locally: %s",

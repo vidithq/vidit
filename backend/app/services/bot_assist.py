@@ -178,18 +178,12 @@ def _source_title(post: _SourcePostCandidate) -> str:
     return cut or first_line[:_TITLE_MAX]
 
 
-def _compose_context(
-    post: _SourcePostCandidate, note: str, posted_at_iso: str | None
-) -> str | None:
+def _compose_context(post: _SourcePostCandidate, note: str) -> str | None:
     parts: list[str] = []
     expanded = expand_shortlinks(post.text, list(post.external_sources)).strip()
     if expanded:
         prefix = f"Source post (@{post.handle})" if post.handle else "Source post"
-        if posted_at_iso:
-            prefix = f"{prefix}, posted {posted_at_iso}"
         parts.append(f"{prefix}: {expanded}")
-    elif posted_at_iso:
-        parts.append(f"Source post posted {posted_at_iso}.")
     if note.strip():
         parts.append(f"Analyst note: {note.strip()}")
     combined = "\n\n".join(parts).strip()
@@ -253,7 +247,6 @@ def handle_assist_mention(
     source_url = post.source_url
     title = _source_title(post)
     posted_at = x_status_posted_at(source_url)
-    posted_at_iso = posted_at.strftime("%Y-%m-%dT%H:%M:%SZ") if posted_at else None
 
     payload = AssistRunCreate(
         mode=command.mode,
@@ -262,7 +255,7 @@ def handle_assist_mention(
         source_url=source_url,
         source_posted_at=posted_at,
         title=title,
-        context=_compose_context(post, command.note, posted_at_iso),
+        context=_compose_context(post, command.note),
         target=command.target,
     )
     try:

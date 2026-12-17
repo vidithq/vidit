@@ -133,6 +133,7 @@ def _drain(
             _isolated(reap_expired_uploads, db)
             _isolated(lambda session: sum(reap_password_reset_tokens(session).values()), db)
             _isolated(lambda session: sum(reap_pending_registrations(session).values()), db)
+            _isolated(assist_service.reap_stale_runs, db)
         if catch_up:
             queued += _isolated(lambda session: _catch_up(session, force=force_catch_up), db)
         if poll_bluesky:
