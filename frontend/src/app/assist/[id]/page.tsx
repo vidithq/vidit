@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -26,6 +26,7 @@ import { MediaLightbox } from "@/components/ui/MediaLightbox";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
@@ -60,6 +61,7 @@ export default function AssistRunPage() {
   const params = useParams();
   const router = useRouter();
   const { user } = useAuth();
+  const { refresh: refreshConfig } = useAssistConfig();
   const runId = typeof params.id === "string" ? params.id : "";
 
   const {
@@ -72,6 +74,14 @@ export default function AssistRunPage() {
   const [proofLightboxOpen, setProofLightboxOpen] = useState(false);
 
   const active = run ? isAssistRunActive(run.status) : false;
+  const wasActiveRef = useRef(false);
+
+  useEffect(() => {
+    if (wasActiveRef.current && !active && run) {
+      refreshConfig();
+    }
+    wasActiveRef.current = active;
+  }, [active, run, refreshConfig]);
 
   useEffect(() => {
     if (!active) return;
@@ -94,6 +104,7 @@ export default function AssistRunPage() {
     fallback: "Could not cancel this run.",
     onSuccess: () => {
       refetch();
+      refreshConfig();
     },
   });
 

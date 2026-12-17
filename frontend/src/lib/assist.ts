@@ -245,7 +245,6 @@ export function parseViditSourceId(input: string): string | null {
 }
 
 const ASSIST_ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = {
-  assist_active_run_exists: "You already have a running geolocation assist job. Wait for it to finish or cancel it first.",
   assist_quota_exceeded: "You have reached your daily limit for this mode. Quota resets at 00:00 UTC.",
   assist_not_configured: "Geolocation assist is not enabled on this instance.",
   assist_provider_error: "The geolocation assist service is temporarily unavailable. Try again shortly.",

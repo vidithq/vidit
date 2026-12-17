@@ -80,11 +80,6 @@ class AssistQuotaExceededError(CodedError):
     status_code = 429
 
 
-class AssistActiveRunExistsError(CodedError):
-    code = "assist_active_run_exists"
-    status_code = 409
-
-
 class AssistRunNotFoundError(CodedError):
     code = "assist_run_not_found"
     status_code = 404

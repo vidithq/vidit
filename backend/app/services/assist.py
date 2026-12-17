@@ -28,7 +28,6 @@ from app.core.constants import ALLOWED_IMAGE_TYPES
 from app.core.urls import safe_link_href
 from app.errors import (
     AssistAccessDeniedError,
-    AssistActiveRunExistsError,
     AssistInvalidInputError,
     AssistNotConfiguredError,
     AssistProviderError,
@@ -241,17 +240,6 @@ def get_config(db: Session, user: User | None) -> AssistConfigRead:
 
 def _enforce_quotas(db: Session, *, user: User, mode: AssistMode, now: datetime) -> None:
     day_start, _resets_at = _utc_day_window(now)
-
-    active_exists = (
-        db.query(AssistRun.id)
-        .filter(AssistRun.user_id == user.id, AssistRun.status.in_(_ACTIVE_STATUSES))
-        .first()
-        is not None
-    )
-    if active_exists:
-        raise AssistActiveRunExistsError(
-            "You already have an active geolocation assist run. Wait for it to finish or cancel it."
-        )
 
     if _monthly_budget_exhausted(db, now):
         raise AssistQuotaExceededError(

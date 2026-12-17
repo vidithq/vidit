@@ -714,8 +714,8 @@ def test_quotas_active_run_and_global_cap(
     )
     assert first.status_code == 201
 
-    # 1 active run per user -> 409
-    active_block = client.post(
+    # Concurrent runs by the same user are allowed while quotas permit.
+    concurrent = client.post(
         "/api/v1/assist/runs",
         json={
             "mode": "prove",
@@ -725,16 +725,9 @@ def test_quotas_active_run_and_global_cap(
         },
         headers=h1,
     )
-    assert active_block.status_code == 409
-    assert error_code(active_block) == "assist_active_run_exists"
+    assert concurrent.status_code == 201, concurrent.text
 
-    # Mark first run finished -> daily geolocate limit (1) now blocks another geolocate
-    run1 = db.get(AssistRun, uuid.UUID(first.json()["id"]))
-    assert run1 is not None
-    run1.status = "succeeded"
-    run1.outcome = "none"
-    db.commit()
-
+    # Daily geolocate limit (1) blocks a second geolocate run even while the first is still active.
     quota_block = client.post(
         "/api/v1/assist/runs",
         json={"mode": "geolocate", "source_kind": "link", "upload_id": upload_u1},
@@ -743,22 +736,16 @@ def test_quotas_active_run_and_global_cap(
     assert quota_block.status_code == 429
     assert error_code(quota_block) == "assist_quota_exceeded"
 
-    # Yesterday's runs do not count toward today's cap; admin bypasses per-user limit up to global cap.
+    # Admin bypasses per-user limit up to the global daily cap (3 total: 2 by regular_user + 1 by admin_user).
     h_adm = login_as(client, admin_user)
-    for _ in range(2):
-        r = client.post(
-            "/api/v1/assist/runs",
-            json={"mode": "geolocate", "source_kind": "link", "upload_id": upload_adm},
-            headers=h_adm,
-        )
-        assert r.status_code == 201
-        row = db.get(AssistRun, uuid.UUID(r.json()["id"]))
-        assert row is not None
-        row.status = "succeeded"
-        row.outcome = "none"
-        db.commit()
+    r = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "source_kind": "link", "upload_id": upload_adm},
+        headers=h_adm,
+    )
+    assert r.status_code == 201
 
-    # Global daily cap is 3 (1 by regular_user + 2 by admin_user) -> second_user is blocked with 429
+    # Global daily cap is 3 (2 by regular_user + 1 by admin_user) -> second_user is blocked with 429.
     h2 = login_as(client, second_user)
     global_block = client.post(
         "/api/v1/assist/runs",
@@ -769,6 +756,8 @@ def test_quotas_active_run_and_global_cap(
     assert error_code(global_block) == "assist_quota_exceeded"
 
     # Backdating one run before 00:00 UTC frees global capacity.
+    run1 = db.get(AssistRun, uuid.UUID(first.json()["id"]))
+    assert run1 is not None
     run1.created_at = datetime.now(UTC) - timedelta(days=2)
     db.commit()
     ok_after_reset = client.post(

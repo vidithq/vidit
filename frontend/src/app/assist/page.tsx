@@ -85,6 +85,13 @@ function AssistWorkspace() {
   const searchParams = useSearchParams();
   const { user, loading: authLoading } = useRequireAuth();
   const { config, enabled, loading: configLoading, refresh: refreshConfig } = useAssistConfig();
+  const userId = user?.id ?? null;
+
+  useEffect(() => {
+    if (userId) {
+      refreshConfig();
+    }
+  }, [userId, refreshConfig]);
 
   const initialMode: AssistMode = searchParams.get("mode") === "prove" ? "prove" : "geolocate";
   const prefillLat = cleanNumber(searchParams.get("lat") ?? "");
@@ -282,7 +289,6 @@ function AssistWorkspace() {
 
   const quota = config?.quota ?? null;
   const remaining = assistQuotaRemaining(quota, mode);
-  const hasActiveRun = quota?.has_active_run === true;
   const budgetExhausted = quota?.budget_exhausted === true;
   const dailyQuotaExhausted = !user.is_admin && quota !== null && remaining === 0;
 
@@ -308,7 +314,7 @@ function AssistWorkspace() {
   const targetCoords = coordinatePair(targetLat, targetLng);
   const targetValid = mode !== "prove" || targetCoords !== null;
 
-  const quotaAllowsStart = !hasActiveRun && !budgetExhausted && !dailyQuotaExhausted;
+  const quotaAllowsStart = !budgetExhausted && !dailyQuotaExhausted;
   const canStart = sourceReady && searchAreaValid && targetValid && quotaAllowsStart;
 
   function buildPayload(): AssistRunCreate | null {
@@ -388,9 +394,6 @@ function AssistWorkspace() {
       key: "area",
       label: areaShape === "polygon" ? "Closed search polygon" : "Search center",
     });
-  }
-  if (hasActiveRun) {
-    missing.push({ key: "active", label: "Finish or cancel active run" });
   }
   if (budgetExhausted) {
     missing.push({ key: "budget", label: "Monthly capacity reached" });
