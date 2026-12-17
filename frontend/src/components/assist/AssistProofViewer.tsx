@@ -4,12 +4,15 @@ import dynamic from "next/dynamic";
 import { Expand } from "lucide-react";
 
 import { AssistStepsLog } from "@/components/assist/AssistStepsLog";
-import { AssistSubmittedInputCard } from "@/components/assist/AssistSubmittedInputCard";
+import {
+  AssistRunDetailsCard,
+  AssistRunSourceCard,
+} from "@/components/assist/AssistSubmittedInputCard";
 import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { LocationCard } from "@/components/records/LocationCard";
 import { Button } from "@/components/ui/Button";
 import { CARD_FRAME, Card } from "@/components/ui/Card";
-import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
+import { DetailRow } from "@/components/ui/DetailRow";
 import { MediaDownloadButton } from "@/components/ui/MediaDownloadButton";
 import { PageColumns } from "@/components/ui/PageShell";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
@@ -28,8 +31,8 @@ function formatConfidence(value: string): string {
 
 /**
  * Proof-first presentation for a succeeded `place` assist run: proof figure, proof summary,
- * submitted input, and collapsible analysis log in the main column; matched location map and
- * landmarks in the side column.
+ * source card, and collapsible analysis log in the main column; matched location map and
+ * run details in the side column.
  */
 export function AssistProofViewer({
   run,
@@ -43,7 +46,6 @@ export function AssistProofViewer({
   const summary = run.result_summary ?? null;
   const location = summary?.location ?? null;
   const camera = summary?.camera ?? null;
-  const landmarks = summary?.landmarks ?? [];
   const metrics = run.metrics ?? null;
 
   return (
@@ -103,7 +105,7 @@ export function AssistProofViewer({
             </section>
           )}
 
-          <AssistSubmittedInputCard run={run} wide />
+          <AssistRunSourceCard run={run} wide />
 
           <AssistStepsLog run={run} collapsible defaultOpen={false} />
         </>
@@ -144,23 +146,7 @@ export function AssistProofViewer({
             </section>
           )}
 
-          {landmarks.length > 0 && (
-            <section>
-              <SectionEyebrow title={`Landmarks (${landmarks.length})`} />
-              <DetailCard label="Landmarks">
-                {landmarks.map((landmark, index) => (
-                  <DetailRow
-                    key={`${landmark.lat}-${landmark.lng}-${index}`}
-                    label={landmark.label || `Landmark ${index + 1}`}
-                    align="center"
-                    wrapLabel
-                  >
-                    <CoordinateValue lat={landmark.lat} lng={landmark.lng} compact />
-                  </DetailRow>
-                ))}
-              </DetailCard>
-            </section>
-          )}
+          <AssistRunDetailsCard run={run} durationLabel={location ? null : durationLabel} />
         </>
       }
     />

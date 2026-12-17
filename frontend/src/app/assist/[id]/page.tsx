@@ -7,7 +7,11 @@ import { useParams, useRouter } from "next/navigation";
 
 import { AssistProofViewer } from "@/components/assist/AssistProofViewer";
 import { AssistStepsLog } from "@/components/assist/AssistStepsLog";
-import { AssistSubmittedInputCard } from "@/components/assist/AssistSubmittedInputCard";
+import {
+  AssistRunConstraintCard,
+  AssistRunDetailsCard,
+  AssistRunSourceCard,
+} from "@/components/assist/AssistSubmittedInputCard";
 import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { LocationCard } from "@/components/records/LocationCard";
 import { DraftPill, RecordSubtitle } from "@/components/records/RecordBadges";
@@ -249,8 +253,18 @@ export default function AssistRunPage() {
       {active && (
         <PageColumns
           stickySide
-          main={<AssistStepsLog run={run} />}
-          side={<AssistSubmittedInputCard run={run} durationLabel={durationLabel} />}
+          main={
+            <>
+              <AssistStepsLog run={run} />
+              <AssistRunSourceCard run={run} wide />
+            </>
+          }
+          side={
+            <>
+              <AssistRunConstraintCard run={run} />
+              <AssistRunDetailsCard run={run} durationLabel={durationLabel} />
+            </>
+          }
         />
       )}
 
@@ -298,16 +312,14 @@ export default function AssistRunPage() {
                 </Card>
               </section>
 
-              {candidates.length > 0 && (
-                <AssistSubmittedInputCard run={run} durationLabel={durationLabel} wide />
-              )}
+              <AssistRunSourceCard run={run} wide />
 
               <AssistStepsLog run={run} collapsible defaultOpen={false} />
             </>
           }
           side={
             <>
-              {candidates.length > 0 ? (
+              {candidates.length > 0 && (
                 <section>
                   <SectionEyebrow title="Candidates considered" />
                   <DetailCard label="Candidates considered">
@@ -323,9 +335,9 @@ export default function AssistRunPage() {
                     ))}
                   </DetailCard>
                 </section>
-              ) : (
-                <AssistSubmittedInputCard run={run} durationLabel={durationLabel} />
               )}
+              {!area && <AssistRunConstraintCard run={run} />}
+              <AssistRunDetailsCard run={run} durationLabel={durationLabel} />
             </>
           }
         />
@@ -350,10 +362,16 @@ export default function AssistRunPage() {
                   </Card>
                 </section>
               )}
+              <AssistRunSourceCard run={run} wide />
               <AssistStepsLog run={run} collapsible defaultOpen />
             </>
           }
-          side={<AssistSubmittedInputCard run={run} durationLabel={durationLabel} />}
+          side={
+            <>
+              <AssistRunConstraintCard run={run} />
+              <AssistRunDetailsCard run={run} durationLabel={durationLabel} />
+            </>
+          }
         />
       )}
 
