@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 import osa
@@ -39,7 +39,7 @@ from app.errors import (
 )
 from app.models.assist_run import AssistMode, AssistRun, AssistStatus
 from app.models.event import Event
-from app.models.source import Source
+from app.models.source import EventSource, Source
 from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.admin import AdminAssistRunSummaryRead, AdminAssistStatsRead
@@ -1109,7 +1109,46 @@ def _to_list_item(run: AssistRun) -> AssistRunListItem:
     )
 
 
-def _to_run_read(run: AssistRun, *, viewer: User | None) -> AssistRunRead:
+def _resolve_run_source_media(
+    db: Session, run: AssistRun, *, viewer: User | None
+) -> tuple[str | None, Literal["image", "video"] | None]:
+    """Resolve the stored source media URL and kind for an assist run when backed by a Source."""
+    source: Source | None = None
+    if run.source_id is not None:
+        candidate = (
+            db.query(Source)
+            .options(joinedload(Source.media), joinedload(Source.owner))
+            .filter(Source.id == run.source_id)
+            .first()
+        )
+        if candidate is not None and cases_service.source_visible_to(
+            db, candidate, viewer, allow_removed_for_owner=True
+        ):
+            source = candidate
+
+    if source is None and run.published_event_id is not None:
+        link = (
+            db.query(EventSource)
+            .options(joinedload(EventSource.source).joinedload(Source.media))
+            .filter(EventSource.event_id == run.published_event_id)
+            .order_by(EventSource.position.asc())
+            .first()
+        )
+        if link is not None and link.source is not None:
+            cand = link.source
+            is_admin = bool(viewer is not None and viewer.is_admin)
+            if is_admin or (cand.deleted_at is None and cand.hidden_at is None):
+                source = cand
+
+    if source is None or source.media is None:
+        return None, None
+    kind = source.media.kind
+    if kind not in ("image", "video"):
+        return None, None
+    return source.media.storage_url, kind
+
+
+def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistRunRead:
     storage = get_storage()
     search_area: AssistSearchArea | None = None
     if run.search_area is not None:
@@ -1132,6 +1171,7 @@ def _to_run_read(run: AssistRun, *, viewer: User | None) -> AssistRunRead:
         and run.status in _ACTIVE_STATUSES
         and (viewer.id == run.user_id or viewer.is_admin)
     )
+    source_media_url, source_media_kind = _resolve_run_source_media(db, run, viewer=viewer)
     return AssistRunRead(
         **_to_list_item(run).model_dump(),
         stage=run.stage,
@@ -1139,6 +1179,8 @@ def _to_run_read(run: AssistRun, *, viewer: User | None) -> AssistRunRead:
         progress=run.progress,
         source_id=run.source_id,
         source_posted_at=run.source_posted_at,
+        source_media_url=source_media_url,
+        source_media_kind=source_media_kind,
         context=run.context,
         search_area=search_area,
         target_lat=run.target_lat,
@@ -1268,7 +1310,7 @@ def create_run(
     db.commit()
     db.refresh(run)
     run.user = user
-    return _to_run_read(run, viewer=user)
+    return _to_run_read(db, run, viewer=user)
 
 
 def detect_shots(
@@ -1471,14 +1513,29 @@ def _parse_place_result(
                 continue
             proof_image_key = proof_key
             stored_keys.append(proof_key)
-
-            if run.thumbnail_key is None:
-                thumb_bytes = _make_thumb_jpeg(parsed.files[sha], content_type)
-                if thumb_bytes is not None:
-                    thumb_key = f"assist/{run.id}/thumb.jpg"
-                    store(storage, thumb_bytes, thumb_key, DERIVATIVE_CONTENT_TYPE)
-                    stored_keys.append(thumb_key)
             break
+
+        if run.thumbnail_key is None:
+            for src in parsed.document.get("sources") or ():
+                if not isinstance(src, Mapping):
+                    continue
+                src_media = src.get("media")
+                if not isinstance(src_media, Mapping):
+                    continue
+                src_sha = src_media.get("sha256")
+                src_mime = src_media.get("mime")
+                if (
+                    isinstance(src_sha, str)
+                    and src_sha in parsed.files
+                    and isinstance(src_mime, str)
+                    and src_mime in ALLOWED_IMAGE_TYPES
+                ):
+                    thumb_bytes = _make_thumb_jpeg(parsed.files[src_sha], src_mime)
+                    if thumb_bytes is not None:
+                        thumb_key = f"assist/{run.id}/thumb.jpg"
+                        store(storage, thumb_bytes, thumb_key, DERIVATIVE_CONTENT_TYPE)
+                        stored_keys.append(thumb_key)
+                    break
     except Exception:
         sweep_keys(stored_keys, context=f"assist run {run.id} place result rollback")
         raise
@@ -1886,7 +1943,7 @@ def get_run(db: Session, *, run_id: uuid.UUID, viewer: User | None) -> AssistRun
         if locked is not None:
             _sync_active_run(db, locked)
             db.refresh(run)
-    return _to_run_read(run, viewer=viewer)
+    return _to_run_read(db, run, viewer=viewer)
 
 
 def list_runs(
@@ -1923,7 +1980,7 @@ def cancel_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
     if run.user_id != user.id and not user.is_admin:
         raise NotAuthorizedError("Only the run author or an admin can cancel this run.")
     if run.status == "cancelled":
-        return _to_run_read(run, viewer=user)
+        return _to_run_read(db, run, viewer=user)
     if run.status not in _ACTIVE_STATUSES:
         raise AssistInvalidInputError("Only queued or running runs can be cancelled.")
 
@@ -1951,7 +2008,7 @@ def cancel_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
     run.status = "cancelled"
     run.finished_at = datetime.now(UTC)
     db.commit()
-    return _to_run_read(run, viewer=user)
+    return _to_run_read(db, run, viewer=user)
 
 
 def get_run_osa_bytes(

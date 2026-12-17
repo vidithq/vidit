@@ -7,6 +7,7 @@ import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { TEXT_LINK } from "@/components/ui/styles";
+import { VideoPlayer } from "@/components/ui/VideoPlayer";
 import {
   ASSIST_MODE_LABELS,
   ASSIST_SOURCE_KIND_LABELS,
@@ -33,25 +34,41 @@ export function AssistSubmittedInputCard({
       ? Math.max(0, (run.search_area.coordinates[0]?.length ?? 1) - 1)
       : 0;
 
+  const leadMedia =
+    run.source_media_url && run.source_media_kind === "video" ? (
+      <div className="overflow-hidden rounded-lg border border-neutral-700 bg-neutral-950">
+        <VideoPlayer
+          src={run.source_media_url}
+          source={{ src: run.source_media_url, filename: `assist-${run.id}-source.mp4` }}
+          title="Source video"
+          compact
+          className="aspect-video w-full"
+        />
+      </div>
+    ) : run.source_media_url && run.source_media_kind === "image" ? (
+      <div className="overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={run.source_media_url}
+          alt="Source media"
+          className="aspect-video w-full object-cover"
+        />
+      </div>
+    ) : run.thumbnail_url ? (
+      <div className="overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={run.thumbnail_url}
+          alt="Source media"
+          className="aspect-video w-full object-cover"
+        />
+      </div>
+    ) : undefined;
+
   return (
     <section>
       <SectionEyebrow title="Source" />
-      <DetailCard
-        label="Source"
-        leadBeside={wide}
-        lead={
-          run.thumbnail_url ? (
-            <div className="overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={run.thumbnail_url}
-                alt=""
-                className="aspect-video w-full object-cover"
-              />
-            </div>
-          ) : undefined
-        }
-      >
+      <DetailCard label="Source" leadBeside={wide} lead={leadMedia}>
         <DetailRow label="Mode" value={ASSIST_MODE_LABELS[run.mode]} />
         <DetailRow label="Submitted" value={formatDate(run.created_at)} />
         {durationLabel && <DetailRow label="Duration" value={durationLabel} />}

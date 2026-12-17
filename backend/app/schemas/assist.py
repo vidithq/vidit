@@ -261,6 +261,8 @@ class AssistRunRead(AssistRunListItem):
     progress: float | None = None
     source_id: uuid.UUID | None = None
     source_posted_at: datetime | None = None
+    source_media_url: str | None = None
+    source_media_kind: Literal["image", "video"] | None = None
     context: str | None = None
     search_area: AssistSearchArea | None = None
     target_lat: float | None = None

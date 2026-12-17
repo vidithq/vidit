@@ -69,6 +69,7 @@ def _make_osa_document(
     *,
     with_event: bool = False,
     media_bytes: bytes | None = None,
+    media_mime: str = "image/jpeg",
     proof_image_bytes: bytes | None = None,
     title: str = "Bridge crossing",
     source_url: str = "https://example.com/post/42",
@@ -82,8 +83,9 @@ def _make_osa_document(
     }
     if media_bytes is not None:
         digest = hashlib.sha256(media_bytes).hexdigest()
-        source["media"] = {"sha256": digest, "mime": "image/jpeg", "filename": "clip.jpg"}
-        files[f"files/{digest}.jpg"] = media_bytes
+        ext = ".mp4" if media_mime == "video/mp4" else ".jpg"
+        source["media"] = {"sha256": digest, "mime": media_mime, "filename": f"clip{ext}"}
+        files[f"files/{digest}{ext}"] = media_bytes
 
     events: list[dict[str, Any]] = []
     if with_event:
@@ -2280,3 +2282,69 @@ def test_create_assist_run_validates_and_forwards_clip_ranges(client, regular_us
         {"start_s": 0.0, "end_s": 3.2},
         {"start_s": 6.0, "end_s": 9.5},
     ]
+
+
+def test_video_place_run_keeps_source_media_separate_from_proof(
+    client, db, regular_user, monkeypatch
+):
+    """Completed video place runs expose the source video instead of copying proof into thumbnail."""
+    _enable_assist(monkeypatch)
+    run = AssistRun(
+        id=uuid.uuid4(),
+        user_id=regular_user.id,
+        mode="geolocate",
+        status="running",
+        provider_job_id="prov-video-place-1",
+        source_kind="link",
+        source_url="https://example.com/post/video-1",
+    )
+    db.add(run)
+    db.commit()
+
+    mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41" + b"\x00" * 64
+    doc, files = _make_osa_document(
+        with_event=True,
+        media_bytes=mp4_bytes,
+        media_mime="video/mp4",
+        proof_image_bytes=TINY_JPEG,
+        title="Desert compound",
+    )
+    result_zip = _build_osa_zip(doc, files)
+
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _job_id: assist_client.ProviderJobStatus(
+            job_id="prov-video-place-1",
+            mode="geolocate",
+            status="succeeded",
+            stage="package",
+            stage_detail="Result packaged",
+            progress=1.0,
+            outcome="place",
+            created_at=datetime.now(UTC),
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+            duration_s=52.1,
+            error=None,
+        ),
+    )
+    monkeypatch.setattr(
+        assist_client,
+        "get_job_result",
+        lambda _job_id: assist_client.ProviderJobResult(
+            outcome="place",
+            raw_bytes=result_zip,
+        ),
+    )
+
+    res = client.get(f"/api/v1/assist/runs/{run.id}")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "succeeded"
+    assert body["outcome"] == "place"
+    assert body["proof_image_url"] is not None
+    assert body["thumbnail_url"] is None
+    assert body["source_media_kind"] == "video"
+    assert body["source_media_url"] is not None
+    assert body["source_media_url"] != body["proof_image_url"]

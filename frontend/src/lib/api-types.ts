@@ -3528,6 +3528,10 @@ export interface components {
              * @enum {string}
              */
             source_kind: "link" | "upload" | "osa" | "source";
+            /** Source Media Kind */
+            source_media_kind?: ("image" | "video") | null;
+            /** Source Media Url */
+            source_media_url?: string | null;
             /** Source Posted At */
             source_posted_at?: string | null;
             /** Source Url */

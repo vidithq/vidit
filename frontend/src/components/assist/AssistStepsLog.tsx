@@ -62,7 +62,9 @@ export function AssistStepsLog({
   if (hasStructured) {
     const failedIdx = steps.findIndex((s) => s.status === "failed" || s.status === "cancelled");
     const runningIdx = steps.findIndex((s) => s.status === "running");
-    const pendingIdx = steps.findIndex((s) => s.status !== "completed");
+    const pendingIdx = steps.findIndex(
+      (s) => s.status !== "completed" && s.status !== "skipped",
+    );
     if (failedIdx >= 0) {
       activeIndex = failedIdx;
       failed = true;
@@ -73,14 +75,23 @@ export function AssistStepsLog({
     } else {
       activeIndex = steps.length;
     }
-    progressSteps = steps.map((step) => ({
-      label: step.label,
-      detail:
-        step.detail && step.detail !== step.label ? formatStepDetail(step.detail) : undefined,
-      keepDetail: true,
-      spinner: step.status === "running",
-      meta: formatAssistDuration(step.duration_s) ?? undefined,
-    }));
+    progressSteps = steps.map((step) => {
+      const rawDetail =
+        step.detail && step.detail !== step.label
+          ? step.detail
+          : step.status === "running" && run.stage_detail && run.stage_detail !== step.label
+            ? run.stage_detail
+            : null;
+      const skipped = step.status === "skipped";
+      return {
+        label: step.label,
+        detail: rawDetail ? formatStepDetail(rawDetail) : undefined,
+        keepDetail: true,
+        spinner: step.status === "running",
+        skipped,
+        meta: skipped ? "Skipped" : (formatAssistDuration(step.duration_s) ?? undefined),
+      };
+    });
   } else {
     activeIndex = assistActiveStepIndex(run.stage, run.status, run.progress);
     failed = run.status === "failed";
