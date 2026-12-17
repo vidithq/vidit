@@ -206,7 +206,7 @@ export function assistRunItem(
   run: AssistRunListItem,
   options?: { showAuthor?: boolean },
 ): ItemData {
-  const badge = assistStatusBadge(run.status, run.outcome);
+  const badge = assistStatusBadge(run.status, run.outcome, run.mode);
   const duration = formatAssistDuration(run.duration_s);
   const extra: string[] = [ASSIST_MODE_LABELS[run.mode]];
   if (duration) extra.push(duration);

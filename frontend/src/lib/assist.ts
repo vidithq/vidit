@@ -104,11 +104,14 @@ export function isAssistRunActive(status: AssistStatus): boolean {
 export function assistStatusBadge(
   status: AssistStatus,
   outcome?: AssistOutcome | null,
+  mode?: AssistMode,
 ): { label: string; tone: AssistBadgeTone } {
   if (status === "succeeded") {
-    if (outcome === "place") return { label: "Place found", tone: "accent" };
+    if (outcome === "place") {
+      return { label: mode === "prove" ? "Verified" : "Place found", tone: "accent" };
+    }
     if (outcome === "area") return { label: "Area only", tone: "neutral" };
-    return { label: "Not found", tone: "neutral" };
+    return { label: mode === "prove" ? "Unverified" : "Not found", tone: "neutral" };
   }
   if (status === "running") return { label: "Running", tone: "secondary" };
   if (status === "queued") return { label: "Queued", tone: "neutral" };

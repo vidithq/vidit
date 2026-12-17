@@ -105,6 +105,14 @@ describe("assist display and parsing helpers", () => {
       label: "Not found",
       tone: "neutral",
     });
+    expect(assistStatusBadge("succeeded", "place", "prove")).toEqual({
+      label: "Verified",
+      tone: "accent",
+    });
+    expect(assistStatusBadge("succeeded", "none", "prove")).toEqual({
+      label: "Unverified",
+      tone: "neutral",
+    });
     expect(assistStatusBadge("running", null)).toEqual({
       label: "Running",
       tone: "secondary",

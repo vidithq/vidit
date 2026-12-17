@@ -147,7 +147,7 @@ export default function AssistRunPage() {
     return <PageLoading />;
   }
 
-  const badge = assistStatusBadge(run.status, run.outcome);
+  const badge = assistStatusBadge(run.status, run.outcome, run.mode);
   const title = assistRunDisplayTitle(run);
   const startedAtMs = new Date(run.started_at ?? run.created_at).getTime();
   const liveElapsedS =
@@ -225,7 +225,7 @@ export default function AssistRunPage() {
       {run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
         <Link href={retryHref} className={buttonClasses("primary")}>
           <ActionIcon action="retry" />
-          Retry with narrower area
+          {run.mode === "prove" ? "Retry with adjusted target" : "Retry with narrower area"}
         </Link>
       )}
 
@@ -293,13 +293,17 @@ export default function AssistRunPage() {
           main={
             <>
               <section>
-                <SectionEyebrow title="Search notes" />
+                <SectionEyebrow
+                  title={run.mode === "prove" ? "Verification notes" : "Search notes"}
+                />
                 <Card dense>
                   <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
                     {summary?.text ||
                       (run.outcome === "area"
                         ? "Analysis narrowed the footage to a candidate area without confirming a single point."
-                        : "Analysis could not confirm a match in the searched area.")}
+                        : run.mode === "prove"
+                          ? "Could not confirm a visual match at the target location."
+                          : "Analysis could not confirm a match in the searched area.")}
                   </p>
                 </Card>
               </section>
