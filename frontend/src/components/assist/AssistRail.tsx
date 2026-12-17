@@ -47,19 +47,17 @@ export function AssistRail({
 
       <section>
         <SectionEyebrow title="Recent runs" />
-        {runsLoading ? (
-          <PageLoading variant="compact" />
-        ) : !runs || runs.length === 0 ? (
-          <Card dense>
+        <Card dense className="space-y-2 overflow-hidden">
+          {runsLoading ? (
+            <PageLoading variant="compact" />
+          ) : !runs || runs.length === 0 ? (
             <p className="text-sm text-neutral-500">No runs yet.</p>
-          </Card>
-        ) : (
-          <div className="space-y-2">
-            {runs.map((run) => (
+          ) : (
+            runs.map((run) => (
               <Item key={run.id} variant="compact" {...assistRunItem(run)} />
-            ))}
-          </div>
-        )}
+            ))
+          )}
+        </Card>
       </section>
     </div>
   );
