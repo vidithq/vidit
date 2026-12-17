@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AssistRunRead } from "@/lib/assist";
 import { AssistStepsLog } from "./AssistStepsLog";
@@ -43,7 +43,14 @@ function makeRun(overrides: Partial<AssistRunRead>): AssistRunRead {
 }
 
 describe("AssistStepsLog", () => {
-  it("renders pre-declared pending steps alongside the active running step", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("renders pre-declared pending steps, ticks live duration, and omits auto-update text", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T12:00:12Z"));
+
     render(
       <AssistStepsLog
         run={makeRun({
@@ -54,6 +61,7 @@ describe("AssistStepsLog", () => {
               stage: "prepare",
               label: "Prepare media",
               status: "completed",
+              started_at: "2026-12-17T12:00:01Z",
               duration_s: 0.6,
               detail: "Prepared 2 selected shot(s)",
               metrics: { shots: 2 },
@@ -63,6 +71,7 @@ describe("AssistStepsLog", () => {
               stage: "verify",
               label: "Geolocate footage",
               status: "running",
+              started_at: "2026-12-17T12:00:02Z",
               detail: "Comparing footage with reference imagery",
               metrics: {},
             },
@@ -93,7 +102,14 @@ describe("AssistStepsLog", () => {
     expect(screen.getByText("Comparing footage with reference imagery")).toBeInTheDocument();
     expect(screen.getByText("Compose visual proof")).toBeInTheDocument();
     expect(screen.getByText("Package result")).toBeInTheDocument();
+    expect(screen.getByText("10s")).toBeInTheDocument();
+    expect(screen.queryByText(/Updates automatically/i)).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Step 2 of 4: Geolocate footage");
+
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.getByText("14s")).toBeInTheDocument();
   });
 
   it("treats skipped steps as settled when subsequent packaging completes", () => {

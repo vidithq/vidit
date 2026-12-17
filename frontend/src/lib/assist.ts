@@ -53,13 +53,16 @@ export const ASSIST_SOURCE_KIND_LABELS: Record<AssistSourceKind, string> = {
   osa: "OSA file",
 };
 
-export const ASSIST_PROGRESS_STEPS = [
-  "Prepare footage",
-  "Inspect frames and features",
-  "Search candidate area",
-  "Verify best match",
-  "Build proof",
-] as const;
+const ASSIST_PROGRESS_STEP_COUNT = 4;
+
+export function assistProgressSteps(mode: AssistMode): readonly string[] {
+  return [
+    "Prepare media",
+    mode === "prove" ? "Verify target location" : "Geolocate footage",
+    "Compose visual proof",
+    "Package result",
+  ];
+}
 
 export function assistConfigPath(): string {
   return "/assist/config";
@@ -198,19 +201,22 @@ export function assistQuotaRemaining(
 
 const STAGE_INDEX_PATTERNS: Array<{ pattern: RegExp; index: number }> = [
   { pattern: /(prepare|ingest|download|extract|init|queue)/i, index: 0 },
-  { pattern: /(inspect|frame|feature|analy|clue|ocr|vision)/i, index: 1 },
-  { pattern: /(search|candidate|retriev|query|scan|area)/i, index: 2 },
-  { pattern: /(verif|match|confirm|score|rank|check)/i, index: 3 },
-  { pattern: /(prov|proof|render|figure|packag|export|final)/i, index: 4 },
+  {
+    pattern:
+      /(inspect|frame|feature|analy|clue|ocr|vision|search|candidate|retriev|query|scan|area|verif|match|confirm|score|rank|check)/i,
+    index: 1,
+  },
+  { pattern: /(prov|proof|render|figure)/i, index: 2 },
+  { pattern: /(packag|export|final)/i, index: 3 },
 ];
 
-/** Map provider stage string or 0..1 progress onto the five live progress steps. */
+/** Map provider stage string or 0..1 progress onto the four live progress steps. */
 export function assistActiveStepIndex(
   stage: string | null | undefined,
   status: AssistStatus,
   progress?: number | null,
 ): number {
-  if (status === "succeeded") return ASSIST_PROGRESS_STEPS.length;
+  if (status === "succeeded") return ASSIST_PROGRESS_STEP_COUNT;
   if (status === "queued") return 0;
   if (stage) {
     const matched = STAGE_INDEX_PATTERNS.find(({ pattern }) => pattern.test(stage));
@@ -219,8 +225,8 @@ export function assistActiveStepIndex(
   if (typeof progress === "number" && Number.isFinite(progress)) {
     const clamped = Math.max(0, Math.min(0.999, progress));
     return Math.min(
-      ASSIST_PROGRESS_STEPS.length - 1,
-      Math.floor(clamped * ASSIST_PROGRESS_STEPS.length),
+      ASSIST_PROGRESS_STEP_COUNT - 1,
+      Math.floor(clamped * ASSIST_PROGRESS_STEP_COUNT),
     );
   }
   return 1;

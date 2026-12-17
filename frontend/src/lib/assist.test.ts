@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assistActiveStepIndex,
   assistConfigPath,
+  assistProgressSteps,
   assistQuotaRemaining,
   assistRunDisplayTitle,
   assistRunDraftPath,
@@ -159,12 +160,20 @@ describe("assist display and parsing helpers", () => {
     };
     expect(assistQuotaRemaining(quota, "geolocate")).toBe(2);
     expect(assistQuotaRemaining(quota, "prove")).toBe(3);
+    expect(assistProgressSteps("geolocate")).toEqual([
+      "Prepare media",
+      "Geolocate footage",
+      "Compose visual proof",
+      "Package result",
+    ]);
+    expect(assistProgressSteps("prove")[1]).toBe("Verify target location");
     expect(assistActiveStepIndex(null, "queued")).toBe(0);
     expect(assistActiveStepIndex("inspect", "running")).toBe(1);
-    expect(assistActiveStepIndex("search_candidates", "running")).toBe(2);
-    expect(assistActiveStepIndex("verify", "running")).toBe(3);
-    expect(assistActiveStepIndex("build_proof", "running")).toBe(4);
-    expect(assistActiveStepIndex(null, "succeeded")).toBe(5);
+    expect(assistActiveStepIndex("search_candidates", "running")).toBe(1);
+    expect(assistActiveStepIndex("verify", "running")).toBe(1);
+    expect(assistActiveStepIndex("build_proof", "running")).toBe(2);
+    expect(assistActiveStepIndex("package", "running")).toBe(3);
+    expect(assistActiveStepIndex(null, "succeeded")).toBe(4);
   });
 
   it("extracts Vidit source UUIDs from bare UUIDs and source URLs", () => {
