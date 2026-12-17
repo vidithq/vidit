@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -16,7 +16,7 @@ from app.models.assist_run import (
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGTH
 from app.models.source import SOURCE_URL_MAX_LENGTH
 
-ASSIST_CONTEXT_MAX_LENGTH = 4000
+ASSIST_CONTEXT_MAX_LENGTH = 1000
 
 
 def _check_finite(value: float, name: str) -> float:
@@ -85,6 +85,7 @@ class AssistQuotaRead(BaseModel):
     prove_used: int
     prove_limit: int
     has_active_run: bool
+    budget_exhausted: bool = False
     resets_at: datetime
 
 
@@ -100,8 +101,10 @@ class AssistRunCreate(BaseModel):
     mode: AssistMode
     source_kind: AssistSourceKind
     source_url: str | None = Field(default=None, max_length=SOURCE_URL_MAX_LENGTH)
+    source_posted_at: datetime | None = None
     upload_id: uuid.UUID | None = None
     source_id: uuid.UUID | None = None
+    retry_from_run_id: uuid.UUID | None = None
     title: str | None = Field(default=None, max_length=TITLE_MAX_LENGTH)
     context: str | None = Field(default=None, max_length=ASSIST_CONTEXT_MAX_LENGTH)
     search_area: AssistSearchArea | None = None
@@ -149,6 +152,31 @@ class AssistResultSummary(BaseModel):
     candidates: list[AssistCandidateRead] = Field(default_factory=list)
 
 
+class AssistStepRead(BaseModel):
+    id: str
+    stage: str | None = None
+    label: str
+    status: str
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    duration_s: float | None = None
+    detail: str | None = None
+    metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class AssistMetricsRead(BaseModel):
+    engine_version: str | None = None
+    imagery_layers: list[str] = Field(default_factory=list)
+    tool_calls: int | None = None
+    landmarks_matched: int | None = None
+    accuracy_m: float | None = None
+    camera_heading_deg: float | None = None
+
+
+class AssistDraftCreateRead(BaseModel):
+    event_id: uuid.UUID
+
+
 class AssistRunListItem(BaseModel):
     id: uuid.UUID
     mode: AssistMode
@@ -170,11 +198,14 @@ class AssistRunRead(AssistRunListItem):
     stage_detail: str | None = None
     progress: float | None = None
     source_id: uuid.UUID | None = None
+    source_posted_at: datetime | None = None
     context: str | None = None
     search_area: AssistSearchArea | None = None
     target_lat: float | None = None
     target_lng: float | None = None
     result_summary: AssistResultSummary | None = None
+    steps: list[AssistStepRead] = Field(default_factory=list)
+    metrics: AssistMetricsRead | None = None
     proof_image_url: str | None = None
     has_osa_archive: bool = False
     can_cancel: bool = False

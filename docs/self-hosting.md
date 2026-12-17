@@ -175,8 +175,9 @@ In addition to the shared startup variables, `api` uses the variables below. Obj
 | `GEOLOCATION_ASSIST_SECRET` | Optional | Empty | Shared secret for geolocation assist requests. Must be set together with `GEOLOCATION_ASSIST_URL`. |
 | `GEOLOCATION_ASSIST_ALLOWED_USERNAMES` | Optional | Empty | Comma-separated case-insensitive usernames allowed to run and view assist runs (empty allows all authenticated users). |
 | `GEOLOCATION_ASSIST_DAILY_GEOLOCATE_LIMIT` | No | `2` | Per-user daily geolocate assist cap. |
-| `GEOLOCATION_ASSIST_DAILY_PROVE_LIMIT` | No | `5` | Per-user daily prove assist cap. |
-| `GEOLOCATION_ASSIST_GLOBAL_DAILY_CAP` | No | `100` | Global UTC-day cap across all assist runs. |
+| `GEOLOCATION_ASSIST_DAILY_PROVE_LIMIT` | No | `10` | Per-user daily prove assist cap. |
+| `GEOLOCATION_ASSIST_GLOBAL_DAILY_CAP` | No | `0` | Optional global UTC-day cap across all assist runs (`0` disables the cap). |
+| `GEOLOCATION_ASSIST_MONTHLY_BUDGET_USD` | No | `0` | Optional monthly spend ceiling in USD across all assist runs (`0` disables the cap). |
 
 ### `worker` role (queues, reapers, and optional X bot)
 

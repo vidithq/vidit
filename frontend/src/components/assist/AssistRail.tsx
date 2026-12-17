@@ -39,15 +39,20 @@ export function AssistRail({
             value={quota ? `${quota.prove_used}/${quota.prove_limit}` : "0/0"}
           />
           <DetailRow label="Resets" value={formatQuotaResetUtc(quota?.resets_at)} />
+          {quota?.budget_exhausted && (
+            <DetailRow label="Capacity" value="Monthly limit reached" />
+          )}
         </DetailCard>
       </section>
 
-      <Card dense as="section" aria-label="Recent runs">
-        <SectionEyebrow title="Recent runs" margin="none" />
+      <section>
+        <SectionEyebrow title="Recent runs" />
         {runsLoading ? (
           <PageLoading variant="compact" />
         ) : !runs || runs.length === 0 ? (
-          <p className="text-xs text-neutral-500">No runs yet.</p>
+          <Card dense>
+            <p className="text-sm text-neutral-500">No runs yet.</p>
+          </Card>
         ) : (
           <div className="space-y-2">
             {runs.map((run) => (
@@ -55,7 +60,7 @@ export function AssistRail({
             ))}
           </div>
         )}
-      </Card>
+      </section>
     </div>
   );
 }

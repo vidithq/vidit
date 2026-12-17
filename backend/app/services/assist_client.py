@@ -44,6 +44,10 @@ class ProviderJobStatus:
     finished_at: datetime | None
     duration_s: float | None
     error: str | None
+    steps: list[dict[str, Any]] | None = None
+    metrics: dict[str, Any] | None = None
+    cost_usd: float | None = None
+    trace: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -168,6 +172,22 @@ def get_job(job_id: str) -> ProviderJobStatus:
     status = _parse_optional_str(data.get("status"))
     if not status:
         raise AssistProviderError("Geolocation assist provider omitted job status.")
+    trace_raw = data.get("trace")
+    trace = trace_raw if isinstance(trace_raw, dict) else None
+    raw_steps = data.get("steps")
+    if not isinstance(raw_steps, list) and trace is not None:
+        raw_steps = trace.get("steps")
+    steps = (
+        [entry for entry in raw_steps if isinstance(entry, dict)]
+        if isinstance(raw_steps, list)
+        else None
+    )
+    metrics_raw = data.get("metrics")
+    metrics = metrics_raw if isinstance(metrics_raw, dict) else None
+    cost_usd = _parse_optional_float(data.get("cost_usd"))
+    if cost_usd is None and trace is not None:
+        cost_usd = _parse_optional_float(trace.get("cost_usd"))
+
     return ProviderJobStatus(
         job_id=parsed_id,
         mode=mode,
@@ -181,7 +201,34 @@ def get_job(job_id: str) -> ProviderJobStatus:
         finished_at=_parse_datetime(data.get("finished_at")),
         duration_s=_parse_optional_float(data.get("duration_s")),
         error=_parse_optional_str(data.get("error")),
+        steps=steps,
+        metrics=metrics,
+        cost_usd=cost_usd,
+        trace=trace,
     )
+
+
+def get_job_trace(job_id: str) -> dict[str, Any] | None:
+    """Fetch the optional provider trace payload for a job, returning None if unavailable."""
+    base_url, headers = _base_url_and_headers()
+    encoded_id = quote(job_id, safe="")
+    try:
+        with httpx.Client(timeout=_POLL_TIMEOUT, follow_redirects=False) as client:
+            resp = client.get(f"{base_url}/v1/jobs/{encoded_id}/trace", headers=headers)
+    except httpx.HTTPError as exc:
+        logger.warning(
+            "Geolocation assist provider trace fetch failed for %s: %s",
+            scrub_log(job_id),
+            scrub_log(str(exc)),
+        )
+        return None
+    if resp.status_code == 404 or not (200 <= resp.status_code < 300):
+        return None
+    try:
+        data = resp.json()
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def get_job_result(job_id: str) -> ProviderJobResult:
@@ -202,11 +249,16 @@ def get_job_result(job_id: str) -> ProviderJobResult:
     header_outcome = (resp.headers.get("x-assist-outcome") or "").strip().lower()
     content_type = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
 
-    if header_outcome == "place" or content_type in (
-        "application/zip",
-        "application/x-zip-compressed",
+    if (
+        content_type
+        in (
+            "application/zip",
+            "application/x-zip-compressed",
+        )
+        or header_outcome == "place"
     ):
-        return ProviderJobResult(outcome="place", raw_bytes=resp.content, json_body=None)
+        outcome = header_outcome if header_outcome in ("place", "area", "none") else "place"
+        return ProviderJobResult(outcome=outcome, raw_bytes=resp.content, json_body=None)
 
     data = _decode_json_object(resp, action="result fetch")
     outcome = _parse_optional_str(data.get("outcome")) or header_outcome

@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import io
+import ipaddress
+import json
 import logging
 import math
+import re
 import uuid
+import zipfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlparse
 
 import osa
 from botocore.exceptions import ClientError
@@ -30,15 +36,22 @@ from app.errors import (
     NotAuthorizedError,
 )
 from app.models.assist_run import AssistMode, AssistRun, AssistStatus
+from app.models.event import Event
 from app.models.source import Source
 from app.models.upload import Upload
 from app.models.user import User
+from app.schemas.admin import AdminAssistRunSummaryRead, AdminAssistStatsRead
 from app.schemas.assist import (
+    ASSIST_CONTEXT_MAX_LENGTH,
     AssistAreaRead,
     AssistCandidateRead,
+    AssistCircleArea,
     AssistConfigRead,
+    AssistDraftCreateRead,
     AssistLocationRead,
+    AssistMetricsRead,
     AssistPointRead,
+    AssistPolygonArea,
     AssistQuotaRead,
     AssistResultSummary,
     AssistRunAuthorRead,
@@ -46,6 +59,7 @@ from app.schemas.assist import (
     AssistRunListItem,
     AssistRunRead,
     AssistSearchArea,
+    AssistStepRead,
 )
 from app.schemas.osa import OSA_MIME_PATTERN, OSA_SHA256_PATTERN, OSA_URL_PATTERN
 from app.services import assist_client
@@ -72,6 +86,7 @@ from app.services.osa.package import (
     MAX_OSA_JSON_BYTES,
     MediaStreamError,
     OsaArchiveTooLargeError,
+    ParsedOsaInput,
     iter_osa_zip,
 )
 from app.services.row_locks import lock_row
@@ -94,12 +109,16 @@ _ENABLED_MODES: list[AssistMode] = ["geolocate", "prove"]
 _VALID_STATUSES: frozenset[str] = frozenset(
     {"queued", "running", "succeeded", "failed", "cancelled"}
 )
+_PRIVATE_METRIC_KEYS: frozenset[str] = frozenset(
+    {"cost_usd", "turns", "tool_calls", "usage", "proxy_stats"}
+)
 
 
 @dataclass(frozen=True)
 class _PreparedAssistInput:
     osa_zip_bytes: bytes
     source_url: str | None
+    source_posted_at: datetime | None
     source_id: uuid.UUID | None
     title: str | None
     thumbnail_bytes: bytes | None
@@ -131,8 +150,27 @@ def _utc_day_window(now: datetime) -> tuple[datetime, datetime]:
     return day_start, day_start + timedelta(days=1)
 
 
+def _utc_month_start(now: datetime) -> datetime:
+    return now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def _monthly_budget_exhausted(db: Session, now: datetime) -> bool:
+    cap = settings.geolocation_assist_monthly_budget_usd
+    if cap <= 0:
+        return False
+    month_start = _utc_month_start(now)
+    spent = (
+        db.query(func.coalesce(func.sum(AssistRun.cost_usd), 0.0))
+        .filter(AssistRun.created_at >= month_start, AssistRun.cost_usd.isnot(None))
+        .scalar()
+        or 0.0
+    )
+    return float(spent) >= cap
+
+
 def _user_quota(db: Session, user: User, now: datetime) -> AssistQuotaRead:
     day_start, resets_at = _utc_day_window(now)
+    # Failed runs remain counted against daily limits (no quota refund on failure).
     rows = (
         db.query(AssistRun.mode, func.count(AssistRun.id))
         .filter(AssistRun.user_id == user.id, AssistRun.created_at >= day_start)
@@ -152,6 +190,7 @@ def _user_quota(db: Session, user: User, now: datetime) -> AssistQuotaRead:
         prove_used=int(mode_counts.get("prove", 0)),
         prove_limit=settings.geolocation_assist_daily_prove_limit,
         has_active_run=has_active,
+        budget_exhausted=_monthly_budget_exhausted(db, now),
         resets_at=resets_at,
     )
 
@@ -163,13 +202,177 @@ def get_config(db: Session, user: User | None) -> AssistConfigRead:
     return AssistConfigRead(enabled=True, modes=list(_ENABLED_MODES), quota=quota)
 
 
-def _clean_optional_text(value: str | None, *, max_len: int) -> str | None:
-    if value is None:
+def _enforce_quotas(db: Session, *, user: User, mode: AssistMode, now: datetime) -> None:
+    day_start, _resets_at = _utc_day_window(now)
+
+    active_exists = (
+        db.query(AssistRun.id)
+        .filter(AssistRun.user_id == user.id, AssistRun.status.in_(_ACTIVE_STATUSES))
+        .first()
+        is not None
+    )
+    if active_exists:
+        raise AssistActiveRunExistsError(
+            "You already have an active geolocation assist run. Wait for it to finish or cancel it."
+        )
+
+    if _monthly_budget_exhausted(db, now):
+        raise AssistQuotaExceededError(
+            "Monthly geolocation assist capacity has been reached. Try again next month."
+        )
+
+    if settings.geolocation_assist_global_daily_cap > 0:
+        global_count = (
+            db.query(func.count(AssistRun.id)).filter(AssistRun.created_at >= day_start).scalar()
+            or 0
+        )
+        if global_count >= settings.geolocation_assist_global_daily_cap:
+            raise AssistQuotaExceededError(
+                "Daily geolocation assist capacity has been reached. Try again after 00:00 UTC."
+            )
+
+    if not user.is_admin:
+        user_mode_count = (
+            db.query(func.count(AssistRun.id))
+            .filter(
+                AssistRun.user_id == user.id,
+                AssistRun.mode == mode,
+                AssistRun.created_at >= day_start,
+            )
+            .scalar()
+            or 0
+        )
+        mode_limit = (
+            settings.geolocation_assist_daily_geolocate_limit
+            if mode == "geolocate"
+            else settings.geolocation_assist_daily_prove_limit
+        )
+        if user_mode_count >= mode_limit:
+            raise AssistQuotaExceededError(
+                f"Daily {mode} quota reached ({mode_limit} per day). Resets at 00:00 UTC."
+            )
+
+
+def check_can_start_run(db: Session, *, user: User, mode: AssistMode) -> None:
+    """Validate configuration, access, active-run guard, and daily/monthly caps before staging media."""
+    if not is_configured():
+        raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
+    if not _user_can_use_assist(user):
+        raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
+    _enforce_quotas(db, user=user, mode=mode, now=datetime.now(UTC))
+
+
+_CONTROL_AND_BIDI_RE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"
+    r"\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c\ufeff]"
+)
+_EXCESS_BLANK_LINES_RE = re.compile(r"\n{3,}")
+_PROMPT_DELIMITER_TAG_RE = re.compile(
+    r"<\|[^|\n]{0,64}\|>|</?[A-Za-z_][A-Za-z0-9_.:-]{0,64}(?:\s[^>\n]{0,120})?>"
+)
+_CODE_FENCE_RE = re.compile(r"```+")
+_RAW_URL_RE = re.compile(r"\b(?:https?://|www\.)\S+", re.IGNORECASE)
+_INLINE_SPACES_RE = re.compile(r"[ \t]{2,}")
+_INTERNAL_TELEMETRY_RE = re.compile(
+    r"(?:^\s*\d+\s+turn\(s\)(?:\s*,\s*\d+\s+tool\s+call\(s\))?\s*$|"
+    r"^\s*\d+\s+tool\s+call\(s\)\s*$)",
+    re.IGNORECASE,
+)
+_BLOCKED_HOST_SUFFIXES = (".localhost", ".local", ".internal")
+_PROOF_TEXT_MAX_LEN = 2000
+_SUMMARY_TEXT_MAX_LEN = 1500
+
+
+def _clean_optional_text(value: str | None, *, max_len: int, multiline: bool = False) -> str | None:
+    if value is None or not isinstance(value, str):
         return None
-    cleaned = value.strip()
+    normalized = value.replace("\r\n", "\n").replace("\r", "\n")
+    normalized = _CONTROL_AND_BIDI_RE.sub("", normalized)
+    if multiline:
+        lines = [line.rstrip() for line in normalized.split("\n")]
+        cleaned = _EXCESS_BLANK_LINES_RE.sub("\n\n", "\n".join(lines)).strip()
+    else:
+        cleaned = " ".join(normalized.split()).strip()
     if not cleaned:
         return None
     return cleaned[:max_len]
+
+
+def _clean_context_text(value: str | None) -> str | None:
+    """Clean analyst context and strip prompt-delimiter tags, LLM control tokens, and code fences."""
+    cleaned = _clean_optional_text(value, max_len=ASSIST_CONTEXT_MAX_LENGTH * 2, multiline=True)
+    if cleaned is None:
+        return None
+    cleaned = _CODE_FENCE_RE.sub("", cleaned)
+    cleaned = _PROMPT_DELIMITER_TAG_RE.sub("", cleaned)
+    lines = [_INLINE_SPACES_RE.sub(" ", line).strip() for line in cleaned.split("\n")]
+    cleaned = _EXCESS_BLANK_LINES_RE.sub("\n\n", "\n".join(lines)).strip()
+    if not cleaned:
+        return None
+    return cleaned[:ASSIST_CONTEXT_MAX_LENGTH]
+
+
+def _clean_provider_output_text(
+    value: str | None, *, max_len: int, multiline: bool = False
+) -> str | None:
+    """Sanitize provider text shown publicly: strip control/bidi chars and raw URLs."""
+    cleaned = _clean_optional_text(value, max_len=max_len * 2, multiline=multiline)
+    if cleaned is None:
+        return None
+    cleaned = _RAW_URL_RE.sub("", cleaned)
+    if multiline:
+        lines = [_INLINE_SPACES_RE.sub(" ", line).strip() for line in cleaned.split("\n")]
+        cleaned = _EXCESS_BLANK_LINES_RE.sub("\n\n", "\n".join(lines)).strip()
+    else:
+        cleaned = " ".join(cleaned.split()).strip()
+    if not cleaned:
+        return None
+    return cleaned[:max_len]
+
+
+def _neutral_media_filename(mime: str | None, fallback_kind: str = "image") -> str:
+    ext = (safe_storage_extension(mime) if isinstance(mime, str) and mime else None) or (
+        ".mp4" if fallback_kind == "video" else ".jpg"
+    )
+    return f"media{ext}"
+
+
+def _neutralize_osa_zip_for_provider(raw_zip: bytes) -> bytes:
+    """Replace user-chosen filenames and sanitize titles inside an input .osa.zip before sending."""
+    buf_in = io.BytesIO(raw_zip)
+    buf_out = io.BytesIO()
+    with (
+        zipfile.ZipFile(buf_in, "r") as zin,
+        zipfile.ZipFile(buf_out, "w", compression=zipfile.ZIP_DEFLATED) as zout,
+    ):
+        for info in zin.infolist():
+            data = zin.read(info.filename)
+            if info.filename == "document.osa.json":
+                doc = json.loads(data.decode("utf-8"))
+                if isinstance(doc, dict):
+                    for src in doc.get("sources") or ():
+                        if not isinstance(src, dict):
+                            continue
+                        if isinstance(src.get("title"), str):
+                            clean_title = _clean_context_text(src["title"])
+                            if clean_title:
+                                src["title"] = clean_title[:255]
+                            else:
+                                src.pop("title", None)
+                        media = src.get("media")
+                        if isinstance(media, dict):
+                            mime = media.get("mime") if isinstance(media.get("mime"), str) else None
+                            fallback = "video" if (mime or "").startswith("video/") else "image"
+                            media["filename"] = _neutral_media_filename(mime, fallback)
+                data = json.dumps(doc, ensure_ascii=False).encode("utf-8")
+            zout.writestr(info, data)
+    return buf_out.getvalue()
+
+
+def _normalize_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 def _validate_optional_url(value: str | None) -> str | None:
@@ -178,8 +381,24 @@ def _validate_optional_url(value: str | None) -> str | None:
     cleaned = value.strip()
     if not cleaned:
         return None
+    if _CONTROL_AND_BIDI_RE.search(cleaned) or any(ch.isspace() for ch in cleaned):
+        raise AssistInvalidInputError("source_url contains invalid characters.")
     if not OSA_URL_PATTERN.fullmatch(cleaned) or safe_link_href(cleaned) is None:
         raise AssistInvalidInputError("source_url must be a valid http or https URL.")
+    parsed = urlparse(cleaned)
+    if parsed.username is not None or parsed.password is not None:
+        raise AssistInvalidInputError("source_url must not include embedded credentials.")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or host == "localhost" or host.endswith(_BLOCKED_HOST_SUFFIXES):
+        raise AssistInvalidInputError("source_url must point to a public host.")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        if "." not in host:
+            raise AssistInvalidInputError("source_url must point to a public host.") from None
+    else:
+        if not ip.is_global:
+            raise AssistInvalidInputError("source_url must point to a public host.")
     return cleaned
 
 
@@ -232,7 +451,67 @@ def _build_zip_bytes(
         chunks.close()
 
 
-def _prepare_link_input(
+def _prepare_retry_input(
+    db: Session,
+    *,
+    user: User,
+    payload: AssistRunCreate,
+) -> _PreparedAssistInput:
+    if payload.retry_from_run_id is None:
+        raise AssistInvalidInputError("retry_from_run_id is required.")
+    prev = db.query(AssistRun).filter(AssistRun.id == payload.retry_from_run_id).first()
+    if prev is None or (
+        prev.user_id != user.id
+        and not user.is_admin
+        and bool(settings.geolocation_assist_allowlist)
+    ):
+        raise AssistInvalidInputError("Previous assist run not found.")
+
+    if prev.source_id is not None:
+        return _prepare_source_input(
+            db,
+            user=user,
+            payload=payload.model_copy(update={"source_id": prev.source_id}),
+        )
+
+    osa_zip_bytes: bytes | None = None
+    for key in (f"assist/{prev.id}/input.osa.zip", prev.result_osa_key):
+        if not key:
+            continue
+        try:
+            osa_zip_bytes = read_stored_bytes(key)
+            break
+        except (FileNotFoundError, OSError, ValueError, ClientError):
+            continue
+    if osa_zip_bytes is None:
+        raise AssistInvalidInputError(
+            "Previous run media is no longer available; fetch the link or upload the file again."
+        )
+
+    source_url = _validate_optional_url(payload.source_url) or prev.source_url
+    if payload.source_kind == "upload" and source_url is None:
+        raise AssistInvalidInputError("source_url is required when uploading media directly.")
+    source_posted_at = _normalize_utc(payload.source_posted_at) or prev.source_posted_at
+    title = _clean_optional_text(payload.title, max_len=255) or prev.title
+
+    thumb_bytes: bytes | None = None
+    if prev.thumbnail_key:
+        try:
+            thumb_bytes = read_stored_bytes(prev.thumbnail_key)
+        except (FileNotFoundError, OSError, ValueError, ClientError):
+            thumb_bytes = None
+
+    return _PreparedAssistInput(
+        osa_zip_bytes=osa_zip_bytes,
+        source_url=source_url,
+        source_posted_at=source_posted_at,
+        source_id=None,
+        title=title,
+        thumbnail_bytes=thumb_bytes,
+    )
+
+
+def _prepare_upload_input(
     db: Session,
     *,
     user: User,
@@ -240,9 +519,14 @@ def _prepare_link_input(
     now: datetime,
 ) -> _PreparedAssistInput:
     if payload.upload_id is None:
-        raise AssistInvalidInputError("upload_id is required when source_kind is 'link'.")
+        raise AssistInvalidInputError(
+            f"upload_id is required when source_kind is '{payload.source_kind}'."
+        )
     cleaned_url = _validate_optional_url(payload.source_url)
+    if payload.source_kind == "upload" and cleaned_url is None:
+        raise AssistInvalidInputError("source_url is required when uploading media directly.")
     cleaned_title = _clean_optional_text(payload.title, max_len=255)
+    posted_at = _normalize_utc(payload.source_posted_at)
 
     upload = (
         db.query(Upload)
@@ -271,12 +555,15 @@ def _prepare_link_input(
     media_entry: dict[str, Any] = {"sha256": sha256, "mime": mime}
     if upload.original_sha256 and OSA_SHA256_PATTERN.fullmatch(upload.original_sha256.lower()):
         media_entry["original_sha256"] = upload.original_sha256.lower()
-    if upload.original_filename and upload.original_filename.strip():
-        media_entry["filename"] = upload.original_filename.strip()
+    # Use a neutral MIME-derived filename so attacker-chosen filenames never enter the engine prompt.
+    media_entry["filename"] = _neutral_media_filename(mime, upload.kind)
 
     source_entry: dict[str, Any] = {"id": str(uuid.uuid4()), "media": media_entry}
     if cleaned_url is not None:
-        source_entry["links"] = [{"url": cleaned_url}]
+        link_entry: dict[str, Any] = {"url": cleaned_url}
+        if posted_at is not None:
+            link_entry["posted_at"] = format_instant(posted_at)
+        source_entry["links"] = [link_entry]
     if cleaned_title is not None:
         source_entry["title"] = cleaned_title
 
@@ -302,6 +589,7 @@ def _prepare_link_input(
     return _PreparedAssistInput(
         osa_zip_bytes=osa_zip_bytes,
         source_url=cleaned_url,
+        source_posted_at=posted_at,
         source_id=None,
         title=cleaned_title,
         thumbnail_bytes=thumb_bytes,
@@ -353,7 +641,9 @@ def _prepare_osa_input(
     if not sources:
         raise AssistInvalidInputError("OSA document must contain at least one source.")
 
-    osa_zip_bytes = osa_raw_bytes if is_zip else _build_zip_bytes(parsed.document, {})
+    osa_zip_bytes = _neutralize_osa_zip_for_provider(
+        osa_raw_bytes if is_zip else _build_zip_bytes(parsed.document, {})
+    )
 
     title = _clean_optional_text(payload.title, max_len=255)
     if title is None:
@@ -368,15 +658,24 @@ def _prepare_osa_input(
         title = _clean_optional_text(sources[0]["title"], max_len=255)
 
     source_url = _validate_optional_url(payload.source_url)
-    if source_url is None and isinstance(sources[0], Mapping):
+    source_posted_at = _normalize_utc(payload.source_posted_at)
+    if isinstance(sources[0], Mapping):
         links = sources[0].get("links") or []
-        if links and isinstance(links[0], Mapping) and isinstance(links[0].get("url"), str):
-            source_url = links[0]["url"].strip() or None
+        if links and isinstance(links[0], Mapping):
+            if source_url is None and isinstance(links[0].get("url"), str):
+                source_url = links[0]["url"].strip() or None
+            if source_posted_at is None and isinstance(links[0].get("posted_at"), str):
+                try:
+                    raw_pa = links[0]["posted_at"].strip().replace("Z", "+00:00")
+                    source_posted_at = _normalize_utc(datetime.fromisoformat(raw_pa))
+                except ValueError:
+                    pass
 
     thumb_bytes = _extract_osa_thumbnail(parsed.document, parsed.files)
     return _PreparedAssistInput(
         osa_zip_bytes=osa_zip_bytes,
         source_url=source_url,
+        source_posted_at=source_posted_at,
         source_id=None,
         title=title,
         thumbnail_bytes=thumb_bytes,
@@ -401,7 +700,7 @@ def _prepare_source_input(
         raise AssistInvalidInputError("Source not found or not accessible.")
 
     try:
-        osa_zip_bytes = b"".join(export_payload.chunks)
+        osa_zip_bytes = _neutralize_osa_zip_for_provider(b"".join(export_payload.chunks))
     except MediaStreamError as exc:
         raise AssistInvalidInputError(str(exc)) from exc
     finally:
@@ -418,8 +717,12 @@ def _prepare_source_input(
         title = _clean_optional_text(source.title, max_len=255)
 
     source_url = _validate_optional_url(payload.source_url)
-    if source_url is None and source is not None and source.links:
-        source_url = source.links[0].url
+    source_posted_at = _normalize_utc(payload.source_posted_at)
+    if source is not None and source.links:
+        if source_url is None:
+            source_url = source.links[0].url
+        if source_posted_at is None and source.links[0].posted_at is not None:
+            source_posted_at = _normalize_utc(source.links[0].posted_at)
 
     thumb_bytes: bytes | None = None
     if source is not None and source.media is not None and source.media.kind == "image":
@@ -431,6 +734,7 @@ def _prepare_source_input(
     return _PreparedAssistInput(
         osa_zip_bytes=osa_zip_bytes,
         source_url=source_url,
+        source_posted_at=source_posted_at,
         source_id=payload.source_id,
         title=title,
         thumbnail_bytes=thumb_bytes,
@@ -445,6 +749,185 @@ def _validate_mode_inputs(payload: AssistRunCreate) -> None:
             raise AssistInvalidInputError("search_area is only allowed in geolocate mode.")
     elif payload.target is not None:
         raise AssistInvalidInputError("target is only allowed in prove mode.")
+
+
+def _finite_float(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    val = float(value)
+    return val if math.isfinite(val) else None
+
+
+def _parse_iso_optional(value: Any) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return format_instant(_normalize_utc(dt) or dt)
+
+
+def _sanitize_steps(raw_steps: Any) -> list[dict[str, Any]] | None:
+    if not isinstance(raw_steps, list):
+        return None
+    cleaned: list[dict[str, Any]] = []
+    for idx, entry in enumerate(raw_steps):
+        if not isinstance(entry, Mapping):
+            continue
+        raw_id = entry.get("id")
+        step_id = (
+            _clean_optional_text(str(raw_id), max_len=64) if raw_id else None
+        ) or f"step-{idx + 1}"
+        raw_label = entry.get("label")
+        label = (
+            _clean_provider_output_text(str(raw_label), max_len=160) if raw_label else None
+        ) or step_id
+        raw_status = entry.get("status")
+        status_str = (
+            _clean_optional_text(str(raw_status), max_len=32) if raw_status else None
+        ) or "completed"
+        raw_stage = entry.get("stage")
+        stage_str = (
+            _clean_optional_text(raw_stage, max_len=24) if isinstance(raw_stage, str) else None
+        )
+        raw_detail = entry.get("detail")
+        detail_str = (
+            _clean_provider_output_text(raw_detail, max_len=240)
+            if isinstance(raw_detail, str)
+            else None
+        )
+        if detail_str and _INTERNAL_TELEMETRY_RE.fullmatch(detail_str):
+            detail_str = None
+        raw_metrics = entry.get("metrics")
+        step_metrics: dict[str, Any] = {}
+        if isinstance(raw_metrics, Mapping):
+            for k, v in raw_metrics.items():
+                ks = str(k)
+                if ks.startswith("_") or ks in _PRIVATE_METRIC_KEYS:
+                    continue
+                step_metrics[ks] = v
+        cleaned.append(
+            {
+                "id": step_id,
+                "stage": stage_str,
+                "label": label,
+                "status": status_str,
+                "started_at": _parse_iso_optional(entry.get("started_at")),
+                "finished_at": _parse_iso_optional(entry.get("finished_at")),
+                "duration_s": _finite_float(entry.get("duration_s")),
+                "detail": detail_str,
+                "metrics": step_metrics,
+            }
+        )
+    return cleaned
+
+
+def _extract_metrics(
+    raw_metrics: Mapping[str, Any] | None, trace: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    if not isinstance(raw_metrics, Mapping) and not isinstance(trace, Mapping):
+        return None
+    source_metrics = raw_metrics if isinstance(raw_metrics, Mapping) else {}
+    trace_map = trace if isinstance(trace, Mapping) else {}
+
+    engine_version = source_metrics.get("engine_version") or trace_map.get("engine_version")
+    engine_version_str = (
+        str(engine_version).strip()[:64]
+        if isinstance(engine_version, str) and engine_version.strip()
+        else None
+    )
+
+    layers_raw = source_metrics.get("imagery_layers")
+    imagery_layers: list[str] = []
+    if isinstance(layers_raw, list):
+        imagery_layers = [str(x).strip() for x in layers_raw if isinstance(x, str) and x.strip()]
+    elif isinstance(trace_map.get("imagery_sources"), list):
+        layers_set: set[str] = set()
+        for src_entry in trace_map.get("imagery_sources") or ():
+            if isinstance(src_entry, Mapping):
+                provider = src_entry.get("provider")
+                if isinstance(provider, str) and provider.strip():
+                    layers_set.add(provider.strip())
+        imagery_layers = sorted(layers_set)
+
+    tool_calls_raw = source_metrics.get("tool_calls")
+    if tool_calls_raw is None and isinstance(trace_map.get("tools_used"), list):
+        tool_calls_raw = len(trace_map["tools_used"])
+    tool_calls = (
+        int(tool_calls_raw)
+        if isinstance(tool_calls_raw, int) and not isinstance(tool_calls_raw, bool)
+        else None
+    )
+
+    landmarks_raw = source_metrics.get("landmarks_matched")
+    if landmarks_raw is None and isinstance(trace_map.get("landmarks"), list):
+        landmarks_raw = len(trace_map["landmarks"])
+    landmarks_matched = (
+        int(landmarks_raw)
+        if isinstance(landmarks_raw, int) and not isinstance(landmarks_raw, bool)
+        else None
+    )
+
+    raw_cam = trace_map.get("camera")
+    cam: Mapping[str, Any] = raw_cam if isinstance(raw_cam, Mapping) else {}
+    accuracy_m = _finite_float(
+        source_metrics.get("accuracy_m")
+        if source_metrics.get("accuracy_m") is not None
+        else cam.get("mean_ground_residual_m")
+    )
+    heading = _finite_float(
+        source_metrics.get("camera_heading_deg")
+        if source_metrics.get("camera_heading_deg") is not None
+        else trace_map.get("camera_heading_deg")
+    )
+
+    payload = {
+        "engine_version": engine_version_str,
+        "imagery_layers": imagery_layers,
+        "tool_calls": tool_calls,
+        "landmarks_matched": landmarks_matched,
+        "accuracy_m": accuracy_m,
+        "camera_heading_deg": heading,
+    }
+    if all(v is None or v == [] for v in payload.values()):
+        return None
+    return payload
+
+
+def _apply_trace_data(
+    run: AssistRun,
+    *,
+    raw_steps: Any = None,
+    raw_metrics: Mapping[str, Any] | None = None,
+    raw_cost_usd: float | None = None,
+    trace: Mapping[str, Any] | None = None,
+) -> None:
+    steps_source = (
+        raw_steps
+        if raw_steps is not None
+        else (trace.get("steps") if isinstance(trace, Mapping) else None)
+    )
+    sanitized_steps = _sanitize_steps(steps_source)
+    if sanitized_steps is not None:
+        run.steps = sanitized_steps
+
+    metrics = _extract_metrics(raw_metrics, trace)
+    if metrics is not None:
+        run.metrics = metrics
+
+    cost = _finite_float(raw_cost_usd)
+    if cost is None and isinstance(trace, Mapping):
+        cost = _finite_float(trace.get("cost_usd"))
+    if cost is not None and cost >= 0:
+        run.cost_usd = round(cost, 6)
+
+
+def _extract_event_trace_extension(event: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    for key, value in event.items():
+        if isinstance(key, str) and key.endswith(":trace") and isinstance(value, Mapping):
+            return value
+    return None
 
 
 def _author_read(user: User) -> AssistRunAuthorRead:
@@ -475,18 +958,18 @@ def _to_run_read(run: AssistRun, *, viewer: User | None) -> AssistRunRead:
     search_area: AssistSearchArea | None = None
     if run.search_area is not None:
         if run.search_area.get("kind") == "circle":
-            from app.schemas.assist import AssistCircleArea
-
             search_area = AssistCircleArea.model_validate(run.search_area)
         elif run.search_area.get("kind") == "polygon":
-            from app.schemas.assist import AssistPolygonArea
-
             search_area = AssistPolygonArea.model_validate(run.search_area)
 
     summary = (
         AssistResultSummary.model_validate(run.result_summary)
         if run.result_summary is not None
         else None
+    )
+    steps = [AssistStepRead.model_validate(s) for s in (run.steps or []) if isinstance(s, Mapping)]
+    metrics = (
+        AssistMetricsRead.model_validate(run.metrics) if isinstance(run.metrics, Mapping) else None
     )
     can_cancel = bool(
         viewer is not None
@@ -499,11 +982,14 @@ def _to_run_read(run: AssistRun, *, viewer: User | None) -> AssistRunRead:
         stage_detail=run.stage_detail,
         progress=run.progress,
         source_id=run.source_id,
+        source_posted_at=run.source_posted_at,
         context=run.context,
         search_area=search_area,
         target_lat=run.target_lat,
         target_lng=run.target_lng,
         result_summary=summary,
+        steps=steps,
+        metrics=metrics,
         proof_image_url=storage.public_url(run.proof_image_key) if run.proof_image_key else None,
         has_osa_archive=bool(run.result_osa_key),
         can_cancel=can_cancel,
@@ -528,8 +1014,14 @@ def create_run(
     _validate_mode_inputs(payload)
 
     now = datetime.now(UTC)
-    if payload.source_kind == "link":
-        prepared = _prepare_link_input(db, user=user, payload=payload, now=now)
+    if (
+        payload.retry_from_run_id is not None
+        and payload.upload_id is None
+        and payload.source_id is None
+    ):
+        prepared = _prepare_retry_input(db, user=user, payload=payload)
+    elif payload.source_kind in ("link", "upload"):
+        prepared = _prepare_upload_input(db, user=user, payload=payload, now=now)
     elif payload.source_kind == "osa":
         prepared = _prepare_osa_input(
             payload=payload,
@@ -540,58 +1032,22 @@ def create_run(
     else:
         prepared = _prepare_source_input(db, user=user, payload=payload)
 
-    cleaned_context = _clean_optional_text(payload.context, max_len=4000)
+    cleaned_context = _clean_context_text(payload.context)
 
     # Lock the user row to prevent concurrent submits from bypassing the active-run or daily caps.
     lock_row(db, User, User.id == user.id).first()
-    day_start, _resets_at = _utc_day_window(now)
-
-    active_exists = (
-        db.query(AssistRun.id)
-        .filter(AssistRun.user_id == user.id, AssistRun.status.in_(_ACTIVE_STATUSES))
-        .first()
-        is not None
-    )
-    if active_exists:
-        raise AssistActiveRunExistsError(
-            "You already have an active geolocation assist run. Wait for it to finish or cancel it."
-        )
-
-    global_count = (
-        db.query(func.count(AssistRun.id)).filter(AssistRun.created_at >= day_start).scalar() or 0
-    )
-    if global_count >= settings.geolocation_assist_global_daily_cap:
-        raise AssistQuotaExceededError(
-            "Daily geolocation assist capacity has been reached. Try again after 00:00 UTC."
-        )
-
-    if not user.is_admin:
-        user_mode_count = (
-            db.query(func.count(AssistRun.id))
-            .filter(
-                AssistRun.user_id == user.id,
-                AssistRun.mode == payload.mode,
-                AssistRun.created_at >= day_start,
-            )
-            .scalar()
-            or 0
-        )
-        mode_limit = (
-            settings.geolocation_assist_daily_geolocate_limit
-            if payload.mode == "geolocate"
-            else settings.geolocation_assist_daily_prove_limit
-        )
-        if user_mode_count >= mode_limit:
-            raise AssistQuotaExceededError(
-                f"Daily {payload.mode} quota reached ({mode_limit} per day). Resets at 00:00 UTC."
-            )
+    _enforce_quotas(db, user=user, mode=payload.mode, now=now)
 
     run_id = uuid.uuid4()
     uploaded_keys: list[str] = []
     thumbnail_key: str | None = None
+    storage = get_storage()
+    input_osa_key = f"assist/{run_id}/input.osa.zip"
+    store(storage, prepared.osa_zip_bytes, input_osa_key, "application/zip")
+    uploaded_keys.append(input_osa_key)
     if prepared.thumbnail_bytes is not None:
         thumbnail_key = f"assist/{run_id}/thumb.jpg"
-        store(get_storage(), prepared.thumbnail_bytes, thumbnail_key, DERIVATIVE_CONTENT_TYPE)
+        store(storage, prepared.thumbnail_bytes, thumbnail_key, DERIVATIVE_CONTENT_TYPE)
         uploaded_keys.append(thumbnail_key)
 
     run = AssistRun(
@@ -601,6 +1057,7 @@ def create_run(
         status="queued",
         source_kind=payload.source_kind,
         source_url=prepared.source_url,
+        source_posted_at=prepared.source_posted_at,
         source_id=prepared.source_id,
         title=prepared.title,
         context=cleaned_context,
@@ -630,7 +1087,7 @@ def create_run(
     try:
         receipt = assist_client.submit_job(provider_request, prepared.osa_zip_bytes)
     except Exception:
-        # Release the reserved slot and quota if provider submission fails.
+        # Release the reserved slot and quota if provider submission itself failed before queueing.
         db.delete(run)
         db.commit()
         sweep_keys(uploaded_keys, context=f"assist run {run_id} submit failure")
@@ -645,25 +1102,26 @@ def create_run(
     return _to_run_read(run, viewer=user)
 
 
-def _finite_float(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    val = float(value)
-    return val if math.isfinite(val) else None
-
-
 def _parse_place_result(
     run: AssistRun, raw_zip: bytes
-) -> tuple[AssistResultSummary, str | None, str | None, str | None, list[str]]:
-    """Validate and store a ``place`` .osa.zip result, returning summary, title, keys, and cleanup list."""
+) -> tuple[
+    AssistResultSummary,
+    str | None,
+    str | None,
+    str | None,
+    list[str],
+    Mapping[str, Any] | None,
+]:
+    """Validate and store a ``place`` .osa.zip result, returning summary, title, keys, cleanup, trace."""
     parsed = osa_service.read_osa_zip_bytes(raw_zip)
     events = parsed.document.get("events") or []
     if not events or not isinstance(events[0], Mapping):
         raise InvalidOsaDocumentError("Place result archive contains no event.")
 
     event = events[0]
+    event_trace = _extract_event_trace_extension(event)
     event_title = (
-        _clean_optional_text(event.get("title"), max_len=255)
+        _clean_provider_output_text(event.get("title"), max_len=255)
         if isinstance(event.get("title"), str)
         else None
     )
@@ -676,7 +1134,9 @@ def _parse_place_result(
         if lat is not None and lng is not None:
             radius_m = _finite_float(loc_raw.get("radius_m"))
             confidence = (
-                loc_raw.get("confidence") if isinstance(loc_raw.get("confidence"), str) else None
+                _clean_optional_text(loc_raw.get("confidence"), max_len=32)
+                if isinstance(loc_raw.get("confidence"), str)
+                else None
             )
             location = AssistLocationRead(
                 lat=lat,
@@ -689,8 +1149,8 @@ def _parse_place_result(
     proof_raw: Mapping[str, Any] = raw_proof if isinstance(raw_proof, Mapping) else {}
     raw_proof_text = proof_raw.get("text")
     proof_text = (
-        raw_proof_text.strip()
-        if isinstance(raw_proof_text, str) and raw_proof_text.strip()
+        _clean_provider_output_text(raw_proof_text, max_len=_PROOF_TEXT_MAX_LEN, multiline=True)
+        if isinstance(raw_proof_text, str)
         else None
     )
 
@@ -706,9 +1166,15 @@ def _parse_place_result(
         if lat is None or lng is None or not isinstance(role, str):
             continue
         raw_label = pt.get("label")
-        label = raw_label.strip() if isinstance(raw_label, str) and raw_label.strip() else None
+        label = (
+            _clean_provider_output_text(raw_label, max_len=160)
+            if isinstance(raw_label, str)
+            else None
+        )
         raw_conf = pt.get("confidence")
-        confidence = raw_conf if isinstance(raw_conf, str) else None
+        confidence = (
+            _clean_optional_text(raw_conf, max_len=32) if isinstance(raw_conf, str) else None
+        )
         if role == "camera" and camera is None:
             camera = AssistPointRead(lat=lat, lng=lng, label=label, confidence=confidence)
         elif role == "landmark":
@@ -768,12 +1234,16 @@ def _parse_place_result(
         proof_text=proof_text,
         candidates=candidates,
     )
-    return summary, event_title, osa_key, proof_image_key, stored_keys
+    return summary, event_title, osa_key, proof_image_key, stored_keys, event_trace
 
 
 def _parse_json_result(body: Mapping[str, Any]) -> AssistResultSummary:
     raw_text = body.get("text")
-    text = raw_text.strip() if isinstance(raw_text, str) and raw_text.strip() else None
+    text = (
+        _clean_provider_output_text(raw_text, max_len=_SUMMARY_TEXT_MAX_LEN, multiline=True)
+        if isinstance(raw_text, str)
+        else None
+    )
     area: AssistAreaRead | None = None
     area_raw = body.get("area")
     if isinstance(area_raw, Mapping):
@@ -792,10 +1262,120 @@ def _parse_json_result(body: Mapping[str, Any]) -> AssistResultSummary:
         if lat is None or lng is None:
             continue
         raw_label = cand.get("label")
-        label = raw_label.strip() if isinstance(raw_label, str) and raw_label.strip() else None
+        label = (
+            _clean_provider_output_text(raw_label, max_len=160)
+            if isinstance(raw_label, str)
+            else None
+        )
         candidates.append(AssistCandidateRead(lat=lat, lng=lng, label=label))
 
     return AssistResultSummary(text=text, area=area, candidates=candidates)
+
+
+def _strip_trace_extensions_for_draft(document: dict[str, Any], run: AssistRun) -> dict[str, Any]:
+    """Clean internal trace extensions and fill missing title or posted_at before draft import."""
+    doc = dict(document)
+    events = [dict(ev) if isinstance(ev, Mapping) else ev for ev in (doc.get("events") or [])]
+    if events and isinstance(events[0], dict):
+        ev0 = events[0]
+        for key in [k for k in ev0 if isinstance(k, str) and k.endswith(":trace")]:
+            ev0.pop(key, None)
+        if run.title and (not isinstance(ev0.get("title"), str) or not ev0["title"].strip()):
+            ev0["title"] = run.title
+        if run.source_posted_at is not None and not ev0.get("time"):
+            ev0["time"] = [
+                {
+                    "role": "posted",
+                    "value": format_instant(
+                        _normalize_utc(run.source_posted_at) or run.source_posted_at
+                    ),
+                }
+            ]
+    doc["events"] = events
+
+    if run.source_posted_at is not None:
+        sources = [dict(s) if isinstance(s, Mapping) else s for s in (doc.get("sources") or [])]
+        if sources and isinstance(sources[0], dict):
+            links = [
+                dict(lk) if isinstance(lk, Mapping) else lk
+                for lk in (sources[0].get("links") or [])
+            ]
+            if links and isinstance(links[0], dict) and not links[0].get("posted_at"):
+                links[0]["posted_at"] = format_instant(
+                    _normalize_utc(run.source_posted_at) or run.source_posted_at
+                )
+                sources[0]["links"] = links
+        doc["sources"] = sources
+    return doc
+
+
+def _ensure_draft_for_run(db: Session, run_id: uuid.UUID) -> uuid.UUID:
+    """Idempotently create a private draft event from a succeeded ``place`` run's OSA archive."""
+    locked = lock_row(db, AssistRun, AssistRun.id == run_id).first()
+    if locked is None:
+        raise AssistRunNotFoundError("Assist run not found.")
+    if locked.status != "succeeded" or locked.outcome != "place" or not locked.result_osa_key:
+        raise AssistResultUnavailableError(
+            "A succeeded place result archive is required to create a draft event."
+        )
+
+    if locked.published_event_id is not None:
+        existing = (
+            db.query(Event.id)
+            .filter(Event.id == locked.published_event_id, Event.deleted_at.is_(None))
+            .first()
+        )
+        if existing is not None:
+            return locked.published_event_id
+
+    owner = db.get(User, locked.user_id)
+    if owner is None:
+        raise AssistRunNotFoundError("Run owner not found.")
+
+    try:
+        raw_zip = read_stored_bytes(locked.result_osa_key)
+    except (FileNotFoundError, OSError, ValueError, ClientError) as exc:
+        raise AssistResultUnavailableError("OSA archive file is not available.") from exc
+
+    parsed = osa_service.read_osa_zip_bytes(raw_zip)
+    cleaned_doc = _strip_trace_extensions_for_draft(parsed.document, locked)
+    cleaned_parsed = ParsedOsaInput(document=cleaned_doc, files=parsed.files)
+
+    result = osa_service.import_osa_payload(
+        db,
+        parsed=cleaned_parsed,
+        current_user=owner,
+        force_draft=True,
+        reuse_source_id=locked.source_id,
+    )
+    event_ids = result.draft_event_ids or result.created_event_ids
+    if not event_ids:
+        # Handle re-import where the same event UUID already existed for this owner.
+        events = cleaned_doc.get("events") or []
+        if events and isinstance(events[0], Mapping) and isinstance(events[0].get("id"), str):
+            osa_uuid = uuid.UUID(events[0]["id"])
+            existing_by_osa = (
+                db.query(Event.id)
+                .filter(
+                    Event.owner_id == owner.id,
+                    Event.osa_id == osa_uuid,
+                    Event.deleted_at.is_(None),
+                )
+                .first()
+            )
+            if existing_by_osa is not None:
+                event_ids = [existing_by_osa[0]]
+    if not event_ids:
+        raise AssistResultUnavailableError(
+            "Could not create a draft event from the result archive."
+        )
+
+    event_id = event_ids[0]
+    locked_again = lock_row(db, AssistRun, AssistRun.id == run_id).first()
+    if locked_again is not None:
+        locked_again.published_event_id = event_id
+        db.commit()
+    return event_id
 
 
 def _sync_active_run(db: Session, run: AssistRun) -> None:
@@ -811,13 +1391,26 @@ def _sync_active_run(db: Session, run: AssistRun) -> None:
         )
         return
 
-    run.stage = provider_status.stage[:24] if provider_status.stage else None
-    run.stage_detail = provider_status.stage_detail[:240] if provider_status.stage_detail else None
+    run.stage = _clean_optional_text(provider_status.stage, max_len=24)
+    cleaned_stage_detail = _clean_provider_output_text(provider_status.stage_detail, max_len=240)
+    run.stage_detail = (
+        None
+        if cleaned_stage_detail and _INTERNAL_TELEMETRY_RE.fullmatch(cleaned_stage_detail)
+        else cleaned_stage_detail
+    )
     run.progress = provider_status.progress
     if provider_status.started_at is not None:
         run.started_at = provider_status.started_at
     if provider_status.duration_s is not None:
         run.duration_s = provider_status.duration_s
+
+    _apply_trace_data(
+        run,
+        raw_steps=provider_status.steps,
+        raw_metrics=provider_status.metrics,
+        raw_cost_usd=provider_status.cost_usd,
+        trace=provider_status.trace,
+    )
 
     if provider_status.status == "queued":
         run.status = "queued"
@@ -831,14 +1424,14 @@ def _sync_active_run(db: Session, run: AssistRun) -> None:
 
     if provider_status.status == "failed":
         run.status = "failed"
-        run.error_message = provider_status.error
+        run.error_message = _clean_optional_text(provider_status.error, max_len=1000)
         run.finished_at = provider_status.finished_at or datetime.now(UTC)
         db.commit()
         return
 
     if provider_status.status == "cancelled":
         run.status = "cancelled"
-        run.error_message = provider_status.error
+        run.error_message = _clean_optional_text(provider_status.error, max_len=1000)
         run.finished_at = provider_status.finished_at or datetime.now(UTC)
         db.commit()
         return
@@ -858,11 +1451,13 @@ def _sync_active_run(db: Session, run: AssistRun) -> None:
         return
 
     stored_keys: list[str] = []
+    fallback_trace: Mapping[str, Any] | None = None
     try:
         if result.outcome == "place" and result.raw_bytes is not None:
-            summary, event_title, osa_key, proof_key, keys = _parse_place_result(
+            summary, event_title, osa_key, proof_key, keys, event_trace = _parse_place_result(
                 run, result.raw_bytes
             )
+            fallback_trace = event_trace
             stored_keys = keys
             run.outcome = "place"
             run.result_summary = summary.model_dump(mode="json")
@@ -875,6 +1470,8 @@ def _sync_active_run(db: Session, run: AssistRun) -> None:
                 run.title = event_title
         elif result.outcome in ("area", "none") and result.json_body is not None:
             summary = _parse_json_result(result.json_body)
+            if isinstance(result.json_body.get("trace"), Mapping):
+                fallback_trace = result.json_body["trace"]
             run.outcome = result.outcome  # type: ignore[assignment]
             run.result_summary = summary.model_dump(mode="json")
         else:
@@ -891,6 +1488,17 @@ def _sync_active_run(db: Session, run: AssistRun) -> None:
         db.commit()
         return
 
+    if fallback_trace is None and run.steps is None and run.provider_job_id:
+        fallback_trace = assist_client.get_job_trace(run.provider_job_id)
+    if fallback_trace is not None:
+        _apply_trace_data(
+            run,
+            raw_steps=provider_status.steps,
+            raw_metrics=provider_status.metrics,
+            raw_cost_usd=provider_status.cost_usd,
+            trace=provider_status.trace or fallback_trace,
+        )
+
     run.status = "succeeded"
     run.finished_at = provider_status.finished_at or datetime.now(UTC)
     try:
@@ -899,6 +1507,62 @@ def _sync_active_run(db: Session, run: AssistRun) -> None:
         db.rollback()
         sweep_keys(stored_keys, context=f"assist run {run.id} result commit rollback")
         raise
+
+    # Automatically create the private draft event once a place result lands.
+    if run.outcome == "place" and run.published_event_id is None:
+        try:
+            draft_id = _ensure_draft_for_run(db, run.id)
+            db.refresh(run)
+            run.published_event_id = draft_id
+        except Exception as exc:
+            db.rollback()
+            logger.warning(
+                "Auto-draft creation failed for assist run %s: %s",
+                run.id,
+                scrub_log(str(exc)),
+            )
+
+
+def sync_active_runs(db: Session, *, limit: int = 20) -> int:
+    """Sync active assist runs from the background worker so drafts land even without open tabs."""
+    if not is_configured():
+        return 0
+    rows = (
+        db.query(AssistRun.id)
+        .filter(
+            AssistRun.status.in_(_ACTIVE_STATUSES),
+            AssistRun.provider_job_id.isnot(None),
+        )
+        .order_by(AssistRun.created_at.asc())
+        .limit(limit)
+        .all()
+    )
+    synced = 0
+    for (run_id,) in rows:
+        locked = (
+            db.query(AssistRun)
+            .filter(AssistRun.id == run_id, AssistRun.status.in_(_ACTIVE_STATUSES))
+            .with_for_update(skip_locked=True)
+            .first()
+        )
+        if locked is None:
+            continue
+        _sync_active_run(db, locked)
+        synced += 1
+    return synced
+
+
+def create_draft_from_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistDraftCreateRead:
+    """Create or return the private draft event for a succeeded ``place`` assist run."""
+    run = db.query(AssistRun).filter(AssistRun.id == run_id).first()
+    if run is None:
+        raise AssistRunNotFoundError("Assist run not found.")
+    if run.user_id != user.id and not user.is_admin:
+        raise NotAuthorizedError(
+            "Only the run author or an admin can create a draft from this run."
+        )
+    event_id = _ensure_draft_for_run(db, run_id)
+    return AssistDraftCreateRead(event_id=event_id)
 
 
 def get_run(db: Session, *, run_id: uuid.UUID, viewer: User | None) -> AssistRunRead:
@@ -985,3 +1649,127 @@ def get_run_osa_bytes(
     except (FileNotFoundError, OSError, ValueError, ClientError) as exc:
         raise AssistResultUnavailableError("OSA archive file is not available.") from exc
     return data, f"assist-{run.id}.osa.zip"
+
+
+def admin_assist_stats(db: Session) -> AdminAssistStatsRead:
+    """Aggregate live, UTC-day, and UTC-month geolocation assist counts and spend for admins."""
+    now = datetime.now(UTC)
+    day_start, _resets_at = _utc_day_window(now)
+    month_start = _utc_month_start(now)
+
+    active_runs = (
+        db.query(func.count(AssistRun.id)).filter(AssistRun.status.in_(_ACTIVE_STATUSES)).scalar()
+        or 0
+    )
+
+    today_rows = (
+        db.query(
+            AssistRun.mode,
+            func.count(AssistRun.id),
+            func.coalesce(func.sum(AssistRun.cost_usd), 0.0),
+        )
+        .filter(AssistRun.created_at >= day_start)
+        .group_by(AssistRun.mode)
+        .all()
+    )
+    today_geolocate = 0
+    today_prove = 0
+    today_spend = 0.0
+    for mode, count, spend in today_rows:
+        if mode == "geolocate":
+            today_geolocate = int(count)
+        elif mode == "prove":
+            today_prove = int(count)
+        today_spend += float(spend or 0.0)
+
+    month_rows = (
+        db.query(
+            AssistRun.mode,
+            AssistRun.status,
+            AssistRun.outcome,
+            func.count(AssistRun.id),
+            func.coalesce(func.sum(AssistRun.cost_usd), 0.0),
+            func.count(AssistRun.cost_usd),
+        )
+        .filter(AssistRun.created_at >= month_start)
+        .group_by(AssistRun.mode, AssistRun.status, AssistRun.outcome)
+        .all()
+    )
+    month_total = 0
+    month_geolocate = 0
+    month_prove = 0
+    month_place = 0
+    month_area = 0
+    month_none = 0
+    month_failed = 0
+    month_cancelled = 0
+    month_spend = 0.0
+    month_costed = 0
+    for mode, status_val, outcome, count, spend, costed in month_rows:
+        n = int(count)
+        month_total += n
+        if mode == "geolocate":
+            month_geolocate += n
+        elif mode == "prove":
+            month_prove += n
+        if status_val == "succeeded":
+            if outcome == "place":
+                month_place += n
+            elif outcome == "area":
+                month_area += n
+            else:
+                month_none += n
+        elif status_val == "failed":
+            month_failed += n
+        elif status_val == "cancelled":
+            month_cancelled += n
+        month_spend += float(spend or 0.0)
+        month_costed += int(costed or 0)
+
+    recent_rows = (
+        db.query(AssistRun)
+        .options(joinedload(AssistRun.user))
+        .order_by(AssistRun.created_at.desc(), AssistRun.id.desc())
+        .limit(10)
+        .all()
+    )
+    recent = [
+        AdminAssistRunSummaryRead(
+            id=row.id,
+            mode=row.mode,
+            status=row.status,
+            outcome=row.outcome,
+            title=row.title,
+            author_username=row.user.username if row.user is not None else "unknown",
+            cost_usd=round(float(row.cost_usd), 4) if row.cost_usd is not None else None,
+            duration_s=row.duration_s,
+            published_event_id=row.published_event_id,
+            created_at=row.created_at,
+        )
+        for row in recent_rows
+    ]
+
+    budget = float(settings.geolocation_assist_monthly_budget_usd)
+    return AdminAssistStatsRead(
+        enabled=is_configured(),
+        allowed_usernames=sorted(settings.geolocation_assist_allowlist),
+        daily_geolocate_limit=settings.geolocation_assist_daily_geolocate_limit,
+        daily_prove_limit=settings.geolocation_assist_daily_prove_limit,
+        monthly_budget_usd=budget,
+        budget_exhausted=budget > 0 and month_spend >= budget,
+        active_runs=int(active_runs),
+        today_geolocate_runs=today_geolocate,
+        today_prove_runs=today_prove,
+        today_spend_usd=round(today_spend, 4),
+        month_total_runs=month_total,
+        month_geolocate_runs=month_geolocate,
+        month_prove_runs=month_prove,
+        month_place_runs=month_place,
+        month_area_runs=month_area,
+        month_none_runs=month_none,
+        month_failed_runs=month_failed,
+        month_cancelled_runs=month_cancelled,
+        month_spend_usd=round(month_spend, 4),
+        month_avg_cost_usd=round(month_spend / month_costed, 4) if month_costed > 0 else None,
+        recent_runs=recent,
+    )

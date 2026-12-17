@@ -12,13 +12,22 @@ import {
   ASSIST_SOURCE_KIND_LABELS,
   type AssistRunRead,
 } from "@/lib/assist";
-import { formatDistance, safeHostname } from "@/lib/format";
+import { formatDate, formatDistance, safeHostname } from "@/lib/format";
 import { sourceHref } from "@/lib/routes";
 
 /**
- * Side-column recap of the analyst's submitted inputs on `/assist/[id]`.
+ * Recap of the analyst's submitted inputs on `/assist/[id]`. Pass `wide` in the main column so
+ * the preview image sits beside the metadata rows (`DetailCard leadBeside`), matching `SourceBlock`.
  */
-export function AssistSubmittedInputCard({ run }: { run: AssistRunRead }) {
+export function AssistSubmittedInputCard({
+  run,
+  durationLabel,
+  wide = false,
+}: {
+  run: AssistRunRead;
+  durationLabel?: string | null;
+  wide?: boolean;
+}) {
   const polygonCorners =
     run.search_area?.kind === "polygon"
       ? Math.max(0, (run.search_area.coordinates[0]?.length ?? 1) - 1)
@@ -26,12 +35,13 @@ export function AssistSubmittedInputCard({ run }: { run: AssistRunRead }) {
 
   return (
     <section>
-      <SectionEyebrow title="Submitted input" />
+      <SectionEyebrow title="Source" />
       <DetailCard
-        label="Submitted input"
+        label="Source"
+        leadBeside={wide}
         lead={
           run.thumbnail_url ? (
-            <div className="overflow-hidden rounded-md border border-neutral-800 bg-neutral-950">
+            <div className="overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={run.thumbnail_url}
@@ -43,6 +53,8 @@ export function AssistSubmittedInputCard({ run }: { run: AssistRunRead }) {
         }
       >
         <DetailRow label="Mode" value={ASSIST_MODE_LABELS[run.mode]} />
+        <DetailRow label="Submitted" value={formatDate(run.created_at)} />
+        {durationLabel && <DetailRow label="Duration" value={durationLabel} />}
         <DetailRow label="Source">
           {run.source_kind === "source" && run.source_id ? (
             <Link
@@ -65,6 +77,10 @@ export function AssistSubmittedInputCard({ run }: { run: AssistRunRead }) {
             </span>
           )}
         </DetailRow>
+
+        {run.source_posted_at && (
+          <DetailRow label="Posted" value={formatDate(run.source_posted_at)} />
+        )}
 
         {run.search_area?.kind === "circle" && (
           <>
@@ -95,11 +111,12 @@ export function AssistSubmittedInputCard({ run }: { run: AssistRunRead }) {
           )}
 
         {run.context && (
-          <DetailRow label="Context" align="start" wrapLabel>
-            <p className="whitespace-pre-wrap text-right text-sm text-neutral-200 [overflow-wrap:anywhere]">
+          <div className="space-y-1 px-4 py-3">
+            <span className="block text-sm text-neutral-500">Context</span>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-200 [overflow-wrap:anywhere]">
               {run.context}
             </p>
-          </DetailRow>
+          </div>
         )}
       </DetailCard>
     </section>

@@ -5,6 +5,7 @@ import {
   assistConfigPath,
   assistQuotaRemaining,
   assistRunDisplayTitle,
+  assistRunDraftPath,
   assistRunOsaPath,
   assistRunPath,
   assistRunsPath,
@@ -62,7 +63,9 @@ describe("assist paths and routes", () => {
     );
     expect(assistRunPath("run-1")).toBe("/assist/runs/run-1");
     expect(assistRunOsaPath("run-1")).toBe("/assist/runs/run-1/osa");
+    expect(assistRunDraftPath("run-1")).toBe("/assist/runs/run-1/draft");
     expect(assistHref()).toBe("/assist");
+    expect(assistHref({ fromRun: "run-99" })).toBe("/assist?from_run=run-99");
     expect(
       assistHref({
         mode: "geolocate",
@@ -89,7 +92,7 @@ describe("assist display and parsing helpers", () => {
     });
     expect(assistStatusBadge("succeeded", "area")).toEqual({
       label: "Area only",
-      tone: "warning",
+      tone: "neutral",
     });
     expect(assistStatusBadge("succeeded", "none")).toEqual({
       label: "Not found",
@@ -145,6 +148,7 @@ describe("assist display and parsing helpers", () => {
       prove_used: 2,
       prove_limit: 5,
       has_active_run: false,
+      budget_exhausted: false,
       resets_at: "2026-04-02T00:00:00Z",
     };
     expect(assistQuotaRemaining(quota, "geolocate")).toBe(2);
@@ -173,8 +177,10 @@ describe("assist API calls and Submit handoff", () => {
       mode: "geolocate",
       source_kind: "link",
       source_url: "https://x.com/a/status/1",
+      source_posted_at: null,
       upload_id: "u1",
       source_id: null,
+      retry_from_run_id: null,
       title: null,
       context: "Near river",
       search_area: null,

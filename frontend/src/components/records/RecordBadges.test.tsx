@@ -9,6 +9,7 @@ describe("RecordTypePill", () => {
     ["source", "Source"],
     ["site", "Site"],
     ["case", "Case"],
+    ["assist", "Assist"],
   ])("renders the %s label with its kind icon", (kind, label) => {
     const { container } = render(<RecordTypePill kind={kind} />);
     expect(screen.getByText(label)).toBeInTheDocument();

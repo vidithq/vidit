@@ -4,7 +4,7 @@ import { FilePen } from "lucide-react";
 import { ITEM_KINDS } from "@/components/ui/Item";
 import { Pill } from "@/components/ui/Pill";
 
-export type RecordKind = "event" | "source" | "site" | "case";
+export type RecordKind = "event" | "source" | "site" | "case" | "assist";
 
 /** Neutral record-kind badge for detail page subtitles and import previews. */
 export function RecordTypePill({ kind }: { kind: RecordKind }) {

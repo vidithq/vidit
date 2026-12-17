@@ -197,6 +197,7 @@ export function setTakedown<K extends TakedownKind>(
 }
 
 export type AdminMaintenanceResult = components["schemas"]["AdminMaintenanceResponse"];
+export type AssistStats = components["schemas"]["AdminAssistStatsRead"];
 
 export function sendCompletionDigests(): Promise<AdminMaintenanceResult> {
   return apiFetch<AdminMaintenanceResult>("/admin/maintenance/send-completion-digests", {

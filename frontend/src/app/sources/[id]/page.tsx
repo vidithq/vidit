@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Copy, SquarePen } from "lucide-react";
+import { Copy, Crosshair, SquarePen } from "lucide-react";
 
 import { WithheldBanner } from "@/components/WithheldBanner";
 import { useTakedown } from "@/components/admin/useTakedown";
@@ -23,13 +23,14 @@ import { IconLink } from "@/components/ui/IconLink";
 import { Item } from "@/components/ui/Item";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import { useMutation } from "@/hooks/useMutation";
 import { formatDate } from "@/lib/format";
 import { downloadSourceOsa } from "@/lib/osa";
-import { sourceEditHref, sourceHref } from "@/lib/routes";
+import { assistHref, sourceEditHref, sourceHref } from "@/lib/routes";
 import {
   duplicateSource,
   isForeignSource,
@@ -54,6 +55,7 @@ export default function SourcePage() {
   const report = useReportContent("source", id);
   const router = useRouter();
   const username = useOptionalAuth()?.user?.username ?? null;
+  const { enabled: assistEnabled } = useAssistConfig();
   const duplicate = useMutation(() => duplicateSource(id), {
     fallback: "Failed to duplicate the source.",
     onSuccess: (created) => router.push(sourceHref(created.id)),
@@ -80,6 +82,11 @@ export default function SourcePage() {
   const superseded = source.head_id !== null;
   const isOwner = username !== null && !isForeignSource(source, username);
   const canDuplicate = isForeignSource(source, username) && !source.hidden_at;
+  const canAssist =
+    username !== null &&
+    assistEnabled &&
+    !source.hidden_at &&
+    (source.media !== null || source.links.length > 0);
   const versioned = sourceVersioned(source);
   const displayTitle = sourceDisplayTitle(source);
 
@@ -112,6 +119,13 @@ export default function SourcePage() {
   ) : (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       {selector}
+      {canAssist && (
+        <IconLink
+          href={assistHref({ sourceKind: "source", sourceId: source.id })}
+          label="Geolocate with Assist"
+          icon={<Crosshair size={14} />}
+        />
+      )}
       {canDuplicate && (
         <Button
           icon

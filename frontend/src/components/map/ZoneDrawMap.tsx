@@ -9,6 +9,7 @@ import { useBasemapBrightness } from "./basemapSettings";
 import { SITE_MAP_COLORS, paletteMapColors, usePalette } from "@/lib/palette";
 import {
   MIN_ZONE_VERTICES,
+  circlePolygonRing,
   edgeMidpoints,
   insertVertex,
   moveVertex,
@@ -28,6 +29,15 @@ const REFERENCE_LINE = "draw-reference-line";
 const MIDPOINTS = "draw-midpoints";
 const VERTICES = "draw-vertices";
 const CLOSER = "draw-closer";
+const CIRCLE_CENTER = "draw-circle-center";
+
+export type DrawShapeMode = "polygon" | "circle";
+
+export interface CircleDrawConfig {
+  center: CoordinatePair | null;
+  radiusM: number;
+  onPickCenter: (pair: CoordinatePair) => void;
+}
 
 /** A click this close to the first corner closes the ring. */
 const CLOSE_SNAP_PX = 12;
@@ -106,24 +116,99 @@ function DrawInteractions({ state, onChange }: { state: DrawState; onChange: Dra
           return;
         }
       }
+      if (vertices.length > 0) {
+        const last = map.project(vertices[vertices.length - 1]);
+        if (Math.hypot(last.x - e.point.x, last.y - e.point.y) <= CLOSE_SNAP_PX) {
+          if (vertices.length >= MIN_ZONE_VERTICES) {
+            commit({ ...current, closed: true, selected: null });
+          }
+          return;
+        }
+      }
       commit({ ...current, vertices: [...vertices, positionOf(e)] });
     };
+    const dblclick = (e: MapMouseEvent) => {
+      const current = stateRef.current;
+      if (!current.closed && current.vertices.length >= MIN_ZONE_VERTICES) {
+        e.preventDefault();
+        commit({ ...current, closed: true, selected: null });
+      }
+    };
     map.on("click", click);
+    map.on("dblclick", dblclick);
     return () => {
       map.off("click", click);
+      map.off("dblclick", dblclick);
     };
   }, [map, commit]);
 
   return null;
 }
 
-function DrawLayers({ state, reference }: { state: DrawState; reference: Zone | null }) {
+function CircleInteractions({ onPickCenter }: { onPickCenter: (pair: CoordinatePair) => void }) {
+  const { current: map } = useMap();
+  const pickRef = useRef(onPickCenter);
+  useEffect(() => {
+    pickRef.current = onPickCenter;
+  }, [onPickCenter]);
+
+  useLayerDrag([CIRCLE_CENTER], {
+    grab: () => true,
+    drag: (e) => {
+      const [lng, lat] = positionOf(e);
+      pickRef.current({ lat, lng });
+    },
+  });
+
+  useEffect(() => {
+    if (!map) return;
+    const click = (e: MapMouseEvent) => {
+      const layers = presentLayers(map, [CIRCLE_CENTER]);
+      if (layers.length > 0 && map.queryRenderedFeatures(e.point, { layers }).length > 0) return;
+      const [lng, lat] = positionOf(e);
+      pickRef.current({ lat, lng });
+    };
+    map.on("click", click);
+    return () => {
+      map.off("click", click);
+    };
+  }, [map]);
+
+  return null;
+}
+
+function DrawLayers({
+  shapeMode,
+  state,
+  circle,
+  reference,
+}: {
+  shapeMode: DrawShapeMode;
+  state: DrawState;
+  circle?: CircleDrawConfig;
+  reference: Zone | null;
+}) {
   const accent = paletteMapColors(usePalette()).base;
   const colors = SITE_MAP_COLORS[useBasemapBrightness()];
   const { vertices, closed, selected } = state;
+  const circleCenter = circle?.center ?? null;
+  const circleRadiusM = circle?.radiusM ?? 0;
 
   const shape = useMemo<FeatureCollection>(() => {
     const features: Feature[] = [];
+    if (shapeMode === "circle") {
+      if (circleCenter && circleRadiusM > 0) {
+        features.push({
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "Polygon",
+            coordinates: [circlePolygonRing(circleCenter, circleRadiusM)],
+          },
+        });
+      }
+      return { type: "FeatureCollection", features };
+    }
     if (closed && vertices.length >= MIN_ZONE_VERTICES) {
       features.push({
         type: "Feature",
@@ -138,36 +223,57 @@ function DrawLayers({ state, reference }: { state: DrawState; reference: Zone | 
       });
     }
     return { type: "FeatureCollection", features };
-  }, [vertices, closed]);
+  }, [shapeMode, circleCenter, circleRadiusM, vertices, closed]);
 
   const corners = useMemo<FeatureCollection>(
     () => ({
       type: "FeatureCollection",
-      features: vertices.map((v, index) => ({
-        type: "Feature",
-        properties: {
-          index,
-          selected: index === selected ? 1 : 0,
-          closer: !closed && index === 0 && vertices.length >= MIN_ZONE_VERTICES ? 1 : 0,
-        },
-        geometry: { type: "Point", coordinates: v },
-      })),
+      features:
+        shapeMode === "polygon"
+          ? vertices.map((v, index) => ({
+              type: "Feature",
+              properties: {
+                index,
+                selected: index === selected ? 1 : 0,
+                closer: !closed && index === 0 && vertices.length >= MIN_ZONE_VERTICES ? 1 : 0,
+              },
+              geometry: { type: "Point", coordinates: v },
+            }))
+          : [],
     }),
-    [vertices, closed, selected],
+    [shapeMode, vertices, closed, selected],
   );
 
   const midpoints = useMemo<FeatureCollection>(
     () => ({
       type: "FeatureCollection",
-      features: closed
-        ? edgeMidpoints(vertices).map((v, edge) => ({
-            type: "Feature",
-            properties: { edge },
-            geometry: { type: "Point", coordinates: v },
-          }))
-        : [],
+      features:
+        shapeMode === "polygon" && closed
+          ? edgeMidpoints(vertices).map((v, edge) => ({
+              type: "Feature",
+              properties: { edge },
+              geometry: { type: "Point", coordinates: v },
+            }))
+          : [],
     }),
-    [vertices, closed],
+    [shapeMode, vertices, closed],
+  );
+
+  const circleCenterData = useMemo<FeatureCollection>(
+    () =>
+      shapeMode === "circle" && circleCenter
+        ? {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {},
+                geometry: { type: "Point", coordinates: [circleCenter.lng, circleCenter.lat] },
+              },
+            ],
+          }
+        : EMPTY_GEOJSON,
+    [shapeMode, circleCenter],
   );
 
   return (
@@ -227,27 +333,40 @@ function DrawLayers({ state, reference }: { state: DrawState; reference: Zone | 
           }}
         />
       </Source>
+      <Source id="draw-circle-center" type="geojson" data={circleCenterData}>
+        <Layer
+          id={CIRCLE_CENTER}
+          type="circle"
+          paint={{
+            "circle-radius": 6.5,
+            "circle-color": accent,
+            "circle-stroke-color": "#ffffff",
+            "circle-stroke-width": 2,
+          }}
+        />
+      </Source>
     </>
   );
 }
 
 /**
- * The contour editor's canvas. An open ring takes a corner per click and closes on a click on
- * its first corner. A closed ring edits in place: a corner drags, a click picks it, and the
- * small dot in the middle of each edge drags out a new corner. `reference` draws a zone dashed
- * under the drawing (the contour being redrawn). No other site draws, so nothing on the map
- * shares the drawing's accent. The toolbar is the caller's.
+ * The contour editor's canvas. Supports polygon drawing and an optional geodesic radius circle
+ * on the same MapLibre instance so switching shapes keeps the camera in place.
  */
 export default function ZoneDrawMap({
+  shapeMode = "polygon",
   state,
   onChange,
+  circle,
   reference = null,
   bounds,
   center,
   goTo,
 }: {
+  shapeMode?: DrawShapeMode;
   state: DrawState;
   onChange: DrawChange;
+  circle?: CircleDrawConfig;
   reference?: Zone | null;
   /** Frames the map on a zone being edited; `center` is used otherwise. */
   bounds?: MapBounds;
@@ -264,8 +383,12 @@ export default function ZoneDrawMap({
       goTo={goTo}
       embedded
     >
-      <DrawLayers state={state} reference={reference} />
-      <DrawInteractions state={state} onChange={onChange} />
+      <DrawLayers shapeMode={shapeMode} state={state} circle={circle} reference={reference} />
+      {shapeMode === "circle" && circle ? (
+        <CircleInteractions onPickCenter={circle.onPickCenter} />
+      ) : (
+        <DrawInteractions state={state} onChange={onChange} />
+      )}
     </Map>
   );
 }

@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
+from app.services import assist as assist_service
 from app.services import bluesky_bot, bot
 from app.services.archive_jobs import run_once as run_archive_jobs
 from app.services.maintenance import reap_password_reset_tokens
@@ -81,6 +82,12 @@ def _drain_bluesky_mentions(db: Session) -> int:
     return mentions.mentions_processed
 
 
+def _sync_assist_runs(db: Session) -> int:
+    if not assist_service.is_configured():
+        return 0
+    return assist_service.sync_active_runs(db)
+
+
 class _Cadence:
     """Which passes reap and which check the catch-up, from the wall clock alone.
 
@@ -135,6 +142,7 @@ def _drain(
             + _isolated(drain_notification_emails, db)
             + _isolated(_drain_mentions, db)
             + _isolated(_drain_bluesky_mentions, db)
+            + _isolated(_sync_assist_runs, db)
         )
         if include_archives:
             handled += _isolated(run_archive_jobs, db)
@@ -191,7 +199,11 @@ def run_worker(*, once: bool = False, stop: threading.Event | None = None) -> in
             # A pass dying outside _isolated (DB outage, session construction) must
             # not kill the service: log, back off, retry without skipping slots.
             try:
-                handled = _drain(reap=reap, catch_up=catch_up, poll_bluesky=poll_bluesky)
+                handled = _drain(
+                    reap=reap,
+                    catch_up=catch_up,
+                    poll_bluesky=poll_bluesky,
+                )
             except Exception:
                 logger.exception("Import worker pass failed")
                 stop_event.wait(_ERROR_BACKOFF_SECONDS)

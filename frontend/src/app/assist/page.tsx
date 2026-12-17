@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { AssistConfirmDialog } from "@/components/assist/AssistConfirmDialog";
@@ -12,12 +12,13 @@ import {
 import {
   AssistSourceCard,
   type AssistSourceValue,
+  type AssistUiSourceKind,
 } from "@/components/assist/AssistSourceCard";
 import { LocationPicker } from "@/components/event-form/fields/LocationPicker";
 import { useDrawHistory } from "@/components/sites/ZoneEditor";
 import { Button } from "@/components/ui/Button";
-import { Callout } from "@/components/ui/Callout";
 import { Card } from "@/components/ui/Card";
+import { CountBadge } from "@/components/ui/CountBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Textarea } from "@/components/ui/Input";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
@@ -27,6 +28,7 @@ import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
+import { apiFetch } from "@/lib/api";
 import {
   ASSIST_CONTEXT_MAX_LEN,
   ASSIST_MODE_LABELS,
@@ -35,27 +37,36 @@ import {
   ASSIST_RADIUS_MIN_M,
   assistErrorMessage,
   assistQuotaRemaining,
+  assistRunDisplayTitle,
+  assistRunPath,
   assistRunsPath,
   createAssistRun,
   parseViditSourceId,
   type AssistMode,
   type AssistRunCreate,
   type AssistRunListItem,
+  type AssistRunRead,
   type AssistSearchArea,
-  type AssistSourceKind,
 } from "@/lib/assist";
 import { cleanNumber, coordinatePair, inBounds, pairInputs } from "@/lib/coordinates";
+import { missingSummary } from "@/lib/eventMeta";
+import { parseHttp } from "@/lib/format";
 import { assistRunHref } from "@/lib/routes";
-import { EMPTY_DRAW, drawReady, zoneFromVertices } from "@/lib/siteZone";
+import {
+  EMPTY_DRAW,
+  drawFromZone,
+  drawReady,
+  zoneFromVertices,
+} from "@/lib/siteZone";
 
 const MODE_OPTIONS: SegmentedControlOption<AssistMode>[] = [
   { value: "geolocate", label: ASSIST_MODE_LABELS.geolocate },
   { value: "prove", label: ASSIST_MODE_LABELS.prove },
 ];
 
-function clampRadius(raw: string | null): number {
-  const n = raw ? cleanNumber(raw) : null;
-  if (n === null) return ASSIST_RADIUS_DEFAULT_M;
+function clampRadius(raw: string | number | null | undefined): number {
+  const n = typeof raw === "number" ? raw : raw ? cleanNumber(raw) : null;
+  if (n === null || !Number.isFinite(n)) return ASSIST_RADIUS_DEFAULT_M;
   const clamped = Math.min(ASSIST_RADIUS_MAX_M, Math.max(ASSIST_RADIUS_MIN_M, n));
   return Math.round(clamped / 250) * 250;
 }
@@ -83,40 +94,162 @@ function AssistWorkspace() {
       : null;
   const prefillRadius = clampRadius(searchParams.get("radius_m"));
   const rawSourceKind = searchParams.get("source_kind");
-  const initialSourceKind: AssistSourceKind =
-    rawSourceKind === "osa" || rawSourceKind === "source" || rawSourceKind === "link"
+  const initialSourceKind: AssistUiSourceKind =
+    rawSourceKind === "upload" ||
+    rawSourceKind === "source" ||
+    rawSourceKind === "link"
       ? rawSourceKind
       : "link";
   const prefillSourceUrl = searchParams.get("source_url") ?? "";
   const prefillSourceId = parseViditSourceId(searchParams.get("source_id") ?? "");
+  const fromRunId = searchParams.get("from_run")?.trim() || null;
 
   const [mode, setMode] = useState<AssistMode>(initialMode);
   const [source, setSource] = useState<AssistSourceValue>({
     kind: initialSourceKind,
-    link: { url: prefillSourceUrl, upload: null, mediaIndex: 0, mediaCount: 0 },
-    osaFile: null,
+    link: {
+      url: prefillSourceUrl,
+      upload: null,
+      postedAt: null,
+      postText: null,
+      mediaIndex: 0,
+      mediaCount: 0,
+    },
+    directUpload: {
+      upload: null,
+      sourceUrl: initialSourceKind === "upload" ? prefillSourceUrl : "",
+    },
+    reusedRun: null,
     sourceInput: prefillSourceId ?? "",
     matchedSource: null,
   });
+  const [autoLookupSourceId, setAutoLookupSourceId] = useState<string | null>(
+    initialSourceKind === "source" ? prefillSourceId : null,
+  );
   const [context, setContext] = useState("");
-  const [areaEnabled, setAreaEnabled] = useState(initialMode === "geolocate" && prefillPair !== null);
   const [areaShape, setAreaShape] = useState<SearchAreaShape>("circle");
   const [areaLat, setAreaLat] = useState(prefillPair?.lat ?? "");
   const [areaLng, setAreaLng] = useState(prefillPair?.lng ?? "");
   const [areaRadiusM, setAreaRadiusM] = useState(prefillRadius);
   const drawHistory = useDrawHistory(EMPTY_DRAW);
+  const drawChangeRef = useRef(drawHistory.change);
+  useEffect(() => {
+    drawChangeRef.current = drawHistory.change;
+  }, [drawHistory.change]);
 
-  const [targetLat, setTargetLat] = useState(initialMode === "prove" ? (prefillPair?.lat ?? "") : "");
-  const [targetLng, setTargetLng] = useState(initialMode === "prove" ? (prefillPair?.lng ?? "") : "");
+  const [targetLat, setTargetLat] = useState(
+    initialMode === "prove" ? (prefillPair?.lat ?? "") : "",
+  );
+  const [targetLng, setTargetLng] = useState(
+    initialMode === "prove" ? (prefillPair?.lng ?? "") : "",
+  );
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const hydratedFromRunRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!fromRunId || !enabled || hydratedFromRunRef.current === fromRunId) return;
+    const controller = new AbortController();
+    apiFetch<AssistRunRead>(assistRunPath(fromRunId), { signal: controller.signal })
+      .then((prev) => {
+        if (controller.signal.aborted) return;
+        hydratedFromRunRef.current = fromRunId;
+        setMode(prev.mode);
+        if (prev.context) setContext(prev.context);
+
+        const reusedMedia = {
+          runId: prev.id,
+          label: assistRunDisplayTitle(prev),
+          thumbnailUrl: prev.thumbnail_url ?? null,
+        };
+
+        if (prev.source_id) {
+          setSource((cur) => ({
+            ...cur,
+            kind: "source",
+            reusedRun: null,
+            sourceInput: prev.source_id ?? "",
+            matchedSource: null,
+          }));
+          setAutoLookupSourceId(prev.source_id);
+        } else if (prev.source_kind === "upload") {
+          setSource((cur) => ({
+            ...cur,
+            kind: "upload",
+            reusedRun: reusedMedia,
+            directUpload: {
+              upload: null,
+              sourceUrl: prev.source_url ?? "",
+            },
+          }));
+        } else {
+          setSource((cur) => ({
+            ...cur,
+            kind: "link",
+            reusedRun: reusedMedia,
+            link: {
+              url: prev.source_url ?? "",
+              upload: null,
+              postedAt: prev.source_posted_at ?? null,
+              postText: null,
+              mediaIndex: 0,
+              mediaCount: 0,
+            },
+          }));
+        }
+
+        if (prev.mode === "prove") {
+          if (
+            prev.target_lat !== null &&
+            prev.target_lat !== undefined &&
+            prev.target_lng !== null &&
+            prev.target_lng !== undefined
+          ) {
+            const pair = pairInputs({ lat: prev.target_lat, lng: prev.target_lng });
+            setTargetLat(pair.lat);
+            setTargetLng(pair.lng);
+          }
+        } else {
+          const leadArea = prev.result_summary?.area ?? null;
+          if (leadArea) {
+            const pair = pairInputs({ lat: leadArea.lat, lng: leadArea.lng });
+            setAreaShape("circle");
+            setAreaLat(pair.lat);
+            setAreaLng(pair.lng);
+            setAreaRadiusM(clampRadius(leadArea.radius_m));
+          } else if (prev.search_area?.kind === "circle") {
+            const pair = pairInputs({ lat: prev.search_area.lat, lng: prev.search_area.lng });
+            setAreaShape("circle");
+            setAreaLat(pair.lat);
+            setAreaLng(pair.lng);
+            setAreaRadiusM(clampRadius(prev.search_area.radius_m));
+          } else if (prev.search_area?.kind === "polygon") {
+            const rings = prev.search_area.coordinates.map((ring) =>
+              ring
+                .filter((pos) => pos.length >= 2)
+                .map((pos): [number, number] => [pos[0], pos[1]]),
+            );
+            setAreaShape("polygon");
+            drawChangeRef.current(
+              drawFromZone({
+                type: "Polygon",
+                coordinates: rings,
+              }),
+            );
+          }
+        }
+      })
+      .catch(() => {
+        // Ignore prefill errors; the analyst can still fill the form directly.
+      });
+    return () => controller.abort();
+  }, [fromRunId, enabled]);
 
   const { data: recentRuns, loading: recentRunsLoading } = useApiResource<AssistRunListItem[]>(
     user && enabled ? assistRunsPath({ author: user.username, limit: 5 }) : null,
   );
 
   const submitMutation = useMutation(
-    async (payload: AssistRunCreate) =>
-      createAssistRun(payload, source.kind === "osa" ? source.osaFile : null),
+    async (payload: AssistRunCreate) => createAssistRun(payload),
     {
       onError: assistErrorMessage,
       fallback: "Could not start the geolocation assist run.",
@@ -145,29 +278,39 @@ function AssistWorkspace() {
   const quota = config?.quota ?? null;
   const remaining = assistQuotaRemaining(quota, mode);
   const hasActiveRun = quota?.has_active_run === true;
+  const budgetExhausted = quota?.budget_exhausted === true;
+  const dailyQuotaExhausted = !user.is_admin && quota !== null && remaining === 0;
+
+  const uploadSourceUrlValid =
+    parseHttp(source.directUpload.sourceUrl.trim()) !== null;
+  const hasUploadMedia = source.directUpload.upload !== null || source.reusedRun !== null;
 
   const sourceReady =
-    (source.kind === "link" && source.link.upload !== null) ||
-    (source.kind === "osa" && source.osaFile !== null) ||
+    (source.kind === "link" && (source.link.upload !== null || source.reusedRun !== null)) ||
+    (source.kind === "upload" && hasUploadMedia && uploadSourceUrlValid) ||
     (source.kind === "source" && source.matchedSource !== null);
 
   const areaCenter = coordinatePair(areaLat, areaLng);
+  const hasAreaInput =
+    areaShape === "circle"
+      ? areaLat.trim().length > 0 || areaLng.trim().length > 0
+      : drawHistory.state.vertices.length > 0;
   const searchAreaValid =
     mode !== "geolocate" ||
-    !areaEnabled ||
+    !hasAreaInput ||
     (areaShape === "circle" ? areaCenter !== null : drawReady(drawHistory.state));
 
   const targetCoords = coordinatePair(targetLat, targetLng);
   const targetValid = mode !== "prove" || targetCoords !== null;
 
-  const quotaAllowsStart = !hasActiveRun && (quota === null || remaining > 0);
+  const quotaAllowsStart = !hasActiveRun && !budgetExhausted && !dailyQuotaExhausted;
   const canStart = sourceReady && searchAreaValid && targetValid && quotaAllowsStart;
 
   function buildPayload(): AssistRunCreate | null {
     if (!sourceReady) return null;
 
     let searchArea: AssistSearchArea | null = null;
-    if (mode === "geolocate" && areaEnabled) {
+    if (mode === "geolocate" && hasAreaInput) {
       if (areaShape === "circle") {
         if (!areaCenter) return null;
         searchArea = {
@@ -186,12 +329,29 @@ function AssistWorkspace() {
     const target = mode === "prove" ? targetCoords : null;
     if (mode === "prove" && !target) return null;
 
+    const sourceUrl =
+      source.kind === "link"
+        ? source.link.url.trim() || null
+        : source.kind === "upload"
+          ? source.directUpload.sourceUrl.trim() || null
+          : null;
+    const uploadId =
+      source.kind === "link"
+        ? (source.link.upload?.id ?? null)
+        : source.kind === "upload"
+          ? (source.directUpload.upload?.id ?? null)
+          : null;
+    const retryFromRunId =
+      uploadId === null && source.kind !== "source" ? (source.reusedRun?.runId ?? null) : null;
+
     return {
       mode,
       source_kind: source.kind,
-      source_url: source.kind === "link" ? source.link.url.trim() || null : null,
-      upload_id: source.kind === "link" ? (source.link.upload?.id ?? null) : null,
+      source_url: sourceUrl,
+      source_posted_at: source.kind === "link" ? source.link.postedAt : null,
+      upload_id: uploadId,
       source_id: source.kind === "source" ? (source.matchedSource?.id ?? null) : null,
+      retry_from_run_id: retryFromRunId,
       title: null,
       context: context.trim() || null,
       search_area: searchArea,
@@ -200,6 +360,33 @@ function AssistWorkspace() {
   }
 
   const startLabel = mode === "geolocate" ? "Start geolocation" : "Build proof";
+
+  const missing: { key: string; label: string }[] = [];
+  if (source.kind === "link" && source.link.upload === null && source.reusedRun === null) {
+    missing.push({ key: "media", label: "Fetched media" });
+  } else if (source.kind === "upload") {
+    if (!hasUploadMedia) missing.push({ key: "media", label: "Media file" });
+    if (!uploadSourceUrlValid) missing.push({ key: "source_url", label: "Source link" });
+  } else if (source.kind === "source" && source.matchedSource === null) {
+    missing.push({ key: "source", label: "Vidit source" });
+  }
+  if (!targetValid) {
+    missing.push({ key: "target", label: "Target location" });
+  }
+  if (!searchAreaValid) {
+    missing.push({
+      key: "area",
+      label: areaShape === "polygon" ? "Closed search polygon" : "Search center",
+    });
+  }
+  if (hasActiveRun) {
+    missing.push({ key: "active", label: "Finish or cancel active run" });
+  }
+  if (budgetExhausted) {
+    missing.push({ key: "budget", label: "Monthly capacity reached" });
+  } else if (dailyQuotaExhausted) {
+    missing.push({ key: "quota", label: "Daily quota reached" });
+  }
 
   return (
     <PageShell
@@ -214,17 +401,22 @@ function AssistWorkspace() {
         />
       }
       stickyActions={
-        <Button
-          action="assist"
-          variant="primary"
-          disabled={!canStart}
-          onClick={() => {
-            submitMutation.reset();
-            setConfirmOpen(true);
-          }}
-        >
-          {startLabel}
-        </Button>
+        <CountBadge count={missing.length} label={missingSummary(missing)}>
+          {(describedBy) => (
+            <Button
+              action="assist"
+              variant="primary"
+              disabled={!canStart}
+              aria-describedby={describedBy}
+              onClick={() => {
+                submitMutation.reset();
+                setConfirmOpen(true);
+              }}
+            >
+              {startLabel}
+            </Button>
+          )}
+        </CountBadge>
       }
       rail={
         <AssistRail
@@ -235,39 +427,31 @@ function AssistWorkspace() {
       }
       railLabel="Quota and recent runs"
     >
-      {hasActiveRun && (
-        <Callout role="status">
-          You already have a run in progress. Wait for it to finish or cancel it before starting another.
-        </Callout>
-      )}
-      {!hasActiveRun && quota !== null && remaining === 0 && (
-        <Callout role="status">
-          You have used all {ASSIST_MODE_LABELS[mode].toLowerCase()} runs for today. Quota resets at 00:00 UTC.
-        </Callout>
-      )}
-
       <AssistSourceCard
         value={source}
         onChange={setSource}
-        autoLookupSourceId={initialSourceKind === "source" ? prefillSourceId : null}
+        autoLookupSourceId={autoLookupSourceId}
+        onPostTextExtracted={(postText) => {
+          setContext((prev) => (prev.trim() ? prev : postText.slice(0, ASSIST_CONTEXT_MAX_LEN)));
+        }}
       />
 
-      <Card as="section" aria-label="Context">
-        <SectionEyebrow title="Context" margin="none" />
-        <Textarea
-          aria-label="Context notes"
-          rows={3}
-          maxLength={ASSIST_CONTEXT_MAX_LEN}
-          value={context}
-          onChange={(e) => setContext(e.target.value)}
-          placeholder="Optional notes (date, unit, direction, rough location)"
-        />
-      </Card>
+      <section>
+        <SectionEyebrow title="Context" />
+        <Card dense>
+          <Textarea
+            aria-label="Context notes"
+            rows={3}
+            maxLength={ASSIST_CONTEXT_MAX_LEN}
+            value={context}
+            onChange={(e) => setContext(e.target.value)}
+            placeholder="Optional notes (date, unit, direction, rough location)"
+          />
+        </Card>
+      </section>
 
       {mode === "geolocate" ? (
         <AssistSearchAreaCard
-          enabled={areaEnabled}
-          onToggle={setAreaEnabled}
           shape={areaShape}
           onShapeChange={setAreaShape}
           lat={areaLat}
@@ -279,15 +463,17 @@ function AssistWorkspace() {
           drawHistory={drawHistory}
         />
       ) : (
-        <Card as="section" aria-label="Target location">
-          <SectionEyebrow title="Target location" margin="none" />
-          <LocationPicker
-            lat={targetLat}
-            setLat={setTargetLat}
-            lng={targetLng}
-            setLng={setTargetLng}
-          />
-        </Card>
+        <section>
+          <SectionEyebrow title="Target location" />
+          <Card dense>
+            <LocationPicker
+              lat={targetLat}
+              setLat={setTargetLat}
+              lng={targetLng}
+              setLng={setTargetLng}
+            />
+          </Card>
+        </section>
       )}
 
       {confirmOpen && (

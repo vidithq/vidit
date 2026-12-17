@@ -1,3 +1,4 @@
+import math
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -151,8 +152,11 @@ class Settings(BaseSettings):
     geolocation_assist_secret: str = ""
     geolocation_assist_allowed_usernames: str = ""
     geolocation_assist_daily_geolocate_limit: int = 2
-    geolocation_assist_daily_prove_limit: int = 5
-    geolocation_assist_global_daily_cap: int = 100
+    geolocation_assist_daily_prove_limit: int = 10
+    # Optional instance-wide UTC-day cap across all assist runs (0 disables the cap).
+    geolocation_assist_global_daily_cap: int = 0
+    # Optional monthly spend ceiling in USD across all assist runs (0 disables the cap).
+    geolocation_assist_monthly_budget_usd: float = 0.0
 
     model_config = {"env_file": ".env"}
 
@@ -301,6 +305,11 @@ class Settings(BaseSettings):
                 "GEOLOCATION_ASSIST_URL and GEOLOCATION_ASSIST_SECRET must be set together; "
                 "refusing a half-configured geolocation assist provider."
             )
+        if (
+            not math.isfinite(self.geolocation_assist_monthly_budget_usd)
+            or self.geolocation_assist_monthly_budget_usd < 0
+        ):
+            raise ValueError("GEOLOCATION_ASSIST_MONTHLY_BUDGET_USD must be a finite number >= 0.")
         return self
 
     @model_validator(mode="after")
