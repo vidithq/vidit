@@ -2337,3 +2337,53 @@ def test_video_place_run_keeps_source_media_separate_from_proof(
     assert body["source_media_kind"] == "video"
     assert body["source_media_url"] is not None
     assert body["source_media_url"] != body["proof_image_url"]
+
+
+def test_video_link_run_persists_source_media_across_queued_and_list_reads(
+    client, db, regular_user, monkeypatch
+):
+    """Link video runs expose their source video immediately when queued and in list reads."""
+    _enable_assist(monkeypatch)
+    mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41" + b"\x00" * 64
+    headers = login_as(client, regular_user)
+    up = client.post(
+        "/api/v1/uploads",
+        files={"file": ("clip.mp4", mp4_bytes, "video/mp4")},
+        data={"purpose": "source"},
+        headers=headers,
+    )
+    assert up.status_code == 201, up.text
+    vid_upload_id = up.json()[0]["id"]
+
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, _zip, **_kw: assist_client.ProviderSubmitResponse(
+            job_id="prov-queued-video-1",
+            mode=req["mode"],
+            status="queued",
+            created_at=datetime.now(UTC),
+        ),
+    )
+
+    created = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "source_kind": "link",
+            "source_url": "https://example.com/post/vid-99",
+            "upload_id": vid_upload_id,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    run_body = created.json()
+    assert run_body["source_media_kind"] == "video"
+    assert run_body["source_media_url"] is not None
+    assert run_body["source_media_url"].endswith(".mp4")
+
+    listed = client.get(f"/api/v1/assist/runs?author={regular_user.username}", headers=headers)
+    assert listed.status_code == 200, listed.text
+    match = next(item for item in listed.json() if item["id"] == run_body["id"])
+    assert match["source_media_kind"] == "video"
+    assert match["source_media_url"] == run_body["source_media_url"]

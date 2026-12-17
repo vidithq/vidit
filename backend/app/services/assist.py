@@ -143,6 +143,10 @@ class _PreparedAssistInput:
     title: str | None
     thumbnail_bytes: bytes | None
     is_video: bool = False
+    source_media_storage_key: str | None = None
+    source_media_bytes: bytes | None = None
+    source_media_mime: str | None = None
+    source_media_kind: Literal["image", "video"] | None = None
 
 
 def is_configured() -> bool:
@@ -559,9 +563,19 @@ def _prepare_retry_input(
             thumb_bytes = None
 
     is_video = False
+    src_media_storage_key: str | None = prev.source_media_key
+    src_media_bytes: bytes | None = None
+    src_media_mime: str | None = (
+        content_type_of_key(prev.source_media_key) if prev.source_media_key else None
+    )
+    src_media_kind: Literal["image", "video"] | None = prev.source_media_kind
     try:
         parsed_prev = osa_service.read_osa_zip_bytes(osa_zip_bytes)
         is_video = _osa_document_has_video(parsed_prev.document, parsed_prev.files)
+        if src_media_storage_key is None:
+            src_media_bytes, src_media_mime, src_media_kind = _extract_osa_source_media(
+                parsed_prev.document, parsed_prev.files
+            )
     except (InvalidOsaDocumentError, InvalidOsaArchiveError, OsaArchiveTooLargeError):
         is_video = False
 
@@ -573,6 +587,10 @@ def _prepare_retry_input(
         title=title,
         thumbnail_bytes=thumb_bytes,
         is_video=is_video,
+        source_media_storage_key=src_media_storage_key,
+        source_media_bytes=src_media_bytes,
+        source_media_mime=src_media_mime,
+        source_media_kind=src_media_kind,
     )
 
 
@@ -651,6 +669,9 @@ def _prepare_upload_input(
     thumb_bytes = (
         _read_existing_thumb_or_build(upload.storage_key, mime) if upload.kind == "image" else None
     )
+    upload_media_kind: Literal["image", "video"] | None = (
+        upload.kind if upload.kind in ("image", "video") else None
+    )
     return _PreparedAssistInput(
         osa_zip_bytes=osa_zip_bytes,
         source_url=cleaned_url,
@@ -659,7 +680,30 @@ def _prepare_upload_input(
         title=cleaned_title,
         thumbnail_bytes=thumb_bytes,
         is_video=(upload.kind == "video"),
+        source_media_storage_key=upload.storage_key if upload_media_kind is not None else None,
+        source_media_mime=mime,
+        source_media_kind=upload_media_kind,
     )
+
+
+def _extract_osa_source_media(
+    document: Mapping[str, Any], files: Mapping[str, bytes]
+) -> tuple[bytes | None, str | None, Literal["image", "video"] | None]:
+    for src in document.get("sources") or ():
+        if not isinstance(src, Mapping):
+            continue
+        media = src.get("media")
+        if not isinstance(media, Mapping):
+            continue
+        sha = media.get("sha256")
+        mime = media.get("mime")
+        if isinstance(sha, str) and sha in files and isinstance(mime, str):
+            low = mime.lower()
+            if low.startswith("video/"):
+                return files[sha], mime, "video"
+            if low in ALLOWED_IMAGE_TYPES or low.startswith("image/"):
+                return files[sha], mime, "image"
+    return None, None, None
 
 
 def _osa_document_has_video(document: Mapping[str, Any], files: Mapping[str, bytes]) -> bool:
@@ -773,6 +817,7 @@ def _prepare_osa_input(
                     pass
 
     thumb_bytes = _extract_osa_thumbnail(parsed.document, parsed.files)
+    src_bytes, src_mime, src_kind = _extract_osa_source_media(parsed.document, parsed.files)
     return _PreparedAssistInput(
         osa_zip_bytes=osa_zip_bytes,
         source_url=source_url,
@@ -781,6 +826,9 @@ def _prepare_osa_input(
         title=title,
         thumbnail_bytes=thumb_bytes,
         is_video=_osa_document_has_video(parsed.document, parsed.files),
+        source_media_bytes=src_bytes,
+        source_media_mime=src_mime,
+        source_media_kind=src_kind,
     )
 
 
@@ -1107,11 +1155,23 @@ def _to_list_item(
 def _resolve_runs_source_media_map(
     db: Session, runs: list[AssistRun], *, viewer: User | None
 ) -> dict[uuid.UUID, tuple[str | None, Literal["image", "video"] | None]]:
-    """Batch-resolve stored source media URL and kind for assist runs backed by a Source."""
+    """Batch-resolve stored source media URL and kind for assist runs."""
     if not runs:
         return {}
 
-    source_ids = {r.source_id for r in runs if r.source_id is not None}
+    storage = get_storage()
+    resolved: dict[uuid.UUID, tuple[str | None, Literal["image", "video"] | None]] = {}
+    unresolved: list[AssistRun] = []
+    for run in runs:
+        if run.source_media_key and run.source_media_kind in ("image", "video"):
+            resolved[run.id] = (storage.public_url(run.source_media_key), run.source_media_kind)
+        else:
+            unresolved.append(run)
+
+    if not unresolved:
+        return resolved
+
+    source_ids = {r.source_id for r in unresolved if r.source_id is not None}
     sources_by_id: dict[uuid.UUID, Source] = {}
     if source_ids:
         for candidate in (
@@ -1125,7 +1185,7 @@ def _resolve_runs_source_media_map(
 
     event_ids = {
         r.published_event_id
-        for r in runs
+        for r in unresolved
         if r.published_event_id is not None and r.source_id not in sources_by_id
     }
     sources_by_event: dict[uuid.UUID, Source] = {}
@@ -1144,8 +1204,7 @@ def _resolve_runs_source_media_map(
             if is_admin or (cand.deleted_at is None and cand.hidden_at is None):
                 sources_by_event[link.event_id] = cand
 
-    resolved: dict[uuid.UUID, tuple[str | None, Literal["image", "video"] | None]] = {}
-    for run in runs:
+    for run in unresolved:
         src = sources_by_id.get(run.source_id) if run.source_id is not None else None
         if src is None and run.published_event_id is not None:
             src = sources_by_event.get(run.published_event_id)
@@ -1250,6 +1309,8 @@ def create_run(
     run_id = uuid.uuid4()
     uploaded_keys: list[str] = []
     thumbnail_key: str | None = None
+    source_media_key: str | None = None
+    source_media_kind: Literal["image", "video"] | None = None
     storage = get_storage()
     # Route transitory input packages to S3_STAGING_BUCKET (7-day expiry, outside Object Lock).
     input_osa_key = f"{STAGING_KEY_PREFIX}assist/{run_id}/input.osa.zip"
@@ -1259,6 +1320,32 @@ def create_run(
         thumbnail_key = f"assist/{run_id}/thumb.jpg"
         store(storage, prepared.thumbnail_bytes, thumbnail_key, DERIVATIVE_CONTENT_TYPE)
         uploaded_keys.append(thumbnail_key)
+    if prepared.source_id is None and prepared.source_media_kind in ("image", "video"):
+        media_mime = prepared.source_media_mime or (
+            "video/mp4" if prepared.source_media_kind == "video" else "image/jpeg"
+        )
+        media_ext = safe_storage_extension(media_mime) or (
+            ".mp4" if prepared.source_media_kind == "video" else ".jpg"
+        )
+        dest_media_key = f"assist/{run_id}/source{media_ext}"
+        copied = False
+        if prepared.source_media_storage_key is not None:
+            try:
+                with tempfile.TemporaryDirectory(prefix="vidit_assist_src_") as td:
+                    tmp_path = Path(td) / f"source{media_ext}"
+                    storage.get_to_path(prepared.source_media_storage_key, tmp_path)
+                    with tmp_path.open("rb") as fh:
+                        storage.put(fh, dest_media_key, media_mime)
+                copied = True
+            except (FileNotFoundError, OSError, ValueError, ClientError):
+                copied = False
+        elif prepared.source_media_bytes is not None:
+            store(storage, prepared.source_media_bytes, dest_media_key, media_mime)
+            copied = True
+        if copied:
+            source_media_key = dest_media_key
+            source_media_kind = prepared.source_media_kind
+            uploaded_keys.append(dest_media_key)
 
     run = AssistRun(
         id=run_id,
@@ -1277,6 +1364,8 @@ def create_run(
         target_lat=payload.target.lat if payload.target is not None else None,
         target_lng=payload.target.lng if payload.target is not None else None,
         thumbnail_key=thumbnail_key,
+        source_media_key=source_media_key,
+        source_media_kind=source_media_kind,
     )
     db.add(run)
     try:
