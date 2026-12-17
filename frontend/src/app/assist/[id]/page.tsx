@@ -292,25 +292,6 @@ export default function AssistRunPage() {
           stickySide
           main={
             <>
-              {area && (
-                <section>
-                  <SectionEyebrow title="Narrowed area" />
-                  <LocationCard
-                    label="Narrowed area"
-                    mapClassName="h-72"
-                    map={
-                      <PointMap
-                        point={{ lat: area.lat, lng: area.lng }}
-                        radiusM={area.radius_m}
-                        pinPreview={false}
-                      />
-                    }
-                    coords={{ lat: area.lat, lng: area.lng }}
-                    rows={<DetailRow label="Radius" value={formatDistance(area.radius_m)} />}
-                  />
-                </section>
-              )}
-
               <section>
                 <SectionEyebrow title="Search notes" />
                 <Card dense>
@@ -330,6 +311,23 @@ export default function AssistRunPage() {
           }
           side={
             <>
+              {area && (
+                <section>
+                  <SectionEyebrow title="Narrowed area" />
+                  <LocationCard
+                    label="Narrowed area"
+                    map={
+                      <PointMap
+                        point={{ lat: area.lat, lng: area.lng }}
+                        radiusM={area.radius_m}
+                        pinPreview={false}
+                      />
+                    }
+                    coords={{ lat: area.lat, lng: area.lng }}
+                    rows={<DetailRow label="Radius" value={formatDistance(area.radius_m)} />}
+                  />
+                </section>
+              )}
               {candidates.length > 0 && (
                 <section>
                   <SectionEyebrow title="Candidates considered" />

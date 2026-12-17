@@ -214,8 +214,16 @@ export function assistRunItem(
     kind: "assist",
     title: assistRunDisplayTitle(run),
     media: run.thumbnail_url
-      ? { file: { storage_url: run.thumbnail_url, kind: "image", role: "proof" } }
-      : undefined,
+      ? { file: { storage_url: run.thumbnail_url, kind: "image", role: "source" } }
+      : run.source_media_url && run.source_media_kind
+        ? {
+            file: {
+              storage_url: run.source_media_url,
+              kind: run.source_media_kind,
+              role: "source",
+            },
+          }
+        : undefined,
     date: formatDate(run.created_at),
     analyst: options?.showAuthor ? { author: run.author } : null,
     extra,

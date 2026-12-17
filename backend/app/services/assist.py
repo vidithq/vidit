@@ -1078,8 +1078,13 @@ def _author_read(user: User) -> AssistRunAuthorRead:
     return AssistRunAuthorRead(username=user.username, avatar_url=user.avatar_url)
 
 
-def _to_list_item(run: AssistRun) -> AssistRunListItem:
+def _to_list_item(
+    run: AssistRun,
+    *,
+    source_media: tuple[str | None, Literal["image", "video"] | None] = (None, None),
+) -> AssistRunListItem:
     storage = get_storage()
+    source_media_url, source_media_kind = source_media
     return AssistRunListItem(
         id=run.id,
         mode=run.mode,
@@ -1089,6 +1094,8 @@ def _to_list_item(run: AssistRun) -> AssistRunListItem:
         source_kind=run.source_kind,
         source_url=run.source_url,
         thumbnail_url=storage.public_url(run.thumbnail_key) if run.thumbnail_key else None,
+        source_media_url=source_media_url,
+        source_media_kind=source_media_kind,
         author=_author_read(run.user),
         published_event_id=run.published_event_id,
         duration_s=run.duration_s,
@@ -1097,43 +1104,56 @@ def _to_list_item(run: AssistRun) -> AssistRunListItem:
     )
 
 
-def _resolve_run_source_media(
-    db: Session, run: AssistRun, *, viewer: User | None
-) -> tuple[str | None, Literal["image", "video"] | None]:
-    """Resolve the stored source media URL and kind for an assist run when backed by a Source."""
-    source: Source | None = None
-    if run.source_id is not None:
-        candidate = (
+def _resolve_runs_source_media_map(
+    db: Session, runs: list[AssistRun], *, viewer: User | None
+) -> dict[uuid.UUID, tuple[str | None, Literal["image", "video"] | None]]:
+    """Batch-resolve stored source media URL and kind for assist runs backed by a Source."""
+    if not runs:
+        return {}
+
+    source_ids = {r.source_id for r in runs if r.source_id is not None}
+    sources_by_id: dict[uuid.UUID, Source] = {}
+    if source_ids:
+        for candidate in (
             db.query(Source)
             .options(joinedload(Source.media), joinedload(Source.owner))
-            .filter(Source.id == run.source_id)
-            .first()
-        )
-        if candidate is not None and cases_service.source_visible_to(
-            db, candidate, viewer, allow_removed_for_owner=True
+            .filter(Source.id.in_(source_ids))
+            .all()
         ):
-            source = candidate
+            if cases_service.source_visible_to(db, candidate, viewer, allow_removed_for_owner=True):
+                sources_by_id[candidate.id] = candidate
 
-    if source is None and run.published_event_id is not None:
-        link = (
+    event_ids = {
+        r.published_event_id
+        for r in runs
+        if r.published_event_id is not None and r.source_id not in sources_by_id
+    }
+    sources_by_event: dict[uuid.UUID, Source] = {}
+    if event_ids:
+        is_admin = bool(viewer is not None and viewer.is_admin)
+        for link in (
             db.query(EventSource)
             .options(joinedload(EventSource.source).joinedload(Source.media))
-            .filter(EventSource.event_id == run.published_event_id)
-            .order_by(EventSource.position.asc())
-            .first()
-        )
-        if link is not None and link.source is not None:
+            .filter(EventSource.event_id.in_(event_ids))
+            .order_by(EventSource.event_id.asc(), EventSource.position.asc())
+            .all()
+        ):
+            if link.event_id in sources_by_event or link.source is None:
+                continue
             cand = link.source
-            is_admin = bool(viewer is not None and viewer.is_admin)
             if is_admin or (cand.deleted_at is None and cand.hidden_at is None):
-                source = cand
+                sources_by_event[link.event_id] = cand
 
-    if source is None or source.media is None:
-        return None, None
-    kind = source.media.kind
-    if kind not in ("image", "video"):
-        return None, None
-    return source.media.storage_url, kind
+    resolved: dict[uuid.UUID, tuple[str | None, Literal["image", "video"] | None]] = {}
+    for run in runs:
+        src = sources_by_id.get(run.source_id) if run.source_id is not None else None
+        if src is None and run.published_event_id is not None:
+            src = sources_by_event.get(run.published_event_id)
+        if src is not None and src.media is not None and src.media.kind in ("image", "video"):
+            resolved[run.id] = (src.media.storage_url, src.media.kind)
+        else:
+            resolved[run.id] = (None, None)
+    return resolved
 
 
 def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistRunRead:
@@ -1159,16 +1179,16 @@ def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistR
         and run.status in _ACTIVE_STATUSES
         and (viewer.id == run.user_id or viewer.is_admin)
     )
-    source_media_url, source_media_kind = _resolve_run_source_media(db, run, viewer=viewer)
+    source_media = _resolve_runs_source_media_map(db, [run], viewer=viewer).get(
+        run.id, (None, None)
+    )
     return AssistRunRead(
-        **_to_list_item(run).model_dump(),
+        **_to_list_item(run, source_media=source_media).model_dump(),
         stage=run.stage,
         stage_detail=run.stage_detail,
         progress=run.progress,
         source_id=run.source_id,
         source_posted_at=run.source_posted_at,
-        source_media_url=source_media_url,
-        source_media_kind=source_media_kind,
         context=run.context,
         search_area=search_area,
         target_lat=run.target_lat,
@@ -1953,7 +1973,8 @@ def list_runs(
         .limit(limit)
         .all()
     )
-    return [_to_list_item(row) for row in rows]
+    media_map = _resolve_runs_source_media_map(db, rows, viewer=viewer)
+    return [_to_list_item(row, source_media=media_map.get(row.id, (None, None))) for row in rows]
 
 
 def cancel_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:

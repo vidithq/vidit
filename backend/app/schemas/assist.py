@@ -248,6 +248,8 @@ class AssistRunListItem(BaseModel):
     source_kind: AssistSourceKind
     source_url: str | None = None
     thumbnail_url: str | None = None
+    source_media_url: str | None = None
+    source_media_kind: Literal["image", "video"] | None = None
     author: AssistRunAuthorRead
     published_event_id: uuid.UUID | None = None
     duration_s: float | None = None
@@ -261,8 +263,6 @@ class AssistRunRead(AssistRunListItem):
     progress: float | None = None
     source_id: uuid.UUID | None = None
     source_posted_at: datetime | None = None
-    source_media_url: str | None = None
-    source_media_kind: Literal["image", "video"] | None = None
     context: str | None = None
     search_area: AssistSearchArea | None = None
     target_lat: float | None = None
