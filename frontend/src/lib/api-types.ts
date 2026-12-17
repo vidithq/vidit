@@ -4,142 +4,7 @@
  */
 
 export interface paths {
-    "/api/v1/auth/register": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Register
-         * @description Stage a registration. No ``users`` row is created and no cookie is set.
-         */
-        post: operations["register_api_v1_auth_register_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/confirm-registration": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Confirm Registration
-         * @description Consume the confirmation token, create the user, sign them in.
-         */
-        post: operations["confirm_registration_api_v1_auth_confirm_registration_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/resend-confirmation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resend Confirmation
-         * @description Re-mint + re-send the confirmation email for an outstanding pending row.
-         */
-        post: operations["resend_confirmation_api_v1_auth_resend_confirmation_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Login */
-        post: operations["login_api_v1_auth_login_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/logout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Logout */
-        post: operations["logout_api_v1_auth_logout_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Me */
-        get: operations["me_api_v1_auth_me_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/tokens": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Api Tokens
-         * @description Your API tokens, newest first, without their secrets.
-         */
-        get: operations["list_api_tokens_api_v1_auth_tokens_get"];
-        put?: never;
-        /**
-         * Create Api Token
-         * @description Mint a personal API token. The response is the only one that carries ``token``.
-         */
-        post: operations["create_api_token_api_v1_auth_tokens_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/tokens/{token_id}": {
+    "/api/v1/admin/approvals/{approval_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -150,36 +15,36 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Revoke Api Token
-         * @description Revoke one of your API tokens; the next request that sends it gets a 401.
+         * Delete Approval
+         * @description Delete one approval and write it to the admin log.
          */
-        delete: operations["revoke_api_token_api_v1_auth_tokens__token_id__delete"];
+        delete: operations["delete_approval_api_v1_admin_approvals__approval_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/forgot-password": {
+    "/api/v1/admin/assist-stats": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
         /**
-         * Forgot Password
-         * @description Always 204, and at the same time on every branch.
+         * Assist Stats
+         * @description Geolocation assist operational counts, monthly spend, and recent runs (admin-only).
          */
-        post: operations["forgot_password_api_v1_auth_forgot_password_post"];
+        get: operations["assist_stats_api_v1_admin_assist_stats_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/reset-password": {
+    "/api/v1/admin/cases/{case_id}/moderation": {
         parameters: {
             query?: never;
             header?: never;
@@ -188,32 +53,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reset Password */
-        post: operations["reset_password_api_v1_auth_reset_password_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/change-password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
         /**
-         * Change Password
-         * @description Authenticated password change. Requires the current password.
+         * Set Case Moderation
+         * @description Set a case's moderation state: withhold it, or restore it.
          */
-        post: operations["change_password_api_v1_auth_change_password_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
+        patch: operations["set_case_moderation_api_v1_admin_cases__case_id__moderation_patch"];
         trace?: never;
     };
     "/api/v1/admin/detection-stats": {
@@ -236,20 +84,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/assist-stats": {
+    "/api/v1/admin/events/{event_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Assist Stats
-         * @description Geolocation assist operational counts, monthly spend, and recent runs (admin-only).
-         */
-        get: operations["assist_stats_api_v1_admin_assist_stats_get"];
+        get?: never;
         put?: never;
         post?: never;
+        /**
+         * Delete Event Admin
+         * @description Remove an event: soft by default, `?hard=true` for GDPR erasure.
+         *
+         *     `keep_sources=true` keeps the sources of a hard-deleted event that nothing else cites under
+         *     their owner; a soft delete ignores it.
+         */
+        delete: operations["delete_event_admin_api_v1_admin_events__event_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/events/{event_id}/moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set Event Moderation
+         * @description Set an event's moderation state directly, with no report behind it.
+         */
+        patch: operations["set_event_moderation_api_v1_admin_events__event_id__moderation_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/events/{event_id}/versions/{version_no}/redact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redact Event Version
+         * @description Blank one filed version of an event's history.
+         */
+        post: operations["redact_event_version_api_v1_admin_events__event_id__versions__version_no__redact_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -277,26 +168,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/invite-codes/{invite_code_id}/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Revoke Invite Code
-         * @description Retire a code while keeping its row. The list still shows it.
-         */
-        post: operations["revoke_invite_code_api_v1_admin_invite_codes__invite_code_id__revoke_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/invite-codes/{invite_code_id}": {
         parameters: {
             query?: never;
@@ -317,7 +188,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/approvals/{approval_id}": {
+    "/api/v1/admin/invite-codes/{invite_code_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Invite Code
+         * @description Retire a code while keeping its row. The list still shows it.
+         */
+        post: operations["revoke_invite_code_api_v1_admin_invite_codes__invite_code_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/maintenance/send-completion-digests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Maintenance Send Completion Digests
+         * @description Email every analyst holding unpublished drafts.
+         */
+        post: operations["maintenance_send_completion_digests_api_v1_admin_maintenance_send_completion_digests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Reports
+         * @description The moderation queue: open reports first, newest first within each group.
+         */
+        get: operations["list_reports_api_v1_admin_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/{report_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Report
+         * @description Close one report with a verdict, applying it to what the report names.
+         */
+        post: operations["resolve_report_api_v1_admin_reports__report_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sites/{site_id}/moderation": {
         parameters: {
             query?: never;
             header?: never;
@@ -327,14 +278,34 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Delete Approval
-         * @description Delete one approval and write it to the admin log.
-         */
-        delete: operations["delete_approval_api_v1_admin_approvals__approval_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Set Site Moderation
+         * @description Withhold a site from every read but an admin's, or restore it.
+         */
+        patch: operations["set_site_moderation_api_v1_admin_sites__site_id__moderation_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/sources/{source_id}/moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set Source Moderation
+         * @description Withhold a source and every version of it from every read but an admin's, or restore it.
+         */
+        patch: operations["set_source_moderation_api_v1_admin_sources__source_id__moderation_patch"];
         trace?: never;
     };
     "/api/v1/admin/users": {
@@ -381,26 +352,6 @@ export interface paths {
         patch: operations["update_user_admin_api_v1_admin_users__user_id__patch"];
         trace?: never;
     };
-    "/api/v1/admin/users/{user_id}/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Restore User Admin
-         * @description Undo a soft delete: the account and the events its soft delete hid come back.
-         */
-        post: operations["restore_user_admin_api_v1_admin_users__user_id__restore_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/users/{user_id}/draft-events": {
         parameters: {
             query?: never;
@@ -421,110 +372,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/events/{event_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete Event Admin
-         * @description Remove an event: soft by default, `?hard=true` for GDPR erasure.
-         *
-         *     `keep_sources=true` keeps the sources of a hard-deleted event that nothing else cites under
-         *     their owner; a soft delete ignores it.
-         */
-        delete: operations["delete_event_admin_api_v1_admin_events__event_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/cases/{case_id}/moderation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Set Case Moderation
-         * @description Set a case's moderation state: withhold it, or restore it.
-         */
-        patch: operations["set_case_moderation_api_v1_admin_cases__case_id__moderation_patch"];
-        trace?: never;
-    };
-    "/api/v1/admin/sites/{site_id}/moderation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Set Site Moderation
-         * @description Withhold a site from every read but an admin's, or restore it.
-         */
-        patch: operations["set_site_moderation_api_v1_admin_sites__site_id__moderation_patch"];
-        trace?: never;
-    };
-    "/api/v1/admin/sources/{source_id}/moderation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Set Source Moderation
-         * @description Withhold a source and every version of it from every read but an admin's, or restore it.
-         */
-        patch: operations["set_source_moderation_api_v1_admin_sources__source_id__moderation_patch"];
-        trace?: never;
-    };
-    "/api/v1/admin/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Reports
-         * @description The moderation queue: open reports first, newest first within each group.
-         */
-        get: operations["list_reports_api_v1_admin_reports_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/reports/{report_id}/resolve": {
+    "/api/v1/admin/users/{user_id}/restore": {
         parameters: {
             query?: never;
             header?: never;
@@ -534,70 +382,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Resolve Report
-         * @description Close one report with a verdict, applying it to what the report names.
+         * Restore User Admin
+         * @description Undo a soft delete: the account and the events its soft delete hid come back.
          */
-        post: operations["resolve_report_api_v1_admin_reports__report_id__resolve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/events/{event_id}/moderation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Set Event Moderation
-         * @description Set an event's moderation state directly, with no report behind it.
-         */
-        patch: operations["set_event_moderation_api_v1_admin_events__event_id__moderation_patch"];
-        trace?: never;
-    };
-    "/api/v1/admin/events/{event_id}/versions/{version_no}/redact": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Redact Event Version
-         * @description Blank one filed version of an event's history.
-         */
-        post: operations["redact_event_version_api_v1_admin_events__event_id__versions__version_no__redact_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/maintenance/send-completion-digests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Maintenance Send Completion Digests
-         * @description Email every analyst holding unpublished drafts.
-         */
-        post: operations["maintenance_send_completion_digests_api_v1_admin_maintenance_send_completion_digests_post"];
+        post: operations["restore_user_admin_api_v1_admin_users__user_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -672,26 +460,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/assist/runs/{run_id}/osa": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Assist Run Osa
-         * @description Download the persisted OSA 0.5.0 archive produced by a succeeded place run.
-         */
-        get: operations["download_assist_run_osa_api_v1_assist_runs__run_id__osa_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/assist/runs/{run_id}/draft": {
         parameters: {
             query?: never;
@@ -712,7 +480,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/osa": {
+    "/api/v1/assist/runs/{run_id}/osa": {
         parameters: {
             query?: never;
             header?: never;
@@ -720,10 +488,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export Events Osa
-         * @description Export matching events as an OSA 0.5.0 JSON document or ``.osa.zip`` package.
+         * Download Assist Run Osa
+         * @description Download the persisted OSA 0.5.0 archive produced by a succeeded place run.
          */
-        get: operations["export_events_osa_api_v1_events_osa_get"];
+        get: operations["download_assist_run_osa_api_v1_assist_runs__run_id__osa_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -732,67 +500,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/{event_id}/osa": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Export Event Osa
-         * @description Export one event as an OSA 0.5.0 JSON document or ``.osa.zip`` package.
-         */
-        get: operations["export_event_osa_api_v1_events__event_id__osa_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/osa": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Export Case Osa
-         * @description Export one case, its events, and its collected sources as OSA 0.5.0 JSON or ZIP.
-         */
-        get: operations["export_case_osa_api_v1_cases__case_id__osa_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sources/{source_id}/osa": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Export Source Osa
-         * @description Export one source as an OSA 0.5.0 JSON document or ``.osa.zip`` package.
-         */
-        get: operations["export_source_osa_api_v1_sources__source_id__osa_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/osa/import": {
+    "/api/v1/auth/change-password": {
         parameters: {
             query?: never;
             header?: never;
@@ -802,102 +510,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import Osa
-         * @description Import an OSA 0.5.0 JSON document or ``.osa.zip`` package into your account.
+         * Change Password
+         * @description Authenticated password change. Requires the current password.
          */
-        post: operations["import_osa_api_v1_osa_import_post"];
+        post: operations["change_password_api_v1_auth_change_password_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/points": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Points
-         * @description Return the map's events inside ``bbox`` as a compact array:
-         *     ``[[id, lat, lng, occurred_date, added_date, is_draft], ...]``.
-         */
-        get: operations["list_points_api_v1_events_points_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Events
-         * @description Event cards, newest or oldest added first, or newest event date first.
-         */
-        get: operations["list_events_api_v1_events_get"];
-        put?: never;
-        /**
-         * Create Event
-         * @description Direct geolocate: create an event born ``geolocated``.
-         */
-        post: operations["create_event_api_v1_events_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/drafts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Drafts
-         * @description The caller's ``draft`` events awaiting a publish, newest first.
-         */
-        get: operations["list_drafts_api_v1_events_drafts_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/possible-duplicates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Possible Duplicates
-         * @description Soft-warning probe returning events that might duplicate the one being submitted.
-         */
-        get: operations["list_possible_duplicates_api_v1_events_possible_duplicates_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/import-from-tweet": {
+    "/api/v1/auth/confirm-registration": {
         parameters: {
             query?: never;
             header?: never;
@@ -907,20 +530,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import From Tweet
-         * @description Import the caller's own X or Bluesky post as detections.
-         *
-         *     One detection per coordinate, owned by the caller; a repeat paste overwrites the open
-         *     detection. Own posts only: the author must be the handle linked to the caller.
+         * Confirm Registration
+         * @description Consume the confirmation token, create the user, sign them in.
          */
-        post: operations["import_from_tweet_api_v1_events_import_from_tweet_post"];
+        post: operations["confirm_registration_api_v1_auth_confirm_registration_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/import-archive/presign": {
+    "/api/v1/auth/forgot-password": {
         parameters: {
             query?: never;
             header?: never;
@@ -930,20 +550,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Presign Import Archive
-         * @description Mint a staging key + presigned upload for the caller's stripped zip.
-         *
-         *     No content validation: the worker re-runs the hardened allowlist. The key
-         *     embeds the caller's id, so only their own enqueue can consume it.
+         * Forgot Password
+         * @description Always 204, and at the same time on every branch.
          */
-        post: operations["presign_import_archive_api_v1_events_import_archive_presign_post"];
+        post: operations["forgot_password_api_v1_auth_forgot_password_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/import-archive": {
+    "/api/v1/auth/login": {
         parameters: {
             query?: never;
             header?: never;
@@ -952,37 +569,40 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Import Archive
-         * @description Enqueue the caller's staged X "Download your data" zip for the worker.
-         *
-         *     The upload is the consent: every row lands ``draft``, attributed to the
-         *     caller, and the export is not checked against the linked handle. The
-         *     request verifies the staged object (own key, present, under the size
-         *     guard) and returns the ``queued`` job; the worker extracts only allowlisted
-         *     entries and emails the outcome. Poll
-         *     ``GET /events/import-archive/{job_id}`` for counts.
-         */
-        post: operations["import_archive_api_v1_events_import_archive_post"];
+        /** Login */
+        post: operations["login_api_v1_auth_login_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/import-archive/{job_id}": {
+    "/api/v1/auth/logout": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get Import Job
-         * @description The caller's import job, polled until terminal. Someone else's job id
-         *     reads as 404, same as unknown.
-         */
-        get: operations["get_import_job_api_v1_events_import_archive__job_id__get"];
+        get?: never;
+        put?: never;
+        /** Logout */
+        post: operations["logout_api_v1_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Me */
+        get: operations["me_api_v1_auth_me_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -991,7 +611,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/{event_id}/geolocator-invites": {
+    "/api/v1/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register
+         * @description Stage a registration. No ``users`` row is created and no cookie is set.
+         */
+        post: operations["register_api_v1_auth_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/resend-confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resend Confirmation
+         * @description Re-mint + re-send the confirmation email for an outstanding pending row.
+         */
+        post: operations["resend_confirmation_api_v1_auth_resend_confirmation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset Password */
+        post: operations["reset_password_api_v1_auth_reset_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens": {
         parameters: {
             query?: never;
             header?: never;
@@ -999,24 +676,23 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Geolocator Invites
-         * @description Pending invitations to share this event's credit: all of them for the owner, your own
-         *     otherwise.
+         * List Api Tokens
+         * @description Your API tokens, newest first, without their secrets.
          */
-        get: operations["list_geolocator_invites_api_v1_events__event_id__geolocator_invites_get"];
+        get: operations["list_api_tokens_api_v1_auth_tokens_get"];
         put?: never;
         /**
-         * Invite Geolocator
-         * @description Invite an analyst to share this published event's credit (owner only).
+         * Create Api Token
+         * @description Mint a personal API token. The response is the only one that carries ``token``.
          */
-        post: operations["invite_geolocator_api_v1_events__event_id__geolocator_invites_post"];
+        post: operations["create_api_token_api_v1_auth_tokens_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/{event_id}/geolocator-invites/{username}": {
+    "/api/v1/auth/tokens/{token_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1027,328 +703,10 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Withdraw Geolocator Invite
-         * @description Withdraw a pending invitation (owner only).
+         * Revoke Api Token
+         * @description Revoke one of your API tokens; the next request that sends it gets a 401.
          */
-        delete: operations["withdraw_geolocator_invite_api_v1_events__event_id__geolocator_invites__username__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/geolocator-invites/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Accept Geolocator Invite
-         * @description Accept your invitation: you join this event's geolocators.
-         */
-        post: operations["accept_geolocator_invite_api_v1_events__event_id__geolocator_invites_accept_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/geolocator-invites/decline": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Decline Geolocator Invite
-         * @description Decline your invitation.
-         */
-        post: operations["decline_geolocator_invite_api_v1_events__event_id__geolocator_invites_decline_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/geolocators/{username}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Remove Geolocator
-         * @description Take a co-geolocator's credit off this event: the owner removes one, or you leave.
-         */
-        delete: operations["remove_geolocator_api_v1_events__event_id__geolocators__username__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/approvals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Approvals
-         * @description The approvals of the event: one version's, every version's, or one analyst's across
-         *     versions, and whether you may approve it.
-         */
-        get: operations["list_approvals_api_v1_events__event_id__approvals_get"];
-        put?: never;
-        /**
-         * Approve Event
-         * @description Approve the live version of a published geolocation you are not credited on.
-         */
-        post: operations["approve_event_api_v1_events__event_id__approvals_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/approval-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Approval Requests
-         * @description Open approval requests on this event: all of them for its geolocators, those addressed to
-         *     you otherwise.
-         */
-        get: operations["list_approval_requests_api_v1_events__event_id__approval_requests_get"];
-        put?: never;
-        /**
-         * Create Approval Request
-         * @description Ask an analyst to approve the live version of a published event you geolocated.
-         */
-        post: operations["create_approval_request_api_v1_events__event_id__approval_requests_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/approval-request-targets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Approval Request Targets
-         * @description Analysts you can ask to approve this event now (geolocators only).
-         */
-        get: operations["list_approval_request_targets_api_v1_events__event_id__approval_request_targets_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/approval-requests/{request_id}/decline": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Decline Approval Request
-         * @description Decline an approval request addressed to you.
-         */
-        post: operations["decline_approval_request_api_v1_events__event_id__approval_requests__request_id__decline_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/site-links": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Site Links
-         * @description The visible sites this event is linked to, oldest link first.
-         */
-        get: operations["list_site_links_api_v1_events__event_id__site_links_get"];
-        put?: never;
-        /**
-         * Link Site
-         * @description Link your published event to a site, or change the effect of its link (idempotent).
-         */
-        post: operations["link_site_api_v1_events__event_id__site_links_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/site-links/{site_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Unlink Site
-         * @description Remove your event's link to a site (owner only). Idempotent (204).
-         */
-        delete: operations["unlink_site_api_v1_events__event_id__site_links__site_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Event
-         * @description The detail read.
-         */
-        get: operations["get_event_api_v1_events__event_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/versions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Event Versions
-         * @description The event's superseded versions, newest first.
-         */
-        get: operations["list_event_versions_api_v1_events__event_id__versions_get"];
-        put?: never;
-        /**
-         * Save Event Version
-         * @description Publish a draft or correct a published event, filing a version.
-         */
-        post: operations["save_event_version_api_v1_events__event_id__versions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/versions/{version_no}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Event Version
-         * @description One superseded version of an event, by its number.
-         */
-        get: operations["get_event_version_api_v1_events__event_id__versions__version_no__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/cases": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Event Cases
-         * @description Your cases, each saying whether this event is already on it.
-         */
-        get: operations["list_event_cases_api_v1_events__event_id__cases_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/close-preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Close Preview
-         * @description Preview which sources closing this event can delete or must keep (owner-only).
-         */
-        get: operations["get_close_preview_api_v1_events__event_id__close_preview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/events/{event_id}/close": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Close Event
-         * @description Close an event: reject a detection or retract a geolocation (owner-only).
-         */
-        post: operations["close_event_api_v1_events__event_id__close_post"];
-        delete?: never;
+        delete: operations["revoke_api_token_api_v1_auth_tokens__token_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1490,6 +848,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/{case_id}/osa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Case Osa
+         * @description Export one case, its events, and its collected sources as OSA 0.5.0 JSON or ZIP.
+         */
+        get: operations["export_case_osa_api_v1_cases__case_id__osa_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conflicts": {
         parameters: {
             query?: never;
@@ -1530,6 +908,628 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Events
+         * @description Event cards, newest or oldest added first, or newest event date first.
+         */
+        get: operations["list_events_api_v1_events_get"];
+        put?: never;
+        /**
+         * Create Event
+         * @description Direct geolocate: create an event born ``geolocated``.
+         */
+        post: operations["create_event_api_v1_events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Drafts
+         * @description The caller's ``draft`` events awaiting a publish, newest first.
+         */
+        get: operations["list_drafts_api_v1_events_drafts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/import-archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Archive
+         * @description Enqueue the caller's staged X "Download your data" zip for the worker.
+         *
+         *     The upload is the consent: every row lands ``draft``, attributed to the
+         *     caller, and the export is not checked against the linked handle. The
+         *     request verifies the staged object (own key, present, under the size
+         *     guard) and returns the ``queued`` job; the worker extracts only allowlisted
+         *     entries and emails the outcome. Poll
+         *     ``GET /events/import-archive/{job_id}`` for counts.
+         */
+        post: operations["import_archive_api_v1_events_import_archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/import-archive/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Presign Import Archive
+         * @description Mint a staging key + presigned upload for the caller's stripped zip.
+         *
+         *     No content validation: the worker re-runs the hardened allowlist. The key
+         *     embeds the caller's id, so only their own enqueue can consume it.
+         */
+        post: operations["presign_import_archive_api_v1_events_import_archive_presign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/import-archive/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Import Job
+         * @description The caller's import job, polled until terminal. Someone else's job id
+         *     reads as 404, same as unknown.
+         */
+        get: operations["get_import_job_api_v1_events_import_archive__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/import-from-tweet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import From Tweet
+         * @description Import the caller's own X or Bluesky post as detections.
+         *
+         *     One detection per coordinate, owned by the caller; a repeat paste overwrites the open
+         *     detection. Own posts only: the author must be the handle linked to the caller.
+         */
+        post: operations["import_from_tweet_api_v1_events_import_from_tweet_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/osa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Events Osa
+         * @description Export matching events as an OSA 0.5.0 JSON document or ``.osa.zip`` package.
+         */
+        get: operations["export_events_osa_api_v1_events_osa_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Points
+         * @description Return the map's events inside ``bbox`` as a compact array:
+         *     ``[[id, lat, lng, occurred_date, added_date, is_draft], ...]``.
+         */
+        get: operations["list_points_api_v1_events_points_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/possible-duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Possible Duplicates
+         * @description Soft-warning probe returning events that might duplicate the one being submitted.
+         */
+        get: operations["list_possible_duplicates_api_v1_events_possible_duplicates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Event
+         * @description The detail read.
+         */
+        get: operations["get_event_api_v1_events__event_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/approval-request-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Approval Request Targets
+         * @description Analysts you can ask to approve this event now (geolocators only).
+         */
+        get: operations["list_approval_request_targets_api_v1_events__event_id__approval_request_targets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/approval-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Approval Requests
+         * @description Open approval requests on this event: all of them for its geolocators, those addressed to
+         *     you otherwise.
+         */
+        get: operations["list_approval_requests_api_v1_events__event_id__approval_requests_get"];
+        put?: never;
+        /**
+         * Create Approval Request
+         * @description Ask an analyst to approve the live version of a published event you geolocated.
+         */
+        post: operations["create_approval_request_api_v1_events__event_id__approval_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/approval-requests/{request_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Approval Request
+         * @description Decline an approval request addressed to you.
+         */
+        post: operations["decline_approval_request_api_v1_events__event_id__approval_requests__request_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Approvals
+         * @description The approvals of the event: one version's, every version's, or one analyst's across
+         *     versions, and whether you may approve it.
+         */
+        get: operations["list_approvals_api_v1_events__event_id__approvals_get"];
+        put?: never;
+        /**
+         * Approve Event
+         * @description Approve the live version of a published geolocation you are not credited on.
+         */
+        post: operations["approve_event_api_v1_events__event_id__approvals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Event Cases
+         * @description Your cases, each saying whether this event is already on it.
+         */
+        get: operations["list_event_cases_api_v1_events__event_id__cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Event
+         * @description Close an event: reject a detection or retract a geolocation (owner-only).
+         */
+        post: operations["close_event_api_v1_events__event_id__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/close-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Close Preview
+         * @description Preview which sources closing this event can delete or must keep (owner-only).
+         */
+        get: operations["get_close_preview_api_v1_events__event_id__close_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/geolocator-invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Geolocator Invites
+         * @description Pending invitations to share this event's credit: all of them for the owner, your own
+         *     otherwise.
+         */
+        get: operations["list_geolocator_invites_api_v1_events__event_id__geolocator_invites_get"];
+        put?: never;
+        /**
+         * Invite Geolocator
+         * @description Invite an analyst to share this published event's credit (owner only).
+         */
+        post: operations["invite_geolocator_api_v1_events__event_id__geolocator_invites_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/geolocator-invites/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Geolocator Invite
+         * @description Accept your invitation: you join this event's geolocators.
+         */
+        post: operations["accept_geolocator_invite_api_v1_events__event_id__geolocator_invites_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/geolocator-invites/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Geolocator Invite
+         * @description Decline your invitation.
+         */
+        post: operations["decline_geolocator_invite_api_v1_events__event_id__geolocator_invites_decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/geolocator-invites/{username}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw Geolocator Invite
+         * @description Withdraw a pending invitation (owner only).
+         */
+        delete: operations["withdraw_geolocator_invite_api_v1_events__event_id__geolocator_invites__username__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/geolocators/{username}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Geolocator
+         * @description Take a co-geolocator's credit off this event: the owner removes one, or you leave.
+         */
+        delete: operations["remove_geolocator_api_v1_events__event_id__geolocators__username__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/osa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Event Osa
+         * @description Export one event as an OSA 0.5.0 JSON document or ``.osa.zip`` package.
+         */
+        get: operations["export_event_osa_api_v1_events__event_id__osa_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/site-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Site Links
+         * @description The visible sites this event is linked to, oldest link first.
+         */
+        get: operations["list_site_links_api_v1_events__event_id__site_links_get"];
+        put?: never;
+        /**
+         * Link Site
+         * @description Link your published event to a site, or change the effect of its link (idempotent).
+         */
+        post: operations["link_site_api_v1_events__event_id__site_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/site-links/{site_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unlink Site
+         * @description Remove your event's link to a site (owner only). Idempotent (204).
+         */
+        delete: operations["unlink_site_api_v1_events__event_id__site_links__site_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Event Versions
+         * @description The event's superseded versions, newest first.
+         */
+        get: operations["list_event_versions_api_v1_events__event_id__versions_get"];
+        put?: never;
+        /**
+         * Save Event Version
+         * @description Publish a draft or correct a published event, filing a version.
+         */
+        post: operations["save_event_version_api_v1_events__event_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/versions/{version_no}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Event Version
+         * @description One superseded version of an event, by its number.
+         */
+        get: operations["get_event_version_api_v1_events__event_id__versions__version_no__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feed
+         * @description Published geolocations and machine detections, newest first.
+         */
+        get: operations["get_feed_api_v1_feed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feed/dates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feed Dates
+         * @description The rows ``GET /feed`` walks for the request, counted per day on each date axis.
+         */
+        get: operations["get_feed_dates_api_v1_feed_dates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -1542,26 +1542,6 @@ export interface paths {
          * @description Your notifications, newest first, capped at 100 per page (``Link: rel="next"`` cursor).
          */
         get: operations["list_notifications_api_v1_notifications_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/notifications/unread-count": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Unread Count
-         * @description How many visible notifications you have not been shown yet.
-         */
-        get: operations["get_unread_count_api_v1_notifications_unread_count_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1590,21 +1570,21 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/notifications/{notification_id}": {
+    "/api/v1/notifications/unread-count": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Unread Count
+         * @description How many visible notifications you have not been shown yet.
+         */
+        get: operations["get_unread_count_api_v1_notifications_unread_count_get"];
         put?: never;
         post?: never;
-        /**
-         * Delete Notification
-         * @description Delete one of your notifications. 404 when it is not yours.
-         */
-        delete: operations["delete_notification_api_v1_notifications__notification_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1628,6 +1608,46 @@ export interface paths {
          * @description Turn off one kind of notification email, named by a signed token.
          */
         post: operations["unsubscribe_email_api_v1_notifications_unsubscribe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/{notification_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Notification
+         * @description Delete one of your notifications. 404 when it is not yours.
+         */
+        delete: operations["delete_notification_api_v1_notifications__notification_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/osa/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Osa
+         * @description Import an OSA 0.5.0 JSON document or ``.osa.zip`` package into your account.
+         */
+        post: operations["import_osa_api_v1_osa_import_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1674,7 +1694,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/search/sections": {
+    "/api/v1/search/authors": {
         parameters: {
             query?: never;
             header?: never;
@@ -1682,10 +1702,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Search Sections
-         * @description The top hits of each type, one section per type with a hit.
+         * Suggest Authors
+         * @description Usernames for the author-filter typeahead.
          */
-        get: operations["search_sections_api_v1_search_sections_get"];
+        get: operations["suggest_authors_api_v1_search_authors_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1714,7 +1734,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/search/authors": {
+    "/api/v1/search/sections": {
         parameters: {
             query?: never;
             header?: never;
@@ -1722,10 +1742,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Suggest Authors
-         * @description Usernames for the author-filter typeahead.
+         * Search Sections
+         * @description The top hits of each type, one section per type with a hit.
          */
-        get: operations["suggest_authors_api_v1_search_authors_get"];
+        get: operations["search_sections_api_v1_search_sections_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1819,6 +1839,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sites/{site_id}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * File Site Source
+         * @description File a dated satellite source on a site, filing a version.
+         */
+        post: operations["file_site_source_api_v1_sites__site_id__sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/{site_id}/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Site Source
+         * @description Remove a source you filed from the site, filing a version.
+         */
+        delete: operations["remove_site_source_api_v1_sites__site_id__sources__source_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sites/{site_id}/versions": {
         parameters: {
             query?: never;
@@ -1864,47 +1924,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/sites/{site_id}/sources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * File Site Source
-         * @description File a dated satellite source on a site, filing a version.
-         */
-        post: operations["file_site_source_api_v1_sites__site_id__sources_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sites/{site_id}/sources/{source_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Remove Site Source
-         * @description Remove a source you filed from the site, filing a version.
-         */
-        delete: operations["remove_site_source_api_v1_sites__site_id__sources__source_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/feed": {
+    "/api/v1/sources": {
         parameters: {
             query?: never;
             header?: never;
@@ -1912,32 +1932,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Feed
-         * @description Published geolocations and machine detections, newest first.
+         * List Sources
+         * @description List publicly visible non-site sources or the signed-in caller's own sources.
          */
-        get: operations["get_feed_api_v1_feed_get"];
+        get: operations["list_sources_api_v1_sources_get"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/feed/dates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
         /**
-         * Get Feed Dates
-         * @description The rows ``GET /feed`` walks for the request, counted per day on each date axis.
+         * Create Source
+         * @description Publish a new source.
          */
-        get: operations["get_feed_dates_api_v1_feed_dates_get"];
-        put?: never;
-        post?: never;
+        post: operations["create_source_api_v1_sources_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1978,30 +1982,6 @@ export interface paths {
          * @description Non-blocking probe for public sources matching URLs or a media hash.
          */
         post: operations["probe_sources_api_v1_sources_probe_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Sources
-         * @description List publicly visible non-site sources or the signed-in caller's own sources.
-         */
-        get: operations["list_sources_api_v1_sources_get"];
-        put?: never;
-        /**
-         * Create Source
-         * @description Publish a new source.
-         */
-        post: operations["create_source_api_v1_sources_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2050,6 +2030,26 @@ export interface paths {
          * @description Duplicate another analyst's source to your sources, as the version you read.
          */
         post: operations["duplicate_source_api_v1_sources__source_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/osa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Source Osa
+         * @description Export one source as an OSA 0.5.0 JSON document or ``.osa.zip`` package.
+         */
+        get: operations["export_source_osa_api_v1_sources__source_id__osa_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2208,30 +2208,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/me/preferences": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get My Preferences
-         * @description Your display and notification preferences, each beside its default.
-         */
-        get: operations["get_my_preferences_api_v1_users_me_preferences_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Update My Preferences
-         * @description Change some of your preferences; omitted fields keep their value.
-         */
-        patch: operations["update_my_preferences_api_v1_users_me_preferences_patch"];
-        trace?: never;
-    };
     "/api/v1/users/me/invite-codes": {
         parameters: {
             query?: never;
@@ -2276,6 +2252,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My Preferences
+         * @description Your display and notification preferences, each beside its default.
+         */
+        get: operations["get_my_preferences_api_v1_users_me_preferences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update My Preferences
+         * @description Change some of your preferences; omitted fields keep their value.
+         */
+        patch: operations["update_my_preferences_api_v1_users_me_preferences_patch"];
+        trace?: never;
+    };
     "/api/v1/users/{username}": {
         parameters: {
             query?: never;
@@ -2285,26 +2285,6 @@ export interface paths {
         };
         /** Get User Profile */
         get: operations["get_user_profile_api_v1_users__username__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users/{username}/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get User Stats
-         * @description Aggregated shape-of-work stats for a public profile.
-         */
-        get: operations["get_user_stats_api_v1_users__username__stats_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2333,21 +2313,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/{username}/sources": {
+    "/api/v1/users/{username}/follow": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get User Sources
-         * @description One analyst's non-site sources, newest first (``Link: rel="next"`` cursor).
-         */
-        get: operations["get_user_sources_api_v1_users__username__sources_get"];
+        get?: never;
         put?: never;
-        post?: never;
-        delete?: never;
+        /**
+         * Follow User
+         * @description Follow another analyst.
+         */
+        post: operations["follow_user_api_v1_users__username__follow_post"];
+        /**
+         * Unfollow User
+         * @description Unfollow an analyst.
+         */
+        delete: operations["unfollow_user_api_v1_users__username__follow_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2393,25 +2377,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/{username}/follow": {
+    "/api/v1/users/{username}/sources": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get User Sources
+         * @description One analyst's non-site sources, newest first (``Link: rel="next"`` cursor).
+         */
+        get: operations["get_user_sources_api_v1_users__username__sources_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{username}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         /**
-         * Follow User
-         * @description Follow another analyst.
+         * Get User Stats
+         * @description Aggregated shape-of-work stats for a public profile.
          */
-        post: operations["follow_user_api_v1_users__username__follow_post"];
-        /**
-         * Unfollow User
-         * @description Unfollow an analyst.
-         */
-        delete: operations["unfollow_user_api_v1_users__username__follow_delete"];
+        get: operations["get_user_stats_api_v1_users__username__stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2470,16 +2470,27 @@ export interface components {
          * @description One month of the activity grid: ``period`` is ``YYYY-MM``.
          */
         ActivityBucket: {
-            /** Period */
-            period: string;
             /** Count */
             count: number;
+            /** Period */
+            period: string;
         };
         /**
          * AdminAssistRunSummaryRead
          * @description One recent geolocation assist run in the admin monitoring panel (includes spend).
          */
         AdminAssistRunSummaryRead: {
+            /** Author Username */
+            author_username: string;
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration S */
+            duration_s?: number | null;
             /**
              * Id
              * Format: uuid
@@ -2490,76 +2501,65 @@ export interface components {
              * @enum {string}
              */
             mode: "geolocate" | "prove";
+            /** Outcome */
+            outcome?: ("place" | "area" | "none") | null;
+            /** Published Event Id */
+            published_event_id?: string | null;
             /**
              * Status
              * @enum {string}
              */
             status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-            /** Outcome */
-            outcome?: ("place" | "area" | "none") | null;
             /** Title */
             title?: string | null;
-            /** Author Username */
-            author_username: string;
-            /** Cost Usd */
-            cost_usd?: number | null;
-            /** Duration S */
-            duration_s?: number | null;
-            /** Published Event Id */
-            published_event_id?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
         };
         /**
          * AdminAssistStatsRead
          * @description Operational telemetry and spend monitoring for geolocation assist (admin-only).
          */
         AdminAssistStatsRead: {
-            /** Enabled */
-            enabled: boolean;
+            /** Active Runs */
+            active_runs: number;
             /** Allowed Usernames */
             allowed_usernames: string[];
+            /** Budget Exhausted */
+            budget_exhausted: boolean;
             /** Daily Geolocate Limit */
             daily_geolocate_limit: number;
             /** Daily Prove Limit */
             daily_prove_limit: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Month Area Runs */
+            month_area_runs: number;
+            /** Month Avg Cost Usd */
+            month_avg_cost_usd?: number | null;
+            /** Month Cancelled Runs */
+            month_cancelled_runs: number;
+            /** Month Failed Runs */
+            month_failed_runs: number;
+            /** Month Geolocate Runs */
+            month_geolocate_runs: number;
+            /** Month None Runs */
+            month_none_runs: number;
+            /** Month Place Runs */
+            month_place_runs: number;
+            /** Month Prove Runs */
+            month_prove_runs: number;
+            /** Month Spend Usd */
+            month_spend_usd: number;
+            /** Month Total Runs */
+            month_total_runs: number;
             /** Monthly Budget Usd */
             monthly_budget_usd: number;
-            /** Budget Exhausted */
-            budget_exhausted: boolean;
-            /** Active Runs */
-            active_runs: number;
+            /** Recent Runs */
+            recent_runs: components["schemas"]["AdminAssistRunSummaryRead"][];
             /** Today Geolocate Runs */
             today_geolocate_runs: number;
             /** Today Prove Runs */
             today_prove_runs: number;
             /** Today Spend Usd */
             today_spend_usd: number;
-            /** Month Total Runs */
-            month_total_runs: number;
-            /** Month Geolocate Runs */
-            month_geolocate_runs: number;
-            /** Month Prove Runs */
-            month_prove_runs: number;
-            /** Month Place Runs */
-            month_place_runs: number;
-            /** Month Area Runs */
-            month_area_runs: number;
-            /** Month None Runs */
-            month_none_runs: number;
-            /** Month Failed Runs */
-            month_failed_runs: number;
-            /** Month Cancelled Runs */
-            month_cancelled_runs: number;
-            /** Month Spend Usd */
-            month_spend_usd: number;
-            /** Month Avg Cost Usd */
-            month_avg_cost_usd?: number | null;
-            /** Recent Runs */
-            recent_runs: components["schemas"]["AdminAssistRunSummaryRead"][];
         };
         /**
          * AdminCaseHideResponse
@@ -2574,10 +2574,10 @@ export interface components {
              * Format: uuid
              */
             case_id: string;
-            /** Title */
-            title: string;
             /** Hidden At */
             hidden_at: string | null;
+            /** Title */
+            title: string;
         };
         /**
          * AdminDetectionStatsRead
@@ -2603,47 +2603,47 @@ export interface components {
          *     so a poor extraction run shows before an analyst opens the queue.
          */
         AdminDetectionStatsRead: {
-            /** Machine Total */
-            machine_total: number;
             /** Machine Rejected */
             machine_rejected: number;
-            /** Reject Rate */
-            reject_rate: number;
+            /** Machine Total */
+            machine_total: number;
             /** Pending */
             pending: number;
-            /** Pending Missing Source Media */
-            pending_missing_source_media: number;
             /** Pending Missing Proof Image */
             pending_missing_proof_image: number;
+            /** Pending Missing Source Media */
+            pending_missing_source_media: number;
             /** Pending Missing Source Url */
             pending_missing_source_url: number;
+            /** Reject Rate */
+            reject_rate: number;
         };
         /** AdminEventDeleteResponse */
         AdminEventDeleteResponse: {
+            /** Deleted At */
+            deleted_at?: string | null;
             /**
              * Event Id
              * Format: uuid
              */
             event_id: string;
-            /** Title */
-            title: string;
-            /**
-             * Mode
-             * @enum {string}
-             */
-            mode: "soft" | "hard";
-            /** Deleted At */
-            deleted_at?: string | null;
             /**
              * Media Count
              * @default 0
              */
             media_count: number;
             /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "soft" | "hard";
+            /**
              * Sources
              * @default []
              */
             sources: components["schemas"]["AdminEventDeleteSourceRead"][];
+            /** Title */
+            title: string;
         };
         /**
          * AdminEventDeleteSourceRead
@@ -2651,17 +2651,17 @@ export interface components {
          */
         AdminEventDeleteSourceRead: {
             /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "deleted" | "kept_in_owner_sources" | "cited_by_event" | "cited_by_case";
+            /**
              * Source Id
              * Format: uuid
              */
             source_id: string;
             /** Title */
             title: string;
-            /**
-             * Outcome
-             * @enum {string}
-             */
-            outcome: "deleted" | "kept_in_owner_sources" | "cited_by_event" | "cited_by_case";
         };
         /**
          * AdminEventModerationRead
@@ -2671,6 +2671,8 @@ export interface components {
          *     detail read's eager loads. ``hidden_at`` says when the takedown landed.
          */
         AdminEventModerationRead: {
+            /** Hidden At */
+            hidden_at: string | null;
             /**
              * Id
              * Format: uuid
@@ -2678,8 +2680,6 @@ export interface components {
             id: string;
             /** Is Graphic */
             is_graphic: boolean;
-            /** Hidden At */
-            hidden_at: string | null;
         };
         /**
          * AdminEventModerationUpdate
@@ -2690,10 +2690,10 @@ export interface components {
          *     the event. ``None`` leaves that axis as is.
          */
         AdminEventModerationUpdate: {
-            /** Is Graphic */
-            is_graphic?: boolean | null;
             /** Hidden */
             hidden?: boolean | null;
+            /** Is Graphic */
+            is_graphic?: boolean | null;
         };
         /**
          * AdminInviteCodeCreate
@@ -2705,14 +2705,14 @@ export interface components {
          *     `PATCH /admin/users/{id}`).
          */
         AdminInviteCodeCreate: {
+            /** Bluesky Did */
+            bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
             /** Expires In Days */
             expires_in_days?: number | null;
             /** X Handle */
             x_handle?: string | null;
-            /** Bluesky Handle */
-            bluesky_handle?: string | null;
-            /** Bluesky Did */
-            bluesky_did?: string | null;
         };
         /**
          * AdminInviteCodeRead
@@ -2722,39 +2722,39 @@ export interface components {
          *     stops showing active the moment ``expires_at`` passes.
          */
         AdminInviteCodeRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
+            /** Bluesky Did */
+            bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
+            /** Can Delete */
+            can_delete: boolean;
+            /** Can Revoke */
+            can_revoke: boolean;
             /** Code */
             code: string;
-            /** Expires At */
-            expires_at: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Expires At */
+            expires_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            redeemer: components["schemas"]["AdminInviteRedeemerRead"] | null;
+            sponsor: components["schemas"]["AuthorRef"] | null;
             /**
              * Status
              * @enum {string}
              */
             status: "active" | "exhausted" | "revoked" | "expired";
-            /** X Handle */
-            x_handle: string | null;
-            /** Bluesky Handle */
-            bluesky_handle?: string | null;
-            /** Bluesky Did */
-            bluesky_did?: string | null;
-            sponsor: components["schemas"]["AuthorRef"] | null;
-            redeemer: components["schemas"]["AdminInviteRedeemerRead"] | null;
             /** Used At */
             used_at: string | null;
-            /** Can Revoke */
-            can_revoke: boolean;
-            /** Can Delete */
-            can_delete: boolean;
+            /** X Handle */
+            x_handle: string | null;
         };
         /**
          * AdminInviteRedeemerRead
@@ -2764,6 +2764,28 @@ export interface components {
          *     per row. Same acting fields as `AdminUserRead` plus counters.
          */
         AdminInviteRedeemerRead: {
+            /** Archives Imported */
+            archives_imported: number;
+            /** Bluesky Did */
+            bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
+            /** Bot Detection Count */
+            bot_detection_count: number;
+            /** Deleted At */
+            deleted_at: string | null;
+            /** Draft Count */
+            draft_count: number;
+            /** Email */
+            email: string;
+            /** Geolocated Count */
+            geolocated_count: number;
+            /** Is Admin */
+            is_admin: boolean;
+            /** Is Invite Minting Enabled */
+            is_invite_minting_enabled: boolean;
+            /** Last Seen At */
+            last_seen_at: string | null;
             /**
              * User Id
              * Format: uuid
@@ -2771,30 +2793,8 @@ export interface components {
             user_id: string;
             /** Username */
             username: string;
-            /** Email */
-            email: string;
-            /** Is Admin */
-            is_admin: boolean;
             /** X Handle */
             x_handle: string | null;
-            /** Bluesky Handle */
-            bluesky_handle?: string | null;
-            /** Bluesky Did */
-            bluesky_did?: string | null;
-            /** Is Invite Minting Enabled */
-            is_invite_minting_enabled: boolean;
-            /** Archives Imported */
-            archives_imported: number;
-            /** Bot Detection Count */
-            bot_detection_count: number;
-            /** Draft Count */
-            draft_count: number;
-            /** Geolocated Count */
-            geolocated_count: number;
-            /** Last Seen At */
-            last_seen_at: string | null;
-            /** Deleted At */
-            deleted_at: string | null;
         };
         /**
          * AdminMaintenanceResponse
@@ -2803,10 +2803,10 @@ export interface components {
         AdminMaintenanceResponse: {
             /** Analysts Notified */
             analysts_notified: number;
-            /** Drafts Pending */
-            drafts_pending: number;
             /** Digest Send Failures */
             digest_send_failures: number;
+            /** Drafts Pending */
+            drafts_pending: number;
         };
         /**
          * AdminPurgeDraftsResponse
@@ -2815,13 +2815,6 @@ export interface components {
          *     + S3 media); the account is untouched.
          */
         AdminPurgeDraftsResponse: {
-            /**
-             * User Id
-             * Format: uuid
-             */
-            user_id: string;
-            /** Username */
-            username: string;
             /**
              * Deleted Events
              * @default 0
@@ -2832,6 +2825,13 @@ export interface components {
              * @default 0
              */
             media_count: number;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Username */
+            username: string;
         };
         /**
          * AdminSiteModerationRead
@@ -2839,15 +2839,15 @@ export interface components {
          *     (``None`` once restored).
          */
         AdminSiteModerationRead: {
+            /** Hidden At */
+            hidden_at: string | null;
+            /** Name */
+            name: string;
             /**
              * Site Id
              * Format: uuid
              */
             site_id: string;
-            /** Name */
-            name: string;
-            /** Hidden At */
-            hidden_at: string | null;
         };
         /**
          * AdminSourceModerationRead
@@ -2855,6 +2855,8 @@ export interface components {
          *     version of it now carry (``None`` once restored).
          */
         AdminSourceModerationRead: {
+            /** Hidden At */
+            hidden_at: string | null;
             /**
              * Source Id
              * Format: uuid
@@ -2862,8 +2864,6 @@ export interface components {
             source_id: string;
             /** Title */
             title: string;
-            /** Hidden At */
-            hidden_at: string | null;
         };
         /**
          * AdminTakedownUpdate
@@ -2881,34 +2881,34 @@ export interface components {
          */
         AdminUserDeleteResponse: {
             /**
-             * User Id
-             * Format: uuid
+             * Cascaded Events
+             * @default 0
              */
-            user_id: string;
-            /** Username */
-            username: string;
+            cascaded_events: number;
+            /** Deleted At */
+            deleted_at?: string | null;
+            /**
+             * Media Count
+             * @default 0
+             */
+            media_count: number;
             /**
              * Mode
              * @enum {string}
              */
             mode: "soft" | "hard";
-            /** Deleted At */
-            deleted_at?: string | null;
-            /**
-             * Cascaded Events
-             * @default 0
-             */
-            cascaded_events: number;
             /**
              * Transferred Events
              * @default 0
              */
             transferred_events: number;
             /**
-             * Media Count
-             * @default 0
+             * User Id
+             * Format: uuid
              */
-            media_count: number;
+            user_id: string;
+            /** Username */
+            username: string;
         };
         /**
          * AdminUserRead
@@ -2916,34 +2916,36 @@ export interface components {
          *     `x_handle` plus `email`, which `UserProfile` omits.
          */
         AdminUserRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Username */
-            username: string;
-            /** Email */
-            email: string;
-            /** Is Admin */
-            is_admin: boolean;
-            /** X Handle */
-            x_handle: string | null;
-            /** Bluesky Handle */
-            bluesky_handle?: string | null;
             /** Bluesky Did */
             bluesky_did?: string | null;
-            /** Is Invite Minting Enabled */
-            is_invite_minting_enabled: boolean;
-            sponsor: components["schemas"]["AuthorRef"] | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Email */
+            email: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Admin */
+            is_admin: boolean;
+            /** Is Invite Minting Enabled */
+            is_invite_minting_enabled: boolean;
+            sponsor: components["schemas"]["AuthorRef"] | null;
+            /** Username */
+            username: string;
+            /** X Handle */
+            x_handle: string | null;
         };
         /** AdminUserRestoreResponse */
         AdminUserRestoreResponse: {
+            /** Restored Events */
+            restored_events: number;
             /**
              * User Id
              * Format: uuid
@@ -2951,8 +2953,6 @@ export interface components {
             user_id: string;
             /** Username */
             username: string;
-            /** Restored Events */
-            restored_events: number;
         };
         /**
          * AdminUserUpdate
@@ -2961,14 +2961,14 @@ export interface components {
          *     Setting ``x_handle`` or ``bluesky_handle`` to ``None`` clears the link.
          */
         AdminUserUpdate: {
-            /** X Handle */
-            x_handle?: string | null;
-            /** Bluesky Handle */
-            bluesky_handle?: string | null;
             /** Bluesky Did */
             bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
             /** Invite Minting */
             invite_minting?: boolean | null;
+            /** X Handle */
+            x_handle?: string | null;
         };
         /** ApiTokenCreate */
         ApiTokenCreate: {
@@ -2981,21 +2981,21 @@ export interface components {
          */
         ApiTokenCreated: {
             /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /** Prefix */
-            prefix: string;
-            /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Last Used At */
             last_used_at: string | null;
+            /** Name */
+            name: string;
+            /** Prefix */
+            prefix: string;
             /** Token */
             token: string;
         };
@@ -3007,21 +3007,21 @@ export interface components {
         /** ApiTokenRead */
         ApiTokenRead: {
             /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /** Prefix */
-            prefix: string;
-            /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Last Used At */
             last_used_at: string | null;
+            /** Name */
+            name: string;
+            /** Prefix */
+            prefix: string;
         };
         /**
          * ApprovalCreate
@@ -3057,20 +3057,20 @@ export interface components {
          */
         ApprovalRead: {
             /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Version No */
-            version_no: number;
-            reviewer: components["schemas"]["AuthorRef"];
-            /**
              * Created At
              * Format: date-time
              */
             created_at: string;
             /** Current */
             current: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            reviewer: components["schemas"]["AuthorRef"];
+            /** Version No */
+            version_no: number;
         };
         /**
          * ApprovalRequestCreate
@@ -3088,31 +3088,31 @@ export interface components {
          */
         ApprovalRequestRead: {
             /**
-             * Id
-             * Format: uuid
+             * Created At
+             * Format: date-time
              */
-            id: string;
+            created_at: string;
             /**
              * Event Id
              * Format: uuid
              */
             event_id: string;
-            /** Version No */
-            version_no: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             requester: components["schemas"]["AuthorRef"];
-            target: components["schemas"]["AuthorRef"];
+            /** Resolved At */
+            resolved_at: string | null;
             /**
              * Status
              * @enum {string}
              */
             status: "open" | "approved" | "declined" | "withdrawn";
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Resolved At */
-            resolved_at: string | null;
+            target: components["schemas"]["AuthorRef"];
+            /** Version No */
+            version_no: number;
         };
         /**
          * ApprovalRequestTargetList
@@ -3131,10 +3131,10 @@ export interface components {
          *     (the worker stamps the exact ``detection_count``).
          */
         ArchiveImportEnqueue: {
-            /** Upload Key */
-            upload_key: string;
             /** Estimated Post Count */
             estimated_post_count?: number | null;
+            /** Upload Key */
+            upload_key: string;
         };
         /**
          * ArchiveImportJobRead
@@ -3148,61 +3148,61 @@ export interface components {
          *     mid-persist and was rolled back (the others still land).
          */
         ArchiveImportJobRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "queued" | "running" | "done" | "failed";
-            /** Estimated Post Count */
-            estimated_post_count: number | null;
-            /** Processed Detection Count */
-            processed_detection_count: number;
-            /** Detection Count */
-            detection_count: number | null;
             /** Created */
             created: number;
-            /** Updated */
-            updated: number;
-            /** Skipped */
-            skipped: number;
-            /** Failed */
-            failed: number;
-            /** Error */
-            error: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Detection Count */
+            detection_count: number | null;
+            /** Error */
+            error: string | null;
+            /** Estimated Post Count */
+            estimated_post_count: number | null;
+            /** Failed */
+            failed: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Processed Detection Count */
+            processed_detection_count: number;
+            /** Skipped */
+            skipped: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+            /** Updated */
+            updated: number;
         };
         /**
          * ArchiveImportPresignRead
          * @description Response of ``POST /events/import-archive/presign``.
          */
         ArchiveImportPresignRead: {
+            upload: components["schemas"]["PresignedUploadRead"];
             /** Upload Key */
             upload_key: string;
-            upload: components["schemas"]["PresignedUploadRead"];
         };
         /**
          * ArchivedLinkRead
          * @description One link's archived copy.
          */
         ArchivedLinkRead: {
-            /** Url */
-            url: string;
+            /** Archived At */
+            archived_at: string | null;
             /**
              * Provider
              * @enum {string}
              */
             provider: "wayback" | "archive_today" | "ghostarchive" | "other";
-            /** Archived At */
-            archived_at: string | null;
+            /** Url */
+            url: string;
         };
         /** AssistAreaRead */
         AssistAreaRead: {
@@ -3215,12 +3215,12 @@ export interface components {
         };
         /** AssistCandidateRead */
         AssistCandidateRead: {
+            /** Label */
+            label?: string | null;
             /** Lat */
             lat: number;
             /** Lng */
             lng: number;
-            /** Label */
-            label?: string | null;
         };
         /** AssistCircleArea */
         AssistCircleArea: {
@@ -3254,68 +3254,68 @@ export interface components {
         };
         /** AssistLocationRead */
         AssistLocationRead: {
+            /** Confidence */
+            confidence?: string | null;
             /** Lat */
             lat: number;
             /** Lng */
             lng: number;
             /** Radius M */
             radius_m?: number | null;
-            /** Confidence */
-            confidence?: string | null;
         };
         /** AssistMetricsRead */
         AssistMetricsRead: {
-            /** Engine Version */
-            engine_version?: string | null;
-            /** Imagery Layers */
-            imagery_layers?: string[];
-            /** Tool Calls */
-            tool_calls?: number | null;
-            /** Landmarks Matched */
-            landmarks_matched?: number | null;
             /** Accuracy M */
             accuracy_m?: number | null;
             /** Camera Heading Deg */
             camera_heading_deg?: number | null;
+            /** Engine Version */
+            engine_version?: string | null;
+            /** Imagery Layers */
+            imagery_layers?: string[];
+            /** Landmarks Matched */
+            landmarks_matched?: number | null;
+            /** Tool Calls */
+            tool_calls?: number | null;
         };
         /** AssistPointRead */
         AssistPointRead: {
+            /** Confidence */
+            confidence?: string | null;
+            /** Label */
+            label?: string | null;
             /** Lat */
             lat: number;
             /** Lng */
             lng: number;
-            /** Label */
-            label?: string | null;
-            /** Confidence */
-            confidence?: string | null;
         };
         /** AssistPolygonArea */
         AssistPolygonArea: {
+            /** Coordinates */
+            coordinates: number[][][];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             kind: "polygon";
-            /** Coordinates */
-            coordinates: number[][][];
         };
         /** AssistQuotaRead */
         AssistQuotaRead: {
-            /** Geolocate Used */
-            geolocate_used: number;
-            /** Geolocate Limit */
-            geolocate_limit: number;
-            /** Prove Used */
-            prove_used: number;
-            /** Prove Limit */
-            prove_limit: number;
-            /** Has Active Run */
-            has_active_run: boolean;
             /**
              * Budget Exhausted
              * @default false
              */
             budget_exhausted: boolean;
+            /** Geolocate Limit */
+            geolocate_limit: number;
+            /** Geolocate Used */
+            geolocate_used: number;
+            /** Has Active Run */
+            has_active_run: boolean;
+            /** Prove Limit */
+            prove_limit: number;
+            /** Prove Used */
+            prove_used: number;
             /**
              * Resets At
              * Format: date-time
@@ -3324,27 +3324,92 @@ export interface components {
         };
         /** AssistResultSummary */
         AssistResultSummary: {
-            location?: components["schemas"]["AssistLocationRead"] | null;
+            area?: components["schemas"]["AssistAreaRead"] | null;
             camera?: components["schemas"]["AssistPointRead"] | null;
+            /** Candidates */
+            candidates?: components["schemas"]["AssistCandidateRead"][];
             /** Landmarks */
             landmarks?: components["schemas"]["AssistPointRead"][];
+            location?: components["schemas"]["AssistLocationRead"] | null;
             /** Proof Text */
             proof_text?: string | null;
             /** Text */
             text?: string | null;
-            area?: components["schemas"]["AssistAreaRead"] | null;
-            /** Candidates */
-            candidates?: components["schemas"]["AssistCandidateRead"][];
         };
         /** AssistRunAuthorRead */
         AssistRunAuthorRead: {
-            /** Username */
-            username: string;
             /** Avatar Url */
             avatar_url?: string | null;
+            /** Username */
+            username: string;
+        };
+        /** AssistRunCreate */
+        AssistRunCreate: {
+            /**
+             * Context
+             * @default null
+             */
+            context: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "geolocate" | "prove";
+            /**
+             * Retry From Run Id
+             * @default null
+             */
+            retry_from_run_id: string | null;
+            /**
+             * Search Area
+             * @default null
+             */
+            search_area: (components["schemas"]["AssistCircleArea"] | components["schemas"]["AssistPolygonArea"]) | null;
+            /**
+             * Source Id
+             * @default null
+             */
+            source_id: string | null;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "link" | "upload" | "osa" | "source";
+            /**
+             * Source Posted At
+             * @default null
+             */
+            source_posted_at: string | null;
+            /**
+             * Source Url
+             * @default null
+             */
+            source_url: string | null;
+            /** @default null */
+            target: components["schemas"]["AssistTarget"] | null;
+            /**
+             * Title
+             * @default null
+             */
+            title: string | null;
+            /**
+             * Upload Id
+             * @default null
+             */
+            upload_id: string | null;
         };
         /** AssistRunListItem */
         AssistRunListItem: {
+            author: components["schemas"]["AssistRunAuthorRead"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration S */
+            duration_s?: number | null;
+            /** Finished At */
+            finished_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -3355,15 +3420,10 @@ export interface components {
              * @enum {string}
              */
             mode: "geolocate" | "prove";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
             /** Outcome */
             outcome?: ("place" | "area" | "none") | null;
-            /** Title */
-            title?: string | null;
+            /** Published Event Id */
+            published_event_id?: string | null;
             /**
              * Source Kind
              * @enum {string}
@@ -3371,124 +3431,126 @@ export interface components {
             source_kind: "link" | "upload" | "osa" | "source";
             /** Source Url */
             source_url?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
             /** Thumbnail Url */
             thumbnail_url?: string | null;
-            author: components["schemas"]["AssistRunAuthorRead"];
-            /** Published Event Id */
-            published_event_id?: string | null;
-            /** Duration S */
-            duration_s?: number | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Finished At */
-            finished_at?: string | null;
+            /** Title */
+            title?: string | null;
         };
         /** AssistRunRead */
         AssistRunRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Mode
-             * @enum {string}
-             */
-            mode: "geolocate" | "prove";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-            /** Outcome */
-            outcome?: ("place" | "area" | "none") | null;
-            /** Title */
-            title?: string | null;
-            /**
-             * Source Kind
-             * @enum {string}
-             */
-            source_kind: "link" | "upload" | "osa" | "source";
-            /** Source Url */
-            source_url?: string | null;
-            /** Thumbnail Url */
-            thumbnail_url?: string | null;
             author: components["schemas"]["AssistRunAuthorRead"];
-            /** Published Event Id */
-            published_event_id?: string | null;
-            /** Duration S */
-            duration_s?: number | null;
+            /**
+             * Can Cancel
+             * @default false
+             */
+            can_cancel: boolean;
+            /** Context */
+            context?: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Duration S */
+            duration_s?: number | null;
+            /** Error Message */
+            error_message?: string | null;
             /** Finished At */
             finished_at?: string | null;
-            /** Stage */
-            stage?: string | null;
-            /** Stage Detail */
-            stage_detail?: string | null;
-            /** Progress */
-            progress?: number | null;
-            /** Source Id */
-            source_id?: string | null;
-            /** Source Posted At */
-            source_posted_at?: string | null;
-            /** Context */
-            context?: string | null;
-            /** Search Area */
-            search_area?: (components["schemas"]["AssistCircleArea"] | components["schemas"]["AssistPolygonArea"]) | null;
-            /** Target Lat */
-            target_lat?: number | null;
-            /** Target Lng */
-            target_lng?: number | null;
-            result_summary?: components["schemas"]["AssistResultSummary"] | null;
-            /** Steps */
-            steps?: components["schemas"]["AssistStepRead"][];
-            metrics?: components["schemas"]["AssistMetricsRead"] | null;
-            /** Proof Image Url */
-            proof_image_url?: string | null;
             /**
              * Has Osa Archive
              * @default false
              */
             has_osa_archive: boolean;
             /**
-             * Can Cancel
-             * @default false
+             * Id
+             * Format: uuid
              */
-            can_cancel: boolean;
-            /** Error Message */
-            error_message?: string | null;
+            id: string;
+            metrics?: components["schemas"]["AssistMetricsRead"] | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "geolocate" | "prove";
+            /** Outcome */
+            outcome?: ("place" | "area" | "none") | null;
+            /** Progress */
+            progress?: number | null;
+            /** Proof Image Url */
+            proof_image_url?: string | null;
+            /** Published Event Id */
+            published_event_id?: string | null;
+            result_summary?: components["schemas"]["AssistResultSummary"] | null;
+            /** Search Area */
+            search_area?: (components["schemas"]["AssistCircleArea"] | components["schemas"]["AssistPolygonArea"]) | null;
+            /** Source Id */
+            source_id?: string | null;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "link" | "upload" | "osa" | "source";
+            /** Source Posted At */
+            source_posted_at?: string | null;
+            /** Source Url */
+            source_url?: string | null;
+            /** Stage */
+            stage?: string | null;
+            /** Stage Detail */
+            stage_detail?: string | null;
             /** Started At */
             started_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /** Steps */
+            steps?: components["schemas"]["AssistStepRead"][];
+            /** Target Lat */
+            target_lat?: number | null;
+            /** Target Lng */
+            target_lng?: number | null;
+            /** Thumbnail Url */
+            thumbnail_url?: string | null;
+            /** Title */
+            title?: string | null;
         };
         /** AssistStepRead */
         AssistStepRead: {
-            /** Id */
-            id: string;
-            /** Stage */
-            stage?: string | null;
-            /** Label */
-            label: string;
-            /** Status */
-            status: string;
-            /** Started At */
-            started_at?: string | null;
-            /** Finished At */
-            finished_at?: string | null;
-            /** Duration S */
-            duration_s?: number | null;
             /** Detail */
             detail?: string | null;
+            /** Duration S */
+            duration_s?: number | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
             /** Metrics */
             metrics?: {
                 [key: string]: unknown;
             };
+            /** Stage */
+            stage?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Status */
+            status: string;
+        };
+        /** AssistTarget */
+        AssistTarget: {
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
         };
         /**
          * AuthorRef
@@ -3497,6 +3559,8 @@ export interface components {
          *     directly.
          */
         AuthorRef: {
+            /** Avatar Url */
+            avatar_url?: string | null;
             /**
              * Id
              * Format: uuid
@@ -3504,8 +3568,6 @@ export interface components {
             id: string;
             /** Username */
             username: string;
-            /** Avatar Url */
-            avatar_url?: string | null;
         };
         /**
          * AuthorSuggestions
@@ -3543,9 +3605,9 @@ export interface components {
         CaseBulkAdd: {
             /** Event Ids */
             event_ids?: string[] | null;
-            match?: components["schemas"]["SearchMatch"] | null;
             /** Exclude Event Ids */
             exclude_event_ids?: string[];
+            match?: components["schemas"]["SearchMatch"] | null;
         };
         /**
          * CaseBulkAddResult
@@ -3572,8 +3634,6 @@ export interface components {
          *     derivatives: a ``proof`` image has no ``_hero`` or ``_thumb`` sibling.
          */
         CaseCoverTile: {
-            /** Url */
-            url: string;
             /**
              * Kind
              * @enum {string}
@@ -3584,64 +3644,66 @@ export interface components {
              * @enum {string}
              */
             role: "source" | "proof";
+            /** Url */
+            url: string;
         };
         /**
          * CaseCreate
          * @description Body of ``POST /cases``: title, description, optional collected sources, and opening events.
          */
         CaseCreate: {
-            /** Title */
-            title: string;
             /** Description */
             description: string;
-            /** Source Ids */
-            source_ids?: string[];
             /** Event Ids */
             event_ids?: string[];
+            /** Source Ids */
+            source_ids?: string[];
+            /** Title */
+            title: string;
         };
         /**
          * CaseDetail
          * @description Full case read including collected sources in position order.
          */
         CaseDetail: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            owner: components["schemas"]["AuthorRef"];
-            /** Title */
-            title: string;
-            /** Description */
-            description: string;
-            /** Description Text */
-            description_text: string;
             /** Cover */
             cover: components["schemas"]["CaseCoverTile"][];
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            /** Event Count */
-            event_count: number;
-            /**
-             * Source Count
-             * @default 0
-             */
-            source_count: number;
-            /** First Date */
-            first_date: string | null;
-            /** Last Date */
-            last_date: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-            /** Updated At */
-            updated_at?: string | null;
+            /** Description */
+            description: string;
+            /** Description Text */
+            description_text: string;
+            /** Event Count */
+            event_count: number;
+            /** First Date */
+            first_date: string | null;
             /** Hidden At */
             hidden_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Date */
+            last_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
+            /**
+             * Source Count
+             * @default 0
+             */
+            source_count: number;
             /** Sources */
             sources?: components["schemas"]["SourceRead"][];
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at?: string | null;
         };
         /**
          * CaseEligibleCount
@@ -3656,19 +3718,19 @@ export interface components {
          * @description One of the caller's cases, and whether one event is already in it.
          */
         CaseMembershipRead: {
+            /** Cover */
+            cover: components["schemas"]["CaseCoverTile"][];
+            /** Event Count */
+            event_count: number;
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Title */
-            title: string;
-            /** Cover */
-            cover: components["schemas"]["CaseCoverTile"][];
-            /** Event Count */
-            event_count: number;
             /** In Case */
             in_case: boolean;
+            /** Title */
+            title: string;
         };
         /**
          * CaseRead
@@ -3676,42 +3738,42 @@ export interface components {
          *     tags are computed at read time over the events the case may show.
          */
         CaseRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            owner: components["schemas"]["AuthorRef"];
-            /** Title */
-            title: string;
-            /** Description */
-            description: string;
-            /** Description Text */
-            description_text: string;
             /** Cover */
             cover: components["schemas"]["CaseCoverTile"][];
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            /** Event Count */
-            event_count: number;
-            /**
-             * Source Count
-             * @default 0
-             */
-            source_count: number;
-            /** First Date */
-            first_date: string | null;
-            /** Last Date */
-            last_date: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-            /** Updated At */
-            updated_at?: string | null;
+            /** Description */
+            description: string;
+            /** Description Text */
+            description_text: string;
+            /** Event Count */
+            event_count: number;
+            /** First Date */
+            first_date: string | null;
             /** Hidden At */
             hidden_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Date */
+            last_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
+            /**
+             * Source Count
+             * @default 0
+             */
+            source_count: number;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at?: string | null;
         };
         /**
          * CaseUpdate
@@ -3719,12 +3781,12 @@ export interface components {
          *     Omitted optional fields keep their stored values.
          */
         CaseUpdate: {
-            /** Title */
-            title: string;
             /** Description */
             description: string;
             /** Source Ids */
             source_ids?: string[];
+            /** Title */
+            title: string;
         };
         /**
          * ChangePasswordRequest
@@ -3742,33 +3804,33 @@ export interface components {
          * @description An event that cites a version of the source.
          */
         CitedEventRead: {
+            /** Cited Version No */
+            cited_version_no: number;
+            /** Conflicts */
+            conflicts: components["schemas"]["ConflictRead"][];
+            coords: components["schemas"]["CoordsRead"] | null;
+            /** Geolocators */
+            geolocators: components["schemas"]["AuthorRef"][];
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Title */
-            title: string;
-            coords: components["schemas"]["CoordsRead"] | null;
-            /** Occurred Date */
-            occurred_date: string | null;
             /** Is Graphic */
             is_graphic: boolean;
+            media: components["schemas"]["MediaRead"] | null;
+            /** Occurred Date */
+            occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
             /**
              * Status
              * @enum {string}
              */
             status: "draft" | "geolocated" | "closed";
-            owner: components["schemas"]["AuthorRef"];
-            /** Geolocators */
-            geolocators: components["schemas"]["AuthorRef"][];
-            media: components["schemas"]["MediaRead"] | null;
             /** Tags */
             tags: components["schemas"]["TagRead"][];
-            /** Conflicts */
-            conflicts: components["schemas"]["ConflictRead"][];
-            /** Cited Version No */
-            cited_version_no: number;
+            /** Title */
+            title: string;
         };
         /**
          * CitingEventRead
@@ -3776,35 +3838,49 @@ export interface components {
          *     publish a new version of (``SourceUpdateRequest.publish_event_ids``).
          */
         CitingEventRead: {
+            /** Approval Count */
+            approval_count: number;
+            /** Cited Version No */
+            cited_version_no: number;
+            /** Conflicts */
+            conflicts: components["schemas"]["ConflictRead"][];
+            coords: components["schemas"]["CoordsRead"] | null;
+            /** Geolocators */
+            geolocators: components["schemas"]["AuthorRef"][];
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Title */
-            title: string;
-            coords: components["schemas"]["CoordsRead"] | null;
-            /** Occurred Date */
-            occurred_date: string | null;
             /** Is Graphic */
             is_graphic: boolean;
+            media: components["schemas"]["MediaRead"] | null;
+            /** Occurred Date */
+            occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
             /**
              * Status
              * @enum {string}
              */
             status: "draft" | "geolocated" | "closed";
-            owner: components["schemas"]["AuthorRef"];
-            /** Geolocators */
-            geolocators: components["schemas"]["AuthorRef"][];
-            media: components["schemas"]["MediaRead"] | null;
             /** Tags */
             tags: components["schemas"]["TagRead"][];
-            /** Conflicts */
-            conflicts: components["schemas"]["ConflictRead"][];
-            /** Cited Version No */
-            cited_version_no: number;
-            /** Approval Count */
-            approval_count: number;
+            /** Title */
+            title: string;
+        };
+        /** CodedErrorDetail */
+        CodedErrorDetail: {
+            code: components["schemas"]["ErrorCode"];
+            /** Errors */
+            errors?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Message */
+            message: string;
+        };
+        /** CodedErrorResponse */
+        CodedErrorResponse: {
+            detail: components["schemas"]["CodedErrorDetail"];
         };
         /**
          * ConfirmRegistrationRequest
@@ -3826,39 +3902,39 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Is Ongoing */
+            is_ongoing: boolean;
             /** Name */
             name: string;
-            /** Wikidata Id */
-            wikidata_id: string | null;
             /** Start Year */
             start_year: number | null;
             /** Tier */
             tier: ("major" | "minor" | "conflict") | null;
-            /** Is Ongoing */
-            is_ongoing: boolean;
+            /** Wikidata Id */
+            wikidata_id: string | null;
         };
         /**
          * ContentReportCreate
          * @description Body for ``POST /reports``: ``kind`` and ``target_id`` name what is reported.
          */
         ContentReportCreate: {
+            /** Details */
+            details?: string | null;
             /**
              * Kind
              * @enum {string}
              */
             kind: "event" | "case" | "site" | "source";
             /**
-             * Target Id
-             * Format: uuid
-             */
-            target_id: string;
-            /**
              * Reason
              * @enum {string}
              */
             reason: "illegal_content" | "graphic_not_flagged" | "copyright" | "privacy" | "other";
-            /** Details */
-            details?: string | null;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
         };
         /**
          * ContentReportList
@@ -3868,12 +3944,12 @@ export interface components {
         ContentReportList: {
             /** Items */
             items: components["schemas"]["ContentReportRead"][];
-            /** Total */
-            total: number;
             /** Page */
             page: number;
             /** Per Page */
             per_page: number;
+            /** Total */
+            total: number;
         };
         /**
          * ContentReportRead
@@ -3881,35 +3957,35 @@ export interface components {
          *     ``event_id``), ``case``, ``site`` or ``source``, all NULL once the target is destroyed.
          */
         ContentReportRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Event Id */
-            event_id: string | null;
-            event?: components["schemas"]["ReportedEvent"] | null;
             case?: components["schemas"]["ReportedCase"] | null;
-            site?: components["schemas"]["ReportedSite"] | null;
-            source?: components["schemas"]["ReportedSource"] | null;
-            /**
-             * Reason
-             * @enum {string}
-             */
-            reason: "illegal_content" | "graphic_not_flagged" | "copyright" | "privacy" | "other";
-            /** Details */
-            details: string | null;
-            /** Reporter Id */
-            reporter_id: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-            /** Resolved At */
-            resolved_at: string | null;
+            /** Details */
+            details: string | null;
+            event?: components["schemas"]["ReportedEvent"] | null;
+            /** Event Id */
+            event_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "illegal_content" | "graphic_not_flagged" | "copyright" | "privacy" | "other";
+            /** Reporter Id */
+            reporter_id: string | null;
             /** Resolution */
             resolution: ("marked_graphic" | "hidden" | "dismissed") | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            site?: components["schemas"]["ReportedSite"] | null;
+            source?: components["schemas"]["ReportedSource"] | null;
         };
         /**
          * ContentReportUpdate
@@ -3957,16 +4033,18 @@ export interface components {
         };
         /** DayCount */
         DayCount: {
+            /** Count */
+            count: number;
             /**
              * Date
              * Format: date
              */
             date: string;
-            /** Count */
-            count: number;
         };
         /** DisplayPreferences */
         DisplayPreferences: {
+            /** Help Tooltips */
+            help_tooltips: boolean;
             /**
              * Palette
              * @enum {string}
@@ -3977,47 +4055,50 @@ export interface components {
              * @enum {string}
              */
             theme: "dark" | "light";
-            /** Help Tooltips */
-            help_tooltips: boolean;
         };
         /**
          * DisplayPreferencesUpdate
          * @description An omitted field is left as stored; ``null`` clears the stored value.
          */
         DisplayPreferencesUpdate: {
+            /** Help Tooltips */
+            help_tooltips?: boolean | null;
             /** Palette */
             palette?: ("orange" | "blue" | "emerald" | "violet" | "rose") | null;
             /** Theme */
             theme?: ("dark" | "light") | null;
-            /** Help Tooltips */
-            help_tooltips?: boolean | null;
         };
+        /**
+         * ErrorCode
+         * @enum {string}
+         */
+        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "assist_access_denied" | "assist_active_run_exists" | "assist_invalid_input" | "assist_not_configured" | "assist_provider_error" | "assist_quota_exceeded" | "assist_result_unavailable" | "assist_run_not_found" | "bluesky_handle_conflict" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_not_eligible" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "osa_archive_too_large" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "report_already_resolved" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_already_owned" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
         /**
          * EventCloseKeptSourceRead
          * @description One source kept on event close, with the visible reasons it stays.
          */
         EventCloseKeptSourceRead: {
-            source: components["schemas"]["EventCloseSourceRead"];
-            /** Is Foreign */
-            is_foreign: boolean;
-            /** Citing Events */
-            citing_events: components["schemas"]["EventList"][];
             /** Citing Cases */
             citing_cases: components["schemas"]["CaseRead"][];
-            /** Hidden Event Count */
-            hidden_event_count: number;
+            /** Citing Events */
+            citing_events: components["schemas"]["EventList"][];
             /** Hidden Case Count */
             hidden_case_count: number;
+            /** Hidden Event Count */
+            hidden_event_count: number;
+            /** Is Foreign */
+            is_foreign: boolean;
+            source: components["schemas"]["EventCloseSourceRead"];
         };
         /**
          * EventClosePreviewRead
          * @description Preview of the source impact of closing an event.
          */
         EventClosePreviewRead: {
-            /** Unused Sources */
-            unused_sources: components["schemas"]["EventCloseSourceRead"][];
             /** Kept Sources */
             kept_sources: components["schemas"]["EventCloseKeptSourceRead"][];
+            /** Unused Sources */
+            unused_sources: components["schemas"]["EventCloseSourceRead"][];
         };
         /**
          * EventCloseRequest
@@ -4035,104 +4116,80 @@ export interface components {
          * @description One non-site source listed in an event close impact preview.
          */
         EventCloseSourceRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
-            /** Role */
-            role: ("direct" | "indirect" | "context") | null;
             /** Capture Device */
             capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
-            capture_position: components["schemas"]["CoordsRead"] | null;
-            /** Is Graphic */
-            is_graphic: boolean;
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            media: components["schemas"]["MediaRead"] | null;
-            /** Warnings */
-            warnings: components["schemas"]["SourceWarning"][];
-            /** Version No */
-            version_no: number;
-            /** Is Draft */
-            is_draft: boolean;
-            /** Head Id */
-            head_id: string | null;
-            /** Current Version No */
-            current_version_no: number | null;
-            owner?: components["schemas"]["AuthorRef"] | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Head Id */
+            head_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            owner?: components["schemas"]["AuthorRef"] | null;
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /** Version No */
+            version_no: number;
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
         };
         /**
          * EventCreate
          * @description Body of ``POST /events``: direct geolocate.
          */
         EventCreate: {
-            /** Title */
-            title: string;
+            /** Conflict Ids */
+            conflict_ids?: string[];
+            /**
+             * Geolocator Invites
+             * @description Analysts invited to share the credit once the event is published, in the same transaction.
+             */
+            geolocator_invites?: components["schemas"]["GeolocatorInviteCreate"][];
             /** Lat */
             lat: number;
             /** Lng */
             lng: number;
+            /** Note */
+            note?: string | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
             occurred_time?: string | null;
             /** Proof */
             proof?: string | null;
-            /** Note */
-            note?: string | null;
-            /** Tag Ids */
-            tag_ids?: string[];
-            /** Conflict Ids */
-            conflict_ids?: string[];
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
-            /**
-             * Geolocator Invites
-             * @description Analysts invited to share the credit once the event is published, in the same transaction.
-             */
-            geolocator_invites?: components["schemas"]["GeolocatorInviteCreate"][];
+            /** Tag Ids */
+            tag_ids?: string[];
+            /** Title */
+            title: string;
         };
         /**
          * EventFilterSchema
          * @description Pydantic representation of event filter fields for ``SearchMatch``.
          */
         EventFilterSchema: {
-            /** Status */
-            status?: string[] | null;
-            /** Source Status */
-            source_status?: string[] | null;
-            /** Conflict */
-            conflict?: string[] | null;
-            /** Capture Device */
-            capture_device?: string[] | null;
-            /** Role */
-            role?: string[] | null;
-            /** Tag */
-            tag?: string[] | null;
-            /** Occurred Date From */
-            occurred_date_from?: string | null;
-            /** Occurred Date To */
-            occurred_date_to?: string | null;
-            /** Submitted From */
-            submitted_from?: string | null;
-            /** Submitted To */
-            submitted_to?: string | null;
-            /** Author */
-            author?: string | null;
-            /** Media */
-            media?: string[] | null;
             /**
              * Approved
              * @default false
@@ -4140,53 +4197,68 @@ export interface components {
             approved: boolean;
             /** Approved By */
             approved_by?: string | null;
+            /** Author */
+            author?: string | null;
+            /** Capture Device */
+            capture_device?: string[] | null;
+            /** Conflict */
+            conflict?: string[] | null;
+            /** Media */
+            media?: string[] | null;
+            /** Occurred Date From */
+            occurred_date_from?: string | null;
+            /** Occurred Date To */
+            occurred_date_to?: string | null;
+            /** Role */
+            role?: string[] | null;
+            /** Source Status */
+            source_status?: string[] | null;
+            /** Status */
+            status?: string[] | null;
+            /** Submitted From */
+            submitted_from?: string | null;
+            /** Submitted To */
+            submitted_to?: string | null;
+            /** Tag */
+            tag?: string[] | null;
         };
         /** EventList */
         EventList: {
+            /** Conflicts */
+            conflicts: components["schemas"]["ConflictRead"][];
+            coords: components["schemas"]["CoordsRead"] | null;
+            /** Geolocators */
+            geolocators: components["schemas"]["AuthorRef"][];
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Title */
-            title: string;
-            coords: components["schemas"]["CoordsRead"] | null;
-            /** Occurred Date */
-            occurred_date: string | null;
             /** Is Graphic */
             is_graphic: boolean;
+            media: components["schemas"]["MediaRead"] | null;
+            /** Occurred Date */
+            occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
             /**
              * Status
              * @enum {string}
              */
             status: "draft" | "geolocated" | "closed";
-            owner: components["schemas"]["AuthorRef"];
-            /** Geolocators */
-            geolocators: components["schemas"]["AuthorRef"][];
-            media: components["schemas"]["MediaRead"] | null;
             /** Tags */
             tags: components["schemas"]["TagRead"][];
-            /** Conflicts */
-            conflicts: components["schemas"]["ConflictRead"][];
+            /** Title */
+            title: string;
         };
         /** EventRead */
         EventRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
+            /** Close Reason */
+            close_reason: string | null;
+            /** Closed At */
+            closed_at: string | null;
+            /** Conflicts */
+            conflicts: components["schemas"]["ConflictRead"][];
             coords: components["schemas"]["CoordsRead"] | null;
-            /** Sources */
-            sources: components["schemas"]["SourceRead"][];
-            /** Proof */
-            proof: string | null;
-            /** Occurred Date */
-            occurred_date: string | null;
-            /** Occurred Time */
-            occurred_time: string | null;
             /**
              * Created At
              * Format: date-time
@@ -4194,21 +4266,26 @@ export interface components {
             created_at: string;
             /** Geolocated At */
             geolocated_at: string | null;
-            /** Closed At */
-            closed_at: string | null;
+            /** Geolocators */
+            geolocators: components["schemas"]["AuthorRef"][];
+            /**
+             * Has Version Zero
+             * @default false
+             */
+            has_version_zero: boolean;
             /** Hidden At */
             hidden_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Is Graphic */
             is_graphic: boolean;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "draft" | "geolocated" | "closed";
-            /** Version No */
-            version_no: number;
-            /** Close Reason */
-            close_reason: string | null;
+            /** Occurred Date */
+            occurred_date: string | null;
+            /** Occurred Time */
+            occurred_time: string | null;
             /**
              * Origin
              * @enum {string}
@@ -4217,43 +4294,46 @@ export interface components {
             /** Origin Url */
             origin_url: string | null;
             owner: components["schemas"]["AuthorRef"];
-            /** Geolocators */
-            geolocators: components["schemas"]["AuthorRef"][];
-            thumbnail: components["schemas"]["MediaRead"] | null;
+            /** Proof */
+            proof: string | null;
+            /** Sources */
+            sources: components["schemas"]["SourceRead"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "geolocated" | "closed";
             /** Tags */
             tags: components["schemas"]["TagRead"][];
-            /** Conflicts */
-            conflicts: components["schemas"]["ConflictRead"][];
+            thumbnail: components["schemas"]["MediaRead"] | null;
+            /** Title */
+            title: string;
+            /** Version No */
+            version_no: number;
             /**
              * Viewer Invite Pending
              * @default false
              */
             viewer_invite_pending: boolean;
-            /**
-             * Has Version Zero
-             * @default false
-             */
-            has_version_zero: boolean;
         };
         /** EventSiteLinkCreate */
         EventSiteLinkCreate: {
-            /**
-             * Site Id
-             * Format: uuid
-             */
-            site_id: string;
             /**
              * Effect
              * @enum {string}
              */
             effect: "damage" | "destruction" | "activity" | "other";
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
         };
         /**
          * EventSiteLinkRead
          * @description One live link of an event to a site.
          */
         EventSiteLinkRead: {
-            site: components["schemas"]["SiteItem"];
             /**
              * Effect
              * @enum {string}
@@ -4264,6 +4344,7 @@ export interface components {
              * Format: date-time
              */
             linked_at: string;
+            site: components["schemas"]["SiteItem"];
         };
         /**
          * EventSnapshotConflictRead
@@ -4288,20 +4369,20 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Storage Url */
-            storage_url: string;
-            /** Role */
-            role?: ("source" | "proof") | null;
             /** Kind */
             kind?: ("image" | "video") | null;
-            /** Sha256 */
-            sha256?: string | null;
-            /** Original Sha256 */
-            original_sha256?: string | null;
             /** Mime */
             mime?: string | null;
             /** Original Filename */
             original_filename?: string | null;
+            /** Original Sha256 */
+            original_sha256?: string | null;
+            /** Role */
+            role?: ("source" | "proof") | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Storage Url */
+            storage_url: string;
         };
         /**
          * EventSnapshotRead
@@ -4311,102 +4392,102 @@ export interface components {
          *     snapshots cleanly.
          */
         EventSnapshotRead: {
-            /** Title */
-            title?: string | null;
+            /** Conflicts */
+            conflicts?: components["schemas"]["EventSnapshotConflictRead"][];
             coords?: components["schemas"]["CoordsRead"] | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
             occurred_time?: string | null;
-            /** Sources */
-            sources?: components["schemas"]["EventSnapshotSourceRead"][];
-            /** Tags */
-            tags?: components["schemas"]["TagRead"][];
-            /** Conflicts */
-            conflicts?: components["schemas"]["EventSnapshotConflictRead"][];
-            /** Proof */
-            proof?: string | null;
-            /** Proof Media */
-            proof_media?: components["schemas"]["EventSnapshotMediaRead"][];
             /** Osa Extensions */
             osa_extensions?: {
                 [key: string]: unknown;
             } | null;
+            /** Proof */
+            proof?: string | null;
+            /** Proof Media */
+            proof_media?: components["schemas"]["EventSnapshotMediaRead"][];
+            /** Sources */
+            sources?: components["schemas"]["EventSnapshotSourceRead"][];
+            /** Tags */
+            tags?: components["schemas"]["TagRead"][];
+            /** Title */
+            title?: string | null;
         };
         /**
          * EventSnapshotSourceLinkRead
          * @description One link of a snapshotted source (``services/versions.source_entry``).
          */
         EventSnapshotSourceLinkRead: {
-            /** Url */
-            url: string;
+            /** Archive Provider */
+            archive_provider?: ("wayback" | "archive_today" | "ghostarchive" | "other") | null;
+            /** Archived At */
+            archived_at?: string | null;
             /** Posted At */
             posted_at?: string | null;
             /** Posted At Precision */
             posted_at_precision?: ("instant" | "day") | null;
             /** Snapshot Url */
             snapshot_url?: string | null;
-            /** Archive Provider */
-            archive_provider?: ("wayback" | "archive_today" | "ghostarchive" | "other") | null;
-            /** Archived At */
-            archived_at?: string | null;
+            /** Url */
+            url: string;
         };
         /**
          * EventSnapshotSourceRead
          * @description One snapshotted source (``services/versions.source_entry``).
          */
         EventSnapshotSourceRead: {
-            /** Title */
-            title?: string | null;
-            /** Role */
-            role?: ("direct" | "indirect" | "context") | null;
             /** Capture Device */
             capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position?: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at?: string | null;
-            capture_position?: components["schemas"]["CoordsRead"] | null;
             /** Is Graphic */
             is_graphic?: boolean | null;
             /** Links */
             links?: components["schemas"]["EventSnapshotSourceLinkRead"][];
-            /** Tags */
-            tags?: components["schemas"]["TagRead"][];
             media?: components["schemas"]["EventSnapshotMediaRead"] | null;
             /** Osa Extensions */
             osa_extensions?: {
                 [key: string]: unknown;
             } | null;
+            /** Role */
+            role?: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags?: components["schemas"]["TagRead"][];
+            /** Title */
+            title?: string | null;
         };
         /**
          * EventVersionCreate
          * @description Body of ``POST /events/{id}/versions``: publish a draft or edit a published event.
          */
         EventVersionCreate: {
-            /** Title */
-            title: string;
+            /** Conflict Ids */
+            conflict_ids?: string[];
+            /**
+             * Geolocator Invites
+             * @description Analysts invited to share the credit once the event is published, in the same transaction.
+             */
+            geolocator_invites?: components["schemas"]["GeolocatorInviteCreate"][];
             /** Lat */
             lat: number;
             /** Lng */
             lng: number;
+            /** Note */
+            note?: string | null;
             /** Occurred Date */
             occurred_date?: string | null;
             /** Occurred Time */
             occurred_time?: string | null;
             /** Proof */
             proof?: string | null;
-            /** Note */
-            note?: string | null;
-            /** Tag Ids */
-            tag_ids?: string[];
-            /** Conflict Ids */
-            conflict_ids?: string[];
             /** Sources */
             sources: components["schemas"]["SourceCreate"][];
-            /**
-             * Geolocator Invites
-             * @description Analysts invited to share the credit once the event is published, in the same transaction.
-             */
-            geolocator_invites?: components["schemas"]["GeolocatorInviteCreate"][];
+            /** Tag Ids */
+            tag_ids?: string[];
+            /** Title */
+            title: string;
             /**
              * Version No
              * @description The version the form was loaded at; a row that moved past it answers 409.
@@ -4437,23 +4518,23 @@ export interface components {
          */
         EventVersionRead: {
             /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Version No */
-            version_no: number;
-            edited_by: components["schemas"]["AuthorRef"] | null;
-            /** Note */
-            note: string | null;
-            /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-            snapshot: components["schemas"]["EventSnapshotRead"];
+            edited_by: components["schemas"]["AuthorRef"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
             /** Redacted */
             redacted: boolean;
+            snapshot: components["schemas"]["EventSnapshotRead"];
+            /** Version No */
+            version_no: number;
         };
         /**
          * ExternalLinks
@@ -4466,32 +4547,32 @@ export interface components {
          *     http(s) URL; anything else raises.
          */
         ExternalLinks: {
-            /** X */
-            x?: string | null;
             /** Bluesky */
             bluesky?: string | null;
             /** Discord */
             discord?: string | null;
-            /** Website */
-            website?: string | null;
             /** Github */
             github?: string | null;
+            /** Website */
+            website?: string | null;
+            /** X */
+            x?: string | null;
         };
         /**
          * ExternalLinksRead
          * @description Read shape of external profile links stored in ``external_links`` JSONB.
          */
         ExternalLinksRead: {
-            /** X */
-            x?: string | null;
             /** Bluesky */
             bluesky?: string | null;
             /** Discord */
             discord?: string | null;
-            /** Website */
-            website?: string | null;
             /** Github */
             github?: string | null;
+            /** Website */
+            website?: string | null;
+            /** X */
+            x?: string | null;
         };
         /**
          * FeedItemRead
@@ -4501,36 +4582,36 @@ export interface components {
          *     (``services.social.get_feed``).
          */
         FeedItemRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
-            coords: components["schemas"]["CoordsRead"] | null;
-            /** Occurred Date */
-            occurred_date: string | null;
-            /** Is Graphic */
-            is_graphic: boolean;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "draft" | "geolocated" | "closed";
-            owner: components["schemas"]["AuthorRef"];
-            /** Geolocators */
-            geolocators: components["schemas"]["AuthorRef"][];
-            media: components["schemas"]["MediaRead"] | null;
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
             /** Conflicts */
             conflicts: components["schemas"]["ConflictRead"][];
+            coords: components["schemas"]["CoordsRead"] | null;
             /**
              * Feed At
              * Format: date-time
              */
             feed_at: string;
+            /** Geolocators */
+            geolocators: components["schemas"]["AuthorRef"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            media: components["schemas"]["MediaRead"] | null;
+            /** Occurred Date */
+            occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "geolocated" | "closed";
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
         };
         /** ForgotPasswordRequest */
         ForgotPasswordRequest: {
@@ -4554,12 +4635,12 @@ export interface components {
          * @description One pending invitation to share an event's geolocation credit.
          */
         GeolocatorInviteRead: {
-            user: components["schemas"]["AuthorRef"];
             /**
              * Invited At
              * Format: date-time
              */
             invited_at: string;
+            user: components["schemas"]["AuthorRef"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -4571,19 +4652,19 @@ export interface components {
          * @description One imagery provider of ``services/imagery.PROVIDERS``.
          */
         ImageryProviderRead: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
+            /** Credit */
+            credit: string;
             /**
              * Group
              * @enum {string}
              */
             group: "accepted" | "other" | "aircraft_archive" | "not_reopenable";
-            /** Credit */
-            credit: string;
             /** Help */
             help: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /**
          * ImageryProviderRef
@@ -4621,19 +4702,24 @@ export interface components {
              * @enum {string}
              */
             effect: "damage" | "destruction" | "activity" | "other";
-            /** Occurred Date */
-            occurred_date: string | null;
             /**
              * Event Id
              * Format: uuid
              */
             event_id: string;
+            /** Occurred Date */
+            occurred_date: string | null;
         };
         /**
          * LinkUploadRead
          * @description A file staged from a post link.
          */
         LinkUploadRead: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
             /**
              * Id
              * Format: uuid
@@ -4644,6 +4730,18 @@ export interface components {
              * @enum {string}
              */
             kind: "image" | "video";
+            /** Mime */
+            mime?: string | null;
+            /** Original Filename */
+            original_filename: string | null;
+            /** Original Sha256 */
+            original_sha256?: string | null;
+            /** Post Media */
+            post_media: ("image" | "video")[];
+            /** Post Text */
+            post_text?: string | null;
+            /** Posted At */
+            posted_at: string | null;
             /**
              * Purpose
              * @enum {string}
@@ -4651,25 +4749,8 @@ export interface components {
             purpose: "source" | "proof";
             /** Sha256 */
             sha256: string;
-            /** Original Sha256 */
-            original_sha256?: string | null;
-            /** Mime */
-            mime?: string | null;
-            /** Original Filename */
-            original_filename: string | null;
             /** Storage Url */
             storage_url: string;
-            /**
-             * Expires At
-             * Format: date-time
-             */
-            expires_at: string;
-            /** Post Media */
-            post_media: ("image" | "video")[];
-            /** Posted At */
-            posted_at: string | null;
-            /** Post Text */
-            post_text?: string | null;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -4689,25 +4770,25 @@ export interface components {
              */
             id: string;
             /**
-             * Role
-             * @enum {string}
-             */
-            role: "source" | "proof";
-            /** Storage Url */
-            storage_url: string;
-            /**
              * Kind
              * @enum {string}
              */
             kind: "image" | "video";
-            /** Sha256 */
-            sha256: string;
-            /** Original Sha256 */
-            original_sha256?: string | null;
             /** Mime */
             mime?: string | null;
             /** Original Filename */
             original_filename?: string | null;
+            /** Original Sha256 */
+            original_sha256?: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "source" | "proof";
+            /** Sha256 */
+            sha256: string;
+            /** Storage Url */
+            storage_url: string;
         };
         /** NotificationEventRef */
         NotificationEventRef: {
@@ -4724,15 +4805,15 @@ export interface components {
          * @description Whether ``kind`` is emailed, beside its default. The in-app feed shows every kind.
          */
         NotificationPreferenceRead: {
+            /** Default */
+            default: boolean;
+            /** Email */
+            email: boolean;
             /**
              * Kind
              * @enum {string}
              */
             kind: "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "source_version_published";
-            /** Email */
-            email: boolean;
-            /** Default */
-            default: boolean;
         };
         /**
          * NotificationRead
@@ -4744,6 +4825,15 @@ export interface components {
          *     and is null on every other kind.
          */
         NotificationRead: {
+            actor: components["schemas"]["AuthorRef"] | null;
+            /** Approval Request Status */
+            approval_request_status?: ("approved" | "declined") | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            event: components["schemas"]["NotificationEventRef"] | null;
             /**
              * Id
              * Format: uuid
@@ -4754,18 +4844,9 @@ export interface components {
              * @enum {string}
              */
             kind: "new_follower" | "co_geolocator_invite" | "co_geolocator_removed" | "ownership_transferred" | "re_approve_requested" | "approval_received" | "approval_request_received" | "approval_request_declined" | "source_version_published";
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            actor: components["schemas"]["AuthorRef"] | null;
-            event: components["schemas"]["NotificationEventRef"] | null;
-            source?: components["schemas"]["NotificationSourceRef"] | null;
             /** Read At */
             read_at: string | null;
-            /** Approval Request Status */
-            approval_request_status?: ("approved" | "declined") | null;
+            source?: components["schemas"]["NotificationSourceRef"] | null;
         };
         /**
          * NotificationReadUpdate
@@ -4804,34 +4885,34 @@ export interface components {
              */
             created: number;
             /**
-             * Updated
-             * @default 0
-             */
-            updated: number;
-            /**
              * Skipped
              * @default 0
              */
             skipped: number;
+            /**
+             * Updated
+             * @default 0
+             */
+            updated: number;
         };
         /**
          * OsaImportResult
          * @description Summary of one ``POST /osa/import`` run.
          */
         OsaImportResult: {
-            events?: components["schemas"]["OsaImportCounts"];
             cases?: components["schemas"]["OsaImportCounts"];
+            /** Created Case Ids */
+            created_case_ids?: string[];
+            /** Created Event Ids */
+            created_event_ids?: string[];
+            /** Created Source Ids */
+            created_source_ids?: string[];
+            /** Draft Event Ids */
+            draft_event_ids?: string[];
+            events?: components["schemas"]["OsaImportCounts"];
             sources?: components["schemas"]["OsaSourceImportCounts"];
             /** Warnings */
             warnings?: string[];
-            /** Created Event Ids */
-            created_event_ids?: string[];
-            /** Draft Event Ids */
-            draft_event_ids?: string[];
-            /** Created Case Ids */
-            created_case_ids?: string[];
-            /** Created Source Ids */
-            created_source_ids?: string[];
         };
         /**
          * OsaSourceImportCounts
@@ -4859,39 +4940,39 @@ export interface components {
          *     split the whole queue regardless of that filter.
          */
         PaginatedEventDetails: {
+            /** Incomplete Total */
+            incomplete_total: number;
             /** Items */
             items: components["schemas"]["EventRead"][];
-            /** Total */
-            total: number;
             /** Page */
             page: number;
             /** Per Page */
             per_page: number;
             /** Ready Total */
             ready_total: number;
-            /** Incomplete Total */
-            incomplete_total: number;
+            /** Total */
+            total: number;
         };
         /**
          * PossibleDuplicateRead
          * @description Soft-warning hit on the submit form's possible-duplicate probe.
          */
         PossibleDuplicateRead: {
+            coords: components["schemas"]["CoordsRead"];
+            /** Distance M */
+            distance_m: number;
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Title */
-            title: string;
-            coords: components["schemas"]["CoordsRead"];
             /** Occurred Date */
             occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
             /** Source Urls */
             source_urls: string[];
-            /** Distance M */
-            distance_m: number;
-            owner: components["schemas"]["AuthorRef"];
+            /** Title */
+            title: string;
         };
         /**
          * PresignedUploadRead
@@ -4900,26 +4981,26 @@ export interface components {
          *     after the file).
          */
         PresignedUploadRead: {
-            /** Url */
-            url: string;
             /** Fields */
             fields: {
                 [key: string]: string;
             };
+            /** Url */
+            url: string;
         };
         /** RegisterRequest */
         RegisterRequest: {
-            /** Username */
-            username: string;
             /**
              * Email
              * Format: email
              */
             email: string;
-            /** Password */
-            password: string;
             /** Invite Code */
             invite_code: string;
+            /** Password */
+            password: string;
+            /** Username */
+            username: string;
         };
         /**
          * RegisterResponse
@@ -4928,16 +5009,16 @@ export interface components {
          */
         RegisterResponse: {
             /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /**
              * Status
              * @default pending_confirmation
              * @constant
              */
             status: "pending_confirmation";
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
         };
         /**
          * ReportedCase
@@ -4945,16 +5026,16 @@ export interface components {
          *     renamed case shows its current name.
          */
         ReportedCase: {
+            /** Deleted At */
+            deleted_at: string | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            owner: components["schemas"]["AuthorRef"];
             /** Title */
             title: string;
-            owner: components["schemas"]["AuthorRef"];
-            /** Deleted At */
-            deleted_at: string | null;
         };
         /**
          * ReportedEvent
@@ -4967,9 +5048,9 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            owner: components["schemas"]["AuthorRef"];
             /** Title */
             title: string;
-            owner: components["schemas"]["AuthorRef"];
         };
         /**
          * ReportedSite
@@ -4995,9 +5076,9 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            owner?: components["schemas"]["AuthorRef"] | null;
             /** Title */
             title: string;
-            owner?: components["schemas"]["AuthorRef"] | null;
         };
         /**
          * ResendConfirmationRequest
@@ -5013,57 +5094,57 @@ export interface components {
         };
         /** ResetPasswordRequest */
         ResetPasswordRequest: {
-            /** Token */
-            token: string;
             /** New Password */
             new_password: string;
+            /** Token */
+            token: string;
         };
         /**
          * SearchCaseHit
          * @description The ``CaseRead`` every surface renders. No ``*_highlight``.
          */
         SearchCaseHit: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            owner: components["schemas"]["AuthorRef"];
-            /** Title */
-            title: string;
-            /** Description */
-            description: string;
-            /** Description Text */
-            description_text: string;
             /** Cover */
             cover: components["schemas"]["CaseCoverTile"][];
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            /** Event Count */
-            event_count: number;
-            /**
-             * Source Count
-             * @default 0
-             */
-            source_count: number;
-            /** First Date */
-            first_date: string | null;
-            /** Last Date */
-            last_date: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-            /** Updated At */
-            updated_at?: string | null;
+            /** Description */
+            description: string;
+            /** Description Text */
+            description_text: string;
+            /** Event Count */
+            event_count: number;
+            /** First Date */
+            first_date: string | null;
             /** Hidden At */
             hidden_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Date */
+            last_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
+            /**
+             * Source Count
+             * @default 0
+             */
+            source_count: number;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             type: "case";
+            /** Updated At */
+            updated_at?: string | null;
         };
         /**
          * SearchEventHit
@@ -5071,44 +5152,44 @@ export interface components {
          */
         SearchEventHit: {
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Created At
+             * Format: date-time
              */
-            type: "event";
+            created_at: string;
+            /** Geolocators */
+            geolocators: components["schemas"]["AuthorRef"][];
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Title */
-            title: string;
-            /** Title Highlight */
-            title_highlight: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Lat */
+            lat: number | null;
+            /** Lng */
+            lng: number | null;
+            /** Media */
+            media: components["schemas"]["MediaRead"][];
+            /** Occurred Date */
+            occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
             /**
              * Status
              * @enum {string}
              */
             status: "draft" | "geolocated" | "closed";
-            /** Occurred Date */
-            occurred_date: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Lat */
-            lat: number | null;
-            /** Lng */
-            lng: number | null;
-            /** Is Graphic */
-            is_graphic: boolean;
-            owner: components["schemas"]["AuthorRef"];
-            /** Geolocators */
-            geolocators: components["schemas"]["AuthorRef"][];
-            /** Media */
-            media: components["schemas"]["MediaRead"][];
             /** Tags */
             tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /** Title Highlight */
+            title_highlight: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "event";
         };
         /**
          * SearchMatch
@@ -5116,28 +5197,28 @@ export interface components {
          *     under the query parameters' names.
          */
         SearchMatch: {
+            filters?: components["schemas"]["EventFilterSchema"];
             /**
              * Q
              * @default
              */
             q: string;
-            filters?: components["schemas"]["EventFilterSchema"];
         };
         /**
          * SearchResponse
          * @description One page of hits in rank order.
          */
         SearchResponse: {
-            /** Hits */
-            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"])[];
-            /** Total */
-            total: number;
             /** Cursor */
             cursor: string | null;
-            /** Suggestion */
-            suggestion?: string | null;
+            /** Hits */
+            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"])[];
             /** Query */
             query: string;
+            /** Suggestion */
+            suggestion?: string | null;
+            /** Total */
+            total: number;
         };
         /**
          * SearchSection
@@ -5145,29 +5226,29 @@ export interface components {
          *     the same ``limit``, its ``cursor`` included.
          */
         SearchSection: {
+            /** Cursor */
+            cursor: string | null;
+            /** Hits */
+            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"])[];
+            /** Total */
+            total: number;
             /**
              * Type
              * @enum {string}
              */
             type: "event" | "site" | "case" | "source" | "user";
-            /** Hits */
-            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"])[];
-            /** Total */
-            total: number;
-            /** Cursor */
-            cursor: string | null;
         };
         /**
          * SearchSections
          * @description One section per type with a hit, in the order of ``services.search.SEARCH_TYPES``.
          */
         SearchSections: {
+            /** Query */
+            query: string;
             /** Sections */
             sections: components["schemas"]["SearchSection"][];
             /** Suggestion */
             suggestion?: string | null;
-            /** Query */
-            query: string;
         };
         /**
          * SearchSiteHit
@@ -5175,114 +5256,114 @@ export interface components {
          */
         SearchSiteHit: {
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "site";
-            /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Name */
-            name: string;
-            /** Name Highlight */
-            name_highlight: string;
             /**
              * Kind
              * @enum {string}
              */
             kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
-            owner: components["schemas"]["AuthorRef"];
             last_source: components["schemas"]["SiteLastSourceRead"] | null;
             /** Media */
             media: components["schemas"]["MediaRead"][];
+            /** Name */
+            name: string;
+            /** Name Highlight */
+            name_highlight: string;
+            owner: components["schemas"]["AuthorRef"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "site";
         };
         /**
          * SearchSourceHit
          * @description A public non-site source hit with its highlighted title.
          */
         SearchSourceHit: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
-            /** Role */
-            role: ("direct" | "indirect" | "context") | null;
             /** Capture Device */
             capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
-            capture_position: components["schemas"]["CoordsRead"] | null;
-            /** Is Graphic */
-            is_graphic: boolean;
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            media: components["schemas"]["MediaRead"] | null;
-            /** Warnings */
-            warnings: components["schemas"]["SourceWarning"][];
-            /** Version No */
-            version_no: number;
-            /** Is Draft */
-            is_draft: boolean;
-            /** Head Id */
-            head_id: string | null;
-            /** Current Version No */
-            current_version_no: number | null;
-            owner: components["schemas"]["AuthorRef"];
-            /** Duplicated From Source Id */
-            duplicated_from_source_id: string | null;
+            /** Case Citation Count */
+            case_citation_count: number;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
             /** Event Citation Count */
             event_citation_count: number;
-            /** Case Citation Count */
-            case_citation_count: number;
+            /** Head Id */
+            head_id: string | null;
             /** Hidden At */
             hidden_at?: string | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "source";
-            /** Title Highlight */
-            title_highlight: string;
-        };
-        /** SearchUserHit */
-        SearchUserHit: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "user";
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Username */
-            username: string;
-            /** Username Highlight */
-            username_highlight: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /** Title Highlight */
+            title_highlight: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "source";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version No */
+            version_no: number;
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
+        };
+        /** SearchUserHit */
+        SearchUserHit: {
+            /** Avatar Url */
+            avatar_url: string | null;
             /** Bio */
             bio: string | null;
             /** Bio Highlight */
             bio_highlight: string | null;
-            /** Avatar Url */
-            avatar_url: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "user";
+            /** Username */
+            username: string;
+            /** Username Highlight */
+            username_highlight: string;
         };
         /**
          * SiteContourChange
@@ -5292,10 +5373,10 @@ export interface components {
          *     (``added_source``, an index into ``added_sources``).
          */
         SiteContourChange: {
-            /** Source Id */
-            source_id?: string | null;
             /** Added Source */
             added_source?: number | null;
+            /** Source Id */
+            source_id?: string | null;
             zone: components["schemas"]["ZonePolygon"] | null;
         };
         /**
@@ -5303,28 +5384,28 @@ export interface components {
          * @description One contour the owner drew; ``captured_at`` is its source's, the date it holds from.
          */
         SiteContourRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            zone: components["schemas"]["ZonePolygon"];
-            /**
-             * Source Id
-             * Format: uuid
-             */
-            source_id: string;
+            author: components["schemas"]["AuthorRef"] | null;
             /**
              * Captured At
              * Format: date-time
              */
             captured_at: string;
-            author: components["schemas"]["AuthorRef"] | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            zone: components["schemas"]["ZonePolygon"];
         };
         /**
          * SiteCreate
@@ -5332,68 +5413,68 @@ export interface components {
          *     events linked to the site.
          */
         SiteCreate: {
-            /** Name */
-            name: string;
+            contour: components["schemas"]["ZonePolygon"];
+            /** Event Links */
+            event_links?: components["schemas"]["SiteEventLinkCreate"][];
             /**
              * Kind
              * @enum {string}
              */
             kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
-            contour: components["schemas"]["ZonePolygon"];
+            /** Name */
+            name: string;
             source: components["schemas"]["SiteSourceCreate"];
-            /** Event Links */
-            event_links?: components["schemas"]["SiteEventLinkCreate"][];
         };
         /**
          * SiteCreatedRead
          * @description ``POST /sites`` answer: the new site and the visible sites its zone overlaps.
          */
         SiteCreatedRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
-            zone: components["schemas"]["ZonePolygon"];
             centroid: components["schemas"]["CoordsRead"];
             /**
              * Contour Id
              * Format: uuid
              */
             contour_id: string;
-            last_source: components["schemas"]["SiteLastSourceRead"] | null;
-            latest_link_effect: components["schemas"]["LatestLinkEffect"] | null;
-            media: components["schemas"]["MediaRead"] | null;
-            owner: components["schemas"]["AuthorRef"];
-            /** Version No */
-            version_no: number;
-            /** Hidden At */
-            hidden_at: string | null;
-            /** Sources */
-            sources: components["schemas"]["SiteSourceRead"][];
             /** Contours */
             contours: components["schemas"]["SiteContourRead"][];
-            /** Linked Events */
-            linked_events: components["schemas"]["SiteLinkedEventRead"][];
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Hidden At */
+            hidden_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
+            last_source: components["schemas"]["SiteLastSourceRead"] | null;
+            latest_link_effect: components["schemas"]["LatestLinkEffect"] | null;
+            /** Linked Events */
+            linked_events: components["schemas"]["SiteLinkedEventRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            /** Name */
+            name: string;
+            /** Overlapping Sites */
+            overlapping_sites: components["schemas"]["SiteOverlapRead"][];
+            owner: components["schemas"]["AuthorRef"];
+            /** Sources */
+            sources: components["schemas"]["SiteSourceRead"][];
             /**
              * Updated At
              * Format: date-time
              */
             updated_at: string;
-            /** Overlapping Sites */
-            overlapping_sites: components["schemas"]["SiteOverlapRead"][];
+            /** Version No */
+            version_no: number;
+            zone: components["schemas"]["ZonePolygon"];
         };
         /**
          * SiteEventLinkCreate
@@ -5401,15 +5482,15 @@ export interface components {
          */
         SiteEventLinkCreate: {
             /**
-             * Event Id
-             * Format: uuid
-             */
-            event_id: string;
-            /**
              * Effect
              * @enum {string}
              */
             effect: "damage" | "destruction" | "activity" | "other";
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
         };
         /**
          * SiteItem
@@ -5422,27 +5503,27 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Name */
-            name: string;
             /**
              * Kind
              * @enum {string}
              */
             kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
             media: components["schemas"]["MediaRead"] | null;
+            /** Name */
+            name: string;
         };
         /** SiteLastSourceRead */
         SiteLastSourceRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
             /**
              * Captured At
              * Format: date-time
              */
             captured_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             provider: components["schemas"]["ImageryProviderRef"] | null;
         };
         /**
@@ -5455,72 +5536,72 @@ export interface components {
          *     ``media`` is the event's card thumbnail (``services.thumbnails``).
          */
         SiteLinkedEventRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
-            /** Occurred Date */
-            occurred_date: string | null;
             coords: components["schemas"]["CoordsRead"];
-            owner: components["schemas"]["AuthorRef"];
-            /** Is Graphic */
-            is_graphic: boolean;
-            media: components["schemas"]["MediaRead"] | null;
+            /** Distance M */
+            distance_m: number | null;
             /**
              * Effect
              * @enum {string}
              */
             effect: "damage" | "destruction" | "activity" | "other";
             /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Inside Zone */
+            inside_zone: boolean;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /**
              * Linked At
              * Format: date-time
              */
             linked_at: string;
-            /** Inside Zone */
-            inside_zone: boolean;
-            /** Distance M */
-            distance_m: number | null;
             /**
              * Measured Contour Id
              * Format: uuid
              */
             measured_contour_id: string;
+            media: components["schemas"]["MediaRead"] | null;
+            /** Occurred Date */
+            occurred_date: string | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Title */
+            title: string;
         };
         /**
          * SiteList
          * @description One site on the map, read at ``as_of``.
          */
         SiteList: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
-            zone: components["schemas"]["ZonePolygon"];
             centroid: components["schemas"]["CoordsRead"];
             /**
              * Contour Id
              * Format: uuid
              */
             contour_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
             last_source: components["schemas"]["SiteLastSourceRead"] | null;
             latest_link_effect: components["schemas"]["LatestLinkEffect"] | null;
             media: components["schemas"]["MediaRead"] | null;
+            /** Name */
+            name: string;
             /**
              * Owner Id
              * Format: uuid
              */
             owner_id: string;
+            zone: components["schemas"]["ZonePolygon"];
         };
         /**
          * SiteOverlapCheck
@@ -5541,17 +5622,17 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Name */
-            name: string;
             /**
              * Kind
              * @enum {string}
              */
             kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
-            /** Share Of New Zone */
-            share_of_new_zone: number;
+            /** Name */
+            name: string;
             /** Share Of Existing Zone */
             share_of_existing_zone: number;
+            /** Share Of New Zone */
+            share_of_new_zone: number;
         };
         /**
          * SiteRead
@@ -5560,49 +5641,49 @@ export interface components {
          *     ``hidden_at`` is set only on a withheld site, which only an admin reads.
          */
         SiteRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
-            zone: components["schemas"]["ZonePolygon"];
             centroid: components["schemas"]["CoordsRead"];
             /**
              * Contour Id
              * Format: uuid
              */
             contour_id: string;
-            last_source: components["schemas"]["SiteLastSourceRead"] | null;
-            latest_link_effect: components["schemas"]["LatestLinkEffect"] | null;
-            media: components["schemas"]["MediaRead"] | null;
-            owner: components["schemas"]["AuthorRef"];
-            /** Version No */
-            version_no: number;
-            /** Hidden At */
-            hidden_at: string | null;
-            /** Sources */
-            sources: components["schemas"]["SiteSourceRead"][];
             /** Contours */
             contours: components["schemas"]["SiteContourRead"][];
-            /** Linked Events */
-            linked_events: components["schemas"]["SiteLinkedEventRead"][];
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Hidden At */
+            hidden_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
+            last_source: components["schemas"]["SiteLastSourceRead"] | null;
+            latest_link_effect: components["schemas"]["LatestLinkEffect"] | null;
+            /** Linked Events */
+            linked_events: components["schemas"]["SiteLinkedEventRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            /** Name */
+            name: string;
+            owner: components["schemas"]["AuthorRef"];
+            /** Sources */
+            sources: components["schemas"]["SiteSourceRead"][];
             /**
              * Updated At
              * Format: date-time
              */
             updated_at: string;
+            /** Version No */
+            version_no: number;
+            zone: components["schemas"]["ZonePolygon"];
         };
         /**
          * SiteSourceCreate
@@ -5614,23 +5695,23 @@ export interface components {
          */
         SiteSourceCreate: {
             /**
-             * Title
-             * @default
-             */
-            title: string;
-            /**
              * Captured At
              * Format: date-time
              */
             captured_at: string;
             /** Links */
             links?: components["schemas"]["SourceLinkCreate"][];
-            /** Upload Id */
-            upload_id?: string | null;
             /** Media Id */
             media_id?: string | null;
             /** Note */
             note?: string | null;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Upload Id */
+            upload_id?: string | null;
         };
         /**
          * SiteSourceFiledRead
@@ -5638,117 +5719,117 @@ export interface components {
          *     with the same provider and capture date.
          */
         SiteSourceFiledRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
-            /** Role */
-            role: ("direct" | "indirect" | "context") | null;
+            author: components["schemas"]["AuthorRef"] | null;
             /** Capture Device */
             capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
-            capture_position: components["schemas"]["CoordsRead"] | null;
-            /** Is Graphic */
-            is_graphic: boolean;
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            media: components["schemas"]["MediaRead"] | null;
-            /** Warnings */
-            warnings: components["schemas"]["SourceWarning"][];
-            /** Version No */
-            version_no: number;
-            /** Is Draft */
-            is_draft: boolean;
-            /** Head Id */
-            head_id: string | null;
-            /** Current Version No */
-            current_version_no: number | null;
-            owner?: components["schemas"]["AuthorRef"] | null;
-            provider: components["schemas"]["ImageryProviderRead"] | null;
-            author: components["schemas"]["AuthorRef"] | null;
-            /** Note */
-            note: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
             /** Duplicate Source Ids */
             duplicate_source_ids: string[];
+            /** Head Id */
+            head_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            /** Note */
+            note: string | null;
+            owner?: components["schemas"]["AuthorRef"] | null;
+            provider: components["schemas"]["ImageryProviderRead"] | null;
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /** Version No */
+            version_no: number;
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
         };
         /**
          * SiteSourceRead
          * @description One source of a site, with its imagery provider, analyst and note.
          */
         SiteSourceRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
-            /** Role */
-            role: ("direct" | "indirect" | "context") | null;
+            author: components["schemas"]["AuthorRef"] | null;
             /** Capture Device */
             capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
-            capture_position: components["schemas"]["CoordsRead"] | null;
-            /** Is Graphic */
-            is_graphic: boolean;
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            media: components["schemas"]["MediaRead"] | null;
-            /** Warnings */
-            warnings: components["schemas"]["SourceWarning"][];
-            /** Version No */
-            version_no: number;
-            /** Is Draft */
-            is_draft: boolean;
-            /** Head Id */
-            head_id: string | null;
-            /** Current Version No */
-            current_version_no: number | null;
-            owner?: components["schemas"]["AuthorRef"] | null;
-            provider: components["schemas"]["ImageryProviderRead"] | null;
-            author: components["schemas"]["AuthorRef"] | null;
-            /** Note */
-            note: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Head Id */
+            head_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            /** Note */
+            note: string | null;
+            owner?: components["schemas"]["AuthorRef"] | null;
+            provider: components["schemas"]["ImageryProviderRead"] | null;
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
+            /** Version No */
+            version_no: number;
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
         };
         /**
          * SiteSuggestionRead
          * @description A site an event may link to; ``distance_m`` is from the event to the current zone.
          */
         SiteSuggestionRead: {
+            /** Distance M */
+            distance_m: number | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Name */
-            name: string;
             /**
              * Kind
              * @enum {string}
              */
             kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
             media: components["schemas"]["MediaRead"] | null;
-            /** Distance M */
-            distance_m: number | null;
+            /** Name */
+            name: string;
         };
         /**
          * SiteVersionCreate
@@ -5757,25 +5838,25 @@ export interface components {
          *     the optional note filed with the version the edit supersedes.
          */
         SiteVersionCreate: {
-            /** Version No */
-            version_no: number;
-            /** Name */
-            name: string;
+            /** Added Sources */
+            added_sources?: components["schemas"]["SiteSourceCreate"][];
+            /** Contours */
+            contours?: components["schemas"]["SiteContourChange"][];
+            /** Event Links */
+            event_links?: components["schemas"]["SiteEventLinkCreate"][] | null;
             /**
              * Kind
              * @enum {string}
              */
             kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
-            /** Added Sources */
-            added_sources?: components["schemas"]["SiteSourceCreate"][];
-            /** Removed Source Ids */
-            removed_source_ids?: string[];
-            /** Contours */
-            contours?: components["schemas"]["SiteContourChange"][];
-            /** Event Links */
-            event_links?: components["schemas"]["SiteEventLinkCreate"][] | null;
+            /** Name */
+            name: string;
             /** Note */
             note?: string | null;
+            /** Removed Source Ids */
+            removed_source_ids?: string[];
+            /** Version No */
+            version_no: number;
         };
         /**
          * SiteVersionList
@@ -5797,40 +5878,40 @@ export interface components {
          *     event version. ``edited_by`` is null once that account is soft-deleted or erased.
          */
         SiteVersionRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Version No */
-            version_no: number;
-            edited_by: components["schemas"]["AuthorRef"] | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Note */
-            note: string | null;
-            /** Name */
-            name: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
-            zone: components["schemas"]["ZonePolygon"];
             centroid: components["schemas"]["CoordsRead"];
             /**
              * Contour Id
              * Format: uuid
              */
             contour_id: string;
-            last_source: components["schemas"]["SiteLastSourceRead"] | null;
-            /** Sources */
-            sources: components["schemas"]["SiteSourceRead"][];
             /** Contours */
             contours: components["schemas"]["SiteContourRead"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            edited_by: components["schemas"]["AuthorRef"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "airbase" | "military_base" | "depot" | "port" | "air_defence_position" | "artillery_position" | "radar" | "fortification" | "unknown" | "other";
+            last_source: components["schemas"]["SiteLastSourceRead"] | null;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            /** Sources */
+            sources: components["schemas"]["SiteSourceRead"][];
+            /** Version No */
+            version_no: number;
+            zone: components["schemas"]["ZonePolygon"];
         };
         /**
          * SourceCheck
@@ -5849,10 +5930,10 @@ export interface components {
         };
         /** SourceCheckLink */
         SourceCheckLink: {
-            /** Url */
-            url: string;
             /** Snapshot Url */
             snapshot_url?: string | null;
+            /** Url */
+            url: string;
         };
         /**
          * SourceCheckRead
@@ -5880,22 +5961,13 @@ export interface components {
          *     unless omitted on a minimal ``source_id`` payload.
          */
         SourceCreate: {
-            /** Id */
-            id?: string | null;
-            /** Source Id */
-            source_id?: string | null;
-            /**
-             * Title
-             * @default
-             */
-            title: string;
-            /** Role */
-            role?: ("direct" | "indirect" | "context") | null;
             /** Capture Device */
             capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position?: components["schemas"]["CoordsCreate"] | null;
             /** Captured At */
             captured_at?: string | null;
-            capture_position?: components["schemas"]["CoordsCreate"] | null;
+            /** Id */
+            id?: string | null;
             /**
              * Is Graphic
              * @default false
@@ -5903,32 +5975,36 @@ export interface components {
             is_graphic: boolean;
             /** Links */
             links?: components["schemas"]["SourceLinkCreate"][];
-            /** Tag Ids */
-            tag_ids?: string[];
-            /** Upload Id */
-            upload_id?: string | null;
             /** Media Id */
             media_id?: string | null;
             /** Publish Event Ids */
             publish_event_ids?: string[];
             /** Replaces Draft Source Id */
             replaces_draft_source_id?: string | null;
+            /** Role */
+            role?: ("direct" | "indirect" | "context") | null;
+            /** Source Id */
+            source_id?: string | null;
+            /** Tag Ids */
+            tag_ids?: string[];
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Upload Id */
+            upload_id?: string | null;
         };
         /**
          * SourceCreateRequest
          * @description Body for ``POST /sources``: publish a source with at least one link or upload.
          */
         SourceCreateRequest: {
-            /**
-             * Title
-             * @default
-             */
-            title: string;
             /** Capture Device */
             capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position?: components["schemas"]["CoordsCreate"] | null;
             /** Captured At */
             captured_at?: string | null;
-            capture_position?: components["schemas"]["CoordsCreate"] | null;
             /**
              * Is Graphic
              * @default false
@@ -5938,6 +6014,11 @@ export interface components {
             links?: components["schemas"]["SourceLinkCreate"][];
             /** Tag Ids */
             tag_ids?: string[];
+            /**
+             * Title
+             * @default
+             */
+            title: string;
             /** Upload Id */
             upload_id?: string | null;
         };
@@ -5946,84 +6027,86 @@ export interface components {
          * @description Full source page payload for ``GET /sources/{source_id}``.
          */
         SourceDetail: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
-            /** Role */
-            role: ("direct" | "indirect" | "context") | null;
+            /** Can Delete */
+            can_delete: boolean;
+            /** Can Edit */
+            can_edit: boolean;
             /** Capture Device */
             capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
-            capture_position: components["schemas"]["CoordsRead"] | null;
-            /** Is Graphic */
-            is_graphic: boolean;
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            media: components["schemas"]["MediaRead"] | null;
-            /** Warnings */
-            warnings: components["schemas"]["SourceWarning"][];
-            /** Version No */
-            version_no: number;
-            /** Is Draft */
-            is_draft: boolean;
-            /** Head Id */
-            head_id: string | null;
-            /** Current Version No */
-            current_version_no: number | null;
-            owner: components["schemas"]["AuthorRef"];
-            /** Duplicated From Source Id */
-            duplicated_from_source_id: string | null;
+            /** Case Citation Count */
+            case_citation_count: number;
+            /** Cited Cases */
+            cited_cases: components["schemas"]["CaseRead"][];
+            /** Cited Events */
+            cited_events: components["schemas"]["CitedEventRead"][];
+            /** Citing Events */
+            citing_events: components["schemas"]["CitingEventRead"][];
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
+            /** Event Citation Count */
+            event_citation_count: number;
+            /** Head Id */
+            head_id: string | null;
+            /** Hidden At */
+            hidden_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            /** Next Version No */
+            next_version_no: number;
+            owner: components["schemas"]["AuthorRef"];
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
             /**
              * Updated At
              * Format: date-time
              */
             updated_at: string;
-            /** Event Citation Count */
-            event_citation_count: number;
-            /** Case Citation Count */
-            case_citation_count: number;
-            /** Hidden At */
-            hidden_at?: string | null;
-            /** Can Edit */
-            can_edit: boolean;
-            /** Can Delete */
-            can_delete: boolean;
-            /** Cited Events */
-            cited_events: components["schemas"]["CitedEventRead"][];
-            /** Cited Cases */
-            cited_cases: components["schemas"]["CaseRead"][];
+            /** Version No */
+            version_no: number;
             /** Versions */
             versions: components["schemas"]["SourceVersionRead"][];
-            /** Next Version No */
-            next_version_no: number;
-            /** Citing Events */
-            citing_events: components["schemas"]["CitingEventRead"][];
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
         };
         /** SourceLinkCheckRead */
         SourceLinkCheckRead: {
+            provider: components["schemas"]["ImageryProviderRead"] | null;
             /** Url */
             url: string;
-            provider: components["schemas"]["ImageryProviderRead"] | null;
         };
         /**
          * SourceLinkCreate
          * @description One URL of a source as the event form posts it.
          */
         SourceLinkCreate: {
-            /** Url */
-            url: string;
+            /** Archive Provider */
+            archive_provider?: ("wayback" | "archive_today" | "ghostarchive" | "other") | null;
+            /** Archived At */
+            archived_at?: string | null;
             /** Posted At */
             posted_at?: string | null;
             /**
@@ -6034,15 +6117,12 @@ export interface components {
             posted_at_precision: "instant" | "day";
             /** Snapshot Url */
             snapshot_url?: string | null;
-            /** Archive Provider */
-            archive_provider?: ("wayback" | "archive_today" | "ghostarchive" | "other") | null;
-            /** Archived At */
-            archived_at?: string | null;
+            /** Url */
+            url: string;
         };
         /** SourceLinkRead */
         SourceLinkRead: {
-            /** Url */
-            url: string;
+            archived: components["schemas"]["ArchivedLinkRead"] | null;
             /** Posted At */
             posted_at: string | null;
             /**
@@ -6050,63 +6130,64 @@ export interface components {
              * @enum {string}
              */
             posted_at_precision: "instant" | "day";
-            archived: components["schemas"]["ArchivedLinkRead"] | null;
+            /** Url */
+            url: string;
         };
         /**
          * SourceListItem
          * @description One non-site source in a catalogue, profile, or search listing.
          */
         SourceListItem: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
-            /** Role */
-            role: ("direct" | "indirect" | "context") | null;
             /** Capture Device */
             capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
-            capture_position: components["schemas"]["CoordsRead"] | null;
-            /** Is Graphic */
-            is_graphic: boolean;
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            /** Tags */
-            tags: components["schemas"]["TagRead"][];
-            media: components["schemas"]["MediaRead"] | null;
-            /** Warnings */
-            warnings: components["schemas"]["SourceWarning"][];
-            /** Version No */
-            version_no: number;
-            /** Is Draft */
-            is_draft: boolean;
-            /** Head Id */
-            head_id: string | null;
-            /** Current Version No */
-            current_version_no: number | null;
-            owner: components["schemas"]["AuthorRef"];
-            /** Duplicated From Source Id */
-            duplicated_from_source_id: string | null;
+            /** Case Citation Count */
+            case_citation_count: number;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Duplicated From Source Id */
+            duplicated_from_source_id: string | null;
+            /** Event Citation Count */
+            event_citation_count: number;
+            /** Head Id */
+            head_id: string | null;
+            /** Hidden At */
+            hidden_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
+            /** Tags */
+            tags: components["schemas"]["TagRead"][];
+            /** Title */
+            title: string;
             /**
              * Updated At
              * Format: date-time
              */
             updated_at: string;
-            /** Event Citation Count */
-            event_citation_count: number;
-            /** Case Citation Count */
-            case_citation_count: number;
-            /** Hidden At */
-            hidden_at?: string | null;
+            /** Version No */
+            version_no: number;
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
         };
         /**
          * SourceListResponse
@@ -6123,40 +6204,40 @@ export interface components {
          * @description One public source that shares a media hash or a normalized URL with the probe.
          */
         SourceMatchRead: {
+            /** Capture Device */
+            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            /** Case Citation Count */
+            case_citation_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Event Citation Count */
+            event_citation_count: number;
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Title */
-            title: string;
-            owner: components["schemas"]["AuthorRef"];
-            /** Links */
-            links: components["schemas"]["SourceLinkRead"][];
-            /** Capture Device */
-            capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
-            /**
-             * Is Graphic
-             * @default false
-             */
-            is_graphic: boolean;
-            media?: components["schemas"]["MediaRead"] | null;
             /**
              * Is Draft
              * @default false
              */
             is_draft: boolean;
             /**
-             * Created At
-             * Format: date-time
+             * Is Graphic
+             * @default false
              */
-            created_at: string;
+            is_graphic: boolean;
+            /** Links */
+            links: components["schemas"]["SourceLinkRead"][];
             /** Match Reason */
             match_reason: string;
-            /** Event Citation Count */
-            event_citation_count: number;
-            /** Case Citation Count */
-            case_citation_count: number;
+            media?: components["schemas"]["MediaRead"] | null;
+            owner: components["schemas"]["AuthorRef"];
+            /** Title */
+            title: string;
         };
         /**
          * SourceProbeRead
@@ -6171,80 +6252,80 @@ export interface components {
          * @description Body for ``POST /sources/probe``: non-blocking check for existing matching sources.
          */
         SourceProbeRequest: {
-            /** Urls */
-            urls?: string[];
-            /** Upload Id */
-            upload_id?: string | null;
-            /** Sha256 */
-            sha256?: string | null;
             /** Exclude Source Id */
             exclude_source_id?: string | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Upload Id */
+            upload_id?: string | null;
+            /** Urls */
+            urls?: string[];
         };
         /**
          * SourceRead
          * @description One source of an event, in the event's source order.
          */
         SourceRead: {
+            /** Capture Device */
+            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position: components["schemas"]["CoordsRead"] | null;
+            /** Captured At */
+            captured_at: string | null;
+            /** Current Version No */
+            current_version_no: number | null;
+            /** Head Id */
+            head_id: string | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Title */
-            title: string;
-            /** Role */
-            role: ("direct" | "indirect" | "context") | null;
-            /** Capture Device */
-            capture_device: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
-            /** Captured At */
-            captured_at: string | null;
-            capture_position: components["schemas"]["CoordsRead"] | null;
+            /** Is Draft */
+            is_draft: boolean;
             /** Is Graphic */
             is_graphic: boolean;
             /** Links */
             links: components["schemas"]["SourceLinkRead"][];
+            media: components["schemas"]["MediaRead"] | null;
+            owner?: components["schemas"]["AuthorRef"] | null;
+            /** Role */
+            role: ("direct" | "indirect" | "context") | null;
             /** Tags */
             tags: components["schemas"]["TagRead"][];
-            media: components["schemas"]["MediaRead"] | null;
-            /** Warnings */
-            warnings: components["schemas"]["SourceWarning"][];
+            /** Title */
+            title: string;
             /** Version No */
             version_no: number;
-            /** Is Draft */
-            is_draft: boolean;
-            /** Head Id */
-            head_id: string | null;
-            /** Current Version No */
-            current_version_no: number | null;
-            owner?: components["schemas"]["AuthorRef"] | null;
+            /** Warnings */
+            warnings: components["schemas"]["SourceWarning"][];
         };
         /**
          * SourceUpdateRequest
          * @description Body for ``PATCH /sources/{source_id}``: update a source you own.
          */
         SourceUpdateRequest: {
-            /** Title */
-            title?: string | null;
             /** Capture Device */
             capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+            capture_position?: components["schemas"]["CoordsCreate"] | null;
             /** Captured At */
             captured_at?: string | null;
-            capture_position?: components["schemas"]["CoordsCreate"] | null;
             /** Is Graphic */
             is_graphic?: boolean | null;
             /** Links */
             links?: components["schemas"]["SourceLinkCreate"][] | null;
-            /** Tag Ids */
-            tag_ids?: string[] | null;
-            /** Upload Id */
-            upload_id?: string | null;
+            /** Publish Event Ids */
+            publish_event_ids?: string[];
             /**
              * Remove Media
              * @default false
              */
             remove_media: boolean;
-            /** Publish Event Ids */
-            publish_event_ids?: string[];
+            /** Tag Ids */
+            tag_ids?: string[] | null;
+            /** Title */
+            title?: string | null;
+            /** Upload Id */
+            upload_id?: string | null;
             /** Version Note */
             version_note?: string | null;
         };
@@ -6253,24 +6334,24 @@ export interface components {
          * @description One version of a source: its head or an earlier version.
          */
         SourceVersionRead: {
+            /** Changed Fields */
+            changed_fields?: ("file" | "title" | "capture_device" | "links" | "captured_at" | "capture_position" | "tags")[] | null;
+            /** Event Citation Count */
+            event_citation_count: number;
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Version No */
-            version_no: number;
+            /** Note */
+            note: string | null;
             /**
              * Updated At
              * Format: date-time
              */
             updated_at: string;
-            /** Note */
-            note: string | null;
-            /** Event Citation Count */
-            event_citation_count: number;
-            /** Changed Fields */
-            changed_fields?: ("file" | "title" | "capture_device" | "links" | "captured_at" | "capture_position" | "tags")[] | null;
+            /** Version No */
+            version_no: number;
         };
         /**
          * SourceWarning
@@ -6303,14 +6384,14 @@ export interface components {
          *     first, and where the daily quota stands.
          */
         SponsoredInviteCodeList: {
-            /** Items */
-            items: components["schemas"]["SponsoredInviteCodeRead"][];
-            /** Minting Enabled */
-            minting_enabled: boolean;
             /** Daily Limit */
             daily_limit: number;
+            /** Items */
+            items: components["schemas"]["SponsoredInviteCodeRead"][];
             /** Minted Today */
             minted_today: number;
+            /** Minting Enabled */
+            minting_enabled: boolean;
             /**
              * Resets At
              * Format: date-time
@@ -6323,39 +6404,39 @@ export interface components {
          *     app's public origin, with the code prefilled.
          */
         SponsoredInviteCodeRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
             /** Code */
             code: string;
-            /** Link */
-            link: string;
-            /** X Handle */
-            x_handle: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "active" | "exhausted" | "revoked" | "expired";
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Link */
+            link: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "exhausted" | "revoked" | "expired";
             /** Used At */
             used_at: string | null;
+            /** X Handle */
+            x_handle: string;
         };
         /**
          * TagCount
          * @description One (name, count) entry for a conflict, capture-device or source-host tally.
          */
         TagCount: {
-            /** Name */
-            name: string;
             /** Count */
             count: number;
+            /** Name */
+            name: string;
         };
         /** TagCreate */
         TagCreate: {
@@ -6385,15 +6466,15 @@ export interface components {
         TweetImportRead: {
             /** Created */
             created: string[];
-            /** Updated */
-            updated: string[];
-            /** Skipped */
-            skipped: string[];
-            /** Warnings */
-            warnings: components["schemas"]["ImportNote"][];
-            reason: components["schemas"]["ImportNote"] | null;
             /** Failed */
             failed: number;
+            reason: components["schemas"]["ImportNote"] | null;
+            /** Skipped */
+            skipped: string[];
+            /** Updated */
+            updated: string[];
+            /** Warnings */
+            warnings: components["schemas"]["ImportNote"][];
         };
         /**
          * TweetImportRequest
@@ -6408,13 +6489,13 @@ export interface components {
          * @description A post link to stage a file from, for ``POST /uploads/from-link``.
          */
         UploadFromLink: {
-            /** Url */
-            url: string;
             /**
              * Index
              * @default 0
              */
             index: number;
+            /** Url */
+            url: string;
         };
         /**
          * UploadFromProof
@@ -6436,6 +6517,11 @@ export interface components {
          */
         UploadRead: {
             /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
              * Id
              * Format: uuid
              */
@@ -6445,6 +6531,12 @@ export interface components {
              * @enum {string}
              */
             kind: "image" | "video";
+            /** Mime */
+            mime?: string | null;
+            /** Original Filename */
+            original_filename: string | null;
+            /** Original Sha256 */
+            original_sha256?: string | null;
             /**
              * Purpose
              * @enum {string}
@@ -6452,19 +6544,8 @@ export interface components {
             purpose: "source" | "proof";
             /** Sha256 */
             sha256: string;
-            /** Original Sha256 */
-            original_sha256?: string | null;
-            /** Mime */
-            mime?: string | null;
-            /** Original Filename */
-            original_filename: string | null;
             /** Storage Url */
             storage_url: string;
-            /**
-             * Expires At
-             * Format: date-time
-             */
-            expires_at: string;
         };
         /**
          * UserPreferencesRead
@@ -6476,16 +6557,16 @@ export interface components {
          *         request.
          */
         UserPreferencesRead: {
-            display: components["schemas"]["DisplayPreferences"];
-            display_defaults: components["schemas"]["DisplayPreferences"];
-            display_stored: components["schemas"]["DisplayPreferencesUpdate"];
-            /** Notifications */
-            notifications: components["schemas"]["NotificationPreferenceRead"][];
             /**
              * Approval Request Audience
              * @enum {string}
              */
             approval_request_audience: "following" | "everyone" | "nobody";
+            display: components["schemas"]["DisplayPreferences"];
+            display_defaults: components["schemas"]["DisplayPreferences"];
+            display_stored: components["schemas"]["DisplayPreferencesUpdate"];
+            /** Notifications */
+            notifications: components["schemas"]["NotificationPreferenceRead"][];
         };
         /**
          * UserPreferencesUpdate
@@ -6494,13 +6575,13 @@ export interface components {
          *     the override.
          */
         UserPreferencesUpdate: {
+            /** Approval Request Audience */
+            approval_request_audience?: ("following" | "everyone" | "nobody") | null;
             display?: components["schemas"]["DisplayPreferencesUpdate"] | null;
             /** Notifications */
             notifications?: {
                 [key: string]: boolean;
             } | null;
-            /** Approval Request Audience */
-            approval_request_audience?: ("following" | "everyone" | "nobody") | null;
         };
         /**
          * UserProfile
@@ -6509,32 +6590,32 @@ export interface components {
          *     Excludes ``email`` and ``is_admin``.
          */
         UserProfile: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Username */
-            username: string;
-            /** Bio */
-            bio: string | null;
             /** Avatar Url */
             avatar_url: string | null;
-            external_links: components["schemas"]["ExternalLinksRead"];
+            /** Bio */
+            bio: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            external_links: components["schemas"]["ExternalLinksRead"];
             /** Followers Count */
             followers_count: number;
             /** Following Count */
             following_count: number;
             /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
              * Is Following
              * @default false
              */
             is_following: boolean;
+            /** Username */
+            username: string;
         };
         /**
          * UserRead
@@ -6542,33 +6623,33 @@ export interface components {
          *     describes the caller, so it carries the caller's role and admin-bound X handle.
          */
         UserRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Username */
-            username: string;
-            /** Email */
-            email: string;
-            /** Bio */
-            bio: string | null;
             /** Avatar Url */
             avatar_url: string | null;
-            external_links: components["schemas"]["ExternalLinksRead"];
+            /** Bio */
+            bio: string | null;
+            /** Bluesky Did */
+            bluesky_did?: string | null;
+            /** Bluesky Handle */
+            bluesky_handle?: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Email */
+            email: string;
+            external_links: components["schemas"]["ExternalLinksRead"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Is Admin */
             is_admin: boolean;
+            /** Username */
+            username: string;
             /** X Handle */
             x_handle: string | null;
-            /** Bluesky Handle */
-            bluesky_handle?: string | null;
-            /** Bluesky Did */
-            bluesky_did?: string | null;
         };
         /**
          * UserStatsRead
@@ -6591,26 +6672,26 @@ export interface components {
          *     span, earliest first, zero-filled, empty when no event carries a date.
          */
         UserStatsRead: {
-            /** Geolocated Count */
-            geolocated_count: number;
-            /** Draft Count */
-            draft_count: number;
-            /** Total Events */
-            total_events: number;
-            /** Media Count */
-            media_count: number;
-            /** Top Conflicts */
-            top_conflicts: components["schemas"]["TagCount"][];
-            /** Capture Devices */
-            capture_devices: components["schemas"]["TagCount"][];
-            /** Source Hosts */
-            source_hosts: components["schemas"]["TagCount"][];
-            /** Other Hosts Count */
-            other_hosts_count: number;
-            /** No Source Count */
-            no_source_count: number;
             /** Activity */
             activity: components["schemas"]["ActivityBucket"][];
+            /** Capture Devices */
+            capture_devices: components["schemas"]["TagCount"][];
+            /** Draft Count */
+            draft_count: number;
+            /** Geolocated Count */
+            geolocated_count: number;
+            /** Media Count */
+            media_count: number;
+            /** No Source Count */
+            no_source_count: number;
+            /** Other Hosts Count */
+            other_hosts_count: number;
+            /** Source Hosts */
+            source_hosts: components["schemas"]["TagCount"][];
+            /** Top Conflicts */
+            top_conflicts: components["schemas"]["TagCount"][];
+            /** Total Events */
+            total_events: number;
         };
         /**
          * UserUpdate
@@ -6629,16 +6710,16 @@ export interface components {
         };
         /** ValidationError */
         ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
             /** Location */
             loc: (string | number)[];
             /** Message */
             msg: string;
             /** Error Type */
             type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
         };
         /**
          * ZonePolygon
@@ -6647,97 +6728,16 @@ export interface components {
          *     Shape only; bounds and validity are checked by ``services/sites.zone_shape``.
          */
         ZonePolygon: {
-            /**
-             * Type
-             * @constant
-             */
-            type: "Polygon";
             /** Coordinates */
             coordinates: [
                 number,
                 number
             ][][];
-        };
-        /**
-         * ErrorCode
-         * @enum {string}
-         */
-        ErrorCode: "admin_required" | "already_approved" | "already_geolocator" | "already_invited" | "already_requested" | "already_resolved" | "ambiguous_auth" | "approval_not_found" | "approval_request_not_found" | "archive_malformed" | "archive_no_tweets" | "archive_too_large" | "archive_upload_invalid" | "archive_upload_missing" | "assist_access_denied" | "assist_active_run_exists" | "assist_invalid_input" | "assist_not_configured" | "assist_provider_error" | "assist_quota_exceeded" | "assist_result_unavailable" | "assist_run_not_found" | "bluesky_handle_conflict" | "cannot_follow_self" | "case_not_found" | "conflict_not_found" | "conflict_required" | "daily_cap_reached" | "email_already_registered" | "email_pending_confirmation" | "event_not_eligible" | "event_not_exportable" | "event_not_found" | "event_not_linkable" | "evidence_processing_failed" | "geolocator_cannot_approve" | "geolocator_not_found" | "imagery_not_reopenable" | "import_job_not_found" | "incorrect_password" | "invalid_avatar" | "invalid_bbox" | "invalid_coordinates" | "invalid_crc_token" | "invalid_credentials" | "invalid_cursor" | "invalid_description" | "invalid_file" | "invalid_filter" | "invalid_invite" | "invalid_or_expired_token" | "invalid_osa_archive" | "invalid_osa_document" | "invalid_proof" | "invalid_reset_token" | "invalid_session" | "invalid_source_url" | "invalid_state" | "invalid_token" | "invalid_tweet_url" | "invalid_unsubscribe_token" | "invalid_webhook_signature" | "invalid_zone" | "invite_code_not_active" | "invite_code_not_found" | "invite_code_used" | "invite_minting_disabled" | "invite_not_found" | "invite_quota_exceeded" | "link_has_no_file" | "link_not_accessible" | "lock_timeout" | "no_exportable_events" | "not_a_geolocator" | "not_authenticated" | "not_authorized" | "not_credited" | "not_event_owner" | "not_site_owner" | "not_source_author" | "not_your_post" | "nothing_changed" | "notification_not_found" | "osa_archive_too_large" | "osa_export_too_large" | "osa_import_conflict" | "osa_source_not_found" | "owner_cannot_leave" | "post_unreadable" | "proof_image_not_found" | "proof_image_required" | "rate_limited" | "read_quota_exceeded" | "recently_declined" | "report_already_resolved" | "report_not_found" | "report_target_gone" | "report_verdict_not_applicable" | "requests_not_accepted" | "site_contour_required" | "site_not_found" | "site_source_not_found" | "site_version_not_found" | "snapshot_not_a_replay_url" | "snapshot_not_a_snapshot_code" | "snapshot_provider_not_allowed" | "snapshot_url_invalid" | "snapshot_url_not_https" | "snapshot_url_too_long" | "source_already_owned" | "source_carries_contour" | "source_file_required" | "source_in_use" | "source_link_required" | "source_media_not_found" | "source_not_exportable" | "source_not_found" | "source_required" | "source_version_not_cited" | "source_version_superseded" | "target_is_geolocator" | "token_cannot_manage_tokens" | "token_limit" | "token_not_allowed" | "token_not_found" | "too_many_events" | "too_many_files" | "too_many_geolocators" | "too_many_source_links" | "too_many_sources" | "too_many_uploads" | "unsupported_link" | "unsupported_osa_media_type" | "upload_expired" | "upload_not_found" | "upload_too_large" | "upstream_busy" | "upstream_unreadable" | "user_not_found" | "username_already_taken" | "username_pending_confirmation" | "version_limit" | "version_mismatch" | "version_not_found" | "version_note_required" | "webhook_not_configured" | "x_handle_conflict" | "zone_too_large" | "zone_too_wide";
-        /** CodedErrorDetail */
-        CodedErrorDetail: {
-            code: components["schemas"]["ErrorCode"];
-            /** Message */
-            message: string;
-            /** Errors */
-            errors?: {
-                [key: string]: unknown;
-            }[] | null;
-        };
-        /** CodedErrorResponse */
-        CodedErrorResponse: {
-            detail: components["schemas"]["CodedErrorDetail"];
-        };
-        /** AssistTarget */
-        AssistTarget: {
-            /** Lat */
-            lat: number;
-            /** Lng */
-            lng: number;
-        };
-        /** AssistRunCreate */
-        AssistRunCreate: {
             /**
-             * Mode
-             * @enum {string}
+             * Type
+             * @constant
              */
-            mode: "geolocate" | "prove";
-            /**
-             * Source Kind
-             * @enum {string}
-             */
-            source_kind: "link" | "upload" | "osa" | "source";
-            /**
-             * Source Url
-             * @default null
-             */
-            source_url: string | null;
-            /**
-             * Source Posted At
-             * @default null
-             */
-            source_posted_at: string | null;
-            /**
-             * Upload Id
-             * @default null
-             */
-            upload_id: string | null;
-            /**
-             * Source Id
-             * @default null
-             */
-            source_id: string | null;
-            /**
-             * Retry From Run Id
-             * @default null
-             */
-            retry_from_run_id: string | null;
-            /**
-             * Title
-             * @default null
-             */
-            title: string | null;
-            /**
-             * Context
-             * @default null
-             */
-            context: string | null;
-            /**
-             * Search Area
-             * @default null
-             */
-            search_area: (components["schemas"]["AssistCircleArea"] | components["schemas"]["AssistPolygonArea"]) | null;
-            /** @default null */
-            target: components["schemas"]["AssistTarget"] | null;
+            type: "Polygon";
         };
     };
     responses: never;
@@ -6748,257 +6748,12 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    register_api_v1_auth_register_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RegisterRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RegisterResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    confirm_registration_api_v1_auth_confirm_registration_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConfirmRegistrationRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resend_confirmation_api_v1_auth_resend_confirmation_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResendConfirmationRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    login_api_v1_auth_login_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LoginRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    logout_api_v1_auth_logout_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    me_api_v1_auth_me_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_api_tokens_api_v1_auth_tokens_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiTokenList"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_api_token_api_v1_auth_tokens_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApiTokenCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiTokenCreated"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    revoke_api_token_api_v1_auth_tokens__token_id__delete: {
+    delete_approval_api_v1_admin_approvals__approval_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                token_id: string;
+                approval_id: string;
             };
             cookie?: {
                 vidit_session?: string | null;
@@ -7024,69 +6779,7 @@ export interface operations {
             };
         };
     };
-    forgot_password_api_v1_auth_forgot_password_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ForgotPasswordRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    reset_password_api_v1_auth_reset_password_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResetPasswordRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    change_password_api_v1_auth_change_password_post: {
+    assist_stats_api_v1_admin_assist_stats_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -7095,18 +6788,53 @@ export interface operations {
                 vidit_session?: string | null;
             };
         };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAssistStatsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_case_moderation_api_v1_admin_cases__case_id__moderation_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ChangePasswordRequest"];
+                "application/json": components["schemas"]["AdminTakedownUpdate"];
             };
         };
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AdminCaseHideResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -7150,11 +6878,16 @@ export interface operations {
             };
         };
     };
-    assist_stats_api_v1_admin_assist_stats_get: {
+    delete_event_admin_api_v1_admin_events__event_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                hard?: boolean;
+                keep_sources?: boolean;
+            };
             header?: never;
-            path?: never;
+            path: {
+                event_id: string;
+            };
             cookie?: {
                 vidit_session?: string | null;
             };
@@ -7167,7 +6900,78 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminAssistStatsRead"];
+                    "application/json": components["schemas"]["AdminEventDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_event_moderation_api_v1_admin_events__event_id__moderation_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminEventModerationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminEventModerationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    redact_event_version_api_v1_admin_events__event_id__versions__version_no__redact_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                version_no: number;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventVersionRead"];
                 };
             };
             /** @description Validation Error */
@@ -7251,6 +7055,37 @@ export interface operations {
             };
         };
     };
+    delete_invite_code_api_v1_admin_invite_codes__invite_code_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_code_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     revoke_invite_code_api_v1_admin_invite_codes__invite_code_id__revoke_post: {
         parameters: {
             query?: never;
@@ -7284,13 +7119,11 @@ export interface operations {
             };
         };
     };
-    delete_invite_code_api_v1_admin_invite_codes__invite_code_id__delete: {
+    maintenance_send_completion_digests_api_v1_admin_maintenance_send_completion_digests_post: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                invite_code_id: string;
-            };
+            path?: never;
             cookie?: {
                 vidit_session?: string | null;
             };
@@ -7298,11 +7131,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AdminMaintenanceResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -7315,13 +7150,14 @@ export interface operations {
             };
         };
     };
-    delete_approval_api_v1_admin_approvals__approval_id__delete: {
+    list_reports_api_v1_admin_reports_get: {
         parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                approval_id: string;
+            query?: {
+                page?: number;
+                per_page?: number;
             };
+            header?: never;
+            path?: never;
             cookie?: {
                 vidit_session?: string | null;
             };
@@ -7329,11 +7165,124 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ContentReportList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_report_api_v1_admin_reports__report_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentReportUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentReportRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_site_moderation_api_v1_admin_sites__site_id__moderation_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTakedownUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSiteModerationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_source_moderation_api_v1_admin_sources__source_id__moderation_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTakedownUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSourceModerationRead"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -7451,39 +7400,6 @@ export interface operations {
             };
         };
     };
-    restore_user_admin_api_v1_admin_users__user_id__restore_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                user_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminUserRestoreResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     purge_draft_events_admin_api_v1_admin_users__user_id__draft_events_delete: {
         parameters: {
             query?: never;
@@ -7517,15 +7433,12 @@ export interface operations {
             };
         };
     };
-    delete_event_admin_api_v1_admin_events__event_id__delete: {
+    restore_user_admin_api_v1_admin_users__user_id__restore_post: {
         parameters: {
-            query?: {
-                hard?: boolean;
-                keep_sources?: boolean;
-            };
+            query?: never;
             header?: never;
             path: {
-                event_id: string;
+                user_id: string;
             };
             cookie?: {
                 vidit_session?: string | null;
@@ -7539,291 +7452,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminEventDeleteResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_case_moderation_api_v1_admin_cases__case_id__moderation_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminTakedownUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminCaseHideResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_site_moderation_api_v1_admin_sites__site_id__moderation_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                site_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminTakedownUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminSiteModerationRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_source_moderation_api_v1_admin_sources__source_id__moderation_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                source_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminTakedownUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminSourceModerationRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_reports_api_v1_admin_reports_get: {
-        parameters: {
-            query?: {
-                page?: number;
-                per_page?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContentReportList"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resolve_report_api_v1_admin_reports__report_id__resolve_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                report_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ContentReportUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContentReportRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_event_moderation_api_v1_admin_events__event_id__moderation_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminEventModerationUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminEventModerationRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    redact_event_version_api_v1_admin_events__event_id__versions__version_no__redact_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-                version_no: number;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventVersionRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    maintenance_send_completion_digests_api_v1_admin_maintenance_send_completion_digests_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminMaintenanceResponse"];
+                    "application/json": components["schemas"]["AdminUserRestoreResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7916,13 +7545,13 @@ export interface operations {
             content: {
                 "application/json": components["schemas"]["AssistRunCreate"];
                 "multipart/form-data": {
-                    /** @description JSON-encoded AssistRunCreate payload. */
-                    request: string;
                     /**
                      * Format: binary
                      * @description OSA 0.5.0 .osa.zip archive or .osa.json document.
                      */
                     file?: string;
+                    /** @description JSON-encoded AssistRunCreate payload. */
+                    request: string;
                 };
             };
         };
@@ -8013,39 +7642,6 @@ export interface operations {
             };
         };
     };
-    download_assist_run_osa_api_v1_assist_runs__run_id__osa_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     create_assist_run_draft_api_v1_assist_runs__run_id__draft_post: {
         parameters: {
             query?: never;
@@ -8079,47 +7675,60 @@ export interface operations {
             };
         };
     };
-    export_events_osa_api_v1_events_osa_get: {
+    download_assist_run_osa_api_v1_assist_runs__run_id__osa_get: {
         parameters: {
-            query?: {
-                format?: "json" | "zip";
-                bbox?: string | null;
-                ids?: string[] | null;
-                q?: string | null;
-                conflict_id?: string[] | null;
-                status?: string[] | null;
-                conflict?: string[] | null;
-                capture_device?: string[] | null;
-                role?: string[] | null;
-                tag?: string[] | null;
-                occurred_date_from?: string | null;
-                occurred_date_to?: string | null;
-                submitted_from?: string | null;
-                submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
-                author?: string | null;
-                media?: string[] | null;
-                /** @description Keep events approved on their live version */
-                approved?: boolean;
-                /** @description Keep events this analyst approved on their live version (username) */
-                approved_by?: string | null;
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
             };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_password_api_v1_auth_change_password_post: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: {
                 vidit_session?: string | null;
             };
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": unknown;
-                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -8132,124 +7741,18 @@ export interface operations {
             };
         };
     };
-    export_event_osa_api_v1_events__event_id__osa_get: {
+    confirm_registration_api_v1_auth_confirm_registration_post: {
         parameters: {
-            query?: {
-                format?: "json" | "zip";
-            };
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    export_case_osa_api_v1_cases__case_id__osa_get: {
-        parameters: {
-            query?: {
-                format?: "json" | "zip";
-            };
-            header?: never;
-            path: {
-                case_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    export_source_osa_api_v1_sources__source_id__osa_get: {
-        parameters: {
-            query?: {
-                format?: "json" | "zip";
-            };
-            header?: never;
-            path: {
-                source_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    import_osa_api_v1_osa_import_post: {
-        parameters: {
-            query?: {
-                /** @description Optional conflict UUID attached to imported events. */
-                conflict_id?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                vidit_session?: string | null;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRegistrationRequest"];
             };
         };
-        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -8257,7 +7760,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OsaImportResult"];
+                    "application/json": components["schemas"]["UserRead"];
                 };
             };
             /** @description Validation Error */
@@ -8271,27 +7774,73 @@ export interface operations {
             };
         };
     };
-    list_points_api_v1_events_points_get: {
+    forgot_password_api_v1_auth_forgot_password_post: {
         parameters: {
-            query: {
-                /** @description south,west,north,east, four floats */
-                bbox: string;
-                conflict?: string[] | null;
-                capture_device?: string[] | null;
-                role?: string[] | null;
-                tag?: string[] | null;
-                occurred_date_from?: string | null;
-                occurred_date_to?: string | null;
-                submitted_from?: string | null;
-                submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
-                author?: string | null;
-                media?: string[] | null;
-                /** @description Keep events approved on their live version */
-                approved?: boolean;
-                /** @description Keep events this analyst approved on their live version (username) */
-                approved_by?: string | null;
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgotPasswordRequest"];
             };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_api_v1_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -8299,19 +7848,32 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    me_api_v1_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": [
-                        string,
-                        number,
-                        number,
-                        string | null,
-                        string,
-                        0 | 1
-                    ][];
+                    "application/json": components["schemas"]["UserRead"];
                 };
             };
             /** @description Validation Error */
@@ -8325,241 +7887,16 @@ export interface operations {
             };
         };
     };
-    list_events_api_v1_events_get: {
+    register_api_v1_auth_register_post: {
         parameters: {
-            query?: {
-                bbox?: string | null;
-                sort?: "newest" | "oldest" | "occurred";
-                limit?: number;
-                /** @description Opaque cursor from a Link: rel=next header */
-                cursor?: string | null;
-                status?: string[] | null;
-                conflict?: string[] | null;
-                capture_device?: string[] | null;
-                role?: string[] | null;
-                tag?: string[] | null;
-                occurred_date_from?: string | null;
-                occurred_date_to?: string | null;
-                submitted_from?: string | null;
-                submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
-                author?: string | null;
-                media?: string[] | null;
-                /** @description Keep events approved on their live version */
-                approved?: boolean;
-                /** @description Keep events this analyst approved on their live version (username) */
-                approved_by?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventList"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_event_api_v1_events_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EventCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_drafts_api_v1_events_drafts_get: {
-        parameters: {
-            query?: {
-                page?: number;
-                per_page?: number;
-                readiness?: "all" | "ready" | "incomplete";
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaginatedEventDetails"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_possible_duplicates_api_v1_events_possible_duplicates_get: {
-        parameters: {
-            query: {
-                lat: number;
-                lng: number;
-                source_url?: string | null;
-                occurred_date?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PossibleDuplicateRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    import_from_tweet_api_v1_events_import_from_tweet_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TweetImportRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TweetImportRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    presign_import_archive_api_v1_events_import_archive_presign_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArchiveImportPresignRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    import_archive_api_v1_events_import_archive_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArchiveImportEnqueue"];
+                "application/json": components["schemas"]["RegisterRequest"];
             };
         };
         responses: {
@@ -8569,7 +7906,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArchiveImportJobRead"];
+                    "application/json": components["schemas"]["RegisterResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8583,13 +7920,73 @@ export interface operations {
             };
         };
     };
-    get_import_job_api_v1_events_import_archive__job_id__get: {
+    resend_confirmation_api_v1_auth_resend_confirmation_post: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                job_id: string;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResendConfirmationRequest"];
             };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_password_api_v1_auth_reset_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_api_tokens_api_v1_auth_tokens_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: {
                 vidit_session?: string | null;
             };
@@ -8602,7 +7999,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArchiveImportJobRead"];
+                    "application/json": components["schemas"]["ApiTokenList"];
                 };
             };
             /** @description Validation Error */
@@ -8616,53 +8013,18 @@ export interface operations {
             };
         };
     };
-    list_geolocator_invites_api_v1_events__event_id__geolocator_invites_get: {
+    create_api_token_api_v1_auth_tokens_post: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GeolocatorInviteRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    invite_geolocator_api_v1_events__event_id__geolocator_invites_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
+            path?: never;
             cookie?: {
                 vidit_session?: string | null;
             };
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GeolocatorInviteCreate"];
+                "application/json": components["schemas"]["ApiTokenCreate"];
             };
         };
         responses: {
@@ -8672,7 +8034,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GeolocatorInviteRead"];
+                    "application/json": components["schemas"]["ApiTokenCreated"];
                 };
             };
             /** @description Validation Error */
@@ -8686,13 +8048,12 @@ export interface operations {
             };
         };
     };
-    withdraw_geolocator_invite_api_v1_events__event_id__geolocator_invites__username__delete: {
+    revoke_api_token_api_v1_auth_tokens__token_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                event_id: string;
-                username: string;
+                token_id: string;
             };
             cookie?: {
                 vidit_session?: string | null;
@@ -8706,662 +8067,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    accept_geolocator_invite_api_v1_events__event_id__geolocator_invites_accept_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    decline_geolocator_invite_api_v1_events__event_id__geolocator_invites_decline_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_geolocator_api_v1_events__event_id__geolocators__username__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-                username: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_approvals_api_v1_events__event_id__approvals_get: {
-        parameters: {
-            query?: {
-                /** @description Defaults to the live version unless reviewer or all_versions is set */
-                version_no?: number | null;
-                reviewer?: string | null;
-                /** @description Every version's approvals, oldest first */
-                all_versions?: boolean;
-            };
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApprovalList"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    approve_event_api_v1_events__event_id__approvals_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApprovalCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApprovalRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_approval_requests_api_v1_events__event_id__approval_requests_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApprovalRequestRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_approval_request_api_v1_events__event_id__approval_requests_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApprovalRequestCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApprovalRequestRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_approval_request_targets_api_v1_events__event_id__approval_request_targets_get: {
-        parameters: {
-            query?: {
-                /** @description Narrows by a substring of the username */
-                q?: string;
-            };
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApprovalRequestTargetList"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    decline_approval_request_api_v1_events__event_id__approval_requests__request_id__decline_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-                request_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApprovalRequestRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_site_links_api_v1_events__event_id__site_links_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventSiteLinkRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    link_site_api_v1_events__event_id__site_links_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EventSiteLinkCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventSiteLinkRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    unlink_site_api_v1_events__event_id__site_links__site_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-                site_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_event_api_v1_events__event_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_event_versions_api_v1_events__event_id__versions_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-                /** @description Opaque cursor from a Link: rel=next header */
-                cursor?: string | null;
-            };
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventVersionList"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    save_event_version_api_v1_events__event_id__versions_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EventVersionCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_event_version_api_v1_events__event_id__versions__version_no__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-                version_no: number;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventVersionRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_event_cases_api_v1_events__event_id__cases_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CaseMembershipRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_close_preview_api_v1_events__event_id__close_preview_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventClosePreviewRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    close_event_api_v1_events__event_id__close_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                event_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EventCloseRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventRead"];
-                };
             };
             /** @description Validation Error */
             422: {
@@ -9722,6 +8427,41 @@ export interface operations {
             };
         };
     };
+    export_case_osa_api_v1_cases__case_id__osa_get: {
+        parameters: {
+            query?: {
+                format?: "json" | "zip";
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_conflicts_api_v1_conflicts_get: {
         parameters: {
             query?: {
@@ -9786,6 +8526,1298 @@ export interface operations {
             };
         };
     };
+    list_events_api_v1_events_get: {
+        parameters: {
+            query?: {
+                bbox?: string | null;
+                sort?: "newest" | "oldest" | "occurred";
+                limit?: number;
+                /** @description Opaque cursor from a Link: rel=next header */
+                cursor?: string | null;
+                status?: string[] | null;
+                conflict?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
+                tag?: string[] | null;
+                occurred_date_from?: string | null;
+                occurred_date_to?: string | null;
+                submitted_from?: string | null;
+                submitted_to?: string | null;
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
+                author?: string | null;
+                media?: string[] | null;
+                /** @description Keep events approved on their live version */
+                approved?: boolean;
+                /** @description Keep events this analyst approved on their live version (username) */
+                approved_by?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventList"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_event_api_v1_events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_drafts_api_v1_events_drafts_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+                readiness?: "all" | "ready" | "incomplete";
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedEventDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_archive_api_v1_events_import_archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveImportEnqueue"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveImportJobRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    presign_import_archive_api_v1_events_import_archive_presign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveImportPresignRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_import_job_api_v1_events_import_archive__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveImportJobRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_from_tweet_api_v1_events_import_from_tweet_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TweetImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TweetImportRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_events_osa_api_v1_events_osa_get: {
+        parameters: {
+            query?: {
+                format?: "json" | "zip";
+                bbox?: string | null;
+                ids?: string[] | null;
+                q?: string | null;
+                conflict_id?: string[] | null;
+                status?: string[] | null;
+                conflict?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
+                tag?: string[] | null;
+                occurred_date_from?: string | null;
+                occurred_date_to?: string | null;
+                submitted_from?: string | null;
+                submitted_to?: string | null;
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
+                author?: string | null;
+                media?: string[] | null;
+                /** @description Keep events approved on their live version */
+                approved?: boolean;
+                /** @description Keep events this analyst approved on their live version (username) */
+                approved_by?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_points_api_v1_events_points_get: {
+        parameters: {
+            query: {
+                /** @description south,west,north,east, four floats */
+                bbox: string;
+                conflict?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
+                tag?: string[] | null;
+                occurred_date_from?: string | null;
+                occurred_date_to?: string | null;
+                submitted_from?: string | null;
+                submitted_to?: string | null;
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
+                author?: string | null;
+                media?: string[] | null;
+                /** @description Keep events approved on their live version */
+                approved?: boolean;
+                /** @description Keep events this analyst approved on their live version (username) */
+                approved_by?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": [
+                        string,
+                        number,
+                        number,
+                        string | null,
+                        string,
+                        0 | 1
+                    ][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_possible_duplicates_api_v1_events_possible_duplicates_get: {
+        parameters: {
+            query: {
+                lat: number;
+                lng: number;
+                source_url?: string | null;
+                occurred_date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PossibleDuplicateRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_event_api_v1_events__event_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_approval_request_targets_api_v1_events__event_id__approval_request_targets_get: {
+        parameters: {
+            query?: {
+                /** @description Narrows by a substring of the username */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestTargetList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_approval_requests_api_v1_events__event_id__approval_requests_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_approval_request_api_v1_events__event_id__approval_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_approval_request_api_v1_events__event_id__approval_requests__request_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                request_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_approvals_api_v1_events__event_id__approvals_get: {
+        parameters: {
+            query?: {
+                /** @description Defaults to the live version unless reviewer or all_versions is set */
+                version_no?: number | null;
+                reviewer?: string | null;
+                /** @description Every version's approvals, oldest first */
+                all_versions?: boolean;
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_event_api_v1_events__event_id__approvals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_event_cases_api_v1_events__event_id__cases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseMembershipRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_event_api_v1_events__event_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventCloseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_close_preview_api_v1_events__event_id__close_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventClosePreviewRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_geolocator_invites_api_v1_events__event_id__geolocator_invites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeolocatorInviteRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_geolocator_api_v1_events__event_id__geolocator_invites_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeolocatorInviteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeolocatorInviteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_geolocator_invite_api_v1_events__event_id__geolocator_invites_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_geolocator_invite_api_v1_events__event_id__geolocator_invites_decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_geolocator_invite_api_v1_events__event_id__geolocator_invites__username__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                username: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_geolocator_api_v1_events__event_id__geolocators__username__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                username: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_event_osa_api_v1_events__event_id__osa_get: {
+        parameters: {
+            query?: {
+                format?: "json" | "zip";
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_site_links_api_v1_events__event_id__site_links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSiteLinkRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_site_api_v1_events__event_id__site_links_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventSiteLinkCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSiteLinkRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlink_site_api_v1_events__event_id__site_links__site_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                site_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_event_versions_api_v1_events__event_id__versions_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque cursor from a Link: rel=next header */
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventVersionList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_event_version_api_v1_events__event_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventVersionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_event_version_api_v1_events__event_id__versions__version_no__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                version_no: number;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventVersionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_feed_api_v1_feed_get: {
+        parameters: {
+            query?: {
+                scope?: "following" | "all";
+                limit?: number;
+                /** @description Opaque cursor from a Link: rel=next header */
+                cursor?: string | null;
+                status?: string[] | null;
+                conflict?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
+                tag?: string[] | null;
+                occurred_date_from?: string | null;
+                occurred_date_to?: string | null;
+                submitted_from?: string | null;
+                submitted_to?: string | null;
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
+                author?: string | null;
+                media?: string[] | null;
+                /** @description Keep events approved on their live version */
+                approved?: boolean;
+                /** @description Keep events this analyst approved on their live version (username) */
+                approved_by?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedItemRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_feed_dates_api_v1_feed_dates_get: {
+        parameters: {
+            query?: {
+                scope?: "following" | "all";
+                status?: string[] | null;
+                conflict?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
+                tag?: string[] | null;
+                occurred_date_from?: string | null;
+                occurred_date_to?: string | null;
+                submitted_from?: string | null;
+                submitted_to?: string | null;
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
+                author?: string | null;
+                media?: string[] | null;
+                /** @description Keep events approved on their live version */
+                approved?: boolean;
+                /** @description Keep events this analyst approved on their live version (username) */
+                approved_by?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DateHistogram"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_notifications_api_v1_notifications_get: {
         parameters: {
             query?: {
@@ -9808,37 +9840,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_unread_count_api_v1_notifications_unread_count_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotificationUnreadCount"];
                 };
             };
             /** @description Validation Error */
@@ -9885,13 +9886,11 @@ export interface operations {
             };
         };
     };
-    delete_notification_api_v1_notifications__notification_id__delete: {
+    get_unread_count_api_v1_notifications_unread_count_get: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                notification_id: string;
-            };
+            path?: never;
             cookie?: {
                 vidit_session?: string | null;
             };
@@ -9899,11 +9898,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["NotificationUnreadCount"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -9964,6 +9965,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_notification_api_v1_notifications__notification_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_osa_api_v1_osa_import_post: {
+        parameters: {
+            query?: {
+                /** @description Optional conflict UUID attached to imported events. */
+                conflict_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OsaImportResult"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -10067,33 +10133,11 @@ export interface operations {
             };
         };
     };
-    search_sections_api_v1_search_sections_get: {
+    suggest_authors_api_v1_search_authors_get: {
         parameters: {
             query?: {
-                /** @description Hits per section */
-                limit?: number;
-                /** @description Free-text query */
+                /** @description Username fragment; same charset gate as ?author= */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user'. Omitted, every type */
-                type?: string[] | null;
-                /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
-                source_status?: string[] | null;
-                status?: string[] | null;
-                conflict?: string[] | null;
-                capture_device?: string[] | null;
-                role?: string[] | null;
-                tag?: string[] | null;
-                occurred_date_from?: string | null;
-                occurred_date_to?: string | null;
-                submitted_from?: string | null;
-                submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
-                author?: string | null;
-                media?: string[] | null;
-                /** @description Keep events approved on their live version */
-                approved?: boolean;
-                /** @description Keep events this analyst approved on their live version (username) */
-                approved_by?: string | null;
             };
             header?: never;
             path?: never;
@@ -10107,7 +10151,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SearchSections"];
+                    "application/json": components["schemas"]["AuthorSuggestions"];
                 };
             };
             /** @description Validation Error */
@@ -10173,11 +10217,33 @@ export interface operations {
             };
         };
     };
-    suggest_authors_api_v1_search_authors_get: {
+    search_sections_api_v1_search_sections_get: {
         parameters: {
             query?: {
-                /** @description Username fragment; same charset gate as ?author= */
+                /** @description Hits per section */
+                limit?: number;
+                /** @description Free-text query */
                 q?: string;
+                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user'. Omitted, every type */
+                type?: string[] | null;
+                /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
+                source_status?: string[] | null;
+                status?: string[] | null;
+                conflict?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
+                tag?: string[] | null;
+                occurred_date_from?: string | null;
+                occurred_date_to?: string | null;
+                submitted_from?: string | null;
+                submitted_to?: string | null;
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
+                author?: string | null;
+                media?: string[] | null;
+                /** @description Keep events approved on their live version */
+                approved?: boolean;
+                /** @description Keep events this analyst approved on their live version (username) */
+                approved_by?: string | null;
             };
             header?: never;
             path?: never;
@@ -10191,7 +10257,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuthorSuggestions"];
+                    "application/json": components["schemas"]["SearchSections"];
                 };
             };
             /** @description Validation Error */
@@ -10378,6 +10444,75 @@ export interface operations {
             };
         };
     };
+    file_site_source_api_v1_sites__site_id__sources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteSourceCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteSourceFiledRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_site_source_api_v1_sites__site_id__sources__source_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_site_versions_api_v1_sites__site_id__versions_get: {
         parameters: {
             query?: {
@@ -10486,20 +10621,58 @@ export interface operations {
             };
         };
     };
-    file_site_source_api_v1_sites__site_id__sources_post: {
+    list_sources_api_v1_sources_get: {
+        parameters: {
+            query?: {
+                scope?: "mine" | "public";
+                q?: string;
+                capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
+                author?: string | null;
+                /** @description Filter by draft state (true: v0 drafts only, false: published v1+ sources only, omitted: all) */
+                is_draft?: boolean | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_source_api_v1_sources_post: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                site_id: string;
-            };
+            path?: never;
             cookie?: {
                 vidit_session?: string | null;
             };
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SiteSourceCreate"];
+                "application/json": components["schemas"]["SourceCreateRequest"];
             };
         };
         responses: {
@@ -10509,140 +10682,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SiteSourceFiledRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_site_source_api_v1_sites__site_id__sources__source_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                site_id: string;
-                source_id: string;
-            };
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_feed_api_v1_feed_get: {
-        parameters: {
-            query?: {
-                scope?: "following" | "all";
-                limit?: number;
-                /** @description Opaque cursor from a Link: rel=next header */
-                cursor?: string | null;
-                status?: string[] | null;
-                conflict?: string[] | null;
-                capture_device?: string[] | null;
-                role?: string[] | null;
-                tag?: string[] | null;
-                occurred_date_from?: string | null;
-                occurred_date_to?: string | null;
-                submitted_from?: string | null;
-                submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
-                author?: string | null;
-                media?: string[] | null;
-                /** @description Keep events approved on their live version */
-                approved?: boolean;
-                /** @description Keep events this analyst approved on their live version (username) */
-                approved_by?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeedItemRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_feed_dates_api_v1_feed_dates_get: {
-        parameters: {
-            query?: {
-                scope?: "following" | "all";
-                status?: string[] | null;
-                conflict?: string[] | null;
-                capture_device?: string[] | null;
-                role?: string[] | null;
-                tag?: string[] | null;
-                occurred_date_from?: string | null;
-                occurred_date_to?: string | null;
-                submitted_from?: string | null;
-                submitted_to?: string | null;
-                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
-                author?: string | null;
-                media?: string[] | null;
-                /** @description Keep events approved on their live version */
-                approved?: boolean;
-                /** @description Keep events this analyst approved on their live version (username) */
-                approved_by?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DateHistogram"];
+                    "application/json": components["schemas"]["SourceDetail"];
                 };
             };
             /** @description Validation Error */
@@ -10713,81 +10753,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceProbeRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_sources_api_v1_sources_get: {
-        parameters: {
-            query?: {
-                scope?: "mine" | "public";
-                q?: string;
-                capture_device?: ("smartphone" | "camera" | "static_camera" | "drone" | "aircraft" | "satellite" | "dashcam" | "body_cam") | null;
-                author?: string | null;
-                /** @description Filter by draft state (true: v0 drafts only, false: published v1+ sources only, omitted: all) */
-                is_draft?: boolean | null;
-                limit?: number;
-                offset?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SourceListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_source_api_v1_sources_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SourceCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SourceDetail"];
                 };
             };
             /** @description Validation Error */
@@ -10922,6 +10887,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_source_osa_api_v1_sources__source_id__osa_get: {
+        parameters: {
+            query?: {
+                format?: "json" | "zip";
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -11227,72 +11227,6 @@ export interface operations {
             };
         };
     };
-    get_my_preferences_api_v1_users_me_preferences_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserPreferencesRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_my_preferences_api_v1_users_me_preferences_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                vidit_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UserPreferencesUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserPreferencesRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_my_invite_codes_api_v1_users_me_invite_codes_get: {
         parameters: {
             query?: never;
@@ -11392,6 +11326,72 @@ export interface operations {
             };
         };
     };
+    get_my_preferences_api_v1_users_me_preferences_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPreferencesRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_my_preferences_api_v1_users_me_preferences_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserPreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPreferencesRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_user_profile_api_v1_users__username__get: {
         parameters: {
             query?: never;
@@ -11412,37 +11412,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserProfile"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_user_stats_api_v1_users__username__stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                username: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserStatsRead"];
                 };
             };
             /** @description Validation Error */
@@ -11493,13 +11462,9 @@ export interface operations {
             };
         };
     };
-    get_user_sources_api_v1_users__username__sources_get: {
+    follow_user_api_v1_users__username__follow_post: {
         parameters: {
-            query?: {
-                limit?: number;
-                /** @description Opaque cursor from a Link: rel=next header */
-                cursor?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 username: string;
@@ -11511,13 +11476,42 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SourceListItem"][];
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    unfollow_user_api_v1_users__username__follow_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -11600,9 +11594,13 @@ export interface operations {
             };
         };
     };
-    follow_user_api_v1_users__username__follow_post: {
+    get_user_sources_api_v1_users__username__sources_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                /** @description Opaque cursor from a Link: rel=next header */
+                cursor?: string | null;
+            };
             header?: never;
             path: {
                 username: string;
@@ -11614,11 +11612,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SourceListItem"][];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -11631,25 +11631,25 @@ export interface operations {
             };
         };
     };
-    unfollow_user_api_v1_users__username__follow_delete: {
+    get_user_stats_api_v1_users__username__stats_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 username: string;
             };
-            cookie?: {
-                vidit_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserStatsRead"];
+                };
             };
             /** @description Validation Error */
             422: {
