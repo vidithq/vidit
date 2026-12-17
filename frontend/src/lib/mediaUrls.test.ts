@@ -39,6 +39,22 @@ describe("displayUrlsFor", () => {
     });
   });
 
+  it("always returns the original when hasDerivatives is false", () => {
+    const url = "https://cdn.example.com/assist/r1/thumb.jpg";
+    expect(
+      displayUrlsFor({
+        storage_url: url,
+        kind: "image",
+        role: "source",
+        hasDerivatives: false,
+      })
+    ).toEqual({
+      original: url,
+      hero: url,
+      thumbnail: url,
+    });
+  });
+
   it("derives siblings for a source image whatever its key", () => {
     const url = "https://cdn.example.com/proof/u1/abc.jpg";
     expect(displayUrlsFor({ storage_url: url, kind: "image", role: "source" }).thumbnail).toBe(

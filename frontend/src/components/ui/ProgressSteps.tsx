@@ -1,4 +1,4 @@
-import { Check, Loader2, X } from "lucide-react";
+import { Check, Loader2, Minus, X } from "lucide-react";
 
 import { ACCENT_SURFACE } from "./styles";
 
@@ -18,6 +18,8 @@ interface ProgressStep {
   spinner?: boolean;
   /** Keep the detail visible after the step completes. */
   keepDetail?: boolean;
+  /** Mark a bypassed step as neutral rather than completed. */
+  skipped?: boolean;
   /** Optional short right-aligned metadata (such as elapsed duration). */
   meta?: string;
 }
@@ -57,7 +59,15 @@ export function ProgressSteps({
       </span>
       {steps.map((step, i) => {
         const state =
-          i < active ? "done" : i === active ? (failed ? "failed" : "active") : "pending";
+          step.skipped && i < active
+            ? "skipped"
+            : i < active
+              ? "done"
+              : i === active
+                ? failed
+                  ? "failed"
+                  : "active"
+                : "pending";
         return (
           // Positional key: steps never reorder and labels may repeat.
           <li key={i} className="flex gap-3" aria-current={state === "active" ? "step" : undefined}>
@@ -76,6 +86,8 @@ export function ProgressSteps({
               >
                 {state === "done" ? (
                   <Check size={13} strokeWidth={2.5} />
+                ) : state === "skipped" ? (
+                  <Minus size={12} strokeWidth={2.5} />
                 ) : state === "failed" ? (
                   <X size={13} strokeWidth={2.5} />
                 ) : (
@@ -84,7 +96,9 @@ export function ProgressSteps({
               </span>
               {i < steps.length - 1 && (
                 <span
-                  className={`w-px flex-1 ${i < active ? "bg-orange-500/40" : "bg-neutral-800"}`}
+                  className={`w-px flex-1 ${
+                    i < active && state !== "skipped" ? "bg-orange-500/40" : "bg-neutral-800"
+                  }`}
                   aria-hidden
                 />
               )}
@@ -105,11 +119,13 @@ export function ProgressSteps({
                 <span className="sr-only">
                   {state === "done"
                     ? ", completed"
-                    : state === "active"
-                      ? ", in progress"
-                      : state === "failed"
-                        ? ", failed"
-                        : ""}
+                    : state === "skipped"
+                      ? ", skipped"
+                      : state === "active"
+                        ? ", in progress"
+                        : state === "failed"
+                          ? ", failed"
+                          : ""}
                 </span>
                 {state === "active" && step.spinner && (
                   <Loader2
@@ -143,7 +159,7 @@ export function ProgressSteps({
               {step.detail &&
                 (state === "active" ||
                   state === "failed" ||
-                  (state === "done" && step.keepDetail)) && (
+                  ((state === "done" || state === "skipped") && step.keepDetail)) && (
                   <p className="mt-1 text-xs text-neutral-500">{step.detail}</p>
                 )}
             </div>

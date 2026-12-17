@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -26,6 +27,7 @@ from app.services.osa.export import OSA_DOCUMENT_SCHEMA, PRODUCER_TOOL, PRODUCER
 from app.services.storage import get_storage, store, upload_source_bytes
 from tests._fixtures import (
     TINY_JPEG,
+    TINY_MP4,
     error_code,
     mock_http_client_factory,
     stored_bytes,
@@ -67,6 +69,7 @@ def _make_osa_document(
     *,
     with_event: bool = False,
     media_bytes: bytes | None = None,
+    media_mime: str = "image/jpeg",
     proof_image_bytes: bytes | None = None,
     title: str = "Bridge crossing",
     source_url: str = "https://example.com/post/42",
@@ -80,8 +83,9 @@ def _make_osa_document(
     }
     if media_bytes is not None:
         digest = hashlib.sha256(media_bytes).hexdigest()
-        source["media"] = {"sha256": digest, "mime": "image/jpeg", "filename": "clip.jpg"}
-        files[f"files/{digest}.jpg"] = media_bytes
+        ext = ".mp4" if media_mime == "video/mp4" else ".jpg"
+        source["media"] = {"sha256": digest, "mime": media_mime, "filename": f"clip{ext}"}
+        files[f"files/{digest}{ext}"] = media_bytes
 
     events: list[dict[str, Any]] = []
     if with_event:
@@ -710,8 +714,8 @@ def test_quotas_active_run_and_global_cap(
     )
     assert first.status_code == 201
 
-    # 1 active run per user -> 409
-    active_block = client.post(
+    # Concurrent runs by the same user are allowed while quotas permit.
+    concurrent = client.post(
         "/api/v1/assist/runs",
         json={
             "mode": "prove",
@@ -721,16 +725,9 @@ def test_quotas_active_run_and_global_cap(
         },
         headers=h1,
     )
-    assert active_block.status_code == 409
-    assert error_code(active_block) == "assist_active_run_exists"
+    assert concurrent.status_code == 201, concurrent.text
 
-    # Mark first run finished -> daily geolocate limit (1) now blocks another geolocate
-    run1 = db.get(AssistRun, uuid.UUID(first.json()["id"]))
-    assert run1 is not None
-    run1.status = "succeeded"
-    run1.outcome = "none"
-    db.commit()
-
+    # Daily geolocate limit (1) blocks a second geolocate run even while the first is still active.
     quota_block = client.post(
         "/api/v1/assist/runs",
         json={"mode": "geolocate", "source_kind": "link", "upload_id": upload_u1},
@@ -739,22 +736,16 @@ def test_quotas_active_run_and_global_cap(
     assert quota_block.status_code == 429
     assert error_code(quota_block) == "assist_quota_exceeded"
 
-    # Yesterday's runs do not count toward today's cap; admin bypasses per-user limit up to global cap.
+    # Admin bypasses per-user limit up to the global daily cap (3 total: 2 by regular_user + 1 by admin_user).
     h_adm = login_as(client, admin_user)
-    for _ in range(2):
-        r = client.post(
-            "/api/v1/assist/runs",
-            json={"mode": "geolocate", "source_kind": "link", "upload_id": upload_adm},
-            headers=h_adm,
-        )
-        assert r.status_code == 201
-        row = db.get(AssistRun, uuid.UUID(r.json()["id"]))
-        assert row is not None
-        row.status = "succeeded"
-        row.outcome = "none"
-        db.commit()
+    r = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "source_kind": "link", "upload_id": upload_adm},
+        headers=h_adm,
+    )
+    assert r.status_code == 201
 
-    # Global daily cap is 3 (1 by regular_user + 2 by admin_user) -> second_user is blocked with 429
+    # Global daily cap is 3 (2 by regular_user + 1 by admin_user) -> second_user is blocked with 429.
     h2 = login_as(client, second_user)
     global_block = client.post(
         "/api/v1/assist/runs",
@@ -765,6 +756,8 @@ def test_quotas_active_run_and_global_cap(
     assert error_code(global_block) == "assist_quota_exceeded"
 
     # Backdating one run before 00:00 UTC frees global capacity.
+    run1 = db.get(AssistRun, uuid.UUID(first.json()["id"]))
+    assert run1 is not None
     run1.created_at = datetime.now(UTC) - timedelta(days=2)
     db.commit()
     ok_after_reset = client.post(
@@ -2003,3 +1996,394 @@ def test_b10_b11_b12_sync_worker_trace_strip_404_reaper_and_staging(
     cfg = client.get("/api/v1/assist/config", headers=headers)
     assert cfg.status_code == 200
     assert cfg.json()["quota"]["budget_exhausted"] is True
+
+
+def _stage_video_upload(client, user) -> str:
+    resp = client.post(
+        "/api/v1/uploads",
+        files={"file": ("clip.mp4", TINY_MP4, "video/mp4")},
+        data={"purpose": "source"},
+        headers=login_as(client, user),
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()[0]["id"]
+
+
+def test_assist_shots_access_validation_and_provider_relay(
+    client, regular_user, second_user, db, monkeypatch
+):
+    from app.models.source import Source as SourceModel
+
+    _enable_assist(monkeypatch, allowed_usernames=regular_user.username)
+    vid_upload_id = _stage_video_upload(client, regular_user)
+    img_upload_id = _stage_image_upload(client, regular_user)
+    other_vid_upload_id = _stage_video_upload(client, second_user)
+
+    # Create a public video source owned by regular_user and a draft video source owned by second_user.
+    up_vid = upload_source_bytes(TINY_MP4, "video/mp4")
+    pub_video_src = SourceModel(
+        owner_id=regular_user.id,
+        title="Public drone clip",
+        version_no=1,
+        links=[SourceLink(url="https://example.com/v/1")],
+        media=Media(
+            sha256=up_vid.sha256,
+            storage_url=up_vid.url,
+            kind="video",
+            mime="video/mp4",
+        ),
+    )
+    hidden_draft_src = SourceModel(
+        owner_id=second_user.id,
+        title="Withheld clip",
+        hidden_at=datetime.now(UTC),
+        links=[SourceLink(url="https://example.com/v/2")],
+        media=Media(
+            sha256=up_vid.sha256,
+            storage_url=up_vid.url,
+            kind="video",
+            mime="video/mp4",
+        ),
+    )
+    up_img = upload_source_bytes(TINY_JPEG, "image/jpeg")
+    img_src = SourceModel(
+        owner_id=regular_user.id,
+        title="Still frame",
+        version_no=1,
+        links=[SourceLink(url="https://example.com/img/1")],
+        media=Media(
+            sha256=up_img.sha256,
+            storage_url=up_img.url,
+            kind="image",
+            mime="image/jpeg",
+        ),
+    )
+    db.add_all([pub_video_src, hidden_draft_src, img_src])
+    db.commit()
+
+    # 1. Unauthenticated -> 401; non-allowlisted user -> 403.
+    client.cookies.clear()
+    unauth = client.post("/api/v1/assist/shots", json={"upload_id": vid_upload_id})
+    assert unauth.status_code == 401
+
+    h_denied = login_as(client, second_user)
+    denied = client.post(
+        "/api/v1/assist/shots",
+        json={"upload_id": other_vid_upload_id},
+        headers=h_denied,
+    )
+    assert denied.status_code == 403
+    assert error_code(denied) == "assist_access_denied"
+
+    h_ok = login_as(client, regular_user)
+
+    # 2. Invalid request shapes -> 422.
+    assert client.post("/api/v1/assist/shots", json={}, headers=h_ok).status_code == 422
+    assert (
+        client.post(
+            "/api/v1/assist/shots",
+            json={"upload_id": vid_upload_id, "source_id": str(pub_video_src.id)},
+            headers=h_ok,
+        ).status_code
+        == 422
+    )
+    # Image upload, another user's upload, image source, and hidden draft source are rejected.
+    for bad_body in (
+        {"upload_id": img_upload_id},
+        {"upload_id": other_vid_upload_id},
+        {"source_id": str(img_src.id)},
+        {"source_id": str(hidden_draft_src.id)},
+    ):
+        bad_resp = client.post("/api/v1/assist/shots", json=bad_body, headers=h_ok)
+        assert bad_resp.status_code == 422, bad_resp.text
+        assert error_code(bad_resp) == "assist_invalid_input"
+
+    # 3. Happy path via httpx mock: upload_id and source_id both relay to POST /v1/shots.
+    jpeg_b64 = base64.b64encode(TINY_JPEG).decode("ascii")
+    calls: list[tuple[str, str, bytes]] = []
+
+    def fake_handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, str(request.url), request.content))
+        assert request.headers.get("authorization") == "Bearer shared-secret"
+        return httpx.Response(
+            200,
+            json={
+                "duration_s": 8.4,
+                "shots": [
+                    {
+                        "index": 1,
+                        "start_s": 0.0,
+                        "end_s": 3.2,
+                        "duration_s": 3.2,
+                        "thumbnail_b64": jpeg_b64,
+                    },
+                    {
+                        "index": 2,
+                        "start_s": 3.2,
+                        "end_s": 8.4,
+                        "duration_s": 5.2,
+                        "thumbnail_b64": jpeg_b64,
+                    },
+                ],
+            },
+        )
+
+    monkeypatch.setattr(httpx, "Client", mock_http_client_factory(fake_handler))
+
+    res_upload = client.post(
+        "/api/v1/assist/shots",
+        json={"upload_id": vid_upload_id},
+        headers=h_ok,
+    )
+    assert res_upload.status_code == 200, res_upload.text
+    body_u = res_upload.json()
+    assert body_u["duration_s"] == pytest.approx(8.4)
+    assert len(body_u["shots"]) == 2
+    assert body_u["shots"][0]["thumbnail_url"] == f"data:image/jpeg;base64,{jpeg_b64}"
+
+    res_source = client.post(
+        "/api/v1/assist/shots",
+        json={"source_id": str(pub_video_src.id)},
+        headers=h_ok,
+    )
+    assert res_source.status_code == 200, res_source.text
+    assert len(res_source.json()["shots"]) == 2
+    assert len(calls) == 2
+    assert calls[0][0] == "POST"
+    assert calls[0][1] == "http://assist.internal:8000/v1/shots"
+    assert TINY_MP4 in calls[0][2]
+
+    # 4. Non-JPEG thumbnail from provider is rejected cleanly (502 assist_provider_error).
+    bad_thumb_b64 = base64.b64encode(b"<svg>xss</svg>").decode("ascii")
+
+    def bad_thumb_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "duration_s": 4.0,
+                "shots": [
+                    {
+                        "index": 1,
+                        "start_s": 0.0,
+                        "end_s": 4.0,
+                        "duration_s": 4.0,
+                        "thumbnail_b64": bad_thumb_b64,
+                    }
+                ],
+            },
+        )
+
+    monkeypatch.setattr(httpx, "Client", mock_http_client_factory(bad_thumb_handler))
+    bad_prov = client.post(
+        "/api/v1/assist/shots",
+        json={"upload_id": vid_upload_id},
+        headers=h_ok,
+    )
+    assert bad_prov.status_code == 502
+    assert error_code(bad_prov) == "assist_provider_error"
+
+    # 5. Provider 400 on /v1/shots maps to 422 assist_invalid_input.
+    def bad_req_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"detail": "video duration exceeds limit"})
+
+    monkeypatch.setattr(httpx, "Client", mock_http_client_factory(bad_req_handler))
+    bad_req = client.post(
+        "/api/v1/assist/shots",
+        json={"upload_id": vid_upload_id},
+        headers=h_ok,
+    )
+    assert bad_req.status_code == 422
+    assert error_code(bad_req) == "assist_invalid_input"
+    assert "video duration" in bad_req.json()["detail"]["message"]
+
+
+def test_create_assist_run_validates_and_forwards_clip_ranges(client, regular_user, monkeypatch):
+    _enable_assist(monkeypatch, geolocate_limit=5)
+    vid_upload_id = _stage_video_upload(client, regular_user)
+    img_upload_id = _stage_image_upload(client, regular_user)
+    headers = login_as(client, regular_user)
+
+    submitted: list[dict[str, Any]] = []
+
+    def fake_submit(req_payload: dict[str, Any], _osa_zip: bytes, **_kw):
+        submitted.append(req_payload)
+        return assist_client.ProviderSubmitResponse(
+            job_id="prov-clip-1",
+            mode=req_payload["mode"],
+            status="queued",
+            created_at=datetime.now(UTC),
+        )
+
+    monkeypatch.setattr(assist_client, "submit_job", fake_submit)
+
+    # Invalid clip_ranges payloads -> 422.
+    invalid_ranges = [
+        [],
+        [{"start_s": -1.0, "end_s": 2.0}],
+        [{"start_s": 3.0, "end_s": 3.0}],
+        [{"start_s": 4.0, "end_s": 2.0}],
+        [{"start_s": 0.0, "end_s": 3.0}, {"start_s": 2.5, "end_s": 5.0}],
+        [{"start_s": 4.0, "end_s": 6.0}, {"start_s": 0.0, "end_s": 2.0}],
+        [{"start_s": float(i), "end_s": float(i) + 0.5} for i in range(21)],
+    ]
+    for bad_ranges in invalid_ranges:
+        resp = client.post(
+            "/api/v1/assist/runs",
+            json={
+                "mode": "geolocate",
+                "source_kind": "link",
+                "upload_id": vid_upload_id,
+                "clip_ranges": bad_ranges,
+            },
+            headers=headers,
+        )
+        assert resp.status_code == 422, resp.text
+        assert error_code(resp) == "assist_invalid_input"
+
+    # Reject clip_ranges on a still image upload.
+    img_resp = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "source_kind": "link",
+            "upload_id": img_upload_id,
+            "clip_ranges": [{"start_s": 0.0, "end_s": 2.0}],
+        },
+        headers=headers,
+    )
+    assert img_resp.status_code == 422
+    assert error_code(img_resp) == "assist_invalid_input"
+
+    # Valid subset forwards clip_ranges to provider request.
+    ok_resp = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "source_kind": "link",
+            "upload_id": vid_upload_id,
+            "clip_ranges": [{"start_s": 0.0, "end_s": 3.2}, {"start_s": 6.0, "end_s": 9.5}],
+        },
+        headers=headers,
+    )
+    assert ok_resp.status_code == 201, ok_resp.text
+    assert len(submitted) == 1
+    assert submitted[0]["clip_ranges"] == [
+        {"start_s": 0.0, "end_s": 3.2},
+        {"start_s": 6.0, "end_s": 9.5},
+    ]
+
+
+def test_video_place_run_keeps_source_media_separate_from_proof(
+    client, db, regular_user, monkeypatch
+):
+    """Completed video place runs expose the source video instead of copying proof into thumbnail."""
+    _enable_assist(monkeypatch)
+    run = AssistRun(
+        id=uuid.uuid4(),
+        user_id=regular_user.id,
+        mode="geolocate",
+        status="running",
+        provider_job_id="prov-video-place-1",
+        source_kind="link",
+        source_url="https://example.com/post/video-1",
+    )
+    db.add(run)
+    db.commit()
+
+    mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41" + b"\x00" * 64
+    doc, files = _make_osa_document(
+        with_event=True,
+        media_bytes=mp4_bytes,
+        media_mime="video/mp4",
+        proof_image_bytes=TINY_JPEG,
+        title="Desert compound",
+    )
+    result_zip = _build_osa_zip(doc, files)
+
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _job_id: assist_client.ProviderJobStatus(
+            job_id="prov-video-place-1",
+            mode="geolocate",
+            status="succeeded",
+            stage="package",
+            stage_detail="Result packaged",
+            progress=1.0,
+            outcome="place",
+            created_at=datetime.now(UTC),
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+            duration_s=52.1,
+            error=None,
+        ),
+    )
+    monkeypatch.setattr(
+        assist_client,
+        "get_job_result",
+        lambda _job_id: assist_client.ProviderJobResult(
+            outcome="place",
+            raw_bytes=result_zip,
+        ),
+    )
+
+    res = client.get(f"/api/v1/assist/runs/{run.id}")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "succeeded"
+    assert body["outcome"] == "place"
+    assert body["proof_image_url"] is not None
+    assert body["thumbnail_url"] is None
+    assert body["source_media_kind"] == "video"
+    assert body["source_media_url"] is not None
+    assert body["source_media_url"] != body["proof_image_url"]
+
+
+def test_video_link_run_persists_source_media_across_queued_and_list_reads(
+    client, db, regular_user, monkeypatch
+):
+    """Link video runs expose their source video immediately when queued and in list reads."""
+    _enable_assist(monkeypatch)
+    mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41" + b"\x00" * 64
+    headers = login_as(client, regular_user)
+    up = client.post(
+        "/api/v1/uploads",
+        files={"file": ("clip.mp4", mp4_bytes, "video/mp4")},
+        data={"purpose": "source"},
+        headers=headers,
+    )
+    assert up.status_code == 201, up.text
+    vid_upload_id = up.json()[0]["id"]
+
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, _zip, **_kw: assist_client.ProviderSubmitResponse(
+            job_id="prov-queued-video-1",
+            mode=req["mode"],
+            status="queued",
+            created_at=datetime.now(UTC),
+        ),
+    )
+
+    created = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "source_kind": "link",
+            "source_url": "https://example.com/post/vid-99",
+            "upload_id": vid_upload_id,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    run_body = created.json()
+    assert run_body["source_media_kind"] == "video"
+    assert run_body["source_media_url"] is not None
+    assert run_body["source_media_url"].endswith(".mp4")
+
+    listed = client.get(f"/api/v1/assist/runs?author={regular_user.username}", headers=headers)
+    assert listed.status_code == 200, listed.text
+    match = next(item for item in listed.json() if item["id"] == run_body["id"])
+    assert match["source_media_kind"] == "video"
+    assert match["source_media_url"] == run_body["source_media_url"]

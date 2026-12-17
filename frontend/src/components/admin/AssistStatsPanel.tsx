@@ -164,7 +164,7 @@ export function AssistStatsPanel() {
               <p className="mb-2 text-xs text-neutral-500">Recent runs (all users)</p>
               <div className="space-y-1.5">
                 {stats.recent_runs.map((run) => {
-                  const badge = assistStatusBadge(run.status, run.outcome);
+                  const badge = assistStatusBadge(run.status, run.outcome, run.mode);
                   const dur = formatAssistDuration(run.duration_s);
                   return (
                     <div

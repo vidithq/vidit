@@ -1,13 +1,13 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Card } from "@/components/ui/Card";
 import { ProgressSteps } from "@/components/ui/ProgressSteps";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import {
-  ASSIST_PROGRESS_STEPS,
   assistActiveStepIndex,
+  assistProgressSteps,
   formatAssistDuration,
   isAssistRunActive,
   type AssistRunRead,
@@ -25,10 +25,17 @@ function formatStepDetail(detail: string): string | undefined {
   return cleaned.length > 0 ? cleaned[0].toUpperCase() + cleaned.slice(1) : undefined;
 }
 
+function liveElapsedSeconds(startedAt: string | null | undefined, nowMs: number): number | null {
+  if (!startedAt) return null;
+  const startedMs = Date.parse(startedAt);
+  if (!Number.isFinite(startedMs)) return null;
+  return Math.max(0, (nowMs - startedMs) / 1000);
+}
+
 /**
  * Live or completed step log for an assist run, rendered with the shared `ProgressSteps`
- * stepper. Displays structured provider steps when available and falls back to the 5-stage
- * progress list for coarse progress updates.
+ * stepper. Displays structured provider steps when available and falls back to the 4-stage
+ * progress list before the first provider step sync arrives.
  */
 export function AssistStepsLog({
   run,
@@ -40,9 +47,16 @@ export function AssistStepsLog({
   collapsible?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const bodyId = useId();
   const active = isAssistRunActive(run.status);
   const steps = run.steps ?? [];
+
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
 
   if (!active && steps.length === 0) {
     return null;
@@ -62,7 +76,9 @@ export function AssistStepsLog({
   if (hasStructured) {
     const failedIdx = steps.findIndex((s) => s.status === "failed" || s.status === "cancelled");
     const runningIdx = steps.findIndex((s) => s.status === "running");
-    const pendingIdx = steps.findIndex((s) => s.status !== "completed");
+    const pendingIdx = steps.findIndex(
+      (s) => s.status !== "completed" && s.status !== "skipped",
+    );
     if (failedIdx >= 0) {
       activeIndex = failedIdx;
       failed = true;
@@ -73,21 +89,40 @@ export function AssistStepsLog({
     } else {
       activeIndex = steps.length;
     }
-    progressSteps = steps.map((step) => ({
-      label: step.label,
-      detail:
-        step.detail && step.detail !== step.label ? formatStepDetail(step.detail) : undefined,
-      keepDetail: true,
-      spinner: step.status === "running",
-      meta: formatAssistDuration(step.duration_s) ?? undefined,
-    }));
+    progressSteps = steps.map((step) => {
+      const rawDetail =
+        step.detail && step.detail !== step.label
+          ? step.detail
+          : step.status === "running" && run.stage_detail && run.stage_detail !== step.label
+            ? run.stage_detail
+            : null;
+      const skipped = step.status === "skipped";
+      const durationSec =
+        step.duration_s !== null && step.duration_s !== undefined
+          ? step.duration_s
+          : step.status === "running"
+            ? liveElapsedSeconds(step.started_at, nowMs)
+            : null;
+      return {
+        label: step.label,
+        detail: rawDetail ? formatStepDetail(rawDetail) : undefined,
+        keepDetail: true,
+        spinner: step.status === "running",
+        skipped,
+        meta: skipped ? "Skipped" : (formatAssistDuration(durationSec) ?? undefined),
+      };
+    });
   } else {
     activeIndex = assistActiveStepIndex(run.stage, run.status, run.progress);
     failed = run.status === "failed";
-    progressSteps = ASSIST_PROGRESS_STEPS.map((label, idx) => ({
+    const fallbackElapsed = active
+      ? formatAssistDuration(liveElapsedSeconds(run.started_at ?? run.created_at, nowMs))
+      : null;
+    progressSteps = assistProgressSteps(run.mode).map((label, idx) => ({
       label,
       spinner: active && idx === activeIndex,
       detail: active && idx === activeIndex ? (run.stage_detail ?? undefined) : undefined,
+      meta: active && idx === activeIndex ? (fallbackElapsed ?? undefined) : undefined,
     }));
   }
 
@@ -113,14 +148,6 @@ export function AssistStepsLog({
         <div id={bodyId}>
           <Card dense>
             <ProgressSteps steps={progressSteps} active={activeIndex} failed={failed} />
-
-            {active && (
-              <p className="text-xs text-neutral-500">
-                {run.status === "queued"
-                  ? "Queued for analysis. Updates automatically."
-                  : "Updates automatically."}
-              </p>
-            )}
           </Card>
         </div>
       )}

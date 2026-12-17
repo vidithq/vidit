@@ -21,6 +21,8 @@ from app.schemas.assist import (
     AssistRunCreate,
     AssistRunListItem,
     AssistRunRead,
+    AssistShotsRead,
+    AssistShotsRequest,
 )
 from app.services import assist as assist_service
 from app.services.osa import MAX_OSA_ZIP_BYTES, OsaArchiveTooLargeError
@@ -141,7 +143,7 @@ def _parse_create_payload(raw: _RawAssistRunInput) -> AssistRunCreate:
                 val = fields.get(key)
                 if val is not None and val.strip() != "":
                     parsed[key] = val
-            for json_key in ("search_area", "target"):
+            for json_key in ("search_area", "target", "clip_ranges"):
                 val = fields.get(json_key)
                 if val is not None and val.strip() != "":
                     try:
@@ -175,6 +177,18 @@ def get_assist_config(
 ) -> AssistConfigRead:
     """Return whether geolocation assist is enabled, available modes, and caller quota."""
     return assist_service.get_config(db, current_user)
+
+
+@router.post("/shots", response_model=AssistShotsRead)
+@limiter.limit("30/minute")
+def detect_assist_shots(
+    request: Request,
+    body: AssistShotsRequest,
+    db: DB,
+    current_user: CurrentUser,
+) -> AssistShotsRead:
+    """Detect shots in a staged video upload or Vidit source via the assist provider."""
+    return assist_service.detect_shots(db, user=current_user, payload=body)
 
 
 # Plain ``def`` so DB work stays in FastAPI's threadpool.

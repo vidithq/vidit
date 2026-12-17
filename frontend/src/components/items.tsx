@@ -206,16 +206,32 @@ export function assistRunItem(
   run: AssistRunListItem,
   options?: { showAuthor?: boolean },
 ): ItemData {
-  const badge = assistStatusBadge(run.status, run.outcome);
+  const badge = assistStatusBadge(run.status, run.outcome, run.mode);
   const duration = formatAssistDuration(run.duration_s);
   const extra: string[] = [ASSIST_MODE_LABELS[run.mode]];
   if (duration) extra.push(duration);
+  const mediaFile =
+    run.source_media_url && run.source_media_kind === "video"
+      ? { storage_url: run.source_media_url, kind: "video" as const, role: "source" as const }
+      : run.thumbnail_url
+        ? {
+            storage_url: run.thumbnail_url,
+            kind: "image" as const,
+            role: "source" as const,
+            hasDerivatives: false,
+          }
+        : run.source_media_url && run.source_media_kind
+          ? {
+              storage_url: run.source_media_url,
+              kind: run.source_media_kind,
+              role: "source" as const,
+              hasDerivatives: false,
+            }
+          : null;
   return {
     kind: "assist",
     title: assistRunDisplayTitle(run),
-    media: run.thumbnail_url
-      ? { file: { storage_url: run.thumbnail_url, kind: "image", role: "proof" } }
-      : undefined,
+    media: mediaFile ? { file: mediaFile } : undefined,
     date: formatDate(run.created_at),
     analyst: options?.showAuthor ? { author: run.author } : null,
     extra,

@@ -40,6 +40,7 @@ import {
   assistRunDisplayTitle,
   assistRunPath,
   assistRunsPath,
+  buildSelectedClipRanges,
   createAssistRun,
   parseViditSourceId,
   type AssistMode,
@@ -84,6 +85,13 @@ function AssistWorkspace() {
   const searchParams = useSearchParams();
   const { user, loading: authLoading } = useRequireAuth();
   const { config, enabled, loading: configLoading, refresh: refreshConfig } = useAssistConfig();
+  const userId = user?.id ?? null;
+
+  useEffect(() => {
+    if (userId) {
+      refreshConfig();
+    }
+  }, [userId, refreshConfig]);
 
   const initialMode: AssistMode = searchParams.get("mode") === "prove" ? "prove" : "geolocate";
   const prefillLat = cleanNumber(searchParams.get("lat") ?? "");
@@ -122,6 +130,7 @@ function AssistWorkspace() {
     reusedRun: null,
     sourceInput: prefillSourceId ?? "",
     matchedSource: null,
+    shotSelection: null,
   });
   const [autoLookupSourceId, setAutoLookupSourceId] = useState<string | null>(
     initialSourceKind === "source" ? prefillSourceId : null,
@@ -169,6 +178,7 @@ function AssistWorkspace() {
             reusedRun: null,
             sourceInput: prev.source_id ?? "",
             matchedSource: null,
+            shotSelection: null,
           }));
           setAutoLookupSourceId(prev.source_id);
         } else if (prev.source_kind === "upload") {
@@ -176,6 +186,7 @@ function AssistWorkspace() {
             ...cur,
             kind: "upload",
             reusedRun: reusedMedia,
+            shotSelection: null,
             directUpload: {
               upload: null,
               sourceUrl: prev.source_url ?? "",
@@ -186,6 +197,7 @@ function AssistWorkspace() {
             ...cur,
             kind: "link",
             reusedRun: reusedMedia,
+            shotSelection: null,
             link: {
               url: prev.source_url ?? "",
               upload: null,
@@ -277,7 +289,6 @@ function AssistWorkspace() {
 
   const quota = config?.quota ?? null;
   const remaining = assistQuotaRemaining(quota, mode);
-  const hasActiveRun = quota?.has_active_run === true;
   const budgetExhausted = quota?.budget_exhausted === true;
   const dailyQuotaExhausted = !user.is_admin && quota !== null && remaining === 0;
 
@@ -303,7 +314,7 @@ function AssistWorkspace() {
   const targetCoords = coordinatePair(targetLat, targetLng);
   const targetValid = mode !== "prove" || targetCoords !== null;
 
-  const quotaAllowsStart = !hasActiveRun && !budgetExhausted && !dailyQuotaExhausted;
+  const quotaAllowsStart = !budgetExhausted && !dailyQuotaExhausted;
   const canStart = sourceReady && searchAreaValid && targetValid && quotaAllowsStart;
 
   function buildPayload(): AssistRunCreate | null {
@@ -343,6 +354,10 @@ function AssistWorkspace() {
           : null;
     const retryFromRunId =
       uploadId === null && source.kind !== "source" ? (source.reusedRun?.runId ?? null) : null;
+    const clipRanges =
+      source.shotSelection !== null
+        ? buildSelectedClipRanges(source.shotSelection.shots, source.shotSelection.selectedIndices)
+        : null;
 
     return {
       mode,
@@ -356,6 +371,7 @@ function AssistWorkspace() {
       context: context.trim() || null,
       search_area: searchArea,
       target,
+      clip_ranges: clipRanges,
     };
   }
 
@@ -378,9 +394,6 @@ function AssistWorkspace() {
       key: "area",
       label: areaShape === "polygon" ? "Closed search polygon" : "Search center",
     });
-  }
-  if (hasActiveRun) {
-    missing.push({ key: "active", label: "Finish or cancel active run" });
   }
   if (budgetExhausted) {
     missing.push({ key: "budget", label: "Monthly capacity reached" });

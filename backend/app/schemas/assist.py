@@ -3,9 +3,9 @@ from __future__ import annotations
 import math
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.assist_run import (
     AssistMode,
@@ -17,6 +17,7 @@ from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGT
 from app.models.source import SOURCE_URL_MAX_LENGTH
 
 ASSIST_CONTEXT_MAX_LENGTH = 1000
+ASSIST_MAX_CLIP_RANGES = 20
 
 
 def _check_finite(value: float, name: str) -> float:
@@ -95,6 +96,50 @@ class AssistConfigRead(BaseModel):
     quota: AssistQuotaRead | None = None
 
 
+class AssistClipRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+
+    @field_validator("start_s", "end_s")
+    @classmethod
+    def _finite(cls, value: float, info) -> float:
+        return _check_finite(value, info.field_name)
+
+    @model_validator(mode="after")
+    def _ordered_bounds(self) -> Self:
+        if self.end_s <= self.start_s:
+            raise ValueError("end_s must be greater than start_s")
+        return self
+
+
+class AssistShotsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    upload_id: uuid.UUID | None = None
+    source_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one_target(self) -> Self:
+        if (self.upload_id is None) == (self.source_id is None):
+            raise ValueError("Provide exactly one of upload_id or source_id.")
+        return self
+
+
+class AssistShotRead(BaseModel):
+    index: int = Field(ge=1)
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+    duration_s: float = Field(gt=0)
+    thumbnail_url: str
+
+
+class AssistShotsRead(BaseModel):
+    duration_s: float = Field(ge=0)
+    shots: list[AssistShotRead] = Field(default_factory=list)
+
+
 class AssistRunCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -109,6 +154,23 @@ class AssistRunCreate(BaseModel):
     context: str | None = Field(default=None, max_length=ASSIST_CONTEXT_MAX_LENGTH)
     search_area: AssistSearchArea | None = None
     target: AssistTarget | None = None
+    clip_ranges: list[AssistClipRange] | None = Field(
+        default=None, min_length=1, max_length=ASSIST_MAX_CLIP_RANGES
+    )
+
+    @field_validator("clip_ranges")
+    @classmethod
+    def _ordered_clip_ranges(
+        cls, ranges: list[AssistClipRange] | None
+    ) -> list[AssistClipRange] | None:
+        if ranges is None:
+            return None
+        prev_end: float | None = None
+        for item in ranges:
+            if prev_end is not None and item.start_s < prev_end - 1e-3:
+                raise ValueError("clip_ranges must be ordered and non-overlapping")
+            prev_end = item.end_s
+        return ranges
 
 
 class AssistRunAuthorRead(BaseModel):
@@ -186,6 +248,8 @@ class AssistRunListItem(BaseModel):
     source_kind: AssistSourceKind
     source_url: str | None = None
     thumbnail_url: str | None = None
+    source_media_url: str | None = None
+    source_media_kind: Literal["image", "video"] | None = None
     author: AssistRunAuthorRead
     published_event_id: uuid.UUID | None = None
     duration_s: float | None = None

@@ -14,6 +14,7 @@ export const ACCEPTED_VIDEO_TYPES = [
 ] as const;
 export const API_TOKEN_NAME_MAX_LEN = 100;
 export const APPROVAL_REQUEST_AUDIENCE_DEFAULT = "following";
+export const ASSIST_MAX_CLIP_RANGES = 20;
 export const BIO_MAX_LEN = 500;
 export const BULK_ADD_MAX_EVENTS = 500;
 export const CASE_DESCRIPTION_MAX_LEN = 500;

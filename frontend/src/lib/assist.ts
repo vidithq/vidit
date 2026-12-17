@@ -1,4 +1,5 @@
 import { ApiError, apiFetch, apiSend } from "./api";
+import { ASSIST_MAX_CLIP_RANGES } from "./api-constants";
 import type { components } from "./api-types";
 import type { ErrorCode } from "./errors";
 import { triggerBlobDownload } from "./files";
@@ -15,6 +16,10 @@ import type { Conflict, Tag } from "@/types";
 
 export type AssistConfigRead = components["schemas"]["AssistConfigRead"];
 export type AssistQuotaRead = components["schemas"]["AssistQuotaRead"];
+export type AssistClipRange = components["schemas"]["AssistClipRange"];
+export type AssistShotRead = components["schemas"]["AssistShotRead"];
+export type AssistShotsRead = components["schemas"]["AssistShotsRead"];
+export type AssistShotsRequest = components["schemas"]["AssistShotsRequest"];
 export type AssistRunCreate = components["schemas"]["AssistRunCreate"];
 export type AssistRunRead = components["schemas"]["AssistRunRead"];
 export type AssistRunListItem = components["schemas"]["AssistRunListItem"];
@@ -48,16 +53,23 @@ export const ASSIST_SOURCE_KIND_LABELS: Record<AssistSourceKind, string> = {
   osa: "OSA file",
 };
 
-export const ASSIST_PROGRESS_STEPS = [
-  "Prepare footage",
-  "Inspect frames and features",
-  "Search candidate area",
-  "Verify best match",
-  "Build proof",
-] as const;
+const ASSIST_PROGRESS_STEP_COUNT = 4;
+
+export function assistProgressSteps(mode: AssistMode): readonly string[] {
+  return [
+    "Prepare media",
+    mode === "prove" ? "Verify target location" : "Geolocate footage",
+    "Compose visual proof",
+    "Package result",
+  ];
+}
 
 export function assistConfigPath(): string {
   return "/assist/config";
+}
+
+export function assistShotsPath(): string {
+  return "/assist/shots";
 }
 
 export function assistRunsPath(params?: {
@@ -92,11 +104,14 @@ export function isAssistRunActive(status: AssistStatus): boolean {
 export function assistStatusBadge(
   status: AssistStatus,
   outcome?: AssistOutcome | null,
+  mode?: AssistMode,
 ): { label: string; tone: AssistBadgeTone } {
   if (status === "succeeded") {
-    if (outcome === "place") return { label: "Place found", tone: "accent" };
+    if (outcome === "place") {
+      return { label: mode === "prove" ? "Verified" : "Place found", tone: "accent" };
+    }
     if (outcome === "area") return { label: "Area only", tone: "neutral" };
-    return { label: "Not found", tone: "neutral" };
+    return { label: mode === "prove" ? "Unverified" : "Not found", tone: "neutral" };
   }
   if (status === "running") return { label: "Running", tone: "secondary" };
   if (status === "queued") return { label: "Queued", tone: "neutral" };
@@ -132,6 +147,43 @@ export function formatAssistDuration(seconds: number | null | undefined): string
   return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
 }
 
+export function formatShotTimecode(seconds: number): string {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : 0;
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+export function formatShotRangeLabel(shot: Pick<AssistShotRead, "start_s" | "end_s">): string {
+  const startLabel = formatShotTimecode(shot.start_s);
+  const endLabel = formatShotTimecode(shot.end_s);
+  if (startLabel === endLabel && shot.end_s > shot.start_s) {
+    return `${shot.start_s.toFixed(1)}s -> ${shot.end_s.toFixed(1)}s`;
+  }
+  return `${startLabel} -> ${endLabel}`;
+}
+
+export function buildSelectedClipRanges(
+  shots: AssistShotRead[],
+  selectedIndices: number[],
+): AssistClipRange[] | null {
+  if (shots.length < 2) return null;
+  const selected = new Set(selectedIndices);
+  const kept = [...shots]
+    .filter((shot) => selected.has(shot.index))
+    .sort((a, b) => a.index - b.index);
+  if (kept.length === 0 || kept.length === shots.length) {
+    return null;
+  }
+  return kept
+    .slice(0, ASSIST_MAX_CLIP_RANGES)
+    .map((shot) => ({ start_s: shot.start_s, end_s: shot.end_s }));
+}
+
 export function formatQuotaResetUtc(iso: string | null | undefined): string {
   if (!iso) return "00:00 UTC";
   const parsed = new Date(iso);
@@ -152,19 +204,22 @@ export function assistQuotaRemaining(
 
 const STAGE_INDEX_PATTERNS: Array<{ pattern: RegExp; index: number }> = [
   { pattern: /(prepare|ingest|download|extract|init|queue)/i, index: 0 },
-  { pattern: /(inspect|frame|feature|analy|clue|ocr|vision)/i, index: 1 },
-  { pattern: /(search|candidate|retriev|query|scan|area)/i, index: 2 },
-  { pattern: /(verif|match|confirm|score|rank|check)/i, index: 3 },
-  { pattern: /(prov|proof|render|figure|packag|export|final)/i, index: 4 },
+  {
+    pattern:
+      /(inspect|frame|feature|analy|clue|ocr|vision|search|candidate|retriev|query|scan|area|verif|match|confirm|score|rank|check)/i,
+    index: 1,
+  },
+  { pattern: /(prov|proof|render|figure)/i, index: 2 },
+  { pattern: /(packag|export|final)/i, index: 3 },
 ];
 
-/** Map provider stage string or 0..1 progress onto the five live progress steps. */
+/** Map provider stage string or 0..1 progress onto the four live progress steps. */
 export function assistActiveStepIndex(
   stage: string | null | undefined,
   status: AssistStatus,
   progress?: number | null,
 ): number {
-  if (status === "succeeded") return ASSIST_PROGRESS_STEPS.length;
+  if (status === "succeeded") return ASSIST_PROGRESS_STEP_COUNT;
   if (status === "queued") return 0;
   if (stage) {
     const matched = STAGE_INDEX_PATTERNS.find(({ pattern }) => pattern.test(stage));
@@ -173,8 +228,8 @@ export function assistActiveStepIndex(
   if (typeof progress === "number" && Number.isFinite(progress)) {
     const clamped = Math.max(0, Math.min(0.999, progress));
     return Math.min(
-      ASSIST_PROGRESS_STEPS.length - 1,
-      Math.floor(clamped * ASSIST_PROGRESS_STEPS.length),
+      ASSIST_PROGRESS_STEP_COUNT - 1,
+      Math.floor(clamped * ASSIST_PROGRESS_STEP_COUNT),
     );
   }
   return 1;
@@ -193,7 +248,6 @@ export function parseViditSourceId(input: string): string | null {
 }
 
 const ASSIST_ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = {
-  assist_active_run_exists: "You already have a running geolocation assist job. Wait for it to finish or cancel it first.",
   assist_quota_exceeded: "You have reached your daily limit for this mode. Quota resets at 00:00 UTC.",
   assist_not_configured: "Geolocation assist is not enabled on this instance.",
   assist_provider_error: "The geolocation assist service is temporarily unavailable. Try again shortly.",
@@ -210,6 +264,17 @@ export function assistErrorMessage(err: unknown): string | undefined {
     return err.message.trim();
   }
   return ASSIST_ERROR_MESSAGES[err.code];
+}
+
+export function detectAssistShots(
+  payload: AssistShotsRequest,
+  options?: { signal?: AbortSignal },
+): Promise<AssistShotsRead> {
+  return apiFetch<AssistShotsRead>(assistShotsPath(), {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal: options?.signal,
+  });
 }
 
 export function createAssistRun(

@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
 import { AssistProofViewer } from "@/components/assist/AssistProofViewer";
 import { AssistStepsLog } from "@/components/assist/AssistStepsLog";
-import { AssistSubmittedInputCard } from "@/components/assist/AssistSubmittedInputCard";
+import {
+  AssistRunConstraintCard,
+  AssistRunDetailsCard,
+  AssistRunSourceCard,
+} from "@/components/assist/AssistSubmittedInputCard";
 import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { LocationCard } from "@/components/records/LocationCard";
 import { DraftPill, RecordSubtitle } from "@/components/records/RecordBadges";
@@ -22,6 +26,7 @@ import { MediaLightbox } from "@/components/ui/MediaLightbox";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
@@ -56,6 +61,7 @@ export default function AssistRunPage() {
   const params = useParams();
   const router = useRouter();
   const { user } = useAuth();
+  const { refresh: refreshConfig } = useAssistConfig();
   const runId = typeof params.id === "string" ? params.id : "";
 
   const {
@@ -68,6 +74,14 @@ export default function AssistRunPage() {
   const [proofLightboxOpen, setProofLightboxOpen] = useState(false);
 
   const active = run ? isAssistRunActive(run.status) : false;
+  const wasActiveRef = useRef(false);
+
+  useEffect(() => {
+    if (wasActiveRef.current && !active && run) {
+      refreshConfig();
+    }
+    wasActiveRef.current = active;
+  }, [active, run, refreshConfig]);
 
   useEffect(() => {
     if (!active) return;
@@ -90,6 +104,7 @@ export default function AssistRunPage() {
     fallback: "Could not cancel this run.",
     onSuccess: () => {
       refetch();
+      refreshConfig();
     },
   });
 
@@ -132,7 +147,7 @@ export default function AssistRunPage() {
     return <PageLoading />;
   }
 
-  const badge = assistStatusBadge(run.status, run.outcome);
+  const badge = assistStatusBadge(run.status, run.outcome, run.mode);
   const title = assistRunDisplayTitle(run);
   const startedAtMs = new Date(run.started_at ?? run.created_at).getTime();
   const liveElapsedS =
@@ -210,7 +225,7 @@ export default function AssistRunPage() {
       {run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
         <Link href={retryHref} className={buttonClasses("primary")}>
           <ActionIcon action="retry" />
-          Retry with narrower area
+          {run.mode === "prove" ? "Retry with adjusted target" : "Retry with narrower area"}
         </Link>
       )}
 
@@ -249,8 +264,18 @@ export default function AssistRunPage() {
       {active && (
         <PageColumns
           stickySide
-          main={<AssistStepsLog run={run} />}
-          side={<AssistSubmittedInputCard run={run} durationLabel={durationLabel} />}
+          main={
+            <>
+              <AssistStepsLog run={run} />
+              <AssistRunSourceCard run={run} wide />
+            </>
+          }
+          side={
+            <>
+              <AssistRunConstraintCard run={run} />
+              <AssistRunDetailsCard run={run} durationLabel={durationLabel} />
+            </>
+          }
         />
       )}
 
@@ -267,12 +292,34 @@ export default function AssistRunPage() {
           stickySide
           main={
             <>
+              <section>
+                <SectionEyebrow
+                  title={run.mode === "prove" ? "Verification notes" : "Search notes"}
+                />
+                <Card dense>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
+                    {summary?.text ||
+                      (run.outcome === "area"
+                        ? "Analysis narrowed the footage to a candidate area without confirming a single point."
+                        : run.mode === "prove"
+                          ? "Could not confirm a visual match at the target location."
+                          : "Analysis could not confirm a match in the searched area.")}
+                  </p>
+                </Card>
+              </section>
+
+              <AssistRunSourceCard run={run} wide />
+
+              <AssistStepsLog run={run} collapsible defaultOpen={false} />
+            </>
+          }
+          side={
+            <>
               {area && (
                 <section>
                   <SectionEyebrow title="Narrowed area" />
                   <LocationCard
                     label="Narrowed area"
-                    mapClassName="h-72"
                     map={
                       <PointMap
                         point={{ lat: area.lat, lng: area.lng }}
@@ -285,29 +332,7 @@ export default function AssistRunPage() {
                   />
                 </section>
               )}
-
-              <section>
-                <SectionEyebrow title="Search notes" />
-                <Card dense>
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
-                    {summary?.text ||
-                      (run.outcome === "area"
-                        ? "Analysis narrowed the footage to a candidate area without confirming a single point."
-                        : "Analysis could not confirm a match in the searched area.")}
-                  </p>
-                </Card>
-              </section>
-
               {candidates.length > 0 && (
-                <AssistSubmittedInputCard run={run} durationLabel={durationLabel} wide />
-              )}
-
-              <AssistStepsLog run={run} collapsible defaultOpen={false} />
-            </>
-          }
-          side={
-            <>
-              {candidates.length > 0 ? (
                 <section>
                   <SectionEyebrow title="Candidates considered" />
                   <DetailCard label="Candidates considered">
@@ -323,9 +348,9 @@ export default function AssistRunPage() {
                     ))}
                   </DetailCard>
                 </section>
-              ) : (
-                <AssistSubmittedInputCard run={run} durationLabel={durationLabel} />
               )}
+              {!area && <AssistRunConstraintCard run={run} />}
+              <AssistRunDetailsCard run={run} durationLabel={durationLabel} />
             </>
           }
         />
@@ -350,10 +375,16 @@ export default function AssistRunPage() {
                   </Card>
                 </section>
               )}
+              <AssistRunSourceCard run={run} wide />
               <AssistStepsLog run={run} collapsible defaultOpen />
             </>
           }
-          side={<AssistSubmittedInputCard run={run} durationLabel={durationLabel} />}
+          side={
+            <>
+              <AssistRunConstraintCard run={run} />
+              <AssistRunDetailsCard run={run} durationLabel={durationLabel} />
+            </>
+          }
         />
       )}
 
