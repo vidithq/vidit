@@ -427,22 +427,106 @@ def test_allowlist_restricts_config_creation_and_reads(
         assert error_code(denied_osa) == "assist_run_not_found"
         client.cookies.clear()
 
-    # Admins and allowlisted users can read list, detail, and .osa.zip normally.
-    for allowed_user in (admin_user, alice):
-        allowed_headers = login_as(client, allowed_user)
-        allowed_list = client.get("/api/v1/assist/runs", headers=allowed_headers)
-        assert allowed_list.status_code == 200
-        assert {item["id"] for item in allowed_list.json()} >= set(created_run_ids)
+    # Admins can read all runs; allowlisted non-admin users see only non-admin runs.
+    admin_run_id = created_run_ids[0]
+    alice_run_id = created_run_ids[1]
 
-        allowed_detail = client.get(
-            f"/api/v1/assist/runs/{created_run_ids[0]}", headers=allowed_headers
-        )
-        assert allowed_detail.status_code == 200
-        assert allowed_detail.json()["id"] == created_run_ids[0]
+    admin_headers = login_as(client, admin_user)
+    admin_list = client.get("/api/v1/assist/runs", headers=admin_headers)
+    assert admin_list.status_code == 200
+    assert {item["id"] for item in admin_list.json()} >= set(created_run_ids)
+    assert (
+        client.get(f"/api/v1/assist/runs/{admin_run_id}", headers=admin_headers).status_code == 200
+    )
+    admin_osa = client.get(f"/api/v1/assist/runs/{place_run.id}/osa", headers=admin_headers)
+    assert admin_osa.status_code == 200
+    assert admin_osa.content == osa_zip
 
-        allowed_osa = client.get(f"/api/v1/assist/runs/{place_run.id}/osa", headers=allowed_headers)
-        assert allowed_osa.status_code == 200
-        assert allowed_osa.content == osa_zip
+    alice_headers = login_as(client, alice)
+    alice_list = client.get("/api/v1/assist/runs", headers=alice_headers)
+    assert alice_list.status_code == 200
+    alice_list_ids = {item["id"] for item in alice_list.json()}
+    assert alice_run_id in alice_list_ids
+    assert admin_run_id not in alice_list_ids
+    assert (
+        client.get(f"/api/v1/assist/runs/{alice_run_id}", headers=alice_headers).status_code == 200
+    )
+    assert (
+        client.get(f"/api/v1/assist/runs/{admin_run_id}", headers=alice_headers).status_code == 404
+    )
+    alice_osa = client.get(f"/api/v1/assist/runs/{place_run.id}/osa", headers=alice_headers)
+    assert alice_osa.status_code == 200
+    assert alice_osa.content == osa_zip
+
+
+def test_admin_assist_runs_are_hidden_from_non_admins(
+    client, regular_user, admin_user, db, monkeypatch
+):
+    _enable_assist(monkeypatch)
+    doc, files = _make_osa_document(with_event=True, media_bytes=TINY_JPEG)
+    osa_zip = _build_osa_zip(doc, files)
+    admin_run_id = uuid.uuid4()
+    osa_key = f"assist/{admin_run_id}/result.osa.zip"
+    store(get_storage(), osa_zip, osa_key, "application/zip")
+
+    admin_run = AssistRun(
+        id=admin_run_id,
+        user_id=admin_user.id,
+        mode="geolocate",
+        status="succeeded",
+        outcome="place",
+        title="Admin internal check",
+        source_kind="link",
+        result_osa_key=osa_key,
+    )
+    user_run = AssistRun(
+        user_id=regular_user.id,
+        mode="geolocate",
+        status="succeeded",
+        outcome="none",
+        title="Public analyst run",
+        source_kind="link",
+    )
+    db.add_all([admin_run, user_run])
+    db.commit()
+
+    # Anonymous visitors and regular users cannot see admin runs in lists, details, or OSA downloads.
+    client.cookies.clear()
+    for headers in ({}, login_as(client, regular_user)):
+        all_runs = client.get("/api/v1/assist/runs", headers=headers)
+        assert all_runs.status_code == 200
+        ids = {item["id"] for item in all_runs.json()}
+        assert str(user_run.id) in ids
+        assert str(admin_run_id) not in ids
+
+        by_admin = client.get(f"/api/v1/assist/runs?author={admin_user.username}", headers=headers)
+        assert by_admin.status_code == 200
+        assert by_admin.json() == []
+
+        detail = client.get(f"/api/v1/assist/runs/{admin_run_id}", headers=headers)
+        assert detail.status_code == 404
+        assert error_code(detail) == "assist_run_not_found"
+
+        osa_resp = client.get(f"/api/v1/assist/runs/{admin_run_id}/osa", headers=headers)
+        assert osa_resp.status_code == 404
+        assert error_code(osa_resp) == "assist_run_not_found"
+        client.cookies.clear()
+
+    # Admins still see their own runs normally across list, detail, and OSA download.
+    admin_headers = login_as(client, admin_user)
+    admin_by_author = client.get(
+        f"/api/v1/assist/runs?author={admin_user.username}", headers=admin_headers
+    )
+    assert admin_by_author.status_code == 200
+    assert [item["id"] for item in admin_by_author.json()] == [str(admin_run_id)]
+
+    admin_detail = client.get(f"/api/v1/assist/runs/{admin_run_id}", headers=admin_headers)
+    assert admin_detail.status_code == 200
+    assert admin_detail.json()["id"] == str(admin_run_id)
+
+    admin_osa = client.get(f"/api/v1/assist/runs/{admin_run_id}/osa", headers=admin_headers)
+    assert admin_osa.status_code == 200
+    assert admin_osa.content == osa_zip
 
 
 def test_create_geolocate_circle_from_link_upload(client, regular_user, monkeypatch):

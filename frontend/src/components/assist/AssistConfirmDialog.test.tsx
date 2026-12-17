@@ -58,9 +58,29 @@ describe("AssistConfirmDialog", () => {
         "Source, context, target location, and result are visible to everyone and listed on your profile.",
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText("Uses 1 of 1 proof run left today (typically takes 4 to 8 min)."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Uses 1 of 1 proof run left today (typically takes 4 to 8 min).")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Daily limit reached.");
+  });
+
+  it("shows admin-only visibility copy when isAdmin is true", () => {
+    render(
+      <AssistConfirmDialog
+        mode="geolocate"
+        remaining={5}
+        isAdmin
+        submitting={false}
+        error={null}
+        onClose={() => {}}
+        onConfirm={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("Start admin geolocation run?")).toBeInTheDocument();
+    expect(screen.getByText("Admin only")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Visible only to site administrators, hidden from public profiles and non-admin visitors.",
+      ),
+    ).toBeInTheDocument();
   });
 });

@@ -13,6 +13,7 @@ import { pluralNoun } from "@/lib/format";
 export function AssistConfirmDialog({
   mode,
   remaining,
+  isAdmin = false,
   submitting,
   error,
   onClose,
@@ -20,16 +21,26 @@ export function AssistConfirmDialog({
 }: {
   mode: AssistMode;
   remaining: number;
+  isAdmin?: boolean;
   submitting: boolean;
   error: string | null;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const isGeolocate = mode === "geolocate";
-  const title = isGeolocate ? "Start public geolocation run?" : "Start public proof run?";
-  const visibilityCopy = isGeolocate
-    ? "Source, context, search area, and result are visible to everyone and listed on your profile."
-    : "Source, context, target location, and result are visible to everyone and listed on your profile.";
+  const title = isAdmin
+    ? isGeolocate
+      ? "Start admin geolocation run?"
+      : "Start admin proof run?"
+    : isGeolocate
+      ? "Start public geolocation run?"
+      : "Start public proof run?";
+  const visibilityTitle = isAdmin ? "Admin only" : "Public on Vidit";
+  const visibilityCopy = isAdmin
+    ? "Visible only to site administrators, hidden from public profiles and non-admin visitors."
+    : isGeolocate
+      ? "Source, context, search area, and result are visible to everyone and listed on your profile."
+      : "Source, context, target location, and result are visible to everyone and listed on your profile.";
   const modeNoun = isGeolocate ? "geolocate" : "proof";
   const quotaCopy = `Uses 1 of ${remaining} ${modeNoun} ${pluralNoun(remaining, "run")} left today (typically takes 4 to 8 min).`;
 
@@ -42,7 +53,7 @@ export function AssistConfirmDialog({
     >
       <div className="divide-y divide-neutral-800 rounded-md border border-neutral-800 bg-neutral-950/60">
         <div className="space-y-1 px-3.5 py-2.5">
-          <p className="text-xs font-medium text-neutral-200">Public on Vidit</p>
+          <p className="text-xs font-medium text-neutral-200">{visibilityTitle}</p>
           <p className="text-xs text-neutral-400">{visibilityCopy}</p>
         </div>
         <div className="space-y-1 px-3.5 py-2.5">

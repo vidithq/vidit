@@ -170,6 +170,14 @@ def _viewer_can_read_runs(viewer: User | None) -> bool:
     return not settings.geolocation_assist_allowlist or _user_can_use_assist(viewer)
 
 
+def _viewer_can_read_run(viewer: User | None, run: AssistRun) -> bool:
+    if not _viewer_can_read_runs(viewer):
+        return False
+    if run.user is not None and run.user.is_admin:
+        return bool(viewer is not None and viewer.is_admin)
+    return True
+
+
 def _utc_day_window(now: datetime) -> tuple[datetime, datetime]:
     day_start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     return day_start, day_start + timedelta(days=1)
@@ -2028,7 +2036,7 @@ def get_run(db: Session, *, run_id: uuid.UUID, viewer: User | None) -> AssistRun
         .filter(AssistRun.id == run_id)
         .first()
     )
-    if run is None:
+    if run is None or not _viewer_can_read_run(viewer, run):
         raise AssistRunNotFoundError("Assist run not found.")
     if run.status in _ACTIVE_STATUSES and run.provider_job_id and is_configured():
         locked = (
@@ -2054,6 +2062,8 @@ def list_runs(
     if not _viewer_can_read_runs(viewer):
         return []
     query = db.query(AssistRun).options(joinedload(AssistRun.user))
+    if viewer is None or not viewer.is_admin:
+        query = query.filter(AssistRun.user.has(User.is_admin.is_(False)))
     if username:
         query = query.filter(AssistRun.user.has(owner_username_matches(username)))
     rows = (
@@ -2114,8 +2124,13 @@ def get_run_osa_bytes(
 ) -> tuple[bytes, str]:
     if not _viewer_can_read_runs(viewer):
         raise AssistRunNotFoundError("Assist run not found.")
-    run = db.query(AssistRun).filter(AssistRun.id == run_id).first()
-    if run is None:
+    run = (
+        db.query(AssistRun)
+        .options(joinedload(AssistRun.user))
+        .filter(AssistRun.id == run_id)
+        .first()
+    )
+    if run is None or not _viewer_can_read_run(viewer, run):
         raise AssistRunNotFoundError("Assist run not found.")
     if run.outcome != "place" or not run.result_osa_key:
         raise AssistResultUnavailableError("No OSA archive is available for this run.")

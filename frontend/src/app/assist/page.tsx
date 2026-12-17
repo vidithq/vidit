@@ -493,6 +493,7 @@ function AssistWorkspace() {
         <AssistConfirmDialog
           mode={mode}
           remaining={remaining}
+          isAdmin={user.is_admin === true}
           submitting={submitMutation.loading}
           error={submitMutation.error}
           onClose={() => setConfirmOpen(false)}
