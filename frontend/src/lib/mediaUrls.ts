@@ -58,14 +58,18 @@ export function posterFrameUrl(src: string): string {
   return src.includes("#") ? src : `${src}#t=0.1`;
 }
 
-/** Pick the URL for a Media row at the desired size. Videos and proof images fall back to the
- *  original (no derivatives). Use instead of raw `storage_url`. */
-export type DisplayMedia = Pick<Media, "storage_url" | "kind" | "role">;
+/** Pick the URL for a Media row at the desired size. Videos, proof images, and standalone images
+ *  marked `hasDerivatives: false` fall back to the original (no derivatives). Use instead of raw
+ *  `storage_url`. */
+export type DisplayMedia = Pick<Media, "storage_url" | "kind" | "role"> & {
+  hasDerivatives?: boolean;
+};
 
 export function displayUrlsFor(media: DisplayMedia): MediaUrlBundle {
   if (
     media.kind !== "image" ||
     media.role === "proof" ||
+    media.hasDerivatives === false ||
     media.storage_url.startsWith("blob:") ||
     media.storage_url.startsWith("data:")
   ) {

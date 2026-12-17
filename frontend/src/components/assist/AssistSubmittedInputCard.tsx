@@ -5,8 +5,8 @@ import Link from "next/link";
 
 import { LocationCard } from "@/components/records/LocationCard";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
-import { OutboundLink } from "@/components/ui/OutboundLink";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { SourceLabel } from "@/components/ui/SourceLabel";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { VideoPlayer } from "@/components/ui/VideoPlayer";
 import {
@@ -14,7 +14,7 @@ import {
   ASSIST_SOURCE_KIND_LABELS,
   type AssistRunRead,
 } from "@/lib/assist";
-import { formatDate, formatDistance, safeHostname } from "@/lib/format";
+import { formatDate, formatDistance } from "@/lib/format";
 import { sourceHref } from "@/lib/routes";
 
 const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
@@ -65,7 +65,15 @@ export function AssistRunSourceCard({
     <section>
       <SectionEyebrow title="Source" />
       <DetailCard label="Source" leadBeside={wide} lead={leadMedia}>
-        <DetailRow label="Source">
+        <DetailRow
+          label={
+            run.source_kind === "source" && run.source_id
+              ? "Record"
+              : run.source_url
+                ? "Link"
+                : "Origin"
+          }
+        >
           {run.source_kind === "source" && run.source_id ? (
             <Link
               href={sourceHref(run.source_id)}
@@ -74,13 +82,7 @@ export function AssistRunSourceCard({
               Vidit source
             </Link>
           ) : run.source_url ? (
-            <OutboundLink
-              href={run.source_url}
-              ugc
-              className={`truncate text-right text-sm ${TEXT_LINK}`}
-            >
-              {safeHostname(run.source_url)}
-            </OutboundLink>
+            <SourceLabel url={run.source_url} variant="link" className="text-right text-sm" />
           ) : (
             <span className="text-right text-sm text-neutral-200">
               {ASSIST_SOURCE_KIND_LABELS[run.source_kind]}
