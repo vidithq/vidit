@@ -116,6 +116,10 @@ export function formatNumber(
   return value.toLocaleString("en-US", options);
 }
 
+export function formatUsd(amount: number): string {
+  return `$${amount.toFixed(2)}`;
+}
+
 /** Format a minute count in whole hours when exact, otherwise minutes. */
 export function formatMinutes(minutes: number): string {
   if (minutes >= 60 && minutes % 60 === 0) return countLabel(minutes / 60, "hour");

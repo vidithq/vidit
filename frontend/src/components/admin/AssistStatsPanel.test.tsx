@@ -1,13 +1,9 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import type { AssistStats } from "@/lib/admin";
 
-const mockUseApiResource = vi.fn();
-vi.mock("@/hooks/useApiResource", () => ({
-  useApiResource: (...args: unknown[]) => mockUseApiResource(...args),
-}));
-
+import { AssistRecentRuns } from "./AssistRecentRuns";
 import { AssistStatsPanel } from "./AssistStatsPanel";
 
 const SAMPLE_STATS: AssistStats = {
@@ -48,9 +44,8 @@ const SAMPLE_STATS: AssistStats = {
 };
 
 describe("AssistStatsPanel", () => {
-  it("renders spend, quota summary, allowlist badge, and recent runs", () => {
-    mockUseApiResource.mockReturnValue({ data: SAMPLE_STATS, error: null });
-    render(<AssistStatsPanel />);
+  it("renders spend, quota summary, and allowlist badge", () => {
+    render(<AssistStatsPanel stats={SAMPLE_STATS} error={null} />);
 
     expect(screen.getByText("Geolocation assist")).toBeInTheDocument();
     expect(screen.getByText("$11.40")).toBeInTheDocument();
@@ -58,8 +53,26 @@ describe("AssistStatsPanel", () => {
     expect(screen.getByText("5 runs")).toBeInTheDocument();
     expect(screen.getByText("50%")).toBeInTheDocument();
     expect(screen.getByText("Allowlist (1)")).toBeInTheDocument();
-    expect(screen.getByText("Pokrovsk rail siding")).toBeInTheDocument();
+    expect(screen.getByText("Place found")).toBeInTheDocument();
+  });
+});
+
+describe("AssistRecentRuns", () => {
+  it("lists each run with its author, cost, and outcome", () => {
+    render(<AssistRecentRuns runs={SAMPLE_STATS.recent_runs} />);
+
+    expect(screen.getByRole("link", { name: "Pokrovsk rail siding" })).toHaveAttribute(
+      "href",
+      "/assist/run-1",
+    );
+    expect(screen.getByRole("link", { name: "analyst" })).toBeInTheDocument();
     expect(screen.getByText("$1.14")).toBeInTheDocument();
-    expect(screen.getAllByText("Place found")).toHaveLength(2);
+    expect(screen.getByText("Place found")).toBeInTheDocument();
+  });
+
+  it("says so when there are no runs", () => {
+    render(<AssistRecentRuns runs={[]} />);
+
+    expect(screen.getByText("No runs yet.")).toBeInTheDocument();
   });
 });
