@@ -185,6 +185,44 @@ describe("AssistSourceCard shot selection", () => {
     expect(latest.current?.shotSelection?.selectedIndices).toEqual([1, 2, 3]);
   });
 
+  it("shows why shot detection failed and detects again on Retry", async () => {
+    apiMocks.importSourceFile.mockResolvedValue({
+      id: "upload-slow-1",
+      kind: "video",
+      purpose: "source",
+      sha256: "d".repeat(64),
+      original_sha256: null,
+      mime: "video/mp4",
+      original_filename: "slow.mp4",
+      storage_url: "https://media.example/slow.mp4",
+      expires_at: "2026-12-30T00:00:00Z",
+      post_media: ["video"],
+      posted_at: null,
+      post_text: null,
+    });
+    apiMocks.detectAssistShots.mockRejectedValueOnce(
+      new Error("Shot detection timed out on this video."),
+    );
+    apiMocks.detectAssistShots.mockResolvedValueOnce(THREE_SHOTS);
+
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("Post link"), {
+      target: { value: "https://x.com/user/status/777" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
+
+    expect(
+      await screen.findByText(
+        "Shot detection timed out on this video. The full video will be analyzed.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("3/3")).toBeInTheDocument();
+    expect(apiMocks.detectAssistShots).toHaveBeenCalledTimes(2);
+  });
+
   it("hides the shot selector when only one shot is detected or when media is an image", async () => {
     apiMocks.detectAssistShots.mockResolvedValueOnce({
       duration_s: 5,
